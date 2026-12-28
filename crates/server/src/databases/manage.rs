@@ -7,7 +7,7 @@ use zettel_api::{Database, NewPage, Page, PageId, WorkspaceId};
 
 use super::DatabasePath;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, AnyMemberSession, PageScoped, Scoped};
+use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
@@ -82,16 +82,16 @@ pub(crate) async fn get_database(
 
 /// Turns a page into a database: the pages right below it become its rows.
 ///
-/// Its text stays. There is no way back but moving the rows out, so only a person at a browser does it: a
-/// program makes a database and moves pages into it. A page that is a database already stays as it is.
-/// `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages below it.
+/// Its text stays. There is no way back but moving the rows out. A page that is a database already stays
+/// as it is. `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages
+/// below it.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/database",
     tag = "databases",
     extensions(
         ("x-audience" = json!("member")),
-        ("x-token" = json!("none")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("full")),
     ),
@@ -107,7 +107,7 @@ pub(crate) async fn get_database(
 )]
 pub(crate) async fn change_page_to_database(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
+    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
     PathParams(PagePath { page_id: _page }): PathParams<PagePath>,
 ) -> Result<Json<Database>, AppError> {
     Err(not_built())

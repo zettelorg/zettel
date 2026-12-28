@@ -110,7 +110,7 @@ describe("a new token", () => {
     await user.click(await screen.findByRole("option", { name: "Read, write, share and delete" }));
     // What it adds, and to what.
     expect(form).toHaveTextContent(
-      "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
+      "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, makes a database of a page, deletes for good, and brings a deleted property back.",
     );
     expect(form).toHaveTextContent(
       "Give it to an AI assistant only for a single task, and with a short life.",

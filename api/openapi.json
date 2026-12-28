@@ -22537,7 +22537,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/database": {
       "post": {
-        "description": "Its text stays. There is no way back but moving the rows out, so only a person at a browser does it: a\nprogram makes a database and moves pages into it. A page that is a database already stays as it is.\n`page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages below it.",
+        "description": "Its text stays. There is no way back but moving the rows out. A page that is a database already stays\nas it is. `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages\nbelow it.",
         "operationId": "change_page_to_database",
         "parameters": [
           {
@@ -22612,7 +22612,7 @@
         "x-audience": "member",
         "x-effect": "change",
         "x-level": "full",
-        "x-token": "none"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
@@ -26667,7 +26667,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}": {
       "delete": {
-        "description": "A person can bring it back for 30 days, and it is gone for good then. For a column of\na database it takes full access to the database. A property of the workspace is deleted by an admin.\nOne that is not there stays away. `conflict`: it is the tags of the workspace.",
+        "description": "It can be brought back for 30 days, and is gone for good then. For a column of\na database it takes full access to the database. A property of the workspace is deleted by an admin.\nOne that is not there stays away. `conflict`: it is the tags of the workspace.",
         "operationId": "delete_property",
         "parameters": [
           {
@@ -27107,7 +27107,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/restore": {
       "post": {
-        "description": "It takes what deleting it takes, and a person at a browser: a program does not undo what somebody\napproved. `conflict`: its home has another one with this name by now (`field` is `name`). `not_found`:\nit was deleted more than 30 days ago, or never.",
+        "description": "It takes what deleting it takes. `conflict`: its home has another one with this name by now (`field` is\n`name`). `not_found`: it was deleted more than 30 days ago, or never.",
         "operationId": "restore_property",
         "parameters": [
           {
@@ -27182,7 +27182,7 @@
         "x-audience": "member",
         "x-effect": "change",
         "x-level": "full",
-        "x-token": "none"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/public-links": {

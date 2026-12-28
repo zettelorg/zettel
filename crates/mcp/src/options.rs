@@ -11,7 +11,7 @@ pub struct Options {
 /// Which tools a client has in front of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Shown {
-    /// `core`: the usual ones, those that only their own name reaches, and three that find and run the others.
+    /// `core`: the usual ones, those that only their own name runs, and three that find and run the others.
     #[default]
     Core,
     /// `all`: every one under its own name, for clients that load the definition of a tool only when they need it.

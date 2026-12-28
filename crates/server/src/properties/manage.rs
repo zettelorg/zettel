@@ -7,7 +7,7 @@ use zettel_api::{NewProperty, Property, PropertyEdit, PropertyId, WorkspaceId};
 
 use super::PropertyPath;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, PageScoped, Scoped};
+use crate::auth::{AnyMember, AnyMemberWithFull, FullMember, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::stub::not_built;
@@ -112,7 +112,7 @@ pub(crate) async fn change_property(
 
 /// Deletes a property and its values on every page, also on those that the caller cannot see.
 ///
-/// A person can bring it back for 30 days, and it is gone for good then. For a column of
+/// It can be brought back for 30 days, and is gone for good then. For a column of
 /// a database it takes full access to the database. A property of the workspace is deleted by an admin.
 /// One that is not there stays away. `conflict`: it is the tags of the workspace.
 #[utoipa::path(
@@ -147,16 +147,15 @@ pub(crate) async fn delete_property(
 
 /// Brings a deleted property back, with the values that the pages had of it.
 ///
-/// It takes what deleting it takes, and a person at a browser: a program does not undo what somebody
-/// approved. `conflict`: its home has another one with this name by now (`field` is `name`). `not_found`:
-/// it was deleted more than 30 days ago, or never.
+/// It takes what deleting it takes. `conflict`: its home has another one with this name by now (`field` is
+/// `name`). `not_found`: it was deleted more than 30 days ago, or never.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/restore",
     tag = "properties",
     extensions(
         ("x-audience" = json!("member")),
-        ("x-token" = json!("none")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("full")),
     ),
@@ -172,7 +171,7 @@ pub(crate) async fn delete_property(
 )]
 pub(crate) async fn restore_property(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberSession>,
+    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
     PathParams(PropertyPath {
         property_id: _property,
     }): PathParams<PropertyPath>,

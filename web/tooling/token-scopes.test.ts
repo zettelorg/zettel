@@ -68,6 +68,7 @@ const writtenFrom = {
     "write_page_blocks",
   ],
   full: [
+    "change_page_to_database",
     "change_space",
     "delete_comment",
     "delete_option",
@@ -77,6 +78,7 @@ const writtenFrom = {
     "delete_thread",
     "delete_view",
     "inherit_page_access",
+    "restore_property",
     "restrict_page",
     "set_page_access",
     "set_space_access",

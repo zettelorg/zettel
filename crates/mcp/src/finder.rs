@@ -189,16 +189,30 @@ fn text<'a>(arguments: &'a JsonObject, name: &str) -> Result<&'a str, Failure> {
     text.ok_or_else(|| Failure::bad_request(format!("`{name}` has to be text"), name))
 }
 
+/// The least of the tools that run others which runs this one. `None`: nothing but its own name does, so that a
+/// person who allows a tool that runs others for good has not allowed this. That is whatever shares or deletes for
+/// good, and whatever takes a token that may do more than write, but for the few that are only found.
+pub(crate) fn runner_of(tool: &Tool) -> Option<Runs> {
+    match (tool.effect(), tool.reached()) {
+        (Effect::Share | Effect::Destroy, _) => None,
+        (Effect::Read | Effect::Add | Effect::Change, Reached::ByName) if !is_only_found(tool) => {
+            None
+        }
+        (Effect::Read, _) => Some(Runs::OnlyReading),
+        (Effect::Add | Effect::Change, _) => Some(Runs::Changes),
+    }
+}
+
 fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
     let name = tool.name();
-    let message = match (tool.reached(), tool.effect(), runs) {
-        (Reached::ByName, _, _) | (_, Effect::Share | Effect::Destroy, _) => format!(
+    let message = match (runner_of(tool), runs) {
+        (None, _) => format!(
             "`{name}` shares something, deletes it for good, or changes what everybody sees, so it runs only \
              under its own name, where a person sees what they approve. If you do not have it, this token may \
              not do that"
         ),
-        (_, Effect::Read, _) | (_, Effect::Add | Effect::Change, Runs::Changes) => return Ok(()),
-        (_, Effect::Add | Effect::Change, Runs::OnlyReading) => {
+        (Some(Runs::OnlyReading), _) | (Some(Runs::Changes), Runs::Changes) => return Ok(()),
+        (Some(Runs::Changes), Runs::OnlyReading) => {
             format!("`{name}` changes something: call it by its name, or with `run_tool`")
         }
     };
@@ -309,20 +323,14 @@ fn described(tool: &Tool, caller: &Caller) -> Value {
         (out_of_reach(tool, caller), None)
     } else {
         let schema = Some(Value::Object(tool.schema().as_ref().clone()));
-        match (tool.reached(), tool.effect()) {
-            (Reached::ByName, _) | (_, Effect::Share | Effect::Destroy) => (
-                "only by its own name, which is in your list".to_owned(),
-                schema,
-            ),
-            (_, Effect::Read) => (
-                "by its own name if it is in your list, or with `run_read_tool`".to_owned(),
-                schema,
-            ),
-            (_, Effect::Add | Effect::Change) => (
-                "by its own name if it is in your list, or with `run_tool`".to_owned(),
-                schema,
-            ),
-        }
+        let call = match runner_of(tool) {
+            None => "only by its own name, which is in your list",
+            Some(Runs::OnlyReading) => {
+                "by its own name if it is in your list, or with `run_read_tool`"
+            }
+            Some(Runs::Changes) => "by its own name if it is in your list, or with `run_tool`",
+        };
+        (call.to_owned(), schema)
     };
     let mut described = json!({
         "name": tool.name(),

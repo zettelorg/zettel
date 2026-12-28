@@ -61,8 +61,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
-  can pass (`the_lists_stay_small`): the tools of the areas in `ONLY_FOUND` (`definition.rs`) are in no list, and
-  are found and run.
+  can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
+  in no list, and are found and run. One that shares or deletes for good is in every list all the same, because only its
+  own name runs it.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`

@@ -2,7 +2,7 @@
 
 use zettel_api::{OptionName, PropertyName, ViewName};
 
-use super::deed::{Label, Place, Readers, Tagged};
+use super::deed::{Hidden, Label, Place, Readers, Tagged};
 
 /// Where a property belongs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +80,11 @@ pub enum PropertyDeed {
         home: Home,
         pages: Tagged,
     },
+    RestoreProperty {
+        property: Label<PropertyName>,
+        home: Home,
+        seen_by: Readers,
+    },
     /// Off every page that has it, for good.
     DeleteOption {
         option: Label<OptionName>,
@@ -106,5 +111,13 @@ pub enum PropertyDeed {
         view: Label<ViewName>,
         database: Place,
         seen_by: Readers,
+    },
+    /// The pages right below a page become its rows. Only moving them out undoes that.
+    MakeDatabase {
+        page: Place,
+        /// How many of them the caller can see.
+        rows: u32,
+        hidden: Hidden,
+        readers: Readers,
     },
 }

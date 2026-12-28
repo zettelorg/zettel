@@ -27,7 +27,7 @@ const means: Record<TokenScope, (workspace: string) => string> = {
   full: () =>
     andAlso(
       "write",
-      "Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
+      "Also shares pages and spaces, moves pages to where other people can read them, makes a database of a page, deletes for good, and brings a deleted property back.",
     ),
   admin: () =>
     andAlso(

@@ -61,7 +61,7 @@ pub enum Reached {
     /// There are too many of these to show them all. It can be found, and be run by another tool.
     ByFinding,
     /// It is always shown, and nothing else runs it: whoever allows a tool that runs others for good must not
-    /// have allowed this.
+    /// have allowed this. `zettel-mcp` names the few of these that are found and run like the others.
     ByName,
 }
 

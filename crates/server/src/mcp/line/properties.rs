@@ -8,7 +8,7 @@ use zettel_db::approval::{
 use zettel_tools::words;
 
 use super::people::count;
-use super::{mark, place, tagged};
+use super::{and_hidden, mark, place, tagged};
 
 pub(super) fn properties(deed: &PropertyDeed) -> String {
     match deed {
@@ -50,6 +50,16 @@ pub(super) fn properties(deed: &PropertyDeed) -> String {
             "Delete a {} and its values on {}. It can be brought back for 30 days: {}",
             of(home).0,
             tagged(*pages),
+            named_in(property_name(property), home)
+        ),
+        PropertyDeed::RestoreProperty {
+            property,
+            home,
+            seen_by,
+        } => format!(
+            "Bring a deleted {} back, with its values. It is seen by {}: {}",
+            of(home).0,
+            count(*seen_by),
             named_in(property_name(property), home)
         ),
         PropertyDeed::DeleteOption {
@@ -103,6 +113,18 @@ pub(super) fn properties(deed: &PropertyDeed) -> String {
             count(*seen_by),
             view_name(view),
             place(database)
+        ),
+        PropertyDeed::MakeDatabase {
+            page,
+            rows,
+            hidden,
+            readers,
+        } => format!(
+            "Turn a page into a database: {rows} of the pages right below it that you can see become \
+             its rows{}. There is no way back but moving them out. Read by {}: {}",
+            and_hidden(*hidden, ""),
+            count(*readers),
+            place(page)
         ),
     }
 }

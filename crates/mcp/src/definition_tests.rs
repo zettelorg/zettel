@@ -30,7 +30,14 @@ fn how_every_route_is_exposed_is_written_down() {
         writeln!(lines, "{id:32} {needs:8} {effect:8} {reached:18} {place}").unwrap();
     };
     for route in catalog.operations() {
+        let tool = tools.find(route.id.as_str());
         let reached = match route.tool {
+            // What the route says of itself, but for the tools that this crate keeps out of every list.
+            Exposure::Core | Exposure::Listed | Exposure::ByName
+                if tool.is_some_and(is_only_found) =>
+            {
+                "only found".to_owned()
+            }
             Exposure::Core => "core".to_owned(),
             Exposure::Listed => "listed".to_owned(),
             Exposure::ByName => "by name".to_owned(),
@@ -194,14 +201,12 @@ fn whatever_no_list_has_can_be_run_from_it() {
             let listed = listed(&tools, &caller, options);
             let listed = names(&listed);
             for tool in tools.all().iter().filter(|tool| tool.is_for(&caller)) {
-                let is_run = match tool.effect() {
-                    Effect::Read => listed.contains(&"run_read_tool"),
-                    Effect::Add | Effect::Change => listed.contains(&"run_tool"),
-                    Effect::Share | Effect::Destroy => false,
+                let is_run = match finder::runner_of(tool) {
+                    Some(finder::Runs::OnlyReading) => listed.contains(&"run_read_tool"),
+                    Some(finder::Runs::Changes) => listed.contains(&"run_tool"),
+                    None => false,
                 };
-                let is_found = tool.reached() == Reached::ByFinding
-                    && listed.contains(&"find_tools")
-                    && is_run;
+                let is_found = listed.contains(&"find_tools") && is_run;
                 assert!(
                     listed.contains(&tool.name()) || is_found,
                     "{scope:?}, {options:?}: {}",
@@ -221,7 +226,9 @@ fn only_the_tools_of_some_areas_are_in_no_list() {
     let all = names(&all);
     for tool in tools.all() {
         let area = tool.route().group.as_str();
-        let is_away = ONLY_FOUND.contains(&area) && tool.reached() == Reached::ByFinding;
+        let is_run_by_another =
+            tool.reached() == Reached::ByFinding || FOUND_WITH_FULL_ACCESS.contains(&tool.name());
+        let is_away = ONLY_FOUND.contains(&area) && is_run_by_another;
         assert_eq!(all.contains(&tool.name()), !is_away, "{}", tool.name());
     }
     for area in ONLY_FOUND {
@@ -230,6 +237,36 @@ fn only_the_tools_of_some_areas_are_in_no_list() {
             theirs.any(|tool| tool.route().group.as_str() == area),
             "{area}"
         );
+    }
+}
+
+/// `run_tool` runs these for a token with full access, so "always allow" for it covers them. A person is promised
+/// that it covers nothing that shares, deletes for good or changes a name that others see: none of these does the
+/// first two, which the routes say themselves, and the list says of each why it does not do the third.
+#[test]
+fn what_is_found_with_full_access_neither_shares_nor_deletes_for_good() {
+    let tools = tools();
+    for name in FOUND_WITH_FULL_ACCESS {
+        let tool = tools.find(name).unwrap();
+        assert_eq!(tool.reached(), Reached::ByName, "{name}");
+        assert_eq!(tool.needs(), TokenScope::Full, "{name}");
+        let changes = matches!(tool.effect(), Effect::Add | Effect::Change);
+        assert!(changes && is_only_found(tool), "{name}");
+        assert_eq!(finder::runner_of(tool), Some(finder::Runs::Changes));
+    }
+    // Everything else that only its own name reaches is in the list of whoever may use it, and is run by nothing.
+    let admin = caller(TokenScope::Admin);
+    for options in [CORE, ALL] {
+        let listed = listed(&tools, &admin, options);
+        let listed = names(&listed);
+        for tool in tools.all() {
+            let is_grave =
+                tool.reached() == Reached::ByName && !FOUND_WITH_FULL_ACCESS.contains(&tool.name());
+            if is_grave {
+                assert!(listed.contains(&tool.name()), "{}", tool.name());
+                assert_eq!(finder::runner_of(tool), None, "{}", tool.name());
+            }
+        }
     }
 }
 

@@ -11,8 +11,8 @@ use crate::short::in_short;
 /// What `tools/list` answers: always in the same order, and by token and address alone.
 pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<Definition> {
     let is_shown = |tool: &&Tool| match (options.tools, tool.reached()) {
-        (_, Reached::InCore | Reached::ByName) => true,
-        (Shown::All, Reached::ByFinding) => !is_only_found(tool),
+        (_, Reached::InCore) => true,
+        (_, Reached::ByName) | (Shown::All, Reached::ByFinding) => !is_only_found(tool),
         (Shown::Core, Reached::ByFinding) => false,
     };
     let offered = tools.all().iter().filter(|tool| tool.is_for(caller));
@@ -28,9 +28,20 @@ pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<De
 /// same: nothing else runs it.
 const ONLY_FOUND: [&str; 2] = ["databases", "properties"];
 
+/// Tools of those areas that take a token with full access and are found and run all the same, with `run_tool`.
+/// They change what a page or a property is for everybody who reads it. Neither shares anything, deletes anything
+/// for good, or changes a name that others see, which is what a person is promised never to allow with `run_tool`.
+/// One more here is a decision about that promise, and a test holds that none of them does any of the three.
+const FOUND_WITH_FULL_ACCESS: [&str; 2] = ["change_page_to_database", "restore_property"];
+
 /// Whether a tool is in no list, and is found and run.
 pub(crate) fn is_only_found(tool: &Tool) -> bool {
-    tool.reached() == Reached::ByFinding && ONLY_FOUND.contains(&tool.route().group.as_str())
+    let is_run_by_another = match tool.reached() {
+        Reached::InCore => false,
+        Reached::ByFinding => true,
+        Reached::ByName => FOUND_WITH_FULL_ACCESS.contains(&tool.name()),
+    };
+    is_run_by_another && ONLY_FOUND.contains(&tool.route().group.as_str())
 }
 
 /// Usual enough to be in every list, but few conversations need them, and what they take is long.

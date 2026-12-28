@@ -166,6 +166,15 @@ fn what_is_deleted_says_how_many_pages_lose_it() {
              can be brought back for 30 days: Status Family",
         ),
         (
+            PropertyDeed::RestoreProperty {
+                property: status(),
+                home: Home::Database(tasks()),
+                seen_by: people(4, 0),
+            },
+            "Bring a deleted column of a database back, with its values. It is seen by 4 people: \
+             Status Family → Family / Tasks",
+        ),
+        (
             PropertyDeed::DeleteOption {
                 option: waiting(),
                 property: status(),
@@ -241,6 +250,17 @@ fn a_database_says_that_everybody_sees_it_alike() {
             },
             "For good: a view of a database, for everybody. It is seen by 4 people: Board → Family / \
              Tasks",
+        ),
+        (
+            PropertyDeed::MakeDatabase {
+                page: database(),
+                rows: 40,
+                hidden: Hidden::FromThePerson,
+                readers: people(4, 1),
+            },
+            "Turn a page into a database: 40 of the pages right below it that you can see become its \
+             rows, and some that you cannot see. There is no way back but moving them out. Read by 4 \
+             people, 1 of them a guest: Family / Tasks",
         ),
     ] {
         assert_eq!(properties(&deed), says);

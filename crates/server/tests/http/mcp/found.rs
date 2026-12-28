@@ -1,0 +1,114 @@
+//! A tool that is found and run by another is the same call as under its own name: the same token, the same
+//! line to approve, and nothing more than the token may use.
+
+use std::collections::BTreeSet;
+
+use anyhow::{Context as _, Result, ensure};
+use serde_json::{Value, json};
+use zettel_api::TokenScope;
+use zettel_test_support::TestDb;
+
+use super::lines::{Scene, line};
+use super::{Assistant, Told, trusted};
+
+/// One that every list has only through `find_tools`, and that changes something.
+const FOUND: &str = "trash_page";
+
+fn through(arguments: &Value) -> Value {
+    json!({ "name": FOUND, "arguments": arguments })
+}
+
+async fn trashed(db: &TestDb) -> Result<BTreeSet<String>> {
+    let sql = "SELECT id::text FROM pages WHERE trashed_at IS NOT NULL";
+    Ok(db.texts(sql, &[]).await?.into_iter().flatten().collect())
+}
+
+/// `run_tool` asks for the line that the tool itself asks for, changes nothing without it or with one that is
+/// made up, and does the change once with it.
+#[tokio::test]
+async fn a_tool_that_is_run_by_another_asks_for_the_same_line() -> Result<()> {
+    let scene = Scene::new().await?;
+    let assistant = scene.assistant(&scene.world.a.owner).await?;
+    let before = trashed(&scene.db).await?;
+    let arguments = json!({ "page_id": scene.pages.child });
+    let by_name = line(&assistant, FOUND, arguments.clone()).await?;
+    let by_another = line(&assistant, "run_tool", through(&arguments)).await?;
+    assert_eq!(by_another, by_name);
+
+    let mut made_up = arguments.clone();
+    made_up["destination"] = "Read by nobody".into();
+    let told = assistant.call("run_tool", through(&made_up)).await?;
+    assert_eq!(told.code(), "destination_changed", "{told:?}");
+    // What only reads runs nothing that changes, with the right line either.
+    let mut approved = arguments;
+    approved["destination"] = by_name.into();
+    let told = assistant.call("run_read_tool", through(&approved)).await?;
+    assert_eq!(told.code(), "call_by_name", "{told:?}");
+    assert_eq!(trashed(&scene.db).await?, before);
+
+    assistant
+        .call("run_tool", through(&approved))
+        .await?
+        .done()?;
+    // With whatever is below it.
+    let after = trashed(&scene.db).await?;
+    let child = scene.pages.child.0.to_string();
+    assert!(after.contains(&child) && after.is_superset(&before));
+    scene.db.close().await
+}
+
+/// The names that `find_tools` tells when nothing fits, which are all that a token may use.
+async fn told_to(assistant: &Assistant) -> Result<BTreeSet<String>> {
+    let Told::Done(told) = assistant.call("find_tools", json!({ "query": "" })).await? else {
+        anyhow::bail!("nothing was told");
+    };
+    let areas = told["names"].as_object().context("no names")?;
+    let names = areas.values().filter_map(Value::as_array).flatten();
+    Ok(names.filter_map(Value::as_str).map(str::to_owned).collect())
+}
+
+/// Every token is told the names of the tools that it may use, and of no other: one that reads is told of
+/// nothing that changes, and one for a space of nothing about the workspace. What it asks for by name all the
+/// same has no arguments, and says that this token cannot use it. That such a tool is refused when it is run all
+/// the same, by its name or by another tool, is tried for every tool in `sweep/tools.rs`.
+#[tokio::test]
+async fn find_tools_tells_a_token_the_names_of_what_it_may_use_and_of_nothing_else() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (db, a, owner) = (&scene.db, &scene.world.a, &scene.world.a.owner);
+    let admin = Assistant::new(&scene.app, trusted(db, a, owner, TokenScope::Admin).await?);
+    let all = told_to(&admin).await?;
+    ensure!(all.contains("restore_property") && all.contains("search_rows"));
+
+    let space = scene.pages.team.id;
+    let confined = a.space_token(db, owner, TokenScope::Write, space).await?;
+    let mut tokens = vec![("one space", confined)];
+    for scope in [TokenScope::Read, TokenScope::Write, TokenScope::Full] {
+        tokens.push((scope.as_str(), trusted(db, a, owner, scope).await?));
+    }
+    for (who, token) in tokens {
+        let assistant = Assistant::new(&scene.app, token);
+        let theirs = told_to(&assistant).await?;
+        ensure!(
+            theirs.is_subset(&all),
+            "{who} is told of more than an admin"
+        );
+        let others: Vec<_> = all.difference(&theirs).collect();
+        ensure!(!others.is_empty(), "{who} may use everything");
+        for some in others.chunks(8) {
+            let names: Vec<_> = some.iter().map(|name| name.as_str()).collect();
+            let query = json!({ "query": names.join(" ") });
+            let found = assistant.call("find_tools", query).await?.done()?;
+            let found = found["tools"].as_array().context("no tools")?;
+            ensure!(found.len() == some.len(), "{who}: {found:?}");
+            for tool in found {
+                let call = tool["call"].as_str().context("no call")?;
+                let is_out_of_reach = call.starts_with("not_with_this_token: ");
+                ensure!(
+                    is_out_of_reach && tool["input_schema"].is_null(),
+                    "{who}: {tool}"
+                );
+            }
+        }
+    }
+    scene.db.close().await
+}

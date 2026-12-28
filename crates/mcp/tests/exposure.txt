@@ -49,19 +49,19 @@ drop_assistant_agreement         Refused  destroy  no: RefusesTokens  -
 get_assistant_settings           Refused  read     no: RefusesTokens  -
 set_assistant_settings           Refused  change   no: RefusesTokens  -
 list_audit                       Admin    read     listed             -
-create_database                  Write    add      listed             in a space
-get_database                     Read     read     listed             in a space
-add_column                       Write    add      listed             in a space
-move_column                      Write    change   listed             in a space
-remove_column                    Write    change   listed             in a space
-get_row_count                    Read     read     listed             in a space
+create_database                  Write    add      only found         in a space
+get_database                     Read     read     only found         in a space
+add_column                       Write    add      only found         in a space
+move_column                      Write    change   only found         in a space
+remove_column                    Write    change   only found         in a space
+get_row_count                    Read     read     only found         in a space
 download_rows                    Read     read     no: Bytes          in a space
-create_row                       Write    add      listed             in a space
-change_rows                      Write    change   listed             in a space
-move_row                         Write    change   listed             in a space
-search_rows                      Read     read     listed             in a space
-create_view                      Write    add      listed             in a space
-change_view                      Write    change   listed             in a space
+create_row                       Write    add      only found         in a space
+change_rows                      Write    change   only found         in a space
+move_row                         Write    change   only found         in a space
+search_rows                      Read     read     only found         in a space
+create_view                      Write    add      only found         in a space
+change_view                      Write    change   only found         in a space
 delete_view                      Full     destroy  by name            -
 watch_events                     Read     read     no: Socket         in a space
 download_workspace_export        Read     read     no: Bytes          in a space
@@ -102,7 +102,7 @@ list_page_backlinks              Read     read     listed             in a space
 get_page_blocks                  Read     read     listed             in a space
 write_page_blocks                Write    change   listed             in a space
 recover_page                     Refused  change   no: RefusesTokens  -
-change_page_to_database          Refused  change   no: RefusesTokens  -
+change_page_to_database          Full     change   only found         -
 duplicate_page                   Write    add      listed             in a space
 download_page_export             Read     read     no: Bytes          in a space
 set_favorite                     Refused  change   no: RefusesTokens  -
@@ -120,8 +120,8 @@ fetch_preview                    Refused  change   no: RefusesTokens  -
 read_page                        Read     read     core               in a space
 write_page                       Write    change   core               in a space
 move_page                        Write    change   core               in a space
-list_page_properties             Read     read     listed             in a space
-change_page_property             Write    change   listed             in a space
+list_page_properties             Read     read     only found         in a space
+change_page_property             Write    change   only found         in a space
 get_public_link                  Refused  read     no: RefusesTokens  -
 change_public_link               Refused  share    no: RefusesTokens  -
 create_public_link               Refused  share    no: RefusesTokens  -
@@ -149,14 +149,14 @@ read_version                     Write    read     listed             in a space
 rename_version                   Write    change   listed             in a space
 restore_version                  Write    change   listed             in a space
 record_page_visit                Refused  change   no: RefusesTokens  -
-list_properties                  Read     read     listed             in a space
-create_property                  Write    add      listed             -
-change_property                  Write    change   listed             in a space
+list_properties                  Read     read     only found         in a space
+create_property                  Write    add      only found         -
+change_property                  Write    change   only found         in a space
 delete_property                  Full     destroy  by name            -
-create_option                    Write    add      listed             in a space
-change_option                    Write    change   listed             in a space
+create_option                    Write    add      only found         in a space
+change_option                    Write    change   only found         in a space
 delete_option                    Full     destroy  by name            -
-restore_property                 Refused  change   no: RefusesTokens  -
+restore_property                 Full     change   only found         -
 list_public_links                Refused  read     no: RefusesTokens  -
 set_public_links                 Refused  share    no: RefusesTokens  -
 list_recent_pages                Read     read     core               in a space

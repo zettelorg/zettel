@@ -57,6 +57,7 @@ const properties: Record<string, Deed> = {
   create_property: deed("made a property", "make a property"),
   change_property: deed("changed a property", "change a property"),
   delete_property: deed("deleted a property", "delete a property"),
+  restore_property: deed("brought a deleted property back", "bring a deleted property back"),
   create_option: deed("added an option to a property", "add an option to a property"),
   change_option: deed(
     "renamed an option of a property, or changed its colour",
@@ -76,6 +77,7 @@ const properties: Record<string, Deed> = {
 /** What a program does with a database: its columns, its views and its rows. */
 const databases: Record<string, Deed> = {
   create_database: deed("made {page}, a database", "make a database", "trash_it"),
+  change_page_to_database: deed("made {page} a database", "make {page} a database"),
   add_column: deed("added a column to {page}", "add a column to {page}"),
   move_column: deed("moved a column of a database", "move a column of a database"),
   remove_column: deed("took a column out of a database", "take a column out of a database"),

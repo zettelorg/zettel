@@ -149,6 +149,10 @@ Most assistants ask before they call a tool. What to look at:
   under their own names, never through `run_tool`, and only with a token that may do that. So "always allow" for
   `run_tool` does not cover them. The usual `move_page` never shows a page to other people; `move_page_changing_access`
   does.
+- Two tools about databases take a token with full access and are run with `run_tool` all the same, because they are in
+  no list: `change_page_to_database`, which makes the pages below a page its rows, and `restore_property`, which brings
+  a deleted property back with its values. Neither shares or deletes anything. "Always allow" for `run_tool` covers them
+  for such a token.
 - You can allow `run_read_tool` for good without allowing anything else.
 
 A page can contain a text that tells the assistant to do something. Zettel tells every assistant that page text is

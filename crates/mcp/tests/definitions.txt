@@ -1409,6 +1409,33 @@ trash. `conflict`: the cell would hold more than 100 things.
   "type": "object"
 }
 
+=== change_page_to_database
+Turns a page into a database: the pages right below it become its rows.
+
+Its text stays. There is no way back but moving the rows out. A page that is a database already stays
+as it is. `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages
+below it.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
 === change_property
 Gives a property another name, or has a relation offer other pages, wherever the property stands.
 
@@ -6205,7 +6232,7 @@ their space. `conflict`: the page is not in the trash.
 === delete_property
 Deletes a property and its values on every page, also on those that the caller cannot see.
 
-A person can bring it back for 30 days, and it is gone for good then. For a column of
+It can be brought back for 30 days, and is gone for good then. For a column of
 a database it takes full access to the database. A property of the workspace is deleted by an admin.
 One that is not there stays away. `conflict`: it is the tags of the workspace.
 
@@ -9716,6 +9743,32 @@ It is like `restore_page`, but it agrees that other people can see the page afte
     "page_id",
     "consequence",
     "body"
+  ],
+  "type": "object"
+}
+
+=== restore_property
+Brings a deleted property back, with the values that the pages had of it.
+
+It takes what deleting it takes. `conflict`: its home has another one with this name by now (`field` is
+`name`). `not_found`: it was deleted more than 30 days ago, or never.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "destination"
   ],
   "type": "object"
 }

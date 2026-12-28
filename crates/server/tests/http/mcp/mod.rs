@@ -4,6 +4,7 @@
 mod activity;
 mod carry;
 mod endpoint;
+mod found;
 mod lines;
 mod once;
 mod readers;
@@ -23,6 +24,17 @@ const VERSION: &str = "2026-07-28";
 
 /// The tools that find and run others. They are no routes.
 const OF_THE_ENDPOINT: [&str; 3] = ["find_tools", "run_read_tool", "run_tool"];
+
+/// What `Assistant::tools` says of a tool that is in no list, not even in the one of `?tools=all`.
+const IN_NO_LIST: &str = "inNoList";
+
+/// The tool that runs `definition`, which is how a client reaches a tool that no list has. A tool of a list is
+/// called under its own name.
+pub(crate) fn runner_of(definition: &Value) -> Option<&'static str> {
+    let is_found = definition[IN_NO_LIST] == true;
+    let reads = definition["annotations"]["readOnlyHint"] == true;
+    is_found.then_some(if reads { "run_read_tool" } else { "run_tool" })
+}
 
 /// An AI client with a token.
 #[derive(Debug, Clone)]
@@ -93,13 +105,30 @@ impl Assistant {
 
     /// The same as a model does it that has read nothing before: with the line that the first answer says is
     /// right.
-    pub(crate) async fn insist(&self, tool: &str, mut arguments: Value) -> Result<Told> {
-        let first = self.call(tool, arguments.clone()).await?;
+    pub(crate) async fn insist(&self, tool: &str, arguments: Value) -> Result<Told> {
+        self.insist_through(None, tool, arguments).await
+    }
+
+    /// The same for a tool as a client reaches it: under its own name, or through the tool that runs it.
+    pub(crate) async fn insist_through(
+        &self,
+        runner: Option<&str>,
+        tool: &str,
+        mut arguments: Value,
+    ) -> Result<Told> {
+        let call = async |arguments: Value| match runner {
+            None => self.call(tool, arguments).await,
+            Some(runner) => {
+                let outer = json!({ "name": tool, "arguments": arguments });
+                self.call(runner, outer).await
+            }
+        };
+        let first = call(arguments.clone()).await?;
         match &first {
             Told::Refused(error) if first.code() == "destination_changed" => {
                 let argument = error["field"].as_str().context("no field")?;
                 arguments[argument] = error[argument].clone();
-                self.call(tool, arguments).await
+                call(arguments).await
             }
             Told::Done(_) | Told::Refused(_) => Ok(first),
         }
@@ -123,7 +152,7 @@ impl Assistant {
         let named = named.values().filter_map(Value::as_array).flatten();
         let unlisted: Vec<Value> = named
             .filter(|name| !tools.iter().any(|tool| tool["name"] == **name))
-            .map(|name| json!({ "name": name }))
+            .map(|name| json!({ "name": name, IN_NO_LIST: true }))
             .collect();
         tools.extend(unlisted);
         for some in tools.chunks_mut(5) {

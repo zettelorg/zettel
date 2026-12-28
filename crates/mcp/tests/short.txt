@@ -241,6 +241,29 @@ Changes what a page has of one property. `find_tools` with this name has the res
   "type": "object"
 }
 
+=== change_page_to_database
+Turns a page into a database: the pages right below it become its rows. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
 === change_property
 Gives a property another name, or has a relation offer other pages, wherever the property stands. `find_tools` with this name has the rest.
 
@@ -2054,6 +2077,29 @@ It is like `restore_page`, but it agrees that other people can see the page afte
     "page_id",
     "consequence",
     "body"
+  ],
+  "type": "object"
+}
+
+=== restore_property
+Brings a deleted property back, with the values that the pages had of it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "destination"
   ],
   "type": "object"
 }

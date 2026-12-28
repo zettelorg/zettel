@@ -18,7 +18,7 @@ use zettel_test_support::TestDb;
 
 use super::world::{Credential, World, swapped, tenant_rows};
 use super::{Case, Promise, Sweep, promises};
-use crate::mcp::{Assistant, Told, trusted};
+use crate::mcp::{Assistant, Told, runner_of, trusted};
 use crate::support::App;
 
 /// The cases of one area. Each area is a test of its own, so that they run side by side: together they would
@@ -250,8 +250,8 @@ async fn every_tool_is_a_route_or_the_twin_of_one() -> Result<()> {
     sweep.db.close().await?;
     let documented = promises.values().filter_map(|promise| promise.operation);
     let routes: BTreeSet<_> = documented.map(|operation| operation.id.as_str()).collect();
-    let mut twins = 0;
-    for tool in &all? {
+    let (all, mut twins) = (all?, 0);
+    for tool in &all {
         let name = tool["name"].as_str().context("no name")?;
         let route = name.strip_suffix(AGREEING);
         twins += usize::from(route.is_some());
@@ -259,6 +259,9 @@ async fn every_tool_is_a_route_or_the_twin_of_one() -> Result<()> {
         assert!(is_called, "a tool that no test here calls: {name}");
     }
     assert!(twins > 0, "no tool agrees to new readers");
+    // Those that no list has are tried through the tool that runs them, which is how a client reaches them.
+    let found = all.iter().filter(|tool| runner_of(tool).is_some()).count();
+    assert!(found > 20, "{found} tools are in no list");
     Ok(())
 }
 
@@ -310,8 +313,10 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     } in attempts
     {
         let assistant = Assistant::new(&sweep.app, &token);
+        // A tool that no list has is tried as a client reaches it: through the tool that runs it.
+        let arguments = arguments(sweep.case, &about, &definition)?;
         let told = assistant
-            .insist(name, arguments(sweep.case, &about, &definition)?)
+            .insist_through(runner_of(&definition), name, arguments)
             .await?;
         let expected = by_rest(sweep, &token, &about).await?;
         ensure!(

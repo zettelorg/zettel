@@ -55,7 +55,7 @@ pub(crate) struct FakeApi {
 }
 
 impl FakeApi {
-    fn router(&self) -> Router {
+    pub(crate) fn router(&self) -> Router {
         let fake = self.clone();
         Router::new().fallback(move |request: Request| async move { fake.answer(&request) })
     }
