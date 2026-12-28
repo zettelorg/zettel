@@ -142,7 +142,7 @@ async function publish(
   { plan, budget, hidden }: { plan: string; budget: string; hidden: string },
 ): Promise<string> {
   const markdown = [
-    "## What it costs",
+    "# What it costs",
     "A plan needs **money**, and somebody who _counts_ it. See [the rules](https://example.org/rules).",
     "- [x] ask for offers\n- [ ] compare them",
     "> Nothing is paid before the summer.",

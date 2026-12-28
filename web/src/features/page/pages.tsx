@@ -10,7 +10,13 @@ import { Backlinks } from "@/features/backlinks";
 import { PageHistory } from "@/features/history";
 import { Recovery } from "@/features/recovery";
 import { Failures } from "@/features/settings";
-import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
+import {
+  atLeastLevel,
+  offersSharing,
+  pageQuery,
+  ShareButton,
+  type Asked,
+} from "@/features/sharing";
 import { PageTags } from "@/features/tags";
 import { pageIdOf, pageRef, useReachChanged, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
@@ -155,8 +161,8 @@ function LivePage({ node, maker, shared }: LivePageProps) {
         <SaveIndicator page={node.id} />
         <Edited node={node} onHistory={editable ? openHistory : null} />
         <PagePresence page={node.id} />
-        {shared && <PublicBadge />}
-        <ShareButton page={node.id} onReachChange={reachChanged} />
+        {shared && <PublicBadge besideShare={offersSharing(workspace.role)} />}
+        <ShareButton page={node.id} isPublic={shared} onReachChange={reachChanged} />
         <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
       {history && editable && <PageHistory node={node} onClose={() => setHistory(false)} />}

@@ -30,53 +30,66 @@ function Glyph({ icon }: Pick<PublicPageRef, "icon">) {
 
 const step = "flex h-control min-w-0 items-center rounded-sm px-1.5 hover:bg-hover hover:text-ink";
 
-interface AboveProps {
+interface WhereProps {
   secret: PublicLinkSecret;
   /** From the page that the link was made for down to the one above this page. */
   path: readonly PublicPageRef[];
+  /** The page that is read. */
+  page: Pick<PublicPageRef, "title">;
 }
 
 /**
- * The way back up: every page above this one that the link shows. Where room is short, only the
- * nearest one, as a way back.
+ * Where the page is in what the link shows: every page above it as a way back up, and its own
+ * name, for whoever has scrolled the heading away. Where room is short, only the nearest page
+ * above, as a way back.
  */
-function Above({ secret, path }: AboveProps) {
-  const nearest = path.at(-1);
-  if (nearest === undefined) return <span className="min-w-0 flex-1" />;
+function Where({ secret, path, page }: WhereProps) {
   // The first page of a link is at the address of the link itself.
   const hrefAt = (at: number, { page_id }: PublicPageRef) =>
     hrefOf(secret, at === 0 ? null : page_id);
   return (
-    <nav aria-label="Pages above this one" className="min-w-0 flex-1 overflow-hidden">
-      <ol className="flex min-w-0 items-center gap-0.5 text-sm text-ink-muted">
-        {path.map((page, at) => (
-          <li
-            key={page.page_id}
-            // On a narrow screen only the last step is drawn, with an arrow that says "back".
-            className={`min-w-0 items-center gap-0.5 ${at === path.length - 1 ? "flex" : "hidden shell:flex"}`}
-          >
-            <a href={hrefAt(at, page)} className={step}>
-              <Icon icon={ChevronLeft} size="sm" className="mr-0.5 shell:hidden" />
-              <span dir="auto" className="max-w-44 truncate">
-                {nameOf(page)}
-              </span>
-            </a>
-            <span aria-hidden="true" className="hidden text-ink-faint shell:inline">
-              /
-            </span>
-          </li>
-        ))}
-      </ol>
-    </nav>
+    <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-sm text-ink-muted">
+      {path.length > 0 && (
+        <nav aria-label="Pages above this one" className="min-w-0">
+          <ol className="flex min-w-0 items-center gap-0.5">
+            {path.map((above, at) => (
+              <li
+                key={above.page_id}
+                // On a narrow screen only the last step is drawn, with an arrow that says "back".
+                className={`min-w-0 items-center gap-0.5 ${at === path.length - 1 ? "flex" : "hidden shell:flex"}`}
+              >
+                <a href={hrefAt(at, above)} className={step}>
+                  <Icon icon={ChevronLeft} size="sm" className="mr-0.5 shell:hidden" />
+                  <span dir="auto" className="max-w-44 truncate">
+                    {nameOf(above)}
+                  </span>
+                </a>
+                <span aria-hidden="true" className="hidden text-ink-faint shell:inline">
+                  /
+                </span>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      {/* The heading of the page says the same to a screen reader, once. */}
+      <span
+        aria-hidden="true"
+        dir="auto"
+        className="hidden min-w-12 truncate px-1.5 font-medium text-ink shell:block"
+      >
+        {nameOf(page)}
+      </span>
+    </div>
   );
 }
 
 /** The bar above the page: where it is in what was shared, and that it is public. */
-function Bar({ secret, path }: AboveProps) {
+function Bar({ secret, path, page }: WhereProps) {
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-canvas pt-(--safe-top)">
       <div className="flex h-(--topbar-h) items-center gap-3 px-3 shell:px-4">
-        <Above secret={secret} path={path} />
+        <Where secret={secret} path={path} page={page} />
         <p className="flex shrink-0 items-center gap-1.5 text-xs text-ink-muted">
           <Icon icon={Globe} size="sm" />
           Public page
@@ -166,7 +179,7 @@ function Shown({ secret, shown, arrived }: ShownProps) {
   }, [arrived]);
   return (
     <>
-      <Bar secret={secret} path={path} />
+      <Bar secret={secret} path={path} page={page} />
       <main className={`${column} pt-8 pb-16 shell:pt-14`}>
         <article>
           <header className="mb-6">

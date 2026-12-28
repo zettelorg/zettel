@@ -23,7 +23,9 @@ import {
 
 async function open() {
   const user = userEvent.setup();
-  renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
+  renderInWorkspace(
+    <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
+  );
   await user.click(await screen.findByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
   return { user, dialog };
@@ -182,7 +184,9 @@ describe("when something is not known", () => {
       [`GET ${P}/access`]: () => (fail ? apiFailure("unavailable") : restricted),
     };
     serveSharing(restricted, handlers);
-    renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
+    renderInWorkspace(
+      <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
+    );
     await user.click(await screen.findByRole("button", { name: "Share" }));
     const dialog = await screen.findByRole("dialog");
 
@@ -209,7 +213,9 @@ describe("when something is not known", () => {
   it("says that the page is gone when it is", async () => {
     const user = userEvent.setup();
     serveSharing(restricted, { [`GET ${P}/access`]: () => apiFailure("not_found") });
-    renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
+    renderInWorkspace(
+      <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
+    );
     await user.click(await screen.findByRole("button", { name: "Share" }));
     const dialog = await screen.findByRole("dialog");
     expect(
@@ -225,7 +231,7 @@ describe("the share button", () => {
     });
     renderInWorkspace(
       <>
-        <ShareButton page={page_id} onReachChange={() => undefined} />
+        <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />
         <p>The page</p>
       </>,
     );
@@ -235,7 +241,9 @@ describe("the share button", () => {
 
   it("asks for everything at the same time, and only when it is opened", async () => {
     const { api } = serveSharing(restricted);
-    renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
+    renderInWorkspace(
+      <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
+    );
     await screen.findByRole("button", { name: "Share" });
     expect(api.calls(`GET ${P}/access`)).toHaveLength(0);
     await userEvent.setup().click(screen.getByRole("button", { name: "Share" }));

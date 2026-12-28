@@ -43,7 +43,9 @@ async function open(
   const user = userEvent.setup();
   const reach = vi.fn<() => void>();
   const { api } = serveSharing(inherited, { [`GET ${P}/public-link`]: link, ...more }, page);
-  const { queryClient } = renderInWorkspace(<ShareButton page={page_id} onReachChange={reach} />);
+  const { queryClient } = renderInWorkspace(
+    <ShareButton page={page_id} isPublic={false} onReachChange={reach} />,
+  );
   await user.click(await screen.findByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
   const part = await within(dialog).findByRole("region", { name: "Public link" });
@@ -295,7 +297,9 @@ describe("the public link of a page, for somebody without full access", () => {
   async function openAs(isPublic: boolean) {
     const user = userEvent.setup();
     const { api } = serveSharing(reader, {}, aPage({ level: "edit", is_public: isPublic }));
-    renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
+    renderInWorkspace(
+      <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
+    );
     await user.click(await screen.findByRole("button", { name: "Share" }));
     const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
     await within(dialog).findByRole("list", { name: "Who can open this page" });

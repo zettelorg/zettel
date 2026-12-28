@@ -245,6 +245,9 @@ export const screens: readonly Screen[] = [
       await pageMenu(page, "Move to…");
       const places = page.getByRole("dialog").getByRole("tree", { name: "Where to" });
       await places.getByRole("treeitem", { name: "Plan", exact: true }).click();
+      // Other people can open "Plan" than can open this page, which is asked about first.
+      const access = page.getByRole("alertdialog", { name: "Move “Notes” to “Plan”?" });
+      await access.getByRole("button", { name: "Move", exact: true }).click();
       return page.getByRole("alertdialog", { name: "Make “Notes” public?" });
     },
   },

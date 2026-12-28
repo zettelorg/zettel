@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { UsersRound } from "lucide-react";
+import { Globe, UsersRound } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
-import type { PageId } from "@/api/types";
+import type { PageId, WorkspaceRole } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Button, Icon } from "@/ui";
 
@@ -11,7 +11,7 @@ import { groupsQuery, membersQuery, pageAccessQuery, pageQuery } from "./queries
 const dialog = () => import("./share-dialog");
 const ShareDialog = lazy(async () => ({ default: (await dialog()).ShareDialog }));
 
-export interface ShareButtonProps {
+interface Sharing {
   page: PageId;
   /**
    * A public link was made, changed or ended in the dialog: this page and the pages below it are
@@ -20,9 +20,20 @@ export interface ShareButtonProps {
   onReachChange: () => void;
 }
 
-export interface SharingDialogProps extends ShareButtonProps {
+export interface ShareButtonProps extends Sharing {
+  /**
+   * Whether a public link shows the page. On a narrow screen the bar has no room for a mark of
+   * its own beside the button, so the button carries the globe there.
+   */
+  isPublic: boolean;
+}
+
+export interface SharingDialogProps extends Sharing {
   onClose: () => void;
 }
+
+/** Whether somebody is offered the sharing of pages at all: a guest is not. */
+export const offersSharing = (role: WorkspaceRole): boolean => role !== "guest";
 
 /**
  * The dialog without its button, open, for whoever offers sharing some other way, as the menu of
@@ -43,15 +54,26 @@ export function SharingDialog({ page, onReachChange, onClose }: SharingDialogPro
  * starts anew, closed: a dialog that stayed open across a navigation would carry what was typed
  * and ticked for one page over to the next.
  */
-export function ShareButton({ page, onReachChange }: ShareButtonProps) {
-  return <Share key={page} page={page} onReachChange={onReachChange} />;
+export function ShareButton({ page, isPublic, onReachChange }: ShareButtonProps) {
+  return <Share key={page} page={page} isPublic={isPublic} onReachChange={onReachChange} />;
 }
 
-function Share({ page, onReachChange }: ShareButtonProps) {
+/** The picture on the button: people, and on a narrow screen a globe for a page that is public. */
+function Picture({ isPublic }: Pick<ShareButtonProps, "isPublic">) {
+  if (!isPublic) return <Icon icon={UsersRound} />;
+  return (
+    <>
+      <Icon icon={Globe} className="shell:hidden" />
+      <Icon icon={UsersRound} className="max-shell:hidden" />
+    </>
+  );
+}
+
+function Share({ page, isPublic, onReachChange }: ShareButtonProps) {
   const workspace = useWorkspace();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  if (workspace.role === "guest") return null;
+  if (!offersSharing(workspace.role)) return null;
   // Pointing at the button is the moment to fetch: the code and the four lists, all at once.
   // A failure here shows in the dialog, which asks again when it opens.
   const prepare = () => {
@@ -65,7 +87,7 @@ function Share({ page, onReachChange }: ShareButtonProps) {
   return (
     <>
       <Button
-        iconStart={<Icon icon={UsersRound} />}
+        iconStart={<Picture isPublic={isPublic} />}
         onClick={() => setOpen(true)}
         onMouseEnter={prepare}
         onFocus={prepare}

@@ -26,7 +26,9 @@ import {
 } from "./testing";
 
 async function open(user = userEvent.setup()) {
-  const view = renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
+  const view = renderInWorkspace(
+    <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
+  );
   await user.click(await screen.findByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
   await within(dialog).findByRole("list", { name: "Who can open this page" });
@@ -279,7 +281,9 @@ describe("what the dialog says about the reader", () => {
       [`GET ${W}/spaces`]: () => [aSpace()],
     });
     const user = userEvent.setup();
-    renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
+    renderInWorkspace(
+      <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
+    );
     await user.click(await screen.findByRole("button", { name: "Share" }));
     const dialog = await screen.findByRole("dialog", { name: "Share this untitled page" });
     await user.click(await within(dialog).findByRole("switch", { name: "Restrict this page" }));
@@ -295,7 +299,7 @@ describe("going to another page", () => {
     const user = userEvent.setup();
     const other = testId("PageId", 11);
     function Screen({ page }: { page: typeof page_id }) {
-      return <ShareButton page={page} onReachChange={() => undefined} />;
+      return <ShareButton page={page} isPublic={false} onReachChange={() => undefined} />;
     }
     let show: (page: typeof page_id) => void = () => undefined;
     function Pages() {

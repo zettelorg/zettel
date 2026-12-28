@@ -65,7 +65,7 @@ test("1. Ana makes a public link, and its address is shown to her once", async (
     page,
     known.plan,
     [
-      "## Goals",
+      "# Goals",
       "We go by **train**. The [timetable](https://example.org/trains) says when.",
       `[Budget](zettel:page/${known.budget})`,
       `[Diary](zettel:page/${diary})`,
@@ -130,6 +130,25 @@ test("1. Ana makes a public link, and its address is shown to her once", async (
   await page.goto(pageAddress(known.budget));
   await expect(heading(page, "Budget")).toBeVisible();
   await expect(badge(page)).toBeVisible();
+
+  // A phone's bar has no room for the word: the Share button carries the globe there, and
+  // nothing is drawn over the name of the page.
+  const globe = page
+    .getByRole("button", { name: "Share", exact: true })
+    .locator("svg.lucide-globe");
+  await expect(globe).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(globe).toBeVisible();
+  const folded = page.getByRole("button", { name: "Pages above this one" });
+  await expect(folded).toBeVisible();
+  const [button, name] = await Promise.all([
+    folded.boundingBox(),
+    page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .locator("[aria-current=page]")
+      .boundingBox(),
+  ]);
+  expect((button?.x ?? Infinity) + (button?.width ?? 0)).toBeLessThanOrEqual(name?.x ?? 0);
 });
 
 test("2. somebody without an account reads the page and the pages below it, and gets nothing else", async ({
@@ -146,6 +165,7 @@ test("2. somebody without an account reads the page and the pages below it, and 
 
   // The text, drawn as a member reads it.
   const text = page.getByRole("article");
+  // The title of the page is the first heading, so the largest one of its text is the second.
   await expect(text.getByRole("heading", { level: 2, name: "Goals" })).toBeVisible();
   await expect(text.getByText("train", { exact: true })).toBeVisible();
   await expect(text.getByRole("link", { name: "timetable" })).toHaveAttribute(
@@ -163,7 +183,7 @@ test("2. somebody without an account reads the page and the pages below it, and 
   // The picture and the file come by the link, and from nowhere else.
   const picture = text.getByRole("img", { name: "A dot" });
   await expect(picture).toHaveAttribute("src", /^\/api\/shared\//);
-  await expect.poll(() => picture.evaluate("(img) => img.naturalWidth")).toBe(1);
+  await expect(picture).toHaveJSProperty("naturalWidth", 1);
   await expect(text.getByRole("link", { name: /letter\.txt/ })).toHaveAttribute(
     "href",
     /^\/api\/shared\/.*disposition=attachment/,
@@ -251,7 +271,11 @@ test("3. a page that is moved below a public page becomes public only after a ye
   // By dragging: the same question, and this time a yes.
   await row(page, "Notes").dragTo(row(page, "Plan"));
   await expect(question).toBeVisible();
-  await expect(row(page, "Notes")).toHaveAttribute("aria-level", "2");
+  // Behind the question the tree is hidden from whoever asks by role: it is asked for as it is drawn.
+  await expect(page.locator('[role="treeitem"][aria-label="Notes"]')).toHaveAttribute(
+    "aria-level",
+    "2",
+  );
   await question.getByRole("button", { name: "Move and make public" }).click();
   await expect(question).toBeHidden();
   await expect(row(page, "Notes")).toHaveAttribute("aria-level", "3");
@@ -300,13 +324,17 @@ test("4. the admins see every link in the settings, and a link that is ended is 
   await expect(question).toContainText(
     "This cannot be undone: an ended link never works again, and a new link has a new address.",
   );
-  // Not ended before the yes.
-  await expect(toggle(part)).toBeChecked();
+  // Not ended before the yes: whoever has the address still reads the page.
+  await visit.page.reload();
+  await expect(title(visit.page, "Plan")).toBeVisible();
   await question.getByRole("button", { name: "End link" }).click();
   await expect(question).toBeHidden();
   await expect(toggle(part)).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(badge(page)).toHaveCount(0);
+  await row(page, "Plan").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(row(page, "Budget")).toBeVisible();
   for (const name of ["Plan", "Budget", "Notes"]) {
     await expect(row(page, name)).toHaveAccessibleDescription("");
   }

@@ -6,7 +6,7 @@ import type { PageNode } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { pageRef, PUBLIC, PUBLIC_MEANS, spacesQuery, useTree } from "@/features/tree";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { Badge, Icon, IconButton, Menu, MenuItem } from "@/ui";
+import { Badge, cx, Icon, IconButton, Menu, MenuItem } from "@/ui";
 
 import { crumbsAbove, trail, type Crumb } from "./crumbs";
 import { shownName } from "./names";
@@ -130,11 +130,17 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
 
 /**
  * Says in the top bar that a public link shows this page: its own, or that of a page above it.
- * Where room is short, the word is left to screen readers and the globe stands for it.
+ * Where room is short, the word is left to screen readers and the globe stands for it. Beside
+ * the Share button there is no room for a second globe either: the button carries it there, and
+ * all of this is for screen readers.
  */
-export function PublicBadge() {
+export function PublicBadge({ besideShare }: { besideShare: boolean }) {
   return (
-    <Badge tone="neutral" title={PUBLIC_MEANS} className="shrink-0 gap-1">
+    <Badge
+      tone="neutral"
+      title={PUBLIC_MEANS}
+      className={cx("shrink-0 gap-1", besideShare && "max-shell:sr-only")}
+    >
       <Icon icon={Globe} size="xs" />
       <span className="sr-only shell:not-sr-only">{PUBLIC}</span>
     </Badge>

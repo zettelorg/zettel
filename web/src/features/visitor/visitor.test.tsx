@@ -171,6 +171,9 @@ describe("a page of a public link", () => {
     ]);
 
     const above = screen.getByRole("navigation", { name: "Pages above this one" });
+    // The bar keeps the name of the page for whoever scrolls: the heading says it to a reader.
+    const named = screen.getAllByText("Costs");
+    expect(named.map((one) => one.getAttribute("aria-hidden"))).toEqual(["true", null]);
     // The first page of a link is at the address of the link.
     expect(within(above).getByRole("link", { name: "Plan" })).toHaveAttribute(
       "href",
