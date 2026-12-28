@@ -176,6 +176,15 @@ pub enum Named {
     NewTag,
 }
 
+/// What becomes of the name of a version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionNaming {
+    /// It gets a name, or another one.
+    Given,
+    /// It loses the one it has, and can be deleted because of its age then.
+    TakenAway,
+}
+
 /// Somebody who goes into a group, or out of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InGroup {
@@ -231,7 +240,7 @@ pub enum Deed {
     NameVersion {
         page: Place,
         at: Timestamp,
-        is_named: bool,
+        name: VersionNaming,
         /// Those who may edit the page.
         seen_by: Readers,
     },

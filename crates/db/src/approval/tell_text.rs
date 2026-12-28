@@ -2,7 +2,7 @@
 
 use zettel_api::{AccessLevel, Timestamp};
 
-use super::deed::{Deed, Readers};
+use super::deed::{Deed, Readers, VersionNaming};
 use super::measure::{is_public, people_on, place_of};
 use crate::DbError;
 use crate::body::TextChange;
@@ -53,7 +53,7 @@ impl WorkspaceTx {
         &mut self,
         page: &LivePage,
         at: Timestamp,
-        is_named: bool,
+        name: VersionNaming,
     ) -> Result<(), DbError> {
         page.belongs_to(self)?;
         if !self.needs_approval() {
@@ -65,7 +65,7 @@ impl WorkspaceTx {
         self.tell(Deed::NameVersion {
             page,
             at,
-            is_named,
+            name,
             seen_by: Readers::of(&people),
         });
         Ok(())

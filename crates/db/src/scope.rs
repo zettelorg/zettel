@@ -10,7 +10,7 @@ use zettel_api::{
 use zettel_collab::Through;
 
 use crate::approval::{Approver, Deed};
-use crate::audit::VIA_SESSION;
+use crate::audit::via_of;
 use crate::codec::decode;
 use crate::tenancy::ActivityLine;
 use crate::{Channel, Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
@@ -150,8 +150,7 @@ impl Scope {
     /// token.
     pub(crate) fn via(&self) -> (&'static str, Option<ApiTokenId>) {
         let through = self.through();
-        let via = through.map_or(VIA_SESSION, |it| it.via.as_str());
-        (via, through.map(|it| it.token))
+        (via_of(through), through.map(|it| it.token))
     }
 
     /// The line about what this caller is doing, if it is a program that is changing something.

@@ -13,8 +13,9 @@ use uuid::Uuid;
 use zettel_api::{
     AccessListId, ApiTokenId, AuditAction, AuditEntryId, GroupFill, GroupId, GroupName, GroupRule,
     InviteId, InviteRole, PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName,
-    TakeoverReason, TokenScope, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    TakeoverReason, TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
+use zettel_collab::Through;
 
 use crate::DbError;
 pub(crate) use apart::{record_apart, record_edit};
@@ -466,7 +467,12 @@ impl InstanceAudit<'_> {
     }
 }
 
-/// The words of `audit_log.via`.
+/// The words of `audit_log.via`. A program has the word of its [`TokenVia`].
 pub(crate) const VIA_SESSION: &str = "session";
-pub(crate) const VIA_REST: &str = "rest";
-pub(crate) const VIA_MCP: &str = "mcp";
+pub(crate) const VIA_REST: &str = TokenVia::Rest.as_str();
+pub(crate) const VIA_MCP: &str = TokenVia::Mcp.as_str();
+
+/// How `audit_log.via` says that somebody came in: with a program, or without one.
+pub(crate) fn via_of(through: Option<Through>) -> &'static str {
+    through.map_or(VIA_SESSION, |it| it.via.as_str())
+}

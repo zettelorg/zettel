@@ -19,6 +19,7 @@ use zettel_api::{
 
 use super::column::point;
 use super::json::read_blocks;
+use crate::approval::VersionNaming;
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tree::{LivePage, part};
@@ -344,8 +345,11 @@ impl Db {
         .fetch_optional(tx.conn())
         .await?;
         let kept_at = kept_at.ok_or(Refusal::NO_VERSION)?;
-        tx.tell_version_name(&page, kept_at.into(), name.is_some())
-            .await?;
+        let naming = match name {
+            Some(_) => VersionNaming::Given,
+            None => VersionNaming::TakenAway,
+        };
+        tx.tell_version_name(&page, kept_at.into(), naming).await?;
         tx.commit().await
     }
 }

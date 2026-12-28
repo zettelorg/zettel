@@ -5,7 +5,7 @@ use sqlx::PgConnection;
 use zettel_api::{AuditEntryId, UserId, WorkspaceId};
 use zettel_collab::{BodyId, LoggedEdit, Through};
 
-use super::{VIA_SESSION, WorkspaceAudit};
+use super::{VIA_SESSION, WorkspaceAudit, via_of};
 use crate::DbError;
 
 /// Writes what happened to an invite or a public link: the invite ended with the password of whoever made it, or the link
@@ -57,7 +57,7 @@ pub(crate) async fn record_edit(
     .bind(edit.account.0)
     .bind(edit.action.as_str())
     .bind(body.page.0)
-    .bind(through.map_or(VIA_SESSION, |it| it.via.as_str()))
+    .bind(via_of(through))
     .bind(through.map(|it| it.token.0))
     .execute(conn)
     .await?;

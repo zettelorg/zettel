@@ -1,6 +1,7 @@
 //! What becomes of the text of a page, in words.
 
 use zettel_api::Timestamp;
+use zettel_db::approval::VersionNaming;
 use zettel_db::body::Beginning;
 use zettel_doc::blocks::Extent;
 use zettel_tools::words;
@@ -99,11 +100,12 @@ pub(super) fn restored(from: Timestamp, extent: Extent) -> String {
     )
 }
 
-pub(super) fn version_named(at: Timestamp, is_named: bool) -> String {
+pub(super) fn version_named(at: Timestamp, name: VersionNaming) -> String {
     let at = words::to_the_second(at);
-    if is_named {
-        format!("Name the version of a page of {at}")
-    } else {
-        format!("Take the name off the version of a page of {at}, which can be deleted then")
+    match name {
+        VersionNaming::Given => format!("Name the version of a page of {at}"),
+        VersionNaming::TakenAway => {
+            format!("Take the name off the version of a page of {at}, which can be deleted then")
+        }
     }
 }

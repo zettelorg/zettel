@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use zettel_api::{DisplayName, EmailAddress, PageTitle, Timestamp};
-use zettel_db::approval::Shift;
+use zettel_db::approval::{Shift, VersionNaming};
 
 use zettel_db::body::Beginning;
 use zettel_doc::blocks::Extent;
@@ -479,14 +479,14 @@ fn a_restore_says_from_when_the_text_is_and_what_becomes_of_the_page() {
         "Put the text of 2026-12-25 15:04:05 back. Change the text of a page of 12 blocks: 2 removed, \
          and 30 characters are gone. Read by 4 people, 1 of them a guest. Page: Family / Recipes"
     );
-    for (is_named, says) in [
+    for (naming, says) in [
         (
-            true,
+            VersionNaming::Given,
             "Name the version of a page of 2026-12-25 15:04:05. The name is seen by 2 people. \
              Page: Family / Recipes",
         ),
         (
-            false,
+            VersionNaming::TakenAway,
             "Take the name off the version of a page of 2026-12-25 15:04:05, which can be deleted then. \
              The name is seen by 2 people. Page: Family / Recipes",
         ),
@@ -494,7 +494,7 @@ fn a_restore_says_from_when_the_text_is_and_what_becomes_of_the_page() {
         let name = Deed::NameVersion {
             page: at("Family", &["Recipes"]),
             at: since,
-            is_named,
+            name: naming,
             seen_by: people(2, 0),
         };
         assert_eq!(line(&name), says);

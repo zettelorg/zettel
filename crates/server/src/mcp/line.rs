@@ -71,11 +71,11 @@ fn line(deed: &Deed) -> String {
         Deed::NameVersion {
             page,
             at,
-            is_named,
+            name,
             seen_by,
         } => format!(
             "{}. The name is seen by {}. Page: {}",
-            version_named(*at, *is_named),
+            version_named(*at, *name),
             count(*seen_by),
             place(page)
         ),
