@@ -71,7 +71,8 @@ async function sessionOf(page: Page): Promise<Session> {
 async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Made, "reset">> {
   const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
   const plan = await makePage(page, "Plan", general);
-  await makePage(page, "Budget", { in: "page", page_id: plan });
+  const budget = await makePage(page, "Budget", { in: "page", page_id: plan });
+  const notes = await makePage(page, "Notes", general);
   const old = await makePage(page, "Old plan", general);
   // What was put in the trash before the page it is in can only go somewhere else.
   const costs = await makePage(page, "Old costs", { in: "page", page_id: old });
@@ -116,13 +117,51 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   });
   expect(tagged.status).toBe(204);
   await importInto(page, path, general, plan);
+  // Last, because no program may put a page where a public link shows it.
+  const shared = await publish(page, path, { plan, budget, hidden: mine });
   return {
     tag: `/w/family/tags/${tag_id}`,
     invite: pathOf(read(invite.body, "link", "url")),
     page: pageAddress(plan),
     trashed: pageAddress(old),
     restricted: pageAddress(mine),
+    loose: pageAddress(notes),
+    shared,
+    sharedBelow: `${shared}/${budget}`,
+    notShared: `${shared}/${mine}`,
   };
+}
+
+/**
+ * Gives `plan` a public link and answers with its address. The page below it gets something of
+ * every kind to read, with a link to a page that is shared and to one that is not.
+ */
+async function publish(
+  page: Page,
+  path: { workspace_id: string },
+  { plan, budget, hidden }: { plan: string; budget: string; hidden: string },
+): Promise<string> {
+  const markdown = [
+    "## What it costs",
+    "A plan needs **money**, and somebody who _counts_ it. See [the rules](https://example.org/rules).",
+    "- [x] ask for offers\n- [ ] compare them",
+    "> Nothing is paid before the summer.",
+    "| What | How much |\n| --- | --- |\n| Trains | 240 |\n| Beds | 310 |",
+    "```\nsum = 550\n```",
+    `[Plan](zettel:page/${plan})`,
+    `[Presents](zettel:page/${hidden})`,
+  ].join("\n\n");
+  const written = await call(page, `PUT ${W}/pages/{page_id}/markdown`, {
+    path: { ...path, page_id: budget },
+    body: { mode: "replace", markdown, expected: null },
+  });
+  expect(written.status, JSON.stringify(written.body)).toBe(200);
+  const link = await call(page, `POST ${W}/pages/{page_id}/public-link`, {
+    path: { ...path, page_id: plan },
+    body: { shows: "page_and_below", ends_at: null },
+  });
+  expect(link.status, JSON.stringify(link.body)).toBe(201);
+  return pathOf(read(link.body, "address"));
 }
 
 /**

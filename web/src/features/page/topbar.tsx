@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, Globe } from "lucide-react";
 
 import type { PageNode } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { pageRef, spacesQuery, useTree } from "@/features/tree";
+import { pageRef, PUBLIC, PUBLIC_MEANS, spacesQuery, useTree } from "@/features/tree";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { IconButton, Menu, MenuItem } from "@/ui";
+import { Badge, Icon, IconButton, Menu, MenuItem } from "@/ui";
 
 import { crumbsAbove, trail, type Crumb } from "./crumbs";
 import { shownName } from "./names";
@@ -125,5 +125,18 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
         </li>
       </ol>
     </nav>
+  );
+}
+
+/**
+ * Says in the top bar that a public link shows this page: its own, or that of a page above it.
+ * Where room is short, the word is left to screen readers and the globe stands for it.
+ */
+export function PublicBadge() {
+  return (
+    <Badge tone="neutral" title={PUBLIC_MEANS} className="shrink-0 gap-1">
+      <Icon icon={Globe} size="xs" />
+      <span className="sr-only shell:not-sr-only">{PUBLIC}</span>
+    </Badge>
   );
 }

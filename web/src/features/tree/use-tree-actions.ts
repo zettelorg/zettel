@@ -49,8 +49,14 @@ export function useTreeActions(): TreeActions {
             params: { slug, pageRef: pageRef(node) },
           }),
         // A question waits its turn behind the ones before it, also behind one about the same
-        // page: what is asked on screen never changes under the button.
-        ask: (move) => asking.set([...asking.get(), move]),
+        // page: what is asked on screen never changes under the button. The second question
+        // about a move comes right after its first, which is being answered just then.
+        ask: (question) => {
+          const waiting = asking.get();
+          const first = waiting.findIndex((one) => one.move === question.move);
+          const at = first < 0 ? waiting.length : first + 1;
+          asking.set([...waiting.slice(0, at), question, ...waiting.slice(at)]);
+        },
         refused: (error) => showToast({ title: errorMessage(error), tone: "danger" }),
         lost: sayLost,
       }),

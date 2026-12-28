@@ -49,6 +49,7 @@ describe("what the screen makes of what it knows about a page", () => {
       status: "open",
       node: inTree,
       state: { state: "live" },
+      shared: false,
     });
   });
 
@@ -99,6 +100,21 @@ describe("what the screen makes of what it knows about a page", () => {
         asked: { data: undefined, error: down },
       }),
     ).toEqual({ status: "failed", error: down });
+  });
+
+  it("takes the page's own word for whether a public link shows it, which the tree may not have heard", () => {
+    const linked: Page = { ...plan, node: { ...plan.node, is_public: true } };
+    // Nothing announces a link that was made: the tree still has the page as it was.
+    expect(
+      pageView({ id: page_id, node: inTree, asked: { data: linked, error: null } }),
+    ).toMatchObject({ node: inTree, shared: true });
+    // And one that has ended.
+    const marked: PageNode = { ...inTree, is_public: true };
+    expect(
+      pageView({ id: page_id, node: marked, asked: { data: plan, error: null } }),
+    ).toMatchObject({ shared: false });
+    // Until the page has answered, the tree is all that is known.
+    expect(pageView({ id: page_id, node: marked, asked: nothing })).toMatchObject({ shared: true });
   });
 
   it("goes on showing what is known when the server could not be asked again", () => {

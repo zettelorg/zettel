@@ -1,27 +1,30 @@
 import { FileText } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { Inline, Mark, PageId } from "@/api/types";
+import type { PageId } from "@/api/types";
 import { Icon } from "@/ui";
 
-import { addressOf } from "./address";
-import type { BlockSources } from "./sources";
+import { addressOf, fileAddress, pageAddress } from "./address";
+import type { BlockSources, ReadInline, ReadMark } from "./sources";
 
 export const UNTITLED = "Untitled";
 /** What stands for a page that this reader may not open. Its title would tell them of it. */
 export const UNREADABLE = "Page";
+/** What stands for a page that a public link does not show: a visitor is not even given its id. */
+export const NOT_SHARED = "a page that is not shared here";
 /** What stands for a person whose name this reader may not know. */
 const SOMEBODY = "somebody";
 
 interface PageNameProps {
-  page: PageId;
+  /** `null` for a page of which a visitor is told nothing. */
+  page: PageId | null;
   sources: BlockSources;
   className: string;
 }
 
 /** The icon and the title of a page, as a link to it for a reader who may open it. */
 export function PageName({ page, sources, className }: PageNameProps) {
-  const found = sources.page(page);
+  const found = page === null ? null : sources.page(page);
   const icon = (
     <span aria-hidden="true" className="rb-page-icon">
       {found?.icon ?? <Icon icon={FileText} size="sm" className="inline" />}
@@ -31,7 +34,7 @@ export function PageName({ page, sources, className }: PageNameProps) {
     return (
       <span data-unreadable="" className={className}>
         {icon}
-        {UNREADABLE}
+        {page === null ? NOT_SHARED : UNREADABLE}
       </span>
     );
   }
@@ -42,6 +45,10 @@ export function PageName({ page, sources, className }: PageNameProps) {
     </a>
   );
 }
+
+/** A link into this server: to a page or a file that the reader may have, or else its words. */
+const within = (href: string | null, inner: ReactNode): ReactNode =>
+  href === null ? inner : <a href={href}>{inner}</a>;
 
 function linked(href: string, inner: ReactNode, sources: BlockSources): ReactNode {
   const address = addressOf(href, sources);
@@ -56,7 +63,7 @@ function linked(href: string, inner: ReactNode, sources: BlockSources): ReactNod
 }
 
 /** One mark around what the marks before it made. */
-function marked(mark: Mark, inner: ReactNode, sources: BlockSources): ReactNode {
+function marked(mark: ReadMark, inner: ReactNode, sources: BlockSources): ReactNode {
   switch (mark.type) {
     case "bold":
       return <strong>{inner}</strong>;
@@ -70,6 +77,11 @@ function marked(mark: Mark, inner: ReactNode, sources: BlockSources): ReactNode 
       return <code>{inner}</code>;
     case "link":
       return linked(mark.href, inner, sources);
+    // For a visitor a link to a page or a file is no address: the server has looked it up.
+    case "page":
+      return within(pageAddress(mark.page_id, sources), inner);
+    case "file":
+      return within(fileAddress(mark.file_id, sources), inner);
     case "color":
       return (
         <span data-text={mark.text ?? undefined} data-background={mark.background ?? undefined}>
@@ -82,19 +94,24 @@ function marked(mark: Mark, inner: ReactNode, sources: BlockSources): ReactNode 
   }
 }
 
-function Piece({ piece, sources }: { piece: Inline; sources: BlockSources }) {
+/** Whom a mention names: by account for a member, by the place of the name for a visitor. */
+function mentioned(piece: Extract<ReadInline, { type: "mention" }>, sources: BlockSources) {
+  if ("user_id" in piece) return sources.person(piece.user_id);
+  return piece.person === null ? null : sources.mentioned(piece.person);
+}
+
+function Piece({ piece, sources }: { piece: ReadInline; sources: BlockSources }) {
   switch (piece.type) {
-    case "text":
-      return piece.marks.reduce<ReactNode>(
-        (inner, mark) => marked(mark, inner, sources),
-        piece.text,
-      );
+    case "text": {
+      const marks: readonly ReadMark[] = piece.marks;
+      return marks.reduce<ReactNode>((inner, mark) => marked(mark, inner, sources), piece.text);
+    }
     case "line_break":
       return <br />;
     case "mention":
       return (
         <span className="rb-mention">
-          @<bdi>{sources.person(piece.user_id) ?? SOMEBODY}</bdi>
+          @<bdi>{mentioned(piece, sources) ?? SOMEBODY}</bdi>
         </span>
       );
     case "page_link":
@@ -103,7 +120,13 @@ function Piece({ piece, sources }: { piece: Inline; sources: BlockSources }) {
 }
 
 /** A line of text with its marks, mentions and links to pages. */
-export function InlineText({ text, sources }: { text: readonly Inline[]; sources: BlockSources }) {
+export function InlineText({
+  text,
+  sources,
+}: {
+  text: readonly ReadInline[];
+  sources: BlockSources;
+}) {
   // The pieces of a stored text have no names, and their order never changes while it is shown.
   return text.map((piece, at) => <Piece key={at} piece={piece} sources={sources} />);
 }

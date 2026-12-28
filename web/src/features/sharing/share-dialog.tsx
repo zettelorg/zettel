@@ -10,6 +10,7 @@ import { GrantEditor } from "./grant-editor";
 import { GuestInviteDialog, GuestInvites } from "./guest-invites";
 import { atLeastLevel } from "./levels";
 import { isOutOfDate, OutOfDate } from "./out-of-date";
+import { PublicPart } from "./public-link";
 import { useDirectory } from "./queries";
 import { RestrictSection } from "./restrict";
 import { usePageGrants, usePageSharing, type PageSharingState } from "./use-page-sharing";
@@ -79,10 +80,11 @@ interface SharingProps {
   named: string;
   sharing: PageSharing;
   state: PageSharingState;
+  onReachChange: () => void;
 }
 
 /** The list of who can open the page, and for somebody with full access what changes it. */
-function Sharing({ page, named, sharing, state }: SharingProps) {
+function Sharing({ page, named, sharing, state, onReachChange }: SharingProps) {
   const me = useMe();
   const workspace = useWorkspace();
   const people = useDirectory();
@@ -162,6 +164,14 @@ function Sharing({ page, named, sharing, state }: SharingProps) {
           Everyone here can also open the pages under this one, except restricted ones.
         </p>
       )}
+      <PublicPart
+        page={page}
+        named={named}
+        mayChange={mayChange}
+        isPublic={current && state.page.data?.node.is_public === true}
+        onShow={setSecret}
+        onReachChange={onReachChange}
+      />
       {guest !== null && (
         <GuestInviteDialog
           page={page}
@@ -179,7 +189,7 @@ function Sharing({ page, named, sharing, state }: SharingProps) {
   );
 }
 
-function Body({ page, named, state }: Omit<SharingProps, "sharing">) {
+function Body({ page, named, state, onReachChange }: Omit<SharingProps, "sharing">) {
   const { data, error, refetch, isRefetching } = state.access;
   // An answer that says the page is gone outranks the list that was there before it.
   const unknown = data === undefined || errorCode(error) === "not_found";
@@ -187,11 +197,18 @@ function Body({ page, named, state }: Omit<SharingProps, "sharing">) {
     return <Failed error={error} onRetry={() => void refetch()} retrying={isRefetching} />;
   }
   if (data === undefined) return <Loading />;
-  return <Sharing page={page} named={named} sharing={data} state={state} />;
+  return (
+    <Sharing page={page} named={named} sharing={data} state={state} onReachChange={onReachChange} />
+  );
 }
 
 export interface ShareDialogProps {
   page: PageId;
+  /**
+   * A public link was made, changed or ended: other pages are public now, or no longer, and no
+   * event of the workspace says so. Whoever marks pages as public asks for them again.
+   */
+  onReachChange: () => void;
   onClose: () => void;
 }
 
@@ -201,7 +218,7 @@ export interface ShareDialogProps {
  * When the server could not be asked, it says that the list may be out of date and offers no
  * change until it could.
  */
-export function ShareDialog({ page, onClose }: ShareDialogProps) {
+export function ShareDialog({ page, onReachChange, onClose }: ShareDialogProps) {
   const state = usePageSharing(page);
   const title = state.page.data?.node.title;
   const named =
@@ -214,7 +231,7 @@ export function ShareDialog({ page, onClose }: ShareDialogProps) {
       }}
       title={<span className="wrap-anywhere">Share {named}</span>}
     >
-      <Body page={page} named={named} state={state} />
+      <Body page={page} named={named} state={state} onReachChange={onReachChange} />
     </Dialog>
   );
 }

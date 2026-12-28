@@ -36,6 +36,8 @@ export function useBlockSources(
           : { title: node.title, icon: node.icon, href: pagePath(slug, node) };
       },
       person: (id) => names.get(id) ?? null,
+      // A member's text names people by their accounts.
+      mentioned: () => null,
       file: (file_id, disposition) =>
         routeUrl("GET /api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}", {
           path: { ...where, file_id },

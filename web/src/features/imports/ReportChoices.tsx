@@ -12,7 +12,15 @@ import type {
 import { useMe } from "@/app/session";
 import { When } from "@/features/settings";
 import { atLeastLevel } from "@/features/sharing";
-import { isOwnSpace, PagePicker, usePlace, usePlaceState, useSpaces } from "@/features/tree";
+import {
+  asksToPublish,
+  isOwnSpace,
+  PagePicker,
+  PublicConfirm,
+  usePlace,
+  usePlaceState,
+  useSpaces,
+} from "@/features/tree";
 import { useOnePress } from "@/lib/one-press";
 import { Button, Callout, Dialog, FormError } from "@/ui";
 
@@ -274,7 +282,10 @@ interface BeginProps {
 /** The button that starts the import, once, and the way to give the upload up instead. */
 function Begin({ shown, fresh, body, held, onPlaceGone }: BeginProps) {
   const start = useStart(shown);
-  const lostPlace = (error: unknown) => {
+  // What was to be started when the server asked whether anybody may read it by a public link.
+  const [asking, setAsking] = useState<StartImport | null>(null);
+  const refused = (sent: StartImport) => (error: unknown) => {
+    if (asksToPublish(error)) setAsking(sent);
     if (errorCode(error) === "not_found") onPlaceGone();
   };
   // Once, however fast the button is pressed twice: the second request would be refused, and
@@ -282,9 +293,11 @@ function Begin({ shown, fresh, body, held, onPlaceGone }: BeginProps) {
   const press = useOnePress(start.isPending);
   const pages = many(fresh, "page", "pages");
   const tags = body?.tags.length ?? 0;
+  // A question is put to the person in its own dialog, and is no failure of the import.
+  const failed = start.error !== null && !asksToPublish(start.error);
   return (
     <>
-      <FormError>{start.error !== null && start.explain(start.variables, start.error)}</FormError>
+      <FormError>{failed && start.explain(start.variables, start.error)}</FormError>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="primary"
@@ -292,13 +305,23 @@ function Begin({ shown, fresh, body, held, onPlaceGone }: BeginProps) {
           loading={start.isPending}
           disabled={body === null || held || fresh === 0}
           onClick={() => {
-            if (body !== null) press(() => start.mutate(body, { onError: lostPlace }));
+            if (body === null) return;
+            press(() => start.mutate({ body, public: "ask" }, { onError: refused(body) }));
           }}
         >
           {tags === 0 ? `Import ${pages}` : `Import ${pages} with ${many(tags, "tag", "tags")}`}
         </Button>
         <Discard shown={shown} whose="mine" size="lg" disabled={start.isPending} />
       </div>
+      {asking !== null && (
+        <PublicConfirm
+          action="import"
+          named="the imported pages"
+          below={asking.parent.in === "page" ? asking.parent.page_id : null}
+          onConfirm={() => start.confirmed({ body: asking, public: "accept" })}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </>
   );
 }

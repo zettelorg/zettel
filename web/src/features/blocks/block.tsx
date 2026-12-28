@@ -1,16 +1,16 @@
 import { ChevronDown, Info } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
-import type { Block, BlockContent, HeadingLevel, TextKind } from "@/api/types";
+import type { HeadingLevel, TextKind } from "@/api/types";
 import { Icon } from "@/ui";
 
 import { InlineText } from "./inline";
 import { CodeLeaf, FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import type { Look } from "./looks";
-import type { BlockSources } from "./sources";
+import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
-type TextContent = Extract<BlockContent, { type: TextKind }>;
-type LeafContent = Exclude<BlockContent, TextContent>;
+type TextContent = Extract<ReadContent, { type: TextKind }>;
+type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
 type Depths = CSSProperties & { "--rb-indent": number; "--rb-frame-indent"?: number };
@@ -138,7 +138,7 @@ function leaf(content: LeafContent, sources: BlockSources): ReactNode {
 }
 
 export interface BlockViewProps {
-  block: Block;
+  block: ReadBlock;
   /** From `looksOf` over the text the block is in, or `ALONE`. */
   look: Look;
   sources: BlockSources;

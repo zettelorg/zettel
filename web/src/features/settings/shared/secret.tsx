@@ -7,7 +7,7 @@ import { Button, Callout, CopyField, Dialog } from "@/ui";
 import { onSingleClick } from "./once";
 import { formatMoment } from "./time";
 
-export type SecretKind = "invite_link" | "reset_link" | "api_token";
+export type SecretKind = "invite_link" | "reset_link" | "api_token" | "public_link";
 
 /**
  * A link or a token that the server hands out once. It lives in the state of the screen that asked
@@ -17,7 +17,8 @@ export type SecretKind = "invite_link" | "reset_link" | "api_token";
 export interface Secret {
   kind: SecretKind;
   value: string;
-  expiresAt: Timestamp;
+  /** `null` for what works until somebody ends it. */
+  expiresAt: Timestamp | null;
 }
 
 interface SecretTexts {
@@ -44,6 +45,13 @@ const texts: Record<SecretKind, SecretTexts> = {
     once: "This link is shown only this once. Copy it now and give it to the person the account belongs to.",
     lost: "If it gets lost, make another one, which replaces this link.",
     closing: "Close without the link? It cannot be shown again.",
+  },
+  public_link: {
+    title: "Copy the public link",
+    label: "Public link",
+    once: "This address is shown only this once. Copy it now and give it to whoever should read the page. Anybody who has it can read the page, without an account.",
+    lost: "If it gets lost, make a new address for the link. The old one then stops working.",
+    closing: "Close without the address? It cannot be shown again.",
   },
   api_token: {
     title: "Copy your new token",
@@ -109,7 +117,11 @@ function Reveal({ secret, onClose, children }: RevealProps) {
         <CopyField
           label={label}
           value={secret.value}
-          description={`Works until ${formatMoment(secret.expiresAt)}.`}
+          description={
+            secret.expiresAt === null
+              ? "Works until somebody ends it."
+              : `Works until ${formatMoment(secret.expiresAt)}.`
+          }
         />
         {children}
       </div>

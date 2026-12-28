@@ -5,7 +5,9 @@ import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type {
+  PageId,
   ParentRef,
+  PublicConsent,
   RestorePage,
   TrashCursor,
   TrashedPage,
@@ -95,10 +97,17 @@ export const restoreRefusals = refusals(
 );
 
 /** Answers that are a question to the person and not a failure. */
-export type RestoreQuestion = "parent_trashed" | "access_would_change";
+export type RestoreQuestion = "parent_trashed" | "access_would_change" | "would_be_public";
 
-/** What to ask the person after the server asked for more: a place for the page, or their consent. */
-export type RestoreAsk = { ask: "place" } | { ask: "consent"; parent: ParentRef };
+/**
+ * What to ask the person after the server asked for more: a place for the page, their consent to
+ * who can open it there, or to anybody reading it by a public link. `below` is the page it goes
+ * under, where that is known here.
+ */
+export type RestoreAsk =
+  | { ask: "place" }
+  | { ask: "consent"; parent: ParentRef }
+  | { ask: "public"; below: PageId | null };
 
 /** What follows from the server's question about restoring to `to`, or `null` for nothing. */
 export function restoreAsk(question: RestoreQuestion, to: RestorePage): RestoreAsk | null {
@@ -108,17 +117,26 @@ export function restoreAsk(question: RestoreQuestion, to: RestorePage): RestoreA
     case "access_would_change":
       // Only a restore with a place can change who opens the page.
       return to.to === "into" ? { ask: "consent", parent: to.parent } : null;
+    case "would_be_public":
+      // Its old place may have got a link since: where that was is not said here.
+      return {
+        ask: "public",
+        below: to.to === "into" && to.parent.in === "page" ? to.parent.page_id : null,
+      };
   }
 }
 
 function questionIn(error: unknown): RestoreQuestion | null {
   const code = errorCode(error);
-  return code === "parent_trashed" || code === "access_would_change" ? code : null;
+  if (code === "parent_trashed" || code === "access_would_change") return code;
+  return code === "would_be_public" ? code : null;
 }
 
 export interface Restoring {
   page: TrashedPage;
   to: RestorePage;
+  /** The person's yes to a public link showing the page where it goes. Without it the server asks. */
+  public?: PublicConsent;
 }
 
 export interface RestoreEvents {
@@ -131,6 +149,7 @@ export interface RestoreEvents {
 const places: Record<RestoreQuestion, string> = {
   parent_trashed: "The page above it is in the trash too, so it needs a new place.",
   access_would_change: "Putting it there changes who can open it, which has to be agreed to.",
+  would_be_public: "Anybody could read it there by a public link, which has to be agreed to.",
 };
 
 /**
@@ -153,7 +172,7 @@ export function useRestore({ onQuestion, onRestored }: RestoreEvents) {
       try {
         await request(`POST ${W}/pages/{page_id}/restore`, {
           path: { workspace_id: id, page_id: asked.page.id },
-          query: { public: null },
+          query: { public: asked.public ?? null },
           body: asked.to,
         });
       } catch (error) {
@@ -171,7 +190,7 @@ export function useRestore({ onQuestion, onRestored }: RestoreEvents) {
     notDone: ({ page }) => `${sentenceStart(called(page))} was not restored.`,
     known: () => restoreRefusals,
     // A question is put to the person, and is no failure to report a second time.
-    wanted: ["parent_trashed", "access_would_change"],
+    wanted: ["parent_trashed", "access_would_change", "would_be_public"],
     done: (_nothing, { page }) => {
       showToast({ title: `Restored ${called(page)}`, tone: "success" });
       onRestored(page);

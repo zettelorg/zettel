@@ -3,7 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { keys } from "@/api/keys";
-import type { PageNode, PageState, ParentRef, RestorePage, TrashedPage } from "@/api/types";
+import type { PageId, PageNode, PageState, ParentRef, RestorePage, TrashedPage } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Confirm, Failures, When } from "@/features/settings";
 import { atLeastLevel, isOutOfDate, OutOfDate, type Asked } from "@/features/sharing";
@@ -15,13 +15,14 @@ import {
   useRestore,
   type RestoreQuestion,
 } from "@/features/trash";
-import { AccessChangeConfirm } from "@/features/tree";
+import { AccessChangeConfirm, PublicConfirm, unlessAskedToPublish } from "@/features/tree";
 import { Button, Callout } from "@/ui";
 
 type Asking =
   | { kind: "nothing" }
   | { kind: "place" }
   | { kind: "consent"; parent: ParentRef }
+  | { kind: "public"; below: PageId | null; to: RestorePage }
   | { kind: "delete" };
 
 const nothing: Asking = { kind: "nothing" };
@@ -30,7 +31,14 @@ const nothing: Asking = { kind: "nothing" };
 function nextQuestion(question: RestoreQuestion, to: RestorePage): Asking {
   const next = restoreAsk(question, to);
   if (next === null) return nothing;
-  return next.ask === "place" ? { kind: "place" } : { kind: "consent", parent: next.parent };
+  switch (next.ask) {
+    case "place":
+      return { kind: "place" };
+    case "consent":
+      return { kind: "consent", parent: next.parent };
+    case "public":
+      return { kind: "public", below: next.below, to };
+  }
 }
 
 export interface TrashedBannerProps {
@@ -121,12 +129,24 @@ export function TrashedBanner({ node, state, asked }: TrashedBannerProps) {
           action="restore"
           title={page.title}
           destination={asking.parent}
+          // A yes here may bring the question about a public link: that one is asked next.
           onConfirm={() =>
-            restore.confirmed({
-              page,
-              to: { to: "into", parent: asking.parent, access_change: "accept" },
-            })
+            unlessAskedToPublish(
+              restore.confirmed({
+                page,
+                to: { to: "into", parent: asking.parent, access_change: "accept" },
+              }),
+            )
           }
+          onClose={() => setAsking((now) => (now.kind === "consent" ? nothing : now))}
+        />
+      )}
+      {asking.kind === "public" && (
+        <PublicConfirm
+          action="restore"
+          named={called(page)}
+          below={asking.below}
+          onConfirm={() => restore.confirmed({ page, to: asking.to, public: "accept" })}
           onClose={close}
         />
       )}

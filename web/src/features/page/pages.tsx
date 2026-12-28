@@ -12,7 +12,7 @@ import { Recovery } from "@/features/recovery";
 import { Failures } from "@/features/settings";
 import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
 import { PageTags } from "@/features/tags";
-import { pageIdOf, pageRef, useTree } from "@/features/tree";
+import { pageIdOf, pageRef, useReachChanged, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { usePageDirectory } from "./directory";
@@ -22,7 +22,7 @@ import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
 import { PageMenu } from "./page-menu";
 import { Subpages } from "./subpages";
-import { Breadcrumbs } from "./topbar";
+import { Breadcrumbs, PublicBadge } from "./topbar";
 import { TrashedBanner } from "./trashed";
 import { usePageMenu } from "./use-page-menu";
 import { useVisit } from "./use-visit";
@@ -129,7 +129,14 @@ function makerOf(page: Page | undefined, me: UserId): Maker | null {
   return page.created_by?.user_id === me ? "me" : "another";
 }
 
-function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
+interface LivePageProps {
+  node: PageNode;
+  maker: Maker | null;
+  /** Whether a public link shows the page, as far as that is known. */
+  shared: boolean;
+}
+
+function LivePage({ node, maker, shared }: LivePageProps) {
   const editable = atLeastLevel(node.level, "edit");
   const menu = usePageMenu(node);
   const workspace = useWorkspace();
@@ -140,6 +147,7 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
   // It closes when the right goes, and does not come back by itself when that does.
   if (history && !editable) setHistory(false);
   const save = useSaveState(node.id);
+  const reachChanged = useReachChanged();
   return (
     <>
       <TopbarSlot>
@@ -147,7 +155,8 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
         <SaveIndicator page={node.id} />
         <Edited node={node} onHistory={editable ? openHistory : null} />
         <PagePresence page={node.id} />
-        <ShareButton page={node.id} />
+        {shared && <PublicBadge />}
+        <ShareButton page={node.id} onReachChange={reachChanged} />
         <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
       {history && editable && <PageHistory node={node} onClose={() => setHistory(false)} />}
@@ -203,17 +212,18 @@ function TrashedPage({ node, state, asked }: TrashedPageProps) {
 interface OpenPageProps {
   node: PageNode;
   state: PageState;
+  shared: boolean;
   asked: Asked;
   /** The part of the address that stands for the page. */
   address: string;
   maker: Maker | null;
 }
 
-function OpenPage({ node, state, asked, address, maker }: OpenPageProps) {
+function OpenPage({ node, state, shared, asked, address, maker }: OpenPageProps) {
   useAddressOf(node, address);
   switch (state.state) {
     case "live":
-      return <LivePage node={node} maker={maker} />;
+      return <LivePage node={node} maker={maker} shared={shared} />;
     case "trashed":
       return <TrashedPage node={node} state={state} asked={asked} />;
   }
@@ -268,6 +278,7 @@ function PageIn({ view, asked, id, address, maker }: PageInProps) {
         <OpenPage
           node={view.node}
           state={view.state}
+          shared={view.shared}
           asked={asked}
           address={address}
           maker={maker}

@@ -73,6 +73,29 @@ describe("a page in the trash", () => {
     expect(await screen.findByText("Restored “Plan”")).toBeInTheDocument();
   });
 
+  it("asks before it is restored to where a public link shows it, and sends the yes", async () => {
+    const { user, served } = await openTrashed();
+    served.api.mock({
+      [`POST ${P}/restore`]: ({ query }) => {
+        if (query["public"] !== "accept") return apiFailure("would_be_public");
+        served.change(plan);
+        return plan;
+      },
+    });
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    const question = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });
+    expect(question).toHaveTextContent("Anybody with the link of a page above it will be able");
+    // Still in the trash, and nothing is said to have failed.
+    expect(screen.getByText("This page is in the trash")).toBeInTheDocument();
+    expect(screen.queryByText(/was not restored/)).not.toBeInTheDocument();
+    await user.click(within(question).getByRole("button", { name: "Restore and make public" }));
+    expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Plan");
+    expect(served.api.calls(`POST ${P}/restore`)[1]).toMatchObject({
+      query: { public: "accept" },
+      body: { to: "original" },
+    });
+  });
+
   it("stays in the trash on the screen until the server has restored it, and says a refusal", async () => {
     const { user, served } = await openTrashed();
     served.api.mock({ [`POST ${P}/restore`]: () => apiFailure("forbidden") });

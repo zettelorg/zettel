@@ -180,6 +180,19 @@ async fn a_page_says_which_links_show_it() -> Result<()> {
     }
     let member = scope(&db, &world.a.member, world.a.id).await?;
     assert!(!is_public(&member, pages.restricted).await?);
+    // The tree marks the same pages, for whoever reads it.
+    for reader in [&owner, &member] {
+        let nodes = db.tree_page(reader, None).await?.pages;
+        assert!(nodes.iter().any(|node| node.is_public));
+        for node in nodes {
+            assert_eq!(node.is_public, is_public(reader, node.id).await?);
+        }
+    }
+    // While the server has them turned off, no page is public.
+    let without = db.clone().with_public_links(PublicLinksSwitch::Off);
+    let resting = scope(&without, &world.a.owner, world.a.id).await?;
+    let nodes = without.tree_page(&resting, None).await?.pages;
+    assert!(nodes.iter().all(|node| !node.is_public));
     let tree = Tree::new(&test_db, &world.a);
     let page_id = pages.child;
     let deep = tree.page(ParentRef::Page { page_id }, "Deep").await?;

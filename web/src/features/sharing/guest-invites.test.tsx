@@ -34,7 +34,7 @@ function serve(invites: Invite[], more: MockHandlers = {}) {
 
 async function open() {
   const user = userEvent.setup();
-  const view = renderInWorkspace(<ShareButton page={page_id} />);
+  const view = renderInWorkspace(<ShareButton page={page_id} onReachChange={() => undefined} />);
   await user.click(await screen.findByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
   await within(dialog).findByRole("list", { name: "Who can open this page" });

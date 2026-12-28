@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 
 import type { PageId, ParentRef, RestorePage, TrashedPage } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -20,7 +20,7 @@ import {
   pageAccessQuery,
   shownName,
 } from "@/features/sharing";
-import { AccessChangeConfirm } from "@/features/tree";
+import { AccessChangeConfirm, PublicConfirm, unlessAskedToPublish } from "@/features/tree";
 import { Button, MenuItem } from "@/ui";
 
 import { ChoosePlace, type NoWayBack } from "./restore";
@@ -31,6 +31,7 @@ import {
   useDeleteForGood,
   useRestore,
   useTrash,
+  type Restore,
   type RestoreQuestion,
 } from "./use-trash";
 
@@ -38,6 +39,7 @@ type Asking =
   | { kind: "nothing" }
   | { kind: "place"; page: PageId; why: NoWayBack }
   | { kind: "consent"; page: PageId; parent: ParentRef }
+  | { kind: "public"; page: PageId; below: PageId | null; to: RestorePage }
   | { kind: "delete"; page: PageId };
 
 const nothing: Asking = { kind: "nothing" };
@@ -46,9 +48,14 @@ const nothing: Asking = { kind: "nothing" };
 function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage): Asking {
   const next = restoreAsk(question, to);
   if (next === null) return nothing;
-  return next.ask === "place"
-    ? { kind: "place", page, why: "parent_trashed" }
-    : { kind: "consent", page, parent: next.parent };
+  switch (next.ask) {
+    case "place":
+      return { kind: "place", page, why: "parent_trashed" };
+    case "consent":
+      return { kind: "consent", page, parent: next.parent };
+    case "public":
+      return { kind: "public", page, below: next.below, to };
+  }
 }
 
 interface ConsentProps {
@@ -85,6 +92,65 @@ function RestoreConsent({ page, parent, onConfirm, onClose }: ConsentProps) {
   );
 }
 
+interface QuestionsProps {
+  /** The page the question is about, as the list has it now. */
+  asked: TrashedPage;
+  asking: Asking;
+  restore: Restore;
+  remove: ReturnType<typeof useDeleteForGood>;
+  onAsking: Dispatch<SetStateAction<Asking>>;
+}
+
+/** The dialog of what is asked about a page in the trash. Each closes itself, and no other. */
+function Questions({ asked, asking, restore, remove, onAsking }: QuestionsProps) {
+  const close = () => onAsking(nothing);
+  switch (asking.kind) {
+    case "nothing":
+      return null;
+    case "place":
+      return <ChoosePlace page={asked} why={asking.why} restore={restore} onClose={close} />;
+    case "consent":
+      return (
+        <RestoreConsent
+          page={asked}
+          parent={asking.parent}
+          // A yes here may bring the question about a public link: that one is asked next.
+          onConfirm={() =>
+            unlessAskedToPublish(
+              restore.confirmed({
+                page: asked,
+                to: { to: "into", parent: asking.parent, access_change: "accept" },
+              }),
+            )
+          }
+          onClose={() => onAsking((now) => (now.kind === "consent" ? nothing : now))}
+        />
+      );
+    case "public":
+      return (
+        <PublicConfirm
+          action="restore"
+          named={called(asked)}
+          below={asking.below}
+          onConfirm={() => restore.confirmed({ page: asked, to: asking.to, public: "accept" })}
+          onClose={close}
+        />
+      );
+    case "delete":
+      return (
+        <Confirm
+          tone="danger"
+          title={`Delete ${called(asked)} for good?`}
+          description="It is deleted for everybody, with the pages under it. Pages under it that you do not have full access to are kept, and stay in the trash for the people who can open them. This cannot be undone."
+          confirmLabel="Delete for good"
+          change={remove}
+          input={asked}
+          onClose={close}
+        />
+      );
+  }
+}
+
 /** While the trash is empty, loading or could not be loaded, there are no rows to give columns to. */
 const noColumns: Column<TrashedPage>[] = [{ id: "page", header: "Page", cell: () => null }];
 
@@ -107,7 +173,6 @@ export function TrashPage() {
   const reloaded = { ...trash, error: trash.isFetchNextPageError ? null : trash.error };
   // The page a dialog is about, as the list has it now. Gone from the trash, its dialog goes too.
   const asked = "page" in asking ? pages.find(({ id }) => id === asking.page) : undefined;
-  const close = () => setAsking(nothing);
   // While a dialog is open about a page, it says what became of that page itself.
   const failed = restore.failures.filter(({ row }) => row !== asked?.id);
 
@@ -195,31 +260,13 @@ export function TrashPage() {
           />
         )}
       </SettingsPage>
-      {asked !== undefined && asking.kind === "place" && (
-        <ChoosePlace page={asked} why={asking.why} restore={restore} onClose={close} />
-      )}
-      {asked !== undefined && asking.kind === "consent" && (
-        <RestoreConsent
-          page={asked}
-          parent={asking.parent}
-          onConfirm={() =>
-            restore.confirmed({
-              page: asked,
-              to: { to: "into", parent: asking.parent, access_change: "accept" },
-            })
-          }
-          onClose={close}
-        />
-      )}
-      {asked !== undefined && asking.kind === "delete" && (
-        <Confirm
-          tone="danger"
-          title={`Delete ${called(asked)} for good?`}
-          description="It is deleted for everybody, with the pages under it. Pages under it that you do not have full access to are kept, and stay in the trash for the people who can open them. This cannot be undone."
-          confirmLabel="Delete for good"
-          change={remove}
-          input={asked}
-          onClose={close}
+      {asked !== undefined && (
+        <Questions
+          asked={asked}
+          asking={asking}
+          restore={restore}
+          remove={remove}
+          onAsking={setAsking}
         />
       )}
     </div>

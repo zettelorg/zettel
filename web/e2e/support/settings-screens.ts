@@ -99,6 +99,20 @@ export const settingsScreens: readonly Screen[] = [
     name: "revoking",
     open: rowDialog("“Dora”", "Revoke…", "alertdialog"),
   },
+  { route: settings("links") },
+  {
+    route: settings("links"),
+    name: "ending one",
+    open: rowDialog("the link of “Plan”", "End link…", "alertdialog"),
+  },
+  {
+    route: settings("links"),
+    name: "turning them off",
+    open: async (page) => {
+      await page.getByRole("switch", { name: "Allow public links" }).click();
+      return page.getByRole("alertdialog");
+    },
+  },
   { route: settings("tokens") },
   { route: settings("tokens"), name: "new", open: dialogOf("New token") },
   {

@@ -26,9 +26,19 @@ export type PageView =
       status: "open";
       node: PageNode;
       state: PageState;
+      /** Whether a public link shows the page, as far as that is known. */
+      shared: boolean;
     };
 
 const live: PageState = { state: "live" };
+
+/**
+ * Whether a public link shows the page. Nothing in the workspace announces that a link was made
+ * or has ended, so the tree may be behind: the page's own answer, which is asked for whenever
+ * the page is opened, says it where there is one.
+ */
+const isPublic = (node: PageNode, answer: Page | undefined): boolean =>
+  answer?.node.is_public ?? node.is_public;
 
 /**
  * What to draw of a page. Two sources say something about it: the tree, which is there first and
@@ -45,11 +55,11 @@ export function pageView({ id, node, asked }: Known): PageView {
   // The server's last word, whatever was known before it.
   if (error !== null && behaviourOf(error) === "page") return { status: "missing" };
   if (data?.state.state === "trashed") {
-    return { status: "open", node: data.node, state: data.state };
+    return { status: "open", node: data.node, state: data.state, shared: data.node.is_public };
   }
   const known = node ?? data?.node;
   if (known !== undefined) {
-    return { status: "open", node: known, state: live };
+    return { status: "open", node: known, state: live, shared: isPublic(known, data) };
   }
   return error === null ? { status: "loading" } : { status: "failed", error };
 }

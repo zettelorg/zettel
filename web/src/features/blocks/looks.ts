@@ -1,4 +1,6 @@
-import type { Block, BlockColor } from "@/api/types";
+import type { BlockColor } from "@/api/types";
+
+import type { ReadBlock } from "./sources";
 
 /** A callout or a quote that the blocks below it stand in. */
 export interface Frame {
@@ -26,7 +28,7 @@ export const ALONE: Look = { number: null, frame: null, opensFrame: false, endsF
 class Counter {
   private readonly numbers: number[] = [];
 
-  next({ indent, content }: Block): number | null {
+  next({ indent, content }: ReadBlock): number | null {
     if (content.type !== "numbered") {
       this.numbers.length = Math.min(this.numbers.length, indent);
       return null;
@@ -44,7 +46,7 @@ interface Open extends Frame {
   last: number;
 }
 
-function frameOf({ content, indent }: Block, index: number): Open | null {
+function frameOf({ content, indent }: ReadBlock, index: number): Open | null {
   if (content.type === "callout") {
     return { kind: "callout", color: content.color, indent, index, last: index };
   }
@@ -68,7 +70,7 @@ class Frames {
   }
 
   /** The frame that the block at `index` stands in. The block may open one itself. */
-  next(block: Block, index: number): Frame | null {
+  next(block: ReadBlock, index: number): Frame | null {
     while ((this.open.at(-1)?.indent ?? -1) >= block.indent) this.close(this.open.pop());
     const around = this.open.at(-1);
     for (const frame of this.open) frame.last = index;
@@ -88,7 +90,7 @@ class Frames {
  * or the quote it stands in. The rules are the editor's (`editor/flat/outline.ts` and
  * `editor/ui/blocks/frames.ts`), so that a page reads the same where it cannot be changed.
  */
-export function looksOf(blocks: readonly Block[]): Look[] {
+export function looksOf(blocks: readonly ReadBlock[]): Look[] {
   const counter = new Counter();
   const frames = new Frames();
   const drawn = blocks.map((block, index) => ({

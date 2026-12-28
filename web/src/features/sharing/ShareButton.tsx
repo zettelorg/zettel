@@ -13,6 +13,11 @@ const ShareDialog = lazy(async () => ({ default: (await dialog()).ShareDialog })
 
 export interface ShareButtonProps {
   page: PageId;
+  /**
+   * A public link was made, changed or ended in the dialog: this page and the pages below it are
+   * public now, or no longer. Nothing announces that, so whoever marks pages asks for them again.
+   */
+  onReachChange: () => void;
 }
 
 export interface SharingDialogProps extends ShareButtonProps {
@@ -24,10 +29,10 @@ export interface SharingDialogProps extends ShareButtonProps {
  * a page in the sidebar does. Its code is fetched when it is first shown. Not to be offered to a
  * guest.
  */
-export function SharingDialog({ page, onClose }: SharingDialogProps) {
+export function SharingDialog({ page, onReachChange, onClose }: SharingDialogProps) {
   return (
     <Suspense>
-      <ShareDialog page={page} onClose={onClose} />
+      <ShareDialog page={page} onReachChange={onReachChange} onClose={onClose} />
     </Suspense>
   );
 }
@@ -38,11 +43,11 @@ export function SharingDialog({ page, onClose }: SharingDialogProps) {
  * starts anew, closed: a dialog that stayed open across a navigation would carry what was typed
  * and ticked for one page over to the next.
  */
-export function ShareButton({ page }: ShareButtonProps) {
-  return <Share key={page} page={page} />;
+export function ShareButton({ page, onReachChange }: ShareButtonProps) {
+  return <Share key={page} page={page} onReachChange={onReachChange} />;
 }
 
-function Share({ page }: ShareButtonProps) {
+function Share({ page, onReachChange }: ShareButtonProps) {
   const workspace = useWorkspace();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -68,7 +73,9 @@ function Share({ page }: ShareButtonProps) {
       >
         Share
       </Button>
-      {open && <SharingDialog page={page} onClose={() => setOpen(false)} />}
+      {open && (
+        <SharingDialog page={page} onReachChange={onReachChange} onClose={() => setOpen(false)} />
+      )}
     </>
   );
 }

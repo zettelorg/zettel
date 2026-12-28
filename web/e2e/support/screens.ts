@@ -36,6 +36,16 @@ async function share(page: Page): Promise<Locator> {
 
 const onPage = { route: PAGE, address: (made: Made) => made.page };
 
+/** The part of the share dialog about the public link of the page, once it says what the server says. */
+async function publicLink(page: Page): Promise<Locator> {
+  const part = (await share(page)).getByRole("region", { name: "Public link" });
+  await part.getByRole("switch", { name: "Share with a public link" }).waitFor();
+  return part;
+}
+
+/** Nobody is signed in where somebody reads by a public link. */
+const visiting = { who: "nobody" } as const;
+
 export const screens: readonly Screen[] = [
   // ── Before somebody is signed in ────────────────────────────────────────────────────────────────
   { route: "/setup", who: "nobody" },
@@ -55,6 +65,28 @@ export const screens: readonly Screen[] = [
   { route: "/invite", who: "nobody", address: ({ invite }) => invite },
   { route: "/connect", who: "nobody" },
   { route: "/no-workspace", who: "without a workspace" },
+
+  // ── By a public link, without an account ────────────────────────────────────────────────────────
+  { ...visiting, route: "/shared/$secret", address: ({ shared }) => shared },
+  {
+    ...visiting,
+    route: "/shared/$secret",
+    name: "a link that does not work",
+    address: () => `/shared/${"0".repeat(64)}`,
+  },
+  {
+    ...visiting,
+    route: "/shared/$secret/$pageId",
+    address: ({ sharedBelow }) => sharedBelow,
+    // The text of the page, with the words for a link to a page that is not shared.
+    open: (page) => Promise.resolve(page.getByText("a page that is not shared here")),
+  },
+  {
+    ...visiting,
+    route: "/shared/$secret/$pageId",
+    name: "a page that the link does not show",
+    address: ({ notShared }) => notShared,
+  },
 
   // ── The shell ───────────────────────────────────────────────────────────────────────────────────
   { route: "/w/$slug/" },
@@ -177,6 +209,45 @@ export const screens: readonly Screen[] = [
     },
   },
   { ...onPage, name: "share", open: share },
+  {
+    ...onPage,
+    name: "public link",
+    open: async (page) => (await publicLink(page)).getByRole("combobox", { name: "Shows" }),
+  },
+  {
+    ...onPage,
+    name: "no public link",
+    address: ({ loose }) => loose,
+    open: publicLink,
+  },
+  {
+    ...onPage,
+    name: "a new address for the public link",
+    open: async (page) => {
+      await (await publicLink(page)).getByRole("button", { name: "New address…" }).click();
+      return page.getByRole("alertdialog");
+    },
+  },
+  {
+    ...onPage,
+    name: "ending the public link",
+    open: async (page) => {
+      const part = await publicLink(page);
+      await part.getByRole("switch", { name: "Share with a public link" }).click();
+      return page.getByRole("alertdialog");
+    },
+  },
+  {
+    ...onPage,
+    name: "a move that makes it public",
+    address: ({ loose }) => loose,
+    open: async (page) => {
+      await pageMenu(page, "Move to…");
+      const places = page.getByRole("dialog").getByRole("tree", { name: "Where to" });
+      await places.getByRole("treeitem", { name: "Plan", exact: true }).click();
+      return page.getByRole("alertdialog", { name: "Make “Notes” public?" });
+    },
+  },
   {
     ...onPage,
     name: "sharing with somebody",

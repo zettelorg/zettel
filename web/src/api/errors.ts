@@ -35,7 +35,8 @@ export const errorBehaviour = {
   last_full_access: "inline",
   inherited_access_is_wider: "inline",
   access_would_change: "inline",
-  would_be_public: "toast",
+  // A question to the person, which the screen that sent the change puts to them.
+  would_be_public: "inline",
   page_trashed: "toast",
   title_changed: "inline",
   parent_trashed: "inline",

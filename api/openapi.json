@@ -4759,10 +4759,6 @@
               }
             ]
           },
-          "is_public": {
-            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
-            "type": "boolean"
-          },
           "node": {
             "$ref": "#/components/schemas/PageNode"
           },
@@ -4773,8 +4769,7 @@
         "required": [
           "node",
           "state",
-          "created_at",
-          "is_public"
+          "created_at"
         ],
         "type": "object"
       },
@@ -4937,6 +4932,10 @@
           "id": {
             "$ref": "#/components/schemas/PageId"
           },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
           "level": {
             "$ref": "#/components/schemas/AccessLevel",
             "description": "What the reader may do with the page."
@@ -4987,7 +4986,8 @@
           "title",
           "other_names",
           "level",
-          "updated_at"
+          "updated_at",
+          "is_public"
         ],
         "type": "object"
       },

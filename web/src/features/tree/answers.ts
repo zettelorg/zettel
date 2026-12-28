@@ -32,3 +32,16 @@ export function usePageAnswers(): () => PageAnswer {
     };
   }, [store]);
 }
+
+/**
+ * For a screen that made a change of which the workspace's connection says nothing, and after
+ * which pages are marked otherwise in the tree: a public link that was made, changed or ended
+ * shows other pages than before, the page itself and those below it. Call the result once the
+ * server has answered, and the tree is read again.
+ */
+export function useReachChanged(): () => void {
+  const { store } = useLive();
+  return useCallback(() => {
+    store.changedMuch();
+  }, [store]);
+}

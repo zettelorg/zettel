@@ -3,7 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { parseText } from "@/api/boundary";
-import type { Block, BlockContent, Inline, Mark, ThreadId } from "@/api/types";
+import type {
+  Block,
+  BlockContent,
+  Inline,
+  Mark,
+  PublicBlock,
+  PublicContent,
+  ThreadId,
+} from "@/api/types";
 import { aBlock, words } from "@/test/history";
 import { testId } from "@/test/ids";
 
@@ -11,7 +19,7 @@ import { addressOf } from "./address";
 import { Blocks } from "./blocks";
 import { DRAWN_AT_ONCE } from "./drawn";
 import { looksOf } from "./looks";
-import { noSources, type BlockSources } from "./sources";
+import { noSources, type BlockSources, type ReadBlock } from "./sources";
 
 const of = (content: BlockContent, indent = 0): Block => ({ id: null, indent, content });
 
@@ -25,6 +33,7 @@ const sources: BlockSources = {
   page: (id) =>
     id === budget ? { title: "Budget", icon: "💰", href: "/w/family/p/budget" } : null,
   person: (id) => (id === ben ? "Ben" : null),
+  mentioned: (place) => ["Ana"][place] ?? null,
   file: (id, disposition) => `/files/${id}?disposition=${disposition}`,
 };
 
@@ -36,7 +45,7 @@ function aThread(): ThreadId {
 
 const marked = (text: string, ...marks: Mark[]): Inline => ({ type: "text", text, marks });
 
-function show(blocks: Block[], given: BlockSources = sources) {
+function show(blocks: ReadBlock[], given: BlockSources = sources) {
   return render(<Blocks blocks={blocks} sources={given} />);
 }
 
@@ -180,6 +189,89 @@ describe("the blocks of a page, to read", () => {
     await user.click(screen.getByRole("button", { name: "Show 50 more blocks" }));
     expect(container.querySelectorAll(".rb-blk")).toHaveLength(long.length);
     expect(screen.queryByRole("button", { name: /more block/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the blocks of a page, as a visitor of a public link gets them", () => {
+  const shared = (content: PublicContent): PublicBlock => ({ indent: 0, content });
+
+  it("names a page that the link shows, and says of any other only that it is not shared", () => {
+    show([
+      shared({
+        type: "paragraph",
+        text: [
+          { type: "page_link", page_id: budget },
+          { type: "page_link", page_id: null },
+        ],
+      }),
+      shared({ type: "page_link", page_id: budget }),
+      shared({ type: "page_link", page_id: null }),
+    ]);
+    expect(screen.getAllByRole("link", { name: /Budget/ })).toHaveLength(2);
+    // Not a link, and no id that would tell one such page from another.
+    expect(screen.getAllByText("a page that is not shared here")).toHaveLength(2);
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("names a person by the place of the name, and nobody whose name did not come", () => {
+    show([
+      shared({
+        type: "paragraph",
+        text: [
+          { type: "mention", person: 0 },
+          { type: "mention", person: 4 },
+          { type: "mention", person: null },
+        ],
+      }),
+    ]);
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(screen.getAllByText("somebody")).toHaveLength(2);
+  });
+
+  it("leads to a page or a file of the link from the words of a text, and nowhere else", () => {
+    show([
+      shared({
+        type: "paragraph",
+        text: [
+          { type: "text", text: "the budget", marks: [{ type: "page", page_id: budget }] },
+          { type: "text", text: "the secret", marks: [{ type: "page", page_id: secret }] },
+          { type: "text", text: "the photo", marks: [{ type: "file", file_id: photo }] },
+          {
+            type: "text",
+            text: "elsewhere",
+            marks: [{ type: "bold" }, { type: "link", href: "https://example.org" }],
+          },
+        ],
+      }),
+    ]);
+    expect(screen.getByRole("link", { name: "the budget" })).toHaveAttribute(
+      "href",
+      "/w/family/p/budget",
+    );
+    expect(screen.getByText("the secret").closest("a")).toBeNull();
+    expect(screen.getByRole("link", { name: "the photo" })).toHaveAttribute(
+      "href",
+      `/files/${photo}?disposition=inline`,
+    );
+    const outside = screen.getByRole("link", { name: "elsewhere" });
+    expect(outside).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    expect(outside).not.toHaveAttribute("referrerpolicy");
+  });
+
+  it("draws a picture and a file that it may have, and a block that it cannot show without a name", () => {
+    show([
+      shared({ type: "image", file_id: photo, alt: "The garden", width: null }),
+      shared({ type: "image", file_id: null, alt: "", width: null }),
+      shared({ type: "file", file_id: null, name: "lost.pdf" }),
+      shared({ type: "unsupported", text: "To do, doing, done" }),
+    ]);
+    expect(screen.getByRole("img", { name: "The garden" })).toHaveAttribute(
+      "src",
+      `/files/${photo}?disposition=inline`,
+    );
+    expect(screen.getByText("This picture is not here")).toBeInTheDocument();
+    expect(screen.getByText("This file is not here")).toBeInTheDocument();
+    expect(screen.getByText(/To do, doing, done/)).toBeInTheDocument();
   });
 });
 
