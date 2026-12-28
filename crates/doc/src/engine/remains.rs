@@ -69,13 +69,6 @@ impl Remains {
         text
     }
 
-    /// Whether it has ever had one of these clocks, which are sorted.
-    #[must_use]
-    pub fn had(&self, clocks: &[Range<u64>]) -> bool {
-        let mut ranges = self.text.clocks.iter();
-        ranges.any(|range| !within(clocks, range).is_empty())
-    }
-
     /// Which characters of the original these clocks are, as ranges of UTF-16 units. The clocks are
     /// sorted.
     #[must_use]

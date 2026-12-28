@@ -52,12 +52,3 @@ fn what_is_gone_takes_memory_as_well() {
     }
     assert!(remains.bytes() >= before + 400 * size_of::<Range<u64>>());
 }
-
-#[test]
-fn it_knows_what_it_has_ever_had() {
-    let mut remains = remains();
-    let one = |clock: u64| std::iter::once(clock..clock + 1).collect::<Vec<_>>();
-    assert!(remains.had(&one(6)) && !remains.had(&[0..4, 7..8, 9..20]));
-    remains.take_out(std::slice::from_ref(&(0..100)));
-    assert!(remains.is_empty() && remains.had(&one(4)));
-}

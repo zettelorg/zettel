@@ -196,9 +196,10 @@ impl<E: DocEngine> Room<E> {
             return Vec::new();
         };
         let named = rescue.sorted();
-        // Also those of which nothing that is named is left: what went from them was on the author's page.
         let texts = self.notes.of(taken.client);
-        let texts: Vec<_> = texts.filter(|text| text.had(&named)).collect();
+        let texts: Vec<_> = texts
+            .filter(|text| !text.among(&named).is_empty())
+            .collect();
         let (clocks, compared) = arrived(rescue, &taken.added, &texts);
         let read: usize = texts.iter().map(|text| text.bytes()).sum();
         let changed = self.notes.settle(taken.client, &clocks);
