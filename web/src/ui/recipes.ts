@@ -43,9 +43,12 @@ export const scrim =
 export type PopupSide = "top" | "bottom" | "left" | "right";
 export type PopupAlign = "start" | "center" | "end";
 
-/** Where a dialog sits: a sheet at the bottom on narrow screens, high in the window otherwise. */
+/**
+ * Where a dialog sits: a sheet at the bottom on narrow screens, above the bar that a phone has
+ * there, and high in the window otherwise.
+ */
 export const overlayViewport =
-  "fixed inset-0 z-(--layer-overlay) grid items-end justify-items-center p-2 shell:items-start shell:px-4 shell:pt-[11vh] shell:pb-4";
+  "fixed inset-0 z-(--layer-overlay) grid items-end justify-items-center px-2 pt-[max(0.5rem,var(--safe-top))] pb-[max(0.5rem,var(--safe-bottom))] shell:items-start shell:px-4 shell:pt-[11vh] shell:pb-4";
 
 export const overlayPopup =
   "relative flex max-h-full w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-ink shadow-lg outline-none transition-[opacity,translate,scale] duration-(--dur-base) data-starting-style:translate-y-1.5 data-starting-style:scale-[0.985] data-starting-style:opacity-0 data-ending-style:translate-y-1.5 data-ending-style:scale-[0.985] data-ending-style:opacity-0";

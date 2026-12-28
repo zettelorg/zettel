@@ -159,9 +159,39 @@ It costs you this:
 - **Buttons that copy something cannot copy.** Most of them select the text instead and tell you which keys to press. "Copy link"
   in the page tree only says that it did not work.
 - **Single sign-on does not work.** It needs HTTPS.
+- **Zettel cannot be installed as an app.** Browsers offer that only at an address with `https://`.
 - **`ztl`, the command line, wants `--insecure-http`** when you sign in with it.
 
 Everything else is the same, also writing together.
+
+## As an app on a phone or a computer
+
+Zettel can be installed from the browser. It then has an icon of its own and opens in a window of its own, without the address bar,
+where you were last. The window has its own Back and Forward, at the top left or, on a phone, at the top of the sidebar. A link
+to another site opens in the browser. A link to a page of Zettel that somebody sends you opens in the installed app where the
+system does that, as Android does. On an iPhone it opens in Safari.
+
+- **Android:** open Zettel in Chrome, then the menu, then "Add to Home screen" and "Install".
+- **iPhone and iPad:** open Zettel in Safari, then the Share menu, then "Add to Home Screen".
+- **A computer with Chrome or Edge:** the address bar shows a button to install, and the menu has "Install" too.
+- **A Mac with Safari:** the File menu, then "Add to Dock".
+
+Zettel says the same for the browser you are in under your name at the top right, **Profile → Install Zettel**, with a button where
+the browser lets Zettel ask.
+
+It is still the same Zettel, and **it needs a connection**: nothing is kept on the device to read without one. If the connection
+goes while Zettel is open, it says so and keeps what you type until it is back. If there is none when you open it, you see what
+the phone or the browser says about that. There is nothing to update either: the window always shows what the server has. On an
+iPhone the installed app may ask you to sign in once more, because it does not share that with Safari. Removing it from the device
+removes nothing from the server.
+
+For whoever runs the server:
+
+- **It needs HTTPS**, as above. Only on the machine itself, at `http://localhost:8080`, does a browser install without it.
+- **It is installed for one address.** If `ZETTEL_PUBLIC_URL` changes, people install it again from the new one.
+- **A proxy that asks for a sign-in of its own** has to let `/manifest.webmanifest` and the icons beside it through without one:
+  `/icon.svg`, `/icon-192.png`, `/icon-512.png`, `/icon-maskable-512.png` and `/apple-touch-icon.png`. A browser asks for these
+  without the cookies of the person.
 
 ## Stop and start
 

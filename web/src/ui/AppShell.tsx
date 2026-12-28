@@ -93,7 +93,9 @@ function usePanelFocusReturn(hasPanel: boolean, main: { current: HTMLElement | n
   };
 }
 
-const sidebarSurface = "flex h-full min-h-0 flex-col overflow-y-auto bg-sidebar p-2 text-sm";
+/** It reaches three edges of the screen, and keeps what a phone needs of each for itself. */
+const sidebarSurface =
+  "flex h-full min-h-0 flex-col overflow-y-auto bg-sidebar pt-[max(0.5rem,var(--safe-top))] pr-2 pb-[max(0.5rem,var(--safe-bottom))] pl-[max(0.5rem,var(--safe-left))] text-sm";
 
 /**
  * The frame of the app: sidebar, top bar, main area and an optional right-hand panel. It holds
@@ -155,8 +157,14 @@ export function AppShell({
             panel != null && "wide:[--split-min-content:calc(360px+var(--panel-w))]",
           )}
         >
-          <div className="grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)]">
-            <header className="flex h-topbar min-w-0 items-center gap-1.5 px-1.5 shell:px-3">
+          <div
+            className={cx(
+              "grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)] pr-(--safe-right)",
+              // Beside its column the sidebar keeps the left edge of the screen.
+              narrow && "pl-(--safe-left)",
+            )}
+          >
+            <header className="flex h-[calc(var(--topbar-h)+var(--safe-top))] min-w-0 items-center gap-1.5 px-1.5 pt-(--safe-top) shell:px-3">
               {narrow && (
                 <Drawer.Trigger render={<IconButton icon={PanelLeft} label="Open sidebar" />} />
               )}
@@ -167,7 +175,12 @@ export function AppShell({
                 ref={mainRef}
                 id={mainId}
                 tabIndex={-1}
-                className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
+                // The last of a screen ends above the bar at the bottom of a phone, and scrolls
+                // under it on the way there. Under a sheet the panel is the one at the bottom.
+                className={cx(
+                  "min-h-0 min-w-0 flex-1 overflow-y-auto outline-none",
+                  panel == null ? "pb-(--safe-bottom)" : "wide:pb-(--safe-bottom)",
+                )}
               >
                 {children}
               </main>
@@ -175,7 +188,7 @@ export function AppShell({
                 <aside
                   {...panelFocus}
                   aria-label={panelLabel}
-                  className="flex h-[58%] min-h-0 shrink-0 flex-col overflow-hidden rounded-t-lg border-t border-line-strong bg-canvas text-sm wide:h-auto wide:w-panel wide:rounded-none wide:border-t-0 wide:border-l wide:border-line"
+                  className="flex h-[58%] min-h-0 shrink-0 flex-col overflow-hidden rounded-t-lg border-t border-line-strong bg-canvas pb-(--safe-bottom) text-sm wide:h-auto wide:w-panel wide:rounded-none wide:border-t-0 wide:border-l wide:border-line"
                 >
                   {panel}
                 </aside>
