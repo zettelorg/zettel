@@ -109,7 +109,7 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
 1. **The version** comes from the Conventional Commits since then. Below 1.0.0 a `feat` or a `fix` gives the next patch
    (`0.3.1` → `0.3.2`) and a breaking change (`feat!:`) the next minor (`0.4.0`); from 1.0.0 on it is as semver says. The
    first release is `0.1.0`. `release-please-config.json` has these rules, and `.release-please-manifest.json` the last
-   version, which only release-please writes.
+   version, which only release-please writes, as it does `version.txt`.
    The changelog of the first release begins where releases were set up (`bootstrap-sha`). Of the 1,650 commits before
    that, release-please would read the last 500, and even that list is longer than the text of a pull request may be.
    After the first release that line means nothing and can go.
