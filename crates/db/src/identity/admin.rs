@@ -255,7 +255,7 @@ async fn disable(
     forget_own_link(tx.conn(), user).await?;
     forget_links_made_by(tx.conn(), user).await?;
     forget_attempts(tx.conn(), user).await?;
-    end_links_of(tx.conn(), user, LinkEnd::KeeperDisabled, None).await?;
+    end_links_of(tx, user, LinkEnd::KeeperDisabled, None).await?;
     tx.signal(AccountSignal::UserDisabled(user));
     record(tx, admin, InstanceAudit::UserDisabled { user }).await
 }

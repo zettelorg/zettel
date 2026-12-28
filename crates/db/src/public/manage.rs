@@ -1,12 +1,13 @@
 //! Making, changing and ending the public link of a page, for whoever has full access to it.
 
 use sqlx::types::time::OffsetDateTime;
+use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, Made, PageId, PublicLink, PublicLinkId, PublicLinkSecret,
-    PublicLinkSettings,
+    PublicLinkSettings, PublicReach,
 };
 
-use super::ends::end_dead_links;
+use super::ends::{end_dead_links, log_ends};
 use super::overview::{LinkRow, link_columns, link_people};
 use super::switch::require_on;
 use crate::audit::LinkEnd;
@@ -25,9 +26,14 @@ const HAS_NONE: Refusal = Refusal::new(ApiErrorCode::NotFound, "this page has no
 /// for one that has ended since.
 async fn good_link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<PublicLink>, DbError> {
     let workspace = tx.scope().workspace_id();
-    for ended in end_dead_links(tx.conn(), workspace).await? {
-        tx.audit(&ended).await?;
+    let ended = end_dead_links(tx.conn(), workspace).await?;
+    for entry in &ended.log {
+        tx.audit(entry).await?;
     }
+    ended
+        .signals
+        .into_iter()
+        .for_each(|signal| tx.signal(signal));
     link_of(tx, page).await
 }
 
@@ -48,17 +54,14 @@ async fn link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<PublicLink
 
 /// Takes away the link of a page, if it has one.
 async fn end(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
-    let ended = sqlx::query("DELETE FROM public_links WHERE workspace_id = $1 AND page_id = $2")
-        .bind(tx.scope().workspace_id().0)
-        .bind(page.0)
-        .execute(tx.conn())
-        .await?;
-    if ended.rows_affected() == 0 {
-        return Ok(());
-    }
-    let why = LinkEnd::Withdrawn;
-    tx.audit(&WorkspaceAudit::PublicLinkEnded { page, why })
-        .await
+    let ended: Vec<(Uuid, String)> = sqlx::query_as(
+        "DELETE FROM public_links WHERE workspace_id = $1 AND page_id = $2 RETURNING page_id, shows",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.0)
+    .fetch_all(tx.conn())
+    .await?;
+    log_ends(tx, ended, LinkEnd::Withdrawn).await
 }
 
 /// Stores something about the link of a page and puts it into the hands of the caller, who has full access. Returns
@@ -133,6 +136,7 @@ impl Db {
         .await?;
         tx.audit(&WorkspaceAudit::PublicLinkCreated { page, settings })
             .await?;
+        tx.tell_marks(&[(page, settings.shows)]).await?;
         tx.tell_made(Made::PublicLink { public_link_id: id });
         let made = link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
         tx.commit().await?;
@@ -171,6 +175,10 @@ impl Db {
             let changed = take_over(&mut tx, page, settings, None).await?;
             tx.audit(&WorkspaceAudit::PublicLinkChanged { page, settings })
                 .await?;
+            if link.settings.shows != settings.shows {
+                // The pages below are public now, or are not any more.
+                tx.tell_marks(&[(page, PublicReach::PageAndBelow)]).await?;
+            }
             changed
         };
         tx.commit().await?;

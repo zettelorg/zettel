@@ -175,6 +175,58 @@ async fn changes_reach_those_they_concern() -> Result<()> {
     rig.server.stop().await
 }
 
+/// A page is public or not for whoever can open it, and so they are the ones who hear that this has changed.
+#[tokio::test]
+async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_else() -> Result<()>
+{
+    let rig = Rig::start().await?;
+    let (a, pages) = (&rig.world.a, &rig.pages);
+    let mut member = rig.ready(&a.member).await?;
+    let mut owner = rig.ready(&a.owner).await?;
+    let mut guest = rig.ready(&a.guest).await?;
+    let changed = |pages: &[zettel_api::PageId]| {
+        let mut page_ids = pages.to_vec();
+        page_ids.sort();
+        Heard::Event(WorkspaceEvent::PagesChanged { page_ids })
+    };
+    let forever = |shows: &str| json!({ "shows": shows, "ends_at": null });
+
+    // Only the member can open this one. Whoever hears nothing of it hears the next thing first.
+    let link = format!("/pages/{}/public-link", pages.restricted.0);
+    for (method, body) in [
+        (Method::POST, forever("page_and_below")),
+        (Method::DELETE, Value::Null),
+    ] {
+        rig.send_in(&a.member, method, &link, body).await?;
+        assert_eq!(member.next().await?, changed(&[pages.restricted]));
+        let name = json!({ "name": "Another name" });
+        rig.send_in(&a.owner, Method::PATCH, "", name).await?;
+        for client in [&mut member, &mut owner, &mut guest] {
+            let expected = Heard::Event(WorkspaceEvent::WorkspaceChanged);
+            assert_eq!(client.next().await?, expected);
+        }
+    }
+
+    // With the pages below it: each of them to whoever can open that one.
+    let link = format!("/pages/{}/public-link", pages.root.0);
+    let shown = [pages.root, pages.child, pages.extended];
+    for (method, body, heard) in [
+        (Method::POST, forever("page_and_below"), &shown[..]),
+        (Method::PUT, forever("page"), &shown[..]),
+        (Method::DELETE, Value::Null, &shown[..1]),
+    ] {
+        rig.send_in(&a.owner, method, &link, body).await?;
+        for client in [&mut member, &mut owner] {
+            assert_eq!(client.next().await?, changed(heard));
+        }
+    }
+    // The guest can open one of them, and was told of that one twice.
+    for _ in 0..2 {
+        assert_eq!(guest.next().await?, changed(&[pages.extended]));
+    }
+    rig.server.stop().await
+}
+
 #[tokio::test]
 async fn whoever_is_signed_out_is_told_within_a_second() -> Result<()> {
     let rig = Rig::start().await?;
