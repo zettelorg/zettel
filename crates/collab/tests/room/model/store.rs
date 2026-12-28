@@ -8,6 +8,7 @@ use zettel_collab::{
 };
 use zettel_doc::engine::{ClientId, DocEngine, OctoEngine};
 
+use super::programs::commenter;
 use super::steps::Commit;
 use super::world::{Checked, Saving, Work, World};
 use crate::support::db::Db;
@@ -16,6 +17,9 @@ use crate::support::{client as client_of, config};
 
 /// What the server does by itself deletes nothing that anybody has written, whatever it is for.
 fn check_the_server(db: &Db, batch: &Batch) -> Checked {
+    if batch.rows().any(|row| row.author == Some(commenter())) {
+        return Err("the mark of a comment is stored as an edit of who commented".to_owned());
+    }
     if batch.rows().all(|row| row.author.is_some()) {
         return Ok(());
     }

@@ -1,4 +1,4 @@
-import { getSchema } from "@tiptap/core";
+import { getSchema, type JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { type Command, EditorState, TextSelection } from "@tiptap/pm/state";
 
@@ -65,3 +65,37 @@ export function caretOf({ selection }: EditorState): [string | null, number] {
 /** Whether every block is stored with the indent it is shown at. */
 export const hasNoGaps = ({ doc }: EditorState): boolean =>
   readBlocks(doc).every(({ node, indent }) => storedIndent(node) === indent);
+
+/** Somebody, and a comment thread. */
+const SOMEBODY = "0190a1b2-0000-7000-8000-000000000001";
+const THREAD = "0190a1b2-0000-7000-8000-0000000000a1";
+
+/** Two blocks. The first has a comment on a bold word, and the mention `m1` at its end. */
+export const notedBlocks: JSONContent[] = [
+  {
+    type: "textBlock",
+    attrs: { id: "a", indent: 0 },
+    content: [
+      { type: "text", text: "buy " },
+      {
+        type: "text",
+        text: "eggs",
+        marks: [{ type: "bold" }, { type: "comment", attrs: { threadId: THREAD } }],
+      },
+      { type: "text", text: " with ", marks: [{ type: "comment", attrs: { threadId: THREAD } }] },
+      { type: "mention", attrs: { id: "m1", userId: SOMEBODY } },
+    ],
+  },
+  { type: "textBlock", attrs: { id: "b", indent: 0 }, content: [{ type: "text", text: "later" }] },
+];
+
+/** The first line of `notedBlocks`, as `piecesOf` says it. */
+export const notedPieces = ["buy ", "eggs:bold+comment", " with :comment", "@m1"];
+
+/** The pieces of a line: `"word:bold+comment"` for text, and `"@id"` for a mention. */
+export const piecesOf = (line: Node | undefined): string[] =>
+  (line?.children ?? []).map((node) => {
+    if (!node.isText) return `@${String(node.attrs["id"])}`;
+    const marks = node.marks.map((mark) => mark.type.name).toSorted();
+    return [node.text ?? "", ...(marks.length > 0 ? [marks.join("+")] : [])].join(":");
+  });

@@ -222,11 +222,13 @@ impl<E: DocEngine> Rig<E> {
         for frame in &frames {
             match frame {
                 ServerFrame::Log(log) => {
-                    log.entries
-                        .iter()
-                        .for_each(|entry| tab.editor.receive(entry.as_bytes()));
+                    for entry in &log.entries {
+                        tab.editor.receive(entry.as_bytes());
+                    }
                 }
-                ServerFrame::Document(document) => tab.editor.receive(document.update.as_bytes()),
+                ServerFrame::Document(document) => {
+                    tab.editor.receive(document.update.as_bytes());
+                }
                 ServerFrame::Message(_) | ServerFrame::Awareness(_) => {}
             }
         }

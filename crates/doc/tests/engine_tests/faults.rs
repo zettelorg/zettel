@@ -324,7 +324,7 @@ fn a_panic_stays_inside_the_engine() {
 /// Yjs replaces both halves of a character that is cut in two.
 #[test]
 fn a_mark_never_cuts_a_character_in_two() {
-    use zettel_doc::engine::{Anchor, TextRange};
+    use zettel_doc::engine::{Anchor, RangeLimit, TextRange};
 
     let mut engine = OctoEngine::create(client(5), config()).unwrap();
     let update = insert(&mut engine, 0, vec![block("a🔥b").into()]);
@@ -338,8 +338,13 @@ fn a_mark_never_cuts_a_character_in_two() {
         end: behind(3),
     };
     let mark = Mark::plain("bold");
+    let most = RangeLimit {
+        units: 4,
+        texts: 1,
+        overlap: 1,
+    };
     engine
-        .edit(engine.revision(), &Edit::AddMark { range, mark })
+        .edit(engine.revision(), &Edit::AddMark { range, mark, most })
         .unwrap();
     let tree = engine.tree().unwrap();
     assert_eq!(tree.plain_text(), "a🔥b");
