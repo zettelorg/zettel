@@ -240,6 +240,10 @@ impl Known {
         self.marks.extend(other.marks);
         self
     }
+
+    fn is_within(&self, other: &Self) -> bool {
+        self.ids.is_subset(&other.ids) && self.marks.is_subset(&other.marks)
+    }
 }
 
 impl Truth {
@@ -262,17 +266,25 @@ impl Truth {
     }
 
     /// Whether nothing else is stored than in `other`, but for the note that a program asked for something, and what
-    /// the server keeps by itself some time after a text was changed.
+    /// the server does by itself some time after a text was changed: it keeps a version, and what was replaced goes from
+    /// the document.
     pub(super) fn is_unchanged_in(&self, other: &Self) -> bool {
         let programs_did = self.programs_did.clone();
-        *self
-            == Self {
-                programs_did,
-                versions: self.versions.clone(),
-                older: self.older.clone(),
-                edited_with: self.edited_with.clone(),
-                ..other.clone()
-            }
+        let mut texts = other.texts.iter();
+        let has_no_new_text = texts.all(|(page, now)| {
+            let then = self.texts.get(page);
+            then.is_some_and(|then| now.is_within(then))
+        });
+        has_no_new_text
+            && *self
+                == Self {
+                    programs_did,
+                    versions: self.versions.clone(),
+                    older: self.older.clone(),
+                    edited_with: self.edited_with.clone(),
+                    texts: self.texts.clone(),
+                    ..other.clone()
+                }
     }
 
     /// Whether a version of a page was kept, or has gone, since then.
