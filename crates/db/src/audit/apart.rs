@@ -8,9 +8,10 @@ use zettel_collab::{BodyId, LoggedEdit, Through};
 use super::{VIA_SESSION, WorkspaceAudit, via_of};
 use crate::DbError;
 
-/// Writes what happened to an invite or a public link: the invite ended with the password of whoever made it, or the link
-/// with the account of whoever kept it. Why there is no lock is said at `end_all_invites_of`. Without an `actor` nobody
-/// in the workspace did it.
+/// Writes a line for what somebody did who does not hold the lock of the workspace: an invite ended with the password of
+/// whoever made it, a public link with the account of whoever kept it, or an admin of the server took away what the
+/// assistant of the workspace used, or sends its text elsewhere. `crate::write` names the three and says what the line
+/// waits for. Without an `actor` nobody in the workspace did it.
 pub(crate) async fn record_apart(
     conn: &mut PgConnection,
     workspace: WorkspaceId,

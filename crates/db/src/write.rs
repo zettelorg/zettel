@@ -7,27 +7,46 @@
 //!
 //! Every transaction takes its locks in this order, and skips those it does not need:
 //!
-//! 1. `instance_settings`, for whoever claims the server, changes who is an admin or makes a workspace,
+//! 1. `instance_settings`, for whoever claims the server, changes who is an admin or makes a workspace, and
+//!    for an admin of the server who adds, changes or deletes a connection to a provider of language models,
+//!    or notes what a check of one found (`assistant::connections`): they take turns there,
 //! 2. the workspace. One that the transaction makes is no lock to wait for, so it can come after `users`,
 //! 3. `users`,
 //! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
 //!    statement of its own, so that it sees a token that a session made while the reset waited,
 //! 5. `sso_attempts`, `sso_pending_links` and `identities`. All of them belong to an account, and
 //!    whoever changes one that others can see holds that account's lock,
-//! 6. everything else. Spaces, access lists and pages are changed by nobody who does not hold the
+//! 6. the row of a connection in `ai_connections`. The admin of the server who changes or deletes it has
+//!    it `FOR UPDATE` (`assistant::told::lock`), after `instance_settings`. An admin of a workspace who
+//!    chooses it has it `FOR KEY SHARE`, after the workspace, in a statement of its own before the one that
+//!    asks whether it is offered (`assistant::workspace`). After it nobody takes one of the locks above with a
+//!    statement of its own,
+//! 7. everything else. Spaces, access lists and pages are changed by nobody who does not hold the
 //!    workspace's lock, so there is no order to keep among them: one statement may lock lists and pages
 //!    together, as `tree::relabel` does. A write without that lock, such as a visit, therefore changes
-//!    none of the three.
+//!    none of the three. `ai_workspaces` is not among those: see below.
 //!
 //! Before all of these comes the row with the name of the change (see `once`), for which nobody waits but the
 //! same request that arrives a second time. It refers to the account's row, which therefore cannot be deleted
 //! meanwhile. Nobody who changes that row waits for this.
 //!
-//! One transaction breaks the order on purpose. A password reset takes no lock of a workspace (see
-//! `end_all_invites_of`), but the line it writes to a workspace's log refers to the workspace's row,
-//! and so asks for that row after the reset has deleted invites. Deleting the workspace holds the row
-//! and wants the invites. Postgres then undoes one of the two, and [`retry`] runs it again: both
-//! `reset_password` and `delete_workspace` need it.
+//! Three transactions write to the log of a workspace whose lock they do not hold, with
+//! `audit::record_apart`: a password reset, which ends the invites of whoever made them (see
+//! `end_all_invites_of`), the end of public links with the account of whoever kept them (`public::ends`), and an
+//! admin of the server whose change takes a connection or a model away from workspaces, or sends their
+//! text elsewhere (`assistant::told::tell_workspaces`). The last one also deletes the rows of those
+//! workspaces in `ai_workspaces`. So that table is written under two different locks: by the workspace's
+//! own admins under the workspace's lock, and by the admin of the server under the connection's. They meet
+//! at the connection, which is why whoever chooses takes it before they ask anything about it. A new
+//! writer of `ai_workspaces` under the workspace's lock that decides from a row of `ai_connections` or
+//! `ai_models` has to take it as well.
+//!
+//! All three break the order on purpose. The line refers to the workspace's row, and so asks for a share
+//! of that row late: after the reset has deleted invites, after the admin of the server has the connection.
+//! That waits for no writer of the workspace, whose lock leaves the key of the row alone, but it waits
+//! for whoever deletes the workspace, who holds the row and wants the invites, or the rows that say which
+//! connections the workspace may use. Postgres then undoes one of the two, and [`retry`] runs it again:
+//! `reset_password`, `delete_workspace` and every change of a connection need it.
 //!
 //! What is on pages is written by [`ApartTx`], which takes no lock of the workspace.
 
