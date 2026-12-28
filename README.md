@@ -82,6 +82,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
+- [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.
 
 A server describes its API itself, at `/api/docs`.

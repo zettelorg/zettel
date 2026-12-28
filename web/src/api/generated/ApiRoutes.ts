@@ -4,6 +4,15 @@ import type { AccessListId } from "./AccessListId";
 import type { AccountSignIn } from "./AccountSignIn";
 import type { AdminUser } from "./AdminUser";
 import type { AdminWorkspace } from "./AdminWorkspace";
+import type { AiAgreementInput } from "./AiAgreementInput";
+import type { AiCheckInput } from "./AiCheckInput";
+import type { AiConnection } from "./AiConnection";
+import type { AiConnectionId } from "./AiConnectionId";
+import type { AiConnectionInput } from "./AiConnectionInput";
+import type { AiOverview } from "./AiOverview";
+import type { AiSettings } from "./AiSettings";
+import type { AiSettingsInput } from "./AiSettingsInput";
+import type { AiStanding } from "./AiStanding";
 import type { ApiToken } from "./ApiToken";
 import type { ApiTokenId } from "./ApiTokenId";
 import type { Audience } from "./Audience";
@@ -96,6 +105,7 @@ import type { SetGrant } from "./SetGrant";
 import type { SetPublicLinks } from "./SetPublicLinks";
 import type { SignInMethods } from "./SignInMethods";
 import type { Space } from "./Space";
+import type { SpaceAssistantInput } from "./SpaceAssistantInput";
 import type { SpaceEdit } from "./SpaceEdit";
 import type { SpaceId } from "./SpaceId";
 import type { SpaceSharing } from "./SpaceSharing";
@@ -137,12 +147,14 @@ import type { WrittenMarkdown } from "./WrittenMarkdown";
  * What each route takes and answers with. `null` is "none"; a 204 answers with `null`.
  */
 export type ApiRoutes = {
+  "DELETE /api/admin/assistant/connections/{connection_id}": { path: { connection_id: AiConnectionId }; query: null; body: null; response: null };
   "DELETE /api/admin/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
   "DELETE /api/auth/connect": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions/{session_id}": { path: { session_id: SessionId }; query: null; body: null; response: null };
   "DELETE /api/me/sign-in/{provider}": { path: { provider: ProviderKey }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/assistant/agreement": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: RemovedFromGroup };
   "DELETE /api/workspaces/{workspace_id}/imports/{import_id}": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: null; body: null; response: null };
@@ -157,6 +169,7 @@ export type ApiRoutes = {
   "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}": { path: { workspace_id: WorkspaceId; tag_id: TagId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": { path: { workspace_id: WorkspaceId; token_id: ApiTokenId }; query: null; body: null; response: null };
+  "GET /api/admin/assistant": { path: null; query: null; body: null; response: AiOverview };
   "GET /api/admin/audit": { path: null; query: { before: AuditEntryId | null }; body: null; response: AuditPage };
   "GET /api/admin/sso": { path: null; query: null; body: null; response: SsoOverview };
   "GET /api/admin/users": { path: null; query: null; body: null; response: AdminUser[] };
@@ -175,6 +188,8 @@ export type ApiRoutes = {
   "GET /api/shared/{secret}/pages/{page_id}/files/{file_id}": { path: { secret: PublicLinkSecret; page_id: PageId; file_id: FileId }; query: { disposition: FileDisposition | null }; body: null; response: Blob };
   "GET /api/token": { path: null; query: null; body: null; response: CurrentToken };
   "GET /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: WorkspaceSummary };
+  "GET /api/workspaces/{workspace_id}/assistant": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: AiStanding };
+  "GET /api/workspaces/{workspace_id}/assistant/settings": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: AiSettings };
   "GET /api/workspaces/{workspace_id}/audit": { path: { workspace_id: WorkspaceId }; query: { before: AuditEntryId | null }; body: null; response: AuditPage };
   "GET /api/workspaces/{workspace_id}/export": { path: { workspace_id: WorkspaceId }; query: { format: ExportFormat | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/favorites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Favorite[] };
@@ -225,6 +240,8 @@ export type ApiRoutes = {
   "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: PageEdit; response: Page };
   "PATCH /api/workspaces/{workspace_id}/spaces/{space_id}": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SpaceEdit; response: Space };
   "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}": { path: { workspace_id: WorkspaceId; tag_id: TagId }; query: null; body: TagEdit; response: Tag };
+  "POST /api/admin/assistant/connections": { path: null; query: null; body: AiConnectionInput; response: AiConnection };
+  "POST /api/admin/assistant/connections/{connection_id}/check": { path: { connection_id: AiConnectionId }; query: null; body: AiCheckInput; response: null };
   "POST /api/admin/users/{user_id}/reset-link": { path: { user_id: UserId }; query: null; body: null; response: CopyableLink };
   "POST /api/auth/connect": { path: null; query: null; body: ConfirmConnection; response: null };
   "POST /api/auth/invites/accept": { path: null; query: null; body: AcceptInvite; response: WorkspaceSummary };
@@ -261,7 +278,10 @@ export type ApiRoutes = {
   "POST /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: NewSpace; response: Space };
   "POST /api/workspaces/{workspace_id}/tags": { path: { workspace_id: WorkspaceId }; query: null; body: NewTag; response: Tag };
   "POST /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: NewApiToken; response: CreatedApiToken };
+  "PUT /api/admin/assistant/connections/{connection_id}": { path: { connection_id: AiConnectionId }; query: null; body: AiConnectionInput; response: AiConnection };
   "PUT /api/me/password": { path: null; query: null; body: ChangePassword; response: null };
+  "PUT /api/workspaces/{workspace_id}/assistant/agreement": { path: { workspace_id: WorkspaceId }; query: null; body: AiAgreementInput; response: null };
+  "PUT /api/workspaces/{workspace_id}/assistant/settings": { path: { workspace_id: WorkspaceId }; query: null; body: AiSettingsInput; response: null };
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: null };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetGrant; response: null };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: WriteBody; response: WrittenBody };
@@ -273,4 +293,5 @@ export type ApiRoutes = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
   "PUT /api/workspaces/{workspace_id}/public-links": { path: { workspace_id: WorkspaceId }; query: null; body: SetPublicLinks; response: null };
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SetGrant; response: null };
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SpaceAssistantInput; response: Space };
 };

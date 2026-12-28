@@ -2,6 +2,7 @@
 //! database, cloned from the migrated template (`zettel_test_support::TestDb`), and ends with
 //! `db.close().await`, which drops it.
 
+mod assistant;
 mod content;
 mod described;
 mod errors;

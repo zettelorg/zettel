@@ -1,0 +1,111 @@
+import { Layers } from "lucide-react";
+import { useState } from "react";
+
+import type { Space, SpaceAssistant, UserId } from "@/api/types";
+import { useMe, useWorkspace } from "@/app/session";
+import {
+  Confirm,
+  Failures,
+  ListSection,
+  RowTitle,
+  Section,
+  type Column,
+} from "@/features/settings";
+import { atLeastLevel } from "@/features/sharing";
+import { Badge, Button } from "@/ui";
+
+import { useOpenSpace, useSpaces } from "./use-assistant";
+
+function kindOf({ kind }: Space, me: UserId): string {
+  if (kind.kind === "team") return "Team space";
+  return kind.owner === me ? "Your private space" : "A private space";
+}
+
+/** Whether the reader decides about a space: with full access, and about a private one its owner. */
+export function decides({ kind, level }: Space, me: UserId): boolean {
+  return atLeastLevel(level, "full") && (kind.kind === "team" || kind.owner === me);
+}
+
+const words: Record<SpaceAssistant, string> = { open: "Open", closed: "Closed" };
+
+/** What is asked before a space is opened: it is the reader's own, or that of others as well. */
+function openQuestion(space: Space, workspace: string) {
+  const isPrivate = space.kind.kind === "private";
+  return {
+    title: isPrivate
+      ? "Open your private space to the assistant?"
+      : `Open “${space.name}” to the assistant?`,
+    description: isPrivate
+      ? "When you ask the assistant something, it may read your private pages and send them to the provider. It reads them for nobody else. You can close it again at any time, but what was sent before stays with the provider."
+      : `The assistant of ${workspace} may read its pages for everybody who can open them, and send them to the provider. You can close it again at any time, but what was sent before stays with the provider.`,
+    confirmLabel: "Open to the assistant",
+  };
+}
+
+/** The spaces that the reader can open, and whether the assistant may read each. */
+export function Spaces() {
+  const me = useMe();
+  const { name: workspace } = useWorkspace();
+  const spaces = useSpaces();
+  const change = useOpenSpace();
+  const [asking, setAsking] = useState<Space | null>(null);
+  const columns: Column<Space>[] = [
+    {
+      id: "name",
+      header: "Space",
+      cell: (space) => <RowTitle title={space.name} detail={kindOf(space, me.user_id)} />,
+    },
+    {
+      id: "assistant",
+      header: "To the assistant",
+      cell: ({ assistant }) => (
+        <Badge tone={assistant === "open" ? "ok" : "neutral"}>{words[assistant]}</Badge>
+      ),
+    },
+  ];
+  return (
+    <Section
+      title="Spaces it may read"
+      description="Team spaces are open to the assistant until somebody with full access closes them. A private space is closed until its owner opens it, and nobody else is told. The assistant never reads for you what you cannot open yourself."
+    >
+      <Failures of={change.failures} />
+      <ListSection
+        query={spaces}
+        what="the spaces"
+        caption={`Spaces of ${workspace}, and whether the assistant may read them`}
+        columns={columns}
+        rowKey={(space) => space.id}
+        actions={(space) =>
+          decides(space, me.user_id) && (
+            <Button
+              size="sm"
+              loading={change.pending(space.id)}
+              aria-label={space.assistant === "open" ? `Close ${space.name}` : `Open ${space.name}`}
+              onClick={() =>
+                space.assistant === "open"
+                  ? change.mutate({ space, to: "closed" })
+                  : setAsking(space)
+              }
+            >
+              {space.assistant === "open" ? "Close" : "Open…"}
+            </Button>
+          )
+        }
+        empty={{
+          icon: Layers,
+          title: "No spaces you can open",
+          description: `When somebody shares a space of ${workspace} with you, it shows up here.`,
+        }}
+      />
+      {asking !== null && (
+        <Confirm
+          tone="default"
+          {...openQuestion(asking, workspace)}
+          change={change}
+          input={{ space: asking, to: "open" }}
+          onClose={() => setAsking(null)}
+        />
+      )}
+    </Section>
+  );
+}

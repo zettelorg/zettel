@@ -13,8 +13,14 @@ workspace = true
 # Neither the server nor the database, and nothing that knows what a page is.
 [dependencies]
 anthropic = { workspace = true }
+http-body-util = { workspace = true }
+reqwest = { workspace = true, features = ["rustls-no-provider"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "time"] }
 url = { workspace = true }
+zettel-tls = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
-tokio = { workspace = true, features = ["time"] }
+zettel-ai-mock = { workspace = true }

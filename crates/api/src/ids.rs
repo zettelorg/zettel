@@ -71,6 +71,11 @@ wire_id! {
 }
 
 wire_id! {
+    /// A connection to a provider of language models.
+    AiConnectionId
+}
+
+wire_id! {
     /// An older version of a page.
     VersionId
 }
@@ -96,6 +101,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     FileId::export_all(config)?;
     TagId::export_all(config)?;
     ImportId::export_all(config)?;
+    AiConnectionId::export_all(config)?;
     PublicLinkId::export_all(config)?;
     TokenActivityId::export_all(config)?;
     VersionId::export_all(config)

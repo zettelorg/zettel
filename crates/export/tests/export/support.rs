@@ -5,8 +5,8 @@ use uuid::Uuid;
 use zettel_api::{
     AccessLevel, Block, BlockColor, DisplayName, EditedThrough, Editor, ExportFormat, FileId,
     FileKind, FileName, OtherName, Page, PageId, PageNode, PageState, PageTitle, Person, Placement,
-    Position, Space, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, TagName, Timestamp,
-    UserId, WorkspaceId, WorkspaceName,
+    Position, Space, SpaceAssistant, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
+    TagName, Timestamp, UserId, WorkspaceId, WorkspaceName,
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{
@@ -157,6 +157,7 @@ pub(crate) fn space(number: u128, name: &str) -> Space {
         icon: None,
         position: Position::try_from(format!("a{number}")).unwrap(),
         level: AccessLevel::View,
+        assistant: SpaceAssistant::Open,
     }
 }
 

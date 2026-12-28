@@ -27,7 +27,7 @@ enum Second {
 
 /// Routes that take no notice of a key, with the status of the second answer. Setting the server up has its test
 /// in `http_rules/once.rs`.
-const NOT_TOLD: [(&str, StatusCode, Second); 4] = [
+const NOT_TOLD: [(&str, StatusCode, Second); 5] = [
     // Whoever signs in is known only afterwards. The one before is a session that nobody holds.
     ("POST /api/auth/login", StatusCode::OK, Second::ASession),
     // Signed out is signed out.
@@ -47,6 +47,12 @@ const NOT_TOLD: [(&str, StatusCode, Second); 4] = [
         "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit",
         StatusCode::NO_CONTENT,
         Second::ATime,
+    ),
+    // One runs at a time, and what it finds out is the same twice.
+    (
+        "POST /api/admin/assistant/connections/{connection_id}/check",
+        StatusCode::NO_CONTENT,
+        Second::Nothing,
     ),
 ];
 

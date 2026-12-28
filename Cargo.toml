@@ -63,6 +63,8 @@ disallowed_types = "deny"
 
 [workspace.dependencies]
 # Bump versions here, never in a member crate. Renovate keeps them current.
+zettel-ai = { path = "crates/ai" }
+zettel-ai-mock = { path = "crates/ai-mock" }
 zettel-api = { path = "crates/api" }
 zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
@@ -123,6 +125,7 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 # --- data + errors ---
 bytes = "1.12.2"
+http-body-util = "0.1.5"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # Says which field of a request body was refused.

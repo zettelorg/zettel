@@ -48,8 +48,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
-- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. Nothing
-  uses it yet. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
+- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
+  it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
+  the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
   (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
   `api/openapi.json` when it starts, so a new route needs no code here, but its line in
@@ -59,7 +60,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
-  public link gets), and one for the handlers of each area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
+  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
   until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
@@ -225,6 +227,8 @@ one transaction that commits: a second one would be told that it is done.
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
+   It asks for its answer plain, as gzip and as brotli in turn, as a browser does, and unpacks it (`Packing` in
+   `tests/http/support.rs`): an answer that is a stream of its own has to stand a compression that reads it.
    Every change is sent twice with one `Change-Key` (`sweep/once.rs`): a route that does not answer `already_done` then
    needs a line in `NOT_TOLD` that says why.
    A route that only reads, a search by POST included, gets its rule in `tests/http/leaks/` if it brings a new

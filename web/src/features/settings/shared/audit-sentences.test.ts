@@ -41,6 +41,36 @@ describe("what the audit log says", () => {
       "Cy became a server admin through a group at the sign-in provider.",
     ],
     ["sso_admin_revoked", null, "Cy stopped being a server admin through the sign-in provider."],
+    [
+      "ai_connection_added",
+      "Claude (https://api.example.org)",
+      "Ana connected a provider of language models: Claude (https://api.example.org).",
+    ],
+    [
+      "ai_connection_changed",
+      "Claude (https://api.example.org)",
+      "Ana changed a connection to a provider of language models: Claude (https://api.example.org).",
+    ],
+    ["ai_connection_key_changed", "Claude", "Ana changed the key of the connection Claude."],
+    ["ai_connection_deleted", "Claude", "Ana deleted the connection Claude."],
+    [
+      "assistant_switched_on",
+      "large (https://api.example.org)",
+      "Ana switched the assistant on. It uses large (https://api.example.org).",
+    ],
+    ["assistant_switched_off", null, "Ana switched the assistant off."],
+    [
+      "assistant_taken_away",
+      "large (https://api.example.org)",
+      "A server admin took away what the assistant used: large (https://api.example.org). It is off until an admin of this workspace chooses again.",
+    ],
+    [
+      "assistant_moved",
+      "large (http://192.168.1.20:11434)",
+      "A server admin gave the assistant's connection another address. It uses large (http://192.168.1.20:11434) now, and everybody is asked again before their text goes there.",
+    ],
+    ["space_opened_to_assistant", null, "Ana opened a space to the assistant."],
+    ["space_closed_to_assistant", null, "Ana closed a space to the assistant."],
     ["workspace_renamed", "The Smiths", "Ana renamed the workspace to The Smiths."],
     ["member_joined", "member", "Cy joined as a member."],
     ["member_joined", "admin", "Cy joined as an admin."],
@@ -123,7 +153,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(54);
+    expect(Object.keys(sentences)).toHaveLength(64);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([
@@ -166,6 +196,8 @@ describe("what the audit log says", () => {
     ["space_renamed", "Ana renamed a space you cannot open."],
     ["space_deleted", "Ana deleted a space you cannot open."],
     ["space_access_changed", "Ana changed who can open a space you cannot open."],
+    ["space_opened_to_assistant", "Ana opened a space you cannot open to the assistant."],
+    ["space_closed_to_assistant", "Ana closed a space you cannot open to the assistant."],
   ])("does not name a space that is hidden from the reader: %s", (action, text) => {
     expect(told(action, { subject: null, subject_name: null, detail: null })).toBe(text);
   });
