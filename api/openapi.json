@@ -7115,6 +7115,10 @@
                 ],
                 "type": "string"
               },
+              "level": {
+                "$ref": "#/components/schemas/AccessLevel",
+                "description": "What the caller may do with the page. Ending its link takes `full`, from an admin too."
+              },
               "page_id": {
                 "$ref": "#/components/schemas/PageId"
               },
@@ -7125,6 +7129,7 @@
             "required": [
               "page_id",
               "title",
+              "level",
               "kind"
             ],
             "type": "object"

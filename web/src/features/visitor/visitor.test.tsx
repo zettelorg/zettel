@@ -3,69 +3,14 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { parseText } from "@/api/boundary";
-import type { PublicLinkSecret, PublicPage, PublicPageRef } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { whenTestEnds } from "@/test/rest";
 
 import { hrefOf, isVisit, visitOf } from "./address";
-import { VisitorApp } from "./app";
 import { Reading } from "./page";
 import { pageQuery, visitorClient } from "./queries";
-
-const S = "/api/shared/{secret}";
-
-function aSecret(text: string): PublicLinkSecret {
-  const secret = parseText("PublicLinkSecret", text);
-  if (secret === null) throw new Error("that is no secret of a link");
-  return secret;
-}
-
-const secret = aSecret("ab".repeat(32));
-const plan = testId("PageId", 1);
-const costs = testId("PageId", 2);
-const photo = testId("FileId", 1);
-
-const ref = (page_id: PublicPageRef["page_id"], title: string): PublicPageRef => ({
-  page_id,
-  title,
-  icon: null,
-});
-
-/** "Plan", the page that the link was made for, with the pages below it. */
-function shared(changes: Partial<PublicPage> = {}): PublicPage {
-  return {
-    page: ref(plan, "Plan"),
-    path: [],
-    shows: "page_and_below",
-    blocks: [
-      {
-        indent: 0,
-        content: {
-          type: "paragraph",
-          text: [{ type: "text", text: "We leave at nine", marks: [] }],
-        },
-      },
-    ],
-    linked: [],
-    people: [],
-    files: [],
-    ...changes,
-  };
-}
-
-/** "Costs", below "Plan". */
-const below = (): PublicPage => shared({ page: ref(costs, "Costs"), path: [ref(plan, "Plan")] });
-
-/** Opens the browser at an address, as somebody does who was sent it. */
-function open(pathname: string) {
-  window.history.replaceState(null, "", pathname);
-  whenTestEnds(() => {
-    window.history.replaceState(null, "", "/");
-  });
-  return render(<VisitorApp />);
-}
+import { below, costs, open, photo, plan, ref, S, secret, shared } from "./testing";
 
 describe("the address of a public link", () => {
   it("is the visitor's for everything under /shared/", () => {
@@ -112,6 +57,12 @@ describe("a page of a public link", () => {
       `/shared/${secret}/${costs}`,
     );
     expect(screen.getByText("Public page")).toBeInTheDocument();
+    // Whose words these are comes before any of them.
+    const whose = screen.getByText(
+      "Somebody shared this page by a link. They wrote it, not this site.",
+    );
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(whose.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByRole("contentinfo")).toHaveTextContent(
       "Anybody who has its address can read it, without an account.",
     );

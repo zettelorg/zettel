@@ -35,6 +35,7 @@ const sources: BlockSources = {
   person: (id) => (id === ben ? "Ben" : null),
   mentioned: (place) => ["Ana"][place] ?? null,
   file: (id, disposition) => `/files/${id}?disposition=${disposition}`,
+  leaving: () => "plain",
 };
 
 function aThread(): ThreadId {
@@ -315,7 +316,46 @@ describe("where a link in a text leads", () => {
     [`zettel:page/${budget}`, { href: "/w/family/p/budget", isOutside: false }],
     [`zettel:file/${photo}`, { href: `/files/${photo}?disposition=inline`, isOutside: false }],
   ])("%s is drawn as a link", (href, address) => {
-    expect(addressOf(href, sources)).toEqual(address);
+    expect(addressOf(href, sources)).toEqual({ ...address, leavesFor: null });
+  });
+
+  const told: BlockSources = { ...sources, leaving: () => "marked" };
+
+  it("marks a link to another site as leaving for a reader who is told so, and for nobody else", () => {
+    const line = (href: string): ReadBlock[] => [
+      of({ type: "paragraph", text: [marked("Sign in again", { type: "link", href })] }),
+    ];
+    // Somebody who reads what the people of their workspace wrote: as it always was.
+    const member = show(line("https://example.org/a"));
+    const plain = screen.getByRole("link", { name: "Sign in again" });
+    expect(plain.outerHTML).toBe(
+      '<a href="https://example.org/a" target="_blank" rel="noopener noreferrer nofollow">Sign in again</a>',
+    );
+    member.unmount();
+
+    // The host as the browser asks for it, whatever the words of the link say and however it is
+    // written: letters that only look like others are spelled out.
+    show(line("https://b\u00fccher.example.org/a"), told);
+    const leaving = screen.getByRole("link", { name: /^Sign in again/ });
+    expect(leaving).toHaveTextContent(
+      "Sign in again (leaves this site for xn--bcher-kva.example.org)",
+      { normalizeWhitespace: false },
+    );
+    expect(leaving).toHaveAttribute("target", "_blank");
+    expect(leaving).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    expect(leaving.querySelector("svg.rb-leaves")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it.each([
+    ["mailto:ana@example.org", "marked"],
+    [`zettel:page/${budget}`, "refused"],
+  ] as const)("says nothing of leaving about %s, which leads to no other site", (href, leaving) => {
+    const address = addressOf(href, { ...sources, leaving: () => leaving });
+    expect(address).toMatchObject({ isOutside: false, leavesFor: null });
+  });
+
+  it("draws an address of the web that the reader is not to get as its words", () => {
+    expect(addressOf("https://example.org/a", { ...sources, leaving: () => "refused" })).toBeNull();
   });
 
   it.each([

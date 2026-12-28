@@ -18,7 +18,7 @@ import {
   type Asked,
 } from "@/features/sharing";
 import { PageTags } from "@/features/tags";
-import { pageIdOf, pageRef, useReachChanged, useTree } from "@/features/tree";
+import { pageIdOf, pageRef, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { usePageDirectory } from "./directory";
@@ -138,11 +138,9 @@ function makerOf(page: Page | undefined, me: UserId): Maker | null {
 interface LivePageProps {
   node: PageNode;
   maker: Maker | null;
-  /** Whether a public link shows the page, as far as that is known. */
-  shared: boolean;
 }
 
-function LivePage({ node, maker, shared }: LivePageProps) {
+function LivePage({ node, maker }: LivePageProps) {
   const editable = atLeastLevel(node.level, "edit");
   const menu = usePageMenu(node);
   const workspace = useWorkspace();
@@ -153,7 +151,6 @@ function LivePage({ node, maker, shared }: LivePageProps) {
   // It closes when the right goes, and does not come back by itself when that does.
   if (history && !editable) setHistory(false);
   const save = useSaveState(node.id);
-  const reachChanged = useReachChanged();
   return (
     <>
       <TopbarSlot>
@@ -161,8 +158,9 @@ function LivePage({ node, maker, shared }: LivePageProps) {
         <SaveIndicator page={node.id} />
         <Edited node={node} onHistory={editable ? openHistory : null} />
         <PagePresence page={node.id} />
-        {shared && <PublicBadge besideShare={offersSharing(workspace.role)} />}
-        <ShareButton page={node.id} isPublic={shared} onReachChange={reachChanged} />
+        {/* The node that the row of the tree draws its mark from: the two cannot differ. */}
+        {node.is_public && <PublicBadge besideShare={offersSharing(workspace.role)} />}
+        <ShareButton page={node.id} isPublic={node.is_public} />
         <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
       {history && editable && <PageHistory node={node} onClose={() => setHistory(false)} />}
@@ -218,18 +216,17 @@ function TrashedPage({ node, state, asked }: TrashedPageProps) {
 interface OpenPageProps {
   node: PageNode;
   state: PageState;
-  shared: boolean;
   asked: Asked;
   /** The part of the address that stands for the page. */
   address: string;
   maker: Maker | null;
 }
 
-function OpenPage({ node, state, shared, asked, address, maker }: OpenPageProps) {
+function OpenPage({ node, state, asked, address, maker }: OpenPageProps) {
   useAddressOf(node, address);
   switch (state.state) {
     case "live":
-      return <LivePage node={node} maker={maker} shared={shared} />;
+      return <LivePage node={node} maker={maker} />;
     case "trashed":
       return <TrashedPage node={node} state={state} asked={asked} />;
   }
@@ -284,7 +281,6 @@ function PageIn({ view, asked, id, address, maker }: PageInProps) {
         <OpenPage
           node={view.node}
           state={view.state}
-          shared={view.shared}
           asked={asked}
           address={address}
           maker={maker}

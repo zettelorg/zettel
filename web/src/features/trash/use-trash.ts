@@ -17,7 +17,13 @@ import type {
 import { useWorkspace } from "@/app/session";
 import { refusals } from "@/features/settings";
 import { useSureChange } from "@/features/sharing";
-import { called, sentenceStart, useWorkspaceEvents } from "@/features/tree";
+import {
+  belowPage,
+  called,
+  sentenceStart,
+  useWorkspaceEvents,
+  type PublicPlace,
+} from "@/features/tree";
 
 export { called };
 import { showToast } from "@/ui";
@@ -101,16 +107,19 @@ export type RestoreQuestion = "parent_trashed" | "access_would_change" | "would_
 
 /**
  * What to ask the person after the server asked for more: a place for the page, their consent to
- * who can open it there, or to anybody reading it by a public link. `below` is the page it goes
- * under, where that is known here.
+ * who can open it there, or to anybody reading it by a public link. `place` is where it goes.
  */
 export type RestoreAsk =
   | { ask: "place" }
   | { ask: "consent"; parent: ParentRef }
-  | { ask: "public"; below: PageId | null };
+  | { ask: "public"; place: PublicPlace };
 
-/** What follows from the server's question about restoring to `to`, or `null` for nothing. */
-export function restoreAsk(question: RestoreQuestion, to: RestorePage): RestoreAsk | null {
+/** What follows from the server's question about restoring `page` to `to`, or `null` for nothing. */
+export function restoreAsk(
+  question: RestoreQuestion,
+  page: PageId,
+  to: RestorePage,
+): RestoreAsk | null {
   switch (question) {
     case "parent_trashed":
       return { ask: "place" };
@@ -118,10 +127,11 @@ export function restoreAsk(question: RestoreQuestion, to: RestorePage): RestoreA
       // Only a restore with a place can change who opens the page.
       return to.to === "into" ? { ask: "consent", parent: to.parent } : null;
     case "would_be_public":
-      // Its old place may have got a link since: where that was is not said here.
+      // Its old place may have got a link since it left: the page itself knows where that was.
+      if (to.to === "original") return { ask: "public", place: { at: "old_place", of: page } };
       return {
         ask: "public",
-        below: to.to === "into" && to.parent.in === "page" ? to.parent.page_id : null,
+        place: belowPage(to.parent.in === "page" ? to.parent.page_id : null),
       };
   }
 }

@@ -140,3 +140,36 @@ fn who_is_mentioned_and_what_is_commented_on_is_a_name_and_plain_words() {
         ])
     );
 }
+
+/// One address and whether it leads into the app of this server, for a server at `origin`.
+#[derive(serde::Deserialize)]
+struct InsideCase {
+    address: String,
+    inside: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct InsideCases {
+    origin: String,
+    cases: Vec<InsideCase>,
+}
+
+/// The page of a visitor refuses to draw such a link too, should one ever get there. Its rule is tested with the same
+/// file (`web/src/features/visitor/leaving.test.tsx`), so the two cannot come apart without one of the tests failing.
+#[test]
+fn the_browser_knows_the_same_addresses_as_leading_inside() {
+    let cases = include_str!("../../../../web/src/features/visitor/leads-inside.json");
+    let InsideCases { origin, cases } = serde_json::from_str(cases).unwrap();
+    assert_eq!(origin, OWN);
+    let known = Known::new(OWN, (&[], &[], &[])).unwrap();
+    assert!(cases.len() > 40, "{} cases", cases.len());
+    let ours: Vec<_> = cases
+        .iter()
+        .map(|case| (case.address.as_str(), known.leads_inside(&case.address)))
+        .collect();
+    let theirs: Vec<_> = cases
+        .iter()
+        .map(|case| (case.address.as_str(), case.inside))
+        .collect();
+    assert_eq!(ours, theirs);
+}

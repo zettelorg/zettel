@@ -281,16 +281,14 @@ interface PublicLinkSectionProps {
   named: string;
   /** Takes a new address, to show it once. */
   onShow: (secret: Secret) => void;
-  /** Other pages may be public now, or no longer. */
-  onReachChange: () => void;
 }
 
 /**
  * The public link of a page, for somebody with full access to it: whether anybody with its
  * address can read the page, what they see, until when, and the ways to end it.
  */
-function PublicLinkSection({ page, named, onShow, onReachChange }: PublicLinkSectionProps) {
-  const state = usePublicLink(page, { show: onShow, onReachChange });
+function PublicLinkSection({ page, named, onShow }: PublicLinkSectionProps) {
+  const state = usePublicLink(page, { show: onShow });
   const heading = useId();
   const { data, error } = state.link;
   return (

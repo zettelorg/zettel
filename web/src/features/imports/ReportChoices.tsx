@@ -14,6 +14,7 @@ import { When } from "@/features/settings";
 import { atLeastLevel } from "@/features/sharing";
 import {
   asksToPublish,
+  belowPage,
   isOwnSpace,
   PagePicker,
   PublicConfirm,
@@ -317,7 +318,7 @@ function Begin({ shown, fresh, body, held, onPlaceGone }: BeginProps) {
         <PublicConfirm
           action="import"
           named="the imported pages"
-          below={asking.parent.in === "page" ? asking.parent.page_id : null}
+          place={belowPage(asking.parent.in === "page" ? asking.parent.page_id : null)}
           onConfirm={() => start.confirmed({ body: asking, public: "accept" })}
           onClose={() => setAsking(null)}
         />

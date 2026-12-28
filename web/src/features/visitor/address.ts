@@ -1,5 +1,6 @@
 import { parseId, parseText } from "@/api/boundary";
 import type { PageId, PublicLinkSecret } from "@/api/types";
+import type { Leaving } from "@/features/blocks";
 
 /** Where the pages of public links are. */
 const ROOT = "/shared/";
@@ -9,6 +10,38 @@ const ROOT = "/shared/";
  * the app that members use is not started for it.
  */
 export const isVisit = (pathname: string): boolean => pathname.startsWith(ROOT);
+
+/**
+ * Whether an address leads into the app of the server at `origin`: anywhere on it but the pages
+ * of public links. The rule is the server's (`leads_inside` in
+ * `crates/server/src/public/text.rs`), which takes such a link out of a text before a visitor
+ * gets it: it would lead them nowhere, and may say what a workspace is called. This is the same
+ * rule once more, for a link that came all the same, and `leads-inside.json` holds the cases
+ * that the tests of both read.
+ */
+export function leadsInside(address: string, origin: string): boolean {
+  const url = parsed(address);
+  return url !== null && url.origin === origin && !url.pathname.startsWith(ROOT);
+}
+
+function parsed(address: string): URL | null {
+  try {
+    return new URL(address);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a visitor is told of a link to an address of the web. One into the app of this site is
+ * not drawn as a link. Another public link of this site is a page like the one that is read, and
+ * leaves nothing. Everything else leaves, and says so: the text is a stranger's under the address
+ * of this site, and can look like a page of it.
+ */
+export function leavingOf(address: string, origin: string): Leaving {
+  if (leadsInside(address, origin)) return "refused";
+  return parsed(address)?.origin === origin ? "plain" : "marked";
+}
 
 /** What an address under `/shared/` asks for. */
 export type Visit =

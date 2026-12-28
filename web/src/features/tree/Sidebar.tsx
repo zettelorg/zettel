@@ -7,12 +7,11 @@ import { Icon, sidebarRow } from "@/ui";
 
 import { AccessChangeConfirm } from "./AccessChangeConfirm";
 import { isMoveQuestion } from "./actions";
-import { useReachChanged } from "./answers";
 import { parentKey } from "./model";
 import { MoveDialog } from "./MoveDialog";
 import { called } from "./names";
 import { PageTree } from "./PageTree";
-import { PublicConfirm } from "./PublicConfirm";
+import { belowPage, PublicConfirm } from "./PublicConfirm";
 import { useLive, useTree } from "./tree";
 import { useNewPage } from "./use-new-page";
 import { useTreeActions } from "./use-tree-actions";
@@ -83,7 +82,7 @@ function MoveConsent() {
           key={key}
           {...dialog}
           named={called({ title })}
-          below={parent.in === "page" ? parent.page_id : null}
+          place={belowPage(parent.in === "page" ? parent.page_id : null)}
         />
       );
   }
@@ -110,7 +109,6 @@ function Moving({ ui }: { ui: TreeUi }) {
 function SidebarOf() {
   const { id } = useWorkspace();
   const ui = useTreeUi(id);
-  const reachChanged = useReachChanged();
   return (
     <>
       <SidebarSlot place="actions">
@@ -120,13 +118,7 @@ function SidebarOf() {
         <PageTree ui={ui} />
       </SidebarSlot>
       <Moving ui={ui} />
-      {ui.sharing !== null && (
-        <SharingDialog
-          page={ui.sharing}
-          onReachChange={reachChanged}
-          onClose={() => ui.share(null)}
-        />
-      )}
+      {ui.sharing !== null && <SharingDialog page={ui.sharing} onClose={() => ui.share(null)} />}
       <MoveConsent />
     </>
   );

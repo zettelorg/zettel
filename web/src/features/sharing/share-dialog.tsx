@@ -80,11 +80,10 @@ interface SharingProps {
   named: string;
   sharing: PageSharing;
   state: PageSharingState;
-  onReachChange: () => void;
 }
 
 /** The list of who can open the page, and for somebody with full access what changes it. */
-function Sharing({ page, named, sharing, state, onReachChange }: SharingProps) {
+function Sharing({ page, named, sharing, state }: SharingProps) {
   const me = useMe();
   const workspace = useWorkspace();
   const people = useDirectory();
@@ -170,7 +169,6 @@ function Sharing({ page, named, sharing, state, onReachChange }: SharingProps) {
         mayChange={mayChange}
         isPublic={current && state.page.data?.node.is_public === true}
         onShow={setSecret}
-        onReachChange={onReachChange}
       />
       {guest !== null && (
         <GuestInviteDialog
@@ -189,7 +187,7 @@ function Sharing({ page, named, sharing, state, onReachChange }: SharingProps) {
   );
 }
 
-function Body({ page, named, state, onReachChange }: Omit<SharingProps, "sharing">) {
+function Body({ page, named, state }: Omit<SharingProps, "sharing">) {
   const { data, error, refetch, isRefetching } = state.access;
   // An answer that says the page is gone outranks the list that was there before it.
   const unknown = data === undefined || errorCode(error) === "not_found";
@@ -197,18 +195,11 @@ function Body({ page, named, state, onReachChange }: Omit<SharingProps, "sharing
     return <Failed error={error} onRetry={() => void refetch()} retrying={isRefetching} />;
   }
   if (data === undefined) return <Loading />;
-  return (
-    <Sharing page={page} named={named} sharing={data} state={state} onReachChange={onReachChange} />
-  );
+  return <Sharing page={page} named={named} sharing={data} state={state} />;
 }
 
 export interface ShareDialogProps {
   page: PageId;
-  /**
-   * A public link was made, changed or ended: other pages are public now, or no longer, and no
-   * event of the workspace says so. Whoever marks pages as public asks for them again.
-   */
-  onReachChange: () => void;
   onClose: () => void;
 }
 
@@ -218,7 +209,7 @@ export interface ShareDialogProps {
  * When the server could not be asked, it says that the list may be out of date and offers no
  * change until it could.
  */
-export function ShareDialog({ page, onReachChange, onClose }: ShareDialogProps) {
+export function ShareDialog({ page, onClose }: ShareDialogProps) {
   const state = usePageSharing(page);
   const title = state.page.data?.node.title;
   const named =
@@ -231,7 +222,7 @@ export function ShareDialog({ page, onReachChange, onClose }: ShareDialogProps) 
       }}
       title={<span className="wrap-anywhere">Share {named}</span>}
     >
-      <Body page={page} named={named} state={state} onReachChange={onReachChange} />
+      <Body page={page} named={named} state={state} />
     </Dialog>
   );
 }

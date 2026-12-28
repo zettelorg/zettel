@@ -5,7 +5,7 @@ import { messageAt } from "@/api/form-problem";
 import { unknownOutcome } from "@/api/outcome";
 import type { PageId, PublicConsent, RestrictKeep } from "@/api/types";
 import { Confirm, problemIn } from "@/features/settings";
-import { asksToPublish, PublicConfirm } from "@/features/tree";
+import { asksToPublish, belowPage, PublicConfirm } from "@/features/tree";
 import { Button, FormError, Icon, Switch } from "@/ui";
 
 import {
@@ -153,7 +153,7 @@ function PublishByInheriting({ page, named, onClose }: Omit<StopProps, "parent" 
     <PublicConfirm
       action="inherit"
       named={named}
-      below={below}
+      place={belowPage(below)}
       onConfirm={() => inherit.confirmed("accept")}
       onClose={onClose}
     />

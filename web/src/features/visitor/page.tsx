@@ -146,6 +146,18 @@ function Below({ secret, page }: BelowProps) {
   );
 }
 
+/**
+ * Whose words these are, before any of them. A page here can say anything, also that it is this
+ * site speaking and that the reader has to sign in again: it is not, and they have not.
+ */
+function Whose() {
+  return (
+    <p className="mb-6 text-xs text-pretty text-ink-muted">
+      Somebody shared this page by a link. They wrote it, not this site.
+    </p>
+  );
+}
+
 /** What this is, for somebody who was sent an address and nothing else. */
 function Foot() {
   return (
@@ -180,7 +192,8 @@ function Shown({ secret, shown, arrived }: ShownProps) {
   return (
     <>
       <Bar secret={secret} path={path} page={page} />
-      <main className={`${column} pt-8 pb-16 shell:pt-14`}>
+      <main className={`${column} pt-6 pb-16 shell:pt-10`}>
+        <Whose />
         <article>
           <header className="mb-6">
             {page.icon !== null && (

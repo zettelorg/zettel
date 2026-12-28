@@ -2,7 +2,7 @@ import { routeUrl } from "@/api/route";
 import type { PublicLinkSecret, PublicPage } from "@/api/types";
 import type { BlockSources } from "@/features/blocks";
 
-import { hrefOf } from "./address";
+import { hrefOf, leavingOf } from "./address";
 
 /**
  * What the blocks of a page are drawn with for a visitor: only what came with the page. A linked
@@ -30,5 +30,6 @@ export function sourcesOf(secret: PublicLinkSecret, shown: PublicPage): BlockSou
             query: { disposition },
           }).url
         : null,
+    leaving: (href) => leavingOf(href, window.location.origin),
   };
 }

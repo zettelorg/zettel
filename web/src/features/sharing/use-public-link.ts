@@ -31,15 +31,15 @@ export const linkRefusals = refusals(
 export interface PublicLinkOptions {
   /** Takes a new address, to show it once. It is kept nowhere else. */
   show: (secret: Secret) => void;
-  /** Says that other pages may be public now, or no longer: whoever marks them asks again. */
-  onReachChange: () => void;
 }
 
 /**
  * The public link of a page and everything that changes it. Every change is on its way until the
- * server has said what is there now, and nothing is shown as done before that.
+ * server has said what is there now, and nothing is shown as done before that. Which pages are
+ * marked as public is not kept here: the workspace's connection names each page that a link has
+ * begun to show or has stopped showing, to everybody who has it open, and this browser is one.
  */
-export function usePublicLink(page_id: PageId, { show, onReachChange }: PublicLinkOptions) {
+export function usePublicLink(page_id: PageId, { show }: PublicLinkOptions) {
   const { id } = useWorkspace();
   const path = { workspace_id: id, page_id };
   const lists = [keys.publicLink(id, page_id), keys.page(id, page_id)] as const;
@@ -54,7 +54,6 @@ export function usePublicLink(page_id: PageId, { show, onReachChange }: PublicLi
       showAddress(await request(`POST ${P}/public-link`, { path, body: settings }));
     },
     lists,
-    settled: onReachChange,
     notDone: () => "No public link was made.",
     known,
   });
@@ -62,7 +61,6 @@ export function usePublicLink(page_id: PageId, { show, onReachChange }: PublicLi
     send: (settings: PublicLinkSettings) =>
       request(`PUT ${P}/public-link`, { path, body: settings }),
     lists,
-    settled: onReachChange,
     notDone: () => "The public link was not changed.",
     known,
   });
@@ -85,7 +83,6 @@ export function usePublicLink(page_id: PageId, { show, onReachChange }: PublicLi
   const end = useSureChange({
     send: (_nothing: null) => request(`DELETE ${P}/public-link`, { path }),
     lists,
-    settled: onReachChange,
     notDone: () => "The public link was not ended.",
     known,
   });

@@ -130,9 +130,9 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
 
 /**
  * Says in the top bar that a public link shows this page: its own, or that of a page above it.
- * Where room is short, the word is left to screen readers and the globe stands for it. Beside
- * the Share button there is no room for a second globe either: the button carries it there, and
- * all of this is for screen readers.
+ * Beside the Share button a narrow bar has no room for it: the button carries the globe there,
+ * its dialog says the rest, and this is for screen readers. Whoever has no such button gets the
+ * word at every width, since nothing else on the screen would say it to them.
  */
 export function PublicBadge({ besideShare }: { besideShare: boolean }) {
   return (
@@ -142,7 +142,7 @@ export function PublicBadge({ besideShare }: { besideShare: boolean }) {
       className={cx("shrink-0 gap-1", besideShare && "max-shell:sr-only")}
     >
       <Icon icon={Globe} size="xs" />
-      <span className="sr-only shell:not-sr-only">{PUBLIC}</span>
+      {PUBLIC}
     </Badge>
   );
 }

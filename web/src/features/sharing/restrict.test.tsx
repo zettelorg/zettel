@@ -26,9 +26,7 @@ const roadmap = testId("PageId", 9);
 
 async function open() {
   const user = userEvent.setup();
-  renderInWorkspace(
-    <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
-  );
+  renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);
   await user.click(await screen.findByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
   const toggle = await within(dialog).findByRole("switch", { name: "Restrict this page" });

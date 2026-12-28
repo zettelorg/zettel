@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Page, PagePublicLink } from "@/api/types";
+import { aWorkspace } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
 
 import { addressOf, open, P, plan, roadmap, serve, titleField, W } from "./testing";
@@ -36,15 +37,44 @@ describe("the mark of a public page in its top bar", () => {
     expect(mark()).not.toBeInTheDocument();
   });
 
-  it("comes from the page's own answer where the tree has not heard of the link", async () => {
+  it("is a word at every width for somebody without a Share button, and beside that button only where there is room", async () => {
+    const guest = { workspaces: [aWorkspace({ role: "guest" })] };
+    const first = await open(
+      addressOf(plan.node),
+      serve({ pages: [roadmap, shown(plan, true)], me: guest }),
+    );
+    await titleField();
+    expect(screen.queryByRole("button", { name: /^Share/ })).not.toBeInTheDocument();
+    // Nothing else on a narrow screen says it to them: a `title` is nothing a finger can reach.
+    expect(mark()).toBeVisible();
+    expect(mark()?.closest("[title]")?.className).not.toMatch(/sr-only/);
+    first.unmount();
+
+    await open(addressOf(plan.node), serve({ pages: [roadmap, shown(plan, true)] }));
+    await titleField();
+    // The button carries the globe on a narrow screen, and its dialog says the rest.
+    expect(screen.getByRole("button", { name: /^Share/ })).toBeInTheDocument();
+    expect(mark()?.closest("[title]")).toHaveClass("max-shell:sr-only");
+  });
+
+  const inTree = () => screen.getByRole("treeitem", { name: "Plan", hidden: true });
+
+  it("comes and goes for somebody who has the page open when the workspace says that it changed, in the bar and in the tree together", async () => {
     const served = serve();
     await open(addressOf(plan.node), served);
     await titleField();
     expect(mark()).not.toBeInTheDocument();
-    // Somebody else made a link: nothing announces it, but the page says it when it is asked.
+    // Somebody else made a link, and the server tells whoever can open the page.
     served.change(shown(plan, true));
     served.say({ type: "pages_changed", page_ids: [plan.node.id] });
     await waitFor(() => expect(mark()).toBeInTheDocument());
+    // The bar reads the row of the tree: one cannot say it without the other.
+    expect(inTree()).toHaveAccessibleDescription("Public");
+
+    served.change(shown(plan, false));
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    await waitFor(() => expect(mark()).not.toBeInTheDocument());
+    expect(inTree()).not.toHaveAccessibleDescription();
   });
 
   it("appears when a link is made in the share dialog, in the top bar and in the tree, and goes when it ends", async () => {
@@ -66,17 +96,21 @@ describe("the mark of a public page in its top bar", () => {
       [`POST ${P}/public-link`]: () => {
         now = { ...now, link };
         served.change(shown(plan, true));
+        told();
         return { link, address: `https://notes.example.org/shared/${"cd".repeat(32)}` };
       },
       [`DELETE ${P}/public-link`]: () => {
         now = { ...now, link: null };
         served.change(shown(plan, false));
+        told();
         return null;
       },
     });
+    // After the answer, as the server tells everybody who can open the page, the maker too.
+    const told = () =>
+      setTimeout(() => served.say({ type: "pages_changed", page_ids: [plan.node.id] }), 0);
     const { user } = await open(addressOf(plan.node), served);
     await titleField();
-    const trees = served.api.calls(`GET ${W}/tree`).length;
     await user.click(screen.getByRole("button", { name: "Share" }));
     const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
     await user.click(
@@ -85,14 +119,10 @@ describe("the mark of a public page in its top bar", () => {
     const address = await screen.findByRole("dialog", { name: "Copy the public link" });
     await user.click(within(address).getByRole("button", { name: "I have copied it" }));
 
-    // Nothing announces the link: the tree is read again by the screen that made it.
-    await waitFor(() => expect(served.api.calls(`GET ${W}/tree`).length).toBeGreaterThan(trees));
-    await waitFor(() =>
-      expect(
-        screen.getByRole("treeitem", { name: "Plan", hidden: true }),
-      ).toHaveAccessibleDescription("Public"),
-    );
+    await waitFor(() => expect(inTree()).toHaveAccessibleDescription("Public"));
     expect(mark()).toBeInTheDocument();
+    // The screen that made the link read nothing again by itself: the tree is not loaded anew.
+    expect(served.api.calls(`GET ${W}/tree`)).toHaveLength(1);
 
     await user.click(within(dialog).getByRole("switch", { name: "Share with a public link" }));
     const question = await screen.findByRole("alertdialog", {
@@ -100,10 +130,6 @@ describe("the mark of a public page in its top bar", () => {
     });
     await user.click(within(question).getByRole("button", { name: "End link" }));
     await waitFor(() => expect(mark()).not.toBeInTheDocument());
-    await waitFor(() =>
-      expect(
-        screen.getByRole("treeitem", { name: "Plan", hidden: true }),
-      ).not.toHaveAccessibleDescription(),
-    );
+    await waitFor(() => expect(inTree()).not.toHaveAccessibleDescription());
   });
 });

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { PagePublicLink } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { aPublicLink } from "@/test/sharing";
 
@@ -77,6 +78,17 @@ describe("the page whose link will show a page", () => {
     expect(linkedFrom(above({ kind: "hidden_page" }), "Plan")).toBe("a page above it");
   });
 
+  it("is the page above when the link of the place shows that page alone", () => {
+    const alone = aPublicLink({ settings: { shows: "page", ends_at: null } });
+    const roadmap = { kind: "page", page_id: page(9), title: "Roadmap" } as const;
+    // What comes below Plan is shown by the link of Roadmap: the one of Plan does not reach it.
+    expect(linkedFrom({ allowed: "yes", link: alone, above: [roadmap] }, "Plan")).toBe("“Roadmap”");
+    expect(linkedFrom({ ...linked, above: [roadmap] }, "Plan")).toBe("“Plan”");
+    expect(
+      linkedFrom({ allowed: "yes", link: alone, above: [{ kind: "hidden_page" }] }, "Plan"),
+    ).toBe("a page above it");
+  });
+
   it("has no name while nothing is known, and for a page without a title", () => {
     expect(linkedFrom(undefined, "Plan")).toBe("a page above it");
     expect(linkedFrom(linked, undefined)).toBe("a page above it");
@@ -91,10 +103,9 @@ describe("a move that puts a page where a public link shows it", () => {
     const { user, api } = await openTree({ pages: family, more: asking(["public"]) });
     await moveTo(user, "Notes", "Plan");
     const question = await screen.findByRole("alertdialog", { name: QUESTION });
-    await waitFor(() =>
-      expect(question).toHaveTextContent(
-        "Anybody with the link of “Plan” will be able to read “Notes” and the pages below it, without an account. Pages below it that are restricted are not shown.",
-      ),
+    // At once: the question is not put before it can name the page.
+    expect(question).toHaveTextContent(
+      "Anybody with the link of “Plan” will be able to read “Notes” and the pages below it, without an account. Pages below it that are restricted are not shown.",
     );
     // It is back where it was, and no toast says that something failed.
     expect(under("Notes")).toHaveAttribute("aria-level", under("Plan").getAttribute("aria-level"));
@@ -110,6 +121,45 @@ describe("a move that puts a page where a public link shows it", () => {
     });
     await waitFor(() => expect(row("Notes")).toHaveAccessibleDescription("Public"));
     expect(row("Notes")).not.toHaveAttribute("aria-level", row("Plan").getAttribute("aria-level"));
+  });
+
+  it("is not asked before the server has said whose link it is, and then names it at once", async () => {
+    const answer = deferred();
+    const { user, api } = await openTree({
+      pages: family,
+      more: {
+        ...asking(["public"]),
+        [`GET ${P}/{page_id}/public-link`]: async () => {
+          await answer.promise;
+          return linked;
+        },
+      },
+    });
+    await moveTo(user, "Notes", "Plan");
+    await waitFor(() => expect(api.calls(`GET ${P}/{page_id}/public-link`)).toHaveLength(1));
+    // No question with "a page above it" that turns into another one under the reader.
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    answer.resolve();
+    const question = await screen.findByRole("alertdialog", { name: QUESTION });
+    expect(question).toHaveTextContent("Anybody with the link of “Plan” will be able to read");
+  });
+
+  it("asks anew whose link it is, whatever an older answer said", async () => {
+    let asked: PagePublicLink = { allowed: "yes", link: null, above: [] };
+    const { user } = await openTree({
+      pages: family,
+      more: { ...asking(["public"]), [`GET ${P}/{page_id}/public-link`]: () => asked },
+    });
+    await moveTo(user, "Notes", "Plan");
+    const first = await screen.findByRole("alertdialog", { name: QUESTION });
+    expect(first).toHaveTextContent("Anybody with the link of a page above it will be able");
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    asked = linked;
+    await moveTo(user, "Notes", "Plan");
+    const second = await screen.findByRole("alertdialog", { name: QUESTION });
+    expect(second).toHaveTextContent("Anybody with the link of “Plan” will be able to read");
   });
 
   it("is asked about when the page is dragged there", async () => {

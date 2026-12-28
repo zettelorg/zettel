@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react";
+import { ArrowUpRight, FileText } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { PageId } from "@/api/types";
@@ -50,6 +50,19 @@ export function PageName({ page, sources, className }: PageNameProps) {
 const within = (href: string | null, inner: ReactNode): ReactNode =>
   href === null ? inner : <a href={href}>{inner}</a>;
 
+/**
+ * The sign on a link that leaves this site, for a reader who is told: an arrow, and for a screen
+ * reader the host, which the words of a link need not say.
+ */
+function Leaves({ host }: { host: string }) {
+  return (
+    <>
+      <Icon icon={ArrowUpRight} size="xs" className="rb-leaves" />
+      <span className="sr-only"> (leaves this site for {host})</span>
+    </>
+  );
+}
+
 function linked(href: string, inner: ReactNode, sources: BlockSources): ReactNode {
   const address = addressOf(href, sources);
   // A link that leads nowhere for this reader is its words.
@@ -58,6 +71,7 @@ function linked(href: string, inner: ReactNode, sources: BlockSources): ReactNod
   return (
     <a href={address.href} {...outside}>
       {inner}
+      {address.leavesFor !== null && <Leaves host={address.leavesFor} />}
     </a>
   );
 }

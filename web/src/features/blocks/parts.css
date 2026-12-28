@@ -113,6 +113,13 @@
     white-space: nowrap;
   }
 
+  /* The sign on a link that leaves this site: small, and of the colour of the link. */
+  .rb-leaves {
+    display: inline-block;
+    margin-inline-start: 0.1em;
+    vertical-align: -0.05em;
+  }
+
   /* Code: a sunken fill and no colours. */
   .rb-code {
     flex: 1;

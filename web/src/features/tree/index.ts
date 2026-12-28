@@ -20,9 +20,11 @@ export { PagePicker, type PagePickerProps } from "./PagePicker";
 export { AccessChangeConfirm, type AccessChangeConfirmProps } from "./AccessChangeConfirm";
 export {
   asksToPublish,
+  belowPage,
   PublicConfirm,
   unlessAskedToPublish,
   type PublicConfirmProps,
+  type PublicPlace,
 } from "./PublicConfirm";
 export { pageIdOf, pagePath, pageRef } from "./page-ref";
 export { favoritesQuery, recentQuery, spacesQuery } from "./queries";
@@ -41,6 +43,6 @@ export {
 export { copyPageLink } from "./copy-link";
 export { usePlace, usePlaceState, useSpaces, type Place, type PlaceState } from "./places";
 export { useNewPage, useNewPagePlaces, type NewPagePlace } from "./use-new-page";
-export { usePageAnswers, useReachChanged, type PageAnswer } from "./answers";
+export { usePageAnswers, type PageAnswer } from "./answers";
 export { useWorkspaceEvents } from "./workspace-events";
 export { leftOutOfCopy } from "./names";

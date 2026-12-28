@@ -13,11 +13,6 @@ const ShareDialog = lazy(async () => ({ default: (await dialog()).ShareDialog })
 
 interface Sharing {
   page: PageId;
-  /**
-   * A public link was made, changed or ended in the dialog: this page and the pages below it are
-   * public now, or no longer. Nothing announces that, so whoever marks pages asks for them again.
-   */
-  onReachChange: () => void;
 }
 
 export interface ShareButtonProps extends Sharing {
@@ -40,10 +35,10 @@ export const offersSharing = (role: WorkspaceRole): boolean => role !== "guest";
  * a page in the sidebar does. Its code is fetched when it is first shown. Not to be offered to a
  * guest.
  */
-export function SharingDialog({ page, onReachChange, onClose }: SharingDialogProps) {
+export function SharingDialog({ page, onClose }: SharingDialogProps) {
   return (
     <Suspense>
-      <ShareDialog page={page} onReachChange={onReachChange} onClose={onClose} />
+      <ShareDialog page={page} onClose={onClose} />
     </Suspense>
   );
 }
@@ -54,8 +49,8 @@ export function SharingDialog({ page, onReachChange, onClose }: SharingDialogPro
  * starts anew, closed: a dialog that stayed open across a navigation would carry what was typed
  * and ticked for one page over to the next.
  */
-export function ShareButton({ page, isPublic, onReachChange }: ShareButtonProps) {
-  return <Share key={page} page={page} isPublic={isPublic} onReachChange={onReachChange} />;
+export function ShareButton({ page, isPublic }: ShareButtonProps) {
+  return <Share key={page} page={page} isPublic={isPublic} />;
 }
 
 /** The picture on the button: people, and on a narrow screen a globe for a page that is public. */
@@ -69,7 +64,7 @@ function Picture({ isPublic }: Pick<ShareButtonProps, "isPublic">) {
   );
 }
 
-function Share({ page, isPublic, onReachChange }: ShareButtonProps) {
+function Share({ page, isPublic }: ShareButtonProps) {
   const workspace = useWorkspace();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -95,9 +90,7 @@ function Share({ page, isPublic, onReachChange }: ShareButtonProps) {
       >
         Share
       </Button>
-      {open && (
-        <SharingDialog page={page} onReachChange={onReachChange} onClose={() => setOpen(false)} />
-      )}
+      {open && <SharingDialog page={page} onClose={() => setOpen(false)} />}
     </>
   );
 }

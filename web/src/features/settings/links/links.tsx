@@ -40,6 +40,13 @@ function PageOf({ row: { page } }: { row: WorkspacePublicLink }) {
   );
 }
 
+/**
+ * Whether the reader can end the link of a row: the server says what they may do with its page,
+ * and ending a link takes full access to it, from an admin too.
+ */
+const canEnd = ({ page }: WorkspacePublicLink): boolean =>
+  page.kind === "page" && page.level === "full";
+
 const columns: Column<WorkspacePublicLink>[] = [
   {
     id: "page",
@@ -50,6 +57,9 @@ const columns: Column<WorkspacePublicLink>[] = [
         detail={
           <>
             {reaches[row.link.settings.shows]} · kept by <bdi>{row.link.kept_by.display_name}</bdi>
+            {!canEnd(row) && (
+              <span className="block">Somebody with full access to the page can end it.</span>
+            )}
           </>
         }
       />
@@ -94,9 +104,9 @@ const columns: Column<WorkspacePublicLink>[] = [
   },
 ];
 
-/** The link of a row, if it can be ended from here: the reader has to be able to name its page. */
+/** The link of a row, if the reader can end it. Nothing is offered that the server would refuse. */
 function named(row: WorkspacePublicLink): NamedLink | null {
-  if (row.page.kind === "hidden_page") return null;
+  if (row.page.kind === "hidden_page" || !canEnd(row)) return null;
   return { id: row.link.id, page_id: row.page.page_id, called: calledOf(row) };
 }
 

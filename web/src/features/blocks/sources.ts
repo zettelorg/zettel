@@ -25,6 +25,14 @@ export type ReadInline = Inline | PublicInline;
 export type ReadMark = Mark | PublicMark;
 export type ReadCell = TableCell | PublicTableCell;
 
+/**
+ * How a link to another site is drawn for a reader. `plain`: a link like any other, for somebody
+ * who reads what the people of their own workspace wrote. `marked`: with a sign that it leaves
+ * and where to, for a visitor, who reads what a stranger wrote under the address of this site.
+ * `refused`: as its words, because the address should never have come.
+ */
+export type Leaving = "plain" | "marked" | "refused";
+
 /** A page as the reader may see it. */
 export interface LinkedPage {
   /** Empty for a page without a title. */
@@ -51,6 +59,8 @@ export interface BlockSources {
   mentioned: (place: number) => string | null;
   /** Where a file of the page is fetched, or `null` if this reader cannot have it. */
   file: (id: FileId, disposition: FileDisposition) => string | null;
+  /** How a link to this address, which is one of the web, is drawn. */
+  leaving: (href: string) => Leaving;
 }
 
 /** For blocks that are drawn where nothing is known of pages, people and files. */
@@ -59,4 +69,5 @@ export const noSources: BlockSources = {
   person: () => null,
   mentioned: () => null,
   file: () => null,
+  leaving: () => "plain",
 };

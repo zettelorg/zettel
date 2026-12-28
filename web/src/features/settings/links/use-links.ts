@@ -11,7 +11,6 @@ import type {
   WorkspacePublicLinks,
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { useReachChanged } from "@/features/tree";
 
 import { useChange } from "../shared/change";
 import { refusals } from "../shared/refusals";
@@ -69,15 +68,14 @@ const endRefusals = refusals(
 );
 
 /**
- * What a change to the links needs afterwards: the list as it is now, and the marks of public
- * pages in the tree, of which nothing else tells.
+ * What a change to the links needs afterwards: the list as it is now. The marks of public pages
+ * in the tree follow by themselves: the workspace's connection names every page that a link has
+ * begun to show, or has stopped showing.
  */
 function useAfter() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  const reachChanged = useReachChanged();
   return async (_answer: unknown, error: Error | null) => {
-    reachChanged();
     await settle(client, error, keys.publicLinks(id));
   };
 }

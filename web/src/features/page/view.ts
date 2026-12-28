@@ -22,23 +22,9 @@ export type PageView =
   | { status: "missing" }
   /** The server could not be asked, and nothing is known to show instead. */
   | { status: "failed"; error: Error }
-  | {
-      status: "open";
-      node: PageNode;
-      state: PageState;
-      /** Whether a public link shows the page, as far as that is known. */
-      shared: boolean;
-    };
+  | { status: "open"; node: PageNode; state: PageState };
 
 const live: PageState = { state: "live" };
-
-/**
- * Whether a public link shows the page. Nothing in the workspace announces that a link was made
- * or has ended, so the tree may be behind: the page's own answer, which is asked for whenever
- * the page is opened, says it where there is one.
- */
-const isPublic = (node: PageNode, answer: Page | undefined): boolean =>
-  answer?.node.is_public ?? node.is_public;
 
 /**
  * What to draw of a page. Two sources say something about it: the tree, which is there first and
@@ -48,6 +34,11 @@ const isPublic = (node: PageNode, answer: Page | undefined): boolean =>
  * said what became of it. The workspace's own word for it, `pages_removed`, does not say: it comes
  * for a page that went to the trash, which the reader can still open, as it does for one that was
  * deleted or taken away from them.
+ *
+ * Whether a public link shows the page is said by the node that is drawn, and by nothing beside
+ * it: the row of the tree reads the same node, so the two never say different things. The
+ * server names every page that a link begins to show, or stops showing, like any other page
+ * that changed, and the tree reads those again.
  */
 export function pageView({ id, node, asked }: Known): PageView {
   if (id === null) return { status: "missing" };
@@ -55,11 +46,11 @@ export function pageView({ id, node, asked }: Known): PageView {
   // The server's last word, whatever was known before it.
   if (error !== null && behaviourOf(error) === "page") return { status: "missing" };
   if (data?.state.state === "trashed") {
-    return { status: "open", node: data.node, state: data.state, shared: data.node.is_public };
+    return { status: "open", node: data.node, state: data.state };
   }
   const known = node ?? data?.node;
   if (known !== undefined) {
-    return { status: "open", node: known, state: live, shared: isPublic(known, data) };
+    return { status: "open", node: known, state: live };
   }
   return error === null ? { status: "loading" } : { status: "failed", error };
 }

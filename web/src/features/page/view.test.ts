@@ -49,7 +49,6 @@ describe("what the screen makes of what it knows about a page", () => {
       status: "open",
       node: inTree,
       state: { state: "live" },
-      shared: false,
     });
   });
 
@@ -102,19 +101,22 @@ describe("what the screen makes of what it knows about a page", () => {
     ).toEqual({ status: "failed", error: down });
   });
 
-  it("takes the page's own word for whether a public link shows it, which the tree may not have heard", () => {
+  it("says that a public link shows the page as the tree does, whatever an older answer has", () => {
+    // The tree is told of every link that comes or goes. An answer that was kept from before is not
+    // the newer word, and the bar must not say another thing than the row of the tree.
     const linked: Page = { ...plan, node: { ...plan.node, is_public: true } };
-    // Nothing announces a link that was made: the tree still has the page as it was.
-    expect(
-      pageView({ id: page_id, node: inTree, asked: { data: linked, error: null } }),
-    ).toMatchObject({ node: inTree, shared: true });
-    // And one that has ended.
     const marked: PageNode = { ...inTree, is_public: true };
-    expect(
-      pageView({ id: page_id, node: marked, asked: { data: plan, error: null } }),
-    ).toMatchObject({ shared: false });
-    // Until the page has answered, the tree is all that is known.
-    expect(pageView({ id: page_id, node: marked, asked: nothing })).toMatchObject({ shared: true });
+    for (const [node, data] of [
+      [inTree, linked],
+      [marked, plan],
+      [marked, undefined],
+    ] as const) {
+      const view = pageView({ id: page_id, node, asked: { data, error: null } });
+      expect(view).toMatchObject({ status: "open", node });
+    }
+    // A page that the tree does not hold yet is drawn from its own answer, with its mark.
+    const view = pageView({ id: page_id, node: undefined, asked: { data: linked, error: null } });
+    expect(view).toMatchObject({ node: { is_public: true } });
   });
 
   it("goes on showing what is known when the server could not be asked again", () => {

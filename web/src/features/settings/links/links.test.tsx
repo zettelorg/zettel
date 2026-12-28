@@ -20,11 +20,11 @@ const workspace_id = testId("WorkspaceId", 1);
 const ben = { user_id: testId("UserId", 2), display_name: "Ben" };
 
 const plan: WorkspacePublicLink = {
-  page: { kind: "page", page_id: testId("PageId", 1), title: "Plan", icon: null },
+  page: { kind: "page", page_id: testId("PageId", 1), title: "Plan", icon: null, level: "full" },
   link: aPublicLink({ last_opened_at: daysFromNow(-1), opened: 4 }),
 };
 const budget: WorkspacePublicLink = {
-  page: { kind: "page", page_id: testId("PageId", 2), title: "", icon: null },
+  page: { kind: "page", page_id: testId("PageId", 2), title: "", icon: null, level: "full" },
   link: aPublicLink({
     id: testId("PublicLinkId", 2),
     settings: { shows: "page", ends_at: daysFromNow(5) },
@@ -51,7 +51,6 @@ function serve(
   const api = mockApi({
     "GET /api/session": () => anaAs(role),
     [LIST]: () => now,
-    // Asked for again after a change, for the marks of the public pages.
     [TREE]: () => ({ pages: [], next: null }),
     [`GET ${W}/spaces`]: () => [],
     // When a row goes, the focus that was in its question falls to the link of a row beside it,
@@ -96,6 +95,29 @@ describe("the public links of a workspace", () => {
     expect(within(third).queryByRole("button")).not.toBeInTheDocument();
     expect(third).toHaveTextContent("kept by Ben");
     expect(await allow()).toBeChecked();
+  });
+
+  it("offers no ending to an admin who has no full access to the page, and says who can end it", async () => {
+    // What the reader may do with the page is in the list's answer, for each row.
+    const levels = ["view", "comment", "edit"] as const;
+    const others = levels.map((level, at): WorkspacePublicLink => {
+      const page_id = testId("PageId", 10 + at);
+      return {
+        page: { kind: "page", page_id, title: `Only ${level}`, icon: null, level },
+        link: aPublicLink({ id: testId("PublicLinkId", 10 + at) }),
+      };
+    });
+    serve(listed([plan, ...others]));
+    renderApp(path);
+    for (const level of levels) {
+      const one = await row(new RegExp(`^Only ${level}`));
+      expect(within(one).getByRole("link", { name: `Only ${level}` })).toBeInTheDocument();
+      expect(within(one).queryByRole("button")).not.toBeInTheDocument();
+      expect(one).toHaveTextContent("Somebody with full access to the page can end it.");
+    }
+    const own = await row(/^Plan/);
+    expect(within(own).getByRole("button", { name: /^Actions for the link/ })).toBeInTheDocument();
+    expect(own).not.toHaveTextContent("Somebody with full access");
   });
 
   it("never has an address in it", async () => {
@@ -168,7 +190,6 @@ describe("ending a link from the list", () => {
     // Still listed behind the question: nothing is shown as gone before it is.
     expect(screen.getByRole("row", { name: /^Plan/, hidden: true })).toBeInTheDocument();
     expect(api.calls(END)).toHaveLength(0);
-    const trees = api.calls(TREE).length;
     await user.click(within(dialog).getByRole("button", { name: "End link" }));
 
     await waitFor(() =>
@@ -178,8 +199,6 @@ describe("ending a link from the list", () => {
     expect(api.calls(END)).toEqual([
       { path: { workspace_id, page_id: testId("PageId", 1) }, query: {}, body: null },
     ]);
-    // The marks of the tree are read again: nothing else says that the page is public no more.
-    await waitFor(() => expect(api.calls(TREE).length).toBeGreaterThan(trees));
   });
 
   it("names an untitled page as this page", async () => {

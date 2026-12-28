@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { timestamp } from "@/api/boundary";
 import { keys } from "@/api/keys";
@@ -41,15 +41,12 @@ async function open(
   page = aPage(),
 ) {
   const user = userEvent.setup();
-  const reach = vi.fn<() => void>();
   const { api } = serveSharing(inherited, { [`GET ${P}/public-link`]: link, ...more }, page);
-  const { queryClient } = renderInWorkspace(
-    <ShareButton page={page_id} isPublic={false} onReachChange={reach} />,
-  );
+  const { queryClient } = renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);
   await user.click(await screen.findByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
   const part = await within(dialog).findByRole("region", { name: "Public link" });
-  return { user, api, reach, dialog, part, queryClient };
+  return { user, api, dialog, part, queryClient };
 }
 
 describe("the day on which a link ends", () => {
@@ -75,7 +72,7 @@ describe("the day on which a link ends", () => {
 describe("the public link of a page, for somebody with full access", () => {
   it("makes a link, shows its address once, and shows the switch on when the server says so", async () => {
     let now = asked();
-    const { user, api, reach, part } = await open(() => now, {
+    const { user, api, part } = await open(() => now, {
       [`POST ${P}/public-link`]: () => {
         now = asked({ link: aLink() });
         return { link: aLink(), address: ADDRESS };
@@ -94,7 +91,6 @@ describe("the public link of a page, for somebody with full access", () => {
     expect(shown).toHaveTextContent("Works until somebody ends it.");
     expect(api.calls(`POST ${P}/public-link`)[0]?.body).toEqual(fresh);
     await waitFor(() => expect(turn).toBeChecked());
-    expect(reach).toHaveBeenCalled();
 
     await user.click(within(shown).getByRole("button", { name: "I have copied it" }));
     await waitFor(() => expect(screen.queryByDisplayValue(ADDRESS)).not.toBeInTheDocument());
@@ -143,7 +139,7 @@ describe("the public link of a page, for somebody with full access", () => {
 
   it("changes what the link shows, and shows what the server has when that is refused", async () => {
     let now = asked({ link: aLink() });
-    const { user, api, reach, part } = await open(() => now, {
+    const { user, api, part } = await open(() => now, {
       [`PUT ${P}/public-link`]: () => apiFailure("page_trashed"),
     });
     const shows = within(part).getByRole("combobox", { name: "Shows" });
@@ -165,7 +161,6 @@ describe("the public link of a page, for somebody with full access", () => {
     await user.click(await screen.findByRole("option", { name: "Only this page" }));
     await waitFor(() => expect(shows).toHaveTextContent("Only this page"));
     expect(api.calls(`PUT ${P}/public-link`)[1]?.body).toEqual({ shows: "page", ends_at: null });
-    expect(reach).toHaveBeenCalled();
   });
 
   it("ends on the day that is picked, at its last moment, and never without one", async () => {
@@ -205,7 +200,7 @@ describe("the public link of a page, for somebody with full access", () => {
 
   it("asks before it ends the link, and says that an ended link never works again", async () => {
     let now = asked({ link: aLink() });
-    const { user, api, reach, part } = await open(() => now, {
+    const { user, api, part } = await open(() => now, {
       [`DELETE ${P}/public-link`]: () => {
         now = asked();
         return null;
@@ -224,7 +219,6 @@ describe("the public link of a page, for somebody with full access", () => {
     await user.click(within(question).getByRole("button", { name: "End link" }));
     await waitFor(() => expect(turn).not.toBeChecked());
     expect(api.calls(`DELETE ${P}/public-link`)).toHaveLength(1);
-    expect(reach).toHaveBeenCalled();
     expect(within(part).queryByRole("combobox", { name: "Shows" })).not.toBeInTheDocument();
   });
 
@@ -297,9 +291,7 @@ describe("the public link of a page, for somebody without full access", () => {
   async function openAs(isPublic: boolean) {
     const user = userEvent.setup();
     const { api } = serveSharing(reader, {}, aPage({ level: "edit", is_public: isPublic }));
-    renderInWorkspace(
-      <ShareButton page={page_id} isPublic={false} onReachChange={() => undefined} />,
-    );
+    renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);
     await user.click(await screen.findByRole("button", { name: "Share" }));
     const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
     await within(dialog).findByRole("list", { name: "Who can open this page" });

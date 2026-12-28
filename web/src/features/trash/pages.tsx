@@ -20,7 +20,12 @@ import {
   pageAccessQuery,
   shownName,
 } from "@/features/sharing";
-import { AccessChangeConfirm, PublicConfirm, unlessAskedToPublish } from "@/features/tree";
+import {
+  AccessChangeConfirm,
+  PublicConfirm,
+  unlessAskedToPublish,
+  type PublicPlace,
+} from "@/features/tree";
 import { Button, MenuItem } from "@/ui";
 
 import { ChoosePlace, type NoWayBack } from "./restore";
@@ -39,14 +44,14 @@ type Asking =
   | { kind: "nothing" }
   | { kind: "place"; page: PageId; why: NoWayBack }
   | { kind: "consent"; page: PageId; parent: ParentRef }
-  | { kind: "public"; page: PageId; below: PageId | null; to: RestorePage }
+  | { kind: "public"; page: PageId; place: PublicPlace; to: RestorePage }
   | { kind: "delete"; page: PageId };
 
 const nothing: Asking = { kind: "nothing" };
 
 /** What to ask the person about `page` after the server asked for more. */
 function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage): Asking {
-  const next = restoreAsk(question, to);
+  const next = restoreAsk(question, page, to);
   if (next === null) return nothing;
   switch (next.ask) {
     case "place":
@@ -54,7 +59,7 @@ function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage):
     case "consent":
       return { kind: "consent", page, parent: next.parent };
     case "public":
-      return { kind: "public", page, below: next.below, to };
+      return { kind: "public", page, place: next.place, to };
   }
 }
 
@@ -131,7 +136,7 @@ function Questions({ asked, asking, restore, remove, onAsking }: QuestionsProps)
         <PublicConfirm
           action="restore"
           named={called(asked)}
-          below={asking.below}
+          place={asking.place}
           onConfirm={() => restore.confirmed({ page: asked, to: asking.to, public: "accept" })}
           onClose={close}
         />

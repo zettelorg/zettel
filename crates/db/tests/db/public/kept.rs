@@ -236,6 +236,7 @@ async fn an_admin_sees_every_link_and_names_no_page_that_they_cannot_open() -> R
         page_id: pages.shared,
         title: "Minutes".to_owned().try_into()?,
         icon: None,
+        level: AccessLevel::Full,
     };
     assert_eq!(shown, [&minutes, &PublicLinkPage::HiddenPage]);
     assert_eq!(all.links[0].link.settings, settings);

@@ -15,21 +15,26 @@ import {
   useRestore,
   type RestoreQuestion,
 } from "@/features/trash";
-import { AccessChangeConfirm, PublicConfirm, unlessAskedToPublish } from "@/features/tree";
+import {
+  AccessChangeConfirm,
+  PublicConfirm,
+  unlessAskedToPublish,
+  type PublicPlace,
+} from "@/features/tree";
 import { Button, Callout } from "@/ui";
 
 type Asking =
   | { kind: "nothing" }
   | { kind: "place" }
   | { kind: "consent"; parent: ParentRef }
-  | { kind: "public"; below: PageId | null; to: RestorePage }
+  | { kind: "public"; place: PublicPlace; to: RestorePage }
   | { kind: "delete" };
 
 const nothing: Asking = { kind: "nothing" };
 
 /** What to ask the person after the server asked for more. */
-function nextQuestion(question: RestoreQuestion, to: RestorePage): Asking {
-  const next = restoreAsk(question, to);
+function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage): Asking {
+  const next = restoreAsk(question, page, to);
   if (next === null) return nothing;
   switch (next.ask) {
     case "place":
@@ -37,7 +42,7 @@ function nextQuestion(question: RestoreQuestion, to: RestorePage): Asking {
     case "consent":
       return { kind: "consent", parent: next.parent };
     case "public":
-      return { kind: "public", below: next.below, to };
+      return { kind: "public", place: next.place, to };
   }
 }
 
@@ -74,7 +79,7 @@ export function TrashedBanner({ node, state, asked }: TrashedBannerProps) {
     };
   }, [node, state]);
   const restore = useRestore({
-    onQuestion: (question, { to }) => setAsking(nextQuestion(question, to)),
+    onQuestion: (question, { to }) => setAsking(nextQuestion(question, node.id, to)),
     onRestored: () => {
       setAsking(nothing);
       void client.invalidateQueries({ queryKey: keys.page(id, node.id) });
@@ -145,7 +150,7 @@ export function TrashedBanner({ node, state, asked }: TrashedBannerProps) {
         <PublicConfirm
           action="restore"
           named={called(page)}
-          below={asking.below}
+          place={asking.place}
           onConfirm={() => restore.confirmed({ page, to: asking.to, public: "accept" })}
           onClose={close}
         />
