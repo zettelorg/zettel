@@ -32,7 +32,8 @@ workspaces on one server know nothing of each other.
 
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
-notes, with your rights.
+notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
+with an icon and a window of its own.
 
 ## How far it is
 
@@ -76,7 +77,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/configuration.md](docs/configuration.md): every setting, and the commands for whoever runs a server.
 - [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and what that does not do for you.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
-- [docs/limits.md](docs/limits.md): the largest file, the room for files, and what a large import needs.
+- [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, and what a large import needs.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, and what holds their scripts in, in which browser.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.

@@ -2,9 +2,10 @@ import { useMe } from "@/app/session";
 import { NameForm, SettingsPage } from "@/features/settings";
 
 import { AccountFrame } from "./frame";
+import { InstallSection } from "./install";
 import { useRenameMe } from "./use-profile";
 
-/** The person's name, which others see, and the address they sign in with. */
+/** The person's name, which others see, the address they sign in with, and Zettel as an app. */
 export function ProfilePage() {
   const me = useMe();
   const rename = useRenameMe();
@@ -24,6 +25,9 @@ export function ProfilePage() {
             You sign in with this address. It cannot be changed.
           </dd>
         </dl>
+        <div className="mt-8">
+          <InstallSection />
+        </div>
       </SettingsPage>
     </AccountFrame>
   );

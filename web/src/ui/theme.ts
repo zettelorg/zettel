@@ -42,10 +42,21 @@ export function resolveTheme(preference: ThemePreference): ResolvedTheme {
   return window.matchMedia(DARK_QUERY).matches ? "dark" : "light";
 }
 
+/**
+ * The colour of the page in each theme, `--canvas` in tokens.css, for the bar that the system
+ * draws above the page: the status bar of a phone, the title bar of the installed app.
+ */
+const PAGE_COLOURS = {
+  light: "#ffffff",
+  dark: "#1c1b1a",
+} as const satisfies Record<ResolvedTheme, string>;
+
 const listeners = new Set<() => void>();
 
 function apply(): void {
-  document.documentElement.dataset["theme"] = resolveTheme(readThemePreference());
+  const theme = resolveTheme(readThemePreference());
+  document.documentElement.dataset["theme"] = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", PAGE_COLOURS[theme]);
   for (const notify of listeners) notify();
 }
 

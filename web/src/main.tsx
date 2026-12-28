@@ -4,9 +4,11 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { createAppRouter } from "./app/router";
 import "./index.css";
+import { keepInstallOffer } from "./lib/install-offer";
 import { startThemeSync } from "./ui/theme";
 
 startThemeSync();
+keepInstallOffer();
 
 /**
  * The primitives gallery, at /__gallery while Vite serves the app. `import.meta.env.DEV` is the

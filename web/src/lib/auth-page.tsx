@@ -50,7 +50,7 @@ function useOutcomeFocus(title: string, standIn: boolean) {
 export function AuthPage({ title, standIn = false, lead, children, footer }: AuthPageProps) {
   const panel = useOutcomeFocus(title, standIn);
   return (
-    <main className="flex min-h-full flex-col items-center bg-sidebar px-4 pt-10 pb-12 shell:pt-[13vh]">
+    <main className="flex min-h-full flex-col items-center bg-sidebar px-4 pt-[calc(2.5rem+var(--safe-top))] pb-12 shell:pt-[13vh]">
       <div className="w-full max-w-[25rem]">
         <p className="mb-5 flex items-center gap-2.5 px-1 text-lg font-semibold tracking-title">
           <AppIcon />

@@ -58,11 +58,14 @@ export type Connection =
   | { state: "refused"; why: Refusal; provider: ProviderName }
   | { state: "unknown"; error: unknown };
 
-/** Where somebody goes on without a connection: to the page they started from. */
+/**
+ * Where somebody goes on without a connection: to the page they started from. `sign_in`: they came
+ * with a password, and this address of the sign-in page has a form for it on every server.
+ */
 const origins = {
-  link: "/account/security",
-  sign_in: "/login",
-} as const satisfies Record<ConnectionKind, string>;
+  link: { to: "/account/security" },
+  sign_in: { to: "/login", search: { password: true } },
+} as const satisfies Record<ConnectionKind, { to: string; search?: { password: true } }>;
 
 /** The question of `/connect`, and what a yes and a no do. */
 export function useConnection() {
@@ -84,7 +87,7 @@ export function useConnection() {
         case "link":
           await client.invalidateQueries({ queryKey: keys.accountSignIn });
           showToast({ title: `${provider} is connected`, tone: "success" });
-          await navigate({ to: origins.link, replace: true });
+          await navigate({ ...origins.link, replace: true });
       }
     },
     meta: { handles: ended },
@@ -92,7 +95,7 @@ export function useConnection() {
 
   const cancel = useMutation({
     mutationFn: (_kind: ConnectionKind) => request("DELETE /api/auth/connect", {}),
-    onSuccess: (_answer, kind) => navigate({ to: origins[kind], replace: true }),
+    onSuccess: (_answer, kind) => navigate({ ...origins[kind], replace: true }),
   });
 
   return {

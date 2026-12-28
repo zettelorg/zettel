@@ -5,6 +5,7 @@ import { lazy, Suspense } from "react";
 import { BodyQuestions } from "@/editor";
 import { IconButton } from "@/ui";
 
+import { useSession } from "./session";
 import { signInPrompt, useSignInPrompt } from "./sign-in-prompt";
 
 const SignInDialog = lazy(async () => ({
@@ -18,15 +19,18 @@ const SignInDialog = lazy(async () => ({
  */
 function SignInNotice() {
   const here = useLocation({ select: ({ href }) => href });
+  const session = useSession();
+  // An admin may have nothing but a password, for which the page may have no form at another address.
+  const isAdmin = session.state === "authenticated" && session.me.instance_role === "admin";
   return (
     <div
       role="alert"
-      className="fixed inset-x-2 bottom-2 z-60 mx-auto flex max-w-md items-center gap-3 rounded-md border border-line bg-surface py-2 pr-2 pl-3.5 text-sm text-ink shadow-md"
+      className="fixed inset-x-2 bottom-[max(0.5rem,var(--safe-bottom))] z-60 mx-auto flex max-w-md items-center gap-3 rounded-md border border-line bg-surface py-2 pr-2 pl-3.5 text-sm text-ink shadow-md"
     >
       <p className="min-w-0 flex-1">
         Your session has ended.{" "}
         <a
-          href={`/login?next=${encodeURIComponent(here)}`}
+          href={`/login?next=${encodeURIComponent(here)}${isAdmin ? "&password" : ""}`}
           target="_blank"
           rel="noopener"
           className="rounded-xs font-medium text-accent-text underline underline-offset-[3px]"

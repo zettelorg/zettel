@@ -138,6 +138,12 @@
   --panel-w: 340px;
   --indent: 16px;
   --easing: cubic-bezier(0.16, 1, 0.3, 1);
+  /* What a phone keeps of its screen for itself: the notch, the round corners, the bar at the
+     bottom. Nothing where a browser draws its own bars around the page. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   /* The layers, lowest first. Everything that floats over the page shares one layer, so the one
      opened last is on top: a dialog opened from a popover covers it, and a select inside a dialog
      opens above the dialog. */

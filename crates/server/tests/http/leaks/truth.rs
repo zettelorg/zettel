@@ -426,6 +426,10 @@ impl Truth {
             known.ids.extend(&self.server_log);
         }
         let workspaces: BTreeSet<_> = self.members.iter().map(|it| it.workspace).collect();
+        // That they are there, and nothing that is in them.
+        if caller.runs_the_server {
+            known.ids.extend(&workspaces);
+        }
         for workspace in workspaces {
             let is_open = caller.only_with.is_none_or(|only| only == workspace);
             if let Some(role) = self.role(workspace, caller.user).filter(|_| is_open) {

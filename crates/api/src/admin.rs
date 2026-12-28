@@ -5,7 +5,10 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::words::words;
-use crate::{DisplayName, EmailAddress, SecretUrl, Timestamp, UserId};
+use crate::{
+    DisplayName, EmailAddress, Person, SecretUrl, Timestamp, UserId, WorkspaceId, WorkspaceName,
+    WorkspaceSlug,
+};
 
 /// Whether an account can sign in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -56,6 +59,21 @@ pub struct UpdateUser {
     pub change: UserChange,
 }
 
+/// A workspace as an instance admin sees it, who need not be in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AdminWorkspace {
+    pub id: WorkspaceId,
+    pub name: WorkspaceName,
+    pub slug: WorkspaceSlug,
+    /// Who made it, whoever owns it now; `null` if nobody can say.
+    pub made_by: Option<Person>,
+    pub created_at: Timestamp,
+    /// Guests included.
+    pub members: u32,
+    /// The room that its files take, in MiB, rounded up.
+    pub files_mib: u32,
+}
+
 /// A link that is shown once. Its secret is in the fragment, as in
 /// `https://notes.example.org/reset#…`, which browsers do not send to servers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -67,6 +85,7 @@ pub struct CopyableLink {
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AdminUser::export_all(config)?;
     UpdateUser::export_all(config)?;
+    AdminWorkspace::export_all(config)?;
     CopyableLink::export_all(config)
 }
 

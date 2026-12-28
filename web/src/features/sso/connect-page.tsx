@@ -91,7 +91,7 @@ function StartAgain() {
       Back to your sign-in methods
     </Link>
   ) : (
-    <Link to="/login" className={textLink}>
+    <Link to="/login" search={{ password: true }} className={textLink}>
       Back to the sign-in page
     </Link>
   );

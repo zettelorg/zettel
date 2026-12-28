@@ -250,6 +250,21 @@ impl FromRequestParts<AppState> for AsInstanceAdmin {
     }
 }
 
+/// Somebody at a browser who makes workspaces on this server: an admin of it, or if it is set to that, everybody
+/// whom its admins have let in as more than a guest. How many they have made is asked by `Db::create_workspace`, which also asks all of this again.
+#[derive(Debug)]
+pub(crate) struct AsWorkspaceMaker(pub(crate) SessionPrincipal);
+
+impl FromRequestParts<AppState> for AsWorkspaceMaker {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let CurrentSession(person) = CurrentSession::from_request_parts(parts, state).await?;
+        state.db().makes_workspaces(&person).await?;
+        Ok(Self(person))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
