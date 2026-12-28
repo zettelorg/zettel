@@ -1,6 +1,7 @@
 //! The parser gets the same from the database as from memory.
 
 use std::io::Cursor;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use proptest::prelude::*;
@@ -114,8 +115,15 @@ async fn what_is_read_is_the_same_and_holds_no_connection() -> Result<()> {
     let pool = test_db.pool().clone();
     let ours = spawn_blocking(move || {
         contents(reader, || {
-            let busy = usize::try_from(pool.size()).unwrap() - pool.num_idle();
-            assert_eq!(busy, 0, "a connection is held while a note is parsed");
+            // The pool takes one back in the background. One that is held never comes, because nothing goes on here.
+            let all_back = async {
+                while usize::try_from(pool.size()).unwrap() > pool.num_idle() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            };
+            let limited = async { tokio::time::timeout(Duration::from_secs(10), all_back).await };
+            let is_free = Handle::current().block_on(limited).is_ok();
+            assert!(is_free, "a connection is held while a note is parsed");
         })
     });
     let ours = ours.await??;

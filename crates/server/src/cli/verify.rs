@@ -44,8 +44,8 @@ pub(crate) async fn run(arguments: &[String]) -> ExitCode {
 
 async fn look(arguments: &[String]) -> Result<Verified> {
     let slug = read(arguments)?;
-    let config = Config::from_env()?;
-    let db = zettel_db::connect_to_inspect(config.database_url.expose()).await?;
+    let url = Config::database_url_from_env()?;
+    let db = zettel_db::connect_to_inspect(url.expose()).await?;
     let looked = look_through(&db, slug).await;
     db.close().await;
     looked
