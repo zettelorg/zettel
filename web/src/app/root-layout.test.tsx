@@ -12,6 +12,18 @@ vi.mock("@/features/auth", () => {
   throw new Error("Failed to fetch dynamically imported module: /assets/auth-old.js");
 });
 
+it("leads an admin to the address that has a password form on every server", async () => {
+  mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
+  renderApp("/w/family");
+  await screen.findByRole("heading", { name: "Family" });
+  act(() => signInPrompt.open());
+  expect(await screen.findByRole("link", { name: /sign in/i })).toHaveAttribute(
+    "href",
+    "/login?next=%2Fw%2Ffamily&password",
+  );
+  act(() => signInPrompt.close());
+});
+
 it("keeps the page when the dialog's code is gone from the server, and still shows the way in", async () => {
   mockApi({ "GET /api/session": () => signedIn() });
   renderApp("/w/family");

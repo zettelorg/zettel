@@ -207,7 +207,8 @@ describe("answering no", () => {
     await question();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    // With the form: another address of the page may have none.
+    await waitFor(() => expect(router.state.location.href).toBe("/login?password=true"));
     expect(api.calls(`DELETE ${CONNECT}`)).toHaveLength(1);
   });
 });
@@ -237,7 +238,7 @@ describe("with nothing waiting", () => {
     await screen.findByRole("heading", { level: 1, name: "This took too long" });
     expect(screen.getByRole("link", { name: "Back to the sign-in page" })).toHaveAttribute(
       "href",
-      "/login",
+      "/login?password=true",
     );
   });
 

@@ -86,9 +86,14 @@ only a sign-in does.
 | let everyone who may open the app have an account, without an invite | `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`                                                                                   |
 | put them into a workspace, and take them out again                   | `ZETTEL_OIDC_WORKSPACES=family=smith-family:member:follow` (authentik group, workspace address, role, and `follow`) |
 | put them into a group of a workspace                                 | `ZETTEL_OIDC_GROUPS=parents=smith-family:Parents` (authentik group, workspace address, group there)                 |
+| let only server admins make workspaces                               | `ZETTEL_NEW_WORKSPACES=admins`                                                                                      |
 | make a group server admins                                           | `ZETTEL_OIDC_ADMIN_GROUP=zettel-admins`                                                                             |
 | skip Zettel's sign-in page                                           | `ZETTEL_OIDC_AUTO_REDIRECT=true`                                                                                    |
 | allow passwords for server admins only                               | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                                                    |
+
+Somebody new whom no group puts into a workspace can make one of their own on the first page they see, unless
+[`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces) is `admins`. Somebody whom a rule made only a guest cannot. Make the workspaces
+that your rules name yourself: nobody but a server admin can take their addresses.
 
 [configuration.md](configuration.md#single-sign-on) has every variable, with what it can be and what Zettel says when it is wrong.
 
@@ -96,7 +101,13 @@ The admin group counts only while someone is signed in **through authentik**. Si
 somebody also made them an admin in Zettel.
 
 Before you switch to `admins`, look at **Server admin → Single sign-on**: it lists everyone who has not connected authentik yet. They are not
-locked out: they type their password once more and are led to connect. Password sessions of everyone else end at the restart.
+locked out: they continue with authentik, and Zettel asks for their password once and leads them to connect. Somebody whose email address in
+authentik is another one opens `https://notes.example.org/login?password` instead, before anything else: with
+`ZETTEL_OIDC_NEW_ACCOUNTS=anyone` they would get a second account. Password sessions of everyone but admins end at the restart.
+
+With `admins` the sign-in page shows no password form and does not mention one. Server admins open
+`https://notes.example.org/login?password`: write that address down. If the session of an admin ends while they have a page open, the dialog
+that asks them to sign in again takes their password, and what they have not saved stays. For everyone else it has only authentik.
 
 **Names** follow authentik at each sign-in, until someone changes theirs in Zettel. Whoever made their account in Zettel and connected it later
 keeps the name from there, unless it is the same. So does an account that authentik made before Zettel followed names, if its name has changed
@@ -154,6 +165,9 @@ once, go on in Zettel:
 | a place in a group that a rule fills | take them out of the group: **Groups → Members → Take out** |
 | what somebody gave by hand           | remove them, or take them out of the group.                 |
 | everything                           | **disable the account** under Server admin → Users          |
+
+**Workspaces that somebody made themselves stay theirs,** whatever you take away, and whoever was let in as more than a guest can go on making them. Whoever should have neither
+gets their account disabled. **Server admin → Workspaces** shows who made which, and deletes one.
 
 **In this order.** Whoever is still in the group at authentik is let in again at their next sign-in, into the workspace and into the group. The same goes for
 a sign-in that they had begun before you changed the group: it may still have the old groups for up to 10 minutes. Look once more after that, or

@@ -3,6 +3,7 @@ import type { AcceptInvite } from "./AcceptInvite";
 import type { AccessListId } from "./AccessListId";
 import type { AccountSignIn } from "./AccountSignIn";
 import type { AdminUser } from "./AdminUser";
+import type { AdminWorkspace } from "./AdminWorkspace";
 import type { ApiToken } from "./ApiToken";
 import type { ApiTokenId } from "./ApiTokenId";
 import type { Audience } from "./Audience";
@@ -135,6 +136,7 @@ import type { WrittenMarkdown } from "./WrittenMarkdown";
  * What each route takes and answers with. `null` is "none"; a 204 answers with `null`.
  */
 export type ApiRoutes = {
+  "DELETE /api/admin/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
   "DELETE /api/auth/connect": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions/{session_id}": { path: { session_id: SessionId }; query: null; body: null; response: null };
@@ -157,6 +159,7 @@ export type ApiRoutes = {
   "GET /api/admin/audit": { path: null; query: { before: AuditEntryId | null }; body: null; response: AuditPage };
   "GET /api/admin/sso": { path: null; query: null; body: null; response: SsoOverview };
   "GET /api/admin/users": { path: null; query: null; body: null; response: AdminUser[] };
+  "GET /api/admin/workspaces": { path: null; query: null; body: null; response: AdminWorkspace[] };
   "GET /api/auth/connect": { path: null; query: null; body: null; response: PendingConnection };
   "GET /api/auth/methods": { path: null; query: null; body: null; response: SignInMethods };
   "GET /api/health": { path: null; query: null; body: null; response: Health };

@@ -221,6 +221,14 @@ fn defaults() -> BTreeMap<String, String> {
             .to_owned(),
         ),
         ("ZETTEL_MEMORY", "found".to_owned()),
+        (
+            "ZETTEL_NEW_WORKSPACES",
+            match bare.new_workspaces {
+                WorkspaceMakers::Anyone => "anyone",
+                WorkspaceMakers::Admins => "admins",
+            }
+            .to_owned(),
+        ),
         ("ZETTEL_OIDC_ADMIN_GROUP", none(sso.admin_group.is_none())),
         (
             "ZETTEL_OIDC_AUTO_REDIRECT",

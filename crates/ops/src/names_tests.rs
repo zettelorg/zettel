@@ -7,6 +7,8 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("admin", "list_accounts", "list-accounts"),
     ("admin", "change_account", "change-account"),
     ("admin", "create_reset_link", "create-reset-link"),
+    ("admin", "list_all_workspaces", "list-all-workspaces"),
+    ("admin", "delete_any_workspace", "delete-any-workspace"),
     ("session", "drop_connection", "drop-connection"),
     ("session", "get_pending_connection", "pending-connection"),
     ("session", "confirm_connection", "confirm-connection"),

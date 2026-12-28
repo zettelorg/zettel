@@ -6,8 +6,8 @@ import { Button, Dialog, DialogClose, FormError, TextField } from "@/ui";
 import { useNewWorkspace } from "./use-new-workspace";
 
 /**
- * For the admins of the server, who alone make workspaces. Mount it to open it. It closes itself
- * once the new workspace is open, and by `onClose` when somebody gives up.
+ * For whoever may make workspaces: `new_workspaces` of the person says so. Mount it to open it. It
+ * closes itself once the new workspace is open, and by `onClose` when somebody gives up.
  */
 export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
   const form = useId();
