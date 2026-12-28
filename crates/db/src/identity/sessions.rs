@@ -92,8 +92,9 @@ impl Db {
         }
         end_replaced(&mut tx, replaces).await?;
         insert_session(tx.conn(), user, session).await?;
+        let me = self.account_on(tx.conn(), user, None).await?;
         tx.commit().await?;
-        self.account(user).await
+        Ok(me)
     }
 
     /// Signs out the browser with this secret. Does nothing if its session is gone already.

@@ -3,6 +3,7 @@
 use tokio::runtime::Handle;
 use zettel_api::{FileName, Import, ImportId, ImportProblem, Made, WorkspaceId, WorkspaceRole};
 
+use super::list::import_on;
 use super::over::{Fate, Which, end_for_sure};
 use crate::files::{BlobRef, Incoming, Purpose, Stored};
 use crate::write::retry;
@@ -119,9 +120,9 @@ impl Db {
         stored: Stored,
     ) -> Result<Import, DbError> {
         upload.incoming.check(&stored).await?;
-        retry(|| self.finish_import_upload_once(scope, &upload, &stored)).await?;
+        let handed_over = retry(|| self.finish_import_upload_once(scope, &upload, &stored)).await?;
         self.imports_due.notify_one();
-        self.import(scope, upload.import).await
+        Ok(handed_over)
     }
 
     async fn finish_import_upload_once(
@@ -129,7 +130,7 @@ impl Db {
         scope: &Scope,
         upload: &ImportUpload,
         stored: &Stored,
-    ) -> Result<(), DbError> {
+    ) -> Result<Import, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Member)?;
         let handed_over = sqlx::query(
@@ -152,7 +153,9 @@ impl Db {
         tx.tell_made(Made::Import {
             import_id: upload.import,
         });
-        tx.commit().await
+        let import = import_on(tx.conn(), scope, upload.import).await?;
+        tx.commit().await?;
+        Ok(import)
     }
 
     /// Ends every upload of an archive that a server before this one was taking in. Call it when nobody else

@@ -11,6 +11,7 @@ use zettel_db::{
     AccountSignal, ClientInfo, Committed, NewSession, PasswordHash, SecretHash, SessionSecret,
     VerifiedPassword,
 };
+use zettel_test_support::Stored;
 use zettel_test_support::fixtures::{Actor, PASSWORD};
 
 use super::still_waits;
@@ -81,6 +82,35 @@ async fn signing_in_makes_a_session_and_lists_the_workspaces() -> Result<()> {
     .fetch_one(test_db.pool())
     .await?;
     assert_eq!(stored, ("192.0.2.1".to_owned(), 400, true));
+    test_db.close().await
+}
+
+/// What it answers with is read before the `COMMIT`. A look after it fails when the database goes away at that
+/// moment, and then somebody whose session is stored is told that the server cannot answer.
+#[tokio::test]
+async fn signing_in_is_answered_when_the_database_is_lost_with_the_commit() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let password = verified(test_db.pool(), &world.both).await?;
+    let secret = SecretHash::of(&new_secret());
+    test_db.lose_after(Stored::Session).await?;
+    let me = db
+        .start_session(
+            world.both.id,
+            &password,
+            new_session(&secret),
+            EVERYONE,
+            None,
+        )
+        .await?;
+    assert!(test_db.is_lost().await?, "nothing was stored");
+    assert_eq!(me.user_id, world.both.id);
+    assert_eq!(me.workspaces.len(), 2);
+
+    test_db.find_again().await?;
+    let found = db
+        .principal_by_session(&secret, ClientInfo::default())
+        .await?;
+    assert_eq!(db.me(&found.context("signed in")?).await?, me);
     test_db.close().await
 }
 

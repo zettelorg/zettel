@@ -124,8 +124,9 @@ impl Db {
         let tx = tx.new_workspace(workspace, &slug, creator).await?;
         let mut tx = tx.join(user, WorkspaceRole::Owner).await?;
         insert_session(tx.conn(), user, session).await?;
+        let me = self.account_on(tx.conn(), user, None).await?;
         tx.commit().await?;
-        self.account(user).await
+        Ok(me)
     }
 }
 

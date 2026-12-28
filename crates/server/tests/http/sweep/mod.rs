@@ -33,6 +33,7 @@ mod given;
 mod heard;
 mod levels;
 mod listed;
+mod lost;
 mod makers;
 mod once;
 mod own;
@@ -485,6 +486,7 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         if is_built(case.op) {
             found.push(Box::pin(levels::check(case, promise)).await);
             found.push(Box::pin(once::check(case, promise)).await);
+            found.push(Box::pin(lost::check(case, promise)).await);
         }
         if promise.in_space() {
             found.push(Box::pin(confined::check(case, promise)).await);

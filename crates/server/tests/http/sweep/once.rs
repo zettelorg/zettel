@@ -59,10 +59,20 @@ const NOT_TOLD: [(&str, StatusCode, Second); 5] = [
 /// Its link takes the place of the one before, and has no id.
 const MAKES_NOTHING_WITH_AN_ID: &str = "POST /api/admin/users/{user_id}/reset-link";
 
-pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+/// Whether the case changes something, in the world of the sweep.
+fn is_a_change(case: &Case, promise: &Promise) -> bool {
     let is_elsewhere = SUCCEEDS_ELSEWHERE.contains(&case.op);
-    let is_a_change = promise.operation.is_some() && promise.effect() != Some(Effect::Read);
-    if is_elsewhere || !is_a_change || case.op.starts_with(Method::GET.as_str()) {
+    let changes = promise.operation.is_some() && promise.effect() != Some(Effect::Read);
+    !is_elsewhere && changes && !case.op.starts_with(Method::GET.as_str())
+}
+
+/// Whether it stores the name of the change together with it, which the routes of [`NOT_TOLD`] do not.
+pub(super) fn is_named(case: &Case, promise: &Promise) -> bool {
+    is_a_change(case, promise) && NOT_TOLD.iter().all(|(op, ..)| *op != case.op)
+}
+
+pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+    if !is_a_change(case, promise) {
         return Ok(());
     }
     let sweep = Sweep::new(case, promise).await?;
