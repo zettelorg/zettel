@@ -216,10 +216,11 @@ pub struct Folder {
 }
 
 impl Folder {
-    /// A folder in which these names are not free.
+    /// A folder for pages, in which the names that the archive has there itself are not free, and in none
+    /// [`FILES`]: so no page is called as the folder of a page's files, and none is in one.
     #[must_use]
-    pub fn with(taken: &[&Name]) -> Self {
-        let taken = taken.iter().map(|name| key(&name.0)).collect();
+    pub fn of_pages(ours: &[&'static str]) -> Self {
+        let taken = ours.iter().chain(&[FILES]).map(|name| key(name)).collect();
         Self { taken }
     }
 
@@ -402,7 +403,7 @@ mod tests {
     #[test]
     fn names_that_differ_only_in_case_get_numbers() {
         let top = Used::NOTHING;
-        let mut folder = Folder::with(&[&Name::ours("zettel"), &Name::ours("index.html")]);
+        let mut folder = Folder::of_pages(&["zettel", "index.html"]);
         fn page(folder: &mut Folder, title: &str, ending: &str) -> String {
             let name = folder.page(title, ending, Used::NOTHING);
             name.map(|name| name.as_str().to_owned()).unwrap()

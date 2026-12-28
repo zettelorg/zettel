@@ -291,6 +291,79 @@ fn a_tree_that_is_deeper_than_a_path_is_long_goes_on_at_the_top() {
     assert_eq!(paths(&plan)[2], format!("Further down/{title}.html"));
 }
 
+/// The folder of a page's files is called as no page and as no space, wherever that is: at the top of the
+/// archive, in the folder of a space, below a page, and in the folder for what is too far down.
+#[test]
+fn nothing_is_called_as_the_folder_of_files() {
+    // A title of 80 characters, which is 240 bytes.
+    let deep = concat!(
+        "語語語語語語語語語語",
+        "語語語語語語語語語語",
+        "語語語語語語語語語語",
+        "語語語語語語語語語語",
+        "語語語語語語語語語語",
+        "語語語語語語語語語語",
+        "語語語語語語語語語語",
+        "語語語語語語語語語語",
+    );
+    let rows: [Row; 9] = [
+        (1, Some(1), None, Some("a1"), "_files"),
+        (2, Some(1), Some(1), Some("a1"), "_FILES"),
+        (3, Some(2), None, Some("a1"), "_Files"),
+        (4, None, None, None, "_files"),
+        // Two pages with titles so long that what is below them has no room where it belongs.
+        (5, Some(2), None, Some("a2"), deep),
+        (6, Some(2), Some(5), Some("a1"), deep),
+        (7, Some(2), Some(6), Some("a1"), deep),
+        (8, Some(2), Some(6), Some("a2"), "_files"),
+        (9, Some(2), Some(6), Some("a3"), "_FILES"),
+    ];
+    let spaces = spaces(&[(1, "_files"), (2, "_FILES")]);
+    let exports = [
+        Exported::Workspace,
+        Exported::Space { space_id: space(1) },
+        Exported::Space { space_id: space(2) },
+        Exported::Page { page_id: page(1) },
+    ];
+    let mut lifted = 0;
+    for (exported, format) in exports.into_iter().zip(
+        [ExportFormat::Markdown, ExportFormat::Html]
+            .into_iter()
+            .cycle(),
+    ) {
+        let plan = Plan::new(exported, format, &spaces, leaves(&rows));
+        assert!(!plan.is_empty());
+        for path in paths(&plan) {
+            let page = path.strip_suffix(format.ending()).unwrap();
+            let named = page
+                .split('/')
+                .find(|part| part.eq_ignore_ascii_case(names::FILES));
+            assert_eq!(named, None, "{path}");
+            lifted += usize::from(path == format!("Further down/_FILES 3{}", format.ending()));
+        }
+    }
+    // The folder at the top has such a page too, and there it is not called so either.
+    assert!(lifted > 0);
+    let plan = Plan::new(
+        Exported::Workspace,
+        ExportFormat::Markdown,
+        &spaces,
+        leaves(&rows),
+    );
+    let found = paths(&plan);
+    for expected in [
+        "_files 2/_files 2.md",
+        "_files 2/_files 2/_FILES 2.md",
+        "_FILES 3/_Files 2.md",
+        "Shared with me/_files 2.md",
+    ] {
+        assert!(
+            found.iter().any(|path| path == expected),
+            "{expected} is not in {found:?}"
+        );
+    }
+}
+
 fn spaces_named(name: &str) -> Vec<(SpaceId, SpaceName)> {
     vec![(space(1), SpaceName::try_from(name.to_owned()).unwrap())]
 }

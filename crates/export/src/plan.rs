@@ -145,10 +145,10 @@ impl Plan {
             folders: Vec::new(),
             entries: Vec::new(),
             by_id: Vec::new(),
-            further: (Name::ours(paths::FURTHER), Folder::default()),
+            further: (Name::ours(paths::FURTHER), Folder::of_pages(&[])),
         };
-        let ours = [paths::OURS, paths::INDEX, paths::LEFT_OUT, paths::FURTHER].map(Name::ours);
-        let mut top = Folder::with(&ours.each_ref());
+        let ours = [paths::OURS, paths::INDEX, paths::LEFT_OUT, paths::FURTHER];
+        let mut top = Folder::of_pages(&ours);
         match exported {
             Exported::Workspace => plan.workspace(&tree, spaces, &mut top),
             Exported::Space { space_id } => {
@@ -187,7 +187,7 @@ impl Plan {
             let inside = Used::NOTHING.and(&name);
             self.folders.push((space, name));
             let into = (Above::Folder(folder), inside);
-            self.group(tree, tops, into, &mut Folder::default());
+            self.group(tree, tops, into, &mut Folder::of_pages(&[]));
         }
     }
 
@@ -212,7 +212,7 @@ impl Plan {
             self.count(next.above);
             let kids = tree.kids.get(&next.leaf).map_or(&[][..], Vec::as_slice);
             // The folder of a page has the folder of its files in it.
-            let mut names = Folder::with(&[&Name::ours(names::FILES)]);
+            let mut names = Folder::of_pages(&[]);
             let below = self.named(tree, kids, (Above::Page(entry), next.inside), &mut names);
             waiting.extend(below);
         }
