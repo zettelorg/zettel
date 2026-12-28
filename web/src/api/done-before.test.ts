@@ -145,8 +145,8 @@ describe("a change that the server has made before", () => {
       // The thread comes in two parts, and the comment that was made is in the second.
       [`GET ${T}/{thread_id}`]: ({ query }) => ({
         thread,
-        comments: query.after === first.id ? [answer] : [first],
-        next: query.after === first.id ? null : first.id,
+        comments: query["after"] === first.id ? [answer] : [first],
+        next: query["after"] === first.id ? null : first.id,
         named: { people: [], pages: [] },
       }),
     });
