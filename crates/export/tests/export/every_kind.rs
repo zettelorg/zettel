@@ -1,0 +1,154 @@
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+use utoipa::PartialSchema as _;
+use zettel_api::{Block, BlockContent, DisplayName, ExportFormat};
+use zettel_export::{Manifest, PageContent, PageRecord};
+
+use crate::support::{Setting, Sheet, file_id, page_id, texts, title, user_id, written};
+
+/// One block of every kind, as the API publishes them.
+const GOLDEN: &str = include_str!("../../../api/src/blocks_golden.json");
+
+const PAGE: u128 = 0x0190_b2f0_7c3a_7e4b_9a51_0242_ac12_0002;
+const FILE: u128 = 0x0190_b2f0_7c3a_7e4b_9a51_0242_ac12_0003;
+const USER: u128 = 0x0190_b2f0_7c3a_7e4b_9a51_0242_ac12_0001;
+
+/// The kinds of block that there are, by the schema that the API publishes: not by a list of this test.
+fn kinds() -> BTreeSet<String> {
+    let schema = serde_json::to_value(BlockContent::schema()).unwrap();
+    let kind = |of: &Value| {
+        of["properties"]["type"]["enum"][0]
+            .as_str()
+            .map(str::to_owned)
+    };
+    let kinds: BTreeSet<String> = schema["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(kind)
+        .collect();
+    assert!(kinds.len() >= 15, "{schema}");
+    kinds
+}
+
+/// What a block of each kind is in Markdown and in HTML. A new kind has to get its answer here, or
+/// `every_kind_of_block_is_exported_and_read_back` fails: decide what it is outside of Zettel, and whether it may be
+/// shown at all.
+fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
+    let answer = match kind {
+        "heading" => ("# Trip\n", "<h2>Trip</h2>"),
+        "paragraph" => (
+            "[**_<u>~~`all`~~</u>_**](https://example.org)\\\n\
+             [@Ana](zettel:user/0190b2f0-7c3a-7e4b-9a51-0242ac120001)[Other](Other.md)\n",
+            "<p><strong><em><u><s><code><a href=\"https://example.org\" rel=\"noopener noreferrer\">\
+             <span class=\"c-rose\">all</span></a></code></s></u></em></strong><br>\
+             <span class=\"mention\">@Ana</span><a href=\"Other.html\">Other</a></p>",
+        ),
+        "bulleted" => ("\n- <br>\n", "<ul><li>"),
+        "numbered" => ("  4. <br>\n\n  5. <br>\n", "<ol><li value=\"4\">"),
+        "todo" => (
+            "- [x] <br>\n",
+            "<ul class=\"todo\"><li><input type=\"checkbox\" disabled=\"\" checked=\"\"> ",
+        ),
+        "toggle" => (
+            "<details><summary></summary>\n",
+            "<details open=\"\"><summary></summary>",
+        ),
+        "quote" => ("\n> <br>\n", "<blockquote><p></p>"),
+        "callout" => (
+            "> [!WARNING]\n> 💡<!-- icon -->\n",
+            "<aside class=\"c-amber\"><span>💡</span><div><p></p></div></aside>",
+        ),
+        "code" => (
+            "```c++\nint a;\n",
+            "<pre data-language=\"c++\"><code>int a;\n</code></pre>",
+        ),
+        "divider" => ("\n\n---\n\n![", "<hr>"),
+        "image" => (
+            "![A lighthouse](Trip/_files/map.png)",
+            "<figure><img src=\"Trip/_files/map.png\" alt=\"A lighthouse\" style=\"width: 50%\"></figure>",
+        ),
+        "file" => (
+            "\n[report.pdf]()\n",
+            "<p class=\"file\"><span class=\"outside\">report.pdf</span></p>",
+        ),
+        "page_link" => (
+            "\n[Other](Other.md)\n",
+            "<p class=\"page\"><a href=\"Other.html\">Other</a></p>",
+        ),
+        "table" => (
+            "| | |\n| --- | --- |\n",
+            "<table><tr><th colspan=\"2\"></th></tr></table>",
+        ),
+        "unsupported" => ("\nPlan\n", "<p>Plan</p>"),
+        _ => return None,
+    };
+    Some(answer)
+}
+
+fn sheets() -> Vec<Sheet> {
+    let blocks: Vec<Block> = serde_json::from_str(GOLDEN).unwrap();
+    let mut trip = Sheet::new(1, None, "Trip", blocks);
+    trip.files = vec![(file_id(FILE), "map.png".to_owned(), b"png".to_vec())];
+    trip.names.pages.insert(page_id(PAGE), title("Other"));
+    let ana = DisplayName::try_from("Ana".to_owned()).unwrap();
+    trip.names.people.insert(user_id(USER), ana);
+    let mut other = Sheet::new(PAGE, None, "Other", Vec::new());
+    other.space = trip.space;
+    vec![trip, other]
+}
+
+#[test]
+fn every_kind_of_block_is_exported_and_read_back() {
+    let golden: Vec<Block> = serde_json::from_str(GOLDEN).unwrap();
+    let kind_of = |block: &Block| {
+        let json = serde_json::to_value(&block.content).unwrap();
+        json["type"].as_str().unwrap().to_owned()
+    };
+    let examples: BTreeSet<String> = golden.iter().map(kind_of).collect();
+    let mut setting = Setting::new(ExportFormat::Markdown);
+    setting.exported = zettel_export::Exported::Space {
+        space_id: crate::support::space_id(1),
+    };
+    let markdown = texts(&written(&setting, &sheets()));
+    setting.format = ExportFormat::Html;
+    let html = texts(&written(&setting, &sheets()));
+    let (markdown_page, html_page) = (&markdown["Trip.md"], &html["Trip.html"]);
+    for kind in kinds() {
+        assert!(
+            examples.contains(&kind),
+            "no example of a block of the kind {kind}"
+        );
+        let (in_markdown, in_html) = answer(&kind)
+            .unwrap_or_else(|| panic!("the export has no answer for a block of the kind {kind}"));
+        assert!(
+            markdown_page.contains(in_markdown),
+            "{kind}: {in_markdown:?} is not in\n{markdown_page}"
+        );
+        assert!(
+            html_page.contains(in_html),
+            "{kind}: {in_html:?} is not in\n{html_page}"
+        );
+    }
+
+    // The file for Zettel has the blocks themselves, whatever the pages are written as: ids, colours, the width
+    // of the picture, where the comment is, the merged cell, the unknown block.
+    for archive in [&markdown, &html] {
+        let record = &archive[&format!("zettel/pages/{}.json", page_id(1).0)];
+        let record = PageRecord::read(record.as_bytes()).unwrap();
+        assert_eq!(
+            record.content,
+            PageContent::Whole {
+                blocks: golden.clone()
+            }
+        );
+        assert_eq!(record.title, title("Trip"));
+        let manifest = Manifest::read(archive["zettel/export.json"].as_bytes()).unwrap();
+        assert_eq!(manifest.counts.pages, 2);
+        assert_eq!(
+            manifest.doc_schema_version,
+            zettel_doc::schema::DOC_SCHEMA_VERSION
+        );
+    }
+}

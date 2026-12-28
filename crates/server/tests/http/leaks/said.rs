@@ -62,13 +62,13 @@ pub(super) struct Thread {
     id: Uuid,
     is_resolved: bool,
     comments: usize,
-    /// What the token is called that wrote them.
+    /// What the token is called that wrote them. Empty for what somebody wrote at a browser.
     token: String,
 }
 
 /// Every thread there is, at this moment.
 pub(super) async fn threads(db: &TestDb) -> Result<Vec<Thread>> {
-    let rows = "SELECT concat_ws(' ', t.page_id, t.id, t.state, count(*), min(c.token_name))
+    let rows = "SELECT concat_ws(' ', t.page_id, t.id, t.state, count(*), coalesce(min(c.token_name), ''))
                   FROM comment_threads t JOIN comments c ON c.thread_id = t.id GROUP BY t.workspace_id, t.id ORDER BY t.id";
     let rows = db.texts(rows, &[]).await?.into_iter().flatten();
     let threads = rows.map(|row| {

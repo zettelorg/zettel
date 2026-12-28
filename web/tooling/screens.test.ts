@@ -40,6 +40,12 @@ function shownRoutes(): string[] {
     .map(([name]) => full(name));
 }
 
+/**
+ * What is drawn in the place of the app, and so is no route of it: the pages of a public link, for
+ * somebody without an account (`src/features/visitor`).
+ */
+const IN_PLACE_OF_THE_APP = ["/shared/$secret", "/shared/$secret/$pageId"];
+
 it("looks at each part of the screens in a file of its own", () => {
   const e2e = new URL("../e2e/", import.meta.url);
   const source = readFileSync(new URL("support/a11y.ts", e2e), "utf8");
@@ -60,5 +66,5 @@ it("looks at each part of the screens in a file of its own", () => {
 it("has every screen of the app among those whose accessibility is tested", async () => {
   const routes = shownRoutes();
   expect(routes.length).toBeGreaterThan(20);
-  expect(await testedRoutes()).toEqual(new Set(routes));
+  expect(await testedRoutes()).toEqual(new Set([...routes, ...IN_PLACE_OF_THE_APP]));
 });

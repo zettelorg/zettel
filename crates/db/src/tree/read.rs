@@ -12,8 +12,7 @@ use super::{PageAccess, PageIds, part};
 use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::editor::{How, editor};
-use crate::public::shows_page_cte;
-use crate::tenancy::{person, read_all};
+use crate::tenancy::person;
 use crate::{Db, DbError, Refusal, Scope};
 
 /// How many pages one part of the tree has.
@@ -34,6 +33,9 @@ const SHORT_PART: u16 = 100;
 /// - It asks with `IN (SELECT id FROM readable)` whether the space and the page above are readable, and not
 ///   with a join. That looks a list up in a table made once, whatever the planner expects.
 /// - The level comes from [`readable_level`], for the same reason.
+///
+/// Whether a public link shows a page is asked of each one by the rule that is there for a single page
+/// (`shows_page_cte!`), and not at all in a workspace without such links, which is most of them.
 ///
 /// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
 macro_rules! nodes {
@@ -60,7 +62,11 @@ macro_rules! nodes {
                     editor.display_name AS editor_name, p.edited_via, p.edited_token,
                     ",
             readable_level!("p.access_list_id"),
-            " AS level",
+            " AS level,
+                    CASE WHEN (SELECT EXISTS (SELECT 1 FROM public_links WHERE workspace_id = $1))
+                         THEN (WITH RECURSIVE ",
+            $crate::public::shows_page_cte!("p.id"),
+            " SELECT EXISTS (SELECT 1 FROM public)) ELSE FALSE END AS is_public",
             $columns,
             " FROM chosen p
               LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
@@ -91,16 +97,17 @@ pub(crate) struct NodeRow {
     editor_name: Option<String>,
     edited_via: Option<String>,
     edited_token: Option<String>,
+    is_public: bool,
 }
 
-impl TryFrom<NodeRow> for PageNode {
-    type Error = DbError;
-
-    fn try_from(row: NodeRow) -> Result<Self, DbError> {
+impl NodeRow {
+    /// The page as `scope` sees it. While the server has public links turned off, no page is public.
+    pub(crate) fn seen_by(self, scope: &Scope) -> Result<PageNode, DbError> {
+        let row = self;
         let names = row.other_names.into_iter().map(decode);
         let level = decode(row.level)?;
         let how = How::read(row.edited_via, row.edited_token)?;
-        Ok(Self {
+        Ok(PageNode {
             id: PageId(row.id),
             space_id: row.space_id.map(SpaceId),
             placement: placement(row.parent_id, row.parent_is_readable),
@@ -111,8 +118,14 @@ impl TryFrom<NodeRow> for PageNode {
             level,
             updated_at: row.updated_at.into(),
             edited_by: editor(person(row.edited_by, row.editor_name)?, how, level),
+            is_public: row.is_public && scope.public_links() == PublicLinksSwitch::On,
         })
     }
+}
+
+/// Every row as `scope` sees it.
+fn seen_by(rows: Vec<NodeRow>, scope: &Scope) -> Result<Vec<PageNode>, DbError> {
+    rows.into_iter().map(|row| row.seen_by(scope)).collect()
 }
 
 #[derive(FromRow)]
@@ -125,7 +138,6 @@ struct FullRow {
     trashed_at: Option<OffsetDateTime>,
     trashed_by: Option<Uuid>,
     trasher_name: Option<String>,
-    is_public: bool,
 }
 
 /// `page` as somebody sees it now, live or in the trash.
@@ -135,13 +147,8 @@ pub(super) async fn read_page(
     page: PageId,
 ) -> Result<Page, DbError> {
     let sql = nodes!(
-        concat!(
-            ", p.created_at, p.created_by, creator.display_name AS creator_name,
-               p.trashed_at, p.trashed_by, trasher.display_name AS trasher_name,
-               (WITH RECURSIVE ",
-            shows_page_cte!("$5"),
-            " SELECT EXISTS (SELECT 1 FROM public)) AS is_public"
-        ),
+        ", p.created_at, p.created_by, creator.display_name AS creator_name,
+           p.trashed_at, p.trashed_by, trasher.display_name AS trasher_name",
         "LEFT JOIN users creator ON creator.id = p.created_by
          LEFT JOIN users trasher ON trasher.id = p.trashed_by",
         "id = $5"
@@ -156,11 +163,10 @@ pub(super) async fn read_page(
         },
     };
     Ok(Page {
-        node: row.node.try_into()?,
+        node: row.node.seen_by(scope)?,
         state,
         created_by: person(row.created_by, row.creator_name)?,
         created_at: row.created_at.into(),
-        is_public: row.is_public && scope.public_links() == PublicLinksSwitch::On,
     })
 }
 
@@ -195,7 +201,7 @@ pub(crate) async fn tagged_part(
         .bind(tag.0)
         .bind(after.map_or(Uuid::nil(), |page| page.0))
         .bind(part::limit(SHORT_PART));
-    let pages: Vec<PageNode> = read_all(rows.fetch_all(conn).await?)?;
+    let pages = seen_by(rows.fetch_all(conn).await?, scope)?;
     let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
     Ok(PageList { pages, next })
 }
@@ -230,7 +236,7 @@ pub(crate) async fn linking_part(
         .bind(page.page_id().0)
         .bind(after.map_or(Uuid::nil(), |page| page.0))
         .bind(part::limit(SHORT_PART));
-    let pages: Vec<PageNode> = read_all(rows.fetch_all(conn).await?)?;
+    let pages = seen_by(rows.fetch_all(conn).await?, page.scope())?;
     let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
     Ok(PageList { pages, next })
 }
@@ -254,7 +260,7 @@ impl Db {
         let rows = as_reader::<NodeRow>(sql, scope)
             .bind(after.map(|page| page.0))
             .bind(part::limit(PART));
-        let pages: Vec<PageNode> = read_all(rows.fetch_all(&self.pool).await?)?;
+        let pages = seen_by(rows.fetch_all(&self.pool).await?, scope)?;
         let (pages, next) = part::cut(pages, PART, |page| page.id);
         Ok(TreePage { pages, next })
     }
@@ -272,7 +278,7 @@ impl Db {
         let sql = nodes!("", "", "trashed_at IS NULL AND id = ANY($5)");
         let ids: Vec<Uuid> = ids.as_slice().iter().map(|page| page.0).collect();
         let rows = as_reader::<NodeRow>(sql, scope).bind(ids);
-        read_all(rows.fetch_all(&self.pool).await?)
+        seen_by(rows.fetch_all(&self.pool).await?, scope)
     }
 
     /// A page as its reader sees it now, also when it is in the trash.

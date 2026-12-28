@@ -7,6 +7,7 @@ mod comments;
 mod content;
 mod described;
 mod errors;
+mod exports;
 mod files;
 mod http_rules;
 mod identity;

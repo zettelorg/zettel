@@ -6,7 +6,7 @@
 //!
 //! The switch of the server makes no difference here: links that rest while it is off open the page once it is on again.
 
-use zettel_api::{AccessLevel, ApiErrorCode, PageId};
+use zettel_api::{AccessLevel, ApiErrorCode, PageId, PublicReach};
 
 use super::shown::shows_page_cte;
 use crate::write::WorkspaceTx;
@@ -56,13 +56,21 @@ impl WorkspaceTx {
 
     /// Refuses what was done to `page` if a public link shows it now and did not `before`, unless somebody with full
     /// access to it has agreed. `level` is what the caller may do with it.
+    ///
+    /// Either way round, the readers of the page and of those below it are told to read them again: they are
+    /// public now, or are not any more, and nothing else about them need have changed.
     pub(crate) async fn agree_to_publish(
         &mut self,
         page: PageId,
         before: Publicity,
         level: AccessLevel,
     ) -> Result<(), DbError> {
-        if before == Publicity::Public || self.publicity(page).await? == Publicity::NotPublic {
+        let now = self.publicity(page).await?;
+        if now != before {
+            self.tell_marks(&[(page, PublicReach::PageAndBelow)])
+                .await?;
+        }
+        if before == Publicity::Public || now == Publicity::NotPublic {
             Ok(())
         } else if level < AccessLevel::Full {
             Err(Refusal::PUBLIC_TAKES_FULL.into())

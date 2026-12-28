@@ -1,29 +1,18 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { ASKED_AHEAD_MS, pageQuery, publicLinkQuery } from "@/api/page";
 import { request } from "@/api/request";
 import type { PageId, SpaceId, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
 import type { Directory } from "./grantees";
 
+export { pageQuery };
+
 const W = "/api/workspaces/{workspace_id}";
 
-/**
- * How long an answer counts as new. Pointing at a button asks ahead, and the screen that opens a
- * moment later must not ask the same again. Every change and every announcement from the
- * workspace marks the answers old at once, whatever their age.
- */
-const staleTime = 5000;
-
-/** A page without its content: its title, where it is, and what the reader may do with it. */
-export const pageQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
-  queryOptions({
-    queryKey: keys.page(workspace_id, page_id),
-    queryFn: ({ signal }) =>
-      request(`GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } }, signal),
-    staleTime,
-  });
+const staleTime = ASKED_AHEAD_MS;
 
 /**
  * For the lists of who has access: an open dialog asks again this often while the window is
@@ -54,6 +43,10 @@ export const guestInvitesQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
       ),
     staleTime,
   });
+
+/** The public link of a page, asked for again while its dialog is open, like the lists. */
+export const openLinkQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
+  queryOptions({ ...publicLinkQuery(workspace_id, page_id), ...whileOpen });
 
 export const membersQuery = (workspace_id: WorkspaceId) =>
   queryOptions({

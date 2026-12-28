@@ -53,6 +53,46 @@ pub struct Scope {
     publishing: PublicConsent,
 }
 
+/// A session that is good still: the condition on the rows `s` of `sessions` and `u` of its account, for the
+/// session with the id that `$id` is bound to. Whatever asks whether somebody is signed in still has it from
+/// here.
+macro_rules! session_is_good {
+    ($id:literal) => {
+        concat!(
+            "s.id = ",
+            $id,
+            " AND s.expires_at > now() AND u.disabled_at IS NULL"
+        )
+    };
+}
+
+/// The same for an API token of the workspace `$1`: the rows `t` of `api_tokens` and `u` of its account.
+macro_rules! token_is_good {
+    ($id:literal) => {
+        concat!(
+            "t.workspace_id = $1 AND t.id = ",
+            $id,
+            " AND t.expires_at > now() AND u.disabled_at IS NULL"
+        )
+    };
+}
+
+/// Whether what a caller came in with is good still, as one value of a statement that asks something else
+/// too. `$session` and `$token` are bound by [`Scope::bind_entry`], and at most one of them is not `NULL`.
+/// It locks nothing: [`Scope::hold`] is for a write.
+macro_rules! is_let_in {
+    ($session:literal, $token:literal) => {
+        concat!(
+            "(EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE ",
+            $crate::scope::session_is_good!($session),
+            ") OR EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE ",
+            $crate::scope::token_is_good!($token),
+            "))"
+        )
+    };
+}
+pub(crate) use {is_let_in, session_is_good, token_is_good};
+
 /// What a [`Scope`] rests on, and what has to be valid still when it writes.
 #[derive(Debug, Clone, Copy)]
 enum EnteredWith {
@@ -338,10 +378,33 @@ impl Scope {
             EnteredWith::Token { id, .. } => self.hold_token(conn, id).await?,
             EnteredWith::Joining => return Err(Refusal::SIGN_IN_FIRST.into()),
         };
+        Ok(self.as_now(role)?)
+    }
+
+    /// This scope with the role that its account has now.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_WORKSPACE`] for someone who is no member any more.
+    pub(crate) fn as_now(&self, role: Option<WorkspaceRole>) -> Result<Self, Refusal> {
         Ok(Self {
             role: role.ok_or(Refusal::NO_WORKSPACE)?,
             ..self.clone()
         })
+    }
+
+    /// Binds the session and the token that [`is_let_in`] asks about, in this order. Whoever came in with
+    /// neither is let in by nothing.
+    pub(crate) fn bind_entry<'q, T>(
+        &self,
+        query: sqlx::query::QueryAs<'q, sqlx::Postgres, T, sqlx::postgres::PgArguments>,
+    ) -> sqlx::query::QueryAs<'q, sqlx::Postgres, T, sqlx::postgres::PgArguments> {
+        let (session, token) = match self.entered_with {
+            EnteredWith::Session(id) => (Some(id.0), None),
+            EnteredWith::Token { id, .. } => (None, Some(id.0)),
+            EnteredWith::Joining => (None, None),
+        };
+        query.bind(session).bind(token)
     }
 
     async fn hold_token(
@@ -353,12 +416,12 @@ impl Scope {
             .bind(self.user_id.0)
             .execute(&mut *conn)
             .await?;
-        let row = sqlx::query_scalar(
+        let row = sqlx::query_scalar(concat!(
             "SELECT m.role FROM api_tokens t JOIN users u ON u.id = t.user_id
                LEFT JOIN memberships m ON m.workspace_id = t.workspace_id AND m.user_id = t.user_id
-              WHERE t.workspace_id = $1 AND t.id = $2 AND t.expires_at > now()
-                AND u.disabled_at IS NULL",
-        )
+              WHERE ",
+            token_is_good!("$2"),
+        ))
         .bind(self.workspace_id.0)
         .bind(id.0)
         .fetch_optional(conn)
@@ -374,12 +437,13 @@ pub(crate) async fn hold_session(
     workspace: WorkspaceId,
     id: SessionId,
 ) -> Result<Option<WorkspaceRole>, DbError> {
-    let row = sqlx::query_scalar(
+    let row = sqlx::query_scalar(concat!(
         "SELECT m.role FROM sessions s JOIN users u ON u.id = s.user_id
            LEFT JOIN memberships m ON m.workspace_id = $1 AND m.user_id = s.user_id
-          WHERE s.id = $2 AND s.expires_at > now() AND u.disabled_at IS NULL
-            FOR KEY SHARE OF s",
-    )
+          WHERE ",
+        session_is_good!("$2"),
+        " FOR KEY SHARE OF s",
+    ))
     .bind(workspace.0)
     .bind(id.0)
     .fetch_optional(conn)
@@ -505,5 +569,17 @@ impl Db {
             public_links: self.public_links,
             publishing: PublicConsent::Ask,
         })
+    }
+
+    /// The caller as they are in the workspace now. For what has been going on for a while, such as a download
+    /// or an export: whoever was let in an hour ago may have left since.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::SIGN_IN_FIRST`] for a session or a token that is not valid any more, and
+    /// [`Refusal::NO_WORKSPACE`] for someone who has left. Otherwise fails if a query fails.
+    pub async fn enter_again(&self, scope: &Scope) -> Result<Scope, DbError> {
+        let mut conn = self.pool.acquire().await?;
+        scope.hold(&mut conn).await
     }
 }

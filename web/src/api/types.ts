@@ -77,6 +77,7 @@ export type { CompareWith } from "./generated/CompareWith";
 export type { EditedThrough } from "./generated/EditedThrough";
 export type { Editor } from "./generated/Editor";
 export type { KeptVersion } from "./generated/KeptVersion";
+export type { ExportFormat } from "./generated/ExportFormat";
 export type { PageVersion } from "./generated/PageVersion";
 export type { CellKind } from "./generated/CellKind";
 export type { CellSpan } from "./generated/CellSpan";

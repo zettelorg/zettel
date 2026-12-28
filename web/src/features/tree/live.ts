@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { WorkspaceEvent, WorkspaceId } from "@/api/types";
 
-import type { MoveInput } from "./actions";
+import type { MoveQuestion } from "./actions";
 import { askPersonal, forgetPages, watchWorkspace, type SocketEnd } from "./events";
 import { treeSource } from "./load";
 import { savedTree, spacesQuery } from "./queries";
@@ -14,10 +14,10 @@ export interface Live {
   workspace: WorkspaceId;
   store: TreeStore;
   /**
-   * The moves that wait for the person to agree, because they change who can open the page, in
-   * the order they were refused. Each is asked about by itself.
+   * The moves that wait for the person to agree, because they change who can open the page or
+   * put it where a public link shows it, in the order they are asked. Each is asked by itself.
    */
-  asking: Slot<readonly MoveInput[]>;
+  asking: Slot<readonly MoveQuestion[]>;
   /**
    * Opens the socket and keeps the tree current until the result is called. `onEnd` says that
    * the workspace is over for the person, or their session.
@@ -121,5 +121,5 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     };
   };
 
-  return { workspace, store, asking: new Slot<readonly MoveInput[]>([]), connect, listen };
+  return { workspace, store, asking: new Slot<readonly MoveQuestion[]>([]), connect, listen };
 }

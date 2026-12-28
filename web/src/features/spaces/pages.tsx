@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 
 import type { Space, SpaceId, UserId, WorkspaceRole } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
+import { ExportMenu } from "@/features/export";
 import {
   atLeast,
   Confirm,
@@ -20,7 +21,7 @@ import { SpaceAccessDialog } from "./space-access";
 import { NewSpaceDialog, RenameSpaceDialog, SpaceIconDialog } from "./space-forms";
 import { useDeleteSpace, useSpaceMove, useSpaces } from "./use-spaces";
 
-type Action = "access" | "rename" | "icon" | "up" | "down" | "delete";
+type Action = "access" | "rename" | "icon" | "up" | "down" | "export" | "delete";
 
 type Asking =
   | { kind: "nothing" }
@@ -55,21 +56,23 @@ function neighbours(space: Space, spaces: readonly Space[]) {
 }
 
 /**
- * What can be done with a space, in the order of its menu. Reading who can open it is for
- * everybody but guests. Everything else needs full access, and a private space keeps its name,
- * its one person and its place.
+ * What can be done with a space, in the order of its menu. Reading who can open it, and taking
+ * its pages along as files, is for everybody but guests, who have pages and no spaces. Everything
+ * else needs full access, and a private space keeps its name, its one person and its place.
  */
 function actionsFor(space: Space, spaces: readonly Space[], role: WorkspaceRole): Action[] {
   const isTeam = space.kind.kind === "team";
-  const read: Action[] = isTeam && atLeast(role, "member") ? ["access"] : [];
-  if (!atLeastLevel(space.level, "full")) return read;
+  const isMember = atLeast(role, "member");
+  const read: Action[] = isTeam && isMember ? ["access"] : [];
+  const out: Action[] = isMember ? ["export"] : [];
+  if (!atLeastLevel(space.level, "full")) return [...read, ...out];
   // A private space keeps its name, its one person and its place. One that nobody owns any more
   // can go, once it is empty.
   if (space.kind.kind === "private")
-    return space.kind.owner === null ? ["icon", "delete"] : ["icon"];
+    return space.kind.owner === null ? ["icon", ...out, "delete"] : ["icon", ...out];
   const { before, after } = neighbours(space, spaces);
   const moves: Action[] = [...(before ? ["up" as const] : []), ...(after ? ["down" as const] : [])];
-  return [...read, "rename", "icon", ...moves, "delete"];
+  return [...read, "rename", "icon", ...moves, ...out, "delete"];
 }
 
 function Tile({ space }: { space: Space }) {
@@ -129,6 +132,7 @@ export function SpacesPage() {
         Move down
       </MenuItem>
     ),
+    export: (space) => <ExportMenu key="export" exported={{ what: "space", space: space.id }} />,
     delete: (space) => (
       <MenuItem key="delete" tone="danger" onClick={ask("delete", space)}>
         Delete…

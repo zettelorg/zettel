@@ -5,6 +5,7 @@
 //! that say `SAID-<number>.`. So an answer that names one of them can be seen, whatever the rest of it is. Who may open which page
 //! is worked out a second time in [`truth`], and everything a route says is held against that.
 
+mod archives;
 mod assistants;
 mod chance;
 mod complete;
@@ -120,7 +121,8 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
     ensure!(tally.refusals > 500, "{tally:?}");
-    visitors::everything(&stage.db, &truth).await?;
+    let commented = visitors::everything(&stage, &truth).await?;
+    ensure!(commented > 0, "no visitor was asked after a comment");
     stage.db.close().await
 }
 

@@ -7,6 +7,7 @@ use axum::http;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::archives;
 use super::people::{Caller, Stage};
 use super::reads::{ids_in, names_only};
 use super::truth::{Truth, VIEW};
@@ -62,6 +63,9 @@ pub(super) async fn complete(
     ensure!(tree["next"].is_null(), "the tree has more parts");
     let tree = levels(&tree["pages"])?;
     ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
+    let export = format!("/api/workspaces/{workspace}/export");
+    let export = caller.get(&stage.app, &export).await?;
+    archives::has_only(&export.body, live.keys().copied().collect())?;
 
     // The server that has made all changes: its index is behind some of them.
     let search =

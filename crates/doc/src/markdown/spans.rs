@@ -4,7 +4,8 @@ use zettel_api::{Inline, LinkHref, LinkTarget, Mark, PageId};
 
 use super::escape::{Position, push_address, push_code, push_text};
 use super::merge::loss_of;
-use super::{Losses, Names, SEPARATOR, USER};
+use super::names::Book;
+use super::{Losses, SEPARATOR, USER};
 use crate::blocks::Line;
 
 /// Where a line is written.
@@ -18,7 +19,7 @@ pub(super) enum Place {
 }
 
 /// The line, empty if there is nothing in it.
-pub(super) fn line(inlines: &[Inline], place: Place, names: &Names, lost: &mut Losses) -> String {
+pub(super) fn line(inlines: &[Inline], place: Place, book: Book<'_>, lost: &mut Losses) -> String {
     let inlines = expressible(inlines, lost);
     let only_breaks = inlines.iter().all(|inline| *inline == Inline::LineBreak);
     if only_breaks && !inlines.is_empty() {
@@ -29,7 +30,7 @@ pub(super) fn line(inlines: &[Inline], place: Place, names: &Names, lost: &mut L
         out: String::new(),
         after_mark: false,
         place,
-        names,
+        book,
     };
     for index in 0..pieces.len() {
         let before = index.checked_sub(1).and_then(|before| pieces.get(before));
@@ -75,15 +76,20 @@ impl Wrapper<'_> {
         }
     }
 
-    fn close(self) -> String {
+    fn close(self, book: Book<'_>) -> String {
         match self {
             Self::Link(href) => {
                 let mut close = String::new();
-                if matches!(href.target(), LinkTarget::Page(_)) {
-                    close.push_str(SEPARATOR);
-                }
+                let address = match href.target() {
+                    LinkTarget::Page(page) => {
+                        close.push_str(SEPARATOR);
+                        book.places.page(page)
+                    }
+                    LinkTarget::File(file) => book.places.file(file),
+                    LinkTarget::Web(address) => address.to_owned(),
+                };
                 close.push_str("](");
-                push_address(&mut close, href.as_str());
+                push_address(&mut close, &address);
                 close.push(')');
                 close
             }
@@ -149,7 +155,7 @@ struct Writer<'a> {
     /// The last thing in `out` is the end of a mark that would not be one if a word came next.
     after_mark: bool,
     place: Place,
-    names: &'a Names,
+    book: Book<'a>,
 }
 
 impl Writer<'_> {
@@ -170,7 +176,7 @@ impl Writer<'_> {
         self.push(&body);
         for wrapper in piece.wrappers.iter().skip(kept).rev() {
             let needs_edge = wrapper.needs_edge(self.out.chars().next_back());
-            self.push(&wrapper.close());
+            self.push(&wrapper.close(self.book));
             self.after_mark = needs_edge;
         }
     }
@@ -223,11 +229,15 @@ impl Writer<'_> {
             Inline::LineBreak => body.push_str("<br>"),
             Inline::Mention { user_id, .. } => {
                 body.push_str("[@");
-                push_text(&mut body, self.names.person(*user_id), Position::INSIDE);
+                push_text(
+                    &mut body,
+                    self.book.names.person(*user_id),
+                    Position::INSIDE,
+                );
                 body.push_str(&format!("]({USER}{})", user_id.0));
             }
             Inline::PageLink { page_id } => {
-                body.push_str(&page_link(*page_id, self.names));
+                body.push_str(&page_link(*page_id, self.book));
             }
         }
         body
@@ -255,11 +265,11 @@ fn is_word(c: char) -> bool {
 }
 
 /// A link to a page with its title.
-pub(super) fn page_link(page_id: PageId, names: &Names) -> String {
+pub(super) fn page_link(page_id: PageId, book: Book<'_>) -> String {
     let mut link = String::from("[");
-    push_text(&mut link, names.page(page_id), Position::INSIDE);
+    push_text(&mut link, book.names.page(page_id), Position::INSIDE);
     link.push_str("](");
-    link.push_str(LinkHref::page(page_id).as_str());
+    push_address(&mut link, &book.places.page(page_id));
     link.push(')');
     link
 }

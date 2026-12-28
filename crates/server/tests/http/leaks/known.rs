@@ -24,13 +24,16 @@ impl Known {
     }
 }
 
+/// What each kind of mark begins with. A number and a dot follow.
+pub(super) const MARKS: [&str; 10] = [
+    "SECRET-", "TEXT-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-", "SAID-",
+];
+
 /// The words in a text that belong to one thing and to nothing else: `SECRET-12.`, `ROOM-3.`, `FILE-1.` and so
 /// on.
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for word in [
-        "SECRET-", "TEXT-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-", "SAID-",
-    ] {
+    for word in MARKS {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
             found.insert(text[at..end].to_owned());

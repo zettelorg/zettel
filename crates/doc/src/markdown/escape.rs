@@ -1,5 +1,7 @@
 //! Writing text so that Markdown leaves it alone.
 
+use std::borrow::Cow;
+
 /// Where a piece of text stands.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Position {
@@ -38,20 +40,43 @@ pub(super) fn push_text(out: &mut String, text: &str, position: Position) {
     while let Some(c) = chars.next() {
         let after = chars.peek().copied();
         let starts_block = position.starts_line && begins_block(before, c, is_number);
-        if c.is_whitespace() && position.is_guarded(before, after) {
-            out.push_str(&format!("&#{};", u32::from(c)));
-        } else {
-            if starts_block || means_something(before, c, after) {
-                out.push('\\');
+        match as_reference(c, (before, after), position) {
+            Some(reference) => out.push_str(&reference),
+            None => {
+                if starts_block || means_something(before, c, after) {
+                    out.push('\\');
+                }
+                out.push(c);
             }
-            out.push(c);
         }
         is_number = is_number && c.is_ascii_digit();
         before = Some(c);
     }
 }
 
-/// `<`, `[`, `` ` ``, `*`, `_`, `~` and `|` could too, but are escaped everywhere.
+/// A character that is written as HTML writes it, which every kind of Markdown reads as the character:
+///
+/// - White space at an end that would lose it, by its number.
+/// - What begins HTML in text: `<`, which begins a tag, and a `&` that could begin the name of a character. A
+///   backslash would do in CommonMark alone: the older kinds know none before these two, and `\<script>` is a
+///   script there.
+fn as_reference(
+    c: char,
+    (before, after): (Option<char>, Option<char>),
+    position: Position,
+) -> Option<Cow<'static, str>> {
+    if c.is_whitespace() && position.is_guarded(before, after) {
+        return Some(format!("&#{};", u32::from(c)).into());
+    }
+    match c {
+        '<' => Some("&lt;".into()),
+        // `&amp;`, or the beginning of one that ends in the next piece.
+        '&' if after.is_none_or(|c| c == '#' || c.is_ascii_alphanumeric()) => Some("&amp;".into()),
+        _ => None,
+    }
+}
+
+/// `[`, `` ` ``, `*`, `_`, `~` and `|` could too, but are escaped everywhere, and `<` is never written.
 fn begins_block(before: Option<char>, c: char, is_number: bool) -> bool {
     match before {
         None => matches!(c, '#' | '>' | '+' | '-' | '=' | ':'),
@@ -62,11 +87,9 @@ fn begins_block(before: Option<char>, c: char, is_number: bool) -> bool {
 fn means_something(before: Option<char>, c: char, after: Option<char>) -> bool {
     let in_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     match c {
-        '\\' | '`' | '*' | '[' | ']' | '<' | '~' | '|' => true,
+        '\\' | '`' | '*' | '[' | ']' | '~' | '|' => true,
         // Inside a word it is only itself.
         '_' => !(in_word(before) && in_word(after)),
-        // `&amp;`, or the beginning of one that ends in the next piece.
-        '&' => after.is_none_or(|c| c == '#' || c.is_ascii_alphanumeric()),
         // An image, if a link comes next.
         '!' => after.is_none(),
         // The end of a heading can have some.

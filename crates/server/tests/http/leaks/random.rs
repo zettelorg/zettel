@@ -218,8 +218,10 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
         if number % 40 == 39 || number + 1 == count {
             let read = read_all(&stage, steps.workspace, &mut truth, &mut tally).await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
-            let read = super::visitors::everything(&stage.db, &truth).await;
+            let read = super::visitors::everything(&stage, &truth).await;
             read.with_context(|| format!("world {seed}, visitors after step {number}"))?;
+            // Whoever keeps a link has said something about its pages there.
+            truth = truth.next(&stage.db).await?;
         }
     }
     stage.app.stop().await;

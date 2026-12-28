@@ -26,6 +26,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/import` (`zettel-import`): reads an export of Trilium, which is untrusted, and says what is in it. It
   knows no blocks: `crates/server/src/imports/` makes pages of what it finds.
+- `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
+  makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
+  types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
+  `docs/export.md` describes the format. A new kind of block gets its answer in `html_page.rs`:
+  `crates/export/tests/export/every_kind.rs` fails without one.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
@@ -56,7 +61,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
+  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
+  until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
   (`imports/memory.rs`). What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
@@ -249,7 +256,9 @@ says what the link shows. What a visitor gets has types of its own (`crates/api/
 decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. A link
 ends for good as soon as nobody with full access answers for it: a transaction that announces less access looks for such links when it commits
 (`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
-in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on.
+in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
+told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
+themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`).
 
 ## UI
 
