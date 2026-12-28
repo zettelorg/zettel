@@ -11,6 +11,7 @@ use zettel_api::{
 use super::comment::comment_mark;
 use super::lines::lines;
 use super::outline::canonical;
+use super::unknown::Unknown;
 use crate::engine::{
     AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Number, TextRun,
 };
@@ -90,35 +91,44 @@ pub fn write(blocks: &[Block]) -> Result<Vec<Node>, WriteError> {
 /// Finds what [`replace`](super::replace()) would refuse in any case, from the blocks of a page alone: content that
 /// can only be read, and is not on the page. It says nothing about what a merge or another version has left there.
 ///
+/// The page has each block once. So of the blocks that read the same and can only be read, no more may be wanted
+/// than are there: one more would have to be written. A block that the page has under the same id is that one,
+/// before any other that reads the same.
+///
 /// # Errors
 ///
 /// For the first block with such content.
 pub fn check_new(current: &[Block], wanted: &[Block]) -> Result<(), WriteError> {
-    let known: HashSet<(&str, &str)> = current.iter().filter_map(only_read).collect();
     let threads_there = threads(current);
-    for (place, block) in wanted.iter().enumerate() {
-        let has_comments = !threads(slice::from_ref(block)).is_subset(&threads_there);
-        if !has_comments && only_read(block).is_none() {
-            continue;
-        }
-        // As it would be on the page: a comment on no text is none.
-        let block = canonical(slice::from_ref(block));
-        let content = block.iter().find_map(only_read);
-        if let Some((name, _)) = content.filter(|content| !known.contains(content)) {
+    let is_new = |block: &&Block| {
+        let has_comments = !threads(slice::from_ref(*block)).is_subset(&threads_there);
+        has_comments || unknown_name(block).is_some()
+    };
+    // As each would be on the page: a comment on no text is none.
+    let as_written = |block: &Block| canonical(slice::from_ref(block)).into_iter().next();
+    let looked_at = wanted.iter().enumerate().filter(|(_, block)| is_new(block));
+    let looked_at = looked_at.filter_map(|(place, block)| Some((place, as_written(block)?)));
+    let looked_at: Vec<(usize, Block)> = looked_at.collect();
+    let mut unknown = Unknown::on(current);
+    let stays = looked_at.iter().map(|(_, block)| unknown.take(block));
+    let stays: Vec<bool> = stays.map(|stays| stays.is_some()).collect();
+    for ((place, block), stays) in looked_at.iter().zip(stays) {
+        let is_there = stays || unknown.take_alike(&block.content);
+        if let Some(name) = unknown_name(block).filter(|_| !is_there) {
             let name = name.to_owned();
-            return Err(ReadOnly::Unsupported { name }.at(place));
+            return Err(ReadOnly::Unsupported { name }.at(*place));
         }
-        if !threads(&block).is_subset(&threads_there) {
-            return Err(ReadOnly::Comment.at(place));
+        if !threads(slice::from_ref(block)).is_subset(&threads_there) {
+            return Err(ReadOnly::Comment.at(*place));
         }
     }
     Ok(())
 }
 
-/// The name and the text of a block that this version does not know.
-fn only_read(block: &Block) -> Option<(&str, &str)> {
-    if let BlockContent::Unsupported { name, text } = &block.content {
-        Some((name, text))
+/// The name of a block that this version does not know.
+fn unknown_name(block: &Block) -> Option<&str> {
+    if let BlockContent::Unsupported { name, .. } = &block.content {
+        Some(name)
     } else {
         None
     }
