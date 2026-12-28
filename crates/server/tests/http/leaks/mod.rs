@@ -5,6 +5,8 @@
 //! is worked out a second time in [`truth`], and everything a route says is held against that.
 
 mod assistants;
+mod chance;
+mod known;
 mod people;
 mod random;
 mod reads;

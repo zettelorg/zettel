@@ -13,8 +13,9 @@ use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
+use super::known::{Known, marks};
 use super::people::{Caller, Stage};
-use super::truth::{File, Known, Truth, VIEW, marks};
+use super::truth::{File, Truth, VIEW};
 use super::visitors;
 use crate::described;
 use crate::support::{Answer, App};
