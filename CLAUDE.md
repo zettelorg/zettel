@@ -28,6 +28,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   knows no blocks: `crates/server/src/imports/` makes pages of what it finds.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
+- `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
+  has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
+  connects to such an address takes a `Reachable` and nothing else. The list of an admin (`Allowed`) is read once.
+- `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
+  `Network` connects to a `Reachable` only, also after a redirect. `crates/fetch-mock` is an internet for its tests.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate

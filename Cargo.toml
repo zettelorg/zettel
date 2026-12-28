@@ -67,6 +67,8 @@ zettel-api = { path = "crates/api" }
 zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
+zettel-fetch = { path = "crates/fetch" }
+zettel-fetch-mock = { path = "crates/fetch-mock" }
 zettel-find = { path = "crates/find" }
 zettel-import = { path = "crates/import" }
 zettel-index = { path = "crates/index" }
@@ -74,6 +76,7 @@ zettel-mcp = { path = "crates/mcp" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-ops = { path = "crates/ops" }
+zettel-reach = { path = "crates/reach" }
 zettel-search-eval = { path = "crates/search-eval" }
 zettel-test-support = { path = "crates/test-support" }
 zettel-text = { path = "crates/text" }
@@ -139,6 +142,11 @@ webpki = { package = "rustls-webpki", version = "0.103.17", default-features = f
   "ring",
   "std",
 ] }
+
+# --- fetching from addresses that strangers choose (crates/fetch) ---
+# Of the versions that reqwest has. Straight on hyper, so that nothing connects, redirects or looks up a name by itself.
+rustls-platform-verifier = "0.7.1"
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 
 # --- text analysis (search) ---
 # Exact on purpose: their output is stored in the search index, so a release that changes any must
@@ -215,7 +223,6 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
 ] }
 # Certificates made at run time, for the TLS tests of crates/oidc. `ring` like everything else.
 rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # Folders for the index of one test.
 tempfile = "3.27.0"

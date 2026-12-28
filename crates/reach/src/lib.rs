@@ -1,0 +1,226 @@
+//! Whose an address is, and whether this server may connect to it. The only place that decides either, for everything
+//! on this server that connects to an address which somebody else has chosen.
+//!
+//! - [`Place`] says whose an address is. Whoever has rules of its own about that, such as the client of the sign-in
+//!   provider, asks it.
+//! - [`Rules::admit`] is the door for addresses of strangers. It makes a [`Reachable`], which is the only thing that
+//!   `zettel-fetch` connects to, out of every address that a name has turned out to have. [`Allowed`] is what the
+//!   admin of a server has opened beside what is public.
+//!
+//! An address of IPv6 can stand for one of IPv4, and a number can be written in many ways (`0x7f.1`, `017700000001`,
+//! `2130706433`). [`url`] reads all of those as the browser does, so whoever asks has a [`Url`] or an [`IpAddr`], and
+//! never looks at the text.
+
+mod allowed;
+mod door;
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use url::{Host, Url};
+
+pub use allowed::{Allowed, BadEntry};
+pub use door::{Reachable, Refusal, Rules, Scheme, Schemes, Target, Trail, Whereabouts};
+
+/// Where an address leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Place {
+    /// To a machine that everybody on the internet can reach by it.
+    Public,
+    /// To this machine: `127.0.0.0/8` and `::1`, written like that.
+    ThisMachine,
+    /// To a machine in a network of its own: at home, in a company, or of a provider for its customers.
+    Private,
+    /// To nobody that anybody has a reason to ask: a link between two machines, where clouds give out credentials;
+    /// many machines at once; a range that is kept for something else; or one address inside of another.
+    Elsewhere,
+}
+
+/// The ranges of IPv4 that are not [`Place::Public`], after the registry of IANA for special purposes. The first
+/// that fits counts.
+const V4: [(Ipv4Addr, u32, Place); 18] = [
+    (Ipv4Addr::new(0, 0, 0, 0), 8, Place::Elsewhere), // "this network"; Linux takes 0.0.0.0 for itself
+    (Ipv4Addr::new(10, 0, 0, 0), 8, Place::Private),
+    (Ipv4Addr::new(100, 64, 0, 0), 10, Place::Private), // behind the NAT of a provider, and Tailscale
+    (Ipv4Addr::new(127, 0, 0, 0), 8, Place::ThisMachine),
+    (Ipv4Addr::new(168, 63, 129, 16), 32, Place::Elsewhere), // the machines of Azure ask this one
+    (Ipv4Addr::new(169, 254, 0, 0), 16, Place::Elsewhere),   // link-local
+    (Ipv4Addr::new(172, 16, 0, 0), 12, Place::Private),
+    (Ipv4Addr::new(192, 0, 0, 0), 24, Place::Elsewhere), // protocols
+    (Ipv4Addr::new(192, 0, 2, 0), 24, Place::Elsewhere), // documentation, like the next two of its kind
+    (Ipv4Addr::new(192, 31, 196, 0), 24, Place::Elsewhere),
+    (Ipv4Addr::new(192, 52, 193, 0), 24, Place::Elsewhere),
+    (Ipv4Addr::new(192, 88, 99, 0), 24, Place::Elsewhere), // 6to4 relays
+    (Ipv4Addr::new(192, 168, 0, 0), 16, Place::Private),
+    (Ipv4Addr::new(192, 175, 48, 0), 24, Place::Elsewhere),
+    (Ipv4Addr::new(198, 18, 0, 0), 15, Place::Elsewhere), // measuring
+    (Ipv4Addr::new(198, 51, 100, 0), 24, Place::Elsewhere),
+    (Ipv4Addr::new(203, 0, 113, 0), 24, Place::Elsewhere),
+    (Ipv4Addr::new(224, 0, 0, 0), 3, Place::Elsewhere), // multicast, reserved and broadcast
+];
+
+/// What is taken out of the only range of IPv6 that is given to anybody, `2000::/3`.
+const V6: [(Ipv6Addr, u32); 5] = [
+    // Teredo, ORCHID and the like. Teredo holds an address of IPv4.
+    (Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0), 23),
+    (Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0), 32),
+    (Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0), 16), // 6to4, which holds an address of IPv4
+    (Ipv6Addr::new(0x2620, 0x4f, 0x8000, 0, 0, 0, 0, 0), 48),
+    (Ipv6Addr::new(0x3fff, 0, 0, 0, 0, 0, 0, 0), 20),
+];
+
+/// Where clouds give out the credentials of a machine to whoever asks from it, besides the link-local addresses.
+const CREDENTIALS: [IpAddr; 5] = [
+    IpAddr::V4(Ipv4Addr::new(100, 100, 100, 200)),
+    IpAddr::V4(Ipv4Addr::new(168, 63, 129, 16)),
+    IpAddr::V4(Ipv4Addr::new(192, 0, 0, 192)),
+    IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)),
+    IpAddr::V6(Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254)),
+];
+
+/// How a network that has only IPv6 reaches the rest: the last 32 bits are the address of IPv4.
+const NAT64: Ipv6Addr = Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0, 0);
+
+impl Place {
+    #[must_use]
+    pub fn of(ip: IpAddr) -> Self {
+        match ip {
+            IpAddr::V4(ip) => Self::of_v4(ip),
+            IpAddr::V6(ip) => Self::of_v6(ip),
+        }
+    }
+
+    fn of_v4(ip: Ipv4Addr) -> Self {
+        let bits = ip.to_bits();
+        let mut ranges = V4.iter();
+        let found = ranges.find(|(range, length, _)| {
+            let rest = 32 - length;
+            bits >> rest == range.to_bits() >> rest
+        });
+        found.map_or(Self::Public, |(_, _, place)| *place)
+    }
+
+    fn of_v6(ip: Ipv6Addr) -> Self {
+        if ip.is_loopback() {
+            return Self::ThisMachine;
+        }
+        if ip.is_unique_local() {
+            return Self::Private;
+        }
+        if within(ip, NAT64, 96) {
+            // A network without IPv4 has every name of the other half of the internet lead to one of these.
+            return match Self::of_v4(last_half(ip)) {
+                Self::Public => Self::Public,
+                Self::ThisMachine | Self::Private | Self::Elsewhere => Self::Elsewhere,
+            };
+        }
+        let is_given = within(ip, Ipv6Addr::new(0x2000, 0, 0, 0, 0, 0, 0, 0), 3);
+        let is_taken_out = V6.iter().any(|(range, length)| within(ip, *range, *length));
+        // The rest: `::`, IPv4 inside of IPv6 (`::ffff:0:0/96`, `::/96`), link-local, site-local, multicast, and all
+        // that nobody has been given yet.
+        if is_given && !is_taken_out {
+            Self::Public
+        } else {
+            Self::Elsewhere
+        }
+    }
+
+    /// Goes by the name or the number in the address alone. `None` for a name that has to be looked up first.
+    #[must_use]
+    pub fn of_url(url: &Url) -> Option<Self> {
+        match url.host()? {
+            Host::Domain("localhost") => Some(Self::ThisMachine),
+            Host::Domain(_) => None,
+            Host::Ipv4(ip) => Some(Self::of_v4(ip)),
+            Host::Ipv6(ip) => Some(Self::of_v6(ip)),
+        }
+    }
+}
+
+fn within(ip: Ipv6Addr, range: Ipv6Addr, length: u32) -> bool {
+    let rest = 128 - length;
+    ip.to_bits() >> rest == range.to_bits() >> rest
+}
+
+/// The address of IPv4 in the last 32 bits.
+fn last_half(ip: Ipv6Addr) -> Ipv4Addr {
+    let [.., a, b, c, d] = ip.octets();
+    Ipv4Addr::new(a, b, c, d)
+}
+
+/// The address of IPv4 that one of IPv6 holds, in any of the ways that a system or a network may take it out again,
+/// or else the address itself.
+#[must_use]
+pub fn inside(ip: IpAddr) -> IpAddr {
+    let IpAddr::V6(v6) = ip else {
+        return ip;
+    };
+    let [first, second, third, ..] = v6.segments();
+    let of_two = |high: u16, low: u16| Ipv4Addr::from_bits(u32::from(high) << 16 | u32::from(low));
+    // `::a.b.c.d`, `::ffff:a.b.c.d` and `::ffff:0:a.b.c.d`; NAT64, also with a prefix of one's own; ISATAP.
+    let is_at_the_end = (v6.to_bits() >> 48 == 0 && !v6.is_loopback() && !v6.is_unspecified())
+        || within(v6, Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, 0, 0), 96)
+        || within(v6, NAT64, 96)
+        || within(v6, Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0), 48)
+        || matches!(v6.segments(), [.., 0 | 0x200, 0x5efe, _, _]);
+    if is_at_the_end {
+        last_half(v6).into()
+    } else if first == 0x2002 {
+        of_two(second, third).into()
+    } else {
+        ip
+    }
+}
+
+/// Whether clouds give out the credentials of a machine there, to any program on it that asks. All link-local
+/// addresses count: that is where most of them do.
+#[must_use]
+pub fn gives_out_credentials(ip: IpAddr) -> bool {
+    let ip = inside(ip);
+    let is_link_local = match ip {
+        IpAddr::V4(ip) => ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_unicast_link_local(),
+    };
+    is_link_local || CREDENTIALS.contains(&ip)
+}
+
+/// Whether two machines are likely to be in one network, although both have public addresses: the /24 of IPv4 and
+/// the /48 of IPv6, which is the most that a home or a small company gets. Of two different kinds, never.
+#[must_use]
+pub fn are_neighbours(one: IpAddr, other: IpAddr) -> bool {
+    match (one, other) {
+        (IpAddr::V4(one), IpAddr::V4(other)) => one.to_bits() >> 8 == other.to_bits() >> 8,
+        (IpAddr::V6(one), IpAddr::V6(other)) => within(one, other, 48),
+        (IpAddr::V4(_), IpAddr::V6(_)) | (IpAddr::V6(_), IpAddr::V4(_)) => false,
+    }
+}
+
+/// How names end that only a network of its own knows, or that nobody can look up.
+const LOCAL_NAMES: [&str; 14] = [
+    "alt",
+    "arpa",
+    "corp",
+    "example",
+    "home",
+    "internal",
+    "intranet",
+    "invalid",
+    "lan",
+    "local",
+    "localdomain",
+    "localhost",
+    "onion",
+    "test",
+];
+
+/// Whether a name can be one of the internet. Asking for another one would only tell the network of the server that
+/// somebody asks, and whoever chose the name how the network answers.
+#[must_use]
+pub fn may_be_public(name: &str) -> bool {
+    let name = name.strip_suffix('.').unwrap_or(name);
+    let last = name.rsplit_once('.').map(|(_, last)| last);
+    last.is_some_and(|last| !LOCAL_NAMES.iter().any(|it| last.eq_ignore_ascii_case(it)))
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

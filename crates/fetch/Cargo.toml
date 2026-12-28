@@ -1,0 +1,33 @@
+[package]
+name = "zettel-fetch"
+description = "Fetches a page or a picture from an address that a stranger has chosen."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes = { workspace = true }
+futures-util = { workspace = true, features = ["alloc"] }
+html5ever = { workspace = true }
+hyper = { workspace = true, features = ["client"] }
+hyper-util = { workspace = true }
+rustls = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+tokio-rustls = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+zettel-reach = { workspace = true }
+zettel-tls = { workspace = true }
+
+[dev-dependencies]
+# `test-util`: the tests move the clock instead of waiting.
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
+zettel-fetch-mock = { workspace = true }

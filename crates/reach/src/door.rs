@@ -1,0 +1,205 @@
+//! The one door to an address that somebody else has chosen.
+//!
+//! Whoever wants to connect reads the address into a [`Target`], asks [`Rules::find`] where it is, and shows every
+//! address that it turned out to have to [`Rules::admit`]. Only that makes a [`Reachable`], and a connection goes to
+//! nothing else: there is no name in it that could be looked up a second time. An address that a site sends on to is
+//! a new [`Target`], and comes through here like the first.
+
+use std::net::{IpAddr, SocketAddr};
+
+use ipnet::IpNet;
+use url::{Host, Url};
+
+use crate::allowed::{Allowed, Verdict};
+use crate::inside;
+
+/// What of the internet is reached.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Schemes {
+    #[default]
+    OnlyHttps,
+    /// `http` as well. Whoever is on the way can then read and change what comes.
+    HttpToo,
+}
+
+/// Where this server goes.
+#[derive(Debug, Clone, Default)]
+pub struct Rules {
+    pub schemes: Schemes,
+    pub allowed: Allowed,
+    /// Never, whatever else is said.
+    pub refused: Vec<IpNet>,
+}
+
+/// Why an address is not gone to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    /// It is, or leads, where this server does not go.
+    #[error("the address is not allowed")]
+    NotAllowed,
+    /// Not `http` or `https`, `http` where only `https` is allowed, or an unusual port.
+    #[error("the scheme or the port is not allowed")]
+    Unsuitable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    Http,
+    Https,
+}
+
+/// What the way to an address has been like, from the first one on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Trail {
+    /// It is the first address, or all before it were `http`.
+    #[default]
+    Plain,
+    /// One before it was `https`. From `http` in public on, somebody on the way could say what is there.
+    Encrypted,
+}
+
+impl Trail {
+    /// The same after `target`.
+    #[must_use]
+    pub fn after(self, target: &Target) -> Self {
+        match (self, target.scheme) {
+            (Self::Encrypted, _) | (Self::Plain, Scheme::Https) => Self::Encrypted,
+            (Self::Plain, Scheme::Http) => Self::Plain,
+        }
+    }
+}
+
+/// An address as a link has it, read once: whose it is by a name or a number, the port and the scheme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    host: Host<String>,
+    port: u16,
+    scheme: Scheme,
+}
+
+impl Target {
+    /// # Errors
+    ///
+    /// [`Refusal::Unsuitable`] for all but `http` and `https`.
+    pub fn read(url: &Url) -> Result<Self, Refusal> {
+        let scheme = match url.scheme() {
+            "https" => Scheme::Https,
+            "http" => Scheme::Http,
+            _ => return Err(Refusal::Unsuitable),
+        };
+        let host = url.host().ok_or(Refusal::Unsuitable)?.to_owned();
+        let port = url.port_or_known_default().ok_or(Refusal::Unsuitable)?;
+        Ok(Self { host, port, scheme })
+    }
+
+    #[must_use]
+    pub fn host(&self) -> &Host<String> {
+        &self.host
+    }
+
+    #[must_use]
+    pub fn scheme(&self) -> Scheme {
+        self.scheme
+    }
+
+    fn name(&self) -> Option<&str> {
+        match &self.host {
+            Host::Domain(name) => Some(name),
+            Host::Ipv4(_) | Host::Ipv6(_) => None,
+        }
+    }
+}
+
+/// How to find out where a [`Target`] is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Whereabouts {
+    /// The address says it.
+    Known(IpAddr),
+    /// Ask for the addresses of this name, written exactly so.
+    Ask(String),
+}
+
+/// An address that this server may connect to. Only [`Rules::admit`] makes one, after it has looked at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Reachable(SocketAddr);
+
+impl Reachable {
+    #[must_use]
+    pub fn address(self) -> SocketAddr {
+        self.0
+    }
+}
+
+impl Rules {
+    /// How to find the addresses of `target`.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NotAllowed`] for a name that nobody is to be asked about: one of the server's own network that the
+    /// list does not open.
+    pub fn find(&self, target: &Target) -> Result<Whereabouts, Refusal> {
+        match &target.host {
+            Host::Ipv4(ip) => Ok(Whereabouts::Known((*ip).into())),
+            Host::Ipv6(ip) => Ok(Whereabouts::Known((*ip).into())),
+            Host::Domain(name) => {
+                let name = self.allowed.lookup(name);
+                name.map(Whereabouts::Ask).ok_or(Refusal::NotAllowed)
+            }
+        }
+    }
+
+    /// The door. `found` is every address that `target` has: what the lookup of its name said, or its number. They
+    /// come back as addresses to connect to, all of them or none. `own` says which address this machine would
+    /// connect from.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NotAllowed`] if one of them is not allowed, and [`Refusal::Unsuitable`] if the scheme or the port
+    /// is not right for whose they are.
+    pub fn admit(
+        &self,
+        target: &Target,
+        trail: Trail,
+        found: &[IpAddr],
+        own: &dyn Fn(SocketAddr) -> Option<IpAddr>,
+    ) -> Result<Vec<Reachable>, Refusal> {
+        let at = |ip: &IpAddr| SocketAddr::new(*ip, target.port);
+        let verdicts = found.iter().map(|ip| self.judge(*ip, target, own(at(ip))));
+        // One that is not allowed spoils all: whoever answers for the name decides which there are.
+        let Some(verdict) = verdicts.min() else {
+            return Ok(Vec::new());
+        };
+        self.check(target, verdict, trail)?;
+        Ok(found.iter().map(|ip| Reachable(at(ip))).collect())
+    }
+
+    fn judge(&self, ip: IpAddr, target: &Target, own: Option<IpAddr>) -> Verdict {
+        let is_refused = |range: &IpNet| range.contains(&ip) || range.contains(&inside(ip));
+        if self.refused.iter().any(is_refused) {
+            return Verdict::Refused;
+        }
+        self.allowed.judge(ip, target.name(), own)
+    }
+
+    /// Whether the scheme and the port are right for whom the target belongs to.
+    fn check(&self, target: &Target, verdict: Verdict, trail: Trail) -> Result<(), Refusal> {
+        let is_right = match (verdict, target.scheme) {
+            (Verdict::Refused, _) => return Err(Refusal::NotAllowed),
+            // Below 1024 are services that are no web servers, such as mail.
+            (Verdict::Opened, _) => matches!(target.port, 80 | 443 | 1024..),
+            (Verdict::Public, Scheme::Https) => target.port == 443,
+            (Verdict::Public, Scheme::Http) => {
+                self.schemes == Schemes::HttpToo && target.port == 80 && trail == Trail::Plain
+            }
+        };
+        if is_right {
+            Ok(())
+        } else {
+            Err(Refusal::Unsuitable)
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "door_tests.rs"]
+mod tests;

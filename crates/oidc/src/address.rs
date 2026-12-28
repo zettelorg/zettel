@@ -1,6 +1,7 @@
 //! Which addresses this client talks to. All but the issuer come from the provider's documents.
 
-use url::{Host, Url};
+use url::Url;
+use zettel_reach::Place;
 
 use crate::Error;
 use crate::error::quote;
@@ -56,12 +57,7 @@ pub(crate) fn shown(address: &str) -> String {
 }
 
 fn is_this_machine(url: &Url) -> bool {
-    match url.host() {
-        Some(Host::Domain(name)) => name == "localhost",
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
-    }
+    Place::of_url(url) == Some(Place::ThisMachine)
 }
 
 #[cfg(test)]

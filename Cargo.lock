@@ -5776,6 +5776,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-fetch"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "html5ever",
+ "hyper",
+ "hyper-util",
+ "rustls",
+ "rustls-platform-verifier",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "zettel-fetch-mock",
+ "zettel-reach",
+ "zettel-tls",
+]
+
+[[package]]
+name = "zettel-fetch-mock"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "rcgen",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+ "zettel-fetch",
+ "zettel-tls",
+]
+
+[[package]]
 name = "zettel-find"
 version = "0.0.0"
 dependencies = [
@@ -5871,6 +5906,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "zettel-oidc-mock",
+ "zettel-reach",
  "zettel-tls",
 ]
 
@@ -5894,6 +5930,15 @@ dependencies = [
  "serde_json",
  "thiserror",
  "utoipa",
+]
+
+[[package]]
+name = "zettel-reach"
+version = "0.0.0"
+dependencies = [
+ "ipnet",
+ "thiserror",
+ "url",
 ]
 
 [[package]]
