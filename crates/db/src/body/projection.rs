@@ -182,6 +182,9 @@ async fn store_links(
 /// Moves the date of the page to the last edit in its content, and never back, writes down whose edit that was, and tells the search index
 /// that its copy is old. The trigger on the table would not notice an edit from before the page was renamed,
 /// because the date is a later one already.
+///
+/// The last edit is the last entry that somebody wrote. What the server wrote by itself after it, such as text that it
+/// put back or the mark of a comment, is content and no edit: it moves neither the date nor the name.
 pub(super) async fn date_page(
     conn: &mut PgConnection,
     body: &BodyRef,
@@ -198,14 +201,12 @@ pub(super) async fn date_page(
                 edited_via = CASE WHEN last.counts THEN last.via ELSE p.edited_via END,
                 edited_token = CASE WHEN last.counts THEN last.token_name ELSE p.edited_token END,
                 search_version = CASE WHEN $6 THEN gen_random_uuid() ELSE p.search_version END
-           FROM (SELECT o.id, entry.created_at AS edited_at, person.*,
-                        -- Not if somebody has renamed the page since, or nobody but the server has edited it.
-                        $5 AND person.author_id IS NOT NULL AND entry.created_at >= o.updated_at AS counts
+           FROM (SELECT o.id, person.*,
+                        -- Not if somebody has renamed the page since, or nobody but the server has written in it.
+                        $5 AND person.author_id IS NOT NULL AND person.edited_at >= o.updated_at AS counts
                    FROM pages o
-                   LEFT JOIN page_doc_update entry
-                          ON entry.workspace_id = $1 AND entry.page_id = $2 AND entry.generation = $3 AND entry.seq = $4
                    LEFT JOIN LATERAL (
-                        SELECT u.author_id, u.via, u.token_name FROM page_doc_update u
+                        SELECT u.author_id, u.via, u.token_name, u.created_at AS edited_at FROM page_doc_update u
                          WHERE u.workspace_id = $1 AND u.page_id = $2 AND u.generation = $3 AND u.seq <= $4
                            AND u.author_id IS NOT NULL
                          ORDER BY u.seq DESC LIMIT 1) person ON TRUE

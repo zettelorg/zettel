@@ -3426,10 +3426,6 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                     "description": "It can be read, not written.",
                     "properties": {
                       "thread_id": {
-                        "description": "The comment thread that a stretch of text belongs to.",
-                        "format": "thread-id",
-                        "maxLength": 200,
-                        "minLength": 1,
                         "type": "string"
                       },
                       "type": {

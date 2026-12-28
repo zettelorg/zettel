@@ -2,10 +2,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use zettel_api::{Block, BlockContent, BodyPoint, Inline};
+use uuid::Uuid;
+use zettel_api::{Block, BlockContent, BodyPoint, Inline, ThreadId, UserId};
 use zettel_collab::{EditTicket, Input, Plan, Planned, Position};
-use zettel_doc::blocks::read;
-use zettel_doc::engine::DocEngine;
+use zettel_doc::blocks::{COMMENT_RANGE, comment_mark, read};
+use zettel_doc::engine::{DocEngine, Edit, TextRange};
 
 use super::steps::Deed;
 use super::world::{Checked, World};
@@ -24,6 +25,20 @@ impl Asked {
         let removes = Vec::new();
         Self { word, removes }
     }
+
+    /// It writes no word and takes none away. The empty word is in every text.
+    fn marks() -> Self {
+        Self::writes(String::new())
+    }
+}
+
+/// In whose name the programs write.
+const PROGRAM: u128 = 9;
+/// Who comments. No row is ever theirs: the server writes the mark of a comment in its own name.
+pub(super) const COMMENTER: u128 = 10;
+
+pub(super) fn commenter() -> UserId {
+    account(COMMENTER)
 }
 
 fn paragraph(text: String) -> Block {
@@ -72,6 +87,9 @@ impl World {
             let ticket = self.ticket(Asked::writes(word));
             return self.ask(ticket, Plan::append(blocks, drop));
         }
+        if deed == Deed::Comment {
+            return self.comment();
+        }
         let Some((version, mut blocks)) = self.read.clone() else {
             return Ok(());
         };
@@ -83,6 +101,18 @@ impl World {
             change(&mut blocks, index, &word, deed);
         }
         self.replace(version, blocks, word)
+    }
+
+    /// The mark of a new thread on all the text that there is. A page without text has no place for it.
+    fn comment(&mut self) -> Checked {
+        let ticket = self.ticket(Asked::marks());
+        let mark = comment_mark(ThreadId(Uuid::from_u128(ticket.0.into())));
+        let plan = Plan::new(0, move |_, _| {
+            let (range, most) = (TextRange::everything(), COMMENT_RANGE);
+            Ok(vec![Edit::AddMark { range, mark, most }])
+        });
+        self.count("comments");
+        self.ask_for(commenter(), ticket, plan.as_server())
     }
 
     fn replace(&mut self, version: BodyPoint, blocks: Vec<Block>, word: String) -> Checked {
@@ -129,7 +159,10 @@ impl World {
     }
 
     fn ask(&mut self, ticket: EditTicket, plan: Plan) -> Checked {
-        let author = account(9);
+        self.ask_for(account(PROGRAM), ticket, plan)
+    }
+
+    fn ask_for(&mut self, author: UserId, ticket: EditTicket, plan: Plan) -> Checked {
         self.input(Input::Edit {
             plan,
             author,

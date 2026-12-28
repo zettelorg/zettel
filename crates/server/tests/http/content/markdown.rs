@@ -4,8 +4,10 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, Block, BlockColor, BlockContent, Inline, Mark, MarkdownBody, PageId, TokenScope,
+    ApiErrorCode, Block, BlockColor, BlockContent, Inline, Mark, MarkdownBody, PageId, ThreadId,
+    TokenScope,
 };
+use zettel_doc::blocks::comment_mark;
 use zettel_doc::engine::{Attributes, Element, MarkName, Node, TextRun};
 use zettel_test_support::fixtures::{Bodies, Tree};
 
@@ -24,15 +26,14 @@ async fn drawn(stage: &Stage) -> Result<PageId> {
         ("text".to_owned(), "rose".into()),
         ("background".to_owned(), zettel_doc::engine::AttrValue::Null),
     ]);
-    let comment = MarkName::overlapping("comment", &[("threadId", Some("t1"))]);
-    let thread = Attributes::from([("threadId".to_owned(), "t1".into())]);
+    let comment = comment_mark(ThreadId::generate());
     let bodies = Bodies::new(&stage.db, &stage.world.a).await?;
     let nodes = vec![
         line(
             vec![
                 TextRun::new("Red ").with_mark(MarkName::plain("color"), red),
                 TextRun::new("beets and "),
-                TextRun::new("onions").with_mark(comment, thread),
+                TextRun::new("onions").with_mark(comment.name, comment.attributes),
                 TextRun::new(" for fuor people"),
             ],
             "a",

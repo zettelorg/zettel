@@ -17,7 +17,7 @@ use crate::problem::{Broken, Problem};
 const PREFIX: &str = "#/components/schemas/";
 
 /// The formats that a type may have. A misspelt `secret` would show what it should hide.
-const FORMATS: [&str; 21] = [
+const FORMATS: [&str; 20] = [
     "block-id",
     "code-language",
     "date",
@@ -35,7 +35,6 @@ const FORMATS: [&str; 21] = [
     "secret",
     "single-line",
     "slug",
-    "thread-id",
     "trash-cursor",
     "uuid",
     "web-address",
