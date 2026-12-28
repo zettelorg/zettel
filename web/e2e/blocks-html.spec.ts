@@ -1,15 +1,6 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 
-import {
-  FRAME,
-  goInto,
-  openHtml,
-  openRunning,
-  result,
-  runHtml,
-  sourceOf,
-  writeHtml,
-} from "./blocks-html-page.ts";
+import { FRAME, goInto, openHtml, result, sourceOf, writeHtml } from "./blocks-html-page.ts";
 import {
   copy,
   holdParts,
@@ -48,22 +39,21 @@ async function ground(page: Page): Promise<string> {
   );
 }
 
-test("HTML with styles and scripts is shown, and its source opens, changes it and closes", async ({
+test("HTML with its styles is shown, and its source opens, changes it and closes", async ({
   page,
 }) => {
-  await openRunning(
+  await openHtml(
     page,
-    `<style>h1 { color: rgb(1, 2, 3) }</style><h1>Trip</h1><button>Count</button><i>0</i>
-<script>
-let n = 0;
-document.querySelector("button").onclick = () => document.querySelector("i").textContent = ++n;
-</script>`,
+    `<style>h1 { color: rgb(1, 2, 3) }</style><h1>Trip</h1>
+<details><summary>Packing</summary><label><input type="checkbox"> Tent</label></details>`,
   );
   const heading = result(page).getByRole("heading", { name: "Trip" });
   await expect(heading).toHaveCSS("color", "rgb(1, 2, 3)");
+  // What a page does without a script, it does here.
   await goInto(page);
-  await result(page).getByRole("button", { name: "Count" }).click();
-  await expect(result(page).locator("i")).toHaveText("1");
+  await result(page).getByText("Packing").click();
+  await result(page).getByLabel("Tent").check();
+  await expect(result(page).getByLabel("Tent")).toBeChecked();
   await page.getByRole("button", { name: "Hide source" }).click();
   await expect(sourceOf(page)).toBeHidden();
   await page.getByRole("button", { name: "Edit source" }).click();
@@ -72,17 +62,6 @@ document.querySelector("button").onclick = () => document.querySelector("i").tex
   await page.keyboard.type("<h2>More</h2>");
   await expect(result(page).getByRole("heading", { name: "More" })).toBeVisible();
   await expect(page.locator(FRAME)).toHaveCount(1);
-});
-
-test("a source that uses jQuery has it, and one that does not is given nothing", async ({
-  page,
-}) => {
-  await openPage(page);
-  await runHtml(page, `<p>a</p><script>$(() => $("p").text("jQuery " + $.fn.jquery))</script>`);
-  await expect(result(page).locator("p")).toHaveText("jQuery 3.8.0");
-  await openAnother(page);
-  await runHtml(page, `<p>a</p><script>document.querySelector("p").append(typeof $)</script>`);
-  await expect(result(page).locator("p")).toHaveText("aundefined");
 });
 
 test("it is as high as what it shows, as high as somebody drags it, and one undo takes that back", async ({

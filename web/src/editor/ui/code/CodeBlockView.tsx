@@ -1,7 +1,6 @@
 import type { Node } from "@tiptap/pm/model";
 import { type ReactNode, useEffect } from "react";
 
-import type { PageId } from "@/api/types";
 import { Button } from "@/ui";
 
 import { type BlockPart, type Portals, ReactBlockView } from "../blocks/portals";
@@ -143,13 +142,11 @@ function Later<Parts>({ lazy, lost, children }: LaterProps<Parts>) {
 export interface CodeParts {
   format: LazyFormat;
   shown?: LazyShown;
-  /** The page that the code is on, or `null` in a document that is on no server. */
-  page?: PageId | null;
 }
 
 /** Makes the element of a code block, whose head is drawn with the editor's other React parts. */
 export const codeBlockView =
-  (portals: Portals, { format, shown = sharedShown, page = null }: CodeParts): MakeBlockView =>
+  (portals: Portals, { format, shown = sharedShown }: CodeParts): MakeBlockView =>
   (props) => {
     const { editor, getPos, node } = props;
     // Nothing is shown of no code, so it is there to be written.
@@ -165,7 +162,7 @@ export const codeBlockView =
         </Later>
       ) : (
         <Later lazy={shown} lost={NO_PICTURE}>
-          {({ Shown }) => <Shown {...head} kind={kind} isOpen={isOpen} page={page} />}
+          {({ Shown }) => <Shown {...head} kind={kind} isOpen={isOpen} />}
         </Later>
       );
     });

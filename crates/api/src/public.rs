@@ -226,7 +226,7 @@ pub enum PublicContent {
         language: Option<CodeLanguage>,
         text: String,
     },
-    /// HTML that somebody wrote, as they wrote it. No visitor has agreed to its scripts.
+    /// HTML that somebody wrote, as they wrote it. A visitor is shown its source.
     Html {
         /// `null` is as high as what it shows, within limits.
         height: Option<HtmlHeight>,

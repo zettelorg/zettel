@@ -7,6 +7,8 @@ import { createServer, type Server } from "node:http";
 export class Sink {
   /** What was asked for, by its path. */
   readonly heard: string[] = [];
+  /** How often anybody has connected to it, whether they then asked for something or not. */
+  connected = 0;
   private readonly server: Server;
   /** The page it answers with at `/page`. */
   page = "";
@@ -20,6 +22,9 @@ export class Sink {
       }
       this.heard.push(path);
       response.setHeader("access-control-allow-origin", "*").end("");
+    });
+    this.server.on("connection", () => {
+      this.connected += 1;
     });
     this.server.on("upgrade", (request, socket) => {
       this.heard.push(request.url ?? "");

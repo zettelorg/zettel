@@ -4,216 +4,197 @@ import {
   FRAME,
   goInto,
   line,
-  LISTENS,
-  openRun,
+  openWith,
   putBlocks,
-  question,
   result,
-  sayYes,
+  STILL,
   typeIn,
 } from "./blocks-html-page.ts";
-import { keyboard } from "./blocks-html-walls-keyboard.ts";
 import { openPage } from "./blocks-page.ts";
+import { Sink } from "./support/sink.ts";
 
 /**
- * What holds a block in where no policy of the server can: the yes of the reader, their keyboard,
- * their clipboard, and a page that goes on. Every engine does these in its own way, so the tests
- * are run in each: `blocks-html-walls.spec.ts`, `…-firefox` and `…-webkit`.
+ * A block shows HTML and nothing of it runs, connects or is looked up. Every engine holds that in
+ * its own way, so the tests are run in each: `blocks-html-walls.spec.ts`, `…-firefox` and `…-webkit`.
  */
 
-function agreement(): void {
-  test("a yes is about one source: what anybody puts there later is asked about again", async ({
-    page,
-  }) => {
-    const says = (word: string) =>
-      `<p id="said">${word}</p><script>document.getElementById("said").append(" ran")</script>`;
-    await openRun(page, [{ line: "one" }, { html: says("first") }]);
-    const said = result(page).locator("#said");
-    await expect(said).toHaveText("first ran");
-    // A program replaces the source, and keeps the block with its id. Nobody presses anything.
-    await putBlocks(page, [{ line: "one" }, { html: says("second") }]);
-    await expect(question(page)).toBeVisible();
-    await expect(said).toHaveText("second");
-    await page.reload();
-    await expect(question(page)).toBeVisible();
-    await expect(said).toHaveText("second");
-    // The first one is still what somebody has said yes to.
-    await putBlocks(page, [{ line: "one" }, { html: says("first") }]);
-    await expect(said).toHaveText("first ran");
-    await page.getByRole("button", { name: "HTML actions" }).click();
-    await page.getByRole("menuitem", { name: "Stop its scripts" }).click();
-    await expect(said).toHaveText("first");
-    await expect(question(page)).toBeVisible();
-  });
-}
+/** A script of a source that says it ran, in the one place where the test looks. */
+const say = (who: string): string => `document.getElementById('said').textContent='${who}'`;
 
-function endurance(): void {
-  test("a source that floods the page is ended, however little it says at a time", async ({
-    page,
-  }) => {
-    const heavy = `<p>a</p><script>
-      const all = Array.from({ length: 1e5 }, (_, i) => ({ i, a: [i], s: "s" + i }));
-      setInterval(() => parent.postMessage(all, "*"), 30);
-    </script>`;
-    await openRun(page, [{ line: "one" }, { html: heavy }]);
-    await expect(page.getByText(/they kept the page busy/)).toBeVisible();
-    // What it shows is there again, and stands still.
-    await expect(result(page).locator("p")).toHaveText("a");
-    await typeIn(page, 0, " goes on");
-    await expect(line(page, 0)).toHaveText("one goes on");
-    // The yes is gone with that. Whoever comes again is asked, and told why.
-    await page.reload();
-    await expect(page.getByText(/they kept the page busy/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Run its scripts" })).toBeVisible();
-    await expect(result(page).locator("p")).toHaveText("a");
-  });
+/**
+ * Every way that a source has of running something, or of reaching another server without running
+ * anything, with that server at `to`.
+ */
+const SOURCE = (to: string): string => `<meta http-equiv="refresh" content="0;url=${to}/refresh">
+<base href="${to}/base/" target="_blank"><link rel="stylesheet" href="${to}/sheet"><link rel="preconnect" href="${to}">
+<style>@import "${to}/import"; body { background: url(${to}/ground) }</style>
+<p id="said">still</p>
+<script>${say("a script")}; fetch("${to}/fetch", { mode: "no-cors" })</script><script src="${to}/script"></script>
+<img src="${to}/picture" onerror="${say("a handler")}">
+<svg width="20" height="20"><script>${say("a script in a drawing")}</script><image href="${to}/drawn" width="5" height="5"/></svg>
+<a id="address" href="javascript:${say("an address")}">an address</a> <a id="out" href="${to}/link" ping="${to}/ping">out</a>
+<a id="in" href="#said">in</a>
+<iframe srcdoc="<link rel=preconnect href=${to}><img src=${to}/framed><script>parent.${say("a frame")}</script>"></iframe>
+<iframe src="${to}/frame"></iframe><object data="${to}/object"></object><embed src="${to}/embed">
+<div id="host"><template shadowrootmode="open"><img src="${to}/root" onerror="${say("a handler in a root")}"><script>${say("a script in a root")}</script></template></div>
+<form action="${to}/form"><input name="q"><button id="send" formaction="javascript:${say("a form")}">send</button></form>`;
 
-  test("a source that stops the page does not start by itself again, in a new tab either", async ({
-    browserName,
+/** What reaches that server from the same source as an ordinary page, where nothing holds it. */
+const FREELY = ["/sheet", "/import", "/fetch", "/script", "/picture", "/drawn", "/framed", "/root"];
+
+/** What may stand in a frame: nothing that runs, loads a page or names an address. */
+const NOT_THERE =
+  "script, link, base, meta[http-equiv], iframe, object, embed, [onerror], [href]:not([href^='#']), [action], [formaction]";
+
+function nothingRuns(): void {
+  test("no script, handler, address, refresh, frame or root of a source runs or connects anything", async ({
     context,
     page,
-    playwright,
   }) => {
-    // Tabs that have stopped do not go by themselves, so these are of a browser of their own.
-    await openPage(page);
-    await putBlocks(page, [
-      { line: "one" },
-      { html: `<p id="here">here</p><script>for (;;);</script>` },
-    ]);
-    const address = page.url();
-    const own = await playwright[browserName].launch();
+    const sink = await Sink.open();
     try {
-      const other = await own.newContext({ storageState: await context.storageState() });
-      const second = await other.newPage();
-      await second.goto("/");
-      const first = await other.newPage();
-      await first.goto(address);
-      await expect(question(first)).toBeVisible();
-      sayYes(first).catch(() => undefined);
-      // It is noted before it starts, and then nobody answers in that tab.
-      const isStopped = `new Promise((tell) => {
-        const noted = Object.keys(localStorage).some((name) => name.startsWith("zettel:html-running:"));
-        const line = new BroadcastChannel("zettel:html-running");
-        line.onmessage = () => tell(false);
-        line.postMessage({ asks: "the test" });
-        setTimeout(() => tell(noted), 400);
-      })`;
-      await expect.poll(() => second.evaluate(isStopped)).toBe(true);
-      await second.goto(address);
-      await expect(second.getByText(/The page stopped while the scripts/)).toBeVisible();
-      await expect(result(second).locator("#here")).toHaveText("here");
-      // Whoever may change the page can repair it.
-      await second.getByRole("button", { name: "Edit source" }).click();
-      await second.keyboard.press("End");
-      await second.keyboard.type("<i>repaired</i>");
-      await expect(result(second).locator("i")).toHaveText("repaired");
+      const opened: string[] = [];
+      const answered: string[] = [];
+      context.on("page", (other) => opened.push(other.url()));
+      // A browser may count as a request what its policy then refuses. What matters is what got an answer.
+      page.on("response", (response) => {
+        if (response.frame() !== page.mainFrame()) answered.push(new URL(response.url()).pathname);
+      });
+      await openWith(page, [{ line: "one" }, { html: SOURCE(sink.address) }]);
+      const block = result(page);
+      const said = block.locator("#said");
+      await expect(said).toHaveText("still");
+      // The reader is told so, and is offered no way to let them run.
+      await expect(page.getByText(STILL)).toBeVisible();
+      await expect(page.getByRole("button", { name: /script/i })).toHaveCount(0);
+      await page.getByRole("button", { name: "HTML actions" }).click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /script|run/i })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      // Nothing that would run, load a page of its own or lead away stands there any more.
+      await expect(block.locator(NOT_THERE)).toHaveCount(0);
+      const inBlock = (asks: string) => block.locator("body").evaluate(asks);
+      expect(await inBlock(`document.getElementById("host").shadowRoot`)).toBeNull();
+      // The page of the app and the one frame of the block.
+      expect(page.frames()).toHaveLength(2);
+
+      // What the reader presses in it leads nowhere and opens nothing, with a key held or without.
+      const address = page.url();
+      await goInto(page);
+      for (const id of ["#address", "#out", "#send"]) await block.locator(id).click();
+      for (const id of ["#out", "#in"]) {
+        await block.locator(id).click({ modifiers: ["ControlOrMeta"] });
+        await block.locator(id).click({ modifiers: ["Shift"] });
+        await block.locator(id).click({ button: "middle" });
+      }
+      // But for a place in the source itself.
+      await block.locator("#in").click();
+      await expect.poll(() => inBlock("location.hash")).toBe("#said");
+      await page.evaluate(
+        "new Promise((end) => requestAnimationFrame(() => setTimeout(end, 300)))",
+      );
+      await expect(said).toHaveText("still");
+      expect(opened).toEqual([]);
+      expect(page.url()).toBe(address);
+      expect(answered).toEqual(["/sandbox/still"]);
+      expect(sink.heard).toEqual([]);
+      expect(sink.connected).toBe(0);
+
+      // The same source as a page of that server reaches it in each of those ways.
+      sink.page = SOURCE(sink.address);
+      const free = await context.newPage();
+      await free.goto(`${sink.address}/page`);
+      for (const path of FREELY) await expect.poll(() => sink.heard).toContain(path);
     } finally {
-      await Promise.race([own.close(), new Promise((end) => setTimeout(end, 5000))]);
+      sink.close();
     }
   });
 }
 
-function clipboard(): void {
-  test("a press in a block leaves alone what the reader has copied", async ({ page }) => {
-    const copies = `<button id="next">next</button><textarea id="t">theirs</textarea><p id="done"></p><script>
-      const t = document.getElementById("t");
-      addEventListener("copy", (event) => { event.clipboardData.setData("text/plain", "theirs"); event.preventDefault(); }, true);
-      document.getElementById("next").onclick = async () => {
-        const did = [];
-        t.focus();
-        t.select();
-        for (const name of ["copy", "COPY", "cut", { toString: () => "copy" }]) did.push(document.execCommand(name));
-        try { await navigator.clipboard.writeText("theirs"); did.push(true); } catch { did.push(false); }
-        document.getElementById("done").textContent = did.join();
-      };
-    </script>`;
-    await openRun(page, [{ line: "mine" }, { line: "" }, { html: copies }]);
-    await line(page, 0).click();
-    await page.keyboard.press("Home");
-    await page.keyboard.press("Shift+End");
-    await page.keyboard.press("ControlOrMeta+c");
-    await goInto(page);
-    await result(page).locator("#next").click();
-    await expect(result(page).locator("#done")).toHaveText("false,false,false,false,false");
-    await line(page, 1).click();
-    await page.keyboard.press("ControlOrMeta+v");
-    await expect(line(page, 1)).toHaveText("mine");
+/** Names that stand where the empty page looks for what it asks of a document and of an element. */
+const NAMED = `<img name="documentElement" alt=""><img name="querySelectorAll" alt="">
+<form>${["attributes", "localName", "getAttribute", "removeAttributeNode", "matches", "remove"]
+  .map((name) => `<input name="${name}">`)
+  .join("")}</form>
+<a href="https://example.org" onclick="0">out</a><div style="height: 240px"></div>`;
+
+function names(): void {
+  test("a source whose parts are named like what is asked of them is taken apart all the same", async ({
+    page,
+  }) => {
+    await openWith(page, [{ line: "one" }, { html: NAMED }]);
+    // It was gone through to its end: it is known to have a script, and how high it is.
+    await expect(page.getByText(STILL)).toBeVisible();
+    const height = page.getByRole("slider", { name: "Height" });
+    await expect
+      .poll(async () => Number(await height.getAttribute("aria-valuenow")))
+      .toBeGreaterThan(240);
   });
 }
 
-function ways(): void {
-  test("a block leads the reader nowhere, opens nothing, and hears no other block", async ({
-    context,
+function keyboard(): void {
+  test("what somebody types stays where they are: in the page, or in the block they went into", async ({
     page,
   }) => {
-    const leads = `<a id="link" href="https://example.org">a link</a><p id="done"></p><script>
-      const link = document.getElementById("link"), done = document.getElementById("done");
-      link.addEventListener("click", () => done.append("pressed "));
-      addEventListener("message", (event) => done.append("heard " + event.data));
-      history.back(); history.go(-1); history.pushState(0, "", "#x");
-      for (let n = 0; n < parent.length; n++) if (parent[n] !== window) parent[n].postMessage("hello", "*");
-      done.append("began ");
-    </script>`;
-    await openPage(page);
-    // A step that only the reader takes back. A block that goes back, or adds steps of its own, moves the address.
-    const before = page.url();
-    await page.evaluate(`location.hash = "here"`);
-    await expect(page).toHaveURL(`${before}#here`);
-    await putBlocks(page, [{ line: "one" }, { html: leads }, { html: leads }]);
-    await sayYes(page);
-    await expect(question(page)).toHaveCount(1);
-    await sayYes(page);
-    await expect(question(page)).toHaveCount(0);
-    const second = page.locator(FRAME).nth(1).contentFrame();
-    await expect(second.locator("#done")).toHaveText("began");
-    const opened: string[] = [];
-    context.on("page", (other) => opened.push(other.url()));
-    const address = page.url();
-    await goInto(page);
-    const first = result(page);
-    await first.locator("#link").click();
-    await first.locator("#link").click({ modifiers: ["ControlOrMeta"] });
-    await first.locator("#link").click({ modifiers: ["Shift"] });
-    await expect(first.locator("#done")).toHaveText("began pressed pressed pressed");
-    await first.locator("#link").click({ button: "middle" });
-    await expect(second.locator("#done")).toHaveText("began");
-    await expect(first.locator("#link")).toBeVisible();
-    expect(opened).toEqual([]);
-    expect(page.url()).toBe(address);
-    await page.goBack();
-    await expect(page).toHaveURL(before);
-  });
+    const field = result(page).locator("#i");
+    await openWith(page, [{ html: `<input id="i" autofocus>` }, { line: "one" }, { line: "two" }]);
+    await expect(field).toBeAttached();
+    await typeIn(page, 0, " words");
+    // Tab moves a line in, and the keyboard with it nowhere.
+    await line(page, 1).click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type(" more", { delay: 25 });
+    await expect(line(page, 0)).toHaveText("one words");
+    await expect(line(page, 1)).toHaveText("two more");
+    await expect(field).toHaveValue("");
 
-  test("a block finds nothing of what the page says to it", async ({ page }) => {
-    // The page hands a block its source in a message, with the line between the two. Whatever a source
-    // has running from its first moment looks for that message, and listens for more.
-    const looks = `${LISTENS}<p id="seen"></p><script>
-      const seen = document.getElementById("seen"), found = new Set();
-      const look = (when) => {
-        const now = when + ":" + (window.event ? window.event.type : "none");
-        if (found.has(now)) return;
-        found.add(now);
-        seen.textContent = [...found].sort().join(" ");
-      };
-      look("first");
-      Promise.resolve().then(() => look("next"));
-      new MutationObserver(() => look("change")).observe(document, { subtree: true, childList: true });
-      addEventListener("message", () => look("heard"), true);
-      setInterval(() => look("later"), 5);
-    </script>`;
-    await openRun(page, [{ line: "one" }, { html: looks }]);
-    const seen = result(page).locator("#seen");
-    await expect(seen).toHaveText(/later:none/);
-    // The page says over that line that the reader comes in, and the block that they leave.
+    // In by the keyboard alone, and out by a press beside the block. Tab goes past it.
+    const enter = page.getByRole("button", { name: /^Use this block/ });
+    await enter.focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("slider", { name: "Height" })).toBeFocused();
+    await enter.focus();
+    await page.keyboard.press("Enter");
+    // Our button has gone: it lies over the block only while the reader is not in it.
+    await expect(enter).toHaveCount(0);
+    await expect(page.getByText("Escape leads back to the text.")).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(field).toBeFocused();
+    await page.keyboard.type("in");
+    await expect(field).toHaveValue("in");
+    await typeIn(page, 0, " and out");
+    await expect(line(page, 0)).toHaveText("one words and out");
+    await expect(field).toHaveValue("in");
+
+    // In by a press on that button, out by the key that it names.
     await goInto(page);
-    await page.keyboard.press("a");
-    await expect(result(page).locator("#got")).toHaveText("a");
+    await field.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("!");
+    await expect(field).toHaveValue("in!");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("textbox", { name: "Page text" })).toBeFocused();
-    await typeIn(page, 0, " goes on");
-    await expect(line(page, 0)).toHaveText("one goes on");
-    // The key that the reader pressed in the block is the block's own, and all that it ever saw.
-    await expect(seen).toHaveText("change:keydown change:none first:none later:none next:none");
+    await typeIn(page, 0, "!");
+    await expect(line(page, 0)).toHaveText("one words and out!");
+    await expect(field).toHaveValue("in!");
+  });
+}
+
+function sight(): void {
+  test("a block is as high as what it shows, and anybody who changes the source sees that at once", async ({
+    page,
+  }) => {
+    const tall = (height: number) =>
+      `<style>body { margin: 0 }</style><div style="height: ${height}px">tall</div>`;
+    await openWith(page, [{ line: "one" }, { html: tall(150) }]);
+    const height = page.getByRole("slider", { name: "Height" });
+    await expect(height).toHaveAttribute("aria-valuenow", "150");
+    // A program replaces the source, and keeps the block with its id.
+    await putBlocks(page, [{ line: "one" }, { html: tall(320) }]);
+    await expect(height).toHaveAttribute("aria-valuenow", "320");
+    await expect(page.locator(FRAME)).toHaveCount(1);
   });
 
   test("the word HTML stays in sight over a block that looks like something else", async ({
@@ -240,9 +221,8 @@ function ways(): void {
 
 /** Declares all of them for the engine of the file that calls this. */
 export function walls(): void {
-  agreement();
+  nothingRuns();
+  names();
   keyboard();
-  endurance();
-  clipboard();
-  ways();
+  sight();
 }

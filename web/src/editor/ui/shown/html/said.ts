@@ -1,14 +1,20 @@
 /**
- * What the empty page says for us: all of it, and each is a few bytes. `crates/server/src/sandbox/shell.html`
- * says the same three, and a test compares the two. Nothing here needs a page, so that test can read it.
+ * What the empty page in a frame says to the page around it: all of it, and each is a few bytes.
+ * `crates/server/src/sandbox/shell.html` says the same four, and a test compares the two. Nothing here
+ * needs a page, so that test can read it.
  */
 export type Said =
+  /** It is there, and waits for a source. */
+  | { is: "ready" }
+  /** The source stands there. `hasScript`: something in it would run on another page, and does not here. */
   | { is: "drawn"; hasScript: boolean }
   | { is: "height"; height: number }
+  /** The reader has pressed the key that leads out. */
   | { is: "leave" };
 
 /** The parts that each of them has, and no other. */
 export const SAID_PARTS = {
+  ready: ["is"],
   drawn: ["hasScript", "is"],
   height: ["height", "is"],
   leave: ["is"],
@@ -21,6 +27,8 @@ const hasOnly = (data: object, parts: readonly string[]): boolean => {
 
 function read(data: object, is: unknown): Said | null {
   switch (is) {
+    case "ready":
+      return { is: "ready" };
     case "leave":
       return { is: "leave" };
     case "drawn":
@@ -38,10 +46,7 @@ function read(data: object, is: unknown): Said | null {
   }
 }
 
-/**
- * Reads what came over the line. `null` for whatever is not exactly one of them: the empty page says
- * nothing else, so that is somebody else.
- */
+/** Reads what a frame said. `null` for whatever is not exactly one of them, which is then dropped. */
 export function readSaid(data: unknown): Said | null {
   if (typeof data !== "object" || data === null || !("is" in data)) return null;
   const said = read(data, data.is);

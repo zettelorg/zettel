@@ -61,8 +61,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   (`imports/memory.rs`). What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
   the processor longer than a moment.
-  `sandbox/` has the empty pages in which a block shows HTML that somebody wrote. Their headers are what keeps such a
-  source from the session, the page and the network, so read its comment before you change one of them.
+  `sandbox/` has the empty page in which a block shows HTML that somebody wrote. Its headers are what keeps such a
+  source from running and from the session, the page and the network, so read its comment before you change one of them.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
@@ -260,8 +260,8 @@ in a place calls `agree_to_publish`: only a person can say that anybody may read
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
 - **What people write never runs in the app.** HTML goes to `editor/ui/shown/html/frame.ts`, which hands it to
-  a page under `/sandbox/`; a drawing is shown as an `<img>`. The app may frame those pages and nothing else.
-  `docs/html-blocks.md` says what holds in which browser.
+  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. The app may frame that
+  page and nothing else. `docs/html-blocks.md` says it for people.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What

@@ -102,8 +102,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} />,
   };
   const parts = Object.entries(drawn).map(([name, Part]) => ({ name, Part }));
-  const page = files?.page ?? null;
-  const code = { format: formatLazy, page, ...(loadShown && { shown: lazily(loadShown) }) };
+  const code = { format: formatLazy, ...(loadShown && { shown: lazily(loadShown) }) };
   const views = { pageBlock: pageBlockView(pages), codeBlock: codeBlockView(portals, code) };
   return [
     BlockViews.configure({ more: views }),

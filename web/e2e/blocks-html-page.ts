@@ -13,11 +13,8 @@ export const result = (page: Page): FrameLocator => page.locator(FRAME).first().
 
 export const sourceOf = (page: Page) => page.locator('[data-block="codeBlock"] code');
 
-export const question = (page: Page) => page.getByText(/^This block has scripts/);
-
-/** Says yes to the source that the first block with a question shows. */
-export const sayYes = (page: Page): Promise<void> =>
-  page.getByRole("button", { name: "Run its scripts" }).first().click();
+/** What a block says under a source with scripts. */
+export const STILL = "This block has scripts. They do not run.";
 
 /** Presses the button that lies over the first block, for what is in it. */
 export const goInto = (page: Page): Promise<void> =>
@@ -34,21 +31,10 @@ export async function writeHtml(page: Page, source: string): Promise<void> {
   await paste(page, "", source);
 }
 
-/** The same with a yes to its scripts. */
-export async function runHtml(page: Page, source: string): Promise<void> {
-  await writeHtml(page, source);
-  await sayYes(page);
-}
-
 /** A new page with one HTML block. */
 export async function openHtml(page: Page, source: string, room?: string): Promise<void> {
   await openPage(page, room);
   await writeHtml(page, source);
-}
-
-export async function openRunning(page: Page, source: string): Promise<void> {
-  await openPage(page);
-  await runHtml(page, source);
 }
 
 /** A line of text, or an HTML block with that source. */
@@ -78,12 +64,10 @@ export async function putBlocks(page: Page, written: readonly Written[]): Promis
 
 export const line = (page: Page, index: number) => page.locator(".blk-text").nth(index);
 
-/** A page with these blocks, whose first source somebody has let run. */
-export async function openRun(page: Page, written: readonly Written[]): Promise<void> {
+/** A new page with these blocks. */
+export async function openWith(page: Page, written: readonly Written[]): Promise<void> {
   await openPage(page);
   await putBlocks(page, written);
-  await sayYes(page);
-  await expect(question(page)).toHaveCount(0);
 }
 
 /** Types in a line of the page as a person does, a moment for each letter. */
@@ -92,9 +76,3 @@ export async function typeIn(page: Page, index: number, text: string): Promise<v
   await page.keyboard.press("End");
   await page.keyboard.type(text, { delay: 25 });
 }
-
-/** Writes down every key it gets, and what else happens to it. */
-export const LISTENS = `<input id="i"><input id="j"><p id="got"></p><script>
-  const got = document.getElementById("got"), i = document.getElementById("i"), j = document.getElementById("j");
-  addEventListener("keydown", (event) => { got.append(event.key + " "); }, true);
-</script>`;

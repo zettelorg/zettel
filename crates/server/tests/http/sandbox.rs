@@ -29,11 +29,13 @@ fn policy(answer: &Answer) -> Result<BTreeMap<String, String>> {
     parts.map(split).collect()
 }
 
+const STILL: &str = "/sandbox/still";
+
 /// Whoever asks, and however it is opened.
 #[tokio::test]
-async fn every_page_for_a_block_is_locked_by_the_server_itself() -> Result<()> {
+async fn the_page_for_a_block_is_locked_by_the_server_itself() -> Result<()> {
     let app = App::without_database()?;
-    for uri in ["/sandbox/html", "/sandbox/still", "/sandbox/probe"] {
+    for uri in [STILL] {
         let shell = app.get(uri).await?;
         assert_eq!(shell.status, StatusCode::OK);
 
@@ -44,9 +46,7 @@ async fn every_page_for_a_block_is_locked_by_the_server_itself() -> Result<()> {
         assert_eq!(policy["frame-ancestors"], "'self'", "{uri}");
         // No part lets anything in that is not written out in the source.
         let parts = policy.iter().filter(|(name, _)| name.ends_with("-src"));
-        for (name, value) in
-            parts.filter(|(name, _)| !matches!(&***name, "script-src" | "connect-src"))
-        {
+        for (name, value) in parts.filter(|(name, _)| *name != "script-src") {
             for source in value.split(' ') {
                 let allowed = ["'none'", "'unsafe-inline'", "data:", "blob:"];
                 assert!(allowed.contains(&source), "{uri}: {name} {source}");
@@ -78,41 +78,45 @@ async fn every_page_for_a_block_is_locked_by_the_server_itself() -> Result<()> {
     Ok(())
 }
 
-/// The one that runs none of a source names a single script, which is the one that is in it.
+/// It names a single script, which is the one that is in it. No source has one with that hash.
 #[tokio::test]
-async fn which_scripts_run_is_said_by_the_policy() -> Result<()> {
+async fn no_script_runs_but_the_one_of_the_page_itself() -> Result<()> {
     let app = App::without_database()?;
-    let run = app.get("/sandbox/html").await?;
-    assert_eq!(policy(&run)?["script-src"], "'unsafe-inline' 'unsafe-eval'");
-    let still = app.get("/sandbox/still").await?;
-    assert_eq!(still.body, run.body);
+    let still = app.get(STILL).await?;
     let page = std::str::from_utf8(&still.body)?;
     let (_, rest) = page.split_once("<script>").context("no script")?;
     let (script, _) = rest.split_once("</script>").context("no end of it")?;
+    assert!(!rest.contains("<script"), "a second script");
     let hash = BASE64_STANDARD.encode(Sha256::digest(script));
-    assert_eq!(policy(&still)?["script-src"], format!("'sha256-{hash}'"));
-    for answer in [&run, &still] {
-        assert_eq!(policy(answer)?.get("connect-src"), None);
+    let policy = policy(&still)?;
+    assert_eq!(policy["script-src"], format!("'sha256-{hash}'"));
+    // Nothing that a page asks for by itself, and no list of films, which can name others to fetch.
+    for part in ["connect-src", "media-src", "frame-src", "object-src"] {
+        assert_eq!(policy.get(part), None, "{part}");
     }
-    // A list of films that is written out can name others, which a player would fetch.
-    assert_eq!(policy(&still)?.get("media-src"), None);
-    // The question to the browser may ask for one thing, which only the list of connections refuses.
-    let probe = policy(&app.get("/sandbox/probe").await?)?;
-    assert_eq!(probe["connect-src"], "http://localhost:8080/sandbox/html");
     Ok(())
 }
 
-/// `'self'` would let the frame go to the API, with the session of the reader.
+/// `'self'` would let the frame go to the API, with the session of the reader. And no other address under
+/// `/sandbox/` is a page with a policy of its own: an answer that let scripts of a source run would be one.
 #[tokio::test]
-async fn a_page_of_the_ui_can_frame_those_addresses_only() -> Result<()> {
+async fn a_page_of_the_ui_can_frame_that_address_only() -> Result<()> {
     let app = App::without_database()?;
-    let expected =
-        ["html", "still", "probe"].map(|page| format!("http://localhost:8080/sandbox/{page}"));
-    for uri in ["/", "/w/family", "/sandbox", "/sandbox/html/more"] {
+    let others = [
+        "/sandbox",
+        "/sandbox/html",
+        "/sandbox/probe",
+        "/sandbox/still/more",
+    ];
+    for uri in ["/", "/w/family"].into_iter().chain(others) {
         let page = policy(&app.get(uri).await?)?;
-        assert_eq!(page["frame-src"], expected.join(" "), "{uri}");
+        assert_eq!(
+            page["frame-src"], "http://localhost:8080/sandbox/still",
+            "{uri}"
+        );
         assert_eq!(page["frame-ancestors"], "'none'", "{uri}");
         assert_eq!(page["script-src"], "'self' 'wasm-unsafe-eval'", "{uri}");
+        assert_eq!(page.get("sandbox"), None, "{uri}");
     }
     Ok(())
 }

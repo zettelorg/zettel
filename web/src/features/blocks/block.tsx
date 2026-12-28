@@ -123,7 +123,7 @@ function leaf(content: LeafContent, sources: BlockSources): ReactNode {
     case "code":
       return <CodeLeaf content={content} sources={sources} />;
     case "html":
-      // Its source. Nothing of it is drawn here, where nobody was asked about its scripts.
+      // Its source. Nothing of it is drawn here.
       return (
         <CodeLeaf
           content={{ type: "code", language: "html", text: content.text }}

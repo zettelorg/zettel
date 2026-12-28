@@ -1,16 +1,14 @@
-import { AppWindow, CirclePause, Code, MoveVertical, RotateCw } from "lucide-react";
-import { type CSSProperties, useEffect, useRef } from "react";
+import { AppWindow, Code, MoveVertical, RotateCw } from "lucide-react";
+import { type CSSProperties, useRef } from "react";
 
 import { MenuItem } from "@/ui";
 
-import { idOf } from "../../../flat/model";
 import { HTML_HEIGHT } from "../../../schema/codeBlock";
 import { useCanEdit } from "../../useCanEdit";
 import type { ShownProps } from "../Shown";
 import { backToText, showAsCode, ShownHead } from "../ShownHead";
 import { useSettled } from "../useSettled";
-import { Note, Question } from "./Asks";
-import { askBrowser } from "./holding";
+import { HAS_SCRIPTS, Note } from "./Asks";
 import { useFrame } from "./useFrame";
 import { useHeight } from "./useHeight";
 
@@ -30,8 +28,8 @@ const sizes = (height: number, whole: number | null): CSSProperties => ({
 
 type Shown = ReturnType<typeof useFrame>;
 
-/** What has to be said or asked about the block, at most one thing. */
-function Says({ halt, isLost, waits, isEmpty, allow, again }: Shown) {
+/** What has to be said about the block, at most one thing. */
+function Says({ isLost, hasScript, isEmpty, again }: Shown) {
   if (isEmpty) {
     return <p className="blk-shown-note">Write or paste HTML below to see it here.</p>;
   }
@@ -42,10 +40,14 @@ function Says({ halt, isLost, waits, isEmpty, allow, again }: Shown) {
       </Note>
     );
   }
-  return halt !== null || waits ? <Question halt={halt} allow={allow} /> : null;
+  return hasScript ? (
+    <p role="status" className="blk-shown-note">
+      {HAS_SCRIPTS}
+    </p>
+  ) : null;
 }
 
-/** The entries of the menu. A reader can stop what runs, whoever wrote it. */
+/** The entries of the menu. */
 function Actions({ part, shown, reset }: { part: ShownProps; shown: Shown; reset: () => void }) {
   const mayEdit = useCanEdit(part.editor);
   const hasHeight = typeof part.node.attrs["height"] === "number";
@@ -54,11 +56,6 @@ function Actions({ part, shown, reset }: { part: ShownProps; shown: Shown; reset
       <MenuItem icon={RotateCw} onClick={shown.again}>
         Show again
       </MenuItem>
-      {shown.forbid && (
-        <MenuItem icon={CirclePause} onClick={shown.forbid}>
-          Stop its scripts
-        </MenuItem>
-      )}
       {mayEdit && hasHeight && (
         <MenuItem icon={MoveVertical} onClick={reset}>
           Automatic height
@@ -77,20 +74,20 @@ function Actions({ part, shown, reset }: { part: ShownProps; shown: Shown; reset
 }
 
 /**
- * HTML that somebody wrote, shown as a page would show it. It stands in a frame that reaches nothing
- * (`frame.ts`), in a box of ours with a head of ours, whatever it looks like. A button of ours lies
- * over it until the reader presses that: the keyboard is theirs, and goes in only with them.
+ * HTML that somebody wrote, shown as a page would show it, but for its scripts: nothing in it runs. It
+ * stands in a frame that reaches nothing (`frame.ts`), in a box of ours with a head of ours, whatever
+ * it looks like. A button of ours lies over it until the reader presses that: the keyboard is theirs,
+ * and goes in only with them.
  */
 export function HtmlBlock(part: ShownProps) {
-  const { node, editor, page } = part;
+  const { node, editor } = part;
   const room = useRef<HTMLDivElement>(null);
   const html = useSettled(node.textContent, QUIET);
   const onLeave = () => backToText(part);
-  const shown = useFrame(room, { page, id: idOf(node), html, onLeave });
+  const shown = useFrame(room, { html, onLeave });
   const { isIn, isEmpty, enter } = shown;
   const { height, isDragged, reset, handle } = useHeight(part, room, shown.height);
   const mayEdit = useCanEdit(editor);
-  useEffect(askBrowser, []);
   return (
     <>
       <ShownHead part={part} icon={AppWindow} label="HTML" status={isIn ? WAY_OUT : ""}>
