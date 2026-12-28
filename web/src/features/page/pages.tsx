@@ -18,7 +18,7 @@ import {
   type Asked,
 } from "@/features/sharing";
 import { PageTags } from "@/features/tags";
-import { pageIdOf, pageRef, useTree } from "@/features/tree";
+import { pageIdOf, pageRef, useInTree, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { usePageDirectory } from "./directory";
@@ -246,6 +246,7 @@ function OpenPage({ node, state, asked, address, maker }: OpenPageProps) {
 function PageOf({ id, address }: { id: PageId; address: string }) {
   const workspace = useWorkspace();
   const tree = useTree();
+  useInTree(id);
   const asked = useQuery(pageQuery(workspace.id, id));
   const maker = makerOf(asked.data, useMe().user_id);
   useVisit(workspace.id, id);

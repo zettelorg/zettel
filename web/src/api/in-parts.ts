@@ -1,0 +1,97 @@
+import type { RequestInput, RouteKey } from "./request";
+import type {
+  ApiRoutes,
+  Comment,
+  CommentId,
+  FileId,
+  FileList,
+  LinkPreview,
+  LinkPreviewId,
+  LinkPreviewList,
+  PageId,
+  StoredFile,
+  ThreadId,
+  ThreadWithComments,
+  WorkspaceId,
+} from "./types";
+
+/**
+ * One thing of a page that the server only gives in a list, and the list in parts: every part is
+ * asked for until the thing is found. `done-before.ts` reads the answer of a change again this way.
+ */
+
+/** Asks the server, as `request` does. */
+export type Ask = <Route extends RouteKey>(
+  route: Route,
+  input: RequestInput<Route>,
+) => Promise<ApiRoutes[Route]["response"]>;
+
+/** A thread of comments with the part of them that follows `after`, or nothing where no thread is named. */
+export async function thread(
+  ask: Ask,
+  page: { workspace_id: WorkspaceId; page_id: PageId },
+  thread_id: ThreadId | undefined,
+  after: CommentId | null = null,
+): Promise<ThreadWithComments | undefined> {
+  if (thread_id === undefined) return undefined;
+  const path = { ...page, thread_id };
+  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", {
+    path,
+    query: { after },
+  });
+}
+
+/** One comment of a thread, as it reads now, in whichever part of the thread it is. */
+export async function comment(
+  ask: Ask,
+  { thread_id, ...page }: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
+  comment_id: CommentId | undefined,
+): Promise<Comment | undefined> {
+  if (comment_id === undefined) return undefined;
+  let after: CommentId | null = null;
+  do {
+    const part: ThreadWithComments | undefined = await thread(ask, page, thread_id, after);
+    const found = part?.comments.find(({ id }) => id === comment_id);
+    if (found !== undefined) return found;
+    after = part?.next ?? null;
+  } while (after !== null);
+  return undefined;
+}
+
+/** A file on a page, in the list of all that are there: there is no other place that tells of it. */
+export async function fileOnPage(
+  ask: Ask,
+  path: { workspace_id: WorkspaceId; page_id: PageId },
+  file_id: FileId,
+): Promise<StoredFile | undefined> {
+  let after: FileId | null = null;
+  do {
+    const part: FileList = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/files", {
+      path,
+      query: { after },
+    });
+    const found = part.files.find(({ id }) => id === file_id);
+    if (found !== undefined) return found;
+    after = part.next;
+  } while (after !== null);
+  return undefined;
+}
+
+/** What a page shows of a link, in the list of all that it has. */
+export async function linkPreview(
+  ask: Ask,
+  path: { workspace_id: WorkspaceId; page_id: PageId },
+  href: string,
+): Promise<LinkPreview | undefined> {
+  let after: LinkPreviewId | null = null;
+  do {
+    const part: LinkPreviewList = await ask(
+      "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
+      { path, query: { after } },
+    );
+    const found = part.previews.find((preview) => preview.href === href);
+    if (found !== undefined) return found;
+    after = part.next;
+  } while (after !== null);
+  return undefined;
+}

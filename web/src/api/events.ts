@@ -59,6 +59,12 @@ function dispatch(on: EventHandlers, event: WorkspaceEvent): void {
     case "tags_changed":
       on.tags_changed(event);
       break;
+    case "values_changed":
+      on.values_changed(event);
+      break;
+    case "properties_changed":
+      on.properties_changed(event);
+      break;
   }
 }
 

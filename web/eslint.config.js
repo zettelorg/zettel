@@ -9,8 +9,10 @@ import tseslint from "typescript-eslint";
 const BOUNDARY = "src/api/boundary.ts";
 /** The one module that may use the network, and the boundary's `responseBody`. */
 const CLIENT = "src/api/client.ts";
-/** The one module that may import the generated files, to re-export them. */
+/** The one module that the rest gets wire types from. */
 const BARREL = "src/api/types.ts";
+/** Its parts: the only modules that may import the generated files, to re-export them. */
+const BARREL_PARTS = "src/api/wire/*.ts";
 
 const USE_API_CLIENT = `Talk to the server through ${CLIENT} only.`;
 const networkApis = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"];
@@ -69,6 +71,11 @@ const generatedImports = {
   message: `Import API types from ${BARREL}, not from generated/ directly.`,
 };
 /** @type {ImportBan} */
+const barrelPartImports = {
+  regex: "(?:^|/)wire/",
+  message: `Import API types from ${BARREL}, not from one of its parts.`,
+};
+/** @type {ImportBan} */
 const responseBodyImports = {
   regex: "(?:^|/)boundary(?:\\.\\w+)?$",
   importNames: ["responseBody"],
@@ -110,6 +117,7 @@ const editorInternals = {
 const everywhere = [
   httpClientImports,
   generatedImports,
+  barrelPartImports,
   responseBodyImports,
   networkImports,
   detours,
@@ -339,6 +347,10 @@ export default defineConfig(
   },
   {
     files: [BARREL],
+    rules: restrict([...everywhereBut(networkImports, barrelPartImports), aboveApi], claims),
+  },
+  {
+    files: [BARREL_PARTS],
     rules: restrict([...everywhereBut(networkImports, generatedImports), aboveApi], claims),
   },
   {

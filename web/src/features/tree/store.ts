@@ -8,21 +8,17 @@ import { Held } from "./held";
 import { applyPending, type PendingOp } from "./pending";
 import { SpacesKept } from "./spaces-kept";
 import { Tickets, type Ticket } from "./sync";
+import { isRowIn, Wanted } from "./wanted";
 import {
   loading,
   type Retry,
   type StoreHooks,
   type TreeSnapshot,
   type TreeView,
+  type Unknown,
 } from "./tree-state";
 
 export type { Retry, StoreHooks, TreeSnapshot, TreeState, TreeView } from "./tree-state";
-
-/**
- * What to do with a page of an answer that the tree does not have: hold it back while a page is
- * being made, or show it, when it was asked for by the making itself.
- */
-type Unknown = "hold" | "show";
 
 /**
  * The pages of one workspace in this browser. Two things only ever change it: what the server
@@ -49,6 +45,7 @@ export class TreeStore {
   #failures = 0;
   #loading: Loading | null = null;
   readonly #held = new Held();
+  readonly #wanted = new Wanted();
   /** Nothing is connected: no event comes, so nothing is asked for and no answer is believed. */
   #halted = true;
   #view: TreeView | null = null;
@@ -181,6 +178,21 @@ export class TreeStore {
     this.#refresh(ids, null);
   }
 
+  /**
+   * A screen shows this page, so the tree holds it until the result is called, also when it is a
+   * row of a database, which no reading of the tree brings. It is asked for if it is not there.
+   */
+  want(id: PageId): () => void {
+    const first = this.#wanted.add(id);
+    if (first && this.#loaded && !this.#base.byId.has(id)) this.#refresh([id], null, "show");
+    return () => {
+      if (!this.#wanted.drop(id) || !isRowIn(this.#base, id)) return;
+      this.#base = patchTree(this.#base, [], [id]);
+      this.#hooks.saved();
+      this.#changed();
+    };
+  }
+
   /** These pages are gone for the reader, at once and without a question. */
   removed(ids: readonly PageId[]): void {
     this.#tickets.touch(ids);
@@ -279,7 +291,7 @@ export class TreeStore {
 
   /** The answer about `ids`: a page that is missing from it is gone for the reader. */
   #land(ticket: Ticket, ids: readonly PageId[], pages: readonly PageNode[], unknown: Unknown) {
-    const found = new Map(pages.map((page) => [page.id, page]));
+    const found = new Map(this.#wanted.sift(pages, this.#base).map((page) => [page.id, page]));
     const fresh = ids.filter((id) => ticket.fresh(id));
     const here = fresh.flatMap((id) => found.get(id) ?? []);
     const shown =
@@ -350,6 +362,8 @@ export class TreeStore {
       if (known === undefined) byId.delete(id);
       else byId.set(id, known);
     }
+    // A row that is open is in no reading of the tree: it stays, and is asked for again.
+    const rows = this.#wanted.keep(byId, this.#base);
     const gone = [...this.#base.byId.keys()].filter((id) => !byId.has(id));
     const come = this.#loaded ? [...byId.keys()].filter((id) => !this.#base.byId.has(id)) : [];
     // A page that was held back and heard of again while the parts were read is not in `byId`
@@ -364,6 +378,7 @@ export class TreeStore {
     if (come.length > 0) this.#hooks.appeared(come);
     this.#hooks.saved();
     if (loading.again !== null) this.reload(allOf(loading.again));
+    else if (rows.length > 0) this.#refresh(rows, null, "show");
   }
 
   /**

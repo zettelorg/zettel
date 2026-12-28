@@ -3,7 +3,8 @@ import type { PageId } from "./PageId";
 import type { PageNode } from "./PageNode";
 
 /**
- * Up to 5,000 pages of the tree, by id, without those in the trash.
+ * Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of databases: a row is
+ * asked for by its id, or with the rows of its database.
  */
 export type TreePage = { pages: Array<PageNode>, 
 /**

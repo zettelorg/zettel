@@ -47,6 +47,7 @@ export function forgetPages(client: QueryClient, workspace: WorkspaceId, ids: re
     client.removeQueries({ queryKey: keys.access(workspace, id) });
     client.removeQueries({ queryKey: keys.pageInvites(workspace, id) });
     client.removeQueries({ queryKey: keys.pageTags(workspace, id) });
+    client.removeQueries({ queryKey: keys.pageProperties(workspace, id) });
   }
   const without = <Entry extends { page_id: PageId }>(list: Entry[] | undefined) =>
     list?.filter(({ page_id }) => !gone.has(page_id));
@@ -121,8 +122,9 @@ function handlers(
     access_changed: () => {
       store.changedMuch(askSession());
       // A guest knows the tags of the pages they can read, so theirs come and go with those pages,
-      // and no `tags_changed` says so.
+      // and no `tags_changed` says so. The same holds for the properties that those pages have.
       outdated(keys.tags(workspace));
+      outdated(keys.properties(workspace));
     },
     spaces_changed: () => {
       store.spacesChanged();
@@ -145,6 +147,17 @@ function handlers(
     },
     tags_changed: () => {
       outdated(keys.tags(workspace));
+    },
+    // What these pages have of their properties is another thing now. A row may stand in another
+    // place of its database with that, so the rows of the databases are asked for again as well.
+    values_changed: ({ page_ids }) => {
+      for (const id of page_ids) outdated(keys.pageProperties(workspace, id));
+      outdated(keys.databases(workspace));
+    },
+    // A property, an option, a column or a view is another one, or more values changed than an
+    // event names: everything about properties is asked for again.
+    properties_changed: () => {
+      outdated(keys.properties(workspace));
     },
     closed: (why) => {
       // Who is signed in is asked again, and the owner is told at once: it opens the sign-in
@@ -179,6 +192,8 @@ function alsoTelling(own: EventHandlers, heard: (event: WorkspaceEvent) => void)
     workspace_changed: then(own.workspace_changed),
     favorites_changed: then(own.favorites_changed),
     tags_changed: then(own.tags_changed),
+    values_changed: then(own.values_changed),
+    properties_changed: then(own.properties_changed),
     closed: (why) => own.closed(why),
   };
 }

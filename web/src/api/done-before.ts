@@ -1,24 +1,17 @@
-import { ApiError, DoneBefore, type Lost } from "./errors";
+import { databases } from "./done-before-databases";
+import { asked, link, never, nothing, secret, type Again, type Change } from "./done-before-kinds";
+import { ApiError, DoneBefore } from "./errors";
+import { comment, linkPreview, thread, type Ask } from "./in-parts";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
   AiConnectionId,
-  Comment,
-  CommentId,
-  FileId,
-  FileList,
   GroupId,
-  LinkPreview,
-  LinkPreviewId,
-  LinkPreviewList,
   LoginRequest,
   Made,
   PageId,
   SpaceId,
-  StoredFile,
   TagId,
-  ThreadId,
-  ThreadWithComments,
   WorkspaceId,
 } from "./types";
 
@@ -28,41 +21,6 @@ import type {
  * says `already_done`, so the change is there, and only its answer is lost. Whatever that said is
  * asked for here, and the screen that made the change never learns of it.
  */
-
-/** Asks the server, as `request` does. */
-export type Ask = <Route extends RouteKey>(
-  route: Route,
-  input: RequestInput<Route>,
-) => Promise<ApiRoutes[Route]["response"]>;
-
-type Change = Exclude<RouteKey, `GET ${string}`>;
-
-interface Done<Route extends RouteKey> {
-  ask: Ask;
-  input: RequestInput<Route>;
-  /** What the change made, if the server says so. */
-  made: Made | null;
-}
-
-/**
- * The answer of a route once more, or what was in it when it cannot be had again. `undefined` is
- * for a thing that is gone. What is read again is how things are now, which can be newer than the
- * change: a screen that takes an answer for what it has just sent needs an entry that compares.
- */
-type Again<Route extends RouteKey> = (
-  done: Done<Route>,
-) => Promise<ApiRoutes[Route]["response"] | ApiError | Lost | undefined>;
-
-/** The answer was empty. */
-const nothing = () => Promise.resolve(null);
-/** The answer had the secret of something new in it. */
-const secret = () => Promise.resolve("secret" as const);
-/** The answer was a new link in the place of an older one. */
-const link = () => Promise.resolve("link" as const);
-/** The screen that asked says itself what to do now. */
-const asked = () => Promise.resolve("news" as const);
-/** The server never says it here: it takes no notice of the name, or nothing is changed. */
-const never = () => Promise.resolve(undefined);
 
 const idOf = {
   workspace: (made: Made | null) => (made?.kind === "workspace" ? made.workspace_id : undefined),
@@ -111,76 +69,6 @@ async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefine
   return all.find(({ id }) => id === tag_id);
 }
 
-/** A thread of comments with the part of them that follows `after`, or nothing where no thread is named. */
-async function thread(
-  ask: Ask,
-  page: { workspace_id: WorkspaceId; page_id: PageId },
-  thread_id: ThreadId | undefined,
-  after: CommentId | null = null,
-): Promise<ThreadWithComments | undefined> {
-  if (thread_id === undefined) return undefined;
-  const path = { ...page, thread_id };
-  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", {
-    path,
-    query: { after },
-  });
-}
-
-/** One comment of a thread, as it reads now, in whichever part of the thread it is. */
-async function comment(
-  ask: Ask,
-  { thread_id, ...page }: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
-  comment_id: CommentId | undefined,
-): Promise<Comment | undefined> {
-  if (comment_id === undefined) return undefined;
-  let after: CommentId | null = null;
-  do {
-    const part: ThreadWithComments | undefined = await thread(ask, page, thread_id, after);
-    const found = part?.comments.find(({ id }) => id === comment_id);
-    if (found !== undefined) return found;
-    after = part?.next ?? null;
-  } while (after !== null);
-  return undefined;
-}
-
-/** A file on a page, in the list of all that are there: there is no other place that tells of it. */
-export async function fileOnPage(
-  ask: Ask,
-  path: { workspace_id: WorkspaceId; page_id: PageId },
-  file_id: FileId,
-): Promise<StoredFile | undefined> {
-  let after: FileId | null = null;
-  do {
-    const part: FileList = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/files", {
-      path,
-      query: { after },
-    });
-    const found = part.files.find(({ id }) => id === file_id);
-    if (found !== undefined) return found;
-    after = part.next;
-  } while (after !== null);
-  return undefined;
-}
-
-/** What a page shows of a link, in the list of all that it has. */
-async function linkPreview(
-  ask: Ask,
-  path: { workspace_id: WorkspaceId; page_id: PageId },
-  href: string,
-): Promise<LinkPreview | undefined> {
-  let after: LinkPreviewId | null = null;
-  do {
-    const part: LinkPreviewList = await ask(
-      "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
-      { path, query: { after } },
-    );
-    const found = part.previews.find((preview) => preview.href === href);
-    if (found !== undefined) return found;
-    after = part.next;
-  } while (after !== null);
-  return undefined;
-}
-
 /** The page that a request names in its address. */
 const samePage = ({
   ask,
@@ -222,6 +110,7 @@ async function signIn(ask: Ask, { email, password }: Pick<LoginRequest, "email" 
 
 /** `tsc` fails here on a route without an entry, so a new change says where its answer is. */
 const answers: { [Route in Change]: Again<Route> } = {
+  ...databases,
   "DELETE /api/admin/assistant/connections/{connection_id}": nothing,
   "DELETE /api/auth/connect": never,
   "DELETE /api/me/sessions": nothing,

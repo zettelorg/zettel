@@ -42,6 +42,8 @@ export const errorBehaviour = {
   parent_trashed: "inline",
   page_damaged: "page",
   body_changed: "inline",
+  value_changed: "inline",
+  too_many_pages: "toast",
   import_running: "inline",
   not_your_import: "inline",
   link_invalid: "inline",
@@ -154,6 +156,9 @@ const lostSecrets: Record<Made["kind"], string | null> = {
   public_link: null,
   thread: null,
   comment: null,
+  property: null,
+  option: null,
+  view: null,
 };
 
 function doneWords(error: ApiError): string {

@@ -1,4 +1,6 @@
-import { createContext, use, useSyncExternalStore } from "react";
+import { createContext, use, useEffect, useSyncExternalStore } from "react";
+
+import type { PageId } from "@/api/types";
 
 import type { Live } from "./live";
 import { TreeStore, type TreeState, type TreeView } from "./store";
@@ -35,6 +37,15 @@ export function useTreeView(): TreeView {
  */
 export function useTree(): TreeState {
   return useTreeView().state;
+}
+
+/**
+ * Keeps `page` in the tree while the caller is on screen. The screen of a page needs it: a row of
+ * a database is in the tree only as long as somebody shows it.
+ */
+export function useInTree(page: PageId): void {
+  const store = use(LiveTree)?.store ?? idle;
+  useEffect(() => store.want(page), [store, page]);
 }
 
 /** The tree's connection, for the parts that change it. */

@@ -109,7 +109,13 @@ class Model implements Tree {
     this.lists = lists;
   }
 
+  /**
+   * A database lists nothing below it. Its rows are pages, but it shows them itself, a part at a
+   * time, and the tree holds none of them but the one that is open: listed here, that one would
+   * stand alone below the database wherever pages are listed.
+   */
   childrenOf(parent: TreeParent): readonly PageNode[] {
+    if (parent.in === "page" && this.byId.get(parent.page_id)?.kind === "database") return none;
     return this.lists.get(parentKey(parent)) ?? none;
   }
 

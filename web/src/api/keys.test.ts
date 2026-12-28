@@ -16,7 +16,8 @@ it("puts every key of a workspace below that workspace's own", () => {
   const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminAssistant, ...forAll } = rest;
   const { session, devices, invitePreview, ...others } = forAll;
   const { signInMethods, accountSignIn, pendingConnection, ...inOne } = others;
-  const { pageTags, taggedPages, import: anImport, importItems, ...ofWorkspace } = inOne;
+  const { pageTags, taggedPages, import: anImport, importItems, ...withValues } = inOne;
+  const { pageProperties, database, rows, ...ofWorkspace } = withValues;
   const below = [
     ...Object.values(ofWorkspace).map((key) => key(w)),
     spaceAccess(w, s),
@@ -24,7 +25,7 @@ it("puts every key of a workspace below that workspace's own", () => {
     ...[page, access, pageInvites, pageFiles, backlinks, recovery, pageTags, publicLink].map(
       (key) => key(w, p),
     ),
-    ...[pageText, versions].map((key) => key(w, p)),
+    ...[pageText, versions, pageProperties, database, rows].map((key) => key(w, p)),
     versionChanges(w, p, testId("VersionId", 6), "before"),
     versionChanges(w, p, testId("VersionId", 6), "now"),
     taggedPages(w, t),
@@ -35,6 +36,12 @@ it("puts every key of a workspace below that workspace's own", () => {
   // What a tag's pages are asked for under is below the key that reaches the pages of every tag.
   expect(taggedPages(w, t).slice(0, 4)).toEqual(keys.tagged(w));
   expect(pageTags(w, p).slice(0, 3)).toEqual(keys.tags(w));
+  // Everything about properties is below one key, and what pages have of them below another.
+  expect(pageProperties(w, p).slice(0, 4)).toEqual(keys.valued(w));
+  expect(rows(w, p).slice(0, 5)).toEqual(database(w, p));
+  for (const key of [keys.valued(w), keys.databases(w), database(w, p)]) {
+    expect(key.slice(0, 3)).toEqual(keys.properties(w));
+  }
 
   const admin = [adminUsers, adminWorkspaces, adminAudit, adminSso, adminAssistant];
   const signIn = [session, devices, signInMethods, accountSignIn, pendingConnection, invitePreview];

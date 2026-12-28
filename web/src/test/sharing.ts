@@ -80,6 +80,7 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
   return {
     node: {
       id: page_id,
+      kind: "page",
       space_id: general,
       placement: { at: "child", parent_id: testId("PageId", 9) },
       position: null,

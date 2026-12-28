@@ -4,6 +4,7 @@ import type { Editor } from "./Editor";
 import type { Icon } from "./Icon";
 import type { OtherName } from "./OtherName";
 import type { PageId } from "./PageId";
+import type { PageKind } from "./PageKind";
 import type { PageTitle } from "./PageTitle";
 import type { Placement } from "./Placement";
 import type { Position } from "./Position";
@@ -13,7 +14,7 @@ import type { Timestamp } from "./Timestamp";
 /**
  * A page as the tree shows it.
  */
-export type PageNode = { id: PageId, 
+export type PageNode = { id: PageId, kind: PageKind, 
 /**
  * `null` when the reader may not open the space.
  */

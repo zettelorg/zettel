@@ -38,6 +38,7 @@ export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): Pa
   const above = parent.in === "page" ? tree.byId.get(parent.page_id) : undefined;
   return {
     id,
+    kind: "page",
     space_id: parent.in === "space" ? parent.space_id : (above?.space_id ?? null),
     placement: parent.in === "space" ? { at: "root" } : { at: "child", parent_id: parent.page_id },
     position: null,

@@ -290,6 +290,8 @@ describe("the filters under the box", () => {
           new Promise<(typeof recipes)[]>((resolve) => {
             arrive = resolve;
           }),
+        // The page that opens at the end is not in the tree, which asks for it.
+        [`GET ${W}/pages`]: () => [],
       },
     });
     // At once: typed slowly enough, "ta" is searched as a word before it is a filter.
