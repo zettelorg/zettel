@@ -9,10 +9,20 @@ use zettel_api::TokenScope;
 use zettel_test_support::TestDb;
 
 use super::lines::{Scene, line};
-use super::{Assistant, Told, trusted};
+use super::{Assistant, Told, message, trusted};
 
-/// One that every list has only through `find_tools`, and that changes something.
-const FOUND: &str = "trash_page";
+/// One that the usual list has only through `find_tools`, and that changes something. The tools that no list
+/// has at all are run by the same tool.
+const FOUND: &str = "restore_page";
+
+/// The names in the list that a client gets first.
+async fn usual_list(assistant: &Assistant) -> Result<BTreeSet<String>> {
+    let answer = assistant.send(message("tools/list", json!({}))).await?;
+    let result: Value = answer.json()?;
+    let tools = result["result"]["tools"].as_array().context("no list")?;
+    let names = tools.iter().filter_map(|tool| tool["name"].as_str());
+    Ok(names.map(str::to_owned).collect())
+}
 
 fn through(arguments: &Value) -> Value {
     json!({ "name": FOUND, "arguments": arguments })
@@ -29,8 +39,13 @@ async fn trashed(db: &TestDb) -> Result<BTreeSet<String>> {
 async fn a_tool_that_is_run_by_another_asks_for_the_same_line() -> Result<()> {
     let scene = Scene::new().await?;
     let assistant = scene.assistant(&scene.world.a.owner).await?;
+    let usual = usual_list(&assistant).await?;
+    ensure!(
+        usual.contains("run_tool") && !usual.contains(FOUND),
+        "{usual:?}"
+    );
     let before = trashed(&scene.db).await?;
-    let arguments = json!({ "page_id": scene.pages.child });
+    let arguments = json!({ "page_id": scene.pages.trashed, "body": { "to": "original" } });
     let by_name = line(&assistant, FOUND, arguments.clone()).await?;
     let by_another = line(&assistant, "run_tool", through(&arguments)).await?;
     assert_eq!(by_another, by_name);
@@ -52,8 +67,8 @@ async fn a_tool_that_is_run_by_another_asks_for_the_same_line() -> Result<()> {
         .done()?;
     // With whatever is below it.
     let after = trashed(&scene.db).await?;
-    let child = scene.pages.child.0.to_string();
-    assert!(after.contains(&child) && after.is_superset(&before));
+    let back = scene.pages.trashed.0.to_string();
+    assert!(before.contains(&back) && !after.contains(&back) && after.is_subset(&before));
     scene.db.close().await
 }
 

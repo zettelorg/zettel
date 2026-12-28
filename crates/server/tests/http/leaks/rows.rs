@@ -6,8 +6,8 @@ use uuid::Uuid;
 use super::truth::Truth;
 
 /// A question for rows, or for how many there are: by the first view, by each view there is in either
-/// workspace, and by one that is not there. The id is that of the view: who may know of it is decided by the
-/// database in the path, which the question is asked of as well.
+/// workspace, and by one that is not there. No id goes with a question, though it names a view: who may know of
+/// that is decided by the database in the path, which the question is asked of as well.
 pub(super) fn questions(truth: &Truth, counts: bool) -> Vec<(Option<Uuid>, Value)> {
     let asked = |by: Value| {
         let today = json!({ "today": "utc" });

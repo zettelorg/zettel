@@ -78,6 +78,14 @@ fn a_value_is_named_by_its_property_and_its_page() {
     };
     let says = "Change 37 values on 12 pages of a database. Read by 4 people: Family / Tasks";
     assert_eq!(properties(&many), says);
+    let one = PropertyDeed::SetValues {
+        values: 1,
+        pages: 1,
+        database: tasks(),
+        readers: people(1, 0),
+    };
+    let says = "Change 1 value on 1 page of a database. Read by 1 person: Family / Tasks";
+    assert_eq!(properties(&one), says);
 }
 
 #[test]
@@ -258,9 +266,19 @@ fn a_database_says_that_everybody_sees_it_alike() {
                 hidden: Hidden::FromThePerson,
                 readers: people(4, 1),
             },
-            "Turn a page into a database: 40 of the pages right below it that you can see become its \
-             rows, and some that you cannot see. There is no way back but moving them out. Read by 4 \
-             people, 1 of them a guest: Family / Tasks",
+            "Turn a page into a database with 40 rows: the pages right below it that you can see, and \
+             some that you cannot see. There is no way back but moving them out. Read by 4 people, 1 of \
+             them a guest: Family / Tasks",
+        ),
+        (
+            PropertyDeed::MakeDatabase {
+                page: database(),
+                rows: 1,
+                hidden: Hidden::Nothing,
+                readers: people(1, 0),
+            },
+            "Turn a page into a database with 1 row: the pages right below it that you can see. There is \
+             no way back but moving them out. Read by 1 person: Family / Tasks",
         ),
     ] {
         assert_eq!(properties(&deed), says);

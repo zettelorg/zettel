@@ -31,7 +31,8 @@ const ONLY_FOUND: [&str; 2] = ["databases", "properties"];
 /// Tools of those areas that take a token with full access and are found and run all the same, with `run_tool`.
 /// They change what a page or a property is for everybody who reads it. Neither shares anything, deletes anything
 /// for good, or changes a name that others see, which is what a person is promised never to allow with `run_tool`.
-/// One more here is a decision about that promise, and a test holds that none of them does any of the three.
+/// One more here is a decision about that promise. A test holds that none of them shares or deletes for good; that
+/// none changes such a name is for whoever adds one to see.
 const FOUND_WITH_FULL_ACCESS: [&str; 2] = ["change_page_to_database", "restore_property"];
 
 /// Whether a tool is in no list, and is found and run.

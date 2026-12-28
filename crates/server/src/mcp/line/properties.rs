@@ -28,7 +28,9 @@ pub(super) fn properties(deed: &PropertyDeed) -> String {
             database,
             readers,
         } => format!(
-            "Change {values} values on {pages} pages of a database. Read by {}: {}",
+            "Change {} on {} of a database. Read by {}: {}",
+            counted(*values, "value", "values"),
+            counted(*pages, "page", "pages"),
             count(*readers),
             place(database)
         ),
@@ -120,13 +122,20 @@ pub(super) fn properties(deed: &PropertyDeed) -> String {
             hidden,
             readers,
         } => format!(
-            "Turn a page into a database: {rows} of the pages right below it that you can see become \
-             its rows{}. There is no way back but moving them out. Read by {}: {}",
+            "Turn a page into a database with {}: the pages right below it that you can see{}. There \
+             is no way back but moving them out. Read by {}: {}",
+            counted(*rows, "row", "rows"),
             and_hidden(*hidden, ""),
             count(*readers),
             place(page)
         ),
     }
+}
+
+/// `1 value`, `37 values`.
+fn counted(number: u32, one: &str, many: &str) -> String {
+    let what = if number == 1 { one } else { many };
+    format!("{number} {what}")
 }
 
 /// `Set a value on a page. Read by 4 people: Status → Family / Tasks / Order seeds`
