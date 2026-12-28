@@ -77,6 +77,9 @@ test("1. Ana makes a public link, and its address is shown to her once", async (
 
   await page.goto(pageAddress(known.plan));
   await expect(heading(page, "Plan")).toBeVisible();
+  // The address takes the title a moment after the page is there. The dialog with the new address
+  // holds every change of address back and asks, so it is opened after that one.
+  await expect(page).toHaveURL(/\/p\/plan-[0-9a-f]{32}$/);
   await expect(badge(page)).toHaveCount(0);
   await expect(row(page, "Plan")).toHaveAccessibleDescription("");
 

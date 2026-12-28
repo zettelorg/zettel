@@ -18,7 +18,7 @@ use std::sync::Arc;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse as _, Response};
-use futures_util::stream;
+use futures_util::{StreamExt as _, stream};
 use serde::Serialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -107,6 +107,9 @@ fn take(room: Arc<Semaphore>, units: usize) -> Result<OwnedSemaphorePermit, AppE
 
 /// In pieces, so that something that makes others of them, such as a compression, does so while it is taken and not all
 /// at once. Each piece keeps the whole.
+///
+/// A compression asks for one more piece after the last one, which `unfold` answers with a panic: so the end is said
+/// again to whoever asks again (`fuse`).
 fn respond(kept: Bytes) -> Response {
     let length = HeaderValue::from(kept.len());
     let pieces = stream::unfold(kept, |mut rest| async move {
@@ -114,6 +117,7 @@ fn respond(kept: Bytes) -> Response {
         let piece = (size > 0).then(|| rest.split_to(size))?;
         Some((Ok::<_, Infallible>(piece), rest))
     });
+    let pieces = pieces.fuse();
     let headers = [
         (
             header::CONTENT_TYPE,
@@ -257,5 +261,33 @@ mod tests {
         drop(piece);
         assert_eq!(unread.usual.available_permits(), unread.units);
         assert!(taking.is_fast_enough(std::time::Duration::from_secs(60), 100));
+    }
+
+    /// A browser asks for a compressed answer. What compresses asks for one more piece after the last one.
+    #[tokio::test]
+    async fn an_answer_that_is_compressed_on_its_way_arrives_whole() {
+        use axum::Router;
+        use axum::extract::Request;
+        use axum::routing::get;
+        use tower::ServiceExt as _;
+
+        // More than one piece.
+        let size = 3 * UNIT;
+        let unread = unread();
+        let page = move || async move {
+            let text = "a".repeat(size);
+            unread
+                .answer((network(1), &Haste::default()), &text)
+                .unwrap()
+        };
+        let app = Router::new()
+            .route("/", get(page))
+            .layer(crate::compression::layer());
+        let request = Request::get("/").header(header::ACCEPT_ENCODING, "gzip");
+        let sent = app.oneshot(request.body(Body::empty()).unwrap()).await;
+        let sent = sent.unwrap();
+        assert_eq!(sent.headers()[header::CONTENT_ENCODING], "gzip");
+        let taken = to_bytes(sent.into_body(), usize::MAX).await.unwrap();
+        assert!(!taken.is_empty() && taken.len() < size, "{}", taken.len());
     }
 }
