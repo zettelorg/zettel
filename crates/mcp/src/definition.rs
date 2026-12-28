@@ -11,7 +11,8 @@ use crate::short::in_short;
 /// What `tools/list` answers: always in the same order, and by token and address alone.
 pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<Definition> {
     let is_shown = |tool: &&Tool| match (options.tools, tool.reached()) {
-        (Shown::All, _) | (Shown::Core, Reached::InCore | Reached::ByName) => true,
+        (_, Reached::InCore | Reached::ByName) => true,
+        (Shown::All, Reached::ByFinding) => !is_only_found(tool),
         (Shown::Core, Reached::ByFinding) => false,
     };
     let offered = tools.all().iter().filter(|tool| tool.is_for(caller));
@@ -19,6 +20,17 @@ pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<De
     listed.extend(finder::definitions(tools, caller, options.tools));
     listed.sort_by(|one, other| one.name.cmp(&other.name));
     listed
+}
+
+/// What the tools are about that no list has, by the group of their routes: few conversations need them, and the
+/// longest list has no room for more (`the_lists_stay_small`). `find_tools` knows them, and the tools that run
+/// others run them, as they do for the usual list. One that only its own name reaches is in every list all the
+/// same: nothing else runs it.
+const ONLY_FOUND: [&str; 2] = ["databases", "properties"];
+
+/// Whether a tool is in no list, and is found and run.
+pub(crate) fn is_only_found(tool: &Tool) -> bool {
+    tool.reached() == Reached::ByFinding && ONLY_FOUND.contains(&tool.route().group.as_str())
 }
 
 /// Usual enough to be in every list, but few conversations need them, and what they take is long.

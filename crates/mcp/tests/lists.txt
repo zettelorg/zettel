@@ -1,4 +1,4 @@
-=== read, a space, tools=core: 9 tools, 7647 characters
+=== read, a space, tools=core: 9 tools, 7670 characters
 find_tools
 get_page
 get_token
@@ -9,7 +9,7 @@ read_page
 run_read_tool
 search_pages
 
-=== read, a space, tools=all: 23 tools, 14499 characters
+=== read, a space, tools=all: 24 tools, 14972 characters
 find_tools
 get_page
 get_page_audience
@@ -32,9 +32,10 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 read_page
+run_read_tool
 search_pages
 
-=== write, a space, tools=core: 15 tools, 14551 characters
+=== write, a space, tools=core: 15 tools, 14574 characters
 change_page
 create_page
 find_tools
@@ -51,7 +52,7 @@ search_pages
 trash_page
 write_page
 
-=== write, a space, tools=all: 44 tools, 31352 characters
+=== write, a space, tools=all: 46 tools, 32375 characters
 add_comment
 change_comment
 change_page
@@ -89,6 +90,8 @@ read_version
 rename_version
 restore_page
 restore_version
+run_read_tool
+run_tool
 search_pages
 set_thread_state
 tag_page
@@ -97,7 +100,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== read, the workspace, tools=core: 9 tools, 7685 characters
+=== read, the workspace, tools=core: 9 tools, 7708 characters
 find_tools
 get_page
 get_token
@@ -108,7 +111,7 @@ read_page
 run_read_tool
 search_pages
 
-=== read, the workspace, tools=all: 28 tools, 16125 characters
+=== read, the workspace, tools=all: 29 tools, 16598 characters
 find_tools
 get_page
 get_page_access
@@ -136,9 +139,10 @@ list_tags_on_page
 list_threads
 list_trashed_pages
 read_page
+run_read_tool
 search_pages
 
-=== write, the workspace, tools=core: 15 tools, 14589 characters
+=== write, the workspace, tools=core: 15 tools, 14612 characters
 change_page
 create_page
 find_tools
@@ -155,7 +159,7 @@ search_pages
 trash_page
 write_page
 
-=== write, the workspace, tools=all: 51 tools, 34349 characters
+=== write, the workspace, tools=all: 53 tools, 35372 characters
 add_comment
 change_comment
 change_page
@@ -200,6 +204,8 @@ read_version
 rename_version
 restore_page
 restore_version
+run_read_tool
+run_tool
 search_pages
 set_thread_state
 tag_page
@@ -208,14 +214,17 @@ untag_page
 write_page
 write_page_blocks
 
-=== full, the workspace, tools=core: 26 tools, 21751 characters
+=== full, the workspace, tools=core: 29 tools, 23485 characters
 change_page
 change_space
 create_page
 delete_comment
+delete_option
 delete_page
+delete_property
 delete_space
 delete_thread
+delete_view
 find_tools
 get_page
 get_token
@@ -236,7 +245,7 @@ set_space_access
 trash_page
 write_page
 
-=== full, the workspace, tools=all: 62 tools, 41511 characters
+=== full, the workspace, tools=all: 67 tools, 44245 characters
 add_comment
 change_comment
 change_page
@@ -247,9 +256,12 @@ create_page
 create_tag
 create_thread
 delete_comment
+delete_option
 delete_page
+delete_property
 delete_space
 delete_thread
+delete_view
 duplicate_page
 find_tools
 get_page
@@ -290,6 +302,8 @@ restore_page
 restore_page_changing_access
 restore_version
 restrict_page
+run_read_tool
+run_tool
 search_pages
 set_page_access
 set_space_access
@@ -300,7 +314,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== admin, the workspace, tools=core: 36 tools, 28003 characters
+=== admin, the workspace, tools=core: 39 tools, 29737 characters
 add_group_member
 change_member_role
 change_page
@@ -310,10 +324,13 @@ create_page
 create_space
 delete_comment
 delete_group
+delete_option
 delete_page
+delete_property
 delete_space
 delete_tag
 delete_thread
+delete_view
 find_tools
 get_page
 get_token
@@ -338,7 +355,7 @@ set_space_access
 trash_page
 write_page
 
-=== admin, the workspace, tools=all: 75 tools, 48882 characters
+=== admin, the workspace, tools=all: 80 tools, 51616 characters
 add_comment
 add_group_member
 change_comment
@@ -354,10 +371,13 @@ create_tag
 create_thread
 delete_comment
 delete_group
+delete_option
 delete_page
+delete_property
 delete_space
 delete_tag
 delete_thread
+delete_view
 duplicate_page
 find_tools
 get_page
@@ -405,6 +425,8 @@ restore_page
 restore_page_changing_access
 restore_version
 restrict_page
+run_read_tool
+run_tool
 search_pages
 set_page_access
 set_space_access

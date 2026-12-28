@@ -160,9 +160,9 @@ fn every_list_is_written_down() {
 
 /// Every token that lists them pays for it in each conversation.
 ///
-/// If the longest list is full one day, there are too many tools to choose from, however short each is. Then those
-/// that hardly anybody needs, such as the ones for running a workspace, leave the list of `all` and are found and run
-/// as those of `core` are. Do not cut a description for it.
+/// When the longest list is full, there are too many tools to choose from, however short each is. Then those that
+/// hardly anybody needs leave the list of `all` and are found and run as those of `core` are: `ONLY_FOUND` names what
+/// they are about. Do not cut a description for it.
 /// In the usual list of an admin only those that share or delete for good are added.
 #[test]
 fn the_lists_stay_small() {
@@ -181,6 +181,56 @@ fn the_lists_stay_small() {
     assert!(core < 30_000, "{core}");
     let all = size(TokenScope::Admin, ALL);
     assert!(all < 60_000, "{all}");
+}
+
+/// Whichever list a token asks for, nothing that it may use is out of its reach: a tool is in the list under its
+/// name, or the list has what finds it and what runs it.
+#[test]
+fn whatever_no_list_has_can_be_run_from_it() {
+    let tools = tools();
+    for scope in TokenScope::ALL {
+        let caller = caller(*scope);
+        for options in [CORE, ALL] {
+            let listed = listed(&tools, &caller, options);
+            let listed = names(&listed);
+            for tool in tools.all().iter().filter(|tool| tool.is_for(&caller)) {
+                let is_run = match tool.effect() {
+                    Effect::Read => listed.contains(&"run_read_tool"),
+                    Effect::Add | Effect::Change => listed.contains(&"run_tool"),
+                    Effect::Share | Effect::Destroy => false,
+                };
+                let is_found = tool.reached() == Reached::ByFinding
+                    && listed.contains(&"find_tools")
+                    && is_run;
+                assert!(
+                    listed.contains(&tool.name()) || is_found,
+                    "{scope:?}, {options:?}: {}",
+                    tool.name()
+                );
+            }
+        }
+    }
+}
+
+/// The list of `all` has every tool under its name but those of the areas that no list has, and each of those
+/// areas is one that there are tools about.
+#[test]
+fn only_the_tools_of_some_areas_are_in_no_list() {
+    let tools = tools();
+    let all = listed(&tools, &caller(TokenScope::Admin), ALL);
+    let all = names(&all);
+    for tool in tools.all() {
+        let area = tool.route().group.as_str();
+        let is_away = ONLY_FOUND.contains(&area) && tool.reached() == Reached::ByFinding;
+        assert_eq!(all.contains(&tool.name()), !is_away, "{}", tool.name());
+    }
+    for area in ONLY_FOUND {
+        let mut theirs = tools.all().iter().filter(|tool| is_only_found(tool));
+        assert!(
+            theirs.any(|tool| tool.route().group.as_str() == area),
+            "{area}"
+        );
+    }
 }
 
 /// A client reads from that hint whether an answer can have text in it that nobody of the workspace wrote. Such a

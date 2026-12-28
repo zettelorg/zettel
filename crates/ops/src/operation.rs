@@ -149,6 +149,8 @@ words! {
         File = "application/octet-stream",
         /// An archive that is made while it is sent, and the answer says so too.
         Zip = "application/zip",
+        /// A table as text, made while it is sent: one line for each row.
+        Csv = "text/csv",
     }
 }
 

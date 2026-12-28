@@ -40,7 +40,10 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
             | Made::Workspace { .. }
             | Made::AiConnection { .. }
             | Made::Thread { .. }
-            | Made::Comment { .. }),
+            | Made::Comment { .. }
+            | Made::Property { .. }
+            | Made::Option { .. }
+            | Made::View { .. }),
         ) => format!(
             "Do not repeat it: it is about the {} {}",
             it.kind(),

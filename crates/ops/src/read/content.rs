@@ -167,7 +167,9 @@ pub(super) fn body(operation: &path::Operation, schemas: &Schemas) -> Result<Bod
         Sent::Json(Named::List(_)) => Err(Broken::Nameless(place.to_owned())),
         Sent::Bytes(Media::File) => Ok(Body::Bytes),
         // What `application/octet-stream` means for a body is the business of the layers: no other kind has it.
-        Sent::Bytes(Media::Zip) | Sent::Events(_) => Err(Broken::Content(place.to_owned())),
+        Sent::Bytes(Media::Zip | Media::Csv) | Sent::Events(_) => {
+            Err(Broken::Content(place.to_owned()))
+        }
     }
 }
 

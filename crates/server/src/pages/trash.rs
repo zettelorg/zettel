@@ -86,6 +86,7 @@ pub(crate) async fn trash_page(
 /// `original`: back to where it was. `parent_trashed`: that is not possible, choose a place.
 /// `into`: to the end of another page or space, by the rules of a move, `access_would_change`
 /// included. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
+/// `too_many_pages`: more pages would get other readers than one move changes.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/restore",

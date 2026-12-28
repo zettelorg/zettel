@@ -263,5 +263,13 @@ fn nobody_is_offered_a_finder_without_a_use_for_it() {
         names(TokenScope::Write, core),
         ["find_tools", "run_read_tool", "run_tool"]
     );
-    assert_eq!(names(TokenScope::Admin, Shown::All), ["find_tools"]);
+    // Under their names it has all but those that no list has: these are run.
+    assert_eq!(
+        names(TokenScope::Read, Shown::All),
+        ["find_tools", "run_read_tool"]
+    );
+    assert_eq!(
+        names(TokenScope::Admin, Shown::All),
+        ["find_tools", "run_read_tool", "run_tool"]
+    );
 }

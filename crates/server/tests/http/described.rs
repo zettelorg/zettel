@@ -166,6 +166,8 @@ fn of_the_kind(media: Media, answer: &Answer) -> Result<()> {
 fn is_of(media: Media, said: &str) -> bool {
     match media {
         Media::Zip => said == media.to_string(),
+        // In the one encoding that a table of this server has.
+        Media::Csv => said == format!("{media}; charset=utf-8"),
         Media::File => MediaType::from_mime(said).mime() == said,
     }
 }
@@ -176,6 +178,9 @@ fn bytes_are_held_to_the_kind_that_the_document_names() {
         (Media::Zip, "application/zip", true),
         (Media::Zip, "application/octet-stream", false),
         (Media::Zip, "application/json", false),
+        (Media::Csv, "text/csv; charset=utf-8", true),
+        (Media::Csv, "text/csv", false),
+        (Media::Csv, "text/plain; charset=utf-8", false),
         (Media::File, "application/octet-stream", true),
         (Media::File, "image/png", true),
         (Media::File, "application/zip", true),

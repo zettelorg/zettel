@@ -2,8 +2,8 @@
 
 use time::OffsetDateTime;
 use zettel_api::{
-    AccessLevel, Block, ExportFormat, Page, PageId, PageNode, PageState, PageTitle, Placement,
-    Timestamp, WorkspaceId, WorkspaceName,
+    AccessLevel, Block, ExportFormat, Page, PageId, PageKind, PageNode, PageState, PageTitle,
+    Placement, Timestamp, WorkspaceId, WorkspaceName,
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{Archive, Exported, Head, Leaf, PageContent, PageData, Plan, WorkspaceRecord};
@@ -35,6 +35,7 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
     };
     let node = PageNode {
         id,
+        kind: PageKind::Page,
         space_id: None,
         placement: Placement::Root,
         position: None,

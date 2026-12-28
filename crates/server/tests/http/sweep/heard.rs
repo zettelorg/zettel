@@ -48,6 +48,8 @@ fn named(commit: &Committed) -> Option<BTreeSet<String>> {
             | WorkspaceSignal::SpacesChanged(_)
             | WorkspaceSignal::FavoritesChanged(_)
             | WorkspaceSignal::TagsChanged(_)
+            | WorkspaceSignal::Values { .. }
+            | WorkspaceSignal::PropertiesChanged { .. }
             | WorkspaceSignal::TokenEnded(_) => {}
         }
     }

@@ -67,6 +67,9 @@ fn changed(signal: &WorkspaceSignal) -> &[PageId] {
         | WorkspaceSignal::SpacesChanged(_)
         | WorkspaceSignal::FavoritesChanged(_)
         | WorkspaceSignal::TagsChanged(_)
+        // A value that is searched for says so by itself, as a tag does.
+        | WorkspaceSignal::Values { .. }
+        | WorkspaceSignal::PropertiesChanged { .. }
         | WorkspaceSignal::TokenEnded(_) => &[],
     }
 }

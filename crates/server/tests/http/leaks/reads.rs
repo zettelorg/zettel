@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http;
-use futures_util::future::try_join_all;
 use serde_json::{Value, json};
+use tokio::runtime::Handle;
 use uuid::Uuid;
 use zettel_api::ImportItemFilter;
 use zettel_db::Db;
@@ -17,6 +17,7 @@ use super::archives;
 use super::complete::complete;
 use super::known::{Known, ids_in, marks};
 use super::people::{Caller, Stage};
+use super::rows;
 use super::said::{self, Thread};
 use super::truth::{File, Truth};
 use super::visitors;
@@ -53,14 +54,15 @@ fn has_secret(text: &str) -> bool {
         .any(|word| word.iter().all(is_digit))
 }
 
-/// A version of Markdown is as long as a secret, and is none.
-pub(super) fn without_version(text: &str) -> String {
-    const VERSION: &str = "\"version\":\"";
+/// A version of Markdown is as long as a secret, and so is the place where a search goes on. Neither is one.
+fn without_long_words(text: &str) -> String {
     let mut text = text.to_owned();
-    if let Some(at) = text.find(VERSION) {
-        let start = at + VERSION.len();
-        let end = text[start..].find('"').map_or(start, |end| start + end);
-        text.replace_range(start..end, "");
+    for name in ["\"version\":\"", "\"next\":\""] {
+        if let Some(at) = text.find(name) {
+            let start = at + name.len();
+            let end = text[start..].find('"').map_or(start, |end| start + end);
+            text.replace_range(start..end, "");
+        }
     }
     text
 }
@@ -155,7 +157,7 @@ impl Reading<'_> {
             self.truth.names_nobody(&text)?;
         }
         ensure!(
-            !has_secret(&without_version(&text)),
+            !has_secret(&without_long_words(&text)),
             "it has a secret: {text}"
         );
         self.tally.answers += 1;
@@ -278,6 +280,12 @@ impl Reading<'_> {
                     queries.push(String::new());
                     queries.extend(names.map(|name| format!("?name={name}")));
                 }
+                // Of a database, by the address of every database and of every other page.
+                (Place::Query, "view") => {
+                    let views = self.truth.databases.views.iter().map(|(_, view)| *view);
+                    let views = views.chain([Uuid::now_v7()]);
+                    queries.extend(views.map(|view| format!("?view={view}")));
+                }
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
         }
@@ -297,6 +305,8 @@ impl Reading<'_> {
         };
         Ok(match schema {
             "SearchRequest" => self.searches(),
+            "RowsRequest" => rows::questions(self.truth, false),
+            "CountRequest" => rows::questions(self.truth, true),
             // Somebody who has no link.
             "InviteTokenInput" => vec![(None, json!({ "token": "0".repeat(64) }))],
             other => bail!("teach this test what is asked with a {other}"),
@@ -338,10 +348,14 @@ impl Reading<'_> {
     /// The first one is about an id that nothing has, if there are any about one.
     fn questions(&self, operation: &Operation) -> Result<Vec<Question>> {
         let (queries, bodies) = (self.queries(operation)?, self.bodies(operation)?);
+        let databases = &self.truth.databases;
         let mut questions = Vec::new();
         for (id, address) in self.addresses(operation)?.into_iter().rev() {
             for query in &queries {
-                questions.extend(bodies.iter().rev().map(|(named, body)| Question {
+                let asked = bodies.iter().rev().filter(|(_, body)| {
+                    databases.asks(id, query) && databases.asks(id, &body.to_string())
+                });
+                questions.extend(asked.map(|(named, body)| Question {
                     about: id.or(*named),
                     uri: format!("{address}{query}"),
                     body: body.clone(),
@@ -394,8 +408,27 @@ impl Tally {
     }
 }
 
-/// How many callers read at the same time. The test waits for Postgres most of the time.
-const AT_ONCE: usize = 4;
+/// How many callers read at the same time, each on a thread of its own.
+const AT_ONCE: usize = 8;
+
+/// Runs each of these on a thread of its own and waits for them all. Most of the time goes into working out what
+/// an answer may say, so readers that take turns on one thread wait for each other. The test that calls this has
+/// a runtime with several threads: it is that one which goes on with what the readers wait for.
+fn side_by_side<T: Send>(readings: Vec<impl Future<Output = T> + Send>) -> Vec<T> {
+    let runtime = &Handle::current();
+    tokio::task::block_in_place(|| {
+        std::thread::scope(|threads| {
+            let running: Vec<_> = readings
+                .into_iter()
+                .map(|reading| threads.spawn(move || runtime.block_on(reading)))
+                .collect();
+            let ended = running.into_iter().map(|reader| reader.join());
+            ended
+                .map(|read| read.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                .collect()
+        })
+    })
+}
 
 /// Reads every route as everybody and fails with everything that is wrong. `workspace` is in every path.
 pub(super) async fn everything(
@@ -414,7 +447,8 @@ pub(super) async fn everything(
             let truth = (truth, threads.as_slice());
             readings.push(read_as((stage, &search), workspace, truth, caller));
         }
-        for (counted, found) in try_join_all(readings).await? {
+        for read in side_by_side(readings) {
+            let (counted, found) = read?;
             tally.add(counted);
             problems.extend(found);
         }
@@ -471,6 +505,9 @@ async fn read_as(
 pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
     let rest = [
         "/audit",
+        "/databases/{page_id}",
+        "/databases/{page_id}/csv",
+        "/databases/{page_id}/search",
         "/export",
         "/pages",
         "/pages/{page_id}",
@@ -482,9 +519,11 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/files",
         "/pages/{page_id}/link-previews",
         "/pages/{page_id}/markdown",
+        "/pages/{page_id}/properties",
         "/pages/{page_id}/recovery",
         "/pages/{page_id}/threads",
         "/pages/{page_id}/threads/{thread_id}",
+        "/properties",
         "/public-links",
         "/pages/{page_id}/versions",
         "/pages/{page_id}/versions/{version_id}",

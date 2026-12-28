@@ -5,6 +5,7 @@
 mod assistant;
 mod comments;
 mod content;
+mod databases;
 mod described;
 mod errors;
 mod exports;
@@ -23,8 +24,10 @@ mod personal;
 mod policies;
 #[cfg(test)]
 mod previews;
+mod properties;
 mod public;
 mod refusals;
+mod rows;
 mod sandbox;
 mod search;
 mod session;

@@ -29,6 +29,8 @@
 6 quota_exceeded
 6 slug_taken
 6 title_changed
+6 too_many_pages
+6 value_changed
 6 workspace_limit
 6 would_be_public
 7 page_busy

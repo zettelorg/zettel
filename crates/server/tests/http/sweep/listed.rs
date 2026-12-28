@@ -6,15 +6,23 @@ use anyhow::Result;
 
 use super::promise::promises;
 use super::{
-    cases_assistant, cases_bodies, cases_comments, cases_exports, cases_files, cases_identity,
-    cases_imports, cases_live, cases_pages, cases_previews, cases_public, cases_search,
-    cases_spaces, cases_sso, cases_tags, cases_tenancy, cases_versions,
+    cases_assistant, cases_bodies, cases_comments, cases_databases, cases_exports, cases_files,
+    cases_identity, cases_imports, cases_live, cases_many, cases_pages, cases_previews,
+    cases_properties, cases_public, cases_rows, cases_search, cases_spaces, cases_sso, cases_tags,
+    cases_tenancy, cases_versions,
 };
 
 /// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
 /// shorter.
 fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [cases_files::NOT_BUILT, cases_imports::NOT_BUILT];
+    let areas = [
+        cases_files::NOT_BUILT,
+        cases_imports::NOT_BUILT,
+        cases_properties::NOT_BUILT,
+        cases_rows::NOT_BUILT,
+        cases_databases::NOT_BUILT,
+        cases_many::NOT_BUILT,
+    ];
     areas.into_iter().flatten().copied()
 }
 
@@ -38,6 +46,10 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_files::cases(),
         cases_exports::cases(),
         cases_tags::cases(),
+        cases_properties::cases(),
+        cases_rows::cases(),
+        cases_databases::cases(),
+        cases_many::cases(),
         cases_comments::cases(),
         cases_assistant::cases(),
         cases_imports::cases(),

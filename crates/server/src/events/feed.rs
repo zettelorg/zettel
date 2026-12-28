@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use zettel_api::{AccessListId, PageId, WorkspaceEvent, WorkspaceId, WorkspaceRole};
 use zettel_db::{
-    Committed, PageIds, PageSet, Principal, ReadableLists, Readers, Scope, WorkspaceSignal,
+    Committed, KnownTo, PageIds, PageSet, Principal, ReadableLists, Readers, Scope, WorkspaceSignal,
 };
 
 use super::goodbye::Goodbye;
@@ -137,7 +137,9 @@ impl Listener {
                 | WorkspaceSignal::Pages(_)
                 | WorkspaceSignal::BodyProjected(_)
                 | WorkspaceSignal::FavoritesChanged(_)
-                | WorkspaceSignal::TagsChanged(_) => {}
+                | WorkspaceSignal::TagsChanged(_)
+                | WorkspaceSignal::Values { .. }
+                | WorkspaceSignal::PropertiesChanged { .. } => {}
             }
         }
         backlog.access_changes += usize::from(changes_access);
@@ -158,13 +160,10 @@ pub(super) fn tell(
     backlog: &Backlog,
 ) -> Vec<WorkspaceEvent> {
     let after = reloaded.unwrap_or(before);
-    let mut pages = Pages {
-        before,
-        reloaded,
-        count: 0,
-        fates: BTreeMap::new(),
-        is_uncertain: false,
-    };
+    let mut pages = Pages::new(before, reloaded);
+    // Pages of which only the values changed are followed apart, and by the same rule: no reader is told the
+    // id of one that they could see at no time.
+    let mut values = Pages::new(before, reloaded);
     let mut others = Others::default();
     let mut is_touched = false;
     // A program for one space hears of pages and spaces that it can read, and nothing else.
@@ -176,6 +175,18 @@ pub(super) fn tell(
     for signal in signals.flatten() {
         match signal {
             WorkspaceSignal::Pages(set) => pages.add(set),
+            WorkspaceSignal::Values { list, page_ids } => {
+                values.follow_all(Some(*list), Some(*list), page_ids);
+            }
+            WorkspaceSignal::PropertiesChanged { known, lists } => {
+                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
+                let knows_all = match known {
+                    KnownTo::Members => !is_guest && !is_confined,
+                    KnownTo::Readers => false,
+                };
+                // Whoever has lost what showed it since is told that access changed, and asks again too.
+                others.properties |= knows_all || lists.iter().any(|list| after.reads(*list));
+            }
             WorkspaceSignal::SpacesChanged(list) => {
                 others.spaces |= before.reads(*list) || after.reads(*list);
             }
@@ -207,6 +218,14 @@ pub(super) fn tell(
     let may_be_stale = is_touched && backlog.access_changes > 1;
     others.access = !after.is_the_same_as(before) || may_be_stale;
     let mut events = pages.events();
+    match values.sorted() {
+        // Too many to name, or one that must not be named: ask again for what is on the screen.
+        None => others.properties = true,
+        Some(Named { changed, .. }) if !changed.is_empty() => {
+            events.push(WorkspaceEvent::ValuesChanged { page_ids: changed });
+        }
+        Some(Named { .. }) => {}
+    }
     if others.access {
         // The client fetches the tree anyway. This would only tell that there were many pages, which may
         // have been gone before the reader could see the list they were on.
@@ -225,6 +244,7 @@ struct Others {
     workspace: bool,
     favorites: bool,
     tags: bool,
+    properties: bool,
 }
 
 impl Others {
@@ -236,6 +256,7 @@ impl Others {
             (self.workspace, WorkspaceEvent::WorkspaceChanged),
             (self.favorites, WorkspaceEvent::FavoritesChanged),
             (self.tags, WorkspaceEvent::TagsChanged),
+            (self.properties, WorkspaceEvent::PropertiesChanged),
         ]
         .into_iter()
         .filter_map(|(has_changed, event)| has_changed.then_some(event))
@@ -261,7 +282,23 @@ struct Fate {
     list: Option<AccessListId>,
 }
 
-impl Pages<'_> {
+/// The pages that the reader can open now, and those that they have seen and cannot.
+struct Named {
+    changed: Vec<PageId>,
+    removed: Vec<PageId>,
+}
+
+impl<'a> Pages<'a> {
+    fn new(before: &'a Access, reloaded: Option<&'a Access>) -> Self {
+        Self {
+            before,
+            reloaded,
+            count: 0,
+            fates: BTreeMap::new(),
+            is_uncertain: false,
+        }
+    }
+
     fn add(&mut self, set: &PageSet) {
         let (before, after, page_ids) = match set {
             PageSet::Appeared { after, page_ids } => (None, Some(*after), page_ids),
@@ -272,6 +309,16 @@ impl Pages<'_> {
                 page_ids,
             } => (Some(*before), Some(*after), page_ids),
         };
+        self.follow_all(before, after, page_ids);
+    }
+
+    /// Pages that were on one list and are on another now. `None` is the trash.
+    fn follow_all(
+        &mut self,
+        before: Option<AccessListId>,
+        after: Option<AccessListId>,
+        page_ids: &[PageId],
+    ) {
         if !self.may_read(before) && !self.may_read(after) {
             return;
         }
@@ -317,9 +364,10 @@ impl Pages<'_> {
         }
     }
 
-    fn events(self) -> Vec<WorkspaceEvent> {
+    /// `None` if they are too many to name, or if the reader might have seen one that must not be named.
+    fn sorted(self) -> Option<Named> {
         if self.count > PageIds::MAX || self.is_uncertain {
-            return vec![WorkspaceEvent::TreeChanged];
+            return None;
         }
         let now = self.reloaded.unwrap_or(self.before);
         let (mut changed, mut removed) = (Vec::new(), Vec::new());
@@ -330,6 +378,13 @@ impl Pages<'_> {
                 removed.push(page);
             }
         }
+        Some(Named { changed, removed })
+    }
+
+    fn events(self) -> Vec<WorkspaceEvent> {
+        let Some(Named { changed, removed }) = self.sorted() else {
+            return vec![WorkspaceEvent::TreeChanged];
+        };
         [
             (!removed.is_empty()).then_some(WorkspaceEvent::PagesRemoved { page_ids: removed }),
             (!changed.is_empty()).then_some(WorkspaceEvent::PagesChanged { page_ids: changed }),

@@ -143,6 +143,10 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_files::cases(),
         super::cases_exports::cases(),
         super::cases_tags::cases(),
+        super::cases_properties::cases(),
+        super::cases_rows::cases(),
+        super::cases_databases::cases(),
+        super::cases_many::cases(),
         super::cases_comments::cases(),
         super::cases_imports::cases(),
         super::cases_search::cases(),
@@ -167,6 +171,10 @@ fn what_depends_on_access_says_so() -> Result<()> {
         "POST /api/workspaces/{workspace_id}/tags",
         "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}",
         "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}",
+        // Members see every property of the workspace, and make one for all. What a guest sees is compared
+        // in `leaks`.
+        "GET /api/workspaces/{workspace_id}/properties",
+        "POST /api/workspaces/{workspace_id}/properties",
         // An import belongs to whoever made it, and admins see all.
         "GET /api/workspaces/{workspace_id}/imports",
         "POST /api/workspaces/{workspace_id}/imports",

@@ -6,6 +6,7 @@
 
 mod comments;
 mod people;
+mod properties;
 mod text;
 
 use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, TagName, WorkspaceRole};
@@ -252,6 +253,7 @@ fn line(deed: &Deed) -> String {
             tag_on_page("Take a tag off a page", tag, from, *readers)
         }
         Deed::Comments { on, what, readers } => comments::comments(*what, *readers, &place(on)),
+        Deed::Properties(deed) => properties::properties(deed),
     }
 }
 

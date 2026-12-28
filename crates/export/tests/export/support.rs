@@ -4,9 +4,9 @@ use std::io::{Cursor, Read as _};
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, Block, BlockColor, DisplayName, EditedThrough, Editor, ExportFormat, FileId,
-    FileKind, FileName, OtherName, Page, PageId, PageNode, PageState, PageTitle, Person, Placement,
-    Position, Space, SpaceAssistant, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
-    TagName, Timestamp, UserId, WorkspaceId, WorkspaceName,
+    FileKind, FileName, OtherName, Page, PageId, PageKind, PageNode, PageState, PageTitle, Person,
+    Placement, Position, Space, SpaceAssistant, SpaceId, SpaceKind, SpaceName, StoredFile, Tag,
+    TagId, TagName, Timestamp, UserId, WorkspaceId, WorkspaceName,
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{
@@ -113,6 +113,7 @@ impl Sheet {
         };
         let node = PageNode {
             id: self.id,
+            kind: PageKind::Page,
             space_id: self.space,
             placement,
             position: None,

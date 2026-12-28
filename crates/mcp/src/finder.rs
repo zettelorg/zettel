@@ -14,7 +14,7 @@ use zettel_tools::{
     Api, Caller, Failure, JsonObject, Reached, Reply, Tool, ToolProblem, Tools, capped,
 };
 
-use crate::definition::{Words, hints, words_of_any};
+use crate::definition::{Words, hints, is_only_found, words_of_any};
 use crate::options::Shown;
 
 /// How many tools an answer has at most.
@@ -44,16 +44,22 @@ const ALL: [Finder; 3] = [
 ];
 
 /// Those that a caller has a use for: a program that only reads runs nothing that changes something, and one that
-/// has every tool in its list calls each by its name.
+/// has the tools in its list under their names runs only those that no list has.
 pub(crate) fn definitions(
     tools: &Tools,
     caller: &Caller,
     shown: Shown,
 ) -> impl Iterator<Item = Definition> {
     let only_reads = caller.scope == TokenScope::Read;
+    let only_found = |reads: bool| {
+        let mut theirs = tools.all().iter().filter(|tool| tool.is_for(caller));
+        theirs.any(|tool| is_only_found(tool) && (tool.effect() == Effect::Read) == reads)
+    };
+    let (reading, changing) = (only_found(true), only_found(false));
     let is_of_use = move |finder: &Finder| match (finder, shown) {
         (Finder::Find, _) => true,
-        (Finder::Run(_), Shown::All) => false,
+        (Finder::Run(Runs::OnlyReading), Shown::All) => reading,
+        (Finder::Run(Runs::Changes), Shown::All) => changing,
         (Finder::Run(Runs::OnlyReading), Shown::Core) => true,
         (Finder::Run(Runs::Changes), Shown::Core) => !only_reads,
     };

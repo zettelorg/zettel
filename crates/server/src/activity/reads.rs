@@ -19,7 +19,7 @@ const EVERY: Duration = Duration::from_secs(10);
 const LIMIT: Duration = Duration::from_secs(5);
 
 /// The operations that answer with the text of a page, a file, or what people say about a page.
-const PAGES: [&str; 10] = [
+const PAGES: [&str; 11] = [
     "read_page",
     "get_page_blocks",
     "get_page_recovery",
@@ -31,10 +31,12 @@ const PAGES: [&str; 10] = [
     "get_thread",
     // What stands behind the links of a page.
     "list_previews",
+    // What a page has of its properties.
+    "list_page_properties",
 ];
 
 /// And with parts of many.
-const SEARCHES: [&str; 1] = ["search_pages"];
+const SEARCHES: [&str; 3] = ["search_pages", "search_rows", "download_rows"];
 
 /// Those that answer with the text of many pages. Whoever writes such an answer counts each page when it is in
 /// it: see [`ReadCounts::add_exported`].

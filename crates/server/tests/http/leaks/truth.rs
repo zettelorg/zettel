@@ -11,8 +11,8 @@ use zettel_test_support::TestDb;
 
 use super::known::{Known, marks};
 use super::people::Caller;
-use super::texts;
 use super::visitors::PublicLink;
+use super::{databases, properties, texts};
 
 pub(super) const VIEW: i16 = 10;
 pub(super) const EDIT: i16 = 30;
@@ -41,10 +41,11 @@ const STATE: &str = "SELECT json_build_object(
       ORDER BY id), '[]') FROM files),
   'versions', (SELECT coalesce(json_agg(json_build_object('id', id, 'page', page_id) ORDER BY id), '[]')
       FROM page_revision),
-  'tags', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id, 'name', name,
+  'tags', (SELECT coalesce(json_agg(json_build_object('workspace', o.workspace_id, 'id', o.id, 'name', o.name,
       'pages', (SELECT coalesce(json_agg(page_id ORDER BY page_id), '[]') FROM property_values v
-                 WHERE v.workspace_id = o.workspace_id AND v.option_id = o.id)) ORDER BY id), '[]')
-      FROM property_options o),
+                 WHERE v.workspace_id = o.workspace_id AND v.option_id = o.id)) ORDER BY o.id), '[]')
+      FROM property_options o JOIN properties t
+        ON t.workspace_id = o.workspace_id AND t.id = o.property_id AND t.role = 'tags'),
   'imports', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id, 'by', created_by,
       'file', file_name, 'root', root_page_id, 'notes', (SELECT coalesce(json_agg(json_build_object(
         'page', page_id, 'title', title) ORDER BY ordinal), '[]') FROM import_items n
@@ -247,6 +248,10 @@ pub(super) struct Truth {
     /// What only its older versions have, for whoever may edit it.
     #[serde(skip)]
     older: BTreeMap<Uuid, Known>,
+    #[serde(skip)]
+    pub(super) properties: properties::Stored,
+    #[serde(skip)]
+    pub(super) databases: databases::Stored,
 }
 
 impl Truth {
@@ -258,6 +263,8 @@ impl Truth {
         truth.ever = members.map(|it| (it.workspace, it.user)).collect();
         truth.texts = texts::read(db, texts::NOW).await?;
         truth.older = texts::read(db, texts::BEFORE).await?;
+        truth.properties = properties::Stored::read(db).await?;
+        truth.databases = databases::Stored::read(db).await?;
         Ok(truth)
     }
 
@@ -460,6 +467,9 @@ impl Truth {
                 self.known_of_import(caller, import, &mut known);
             }
         }
+        known = known
+            .and(self.properties.known_in(self, workspace, caller))
+            .and(self.databases.known_in(self, workspace, caller));
         // What their own programs named, whatever they may do with it now. But where a page was before
         // is only for those who can see that place.
         let own = self.programs_did.iter();
