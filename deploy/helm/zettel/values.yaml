@@ -34,7 +34,7 @@ controllers:
           tag: "{{ .Chart.AppVersion }}"
         env:
           # Every variable of the server is named here. docs/configuration.md says what each is for, what it is
-          # without a line here, and what the server says when it is wrong. Put "on" and "off" into quotes.
+          # without a line here, and what the server says when it is wrong.
           #
           # How people reach the server: a scheme, a name and perhaps a port. The chart asks for it.
           # ZETTEL_PUBLIC_URL: https://notes.example.org

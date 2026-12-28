@@ -75,7 +75,7 @@ fn a_provider_needs_three_things_and_the_rest_has_defaults() {
         (NEW_ACCOUNTS, "anyone"),
         (ADMIN_GROUP, "zettel admins"),
         (SESSION_DAYS, "180"),
-        (AUTO_REDIRECT, "true"),
+        (AUTO_REDIRECT, "on"),
         (WORKSPACES, "family=home:member:follow"),
         (GROUPS, "parents=home:Parents"),
     ]);
@@ -224,6 +224,21 @@ fn the_secret_may_be_in_a_file_and_loses_one_line_break() {
     for content in [&b""[..], b"\n", b" \r\n", b"hunter2\xff"] {
         let file = SecretFile::new("unusable", content);
         assert!(refusal(&file.vars()).contains(CLIENT_SECRET_FILE));
+    }
+}
+
+/// `Settings` hides the secret, so this asks the function that it comes from.
+#[test]
+fn the_secret_in_the_variable_loses_one_line_break_too() {
+    for (given, secret) in [
+        ("hunter2", "hunter2"),
+        ("hunter2\n", "hunter2"),
+        ("hunter2\r\n", "hunter2"),
+        ("hunter2\n\n", "hunter2\n"),
+        (" hunter2 ", " hunter2 "),
+    ] {
+        let read = client_secret(Some(given.to_owned()), None).unwrap();
+        assert_eq!(read, secret, "{given:?}");
     }
 }
 

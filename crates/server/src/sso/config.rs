@@ -8,6 +8,7 @@ use zettel_oidc::{Registration, Settings, SettingsError};
 use super::PROVIDER;
 use super::rules::{group_fills, workspace_rules};
 use crate::PublicUrl;
+use crate::config::switch;
 
 const ISSUER: &str = "ZETTEL_OIDC_ISSUER";
 const CLIENT_ID: &str = "ZETTEL_OIDC_CLIENT_ID";
@@ -143,7 +144,6 @@ fn provider(
     let settings =
         Settings::new(registration).map_err(|error| settings_error(error, public_url))?;
     let new_accounts = NewAccounts::ALL.iter().map(|it| (it.as_str(), *it));
-    let redirects = [("true", AutoRedirect::On), ("false", AutoRedirect::Off)];
     Ok(SsoConfig {
         settings,
         name: name(var(NAME)?)?,
@@ -153,8 +153,13 @@ fn provider(
         workspaces: workspace_rules(&var(WORKSPACES)?.unwrap_or_default())?,
         groups: group_fills(&var(GROUPS)?.unwrap_or_default())?,
         session_days: session_days(var(SESSION_DAYS)?)?,
-        auto_redirect: one_of(AUTO_REDIRECT, var(AUTO_REDIRECT)?, redirects)?
-            .unwrap_or(AutoRedirect::Off),
+        auto_redirect: switch(
+            AUTO_REDIRECT,
+            var(AUTO_REDIRECT)?,
+            AutoRedirect::On,
+            AutoRedirect::Off,
+        )?
+        .unwrap_or(AutoRedirect::Off),
         issuer,
         client_id,
     })
@@ -192,7 +197,7 @@ fn settings_error(error: SettingsError, public_url: &PublicUrl) -> anyhow::Error
 
 fn client_secret(secret: Option<String>, file: Option<String>) -> anyhow::Result<String> {
     match (secret, file) {
-        (Some(secret), None) => Ok(secret),
+        (Some(secret), None) => Ok(without_line_break(&secret).to_owned()),
         (None, Some(file)) => secret_in(&file),
         (Some(_), Some(_)) => bail!("set {CLIENT_SECRET} or {CLIENT_SECRET_FILE}, not both"),
         (None, None) => bail!(required(&format!(
@@ -205,8 +210,7 @@ fn client_secret(secret: Option<String>, file: Option<String>) -> anyhow::Result
 fn secret_in(file: &str) -> anyhow::Result<String> {
     let text = std::fs::read_to_string(file)
         .with_context(|| format!("{CLIENT_SECRET_FILE} does not name a file that can be read"))?;
-    let text = text.strip_suffix('\n').unwrap_or(&text);
-    let secret = text.strip_suffix('\r').unwrap_or(text);
+    let secret = without_line_break(&text);
     ensure!(
         !secret.trim().is_empty(),
         "{CLIENT_SECRET_FILE} names an empty file"
@@ -214,9 +218,18 @@ fn secret_in(file: &str) -> anyhow::Result<String> {
     Ok(secret.to_owned())
 }
 
+/// Files end with a line break that nobody sees, and so does a Secret of Kubernetes that was made from one.
+fn without_line_break(text: &str) -> &str {
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    text.strip_suffix('\r').unwrap_or(text)
+}
+
 fn name(value: Option<String>) -> anyhow::Result<ProviderName> {
     let value = value.unwrap_or_else(|| "single sign-on".to_owned());
-    ProviderName::try_from(value).context(NAME)
+    ProviderName::try_from(value).with_context(|| {
+        let most = ProviderName::MAX_CHARS;
+        format!("{NAME} must be a name of at most {most} characters in one line, such as authentik")
+    })
 }
 
 fn session_days(value: Option<String>) -> anyhow::Result<u32> {

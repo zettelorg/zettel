@@ -162,7 +162,7 @@ async fn the_settings_in_the_database_begin_as_the_reference_says() -> Result<()
 #[test]
 fn every_command_of_the_program_has_a_section() {
     let mistakes = mistakes().unwrap();
-    let usage = mistakes.iter().find(|it| it.given == "zettel --help");
+    let usage = mistakes.iter().find(|it| it.given == "zettel start");
     let usage = usage.expect("the usage").answer;
     let known = usage.split("zettel ").skip(1);
     let known: BTreeSet<&str> = known
@@ -212,9 +212,46 @@ async fn without_a_database_the_server_does_not_start() -> Result<()> {
     let run = complete()?.run(&[]).await?;
     assert_ne!(run.code, 0);
     let said = last_words(&run.err)?;
+    assert!(said.contains("127.0.0.1:1,"), "{said}");
+    let said = said.replace("127.0.0.1:1,", "db.example.org:5432,");
     assert!(REFERENCE.contains(&format!("Error: {said}")), "{said}");
     assert!(!format!("{run:?}").contains("hunter2"), "{run:?}");
     Ok(())
+}
+
+/// The warning in the log that names `part` is in the reference, word for word.
+fn expect_as_documented(log: &str, part: &str) -> Result<()> {
+    let line = log.lines().find(|line| line.contains(part));
+    let line = line.with_context(|| format!("nothing about {part}: {log}"))?;
+    let (_, said) = line.split_once(" WARN ").context("no warning")?;
+    assert!(REFERENCE.contains(said), "{said}");
+    Ok(())
+}
+
+/// With these the server starts, and what is wrong would only show much later.
+#[tokio::test]
+async fn what_looks_wrong_is_in_the_log_at_the_start() -> Result<()> {
+    let db = TestDb::new().await?;
+    let settings = Settings::new(&db.url())?
+        .set("ZETTEL_PUBLC_URL", "https://notes.example.org")
+        .set("ZETTEL_LISTEN", "127.0.0.1:8080")
+        .set("ZETTEL_MEMORY", "9999999GiB");
+    let server = settings.start().await?;
+    let log = server.log();
+    expect_as_documented(&log, "ZETTEL_PUBLC_URL")?;
+    assert!(!log.contains("ZETTEL_LISTEN"), "{log}");
+    assert!(log.contains("ZETTEL_MEMORY is more than there is"), "{log}");
+    // Nobody sits at a terminal here, and the database was made before.
+    assert!(!log.contains('\u{1b}'), "{log}");
+    assert!(!log.contains("already exists"), "{log}");
+    server.stop().await?;
+
+    let usual = settings.set("ZETTEL_MEMORY", "256Mi");
+    let server = usual.unset("ZETTEL_PUBLC_URL").start().await?;
+    assert!(!server.log().contains("ZETTEL_MEMORY"), "{}", server.log());
+    assert!(!server.log().contains("not a setting"), "{}", server.log());
+    server.stop().await?;
+    db.close().await
 }
 
 #[tokio::test]
@@ -233,7 +270,7 @@ async fn what_is_set_is_what_the_server_does() -> Result<()> {
         .unset("ZETTEL_OIDC_CLIENT_SECRET")
         .set("ZETTEL_OIDC_CLIENT_SECRET_FILE", &secret)
         .set("ZETTEL_OIDC_NAME", "authentik")
-        .set("ZETTEL_OIDC_AUTO_REDIRECT", "true")
+        .set("ZETTEL_OIDC_AUTO_REDIRECT", "on")
         .set("ZETTEL_PASSWORD_SIGN_IN", "admins");
 
     // ZETTEL_PUBLIC_URL: over HTTPS the cookie may go nowhere else.

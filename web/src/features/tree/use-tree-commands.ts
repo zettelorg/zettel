@@ -107,8 +107,8 @@ function menuEvents(tools: Tools): TreeCommands["menu"] {
       const place = placeIn(row);
       if (place !== null) add(tools, place);
     },
-    // The menu gives focus back as it closes. The field must take it after that, or lose it.
-    rename: (row) => setTimeout(() => ui.rename(row.key), 0),
+    // In the drawing that closes the menu: its owner gives focus to the row unless the field is there.
+    rename: (row) => ui.rename(row.key),
     // A failure is said by whoever shows failed requests.
     duplicate: (row) => void duplicate(tools, row).catch(() => undefined),
     moveTo: (row) => ui.move(row.node.id),
