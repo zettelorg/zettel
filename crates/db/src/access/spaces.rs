@@ -5,12 +5,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, AccessListId, ApiErrorCode, Grantee, Icon, Made, NewSpace, Position, SetGrant,
-    Space, SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId, WorkspaceId, WorkspaceRole,
+    Space, SpaceAssistant, SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId, WorkspaceId,
+    WorkspaceRole,
 };
 
 use super::grants::{change_grant, check_grantee, commit_access, grant};
 use super::space_order::{last_position, reorder};
 use super::{as_reader, readable_cte, readers_of};
+use crate::assistant::is_open;
 use crate::codec::{decode, space_kind};
 use crate::tenancy::{TokensOf, end_tokens};
 use crate::tree::LockedSpace;
@@ -45,7 +47,9 @@ const EMPTIED_SOON: Refusal = Refusal::new(
 /// from a gap between them somebody could work out that there are spaces that they cannot open.
 const SPACES: &str = concat!(
     readable_cte!(),
-    "SELECT s.id, s.kind, s.owner_id, s.name, s.icon, r.level
+    "SELECT s.id, s.kind, s.owner_id, s.name, s.icon, r.level, ",
+    is_open!("s"),
+    " AS is_open
        FROM spaces s
        JOIN access_lists dl ON dl.workspace_id = $1 AND dl.space_id = s.id AND dl.page_id IS NULL
        JOIN readable r ON r.id = dl.id
@@ -61,6 +65,7 @@ struct SpaceRow {
     name: String,
     icon: Option<String>,
     level: i16,
+    is_open: bool,
 }
 
 impl SpaceRow {
@@ -72,6 +77,11 @@ impl SpaceRow {
             icon: self.icon.map(decode).transpose()?,
             position,
             level: decode(self.level)?,
+            assistant: if self.is_open {
+                SpaceAssistant::Open
+            } else {
+                SpaceAssistant::Closed
+            },
         })
     }
 }
@@ -86,7 +96,7 @@ async fn spaces_of(conn: &mut PgConnection, scope: &Scope) -> Result<Vec<Space>,
 }
 
 /// One of them, for the answer to a change that keeps the caller's access.
-async fn space_of(tx: &mut WorkspaceTx, space: SpaceId) -> Result<Space, DbError> {
+pub(crate) async fn space_of(tx: &mut WorkspaceTx, space: SpaceId) -> Result<Space, DbError> {
     let scope = tx.scope().clone();
     let spaces = spaces_of(tx.conn(), &scope).await?;
     let found = spaces.into_iter().find(|found| found.id == space);
@@ -109,10 +119,15 @@ pub(super) async fn insert_space(
     seed: SpaceSeed<'_>,
 ) -> Result<(SpaceId, AccessListId), DbError> {
     let (space, list) = (SpaceId::generate(), AccessListId::generate());
+    // Nobody but its owner says that somebody else may read a private space, and that is no person either.
+    let assistant = match seed.owner {
+        None => SpaceAssistant::Open,
+        Some(_) => SpaceAssistant::Closed,
+    };
     sqlx::query(
         "WITH space AS (
-           INSERT INTO spaces (workspace_id, id, kind, name, icon, owner_id, position)
-           VALUES ($1, $2, CASE WHEN $6::uuid IS NULL THEN 'team' ELSE 'private' END, $4, $5, $6, $7)
+           INSERT INTO spaces (workspace_id, id, kind, name, icon, owner_id, position, assistant)
+           VALUES ($1, $2, CASE WHEN $6::uuid IS NULL THEN 'team' ELSE 'private' END, $4, $5, $6, $7, $8)
          ) INSERT INTO access_lists (workspace_id, id, space_id) VALUES ($1, $3, $2)",
     )
     .bind(workspace.0)
@@ -122,6 +137,7 @@ pub(super) async fn insert_space(
     .bind(seed.icon.map(Icon::as_str))
     .bind(seed.owner.map(|owner| owner.0))
     .bind(seed.position.as_str())
+    .bind(assistant.as_str())
     .execute(conn)
     .await?;
     Ok((space, list))

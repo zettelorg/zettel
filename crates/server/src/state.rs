@@ -7,6 +7,7 @@ use tokio_util::task::TaskTracker;
 use zettel_db::{Db, NewWorkspaceRules};
 
 use crate::activity::ReadCounts;
+use crate::assistant::Assistant;
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::collab::Collab;
 use crate::config::Config;
@@ -28,6 +29,7 @@ pub struct AppState {
     limits: Arc<Limits>,
     event_sockets: EventSockets,
     cpu: Cpu,
+    assistant: Arc<Assistant>,
     collab: Collab,
     files: Files,
     content_turns: ContentTurns,
@@ -78,6 +80,7 @@ impl AppState {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
+            assistant: Arc::new(Assistant::new(config.secret_key.as_ref())),
             files: Files::default(),
             content_turns: ContentTurns::default(),
             unread: Unread::with(config.memory),
@@ -161,6 +164,10 @@ impl AppState {
     #[must_use]
     pub fn collab(&self) -> &Collab {
         &self.collab
+    }
+
+    pub(crate) fn assistant(&self) -> &Assistant {
+        &self.assistant
     }
 
     /// What uploads and downloads share.

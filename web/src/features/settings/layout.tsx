@@ -35,6 +35,7 @@ const pages = [
 /** Where the spaces and the pages nobody owns are looked after, and notes are brought in. Their code is the router's to load. */
 const others = [
   { least: "guest", label: "Spaces", to: "/w/$slug/settings/spaces" },
+  { least: "member", label: "Assistant", to: "/w/$slug/settings/assistant" },
   { least: "admin", label: "Pages without an owner", to: "/w/$slug/settings/orphans" },
   { least: "member", label: "Import", to: "/w/$slug/settings/import" },
 ] as const satisfies readonly OtherEntry[];

@@ -83,6 +83,24 @@ export const sentences = {
     `${subject} became a server admin through a group at the sign-in provider.`,
   sso_admin_revoked: ({ subject }) =>
     `${subject} stopped being a server admin through the sign-in provider.`,
+  ai_connection_added: ({ actor, detail }) =>
+    `${actor} connected a provider of language models: ${detail}.`,
+  ai_connection_changed: ({ actor, detail }) =>
+    `${actor} changed a connection to a provider of language models: ${detail}.`,
+  ai_connection_key_changed: ({ actor, detail }) =>
+    `${actor} changed the key of the connection ${detail}.`,
+  ai_connection_deleted: ({ actor, detail }) => `${actor} deleted the connection ${detail}.`,
+  assistant_switched_on: ({ actor, detail }) =>
+    `${actor} switched the assistant on. It uses ${detail}.`,
+  assistant_switched_off: ({ actor }) => `${actor} switched the assistant off.`,
+  assistant_taken_away: ({ detail }) =>
+    `A server admin took away what the assistant used: ${detail}. It is off until an admin of this workspace chooses again.`,
+  assistant_moved: ({ detail }) =>
+    `A server admin gave the assistant's connection another address. It uses ${detail} now, and everybody is asked again before their text goes there.`,
+  space_opened_to_assistant: ({ actor, isHidden }) =>
+    `${actor} opened ${isHidden ? hiddenSpace : "a space"} to the assistant.`,
+  space_closed_to_assistant: ({ actor, isHidden }) =>
+    `${actor} closed ${isHidden ? hiddenSpace : "a space"} to the assistant.`,
   workspace_renamed: ({ actor, detail }) => `${actor} renamed the workspace to ${detail}.`,
   member_joined: ({ subject, detail }) => `${subject} joined as ${a(detail)}.`,
   member_joined_by_group: ({ subject, detail }) => {

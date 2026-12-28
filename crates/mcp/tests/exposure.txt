@@ -1,3 +1,8 @@
+get_assistant_overview           Refused  read     no: RefusesTokens  -
+add_assistant_connection         Refused  add      no: RefusesTokens  -
+change_assistant_connection      Refused  change   no: RefusesTokens  -
+delete_assistant_connection      Refused  destroy  no: RefusesTokens  -
+start_assistant_check            Refused  change   no: RefusesTokens  -
 list_instance_audit              Refused  read     no: RefusesTokens  -
 get_sso_overview                 Refused  read     no: RefusesTokens  -
 list_accounts                    Refused  read     no: RefusesTokens  -
@@ -37,6 +42,11 @@ create_workspace                 Refused  add      no: RefusesTokens  -
 get_workspace                    Read     read     listed             -
 rename_workspace                 Admin    change   by name            -
 delete_workspace                 Refused  destroy  no: RefusesTokens  -
+get_assistant                    Refused  read     no: RefusesTokens  -
+confirm_assistant                Refused  change   no: RefusesTokens  -
+drop_assistant_agreement         Refused  destroy  no: RefusesTokens  -
+get_assistant_settings           Refused  read     no: RefusesTokens  -
+set_assistant_settings           Refused  change   no: RefusesTokens  -
 list_audit                       Admin    read     listed             -
 watch_events                     Read     read     no: Socket         in a space
 list_favorites                   Read     read     listed             in a space
@@ -121,6 +131,7 @@ change_space                     Full     change   by name            -
 delete_space                     Full     destroy  by name            -
 get_space_access                 Read     read     listed             -
 set_space_access                 Full     share    by name            -
+set_space_assistant              Refused  change   no: RefusesTokens  -
 get_space_audience               Read     read     listed             in a space
 list_tags                        Read     read     listed             in a space
 create_tag                       Write    add      listed             -

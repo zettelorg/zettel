@@ -53,6 +53,7 @@
 mod account;
 mod activity;
 mod admin;
+mod ai;
 mod audience;
 mod audit;
 mod blocks;
@@ -103,6 +104,13 @@ pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads
 pub use admin::{
     AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, UpdateUser, UserChange,
 };
+pub use ai::{
+    AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
+    AiConnectionInput, AiConnectionName, AiDestination, AiFailure, AiKey, AiKeyChange, AiKeyState,
+    AiLongText, AiMaker, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOffer,
+    AiOverview, AiPlace, AiProvider, AiReach, AiSaid, AiSecretKey, AiSettings, AiSettingsInput,
+    AiStanding, AiTools, AiTrouble, AiWorkspace,
+};
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{
@@ -121,9 +129,9 @@ pub use event::WorkspaceEvent;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
-    AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, ImportId, InviteId,
-    PageId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId, VersionId,
-    WorkspaceId,
+    AccessListId, AiConnectionId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId,
+    ImportId, InviteId, PageId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId,
+    UserId, VersionId, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -169,7 +177,9 @@ pub use sharing::{
     NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
     SharingMode, SpaceSharing, Takeover,
 };
-pub use space::{NewSpace, Space, SpaceEdit, SpaceKind, SpaceOrder};
+pub use space::{
+    NewSpace, Space, SpaceAssistant, SpaceAssistantInput, SpaceEdit, SpaceKind, SpaceOrder,
+};
 pub use sso::{
     AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupEffect, GroupFill,
     GroupRule, LinkState, Loss, NewAccounts, PasswordSignIn, PasswordState, PendingConnection,
@@ -270,5 +280,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     tags::export(&config)?;
     import::export(&config)?;
     search::export(&config)?;
+    ai::export(&config)?;
     event::export(&config)
 }

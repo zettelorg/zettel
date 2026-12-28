@@ -2,6 +2,7 @@ import { ApiError, DoneBefore, type Lost } from "./errors";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
+  AiConnectionId,
   FileId,
   FileList,
   GroupId,
@@ -63,11 +64,18 @@ const idOf = {
   space: (made: Made | null) => (made?.kind === "space" ? made.space_id : undefined),
   tag: (made: Made | null) => (made?.kind === "tag" ? made.tag_id : undefined),
   group: (made: Made | null) => (made?.kind === "group" ? made.group_id : undefined),
+  connection: (made: Made | null) =>
+    made?.kind === "ai_connection" ? made.connection_id : undefined,
 };
 
 async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
   if (workspace_id === undefined) return undefined;
   return ask("GET /api/workspaces/{workspace_id}", { path: { workspace_id } });
+}
+
+async function connection(ask: Ask, connection_id: AiConnectionId | undefined) {
+  const { connections } = await ask("GET /api/admin/assistant", {});
+  return connections.find(({ id }) => id === connection_id);
 }
 
 async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undefined) {
@@ -154,12 +162,14 @@ async function signIn(ask: Ask, { email, password }: Pick<LoginRequest, "email" 
 
 /** `tsc` fails here on a route without an entry, so a new change says where its answer is. */
 const answers: { [Route in Change]: Again<Route> } = {
+  "DELETE /api/admin/assistant/connections/{connection_id}": nothing,
   "DELETE /api/auth/connect": never,
   "DELETE /api/me/sessions": nothing,
   "DELETE /api/me/sessions/{session_id}": nothing,
   "DELETE /api/me/sign-in/{provider}": nothing,
   "DELETE /api/admin/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/assistant/agreement": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": async ({
     ask,
@@ -216,6 +226,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/auth/password-reset": asked,
   "POST /api/auth/sso/{provider}/start": never,
   "POST /api/setup": ({ ask, input }) => signIn(ask, input.body),
+  "POST /api/admin/assistant/connections": ({ ask, made }) =>
+    connection(ask, idOf.connection(made)),
+  "POST /api/admin/assistant/connections/{connection_id}/check": never,
   "POST /api/workspaces": ({ ask, made }) => workspace(ask, idOf.workspace(made)),
   "POST /api/workspaces/{workspace_id}/groups": ({ ask, input, made }) =>
     group(ask, input.path.workspace_id, idOf.group(made)),
@@ -256,6 +269,10 @@ const answers: { [Route in Change]: Again<Route> } = {
     tag(ask, input.path.workspace_id, idOf.tag(made)),
   "POST /api/workspaces/{workspace_id}/tokens": secret,
   "PUT /api/me/password": asked,
+  "PUT /api/admin/assistant/connections/{connection_id}": ({ ask, input }) =>
+    connection(ask, input.path.connection_id),
+  "PUT /api/workspaces/{workspace_id}/assistant/agreement": nothing,
+  "PUT /api/workspaces/{workspace_id}/assistant/settings": nothing,
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": nothing,
   // The text of a page is written by its editor, over a socket. These are for programs.
@@ -274,6 +291,8 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": nothing,
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant": ({ ask, input }) =>
+    space(ask, input.path.workspace_id, input.path.space_id),
 };
 
 /** The same table for a route that may be any. */

@@ -9,6 +9,7 @@ use super::PROVIDER;
 use super::rules::{group_fills, workspace_rules};
 use crate::PublicUrl;
 use crate::config::switch;
+use crate::secret_setting::secret_setting;
 
 const ISSUER: &str = "ZETTEL_OIDC_ISSUER";
 const CLIENT_ID: &str = "ZETTEL_OIDC_CLIENT_ID";
@@ -196,32 +197,8 @@ fn settings_error(error: SettingsError, public_url: &PublicUrl) -> anyhow::Error
 }
 
 fn client_secret(secret: Option<String>, file: Option<String>) -> anyhow::Result<String> {
-    match (secret, file) {
-        (Some(secret), None) => Ok(without_line_break(&secret).to_owned()),
-        (None, Some(file)) => secret_in(&file),
-        (Some(_), Some(_)) => bail!("set {CLIENT_SECRET} or {CLIENT_SECRET_FILE}, not both"),
-        (None, None) => bail!(required(&format!(
-            "{CLIENT_SECRET} or {CLIENT_SECRET_FILE}"
-        ))),
-    }
-}
-
-/// The path is not repeated: somebody may have put the secret itself there.
-fn secret_in(file: &str) -> anyhow::Result<String> {
-    let text = std::fs::read_to_string(file)
-        .with_context(|| format!("{CLIENT_SECRET_FILE} does not name a file that can be read"))?;
-    let secret = without_line_break(&text);
-    ensure!(
-        !secret.trim().is_empty(),
-        "{CLIENT_SECRET_FILE} names an empty file"
-    );
-    Ok(secret.to_owned())
-}
-
-/// Files end with a line break that nobody sees, and so does a Secret of Kubernetes that was made from one.
-fn without_line_break(text: &str) -> &str {
-    let text = text.strip_suffix('\n').unwrap_or(text);
-    text.strip_suffix('\r').unwrap_or(text)
+    let secret = secret_setting((CLIENT_SECRET, secret), (CLIENT_SECRET_FILE, file))?;
+    secret.with_context(|| required(&format!("{CLIENT_SECRET} or {CLIENT_SECRET_FILE}")))
 }
 
 fn name(value: Option<String>) -> anyhow::Result<ProviderName> {

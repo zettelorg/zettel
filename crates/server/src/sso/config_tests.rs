@@ -215,7 +215,7 @@ fn the_secret_may_be_in_a_file_and_loses_one_line_break() {
     ] {
         let file = SecretFile::new("secret", content.as_bytes());
         assert_eq!(
-            secret_in(file.0.to_str().unwrap()).unwrap(),
+            client_secret(None, Some(file.0.to_str().unwrap().to_owned())).unwrap(),
             secret,
             "{content:?}"
         );

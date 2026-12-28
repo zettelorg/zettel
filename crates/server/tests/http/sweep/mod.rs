@@ -9,6 +9,7 @@
 //! A new route needs a case in the file of its area. While its handler is a stub, the case is also in
 //! that file's `NOT_BUILT`; take it out when the handler is written.
 
+mod cases_assistant;
 mod cases_bodies;
 mod cases_files;
 mod cases_identity;
@@ -27,14 +28,13 @@ mod effects;
 mod given;
 mod heard;
 mod levels;
+mod listed;
 mod makers;
 mod once;
 mod promise;
 mod rooms;
 mod tools;
 mod world;
-
-use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
@@ -46,6 +46,7 @@ use zettel_test_support::TestDb;
 use self::given::{
     after_the_start, before_the_end, id_of, in_workspace, no_body, no_params, no_query,
 };
+use self::listed::is_built;
 use self::promise::{Promise, promises};
 use self::world::{Caller, Credential, World, swapped, tenant_rows};
 use crate::described;
@@ -464,17 +465,6 @@ impl Sweep<'_> {
     }
 }
 
-/// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
-/// shorter.
-fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [cases_files::NOT_BUILT, cases_imports::NOT_BUILT];
-    areas.into_iter().flatten().copied()
-}
-
-fn is_built(op: &str) -> bool {
-    not_built().all(|stub| stub != op)
-}
-
 /// Runs every case of one area and reports all that fail.
 async fn sweep(cases: Vec<Case>) -> Result<()> {
     let promises = promises()?;
@@ -497,40 +487,6 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         }
     }
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
-    Ok(())
-}
-
-#[test]
-fn every_operation_has_a_case() -> Result<()> {
-    let mut left: BTreeSet<String> = promises()?.into_keys().collect();
-    let areas = [
-        cases_identity::cases(),
-        cases_tenancy::cases(),
-        cases_sso::cases(),
-        cases_spaces::cases(),
-        cases_pages::cases(),
-        cases_live::cases(),
-        cases_bodies::cases(),
-        cases_versions::cases(),
-        cases_files::cases(),
-        cases_tags::cases(),
-        cases_imports::cases(),
-        cases_search::cases(),
-        cases_public::cases(),
-    ];
-    for case in areas.iter().flatten() {
-        assert!(
-            left.remove(case.op),
-            "{} is not in the OpenAPI document, or has two cases",
-            case.op
-        );
-    }
-    assert!(left.is_empty(), "no case for {left:?}");
-    let cases = || areas.iter().flatten();
-    let unknown: Vec<_> = not_built()
-        .filter(|op| cases().all(|case| case.op != *op))
-        .collect();
-    assert!(unknown.is_empty(), "NOT_BUILT without a case: {unknown:?}");
     Ok(())
 }
 
@@ -577,6 +533,11 @@ async fn sweep_files() -> Result<()> {
 #[tokio::test]
 async fn sweep_tags() -> Result<()> {
     sweep(cases_tags::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_assistant() -> Result<()> {
+    sweep(cases_assistant::cases()).await
 }
 
 #[tokio::test]
