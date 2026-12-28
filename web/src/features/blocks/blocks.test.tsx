@@ -136,8 +136,12 @@ describe("the blocks of a page, to read", () => {
         ],
       }),
       of({ type: "unsupported", name: "kanban", text: "To do, doing, done" }),
+      of({ type: "html", height: null, text: "<b id=made>bold</b><script>run()</script>" }),
     ]);
     expect(container.querySelector("pre code")).toHaveTextContent("fn main() {}");
+    // An HTML block is its source here: nothing is made of it, and nothing of it runs.
+    expect(screen.getByText("<b id=made>bold</b><script>run()</script>")).toBeInTheDocument();
+    expect(container.querySelector("#made, script, iframe")).toBeNull();
     expect(screen.getByText("rust")).toBeInTheDocument();
     expect(screen.getByRole("separator")).toBeInTheDocument();
     const picture = screen.getByRole("img", { name: "The garden" });

@@ -122,6 +122,14 @@ function leaf(content: LeafContent, sources: BlockSources): ReactNode {
   switch (content.type) {
     case "code":
       return <CodeLeaf content={content} sources={sources} />;
+    case "html":
+      // Its source. Nothing of it is drawn here, where nobody was asked about its scripts.
+      return (
+        <CodeLeaf
+          content={{ type: "code", language: "html", text: content.text }}
+          sources={sources}
+        />
+      );
     case "divider":
       return <hr className="rb-divider" />;
     case "image":
@@ -150,8 +158,10 @@ export interface BlockViewProps {
  */
 export function BlockView({ block, look, sources }: BlockViewProps) {
   const { content, indent } = block;
-  // Code and a block that is not known have their text as it was typed, without marks.
-  if (!("text" in content) || content.type === "code" || content.type === "unsupported") {
+  // Code, HTML and a block that is not known have their text as it was typed, without marks.
+  const isTyped =
+    content.type === "code" || content.type === "html" || content.type === "unsupported";
+  if (!("text" in content) || isTyped) {
     return (
       <div {...rowProps(indent, look)} data-kind={content.type}>
         {leaf(content, sources)}
