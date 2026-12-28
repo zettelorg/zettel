@@ -5684,6 +5684,7 @@ dependencies = [
  "toml_edit",
  "unicode-width",
  "utoipa",
+ "uuid",
  "zettel-api",
  "zettel-ops",
  "zettel-test-support",

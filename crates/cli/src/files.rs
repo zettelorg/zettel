@@ -4,9 +4,9 @@ use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use rustix::process::geteuid;
+use uuid::Uuid;
 
 use crate::lock::Lock;
 use crate::problem::Problem;
@@ -103,19 +103,27 @@ pub(crate) fn try_writing(_lock: &Lock, path: &Path) -> Result<(), Problem> {
 fn new_beside(path: &Path) -> (PathBuf, PathBuf) {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let folder = path.parent().unwrap_or(Path::new("/"));
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    let unique = now.map_or(0, |now| now.as_nanos());
-    let new = folder.join(format!(".new-{}-{unique}", std::process::id()));
+    let new = new_in(folder, "");
     (path, new)
 }
 
-fn write_new(path: &Path, text: &str) -> io::Result<()> {
+/// A name for a new file in a folder, with this ending. Nobody can know it before the file is there: in a
+/// folder that others write to, they could put something of theirs where a name that can be guessed will be.
+pub(crate) fn new_in(folder: &Path, ending: &str) -> PathBuf {
+    // The half of a UUIDv7 that does not tell the time: 62 bits that the system made up.
+    let (_, random) = Uuid::now_v7().as_u64_pair();
+    folder.join(format!(".new-{random:016x}{ending}"))
+}
+
+/// Makes a file that only its owner reads, from the first moment. It fails if anything has this name
+/// already, a link as well, so it never writes into what was there and never where a link leads.
+pub(crate) fn create(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    let mut file = options
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
+    options.write(true).create_new(true).mode(0o600).open(path)
+}
+
+fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    let mut file = create(path)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()
 }

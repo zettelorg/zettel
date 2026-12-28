@@ -3,9 +3,8 @@
 //! The archive is written as it comes in, beside the place where it will be, and is there under its name only
 //! when all of it has arrived.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use clap::builder::PossibleValuesParser;
@@ -18,6 +17,7 @@ use super::login::to_json;
 use crate::arguments::{WORKSPACE, is_id};
 use crate::client::{Client, ClientError, Incoming};
 use crate::credentials::{self, Wanted};
+use crate::files;
 use crate::output::{Form, note};
 use crate::path::{ApiPath, Segment};
 use crate::problem::Problem;
@@ -32,6 +32,7 @@ const OVERWRITE: &str = "overwrite";
 
 /// What the server calls an archive.
 const ZIP: &str = "application/zip";
+
 /// What the last 22 bytes of an archive begin with: the end of its directory, which has no comment.
 const END: &[u8] = b"PK\x05\x06";
 const END_LENGTH: usize = 22;
@@ -49,9 +50,10 @@ pub(super) fn command() -> Command {
         .about("Writes the pages that you can open into one ZIP: a workspace, a space or a page")
         .long_about(
             "Writes the pages that you can open into one ZIP: all of a workspace, or one space, or a page \
-             with what is below it.\n\nFolders are as the tree is, with the files of a page beside it, and \
-             the folder zettel/ has what Markdown and HTML cannot say, so that Zettel can read the export \
-             back. The file is there under its name only when all of it has arrived.",
+             with what is below it.\n\nFolders are as the tree is, with the files of a page in a folder _files \
+             below it, and the folder zettel/ has what Markdown and HTML cannot say, so that Zettel can read \
+             the export back. The file is there under its name only when all of it has arrived, and one \
+             that is there stays unless you say --overwrite.",
         )
         .after_help("ztl export family.zip\nztl export --page 0192f3a4-5b6c-7d8e-9f00-112233445566 --format html plan.zip")
         .arg(
@@ -153,12 +155,12 @@ pub(super) async fn run(
     let format = format
         .transpose()
         .map_err(|unknown| Problem::usage(unknown.to_string()))?;
-    if !matches.get_flag(OVERWRITE) && to.symlink_metadata().is_ok() {
-        return Err(Problem::usage(format!(
-            "there is a file {} already: say --{OVERWRITE} to put the export in its place",
-            to.display()
-        )));
-    }
+    let in_place_of = if matches.get_flag(OVERWRITE) {
+        InPlaceOf::WhatIsThere
+    } else {
+        InPlaceOf::Nothing
+    };
+    in_place_of.check(to)?;
     let id = exported.route();
     let operation = catalog.find(id).ok_or(ClientError::NoRoute(id))?;
     let target = Target::find(matches)?;
@@ -175,7 +177,7 @@ pub(super) async fn run(
         url.query_pairs_mut().append_pair(FORMAT, format.as_str());
     }
     let mut incoming = client.download(&url, ZIP).await?;
-    let mut unfinished = Unfinished::begin(to)?;
+    let mut unfinished = Unfinished::begin(to, in_place_of)?;
     let bytes = match receive(&mut incoming, &mut unfinished).await {
         Ok(bytes) => bytes,
         Err(problem) => {
@@ -208,28 +210,51 @@ async fn receive(incoming: &mut Incoming, unfinished: &mut Unfinished) -> Result
     ))
 }
 
+/// What an export may be put in the place of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InPlaceOf {
+    /// Nothing: a file that is there stays.
+    Nothing,
+    /// Whatever has the name, as `--overwrite` says.
+    WhatIsThere,
+}
+
+impl InPlaceOf {
+    /// Fails if something is there that is to stay: a file, a folder, or a link, wherever that leads.
+    fn check(self, to: &Path) -> Result<(), Problem> {
+        if self == Self::Nothing && to.symlink_metadata().is_ok() {
+            return Err(Problem::usage(format!(
+                "there is a file {} already: say --{OVERWRITE} to put the export in its place",
+                to.display()
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// The archive while it is written, beside the place where it will be. It is gone again unless it is kept.
 struct Unfinished {
     file: File,
     path: PathBuf,
     to: PathBuf,
+    in_place_of: InPlaceOf,
     is_kept: bool,
 }
 
 impl Unfinished {
-    /// Only its owner reads it: it has what they can open, and others on this machine may not.
-    fn begin(to: &Path) -> Result<Self, Problem> {
-        let mut name = to.file_name().unwrap_or_default().to_owned();
-        name.push(".part");
-        let path = to.with_file_name(name);
-        let mut options = OpenOptions::new();
-        let options = options.write(true).create(true).truncate(true).mode(0o600);
-        let file = options.open(&path);
+    /// Only its owner reads it: it has what they can open, and others on this machine may not. It is a new file
+    /// under a name that nobody knew before, so nothing that was there is emptied, and nobody who may write to
+    /// the folder could put a file or a link of theirs in its way.
+    fn begin(to: &Path, in_place_of: InPlaceOf) -> Result<Self, Problem> {
+        let folder = to.parent().filter(|folder| !folder.as_os_str().is_empty());
+        let path = files::new_in(folder.unwrap_or(Path::new(".")), ".part");
+        let file = files::create(&path);
         let file = file.map_err(Problem::here(format!("cannot write {}", path.display())))?;
         Ok(Self {
             file,
             path,
             to: to.to_owned(),
+            in_place_of,
             is_kept: false,
         })
     }
@@ -242,9 +267,11 @@ impl Unfinished {
         )))
     }
 
-    /// Gives it its name, once it is on the disk.
+    /// Gives it its name, once it is on the disk. It takes the place of a link, and never goes where one leads.
     fn keep(mut self) -> Result<(), Problem> {
         let stored = self.file.sync_all();
+        // Something may have got the name while the export came in.
+        self.in_place_of.check(&self.to)?;
         let stored = stored.and_then(|()| fs::rename(&self.path, &self.to));
         stored.map_err(Problem::here(format!("cannot write {}", self.to.display())))?;
         self.is_kept = true;

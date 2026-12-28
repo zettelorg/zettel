@@ -135,7 +135,8 @@ ztl export --page <PAGE> --format html soup.zip
 ```
 
 The file has its name only when all of it has arrived, so a script never takes half an export for a whole one, and one that is
-there stays unless you say `--overwrite`. [export.md](export.md) says what is in it.
+there stays unless you say `--overwrite`. While it comes in it is a new file in the same folder that only you can read, with a name
+that nobody can guess, and `ztl` writes through no link that somebody put there. [export.md](export.md) says what is in it.
 
 ## 4. In scripts
 

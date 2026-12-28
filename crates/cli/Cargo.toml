@@ -28,6 +28,8 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "io-util", "sync", "time"] }
 toml_edit = { workspace = true }
 unicode-width = { workspace = true }
+# A name for a file that is being written, which nobody can know before it is there.
+uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-ops = { workspace = true }
 zettel-tls = { workspace = true }

@@ -1,12 +1,17 @@
 //! `ztl export`: the archive is a file when all of it has arrived, and is nothing before.
 
 use std::fs;
+use std::os::unix::fs::symlink;
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use crate::support::{Fake, Home, ID, error, token};
@@ -170,6 +175,94 @@ async fn a_file_that_is_there_stays_until_another_one_is_whole() {
     assert_eq!(files(&home), ["family.zip"]);
     home.run(&line).await.printed();
     assert_eq!(fs::read(home.path("family.zip")).unwrap(), EMPTY);
+}
+
+/// A server that begins an archive, and sends the rest of it when it is told to.
+async fn begins_and_waits(go: Arc<Notify>) -> (String, JoinSet<()>) {
+    const BEGUN: &[u8] =
+        b"HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\ntransfer-encoding: chunked\r\n\r\n";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let mut serving = JoinSet::new();
+    serving.spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let _ = socket.read(&mut [0; 4096]).await;
+        socket.write_all(BEGUN).await.unwrap();
+        socket.write_all(b"4\r\nPK\x03\x04\r\n").await.unwrap();
+        go.notified().await;
+        socket.write_all(b"16\r\n").await.unwrap();
+        socket.write_all(EMPTY).await.unwrap();
+        socket.write_all(b"\r\n0\r\n\r\n").await.unwrap();
+    });
+    (address, serving)
+}
+
+/// In a folder that others can write to, they know no name that the export will have while it comes in, so
+/// nothing of theirs is in its way, written into, or followed.
+#[tokio::test]
+async fn while_it_comes_in_it_is_a_new_file_that_only_its_owner_reads() {
+    let go = Arc::new(Notify::new());
+    let (address, _serving) = begins_and_waits(Arc::clone(&go)).await;
+    let home = Home::new()
+        .set("ZTL_SERVER", &address)
+        .set("ZTL_TOKEN", &token())
+        .set("ZTL_WORKSPACE", ID);
+    // What an older version called it, as a link to a file of somebody else.
+    home.write("elsewhere", "theirs");
+    symlink(home.path("elsewhere"), home.path("family.zip.part")).unwrap();
+    let before = files(&home);
+    let line = format!("export {}", home.path("family.zip").display());
+    let run = home.run(&line);
+    let mut run = pin!(run);
+    let part = loop {
+        let new = files(&home).into_iter().find(|name| !before.contains(name));
+        if let Some(new) = new {
+            break new;
+        }
+        tokio::select! {
+            _ = &mut run => panic!("it ended before the archive did"),
+            () = tokio::time::sleep(Duration::from_millis(10)) => {}
+        }
+    };
+    assert!(
+        part.starts_with(".new-") && part.ends_with(".part"),
+        "{part}"
+    );
+    // 62 bits that nobody can guess.
+    let random = &part[".new-".len()..part.len() - ".part".len()];
+    assert_eq!(random.len(), 16, "{part}");
+    assert!(random.bytes().all(|b| b.is_ascii_hexdigit()), "{part}");
+    assert_eq!(home.mode(&part), 0o600);
+    go.notify_one();
+    let ran = run.await;
+    assert!(ran.printed().contains("bytes: 26"), "{}", ran.printed());
+    assert_eq!(home.read("elsewhere"), "theirs");
+    assert!(home.path("family.zip.part").is_symlink());
+    assert_eq!(files(&home), ["elsewhere", "family.zip", "family.zip.part"]);
+    assert_eq!(home.mode("family.zip"), 0o600);
+}
+
+/// A link where the export is to be is a file that is there: it stays without `--overwrite`, and with it the
+/// export takes its place, and does not go where it leads.
+#[tokio::test]
+async fn a_link_is_never_followed() {
+    for leads_to in ["elsewhere", "nowhere"] {
+        let server = Fake::start(|_, _| zip(EMPTY.to_vec())).await;
+        let home = Home::with_token(&server);
+        home.write("elsewhere", "theirs");
+        let to = home.path("family.zip");
+        symlink(home.path(leads_to), &to).unwrap();
+        let line = format!("export {}", to.display());
+        let said = home.run(&line).await.failed(2).to_owned();
+        assert!(said.contains("--overwrite"), "{said}");
+        assert_eq!(server.lines().len(), 0, "nothing was asked for");
+        assert!(to.is_symlink());
+        home.run(&format!("{line} --overwrite")).await.printed();
+        assert!(!to.is_symlink(), "{leads_to}");
+        assert_eq!(fs::read(&to).unwrap(), EMPTY);
+        assert_eq!(home.read("elsewhere"), "theirs");
+        assert_eq!(files(&home), ["elsewhere", "family.zip"]);
+    }
 }
 
 #[tokio::test]
