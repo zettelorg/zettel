@@ -26,13 +26,15 @@ pub struct NewRevision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Kept {
     pub version: VersionId,
+    /// What it is kept for now.
+    pub cause: VersionCause,
     /// Why it was kept if it was there already. `None`: it is new.
     pub was: Option<VersionCause>,
 }
 
 impl Db {
     /// Takes back that a version was kept, because what it was kept for has not happened. One that somebody has given a
-    /// name meanwhile stays.
+    /// name meanwhile stays, and so does one that a new document rests on.
     ///
     /// # Errors
     ///
@@ -49,11 +51,11 @@ impl Db {
             let undo = match kept.was {
                 None => {
                     "DELETE FROM page_revision
-                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3 AND name IS NULL"
+                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3 AND cause = $4 AND name IS NULL"
                 }
                 Some(VersionCause::Auto) => {
                     "UPDATE page_revision SET cause = 'auto'
-                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3"
+                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3 AND cause = $4"
                 }
                 // It is still the way back from something else.
                 Some(
@@ -66,6 +68,7 @@ impl Db {
                 .bind(body.workspace.0)
                 .bind(body.page.0)
                 .bind(kept.version.0)
+                .bind(kept.cause.as_str())
                 .execute(&mut *tx)
                 .await?;
             Ok(tx.commit().await?)
@@ -153,6 +156,7 @@ pub(super) async fn store_revision(
     .await?;
     Ok(Kept {
         version: VersionId(kept),
+        cause: revision.cause,
         was: None,
     })
 }
@@ -178,16 +182,35 @@ async fn same_entry(
         return Ok(None);
     };
     let was = decode(cause.as_str())?;
-    if was == VersionCause::Auto && revision.cause != VersionCause::Auto {
+    let cause = better(was, revision.cause);
+    if cause != was {
         sqlx::query("UPDATE page_revision SET cause = $3 WHERE workspace_id = $1 AND id = $2")
             .bind(body.workspace.0)
             .bind(id)
-            .bind(revision.cause.as_str())
+            .bind(cause.as_str())
             .execute(conn)
             .await?;
     }
     Ok(Some(Kept {
         version: VersionId(id),
+        cause,
         was: Some(was),
     }))
+}
+
+/// A change that asked for the version may be refused, because the page starts over at that moment, and then takes it
+/// [back](Db::forget_revision). The one that makes a new document of the page needs it all the same.
+fn better(was: VersionCause, new: VersionCause) -> VersionCause {
+    match (was, new) {
+        (VersionCause::Auto, new)
+        | (
+            VersionCause::BeforeRestore | VersionCause::BeforeReplace,
+            new @ VersionCause::BeforeRestart,
+        ) => new,
+        (
+            was @ (VersionCause::BeforeRestore | VersionCause::BeforeReplace),
+            VersionCause::Auto | VersionCause::BeforeRestore | VersionCause::BeforeReplace,
+        )
+        | (was @ VersionCause::BeforeRestart, _) => was,
+    }
 }

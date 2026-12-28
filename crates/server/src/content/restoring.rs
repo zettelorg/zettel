@@ -30,8 +30,8 @@ use crate::{ApiError, AppState, Lane};
 ///
 /// What is there now is kept as a version first, which is in `kept`: restore that one to undo this. People who have the
 /// page open see it at once, and what they type meanwhile stays. The title does not change. `page_damaged`: the
-/// content of the page has to be recovered first. `payload_too_large`: the page would get too large. `page_busy`:
-/// nothing was changed, and the same can be sent again.
+/// content of the page has to be recovered first. `payload_too_large`: the page would get too large. `page_busy`
+/// (429): nothing was changed, and the same can be sent again.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore",

@@ -1,12 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import type { ApiErrorCode } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { added, aPageVersion, byBen, same } from "@/test/history";
 import { testId } from "@/test/ids";
 
 import { choice, choose, history, openHistory, someChanges, today, V } from "./history-testing";
-import { P, serve } from "./testing";
+import { P, plan, serve } from "./testing";
 
 describe("naming a version", () => {
   it("names it in its line, and reads the list again", async () => {
@@ -112,6 +113,45 @@ describe("restoring a version", () => {
     expect(served.api.calls(`POST ${V}/{version_id}/restore`)[1]?.path).toMatchObject({
       version_id: kept,
     });
+  });
+
+  it("does not say that an undo was not done when nobody knows, and says why when it was refused", async () => {
+    // Something broke in the server, and that may have been after the change.
+    let failure: ApiErrorCode = "internal";
+    const served = serve({
+      more: history([today(1)], {
+        [`POST ${V}/{version_id}/restore`]: ({ path }) =>
+          path.version_id === kept
+            ? apiFailure(failure)
+            : { version: aPageVersion("1"), kept, lost: [] },
+      }),
+    });
+    const { user, dialog } = await openHistory(served);
+    const restoreAndUndo = async (open: HTMLElement) => {
+      await choose(user, open, /Ana/);
+      await user.click(within(open).getByRole("button", { name: "Restore this version" }));
+      const asking = await screen.findByRole("alertdialog");
+      await user.click(within(asking).getByRole("button", { name: "Restore this version" }));
+      await user.click(await screen.findByRole("button", { name: "Undo the restore" }));
+    };
+    await restoreAndUndo(dialog);
+    expect(
+      await screen.findByRole("heading", {
+        name: "We don't know if the restore was undone. The server did not say. Look at the page and its history before you do anything else.",
+        hidden: true,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/was not undone/)).not.toBeInTheDocument();
+
+    failure = "page_busy";
+    await user.click(screen.getByRole("button", { name: /^Edited/ }));
+    await restoreAndUndo(await screen.findByRole("dialog", { name: "Version history" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: /^The restore was not undone\. People are typing on the page without a pause\./,
+        hidden: true,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("says what could not be brought back", async () => {
@@ -234,6 +274,25 @@ describe("while versions come and go", () => {
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Restore/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the right to edit", () => {
+  it("closes the history when it goes, and does not open it again when it comes back", async () => {
+    const served = serve({ more: history([today(1)]) });
+    await openHistory(served);
+    const become = (node: typeof plan.node) => {
+      served.change({ ...plan, node });
+      served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    };
+    become({ ...plan.node, level: "view" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    become(plan.node);
+    // The way in is there again, for whoever wants it.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Edited/ })).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 

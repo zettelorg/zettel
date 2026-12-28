@@ -137,6 +137,8 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
   // The older versions are for whoever may edit the page. Nobody else is shown a way to them.
   const [history, setHistory] = useState(false);
   const openHistory = () => setHistory(true);
+  // It closes when the right goes, and does not come back by itself when that does.
+  if (history && !editable) setHistory(false);
   const save = useSaveState(node.id);
   return (
     <>

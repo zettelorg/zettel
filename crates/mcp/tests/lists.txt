@@ -31,7 +31,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, a space, tools=core: 15 tools, 14527 characters
+=== write, a space, tools=core: 15 tools, 14533 characters
 change_page
 create_page
 find_tools
@@ -48,7 +48,7 @@ search_pages
 trash_page
 write_page
 
-=== write, a space, tools=all: 37 tools, 25761 characters
+=== write, a space, tools=all: 37 tools, 25767 characters
 change_page
 copy_files
 create_page
@@ -125,7 +125,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, the workspace, tools=core: 15 tools, 14565 characters
+=== write, the workspace, tools=core: 15 tools, 14571 characters
 change_page
 create_page
 find_tools
@@ -142,7 +142,7 @@ search_pages
 trash_page
 write_page
 
-=== write, the workspace, tools=all: 44 tools, 28758 characters
+=== write, the workspace, tools=all: 44 tools, 28764 characters
 change_page
 change_tag
 copy_files
@@ -188,7 +188,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== full, the workspace, tools=core: 24 tools, 20523 characters
+=== full, the workspace, tools=core: 24 tools, 20529 characters
 change_page
 change_space
 create_page
@@ -214,7 +214,7 @@ set_space_access
 trash_page
 write_page
 
-=== full, the workspace, tools=all: 53 tools, 34716 characters
+=== full, the workspace, tools=all: 53 tools, 34722 characters
 change_page
 change_space
 change_tag
@@ -269,7 +269,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== admin, the workspace, tools=core: 34 tools, 26775 characters
+=== admin, the workspace, tools=core: 34 tools, 26781 characters
 add_group_member
 change_member_role
 change_page
@@ -305,7 +305,7 @@ set_space_access
 trash_page
 write_page
 
-=== admin, the workspace, tools=all: 66 tools, 42087 characters
+=== admin, the workspace, tools=all: 66 tools, 42093 characters
 add_group_member
 change_member_role
 change_page

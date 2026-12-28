@@ -94,4 +94,4 @@ pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;
 pub use weight::{weigh, weigh_json};
-pub use write::{WriteError, write};
+pub use write::{WriteError, check_new, write};

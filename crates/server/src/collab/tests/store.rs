@@ -412,9 +412,11 @@ impl BodyStore for FakeStore {
 
     fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>> {
         Box::pin(self.read(body, move |page| {
+            let cause = revision.cause;
             page.revisions.push(revision);
             Some(Kept {
                 version: VersionId::generate(),
+                cause,
                 was: None,
             })
         }))

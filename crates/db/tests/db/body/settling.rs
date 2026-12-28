@@ -375,6 +375,18 @@ async fn a_version_that_was_kept_for_nothing_is_taken_back() -> Result<()> {
     db.forget_revision(writer, &body, kept).await?;
     assert_eq!(causes().await?, ["auto"]);
 
+    // The page starts over at that moment, which is why the change is refused. What was there is in no other version.
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    capture(VersionCause::BeforeRestart).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["before_restart"]);
+    server.test_db.run("DELETE FROM page_revision", &[]).await?;
+    let kept = capture(VersionCause::BeforeReplace).await?;
+    capture(VersionCause::BeforeRestart).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["before_restart"]);
+    server.test_db.run("DELETE FROM page_revision", &[]).await?;
+
     // It is the way back from a replacement that did happen.
     capture(VersionCause::BeforeReplace).await?;
     let kept = capture(VersionCause::BeforeRestore).await?;

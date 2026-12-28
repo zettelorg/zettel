@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { KeptVersion, RestoredVersion, VersionId } from "@/api/types";
-import { refusals, said, useChange } from "@/features/changes";
+import { refusals, useChange } from "@/features/changes";
 import { Confirm } from "@/features/settings";
 import { showToast } from "@/ui";
 
@@ -22,32 +22,14 @@ const known = refusals(
   ["not_found", "This version is gone, or the page is in the trash. Nothing was changed."],
   ["forbidden", "You can no longer edit this page. Nothing was changed."],
   ["payload_too_large", "This version is too large to be put back on the page."],
-  ["rate_limited", "That was one restore too many in a short time. Wait a moment, then try again."],
+  [
+    "rate_limited",
+    "You have changed a lot of text in a short time. Nothing was changed now: try again in a few minutes.",
+  ],
 );
 
 const again = (client: QueryClient, where: Where) =>
   client.invalidateQueries({ queryKey: keys.versions(where.workspace_id, where.page_id) });
-
-/** Puts back what a restore replaced, from the toast that told of it: the dialog is closed by then. */
-async function undo(client: QueryClient, where: Where, kept: VersionId): Promise<void> {
-  try {
-    await request(RESTORE, { path: { ...where, version_id: kept } });
-    showToast({
-      title: "The restore was undone",
-      description: "The page has the text from before it again.",
-      tone: "success",
-    });
-  } catch (error) {
-    showToast({
-      title: "The restore was not undone",
-      description: said(error, known),
-      tone: "danger",
-      timeout: 0,
-    });
-  } finally {
-    void again(client, where);
-  }
-}
 
 const KEPT = "What was on the page before is kept as a version.";
 
@@ -68,19 +50,43 @@ function tell(answer: RestoredVersion, version: KeptVersion, takeBack: (kept: Ve
 }
 
 /**
+ * Puts back what a restore replaced, from the toast that told of it. The dialog is closed by then, so what fails is
+ * said in a toast as well.
+ */
+function useUndo(where: Where): (kept: VersionId) => void {
+  const client = useQueryClient();
+  const { mutate } = useChange({
+    send: (kept: VersionId) => request(RESTORE, { path: { ...where, version_id: kept } }),
+    notDone: () => "The restore was not undone.",
+    unknown: () => "We don't know if the restore was undone.",
+    look: "The server did not say. Look at the page and its history before you do anything else.",
+    known: () => known,
+    done: () =>
+      showToast({
+        title: "The restore was undone",
+        description: "The page has the text from before it again.",
+        tone: "success",
+      }),
+    settled: () => again(client, where),
+  });
+  return mutate;
+}
+
+/**
  * Restores a version. The server stores what was on the page first, as a version of its own, and
  * everybody who has the page open gets the restored text as an edit, this browser too. So nothing
  * is done to the page here: the list is read again, and a toast says what happened.
  */
 export function useRestore(where: Where, onRestored: () => void) {
   const client = useQueryClient();
+  const undo = useUndo(where);
   return useChange({
     send: (version: KeptVersion) =>
       request(RESTORE, { path: { ...where, version_id: version.id } }),
     notDone: () => "The version was not restored.",
     known: () => known,
     done: (answer, version) => {
-      tell(answer, version, (kept) => void undo(client, where, kept));
+      tell(answer, version, undo);
       onRestored();
     },
     settled: () => again(client, where),

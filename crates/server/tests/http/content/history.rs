@@ -8,8 +8,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
     ApiErrorCode, AuditAction, Block, BlockChange, BlockContent, BlockId, Inline, KeptVersion,
-    MarkdownLoss, PageId, RestoredVersion, TokenScope, VersionBody, VersionCause, VersionChanges,
-    VersionId, VersionList, VersionMarkdown,
+    MarkdownLoss, PageId, RestoredVersion, TokenScope, VersionBody, VersionCause, VersionChange,
+    VersionChanges, VersionId, VersionList, VersionMarkdown,
 };
 use zettel_test_support::fixtures::{Actor, Bodies, paragraph};
 
@@ -399,6 +399,48 @@ async fn nothing_that_is_typed_meanwhile_is_lost_without_a_trace() -> Result<()>
         ensure!(found.contains(&line), "{line} is nowhere: {found:?}");
     }
     olga.until(|tab| tab.lines() == now).await?;
+    stage.close().await
+}
+
+/// Or the history would tell of a replacement that never was.
+#[tokio::test]
+async fn what_is_refused_leaves_no_version() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    let many = vec![Block::new(BlockContent::Divider); 20_001];
+    let too_long = stage.older(page, &many).await?;
+    stage.write(page, append("A line")).await?;
+    let lines = stage.lines(page).await?;
+    let poll = Block::new(BlockContent::Unsupported {
+        name: "poll".into(),
+        text: "Which day?".into(),
+    });
+    for (blocks, status, code) in [
+        (
+            vec![poll],
+            StatusCode::BAD_REQUEST,
+            ApiErrorCode::BadRequest,
+        ),
+        (
+            many,
+            StatusCode::PAYLOAD_TOO_LARGE,
+            ApiErrorCode::PayloadTooLarge,
+        ),
+    ] {
+        let body = json!({ "mode": "replace", "blocks": blocks, "expected": null });
+        let answer = stage.write_blocks(page, body).await?;
+        assert_eq!((answer.status, answer.error()?.code), (status, code));
+    }
+    let rest = format!("/versions/{}/restore", too_long.0);
+    let restored = stage.ask(stage.member(), Method::POST, (page, &rest), Value::Null);
+    let code = restored.await?.error()?.code;
+    assert_eq!(code, ApiErrorCode::PayloadTooLarge);
+    // The room keeps one of its own from time to time.
+    for version in stage.versions(page).await? {
+        let why = (version.cause, version.change);
+        assert_eq!(why, (VersionCause::Auto, VersionChange::Edited));
+    }
+    assert_eq!(stage.lines(page).await?, lines);
     stage.close().await
 }
 

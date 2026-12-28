@@ -61,7 +61,7 @@ pub(crate) async fn get_page_blocks(
 /// type meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`
 /// also for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its
 /// content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
-/// get too large. `page_busy`: nothing was changed, and the same can be sent again.
+/// get too large. `page_busy` (429): nothing was changed, and the same can be sent again.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/body",

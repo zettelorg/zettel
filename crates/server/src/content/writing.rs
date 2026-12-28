@@ -10,10 +10,10 @@
 //! The steps of a change, each of which can refuse it, and none that a later one could regret:
 //!
 //! 1. who asks may edit the page, and its room is opened;
-//! 2. the page is read, and the change made of it;
+//! 2. the page is read, and the change made of it. What no version of the page could take is refused here;
 //! 3. they still may, and whoever has to approve what a program does agrees to this very change;
-//! 4. the version before it is kept, unless something is only added, and is taken back if step 5 refuses because somebody
-//!    has typed;
+//! 4. the version before it is kept, unless something is only added, and is taken back if step 5 refuses for whatever
+//!    reason. It stays if the change may have been stored, and if the request or the server ends just here;
 //! 5. the room takes the change, if the page is still what was read, and stores it. That it was made, by which name and
 //!    for which program, is stored in the same transaction. So it does not matter whether anybody still waits.
 
@@ -21,10 +21,10 @@ use std::sync::Arc;
 
 use tokio::sync::oneshot;
 use zettel_api::{Block, BodyPoint, PageId, PageVersion, VersionCause, VersionId};
-use zettel_collab::{EditRefused, Plan, Planned, Receipt};
+use zettel_collab::{EditRefused, Plan, Planned, Receipt, check_blocks};
 use zettel_db::body::{Kept, NewRevision, PageContent, TextChange};
-use zettel_db::{PageAccess, Scope};
-use zettel_doc::blocks::{Extent, held, weigh};
+use zettel_db::{DbError, PageAccess, Scope};
+use zettel_doc::blocks::{Extent, check_new, held, weigh};
 
 use super::memory::{
     Claim, Size, Work, check_page, claim, most_of_page, replacing, turn_of, whose,
@@ -153,10 +153,12 @@ impl<'a> Writing<'a> {
         let takes = Work::Blocks.takes(Size::of_blocks(&blocks));
         let _claim = claim(self.state, whose(self.scope()), takes).await?;
         self.agree(TextChange::Append).await?;
-        self.spend(held(&blocks))?;
+        let bytes = held(&blocks);
         let edited = self.edit(|tell| Plan::append(blocks, tell));
         // This plan fits every version.
-        edited.await?.ok_or(BODY_CHANGED.into())
+        self.spending(bytes, edited)
+            .await?
+            .ok_or(BODY_CHANGED.into())
     }
 
     /// Makes something else of the page.
@@ -197,6 +199,7 @@ impl<'a> Writing<'a> {
         let measured = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = held_there;
             check_page(most, &wanted.blocks, weigh(&have.blocks))?;
+            check_replacement(&have.blocks, &wanted.blocks)?;
             let extent = Extent::between(&have.blocks, &wanted.blocks);
             Ok::<_, AppError>((extent, wanted))
         });
@@ -205,30 +208,39 @@ impl<'a> Writing<'a> {
         let at = current.at;
         let is_changed = current.blocks != blocks;
         let to_keep = if is_changed { held(&current.blocks) } else { 0 };
-        self.spend(new_bytes + to_keep)?;
-        // Nobody else who replaces something finds the version of this try and rests on it, in case it is taken back.
-        let _turn = replacing(self.state, self.id()).await?;
-        let kept = match is_changed {
-            true => self.keep(current, C::KEPT).await?,
-            false => None,
-        };
-        let edited = self.edit(|tell| Plan::replace(at, blocks, tell)).await;
-        drop(claim);
-        match (edited?, kept) {
-            (Some(at), kept) => Ok(Some((at, kept.map(|kept| kept.version)))),
-            // Or there would be one for every try.
-            (None, Some(kept)) => {
-                self.store.forget_revision(self.page.body(), kept).await?;
-                Ok(None)
+        let replaced = async {
+            // Nobody else who replaces something finds the version of this try and rests on it, in case it is taken back.
+            let _turn = replacing(self.state, self.id()).await?;
+            let kept = match is_changed {
+                true => self.keep(current, C::KEPT).await?,
+                false => None,
+            };
+            let edited = self.edit(|tell| Plan::replace(at, blocks, tell)).await;
+            drop(claim);
+            // Or there would be one for every try, and the history would tell of a change that never was.
+            if let Some(kept) = kept.filter(|_| has_changed_nothing(&edited)) {
+                self.take_back(kept).await;
             }
-            (None, None) => Ok(None),
-        }
+            let version = kept.map(|kept| kept.version);
+            Ok(edited?.map(|at| (at, version)))
+        };
+        self.spending(new_bytes + to_keep, replaced).await
     }
 
-    /// Everything that is stored counts, the version that is kept as well.
-    fn spend(&self, bytes: usize) -> Result<(), AppError> {
+    /// Everything that is stored counts, the version that is kept as well. A change that was not made costs nothing, or
+    /// whoever tries it again while others type could write nothing at all after a while.
+    async fn spending<T>(
+        &self,
+        bytes: usize,
+        change: impl Future<Output = Result<Option<T>, AppError>>,
+    ) -> Result<Option<T>, AppError> {
         let spent = self.room.spend(bytes);
-        spent.map_err(|wait| AppError::RateLimited { wait })
+        spent.map_err(|wait| AppError::RateLimited { wait })?;
+        let changed = change.await;
+        if has_changed_nothing(&changed) {
+            self.room.give_back(bytes);
+        }
+        changed
     }
 
     /// The last look at what the caller may do. After this there is nothing to wait for but the version that is
@@ -255,6 +267,16 @@ impl<'a> Writing<'a> {
         Ok(self.store.capture_revision(body, made.await?).await?)
     }
 
+    /// The version stays if that fails: it only has a text that was on the page. What became of the change is the answer
+    /// all the same.
+    async fn take_back(&self, kept: Kept) {
+        let forgotten = self.store.forget_revision(self.page.body(), kept).await;
+        if let Err(error) = forgotten {
+            let page = self.id().0;
+            tracing::warn!(error = ?anyhow::Error::from(error), ?page, "a version stays that was kept for nothing");
+        }
+    }
+
     /// Gives a plan to the room. `None`: the page is another version than the one that it was made for.
     async fn edit(&self, plan: impl FnOnce(Tell) -> Plan) -> Result<Option<BodyPoint>, AppError> {
         let (tell, told) = oneshot::channel();
@@ -275,6 +297,23 @@ impl<'a> Writing<'a> {
             (Err(_), refusal) => Err(refused(refusal, Reached::Nothing)),
         }
     }
+}
+
+/// Whether it is certain that the page is as it was. If it is not, a version from before the change has to stay: it may
+/// be the way back.
+fn has_changed_nothing<T>(changed: &Result<Option<T>, AppError>) -> bool {
+    match changed {
+        Ok(at) => at.is_none(),
+        Err(AppError::Database(DbError::OutcomeUnknown(_))) => false,
+        Err(_) => true,
+    }
+}
+
+/// What the room would refuse in any case, before a version is kept for it.
+fn check_replacement(have: &[Block], wanted: &[Block]) -> Result<(), AppError> {
+    let fits = check_blocks(have.len(), wanted.len());
+    fits.map_err(|why| refused(why, Reached::Nothing))?;
+    check_new(have, wanted).map_err(|error| unwritable(&error))
 }
 
 /// Hears what became of a plan.
