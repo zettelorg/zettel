@@ -37,6 +37,7 @@ import type {
   TokenActivityId,
   TrashCursor,
   UserId,
+  VersionId,
   WorkspaceEvent,
   WorkspaceId,
   WorkspaceSlug,
@@ -67,6 +68,7 @@ export interface WireIds {
   TagId: TagId;
   TokenActivityId: TokenActivityId;
   UserId: UserId;
+  VersionId: VersionId;
   WorkspaceId: WorkspaceId;
 }
 
@@ -134,7 +136,7 @@ const shapes = {
   // The form alone: whether the month has that day is for whoever read it from somebody's typing.
   Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
-  // A version of a page, as a test holds one: 24 bytes in hex.
+  // The server makes every one. Here it is only what a test's server answers with.
   PageVersion: /^[0-9a-f]{48}$/,
   Position: /^[0-9A-Za-z]{2,200}$/,
   PublicLinkSecret: token,

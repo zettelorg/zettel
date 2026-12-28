@@ -1,6 +1,7 @@
 //! From blocks to nodes of the document.
 
 use std::collections::HashSet;
+use std::slice;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, Inline, Mark, TableCell,
@@ -84,6 +85,43 @@ pub fn write(blocks: &[Block]) -> Result<Vec<Node>, WriteError> {
     blocks
         .map(|(place, block)| node(place, block, &threads))
         .collect()
+}
+
+/// Finds what [`replace`](super::replace()) would refuse in any case, from the blocks of a page alone: content that
+/// can only be read, and is not on the page. It says nothing about what a merge or another version has left there.
+///
+/// # Errors
+///
+/// For the first block with such content.
+pub fn check_new(current: &[Block], wanted: &[Block]) -> Result<(), WriteError> {
+    let known: HashSet<(&str, &str)> = current.iter().filter_map(only_read).collect();
+    let threads_there = threads(current);
+    for (place, block) in wanted.iter().enumerate() {
+        let has_comments = !threads(slice::from_ref(block)).is_subset(&threads_there);
+        if !has_comments && only_read(block).is_none() {
+            continue;
+        }
+        // As it would be on the page: a comment on no text is none.
+        let block = canonical(slice::from_ref(block));
+        let content = block.iter().find_map(only_read);
+        if let Some((name, _)) = content.filter(|content| !known.contains(content)) {
+            let name = name.to_owned();
+            return Err(ReadOnly::Unsupported { name }.at(place));
+        }
+        if !threads(&block).is_subset(&threads_there) {
+            return Err(ReadOnly::Comment.at(place));
+        }
+    }
+    Ok(())
+}
+
+/// The name and the text of a block that this version does not know.
+fn only_read(block: &Block) -> Option<(&str, &str)> {
+    if let BlockContent::Unsupported { name, text } = &block.content {
+        Some((name, text))
+    } else {
+        None
+    }
 }
 
 pub(super) fn node(place: usize, block: &Block, threads: &Threads<'_>) -> Result<Node, WriteError> {

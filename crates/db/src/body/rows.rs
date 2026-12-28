@@ -18,6 +18,8 @@ pub(super) struct RowColumns<'a> {
     seqs: Vec<i64>,
     data: Vec<&'a [u8]>,
     authors: Vec<Option<Uuid>>,
+    vias: Vec<Option<&'static str>>,
+    tokens: Vec<Option<Uuid>>,
 }
 
 impl<'a> RowColumns<'a> {
@@ -28,6 +30,8 @@ impl<'a> RowColumns<'a> {
         self.seqs.push(seq_column(row.seq));
         self.data.push(row.update.as_bytes());
         self.authors.push(row.author.map(|author| author.0));
+        self.vias.push(row.through.map(|it| it.via.as_str()));
+        self.tokens.push(row.through.map(|it| it.token.0));
         Ok(())
     }
 
@@ -41,9 +45,14 @@ impl<'a> RowColumns<'a> {
             return Ok(());
         }
         sqlx::query(
-            "INSERT INTO page_doc_update (workspace_id, page_id, generation, seq, data, author_id, writer)
-             SELECT u.*, $7
-               FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::bigint[], $5::bytea[], $6::uuid[]) AS u",
+            // A token can be gone by now, and its name with it.
+            "INSERT INTO page_doc_update (workspace_id, page_id, generation, seq, data, author_id, writer, via,
+                                          token_name)
+             SELECT u.workspace_id, u.page_id, u.generation, u.seq, u.data, u.author_id, $7, u.via,
+                    (SELECT t.name FROM api_tokens t WHERE t.workspace_id = u.workspace_id AND t.id = u.token_id)
+               FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::bigint[], $5::bytea[], $6::uuid[], $8::text[],
+                           $9::uuid[])
+                      AS u (workspace_id, page_id, generation, seq, data, author_id, via, token_id)",
         )
         .bind(self.workspaces)
         .bind(self.pages)
@@ -52,6 +61,8 @@ impl<'a> RowColumns<'a> {
         .bind(self.data)
         .bind(self.authors)
         .bind(writer.epoch().0)
+        .bind(self.vias)
+        .bind(self.tokens)
         .execute(conn)
         .await?;
         Ok(())

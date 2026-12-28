@@ -122,7 +122,7 @@ async fn text_from_before_the_page_was_renamed_gets_into_the_index() -> Result<(
     assert!(project(&server, page, at(last, 1), text(&["a"])).await?);
     server
         .run(
-            "UPDATE pages SET title = 'New', updated_at = '2027-01-01 12:00Z' WHERE id = $1",
+            "UPDATE pages SET title = 'New', updated_at = '2027-01-01 12:00Z', edited_by = id WHERE id = $1",
             page,
         )
         .await?;
@@ -131,6 +131,10 @@ async fn text_from_before_the_page_was_renamed_gets_into_the_index() -> Result<(
     let projected = marks(&server, page).await?;
     assert_eq!(projected.0, renamed.0);
     assert_ne!(projected.1, renamed.1);
+    // The last edit is still the new title.
+    let same = "SELECT 1::text FROM pages WHERE id = $1::uuid AND edited_by = id";
+    let same = server.test_db.texts(same, &[&page.0.to_string()]).await?;
+    assert_eq!(same.len(), 1);
     server.close().await
 }
 

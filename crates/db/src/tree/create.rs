@@ -9,6 +9,7 @@ use super::announce::announce_new;
 use super::order::position_in;
 use super::read::read_page;
 use crate::access::list_in;
+use crate::editor::edited_by_caller;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
 
@@ -46,6 +47,7 @@ pub(super) async fn insert(
     .bind(tx.scope().user_id().0)
     .execute(tx.conn())
     .await?;
+    edited_by_caller(tx, &[draft.id]).await?;
     Ok(list)
 }
 

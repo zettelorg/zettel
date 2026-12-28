@@ -12,6 +12,9 @@
 //! | the numbers of the items of lists          | [`ListNumbers`]                       |
 //! | the content of a copy of a page            | [`copy_of()`]                         |
 //! | how much a change is about, for a person   | [`Extent`]                            |
+//! | what is different in two versions          | [`compare()`]                         |
+//! | an older version, for the page to have it  | [`bring_back()`]                      |
+//! | how long the text is, for a person         | [`count_letters()`]                   |
 //! | how much memory blocks take                | [`held()`]                            |
 //! | how much a page takes that has them        | [`weigh()`], [`weigh_json()`]         |
 //!
@@ -49,8 +52,10 @@
 //! - An id is used once. The second block with it gets a new one.
 
 mod align;
+mod bring_back;
 mod change_line;
 mod change_table;
+mod compare;
 mod copy;
 mod difference;
 mod extent;
@@ -77,8 +82,10 @@ pub(crate) use lines::lines;
 pub(crate) use outline::canonical;
 pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
+pub use bring_back::bring_back;
+pub use compare::compare;
 pub use copy::{Copies, copy_of};
-pub use extent::Extent;
+pub use extent::{Extent, count_letters};
 pub use lines::lines_mut;
 pub use links::{Links, links};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};
@@ -88,4 +95,4 @@ pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;
 pub use weight::{weigh, weigh_json};
-pub use write::{WriteError, write};
+pub use write::{WriteError, check_new, write};

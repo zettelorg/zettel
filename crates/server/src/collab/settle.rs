@@ -7,13 +7,14 @@
 use std::sync::Arc;
 
 use tokio::sync::OwnedSemaphorePermit;
+use zettel_api::VersionCause;
 use zettel_collab::{
     CloseReason, Generation, LogEntry, LogSeq, Position, SettleNews, SettleWish, SnapshotNews,
     StateVector, StoredBody, StoredUpdate,
 };
 use zettel_db::DbError;
 use zettel_db::body::{
-    BodyRef, NewRevision, NewSnapshot, Opened, PageContent, Projection, ReadBody, RevisionCause,
+    BodyRef, NewRevision, NewSnapshot, Opened, PageContent, Projection, ReadBody,
 };
 use zettel_doc::blocks::read;
 use zettel_doc::engine::{
@@ -269,10 +270,10 @@ async fn store_content(
     };
     let revision = NewRevision {
         at,
-        cause: RevisionCause::Auto,
+        cause: VersionCause::Auto,
         content,
     };
-    rooms.store.capture_revision(body, revision).await
+    rooms.store.capture_revision(body, revision).await.map(drop)
 }
 
 async fn store_snapshot(

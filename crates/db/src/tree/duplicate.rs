@@ -22,6 +22,7 @@ use super::{Container, LivePage, relabel};
 use crate::access::list_in;
 use crate::body::Writer;
 use crate::codec::decode;
+use crate::editor::edited_by_caller;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
 
@@ -108,6 +109,8 @@ async fn copy_below(
     .bind(source.page_id().0)
     .execute(tx.conn())
     .await?;
+    let copies: Vec<PageId> = plan.pages().into_values().collect();
+    edited_by_caller(tx, &copies).await?;
     if usize::try_from(made.rows_affected()).ok() != Some(plan.below().len()) {
         let error = anyhow::anyhow!("a page to copy has a parent that is not copied");
         return Err(DbError::Internal(error));

@@ -87,6 +87,7 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
       icon: null,
       level: "full",
       updated_at: testTime("2026-12-20T10:00:00Z"),
+      edited_by: null,
       ...changes,
     },
     state: { state: "live" },

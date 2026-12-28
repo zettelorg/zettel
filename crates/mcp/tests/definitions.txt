@@ -826,7 +826,7 @@ recovered first.
 === find_tools
 Finds tools of Zettel by what they do, also the trash and who can see a page, or tells everything about one by its name.
 
-There are tools about: audit, favorites, files, groups, invites, members, pages, search, sharing, spaces, tags, tokens, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
+There are tools about: audit, favorites, files, groups, invites, members, pages, search, sharing, spaces, tags, tokens, versions, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -995,6 +995,61 @@ For a program that wants to know what it may do. `forbidden`: a person at a brow
   "additionalProperties": false,
   "properties": {},
   "required": [],
+  "type": "object"
+}
+
+=== get_version
+Gets an older version of a page as blocks.
+
+Its pictures and files are still files of the page.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
+=== get_version_changes
+Compares an older version of a page with the one before it, or with the page now, block by block.
+
+Blocks belong together as they do when the version is restored. `page_damaged`: the content of the page cannot be
+read now.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    },
+    "with": {
+      "description": "`before`, also if left out: what the version before it has become in this one. `now`: what this one has become since",
+      "enum": [
+        "before",
+        "now"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
   "type": "object"
 }
 
@@ -1377,6 +1432,38 @@ Lists what the caller can see of the trash, newest first and 500 pages at a time
   "type": "object"
 }
 
+=== list_versions
+Lists up to 50 older versions of a page, newest first.
+
+The first one is kept some seconds after the first words. Then one is kept about every ten minutes while people write,
+when all have left, and before something replaces the text. As they get older fewer and fewer are left, but for the
+newest one and those with a name. A page in the trash is `not_found` here.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "before": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "maxLength": 48,
+      "minLength": 48,
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === move_page
 Moves a page, and everything below it, to another place.
 
@@ -1617,6 +1704,29 @@ read; the last version that can is at `recovery`. `conflict`: the page is too la
   "type": "object"
 }
 
+=== read_version
+Reads an older version of a page as Markdown.
+
+Pages and people in it are called what the caller can see today. `conflict`: the version is too large for Markdown.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
 === rebuild_search
 Makes the search index of the workspace anew, in the background.
 
@@ -1697,6 +1807,49 @@ provider fills this one, so that nobody can rename it here.
   },
   "required": [
     "group_id",
+    "destination",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== rename_version
+Gives an older version of a page a name, or takes the name away.
+
+A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the
+hour.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "oneOf": [
+        {
+          "description": "`null` takes the name away, which has to be said: the version may be deleted then.\nWhat somebody calls a version of a page: a single line. White space around it is removed. Two versions\nmay have the same one.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id",
     "destination",
     "name"
   ],
@@ -1936,6 +2089,37 @@ It is like `restore_page`, but it agrees that other people can see the page afte
     "page_id",
     "consequence",
     "body"
+  ],
+  "type": "object"
+}
+
+=== restore_version
+Puts the text of a page back as an older version has it.
+
+What is there now is kept as a version first, which is in `kept`: restore that one to undo this. People who have the
+page open see it at once, and what they type meanwhile stays. The title does not change. `page_damaged`: the
+content of the page has to be recovered first. `payload_too_large`: the page would get too large. `page_busy`
+(429): nothing was changed, and the same can be sent again.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id",
+    "destination"
   ],
   "type": "object"
 }
@@ -2604,7 +2788,7 @@ colours and comments. People who have the page open see it at once, and what the
 `body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`
 also for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.
 `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
-or the page would get too large. `page_busy`: nothing was changed, and the same can be sent again.
+or the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
@@ -2733,7 +2917,7 @@ It answers once the change is stored. People who have the page open see it at on
 type meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`
 also for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its
 content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
-get too large. `page_busy`: nothing was changed, and the same can be sent again.
+get too large. `page_busy` (429): nothing was changed, and the same can be sent again.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {

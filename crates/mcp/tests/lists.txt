@@ -31,7 +31,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, a space, tools=core: 15 tools, 14517 characters
+=== write, a space, tools=core: 15 tools, 14533 characters
 change_page
 create_page
 find_tools
@@ -48,7 +48,7 @@ search_pages
 trash_page
 write_page
 
-=== write, a space, tools=all: 31 tools, 22468 characters
+=== write, a space, tools=all: 37 tools, 25767 characters
 change_page
 copy_files
 create_page
@@ -60,6 +60,8 @@ get_page_blocks
 get_page_recovery
 get_space_audience
 get_token
+get_version
+get_version_changes
 list_favorites
 list_files
 list_page_backlinks
@@ -71,9 +73,13 @@ list_tagged_pages
 list_tags
 list_tags_on_page
 list_trashed_pages
+list_versions
 move_page
 read_page
+read_version
+rename_version
 restore_page
+restore_version
 search_pages
 tag_page
 trash_page
@@ -119,7 +125,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, the workspace, tools=core: 15 tools, 14555 characters
+=== write, the workspace, tools=core: 15 tools, 14571 characters
 change_page
 create_page
 find_tools
@@ -136,7 +142,7 @@ search_pages
 trash_page
 write_page
 
-=== write, the workspace, tools=all: 38 tools, 25465 characters
+=== write, the workspace, tools=all: 44 tools, 28764 characters
 change_page
 change_tag
 copy_files
@@ -152,6 +158,8 @@ get_page_recovery
 get_space_access
 get_space_audience
 get_token
+get_version
+get_version_changes
 get_workspace
 list_favorites
 list_files
@@ -166,9 +174,13 @@ list_tagged_pages
 list_tags
 list_tags_on_page
 list_trashed_pages
+list_versions
 move_page
 read_page
+read_version
+rename_version
 restore_page
+restore_version
 search_pages
 tag_page
 trash_page
@@ -176,7 +188,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== full, the workspace, tools=core: 24 tools, 20510 characters
+=== full, the workspace, tools=core: 24 tools, 20526 characters
 change_page
 change_space
 create_page
@@ -202,7 +214,7 @@ set_space_access
 trash_page
 write_page
 
-=== full, the workspace, tools=all: 47 tools, 31420 characters
+=== full, the workspace, tools=all: 53 tools, 34719 characters
 change_page
 change_space
 change_tag
@@ -221,6 +233,8 @@ get_page_recovery
 get_space_access
 get_space_audience
 get_token
+get_version
+get_version_changes
 get_workspace
 inherit_page_access
 list_favorites
@@ -236,11 +250,15 @@ list_tagged_pages
 list_tags
 list_tags_on_page
 list_trashed_pages
+list_versions
 move_page
 move_page_changing_access
 read_page
+read_version
+rename_version
 restore_page
 restore_page_changing_access
+restore_version
 restrict_page
 search_pages
 set_page_access
@@ -251,7 +269,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== admin, the workspace, tools=core: 34 tools, 26762 characters
+=== admin, the workspace, tools=core: 34 tools, 26778 characters
 add_group_member
 change_member_role
 change_page
@@ -287,7 +305,7 @@ set_space_access
 trash_page
 write_page
 
-=== admin, the workspace, tools=all: 60 tools, 38791 characters
+=== admin, the workspace, tools=all: 66 tools, 42090 characters
 add_group_member
 change_member_role
 change_page
@@ -313,6 +331,8 @@ get_search_state
 get_space_access
 get_space_audience
 get_token
+get_version
+get_version_changes
 get_workspace
 inherit_page_access
 list_audit
@@ -330,15 +350,19 @@ list_tagged_pages
 list_tags
 list_tags_on_page
 list_trashed_pages
+list_versions
 move_page
 move_page_changing_access
 read_page
+read_version
 rebuild_search
 remove_group_member
 rename_group
+rename_version
 rename_workspace
 restore_page
 restore_page_changing_access
+restore_version
 restrict_page
 search_pages
 set_page_access

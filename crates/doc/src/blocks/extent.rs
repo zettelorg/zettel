@@ -5,10 +5,11 @@ use std::ops::Range;
 
 use zettel_api::{Block, BlockContent, Inline, Mark, PageId};
 
-use super::align::{align, comparable};
+use super::compare::{Fate, fates};
 use super::difference::{Gap, Unit, difference};
 use super::lines::{lines, lines_mut};
 use super::outline::canonical;
+use super::sequence::Pair;
 use super::write::threads;
 
 /// How a page differs from another version of it. Each block is counted once at most: one that has moved
@@ -46,37 +47,35 @@ impl Extent {
     #[must_use]
     pub fn between(have: &[Block], want: &[Block]) -> Self {
         let (have, want) = (canonical(have), canonical(want));
-        let found = align(&have, &want, |_| true);
         let mut extent = Self {
             blocks: have.len(),
             comments_gone: threads(&have).difference(&threads(&want)).count(),
             ..Self::default()
         };
-        let mut is_gone = vec![true; have.len()];
-        let mut stays = vec![false; want.len()];
-        for pair in &found.stay {
-            stays[pair.want] = true;
-        }
-        for (index, partner) in found.partner.iter().enumerate() {
-            let Some(partner) = *partner else {
-                extent.new += 1;
-                extent.links_new += Things::of(&want[index].content).links.len();
-                continue;
-            };
-            is_gone[partner] = false;
-            let (before, after) = (&have[partner], &want[index]);
-            if !is_same(before, after) {
-                extent.changed += 1;
-                extent.letters_gone += letters_gone(before, after);
-                extent.compare(before, after);
-            } else if !stays[index] {
-                extent.moved += 1;
+        for fate in fates(&have, &want) {
+            match fate {
+                Fate::Same(_) => {}
+                Fate::Moved(_) => extent.moved += 1,
+                Fate::Added { want: at } => {
+                    extent.new += 1;
+                    extent.links_new += Things::of(&want[at].content).links.len();
+                }
+                Fate::Changed(Pair {
+                    have: old,
+                    want: new,
+                }) => {
+                    let (before, after) = (&have[old], &want[new]);
+                    extent.changed += 1;
+                    extent.letters_gone += letters_gone(before, after);
+                    extent.compare(before, after);
+                }
+                Fate::Removed { have: at } => {
+                    let content = &have[at].content;
+                    extent.gone += 1;
+                    extent.letters_gone += letters(content).count();
+                    extent.things_gone += Things::of(content).count();
+                }
             }
-        }
-        for (block, _) in have.iter().zip(is_gone).filter(|(_, is_gone)| *is_gone) {
-            extent.gone += 1;
-            extent.letters_gone += letters(&block.content).count();
-            extent.things_gone += Things::of(&block.content).count();
         }
         extent
     }
@@ -98,8 +97,12 @@ impl Extent {
     }
 }
 
-fn is_same(have: &Block, want: &Block) -> bool {
-    have.indent == want.indent && comparable(&have.content) == comparable(&want.content)
+/// How many letters somebody has written on a page. Titles of pages and names of people do not count, as in
+/// [`Extent::letters_gone`].
+#[must_use]
+pub fn count_letters(blocks: &[Block]) -> usize {
+    let letters = blocks.iter().map(|block| letters(&block.content).count());
+    letters.sum()
 }
 
 /// What somebody has written in a block: its lines, code, the description of a picture, the name of a file.

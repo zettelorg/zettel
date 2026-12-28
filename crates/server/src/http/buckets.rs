@@ -58,8 +58,15 @@ impl<K: Clone + Eq + Hash> Buckets<K> {
     }
 
     pub(crate) fn give_back(&self, key: &K) {
+        self.give_back_many(key, 1);
+    }
+
+    /// Puts back what [`take_many`](Self::take_many) took for the same `amount`.
+    pub(crate) fn give_back_many(&self, key: &K, amount: u32) {
+        let taken = self.rate.refill * amount.min(self.rate.size);
         if let Some(full_at) = self.lock().get_mut(key) {
-            *full_at -= self.rate.refill;
+            // A clock that has not run for so long has nothing before its start. The bucket only stays emptier then.
+            *full_at = full_at.checked_sub(taken).unwrap_or(*full_at);
         }
     }
 
@@ -159,5 +166,11 @@ mod tests {
         // It would never fit, and somebody waits for an answer.
         assert_eq!(buckets.take_many(&"ben", 100, now), Ok(()));
         assert_eq!(buckets.take(&"ben", now), Err(seconds(10)));
+        // As much as it took comes back, and not as much as was asked for.
+        buckets.give_back_many(&"ben", 100);
+        assert_eq!(buckets.take_many(&"ben", 3, now), Ok(()));
+        buckets.give_back_many(&"ben", 2);
+        assert_eq!(buckets.take_many(&"ben", 3, now), Err(seconds(10)));
+        assert_eq!(buckets.take_many(&"ben", 2, now), Ok(()));
     }
 }

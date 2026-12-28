@@ -1,0 +1,260 @@
+/* The blocks of a page for reading, in the design "Still": the look that the editor gives them in
+   `editor/editor.css`, without anything that is for writing. Every length that depends on the side
+   text begins on is logical, so a right-to-left block mirrors. */
+@layer components {
+  .rb {
+    --rb-step: 1.5rem;
+    --rb-gap: 0.6rem;
+    --rb-pad: 0.875rem;
+    font-size: 1rem;
+    line-height: 1.65;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .rb-blk {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: flex-start;
+    margin-block-start: var(--rb-gap);
+    padding-inline-start: calc(var(--rb-indent, 0) * var(--rb-step));
+  }
+
+  /* The text begins where its side does: the room above a first heading is for what is above it. */
+  .rb > .rb-blk:first-child {
+    margin-block-start: 0;
+  }
+
+  .rb-text {
+    flex: 1;
+    min-width: 0;
+    /* A block without words keeps the room of its line. */
+    min-block-size: 1lh;
+    white-space: pre-wrap;
+  }
+
+  .rb-blk[data-kind="heading"] {
+    font-weight: 650;
+    letter-spacing: var(--tracking-title);
+    line-height: 1.25;
+    margin-block-start: calc(var(--rb-gap) * 3.2);
+  }
+
+  .rb-blk[data-level="1"] {
+    font-size: 1.75rem;
+    margin-block-start: calc(var(--rb-gap) * 4);
+  }
+
+  .rb-blk[data-level="2"] {
+    font-size: 1.375rem;
+  }
+
+  .rb-blk[data-level="3"] {
+    font-size: 1.125rem;
+    line-height: 1.3;
+    margin-block-start: calc(var(--rb-gap) * 2.4);
+  }
+
+  /* Lists: the mark is drawn, and is no part of the text. */
+  .rb-blk[data-kind="bulleted"]::before,
+  .rb-blk[data-kind="numbered"]::before {
+    flex: none;
+    min-width: 1.5em;
+    color: var(--ink-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rb-blk[data-kind="bulleted"]::before {
+    content: "•";
+    text-align: center;
+  }
+
+  .rb-blk[data-kind="bulleted"][data-depth="1"]::before {
+    content: "◦";
+  }
+
+  .rb-blk[data-kind="bulleted"][data-depth="2"]::before {
+    content: "▪";
+  }
+
+  .rb-blk[data-kind="numbered"]::before {
+    content: attr(data-number) ".";
+    padding-inline-end: 0.4em;
+    text-align: end;
+  }
+
+  .rb-blk[data-kind="bulleted"],
+  .rb-blk[data-kind="numbered"],
+  .rb-blk[data-kind="todo"] {
+    margin-block-start: calc(var(--rb-gap) * 0.4);
+  }
+
+  /* What stands in front of a to-do, a toggle and a callout. */
+  .rb-check,
+  .rb-twist,
+  .rb-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    user-select: none;
+  }
+
+  .rb-check {
+    width: 1rem;
+    height: 1rem;
+    margin-block-start: 0.32em;
+    margin-inline-end: 0.625rem;
+    border: 1.5px solid var(--ink-faint);
+    border-radius: var(--radius-xs);
+    background: var(--canvas);
+    color: transparent;
+  }
+
+  .rb-check[data-done] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .rb-blk[data-done] > .rb-text {
+    color: var(--ink-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--line-strong);
+  }
+
+  .rb-blk[data-kind="toggle"] {
+    font-weight: 600;
+  }
+
+  .rb-twist {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-block-start: 0.2em;
+    margin-inline-end: 0.25rem;
+    color: var(--ink-muted);
+  }
+
+  /* Quotes and callouts hold the blocks below them. The page is a flat list, so each of those
+     draws its own part of the box: `looks.ts` says which. */
+  .rb-blk[data-kind="callout"],
+  .rb-blk[data-kind="quote"],
+  .rb-blk[data-frame] {
+    --rb-frame-bg: var(--tag-grey-bg);
+    --rb-frame-ink: var(--tag-grey-ink);
+  }
+
+  .rb-blk[data-color="blue"],
+  .rb-blk[data-frame-color="blue"] {
+    --rb-frame-bg: var(--tag-blue-bg);
+    --rb-frame-ink: var(--tag-blue-ink);
+  }
+
+  .rb-blk[data-color="green"],
+  .rb-blk[data-frame-color="green"] {
+    --rb-frame-bg: var(--tag-green-bg);
+    --rb-frame-ink: var(--tag-green-ink);
+  }
+
+  .rb-blk[data-color="amber"],
+  .rb-blk[data-frame-color="amber"] {
+    --rb-frame-bg: var(--tag-amber-bg);
+    --rb-frame-ink: var(--tag-amber-ink);
+  }
+
+  .rb-blk[data-color="rose"],
+  .rb-blk[data-frame-color="rose"] {
+    --rb-frame-bg: var(--tag-rose-bg);
+    --rb-frame-ink: var(--tag-rose-ink);
+  }
+
+  .rb-blk[data-color="violet"],
+  .rb-blk[data-frame-color="violet"] {
+    --rb-frame-bg: var(--tag-violet-bg);
+    --rb-frame-ink: var(--tag-violet-ink);
+  }
+
+  .rb-blk[data-kind="callout"]::after,
+  .rb-blk[data-kind="quote"]::after,
+  .rb-blk[data-frame]::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset-block: 0;
+    inset-inline: calc(var(--rb-frame-indent, var(--rb-indent, 0)) * var(--rb-step)) 0;
+    pointer-events: none;
+  }
+
+  /* A block inside a frame reaches up to the one before it, so the fill has no gaps. */
+  .rb-blk[data-frame]::after {
+    inset-block-start: calc(-1 * var(--rb-gap) - 1px);
+  }
+
+  .rb-blk[data-kind="callout"],
+  .rb-blk[data-frame="callout"] {
+    padding-inline-end: var(--rb-pad);
+  }
+
+  .rb-blk[data-kind="callout"] {
+    padding-block: 0.75rem;
+    padding-inline-start: calc(var(--rb-indent, 0) * var(--rb-step) + var(--rb-pad));
+  }
+
+  .rb-blk[data-kind="callout"]::after,
+  .rb-blk[data-frame="callout"]::after {
+    background: var(--rb-frame-bg);
+  }
+
+  .rb-blk[data-kind="callout"]::after {
+    border-radius: var(--radius-md);
+  }
+
+  .rb-blk[data-kind="callout"][data-frame-open]::after {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .rb-blk[data-frame="callout"][data-frame-end] {
+    padding-block-end: 0.75rem;
+  }
+
+  .rb-blk[data-frame="callout"][data-frame-end]::after {
+    border-end-start-radius: var(--radius-md);
+    border-end-end-radius: var(--radius-md);
+  }
+
+  .rb-icon {
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-block-start: 0.28em;
+    margin-inline-end: 0.75rem;
+    color: var(--rb-frame-ink);
+    font-size: 1.125rem;
+    line-height: 1;
+  }
+
+  .rb-blk[data-kind="quote"],
+  .rb-blk[data-frame="quote"] {
+    color: var(--ink-muted);
+  }
+
+  .rb-blk[data-kind="quote"] {
+    padding-inline-start: calc(var(--rb-indent, 0) * var(--rb-step) + 1rem);
+  }
+
+  .rb-blk[data-kind="quote"]::after,
+  .rb-blk[data-frame="quote"]::after {
+    inline-size: 3px;
+    inset-inline-end: auto;
+    border-radius: 2px;
+    background: var(--line-strong);
+  }
+
+  .rb-divider {
+    flex: 1;
+    block-size: 1px;
+    margin-block: 0.625rem;
+    border: 0;
+    background: var(--line-strong);
+  }
+}
