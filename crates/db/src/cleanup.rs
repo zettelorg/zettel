@@ -33,7 +33,7 @@ pub(crate) struct Expired {
 
 /// The rows of `$table` with the key `$key`, once `$when` is true.
 macro_rules! expired {
-    ($what:literal, $table:literal, $key:literal, $when:literal) => {
+    ($what:literal, $table:literal, $key:literal, $when:expr) => {
         Expired {
             what: $what,
             sql: concat!(
@@ -78,7 +78,7 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
 /// `OF_WORKSPACE` in `removal.rs`.
-const ALL: [Expired; 9] = [
+const ALL: [Expired; 10] = [
     // When a session is over is also said in `principal.rs`.
     expired!(
         "sessions",
@@ -120,6 +120,16 @@ const ALL: [Expired; 9] = [
         "token_reads",
         "workspace_id, token_id, day",
         "day <= (now() AT TIME ZONE 'UTC')::date - 90"
+    ),
+    // Those that were asked for and whose link never came into the text. What stores the text removes the others.
+    expired!(
+        "previews of links that are on no page",
+        "link_previews",
+        "workspace_id, id",
+        concat!(
+            "NOT ",
+            crate::previews::life::shown_preview!("link_previews")
+        )
     ),
     expired!(
         "counts of what was fetched for previews",

@@ -3,6 +3,7 @@
 pub(crate) use std::net::{IpAddr, SocketAddr};
 pub(crate) use std::sync::Arc;
 
+pub(crate) use url::Url;
 pub(crate) use zettel_fetch::{Failure, Fetcher, Meter, Page, Rules, Schemes};
 pub(crate) use zettel_fetch_mock::{Internet, Reply};
 
@@ -18,13 +19,13 @@ pub(crate) fn at(address: &str, port: u16) -> SocketAddr {
     SocketAddr::new(ip(address), port)
 }
 
+pub(crate) fn link(text: &str) -> Url {
+    text.parse().unwrap()
+}
+
 /// `http` is fetched as well, so that most tests need no certificates.
 pub(crate) fn plain(allowed: &str) -> Rules {
-    Rules {
-        schemes: Schemes::HttpToo,
-        allowed: allowed.parse().unwrap(),
-        refused: Vec::new(),
-    }
+    Rules::new(Schemes::HttpToo, allowed.parse().unwrap(), Vec::new())
 }
 
 pub(crate) fn fetcher(internet: &Internet, rules: Rules) -> Fetcher {
@@ -37,7 +38,7 @@ pub(crate) async fn page(
     address: &str,
 ) -> Result<Page, Failure> {
     let meter = Meter::default();
-    fetcher(internet, rules).page(address, &meter).await
+    fetcher(internet, rules).page(link(address), &meter).await
 }
 
 pub(crate) fn titled(title: &str) -> Reply {
@@ -49,17 +50,17 @@ pub(crate) fn title(page: &Page) -> Option<String> {
 }
 
 /// `example.org` with a page on it.
-pub(crate) async fn example() -> Internet {
+pub(crate) fn example() -> Internet {
     let internet = Internet::new();
     internet.name("example.org", &[&[ip(SITE)]]);
     let reply = |_: &str| titled("An example");
-    internet.site(at(SITE, 80), reply).await.unwrap();
+    internet.site(at(SITE, 80), reply);
     internet
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_page_is_fetched() {
-    let internet = example().await;
+    let internet = example();
     let found = page(&internet, plain(""), "http://example.org/a").await;
     assert_eq!(title(&found.unwrap()).as_deref(), Some("An example"));
     assert_eq!(internet.looked_up(), ["example.org."]);

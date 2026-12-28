@@ -1,9 +1,7 @@
 //! The settings about previews.
 
 use anyhow::bail;
-use zettel_fetch::{Allowed, Fetcher, Rules, Schemes};
-
-use crate::config::ranges;
+use zettel_fetch::{Allowed, Fetcher, Rules, Schemes, ranges};
 
 /// Whether this server fetches what links lead to, and from where.
 #[derive(Debug, Clone)]
@@ -39,15 +37,11 @@ pub(crate) fn read(
         Ok(allowed) => allowed,
         Err(bad) => bail!("ZETTEL_LINK_PREVIEWS_ALLOW: {bad}"),
     };
-    const REFUSE: &str = "ZETTEL_LINK_PREVIEWS_REFUSE";
-    let refused = ranges(REFUSE, &var(REFUSE)?.unwrap_or_default())?;
-    let on = |schemes| {
-        LinkPreviews::On(Rules {
-            schemes,
-            allowed,
-            refused,
-        })
+    let refused = match ranges(&var("ZETTEL_LINK_PREVIEWS_REFUSE")?.unwrap_or_default()) {
+        Ok(refused) => refused,
+        Err(bad) => bail!("ZETTEL_LINK_PREVIEWS_REFUSE: {bad}"),
     };
+    let on = |schemes| LinkPreviews::On(Rules::new(schemes, allowed, refused));
     let word = var("ZETTEL_LINK_PREVIEWS")?;
     Ok(match word.as_deref().map(str::trim) {
         None | Some("on" | "true") => on(Schemes::OnlyHttps),
@@ -62,7 +56,7 @@ pub(crate) fn read(
 /// Says at the start what people who write here can have the server fetch, if it is more than what is public.
 pub(crate) fn tell(previews: &LinkPreviews) {
     match previews {
-        LinkPreviews::On(rules) if !rules.allowed.is_empty() => tracing::warn!(
+        LinkPreviews::On(rules) if !rules.allowed().is_empty() => tracing::warn!(
             "ZETTEL_LINK_PREVIEWS_ALLOW is set: whoever can write on a page of this server can have it fetch addresses in \
              its own network, and read the title, the description and the picture of what answers there"
         ),
@@ -94,8 +88,8 @@ mod tests {
             let vars = word.map(|word| ("ZETTEL_LINK_PREVIEWS", word));
             let found = match read_with(vars.as_slice()).unwrap() {
                 LinkPreviews::On(rules) => {
-                    assert!(rules.allowed.is_empty() && rules.refused.is_empty());
-                    Some(rules.schemes)
+                    assert!(rules.allowed().is_empty() && rules.refused().is_empty());
+                    Some(rules.schemes())
                 }
                 LinkPreviews::Off => None,
             };

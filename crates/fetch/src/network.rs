@@ -4,8 +4,17 @@ use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 
 use futures_util::future::BoxFuture;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpStream, lookup_host};
 use zettel_reach::Reachable;
+
+/// What a connection is to this crate: bytes in both directions.
+pub trait Line: AsyncRead + AsyncWrite + Unpin + Send {}
+
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Line for T {}
+
+/// A connection that is open. A test has one that needs no network and no time.
+pub type Connection = Box<dyn Line>;
 
 /// What a [`Fetcher`](crate::Fetcher) asks of the network. It decides nothing, and cannot connect to an address that
 /// nobody has looked at: a [`Reachable`] is made by the rules alone. A test has a network of its own, in which public
@@ -15,7 +24,7 @@ pub trait Network: std::fmt::Debug + Send + Sync {
     fn look_up<'a>(&'a self, name: &'a str) -> BoxFuture<'a, io::Result<Vec<IpAddr>>>;
 
     /// Connects to exactly this address.
-    fn connect(&self, to: Reachable) -> BoxFuture<'_, io::Result<TcpStream>>;
+    fn connect(&self, to: Reachable) -> BoxFuture<'_, io::Result<Connection>>;
 
     /// The address that this machine would connect from. `None` if there is no way there.
     fn own_address(&self, to: SocketAddr) -> Option<IpAddr>;
@@ -33,8 +42,11 @@ impl Network for System {
         })
     }
 
-    fn connect(&self, to: Reachable) -> BoxFuture<'_, io::Result<TcpStream>> {
-        Box::pin(TcpStream::connect(to.address()))
+    fn connect(&self, to: Reachable) -> BoxFuture<'_, io::Result<Connection>> {
+        Box::pin(async move {
+            let stream = TcpStream::connect(to.address()).await?;
+            Ok(Box::new(stream) as Connection)
+        })
     }
 
     fn own_address(&self, to: SocketAddr) -> Option<IpAddr> {

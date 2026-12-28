@@ -10,7 +10,7 @@ use anyhow::{Context as _, Result};
 use bytes::Bytes;
 use futures_util::stream;
 use sha2::{Digest as _, Sha256};
-use zettel_api::{AccessLevel, LinkHref, LinkPreview, PageId};
+use zettel_api::{AccessLevel, LinkHref, LinkPreview, PageId, PreviewSite, PreviewTitle, WebLink};
 use zettel_db::files::{Incoming, Sha256Hash, Stored};
 use zettel_db::previews::{
     AskedPreview, BusyWith, FoundPreview, LedTo, PreviewCost, PreviewJob, PreviewOutcome,
@@ -34,8 +34,8 @@ struct Stage {
 
 const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\nand so on";
 
-fn href(address: &str) -> LinkHref {
-    LinkHref::parse(address).unwrap()
+fn href(address: &str) -> WebLink {
+    LinkHref::parse(address).unwrap().web().unwrap()
 }
 
 impl Stage {
@@ -88,9 +88,10 @@ impl Stage {
         title: &str,
         picture: Option<&(Incoming, Stored)>,
     ) -> Result<(), DbError> {
+        let (site, title) = (PreviewSite::of("example.org"), PreviewTitle::of(title));
         let found = FoundPreview {
-            site: "example.org",
-            title: Some(title),
+            site: &site.context("no site").map_err(DbError::Internal)?,
+            title: title.as_ref(),
             description: None,
             picture: picture.map(|(incoming, stored)| (incoming, stored)),
         };

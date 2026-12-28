@@ -13,3 +13,5 @@ mod refused;
 mod sent;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod timing;

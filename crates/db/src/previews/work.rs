@@ -3,7 +3,7 @@
 use sqlx::FromRow;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, LinkHref, LinkPreviewId, PageId, UserId, WorkspaceId};
+use zettel_api::{AccessLevel, LinkPreviewId, PageId, UserId, WebLink, WorkspaceId};
 
 use super::{PreviewCost, PreviewOutcome};
 use crate::codec::decode;
@@ -13,6 +13,7 @@ use crate::write::{LockedTx, WorkspaceTx};
 use crate::{Db, DbError, Refusal};
 
 /// How many times a server may begin with one. If it never gets to the end, something there may be what stops it.
+/// A start that ended because the database was gone is given back (`Db::give_back_preview`), and does not count.
 pub const MOST_TRIES: i16 = 3;
 
 /// One that waits.
@@ -24,7 +25,7 @@ pub struct PreviewJob {
     pub(super) asked_by: UserId,
     /// Of the time that is meant: somebody may ask again once it is over.
     pub(super) asked_at: OffsetDateTime,
-    pub href: LinkHref,
+    pub href: WebLink,
 }
 
 impl PreviewJob {
@@ -123,6 +124,26 @@ impl Db {
             self.finish_preview(&job, PreviewOutcome::Failed, nothing)
                 .await?;
         }
+    }
+
+    /// Takes back that a server has begun with `job`, which waits still. For a start that came to nothing because
+    /// the database could not be reached: that says nothing about the link.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement fails.
+    pub async fn give_back_preview(&self, job: &PreviewJob) -> Result<(), DbError> {
+        // One row by its key, to a smaller number: nobody decides anything from it but the next claim.
+        sqlx::query(
+            "UPDATE link_previews SET tries = tries - 1
+              WHERE workspace_id = $1 AND id = $2 AND state = 'waiting' AND asked_at = $3 AND tries > 0",
+        )
+        .bind(job.workspace.0)
+        .bind(job.id.0)
+        .bind(job.asked_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Whether whoever asked can still edit the page, and it still waits. Nothing is fetched for anybody else.

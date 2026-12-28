@@ -1,6 +1,7 @@
 //! Previews of links from the request to what a reader sees, with an internet of the test's own.
 
 mod failing;
+mod life;
 mod turns;
 
 use std::net::{IpAddr, SocketAddr};
@@ -14,10 +15,10 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use zettel_api::{
     ApiErrorCode, Info, LinkPreview, LinkPreviewContent, LinkPreviewList, LinkPreviewState,
-    LinkPreviewUse, Offered, PageId,
+    LinkPreviewUse, Offered, PageId, PreviewDescription, PreviewTitle,
 };
 use zettel_db::Db;
-use zettel_fetch::{Fetcher, Rules, Schemes};
+use zettel_fetch::{Allowed, Fetcher, Rules, Schemes};
 use zettel_fetch_mock::{Internet, Reply};
 use zettel_server::{AppState, Config, LinkPreviews, run_previews};
 use zettel_test_support::TestDb;
@@ -47,10 +48,7 @@ struct Stage {
 impl Stage {
     /// A server that fetches from an internet with `example.org`, which answers with `reply`.
     async fn new(reply: impl Fn(&str) -> Reply + Send + Sync + 'static) -> Result<Self> {
-        let rules = Rules {
-            schemes: Schemes::HttpToo,
-            ..Rules::default()
-        };
+        let rules = Rules::new(Schemes::HttpToo, Allowed::default(), Vec::new());
         Self::with(LinkPreviews::On(rules), reply).await
     }
 
@@ -59,10 +57,6 @@ impl Stage {
         reply: impl Fn(&str) -> Reply + Send + Sync + 'static,
     ) -> Result<Self> {
         let db = TestDb::new().await?;
-        let world = World::create(&db).await?;
-        let internet = Internet::new();
-        internet.name("example.org", &[&[ip(SITE)]]);
-        internet.site(SocketAddr::new(ip(SITE), 80), reply).await?;
         let state = AppState::new(
             Db::from_pool(db.pool().clone()),
             Config {
@@ -70,15 +64,43 @@ impl Stage {
                 ..Config::for_tests()
             },
         );
-        let state = match link_previews {
-            LinkPreviews::On(rules) => {
+        let app = App::with_state(state.clone());
+        let rules = match link_previews {
+            LinkPreviews::On(rules) => Some(rules),
+            LinkPreviews::Off => None,
+        };
+        Self::on(db, (app, state), rules, reply).await
+    }
+
+    /// The same on a server whose pages can be written, so that it reads what links their text has.
+    async fn with_text(reply: impl Fn(&str) -> Reply + Send + Sync + 'static) -> Result<Self> {
+        let db = TestDb::new().await?;
+        let app = App::with_rooms(&db).await?;
+        let state = app.state()?.clone();
+        let rules = Rules::new(Schemes::HttpToo, Allowed::default(), Vec::new());
+        Self::on(db, (app, state), Some(rules), reply).await
+    }
+
+    /// `rules`: how the server of `app` fetches, from an internet with `example.org`. `None`: it does not.
+    async fn on(
+        db: TestDb,
+        (app, state): (App, AppState),
+        rules: Option<Rules>,
+        reply: impl Fn(&str) -> Reply + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let world = World::create(&db).await?;
+        let internet = Internet::new();
+        internet.name("example.org", &[&[ip(SITE)]]);
+        internet.site(SocketAddr::new(ip(SITE), 80), reply);
+        let state = match rules {
+            Some(rules) => {
                 state.with_fetcher(Fetcher::with_network(rules, Arc::new(internet.clone())))
             }
-            LinkPreviews::Off => state,
+            None => state,
         };
         let mut stage = Self {
             pages: PageWorld::create(&db, &world.a).await?,
-            app: App::with_state(state.clone()),
+            app,
             state,
             world,
             db,
@@ -147,6 +169,7 @@ impl Stage {
 
     async fn close(mut self) -> Result<()> {
         self.stop().await;
+        self.app.stop().await;
         self.db.close().await
     }
 }
@@ -179,9 +202,11 @@ async fn a_link_becomes_a_preview_for_everybody_who_reads_the_page() -> Result<(
         site,
         ..
     } = shown;
-    assert_eq!(title.as_deref(), Some("A title & more"));
-    assert_eq!(description.as_deref(), Some("<b>Bold</b> words"));
-    assert_eq!(site, "The Example");
+    let title = title.as_ref().map(PreviewTitle::as_str);
+    assert_eq!(title, Some("A title & more"));
+    let description = description.as_ref().map(PreviewDescription::as_str);
+    assert_eq!(description, Some("<b>Bold</b> words"));
+    assert_eq!(site.as_str(), "The Example");
     assert_eq!(stage.internet.requests().len(), 2);
 
     // A guest who reads the page sees it, and gets the picture from this server, as a picture and nothing else.

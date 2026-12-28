@@ -74,7 +74,13 @@ async fn one_that_never_ends_is_given_up() -> Result<()> {
     stage
         .ask(&stage.member, page, "https://example.org/")
         .await?;
-    stage.claim().await?;
+    // A start that the database ended says nothing about the link: given back, it is no try.
+    for _ in 0..3 * MOST_TRIES {
+        let job = stage.claim().await?;
+        stage.db.give_back_preview(&job).await?;
+    }
+    let seen = stage.seen(&stage.member, page).await?;
+    assert_eq!(seen[0].state, LinkPreviewState::Waiting);
     stage.close().await
 }
 

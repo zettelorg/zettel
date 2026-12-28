@@ -1,7 +1,10 @@
-//! An internet for tests: names lead to addresses, and addresses to servers on a free port of 127.0.0.1.
+//! An internet for tests: names lead to addresses, and addresses to servers that are tasks of the test.
 //!
 //! It answers whatever it is asked for, private addresses included, and writes down what that was. So a test sees
 //! what the client under test has kept away from, and not what somebody else has.
+//!
+//! A connection is a pipe in memory, so no test waits for the network of the machine, and one with a clock that
+//! stands still sees exactly the time that the client under test takes.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Error, ErrorKind, Result};
@@ -13,11 +16,15 @@ use futures_util::future::BoxFuture;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{
+    AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, duplex,
+};
 use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
-use zettel_fetch::{Network, Reachable};
+use zettel_fetch::{Connection, Network, Reachable};
+
+/// How much a pipe holds before whoever writes has to wait for the other side.
+const PIPE_BYTES: usize = 64 * 1024;
 
 /// What a site sends back.
 #[derive(Debug, Clone)]
@@ -57,12 +64,20 @@ impl Reply {
 
 type Site = Arc<dyn Fn(&str) -> Reply + Send + Sync>;
 
+/// A server at an address.
+#[derive(Clone)]
+struct Server {
+    tls: Option<TlsAcceptor>,
+    reply: Site,
+}
+
 #[derive(Default)]
 struct State {
     /// What each name leads to, one answer after the other. The last one stays.
     names: BTreeMap<String, VecDeque<Vec<IpAddr>>>,
-    /// Where the server for an address really is.
-    servers: BTreeMap<SocketAddr, SocketAddr>,
+    /// How long whoever asks for a name waits for the answer.
+    slow: BTreeMap<String, Duration>,
+    servers: BTreeMap<SocketAddr, Server>,
     own: Option<IpAddr>,
     looked_up: Vec<String>,
     connected: Vec<SocketAddr>,
@@ -104,25 +119,22 @@ impl Internet {
             .insert(name.to_owned(), answers.collect());
     }
 
+    /// Has whoever asks for `name` wait this long for the answer, as if its own name servers were slow.
+    pub fn slow_name(&self, name: &str, wait: Duration) {
+        self.state().slow.insert(name.to_owned(), wait);
+    }
+
     /// Puts a server at an address. `reply` gets the path that is asked for.
-    ///
-    /// # Errors
-    ///
-    /// Fails if there is no free port.
-    pub async fn site(
-        &self,
-        at: SocketAddr,
-        reply: impl Fn(&str) -> Reply + Send + Sync + 'static,
-    ) -> Result<()> {
-        self.serve(at, None, Arc::new(reply)).await
+    pub fn site(&self, at: SocketAddr, reply: impl Fn(&str) -> Reply + Send + Sync + 'static) {
+        self.serve(at, None, Arc::new(reply));
     }
 
     /// The same with TLS, and a certificate for `name` that only [`Internet::trust`] knows.
     ///
     /// # Errors
     ///
-    /// Fails if there is no free port, or no certificate can be made.
-    pub async fn tls_site(
+    /// Fails if no certificate can be made.
+    pub fn tls_site(
         &self,
         at: SocketAddr,
         name: &str,
@@ -140,33 +152,29 @@ impl Internet {
         let config = config.with_single_cert(vec![certificate.clone()], key);
         self.state().certificates.push(certificate);
         let acceptor = TlsAcceptor::from(Arc::new(config.map_err(Error::other)?));
-        self.serve(at, Some(acceptor), Arc::new(reply)).await
+        self.serve(at, Some(acceptor), Arc::new(reply));
+        Ok(())
     }
 
-    async fn serve(&self, at: SocketAddr, tls: Option<TlsAcceptor>, reply: Site) -> Result<()> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let address = listener.local_addr()?;
+    fn serve(&self, at: SocketAddr, tls: Option<TlsAcceptor>, reply: Site) {
+        self.state().servers.insert(at, Server { tls, reply });
+    }
+
+    /// The other end of a connection to `server`, which a task of this internet answers on.
+    fn open(&self, server: Server) -> DuplexStream {
+        let (ours, theirs) = duplex(PIPE_BYTES);
         let internet = self.clone();
-        let mut state = self.state();
-        state.servers.insert(at, address);
-        state.tasks.spawn(async move {
-            let mut open = JoinSet::new();
-            while let Ok((stream, _)) = listener.accept().await {
-                let (internet, tls) = (internet.clone(), tls.clone());
-                let reply = Arc::clone(&reply);
-                open.spawn(async move {
-                    // Whoever breaks off is no failure of the server.
-                    let _ = match tls {
-                        None => internet.answer(stream, &reply).await,
-                        Some(tls) => match tls.accept(stream).await {
-                            Ok(stream) => internet.answer(stream, &reply).await,
-                            Err(error) => Err(error),
-                        },
-                    };
-                });
-            }
+        self.state().tasks.spawn(async move {
+            // Whoever breaks off is no failure of the server.
+            let _ = match server.tls {
+                None => internet.answer(theirs, &server.reply).await,
+                Some(tls) => match tls.accept(theirs).await {
+                    Ok(stream) => internet.answer(stream, &server.reply).await,
+                    Err(error) => Err(error),
+                },
+            };
         });
-        Ok(())
+        ours
     }
 
     async fn answer<S>(&self, mut stream: S, reply: &Site) -> Result<()>
@@ -246,25 +254,31 @@ impl Network for Internet {
     fn look_up<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Vec<IpAddr>>> {
         let mut state = self.state();
         state.looked_up.push(name.to_owned());
-        let answers = state.names.get_mut(name.strip_suffix('.').unwrap_or(name));
+        let name = name.strip_suffix('.').unwrap_or(name);
+        let wait = state.slow.get(name).copied();
+        let answers = state.names.get_mut(name);
         let answer = answers.and_then(|answers| match answers.len() {
             0 | 1 => answers.front().cloned(),
             _several => answers.pop_front(),
         });
         drop(state);
         let answer = answer.ok_or_else(|| Error::new(ErrorKind::NotFound, "no such name"));
-        Box::pin(async move { answer })
+        Box::pin(async move {
+            if let Some(wait) = wait {
+                tokio::time::sleep(wait).await;
+            }
+            answer
+        })
     }
 
-    fn connect(&self, to: Reachable) -> BoxFuture<'_, Result<TcpStream>> {
+    fn connect(&self, to: Reachable) -> BoxFuture<'_, Result<Connection>> {
         let to = to.address();
         let mut state = self.state();
         state.connected.push(to);
-        let server = state.servers.get(&to).copied();
+        let server = state.servers.get(&to).cloned();
         drop(state);
-        Box::pin(
-            async move { TcpStream::connect(server.ok_or(ErrorKind::ConnectionRefused)?).await },
-        )
+        let line = server.map(|server| Box::new(self.open(server)) as Connection);
+        Box::pin(async move { line.ok_or_else(|| ErrorKind::ConnectionRefused.into()) })
     }
 
     fn own_address(&self, _to: SocketAddr) -> Option<IpAddr> {

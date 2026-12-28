@@ -8,6 +8,8 @@
 //!   only to a [`Reachable`], which only the rules of `zettel-reach` make, and which has no name in it.
 //! - Only public addresses, unless the admin of the server has listed others: see [`Allowed`].
 //! - Everything has a limit: time, size, redirects. Nothing is unpacked.
+//! - A step that comes to nothing takes the same time whatever the reason, so that time does not tell a name of the
+//!   server's network from one that nobody has.
 //! - Nothing goes along: no cookie, no referrer, no proxy of the environment.
 //! - No address is logged, at any level: the libraries below have nobody to tell it.
 //!
@@ -20,12 +22,12 @@ mod network;
 mod page;
 mod tls;
 
-pub use fetcher::{Fetcher, Meter, PictureBytes};
-pub use network::Network;
+pub use fetcher::{Fetcher, Meter, PictureBytes, STEP_TIME};
+pub use network::{Connection, Line, Network};
 pub use page::{Described, Page};
 // Where it goes is for `zettel-reach` to say. These are its words, for whoever makes a `Fetcher` or a `Network`.
 use zettel_reach::Refusal;
-pub use zettel_reach::{Allowed, BadEntry, Reachable, Rules, Schemes};
+pub use zettel_reach::{Allowed, BadEntry, BadRange, Range, Reachable, Rules, Schemes, ranges};
 
 /// Why nothing came of it. For the log and for counting. Whoever asked is not told: the differences say how the
 /// network of the server answers.

@@ -3,11 +3,8 @@ use super::*;
 const SITE: &str = "93.184.216.34";
 
 fn rules(schemes: Schemes, allowed: &str, refused: &[&str]) -> Rules {
-    Rules {
-        schemes,
-        allowed: allowed.parse().unwrap(),
-        refused: refused.iter().map(|it| it.parse().unwrap()).collect(),
-    }
+    let refused = refused.iter().map(|it| it.parse().unwrap());
+    Rules::new(schemes, allowed.parse().unwrap(), refused.collect())
 }
 
 fn target(address: &str) -> Target {
@@ -75,8 +72,9 @@ fn one_address_that_is_not_allowed_spoils_all() {
 
 #[test]
 fn the_scheme_and_the_port_fit_whose_the_address_is() {
-    let https = rules(Schemes::OnlyHttps, "192.168.0.0/16", &[]);
-    let http_too = rules(Schemes::HttpToo, "192.168.0.0/16", &[]);
+    let list = "192.168.0.0/16, 192.168.1.5:8096";
+    let https = rules(Schemes::OnlyHttps, list, &[]);
+    let http_too = rules(Schemes::HttpToo, list, &[]);
     for (address, found, only_https, with_http) in [
         ("https://example.org/", SITE, true, true),
         ("https://example.org:8443/", SITE, false, false),
@@ -84,12 +82,16 @@ fn the_scheme_and_the_port_fit_whose_the_address_is() {
         ("http://example.org/", SITE, false, true),
         ("http://example.org:8080/", SITE, false, false),
         ("http://example.org:443/", SITE, false, false),
-        // What the list opens: without https, and where services at home are.
+        // What the list opens: without https, and on the port that it names.
         ("http://nas.lan/", "192.168.1.5", true, true),
+        ("https://nas.lan/", "192.168.1.5", true, true),
+        ("http://nas.lan:443/", "192.168.1.5", true, true),
         ("http://nas.lan:8096/", "192.168.1.5", true, true),
-        ("https://nas.lan:8443/", "192.168.1.5", true, true),
+        ("https://nas.lan:8096/", "192.168.1.5", true, true),
+        ("http://nas.lan:8096/", "192.168.1.6", false, false),
+        ("https://nas.lan:8443/", "192.168.1.5", false, false),
         ("http://nas.lan:25/", "192.168.1.5", false, false),
-        ("https://nas.lan:1023/", "192.168.1.5", false, false),
+        ("http://nas.lan:5432/", "192.168.1.5", false, false),
     ] {
         for (rules, expected) in [(&https, only_https), (&http_too, with_http)] {
             let open = admit(rules, address, &[found]);
@@ -98,7 +100,7 @@ fn the_scheme_and_the_port_fit_whose_the_address_is() {
             } else {
                 Some(Refusal::Unsuitable)
             };
-            assert_eq!(open.err(), expected, "{address} {:?}", rules.schemes);
+            assert_eq!(open.err(), expected, "{address} {:?}", rules.schemes());
         }
     }
 }

@@ -2,17 +2,20 @@
 
 use std::collections::BTreeSet;
 
-use zettel_api::{Block, BlockContent, FileId, Inline, LinkTarget, Mark, PageId, UserId};
+use zettel_api::{Block, BlockContent, FileId, Inline, LinkTarget, Mark, PageId, UserId, WebLink};
 
 use super::lines::lines;
 
-/// The pages, files and people that a page names.
+/// The pages, files, people and other sites that a page names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Links {
     pub pages: BTreeSet<PageId>,
     /// Images included.
     pub files: BTreeSet<FileId>,
     pub people: BTreeSet<UserId>,
+    /// Each address as it is written. A preview is kept for as long as its link is among these, so a new kind of
+    /// block that has an address of its own adds it here.
+    pub web: BTreeSet<WebLink>,
 }
 
 /// Everything that `blocks` refer to: through blocks of their own, inside a line, and in links on
@@ -79,7 +82,8 @@ impl Links {
             LinkTarget::File(id) => {
                 self.files.insert(id);
             }
-            LinkTarget::Web(_) => {}
+            // `mailto:` and `tel:` lead nowhere that could be fetched.
+            LinkTarget::Web(_) => self.web.extend(href.web()),
         }
     }
 }

@@ -726,25 +726,49 @@ Error: ZETTEL_LINK_PREVIEWS="http" must be on, off or with-http
 What this server may fetch although it is not public, for links to services in your own network.
 
 - **Default:** none
-- **Values:** a list with commas. `192.168.0.0/16`, `fd00::/8` or `192.168.1.5` allow addresses, whatever name leads there. `home.example` allows that name and all below it, and `*.lan` all names below `lan`, as long as they lead to private
-  addresses. `every-address` allows everything but what is said below.
-- **Example:** `ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,*.lan`
+- **Values:** a list with commas. Each entry is one of these:
+  - an address or a range of them: `192.168.1.5`, `192.168.0.0/16`, `fd00::/8`. Whatever name leads there is fetched. A range has no bits of a machine in it: `10.0.0.0/8`, never `10.1.2.3/8`.
+  - a name of two parts or more: `home.example` is that name and all below it, and `*.home.example` only those below it. There is no star in the middle and none alone.
+  - a star before an ending that no name of the internet has: `*.lan`, `*.internal`, `*.local`, `*.home`, `*.corp`, `*.intranet`, `*.localdomain`, `*.test`. Not `*.com`: every name with a public ending would then open your network. One word, such
+    as `nas` or `lan`, is no entry.
+  - `every-address`, in small letters: all addresses.
+  - any of these with a port behind it: `192.168.1.5:8123`, `*.lan:8096`, `[fd00::5]:8123` for IPv6.
+- **Example:** `ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,*.lan:8096`
 - **Depends on:** `ZETTEL_LINK_PREVIEWS`
 
-**Know what this opens.** Everybody who can write on a page of this server can then have it fetch these addresses, and read the title, the description and the picture of whatever answers there, also of what they could not reach from their own
-machine. For a family that is fine. For a server with strangers on it, it is not. The log says at each start that the list is not empty.
+An entry that is none of these stops the server at its start, with the entry and what a right one looks like. It never starts with half of a list.
 
-- Not only the picture that a page there names: a page of their own, anywhere, can name any picture at one of these addresses as its picture, such as that of a camera, and the server fetches it.
+**Know what this opens.** Everybody who can write on a page of this server can then have it fetch these addresses, and read the title, the description and the picture of whatever answers there, also of what they could not reach from their own
+machine. A guest who may edit one page is enough. For a family that is fine. For a server with strangers on it, it is not. The log says at each start that the list is not empty.
+
+- **Not only links that name such an address.** Any page on the internet, also one of their own with `https`, can send the server on to an address of the list, without encryption too, and can name any picture there as its picture, such as that
+  of a camera.
+- **A name in the list trusts whoever answers for it.** The name says whose machines these are, and its name servers say where they are: every private address that they give is fetched. List only names whose name servers are yours.
 - Each fetch is a plain request (`GET`) that the service sees as one of this server. A service that acts on such a request, or that trusts every machine of its network without a password, does so for them.
-- What counts is the address that the server connects to. A name in the list that leads to the machine itself (`127.0.0.1`) is refused, unless that address is in a listed range.
-- What is in the list is fetched without encryption as well, and from port 80, 443 and all from 1024 on. For the internet that changes nothing.
+- Whoever asks sees whether something came. So they can find out which machines of the list answer.
+- What is in the list is fetched without encryption as well. For the internet that changes nothing.
 - A service with a certificate of its own making needs `http://`, or the server has to know the certificate: `SSL_CERT_FILE`.
-- **The addresses where clouds give out the credentials of a machine stay closed**, also with `every-address` and in the middle of a range: all of `169.254.0.0/16` and `fe80::/10`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `fd00:ec2::254`
-  and `fd20:ce::254`. Only an entry that is exactly one of them opens it.
+
+What stays closed until an entry says otherwise:
+
+- **Every port but 80 and 443.** An entry opens the port that is written behind it and no other: with `192.168.0.0/16` nobody reaches a database on 5432, Docker on 2375, Redis on 6379 or a search engine on 9200, and with
+  `192.168.1.5:8123` only that one more. `every-address` is no exception.
+- **This machine,** with the port of Zettel itself and whatever else listens on it: `127.0.0.1`, `::1`, `0.0.0.0` and the addresses that the server has itself. A range around it does not open it, nor does `every-address`, nor a name
+  that leads there. Only an entry that is exactly that address does, such as `127.0.0.1:8096`.
+- **The addresses where clouds give out the credentials of a machine,** in the same way: all of `169.254.0.0/16` and `fe80::/10`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, all of `fd00:ec2::/32`, `fd00:42::42` and `fd20:ce::254`, and each
+  of them written inside an address of IPv6. If your network reaches IPv4 through a prefix of its own that is not `64:ff9b::/96` or `64:ff9b:1::/48`, put that prefix into `ZETTEL_LINK_PREVIEWS_REFUSE`.
+- The database is not known to this list by its address. Its port is closed like every other, unless an entry names it.
 
 ```console
 ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,http://nas.lan
-Error: ZETTEL_LINK_PREVIEWS_ALLOW: "http://nas.lan" is not a range such as 192.168.0.0/16, a name such as home.example or *.lan, or the word every-address
+Error: ZETTEL_LINK_PREVIEWS_ALLOW: "http://nas.lan" is not an address such as 192.168.1.5, a range such as 192.168.0.0/16, a name such as home.example or *.lan, or the word every-address, each of them with or without a port behind it such as :8123
+```
+
+A range with the address of one machine in it would open more than it seems to say:
+
+```console
+ZETTEL_LINK_PREVIEWS_ALLOW=10.1.2.3/8
+Error: ZETTEL_LINK_PREVIEWS_ALLOW: "10.1.2.3/8" is one address with the length of a range: write 10.0.0.0/8 for the range, or 10.1.2.3 for the one address
 ```
 
 ### `ZETTEL_LINK_PREVIEWS_REFUSE`
@@ -752,7 +776,7 @@ Error: ZETTEL_LINK_PREVIEWS_ALLOW: "http://nas.lan" is not a range such as 192.1
 What this server must not fetch although it is public.
 
 - **Default:** none
-- **Values:** ranges with commas. They win over everything that is allowed.
+- **Values:** ranges or single addresses with commas, written as in the list above, without names and ports. They win over everything that is allowed.
 - **Example:** `ZETTEL_LINK_PREVIEWS_REFUSE=198.51.100.0/24,2001:db8:12::/48`
 - **Depends on:** `ZETTEL_LINK_PREVIEWS`
 
@@ -760,10 +784,7 @@ Set it if machines in your own network have public addresses, or if your router 
 
 ```console
 ZETTEL_LINK_PREVIEWS_REFUSE=nas.lan
-Error: ZETTEL_LINK_PREVIEWS_REFUSE: "nas.lan" is not a range such as 10.0.0.0/8
-
-Caused by:
-    invalid IP address syntax
+Error: ZETTEL_LINK_PREVIEWS_REFUSE: "nas.lan" is not a range such as 192.168.0.0/16 or fd00::/8, or one address such as 10.0.0.5
 ```
 
 ### `ZETTEL_EMBEDS`

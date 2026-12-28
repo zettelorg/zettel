@@ -3,17 +3,14 @@
 use crate::support::*;
 
 /// `example.org` sends everybody on to `to`.
-async fn sending_to(to: &'static str) -> Internet {
+fn sending_to(to: &'static str) -> Internet {
     let internet = Internet::new();
     internet.name("example.org", &[&[ip(SITE)]]);
-    internet
-        .site(at(SITE, 80), move |_| Reply::to(to))
-        .await
-        .unwrap();
+    internet.site(at(SITE, 80), move |_| Reply::to(to));
     internet
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_redirect_leads_no_further_inside_than_a_link() {
     for (to, expected) in [
         ("http://127.0.0.1/", Failure::NotAllowed),
@@ -31,7 +28,7 @@ async fn a_redirect_leads_no_further_inside_than_a_link() {
         ("gopher://127.0.0.1:6379/_x", Failure::Unsuitable),
         ("http://[", Failure::Unsuitable),
     ] {
-        let internet = sending_to(to).await;
+        let internet = sending_to(to);
         internet.name("inside.example.org", &[&[ip("10.0.0.1")]]);
         let found = page(&internet, plain(""), "http://example.org/").await;
         assert_eq!(found.err(), Some(expected), "{to}");
@@ -40,18 +37,18 @@ async fn a_redirect_leads_no_further_inside_than_a_link() {
 }
 
 /// The name was public a moment ago, when it was the first address.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_redirect_to_the_same_name_is_looked_at_again() {
-    let internet = sending_to("/again").await;
+    let internet = sending_to("/again");
     internet.name("example.org", &[&[ip(SITE)], &[ip("127.0.0.1")]]);
     let found = page(&internet, plain(""), "http://example.org/").await;
     assert_eq!(found.err(), Some(Failure::NotAllowed));
     assert_eq!(internet.connected(), [at(SITE, 80)]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_picture_is_fetched_by_the_same_rules() {
-    let internet = sending_to("http://192.168.1.1/a.png").await;
+    let internet = sending_to("http://192.168.1.1/a.png");
     let fetcher = fetcher(&internet, plain(""));
     for picture in ["http://example.org/a.png", "http://10.0.0.1/a.png"] {
         let found = fetcher
@@ -62,7 +59,7 @@ async fn a_picture_is_fetched_by_the_same_rules() {
     assert_eq!(internet.connected(), [at(SITE, 80)]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn it_goes_five_times_and_not_for_ever() {
     let internet = Internet::new();
     internet.name("example.org", &[&[ip(SITE)]]);
@@ -71,7 +68,7 @@ async fn it_goes_five_times_and_not_for_ever() {
         Ok(left) => Reply::to(&format!("/{}", left - 1)),
         Err(_) => Reply::to("/around"),
     };
-    internet.site(at(SITE, 80), reply).await.unwrap();
+    internet.site(at(SITE, 80), reply);
     let found = page(&internet, plain(""), "http://example.org/5")
         .await
         .unwrap();
@@ -85,17 +82,14 @@ async fn it_goes_five_times_and_not_for_ever() {
 }
 
 /// From there on somebody on the way could say what is on the page.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn https_does_not_lead_to_http() {
-    let internet = example().await;
+    let internet = example();
     let to = |_: &str| Reply::to("http://example.org/");
-    internet
-        .tls_site(at(SITE, 443), "example.org", to)
-        .await
-        .unwrap();
+    internet.tls_site(at(SITE, 443), "example.org", to).unwrap();
     let fetcher = fetcher(&internet, plain("")).trusting(internet.trust().unwrap());
     let found = fetcher
-        .page("https://example.org/", &Meter::default())
+        .page(link("https://example.org/"), &Meter::default())
         .await;
     assert_eq!(found.err(), Some(Failure::Unsuitable));
     assert_eq!(internet.connected(), [at(SITE, 443)]);

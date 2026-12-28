@@ -4,8 +4,10 @@
 //! a connection to the database while another site takes its time, and nobody who writes waits for any of it.
 //!
 //! **Whoever asked learns only whether it worked.** Why not would tell how the network of this server answers: that a
-//! name exists there, or that a machine does. So would the time that it takes, which is why nothing that failed is
-//! told before [`TOLD_AFTER`].
+//! name exists there, or that a machine does. So would the time that it takes. The fetcher has every address that
+//! comes to nothing take the same time (`zettel_fetch::STEP_TIME`), wherever it stands: the link, where a site
+//! sends on to, the picture. On top of that nothing that failed is told before [`TOLD_AFTER`], which also covers
+//! what is not fetched at all.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -18,12 +20,12 @@ use tokio::task::{JoinSet, spawn_blocking};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use url::Url;
-use zettel_api::LinkPreviewContent;
+use zettel_api::{PreviewDescription, PreviewSite, PreviewTitle};
 use zettel_db::files::{CHUNK_BYTES, Incoming, PutError, Stored};
 use zettel_db::previews::{BusyWith, FoundPreview, LedTo, PreviewCost, PreviewJob, PreviewOutcome};
 use zettel_db::{Db, DbError};
 use zettel_doc::media::MediaType;
-use zettel_fetch::{Described, Failure, Fetcher, Meter, Page};
+use zettel_fetch::{Described, Failure, Fetcher, Meter, Page, STEP_TIME};
 
 use crate::AppState;
 use crate::files::Findings;
@@ -33,8 +35,9 @@ const IN_ALL: usize = 6;
 const FOR_A_WORKSPACE: usize = 3;
 const FOR_A_PERSON: usize = 2;
 
-/// How long a failure is kept back, from the start on. Longer than it takes to find out about any name.
-const TOLD_AFTER: Duration = Duration::from_secs(6);
+/// How long a failure is kept back, from the start on. Longer than the fetcher takes for an address that comes to
+/// nothing, whatever that time is.
+const TOLD_AFTER: Duration = STEP_TIME.saturating_add(Duration::from_secs(2));
 
 /// How often to look whether there is something to do. Mostly somebody says so.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
@@ -45,9 +48,9 @@ const TRY_AGAIN: Duration = Duration::from_secs(1);
 /// What there is to show, before it is stored.
 #[derive(Debug)]
 struct Found {
-    site: String,
-    title: Option<String>,
-    description: Option<String>,
+    site: PreviewSite,
+    title: Option<PreviewTitle>,
+    description: Option<PreviewDescription>,
     picture: Option<(Incoming, Stored)>,
 }
 
@@ -151,9 +154,24 @@ impl Worker {
         if let Err(error) = self.try_work_on(&job).await {
             // It waits still, and is claimed again.
             tracing::warn!(?error, "cannot store a preview");
+            self.give_back(&job, &error).await;
             sleep(TRY_AGAIN).await;
         }
         job.id()
+    }
+
+    /// A start that ended because the database was gone says nothing about the link, and is not one of the few
+    /// that a link has. Until the database has heard so, nobody claims this one again: it is still among those
+    /// that run.
+    async fn give_back(&self, job: &PreviewJob, error: &DbError) {
+        match error {
+            DbError::Unavailable(_) | DbError::OutcomeUnknown(_) => {}
+            // Something about this one. It may be what stops the server each time.
+            DbError::Constraint { .. } | DbError::Refused(_) | DbError::Internal(_) => return,
+        }
+        while self.db.give_back_preview(job).await.is_err() {
+            sleep(TRY_AGAIN).await;
+        }
     }
 
     async fn try_work_on(&self, job: &PreviewJob) -> Result<(), DbError> {
@@ -180,8 +198,8 @@ impl Worker {
         let outcome = match &fetched.found {
             Ok(found) => PreviewOutcome::Found(FoundPreview {
                 site: &found.site,
-                title: found.title.as_deref(),
-                description: found.description.as_deref(),
+                title: found.title.as_ref(),
+                description: found.description.as_ref(),
                 picture: found.picture.as_ref().map(|(to, stored)| (to, stored)),
             }),
             Err(_) => PreviewOutcome::Failed,
@@ -205,7 +223,11 @@ impl Worker {
         job: &PreviewJob,
         meter: &Meter,
     ) -> Result<Fetched, DbError> {
-        let page = match fetcher.page(job.href.as_str(), meter).await {
+        // The one place that makes an address to go to of a link. What is no address to a browser is none here.
+        let Ok(address) = Url::parse(job.href.as_str()) else {
+            return Ok(Failure::Unsuitable.into());
+        };
+        let page = match fetcher.page(address, meter).await {
             Ok(page) => page,
             Err(failure) => return Ok(failure.into()),
         };
@@ -306,16 +328,16 @@ fn is_picture(media: MediaType) -> bool {
     }
 }
 
+/// What a site says becomes the types that only cleaned and cut text has. Nothing else of it is kept.
 fn cleaned(raw: Described) -> Option<(Found, Option<Url>)> {
-    let line = |text: Option<String>, most| LinkPreviewContent::line(&text?, most);
-    let title = line(raw.title, LinkPreviewContent::TITLE_CHARS);
-    let description = line(raw.description, LinkPreviewContent::DESCRIPTION_CHARS);
+    let title = raw.title.as_deref().and_then(PreviewTitle::of);
+    let description = raw.description.as_deref().and_then(PreviewDescription::of);
     if title.is_none() && description.is_none() {
         return None;
     }
-    let most = LinkPreviewContent::SITE_CHARS;
+    let site = raw.site.as_deref().and_then(PreviewSite::of);
     let found = Found {
-        site: line(raw.site, most).or_else(|| line(Some(raw.host), most))?,
+        site: site.or_else(|| PreviewSite::of(&raw.host))?,
         title,
         description,
         picture: None,

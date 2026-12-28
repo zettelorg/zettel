@@ -1,10 +1,11 @@
-//! What was found, its picture, and when both go.
+//! What was found, its picture, and when both go. How a preview goes with its link, and what a copy has, is tested
+//! with a server that reads the text of pages: `crates/server/tests/http/previews/life.rs`.
 
-use zettel_api::{ApiErrorCode, FileId, LinkPreviewContent, LinkPreviewState, SubpageCopy};
+use zettel_api::{ApiErrorCode, FileId, LinkPreviewContent, LinkPreviewState};
 use zettel_db::files::ByteRange;
 
 use super::*;
-use crate::support::{copy_pages, eventually, refused_as};
+use crate::support::{eventually, refused_as};
 
 const LINK: &str = "https://example.org/a";
 
@@ -42,8 +43,9 @@ async fn what_was_found_is_shown_with_its_picture() -> Result<()> {
         site,
         ..
     } = preview.shown.unwrap();
+    let title = title.as_ref().map(PreviewTitle::as_str);
     assert_eq!(
-        (title.as_deref(), description, site.as_str()),
+        (title, description, site.as_str()),
         (Some("A title"), None, "example.org")
     );
 
@@ -143,31 +145,6 @@ async fn a_picture_that_is_not_kept_leaves_nothing() -> Result<()> {
     stage.finish(&job, "Without", None).await?;
     let seen = stage.seen(&stage.member, stage.pages.root).await?.remove(0);
     assert_eq!(seen.shown.unwrap().picture, None);
-    stage.close().await
-}
-
-#[tokio::test]
-async fn copies_share_a_picture_until_the_last_one_goes() -> Result<()> {
-    let stage = Stage::new().await?;
-    let page = stage.pages.child;
-    let preview = stage.fetched(page, LINK, "Shared").await?;
-    // One that was never fetched has nothing to show on a copy.
-    stage
-        .ask(&stage.member, page, "https://example.org/waits")
-        .await?;
-    let copy = copy_pages(&stage.db, &stage.owner, page, SubpageCopy::None).await?;
-    let copy = copy.page.node.id;
-    let seen = stage.seen(&stage.owner, copy).await?;
-    assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].shown, preview.shown);
-    assert_ne!(seen[0].id, preview.id);
-    assert_eq!((stage.pictures().await?, stage.off_by().await?), (1, 0));
-    for (gone, left) in [(page, 1), (copy, 0)] {
-        stage.db.trash_page(&stage.owner, gone).await?;
-        stage.db.delete_page(&stage.owner, gone).await?;
-        stage.db.clean_up_dropped().await;
-        assert_eq!(stage.pictures().await?, left);
-    }
     stage.close().await
 }
 

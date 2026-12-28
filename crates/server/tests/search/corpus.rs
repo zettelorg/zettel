@@ -194,7 +194,7 @@ const INSERT: &str = "
   ), projected AS (
     INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer, projector_version, blocks,
                                  search_text)
-    SELECT $1::uuid, s.id, 1, 1, w.epoch, 2, '[]', s.text FROM sent s, server_writer w
+    SELECT $1::uuid, s.id, 1, 1, w.epoch, 3, '[]', s.text FROM sent s, server_writer w
   )
   INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title, created_by,
                      created_at, updated_at)

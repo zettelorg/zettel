@@ -7,11 +7,11 @@
 
 use std::net::{IpAddr, SocketAddr};
 
-use ipnet::IpNet;
 use url::{Host, Url};
 
 use crate::allowed::{Allowed, Verdict};
 use crate::inside;
+use crate::range::Range;
 
 /// What of the internet is reached.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -22,13 +22,13 @@ pub enum Schemes {
     HttpToo,
 }
 
-/// Where this server goes.
+/// Where this server goes. By default only to what is public, by `https`.
 #[derive(Debug, Clone, Default)]
 pub struct Rules {
-    pub schemes: Schemes,
-    pub allowed: Allowed,
+    schemes: Schemes,
+    allowed: Allowed,
     /// Never, whatever else is said.
-    pub refused: Vec<IpNet>,
+    refused: Vec<Range>,
 }
 
 /// Why an address is not gone to.
@@ -131,6 +131,32 @@ impl Reachable {
 }
 
 impl Rules {
+    /// `refused` wins over `allowed`.
+    #[must_use]
+    pub fn new(schemes: Schemes, allowed: Allowed, refused: Vec<Range>) -> Self {
+        Self {
+            schemes,
+            allowed,
+            refused,
+        }
+    }
+
+    #[must_use]
+    pub fn schemes(&self) -> Schemes {
+        self.schemes
+    }
+
+    /// What the admin has opened beside what is public.
+    #[must_use]
+    pub fn allowed(&self) -> &Allowed {
+        &self.allowed
+    }
+
+    #[must_use]
+    pub fn refused(&self) -> &[Range] {
+        &self.refused
+    }
+
     /// How to find the addresses of `target`.
     ///
     /// # Errors
@@ -164,7 +190,9 @@ impl Rules {
         own: &dyn Fn(SocketAddr) -> Option<IpAddr>,
     ) -> Result<Vec<Reachable>, Refusal> {
         let at = |ip: &IpAddr| SocketAddr::new(*ip, target.port);
-        let verdicts = found.iter().map(|ip| self.judge(*ip, target, own(at(ip))));
+        let verdicts = found
+            .iter()
+            .map(|ip| self.judge(at(ip), target, own(at(ip))));
         // One that is not allowed spoils all: whoever answers for the name decides which there are.
         let Some(verdict) = verdicts.min() else {
             return Ok(Vec::new());
@@ -173,20 +201,23 @@ impl Rules {
         Ok(found.iter().map(|ip| Reachable(at(ip))).collect())
     }
 
-    fn judge(&self, ip: IpAddr, target: &Target, own: Option<IpAddr>) -> Verdict {
-        let is_refused = |range: &IpNet| range.contains(&ip) || range.contains(&inside(ip));
+    fn judge(&self, to: SocketAddr, target: &Target, own: Option<IpAddr>) -> Verdict {
+        // Also what the address holds: a system or a network may connect to that.
+        let held = inside(to.ip());
+        let is_refused = |range: &Range| held.iter().any(|ip| range.contains(*ip));
         if self.refused.iter().any(is_refused) {
             return Verdict::Refused;
         }
-        self.allowed.judge(ip, target.name(), own)
+        self.allowed.judge(to, target.name(), own)
     }
 
     /// Whether the scheme and the port are right for whom the target belongs to.
     fn check(&self, target: &Target, verdict: Verdict, trail: Trail) -> Result<(), Refusal> {
         let is_right = match (verdict, target.scheme) {
             (Verdict::Refused, _) => return Err(Refusal::NotAllowed),
-            // Below 1024 are services that are no web servers, such as mail.
-            (Verdict::Opened, _) => matches!(target.port, 80 | 443 | 1024..),
+            (Verdict::OtherPort, _) => false,
+            // The list has said which ports.
+            (Verdict::Opened, _) => true,
             (Verdict::Public, Scheme::Https) => target.port == 443,
             (Verdict::Public, Scheme::Http) => {
                 self.schemes == Schemes::HttpToo && target.port == 80 && trail == Trail::Plain

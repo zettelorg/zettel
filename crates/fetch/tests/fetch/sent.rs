@@ -7,9 +7,9 @@ use tracing_subscriber::filter::LevelFilter;
 
 use crate::support::*;
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_request_says_nothing_of_whom_it_is_for() {
-    let internet = example().await;
+    let internet = example();
     let link = "http://ana:hunter2@example.org/a%20b/?q=1&r=%2F#a-secret";
     page(&internet, plain(""), link).await.unwrap();
     let request = internet.requests().remove(0);
@@ -29,7 +29,7 @@ async fn a_request_says_nothing_of_whom_it_is_for() {
 }
 
 /// What one site has set goes to nobody, not even back to it.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_cookie_is_kept_and_no_site_learns_where_a_link_was() {
     let internet = Internet::new();
     internet.name("example.org", &[&[ip(SITE)]]);
@@ -39,7 +39,7 @@ async fn no_cookie_is_kept_and_no_site_learns_where_a_link_was() {
         ),
         _ => titled("Next"),
     };
-    internet.site(at(SITE, 80), reply).await.unwrap();
+    internet.site(at(SITE, 80), reply);
     page(&internet, plain(""), "http://example.org/")
         .await
         .unwrap();
@@ -54,7 +54,7 @@ async fn no_cookie_is_kept_and_no_site_learns_where_a_link_was() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_certificate_has_to_be_for_the_name() {
     let internet = Internet::new();
     for name in ["example.org", "other.example.org"] {
@@ -63,19 +63,23 @@ async fn a_certificate_has_to_be_for_the_name() {
     let reply = |_: &str| titled("Safe");
     internet
         .tls_site(at(SITE, 443), "example.org", reply)
-        .await
         .unwrap();
     let trusting = fetcher(&internet, Rules::default()).trusting(internet.trust().unwrap());
     let meter = Meter::default();
-    let found = trusting.page("https://example.org/", &meter).await.unwrap();
+    let found = trusting
+        .page(link("https://example.org/"), &meter)
+        .await
+        .unwrap();
     assert_eq!(title(&found).as_deref(), Some("Safe"));
     // With a dot at the end it is the same name.
     trusting
-        .page("https://example.org./", &meter)
+        .page(link("https://example.org./"), &meter)
         .await
         .unwrap();
     let before = internet.requests().len();
-    let found = trusting.page("https://other.example.org/", &meter).await;
+    let found = trusting
+        .page(link("https://other.example.org/"), &meter)
+        .await;
     assert_eq!(found.err(), Some(Failure::NotReached));
     // The system knows nothing of a certificate that a test has made.
     let found = page(&internet, Rules::default(), "https://example.org/").await;
@@ -98,7 +102,7 @@ impl Write for Log {
 }
 
 /// Whoever reads the log of a server is not to read what its people link to.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_address_is_in_the_log_whatever_it_is_set_to() {
     let log = Log::default();
     let writer = log.clone();
@@ -107,30 +111,29 @@ async fn no_address_is_in_the_log_whatever_it_is_set_to() {
         .with_max_level(LevelFilter::TRACE)
         .with_writer(move || writer.clone())
         .init();
-    let internet = example().await;
+    let internet = example();
     let to = |_: &str| Reply::to("https://example.org/secret-page");
-    internet.site(at(OTHER, 80), to).await.unwrap();
+    internet.site(at(OTHER, 80), to);
     internet.name("other.example.org", &[&[ip(OTHER)]]);
     let reply = |_: &str| titled("x");
     internet
         .tls_site(at(SITE, 443), "example.org", reply)
-        .await
         .unwrap();
     let trusting = fetcher(&internet, plain("")).trusting(internet.trust().unwrap());
     let meter = Meter::default();
     let found = trusting
-        .page("http://other.example.org/secret-link", &meter)
+        .page(link("http://other.example.org/secret-link"), &meter)
         .await;
     found.unwrap();
-    for link in [
+    for address in [
         "https://nobody.example.org/secret",
         "http://10.0.0.1/secret",
     ] {
-        trusting.page(link, &meter).await.unwrap_err();
+        trusting.page(link(address), &meter).await.unwrap_err();
     }
     let system = fetcher(&internet, plain(""));
     system
-        .page("https://example.org/secret", &meter)
+        .page(link("https://example.org/secret"), &meter)
         .await
         .unwrap_err();
     tracing::info!("the log works");

@@ -1,14 +1,14 @@
 //! Asking for a preview, for the first time or once more.
 
-use sha2::{Digest as _, Sha256};
-use zettel_api::{AccessLevel, ApiErrorCode, LinkHref, LinkPreview, LinkPreviewId, PageId};
+use zettel_api::{AccessLevel, ApiErrorCode, LinkPreview, LinkPreviewId, PageId, WebLink};
 
+use super::life::{link_key, shown_preview};
 use super::read::PreviewRow;
 use crate::tree::announce_changed;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Scope};
 
-/// How many previews a page may have.
+/// How many previews a page may have. Those whose link has gone from its text are gone too, and do not count.
 pub const MOST_ON_A_PAGE: i64 = 500;
 
 /// How many may wait for one person, and for everybody. Each takes some seconds.
@@ -43,10 +43,14 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        href: &LinkHref,
+        href: &WebLink,
     ) -> Result<AskedPreview, DbError> {
-        let asked = retry(|| self.ask_for_preview_once(scope, page, href)).await?;
+        let (asked, removed) = retry(|| self.ask_for_preview_once(scope, page, href)).await?;
         self.previews_due.notify_one();
+        if removed > 0 {
+            // The pictures that they had.
+            self.dropped.notify_one();
+        }
         Ok(asked)
     }
 
@@ -54,11 +58,21 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        href: &LinkHref,
-    ) -> Result<AskedPreview, DbError> {
+        href: &WebLink,
+    ) -> Result<(AskedPreview, u64), DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
-        let (workspace, sha256) = (scope.workspace_id().0, Sha256::digest(href.as_str()));
+        let (workspace, sha256) = (scope.workspace_id().0, link_key(href));
+        // What nobody sees any more is not in the way, and is not what is asked for once more.
+        let removed = sqlx::query(concat!(
+            "DELETE FROM link_previews v WHERE v.workspace_id = $1 AND v.page_id = $2 AND NOT ",
+            shown_preview!("v")
+        ))
+        .bind(workspace)
+        .bind(page.0)
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
         let (is_there, is_waiting, on_the_page): (bool, bool, i64) = sqlx::query_as(
             "SELECT coalesce(bool_or(href_sha256 = $3), FALSE),
                     coalesce(bool_or(href_sha256 = $3 AND state = 'waiting'), FALSE), count(*)
@@ -82,7 +96,7 @@ impl Db {
             .fetch_one(tx.conn())
             .await?;
             if own >= WAITING_FOR_ONE || all >= WAITING_IN_ALL {
-                return Ok(AskedPreview::TooMany);
+                return Ok((AskedPreview::TooMany, 0));
             }
         }
         let row: PreviewRow = sqlx::query_as(
@@ -107,6 +121,6 @@ impl Db {
             announce_changed(&mut tx, [(page, live.list().effective())]);
         }
         tx.commit().await?;
-        row.read().map(AskedPreview::Waits)
+        Ok((AskedPreview::Waits(row.read()?), removed))
     }
 }

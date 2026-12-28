@@ -5,6 +5,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{FileId, LinkPreview, LinkPreviewContent, LinkPreviewId, LinkPreviewList};
 
+use super::life::shown_preview;
 use crate::codec::decode;
 use crate::tree::part;
 use crate::{Db, DbError, PageAccess};
@@ -26,24 +27,28 @@ pub(super) struct PreviewRow {
 
 impl PreviewRow {
     pub(super) fn read(self) -> Result<LinkPreview, DbError> {
-        let found = self.fetched_at.zip(self.site);
+        let shown = match self.fetched_at.zip(self.site) {
+            None => None,
+            Some((fetched_at, site)) => Some(LinkPreviewContent {
+                title: self.title.map(decode).transpose()?,
+                description: self.description.map(decode).transpose()?,
+                site: decode(site)?,
+                picture: self.picture_id.map(FileId),
+                fetched_at: fetched_at.into(),
+            }),
+        };
         Ok(LinkPreview {
             id: LinkPreviewId(self.id),
             href: decode(self.href)?,
             state: decode(self.state.as_str())?,
-            shown: found.map(|(fetched_at, site)| LinkPreviewContent {
-                title: self.title,
-                description: self.description,
-                site,
-                picture: self.picture_id.map(FileId),
-                fetched_at: fetched_at.into(),
-            }),
+            shown,
         })
     }
 }
 
 impl Db {
-    /// A part of the previews of a page, oldest first, from the one after `after` on.
+    /// A part of the previews of a page, oldest first, from the one after `after` on. One whose link the text of
+    /// the page has no more is not among them.
     ///
     /// # Errors
     ///
@@ -53,12 +58,13 @@ impl Db {
         page: &PageAccess,
         after: Option<LinkPreviewId>,
     ) -> Result<LinkPreviewList, DbError> {
-        let rows: Vec<PreviewRow> = sqlx::query_as(
-            "SELECT id, href, state, fetched_at, site, title, description, picture_id
-               FROM link_previews
-              WHERE workspace_id = $1 AND page_id = $2 AND ($3::uuid IS NULL OR id > $3)
-              ORDER BY id LIMIT $4",
-        )
+        let rows: Vec<PreviewRow> = sqlx::query_as(concat!(
+            "SELECT v.id, v.href, v.state, v.fetched_at, v.site, v.title, v.description, v.picture_id
+               FROM link_previews v
+              WHERE v.workspace_id = $1 AND v.page_id = $2 AND ($3::uuid IS NULL OR v.id > $3) AND ",
+            shown_preview!("v"),
+            " ORDER BY v.id LIMIT $4"
+        ))
         .bind(page.scope().workspace_id().0)
         .bind(page.page_id().0)
         .bind(after.map(|preview| preview.0))

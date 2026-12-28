@@ -31,15 +31,18 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
   has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
-  connects to such an address takes a `Reachable` and nothing else. The list of an admin (`Allowed`) is read once.
+  connects to such an address takes a `Reachable` and nothing else. The list of an admin (`Allowed`) is read once, and
+  one wrong entry is no list.
 - `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
-  `Network` connects to a `Reachable` only, also after a redirect. `crates/fetch-mock` is an internet for its tests.
+  `Network` connects to a `Reachable` only, also after a redirect, and every address that comes to nothing takes the
+  same time (`Fetcher::step`). `crates/fetch-mock` is an internet for its tests, without sockets. A new file that opens
+  a connection gets its line in `crates/server/src/ways_out_tests.rs`.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `previews/` (of links), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.

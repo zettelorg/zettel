@@ -107,11 +107,9 @@ pub struct Embed {
 /// `None` for a link that no kind knows, which is shown as a link.
 #[must_use]
 pub fn embed_of(href: &LinkHref) -> Option<Embed> {
-    let link = Url::parse(href.as_str()).ok()?;
-    let is_plain = matches!(link.scheme(), "http" | "https")
-        && link.port().is_none()
-        && link.username().is_empty()
-        && link.password().is_none();
+    // What a link on the web is, `WebLink` says.
+    let link = Url::parse(href.web()?.as_str()).ok()?;
+    let is_plain = link.port().is_none() && link.username().is_empty() && link.password().is_none();
     if !is_plain {
         return None;
     }

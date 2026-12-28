@@ -181,8 +181,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",
         "personal.rs: record_visit_once",
-        // The server takes a preview that somebody has asked for, and counts how often it has begun.
+        // The server takes a preview that somebody has asked for, and counts how often it has begun. It takes a
+        // start back that ended because the database was gone: twice, a link has one try more, never one fewer.
         "previews/work.rs: claim_preview",
+        "previews/work.rs: give_back_preview",
         // The same for a public link, and how often. Nobody asks for it.
         "public/opened.rs: add_opened",
         // No change: it asks whether Postgres is there.

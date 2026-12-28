@@ -11,7 +11,7 @@ async fn nobody_learns_how_the_network_of_the_server_answers() -> Result<()> {
     let stage = Stage::new(|_| Reply::Bytes(Vec::new())).await?;
     let inside: SocketAddr = "10.0.0.1:80".parse()?;
     let reply = |_: &str| page_with("/a.png");
-    stage.internet.site(inside, reply).await?;
+    stage.internet.site(inside, reply);
     stage.internet.name("inside.example.org", &[&[inside.ip()]]);
     let quiet = ip("151.101.1.1");
     stage.internet.name("quiet.example.org", &[&[quiet]]);
@@ -75,8 +75,9 @@ async fn a_page_with_a_picture_that_is_none_has_none() -> Result<()> {
     for link in &links {
         let found = stage.done(page, link).await?;
         let shown = found.shown.context("nothing to show")?;
+        let title = shown.title.as_ref().map(PreviewTitle::as_str);
         assert_eq!(
-            (shown.title.as_deref(), shown.picture),
+            (title, shown.picture),
             (Some("A title & more"), None),
             "{link}"
         );

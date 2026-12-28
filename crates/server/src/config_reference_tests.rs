@@ -23,6 +23,10 @@ const CHART: &str = include_str!("../../../deploy/helm/zettel/values.yaml");
 const COMPOSE: &str = include_str!("../../../compose.yaml");
 const DOCKERFILE: &str = include_str!("../../../Dockerfile");
 
+/// Reads the same sources, for another list.
+#[path = "ways_out_tests.rs"]
+mod ways_out;
+
 const DATABASE: (&str, &str) = ("DATABASE_URL", "postgres://zettel:hunter2@db/zettel");
 
 /// Everything that has to be there with a sign-in provider.
@@ -228,7 +232,7 @@ fn defaults() -> BTreeMap<String, String> {
         (
             "ZETTEL_LINK_PREVIEWS",
             match &bare.link_previews {
-                LinkPreviews::On(rules) if rules.schemes == Schemes::OnlyHttps => "on",
+                LinkPreviews::On(rules) if rules.schemes() == Schemes::OnlyHttps => "on",
                 LinkPreviews::On(_) => "with-http",
                 LinkPreviews::Off => "off",
             }
@@ -236,11 +240,11 @@ fn defaults() -> BTreeMap<String, String> {
         ),
         (
             "ZETTEL_LINK_PREVIEWS_ALLOW",
-            none(fetched.allowed.is_empty()),
+            none(fetched.allowed().is_empty()),
         ),
         (
             "ZETTEL_LINK_PREVIEWS_REFUSE",
-            none(fetched.refused.is_empty()),
+            none(fetched.refused().is_empty()),
         ),
         (
             "ZETTEL_MCP",

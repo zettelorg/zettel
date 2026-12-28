@@ -10,6 +10,7 @@ use zettel_doc::blocks::{count_letters, links};
 
 use super::PageContent;
 use crate::DbError;
+use crate::previews::life::link_key;
 
 /// Up to this size it takes less than a millisecond, and is done at once.
 const SMALL: usize = 64 << 10;
@@ -23,6 +24,8 @@ pub(super) struct ContentColumns {
     pub(super) blocks: String,
     /// The pages that it names.
     pub(super) links: Vec<Uuid>,
+    /// The links to other sites that it has, each as `link_previews` knows it.
+    pub(super) web_links: Vec<Vec<u8>>,
     /// How many letters there are.
     pub(super) letters: usize,
 }
@@ -43,6 +46,7 @@ impl ContentColumns {
         Ok(Self {
             blocks: blocks.map_err(|error| DbError::Internal(error.into()))?,
             links: links.pages.iter().map(|page| page.0).collect(),
+            web_links: links.web.iter().map(link_key).collect(),
             letters: count_letters(content.blocks()),
         })
     }

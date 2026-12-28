@@ -52,7 +52,7 @@ async fn assert_refused(internet: &Internet, address: &str) {
     assert_eq!(internet.connected(), [], "{address}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn no_way_to_write_a_number_leads_inside() {
     for number in NUMBERS {
         for scheme in ["http", "https"] {
@@ -61,7 +61,7 @@ async fn no_way_to_write_a_number_leads_inside() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_name_that_leads_inside_is_refused() {
     for inside in [
         "127.0.0.1",
@@ -92,14 +92,14 @@ async fn a_name_that_leads_inside_is_refused() {
                 ip(inside),
             ],
         ] {
-            let internet = example().await;
+            let internet = example();
             internet.name("example.org", &[&answer]);
             assert_refused(&internet, "http://example.org/").await;
         }
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn names_of_the_own_network_are_not_even_looked_up() {
     for name in [
         "localhost",
@@ -118,9 +118,9 @@ async fn names_of_the_own_network_are_not_even_looked_up() {
 }
 
 /// The first answer is looked at and connected to. Nobody asks for a second one, which would lead inside.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_name_that_changes_its_answer_gets_nowhere() {
-    let internet = example().await;
+    let internet = example();
     internet.name("example.org", &[&[ip(SITE)], &[ip("127.0.0.1")]]);
     page(&internet, plain(""), "http://example.org/")
         .await
@@ -134,7 +134,7 @@ async fn a_name_that_changes_its_answer_gets_nowhere() {
 }
 
 /// With IPv6 every machine at home has a public address, and the server is behind the router that hides them.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_neighbours_of_the_server_are_refused() {
     let internet = Internet::new();
     internet.live_at(ip("2a02:810:1:2::3"));
@@ -143,7 +143,7 @@ async fn the_neighbours_of_the_server_are_refused() {
     assert_refused(&internet, "http://[2a02:810:1:2::3]/").await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_the_admin_refuses_is_refused_whatever_else_is_allowed() {
     for (allowed, address) in [
         ("", SITE),
@@ -155,17 +155,14 @@ async fn what_the_admin_refuses_is_refused_whatever_else_is_allowed() {
         let internet = Internet::new();
         internet.name("example.org", &[&[ip(address)]]);
         let refused = ["93.184.216.0/24", "10.0.0.5/32"].map(|it| it.parse().unwrap());
-        let rules = Rules {
-            refused: refused.to_vec(),
-            ..plain(allowed)
-        };
+        let rules = Rules::new(Schemes::HttpToo, allowed.parse().unwrap(), refused.to_vec());
         let found = page(&internet, rules, "http://example.org/").await;
         assert_eq!(found.err(), Some(Failure::NotAllowed), "{address}");
         assert_eq!(internet.connected(), []);
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn only_the_usual_ports_and_schemes_of_the_web() {
     for address in [
         "http://example.org:22/",
@@ -175,7 +172,7 @@ async fn only_the_usual_ports_and_schemes_of_the_web() {
         "https://example.org:8443/",
         "https://example.org:5432/",
     ] {
-        let internet = example().await;
+        let internet = example();
         let found = page(&internet, plain(""), address).await;
         assert_eq!(found.err(), Some(Failure::Unsuitable), "{address}");
         assert_eq!(internet.connected(), [], "{address}");
@@ -184,19 +181,18 @@ async fn only_the_usual_ports_and_schemes_of_the_web() {
         "ftp://example.org/",
         "file:///etc/passwd",
         "gopher://x/",
-        "x",
         "data:,x",
     ] {
-        let internet = example().await;
+        let internet = example();
         let found = page(&internet, plain("every-address"), address).await;
         assert_eq!(found.err(), Some(Failure::Unsuitable), "{address}");
         assert!(internet.looked_up().is_empty(), "{address}");
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn http_is_for_admins_who_want_it() {
-    let internet = example().await;
+    let internet = example();
     let found = page(&internet, Rules::default(), "http://example.org/").await;
     assert_eq!(found.err(), Some(Failure::Unsuitable));
     assert_eq!(internet.connected(), []);

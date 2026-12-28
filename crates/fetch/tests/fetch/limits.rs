@@ -8,10 +8,10 @@ use crate::support::*;
 
 const MIB: usize = 1 << 20;
 
-async fn answering(reply: impl Fn(&str) -> Reply + Send + Sync + 'static) -> Internet {
+fn answering(reply: impl Fn(&str) -> Reply + Send + Sync + 'static) -> Internet {
     let internet = Internet::new();
     internet.name("example.org", &[&[ip(SITE)]]);
-    internet.site(at(SITE, 80), reply).await.unwrap();
+    internet.site(at(SITE, 80), reply);
     internet
 }
 
@@ -33,7 +33,7 @@ async fn a_page_that_never_ends_ends() {
         ),
         Reply::Silence,
     ] {
-        let internet = answering(move |_| reply.clone()).await;
+        let internet = answering(move |_| reply.clone());
         let began = Instant::now();
         let found = page(&internet, plain(""), "http://example.org/").await;
         assert_eq!(found.err(), Some(Failure::TooSlow));
@@ -53,14 +53,13 @@ async fn redirects_give_no_more_time() {
         // It ends after three seconds, each time.
         Reply::Endless(slowly.clone(), b"\r\n\r\n".to_vec(), Duration::from_secs(3))
     });
-    let internet = internet.await;
     let began = Instant::now();
     let found = page(&internet, plain(""), "http://example.org/").await;
     assert_eq!(found.err(), Some(Failure::TooSlow));
     assert!(began.elapsed() <= Duration::from_secs(10));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_page_is_read_up_to_its_limit() {
     let with_title_after = |bytes: usize| {
         move |_: &str| {
@@ -68,66 +67,66 @@ async fn a_page_is_read_up_to_its_limit() {
             Reply::html(&format!("<head>{filler}<title>Late</title></head>"))
         }
     };
-    let internet = answering(with_title_after(2 * MIB - 100)).await;
+    let internet = answering(with_title_after(2 * MIB - 100));
     let found = page(&internet, plain(""), "http://example.org/")
         .await
         .unwrap();
     assert_eq!(title(&found).as_deref(), Some("Late"));
-    let internet = answering(with_title_after(2 * MIB)).await;
+    let internet = answering(with_title_after(2 * MIB));
     let found = page(&internet, plain(""), "http://example.org/").await;
     assert_eq!(found.err(), Some(Failure::TooLarge));
 }
 
 /// Nobody has to say how much comes, and nothing is read that is not needed.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_endless_flood_is_cut_off() {
     let flood = |head: &[u8]| Reply::Endless(head.to_vec(), vec![b' '; 64 * 1024], Duration::ZERO);
     let meter = Meter::default();
-    let internet = answering(move |_| flood(HEAD)).await;
+    let internet = answering(move |_| flood(HEAD));
     let found = fetcher(&internet, plain(""))
-        .page("http://example.org/", &meter)
+        .page(link("http://example.org/"), &meter)
         .await;
     assert_eq!(found.err(), Some(Failure::TooLarge));
     assert!(meter.bytes() < 3 * MIB as u64, "{}", meter.bytes());
 
     let meter = Meter::default();
-    let internet = answering(move |_| flood(&[HEAD, b"</head>"].concat())).await;
+    let internet = answering(move |_| flood(&[HEAD, b"</head>"].concat()));
     let found = fetcher(&internet, plain(""))
-        .page("http://example.org/", &meter)
+        .page(link("http://example.org/"), &meter)
         .await;
     assert_eq!(title(&found.unwrap()).as_deref(), Some("x"));
     assert!(meter.bytes() < MIB as u64, "{}", meter.bytes());
 
     let meter = Meter::default();
-    let internet = answering(move |_| flood(b"HTTP/1.1 200 OK\r\n\r\n")).await;
+    let internet = answering(move |_| flood(b"HTTP/1.1 200 OK\r\n\r\n"));
     let picture = "http://example.org/a.png".parse().unwrap();
     let found = fetcher(&internet, plain("")).picture(picture, &meter).await;
     assert_eq!(found.err(), Some(Failure::TooLarge));
     assert!(meter.bytes() < 4 * MIB as u64, "{}", meter.bytes());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn too_many_headers_are_no_answer() {
     let one_long = format!("x: {}\r\n", "y".repeat(200 * 1024));
     for headers in [one_long, "x: y\r\n".repeat(200)] {
         let answer = format!("HTTP/1.1 200 OK\r\n{headers}\r\n<title>x</title>");
-        let internet = answering(move |_| Reply::Bytes(answer.clone().into_bytes())).await;
+        let internet = answering(move |_| Reply::Bytes(answer.clone().into_bytes()));
         let found = page(&internet, plain(""), "http://example.org/").await;
         assert_eq!(found.err(), Some(Failure::NotReached));
     }
 }
 
 /// A few bytes could become very many, so nothing is unpacked.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_packed_answer_is_not_read() {
     let answer =
         b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-encoding: gzip\r\n\r\n\x1f\x8b";
-    let internet = answering(|_| Reply::Bytes(answer.to_vec())).await;
+    let internet = answering(|_| Reply::Bytes(answer.to_vec()));
     let found = page(&internet, plain(""), "http://example.org/").await;
     assert_eq!(found.err(), Some(Failure::NotThere));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_is_no_page_is_none() {
     for (reply, expected) in [
         (Reply::ok("image/png", "x"), Failure::NotThere),
@@ -146,7 +145,7 @@ async fn what_is_no_page_is_none() {
         ),
         (Reply::Bytes(Vec::new()), Failure::NotReached),
     ] {
-        let internet = answering(move |_| reply.clone()).await;
+        let internet = answering(move |_| reply.clone());
         let found = page(&internet, plain(""), "http://example.org/").await;
         assert_eq!(found.err(), Some(expected));
     }

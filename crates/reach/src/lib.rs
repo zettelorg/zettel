@@ -13,6 +13,7 @@
 
 mod allowed;
 mod door;
+mod range;
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -20,6 +21,7 @@ use url::{Host, Url};
 
 pub use allowed::{Allowed, BadEntry};
 pub use door::{Reachable, Refusal, Rules, Scheme, Schemes, Target, Trail, Whereabouts};
+pub use range::{BadRange, Range, ranges};
 
 /// Where an address leads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,16 +71,26 @@ const V6: [(Ipv6Addr, u32); 5] = [
 ];
 
 /// Where clouds give out the credentials of a machine to whoever asks from it, besides the link-local addresses.
-const CREDENTIALS: [IpAddr; 5] = [
-    IpAddr::V4(Ipv4Addr::new(100, 100, 100, 200)),
-    IpAddr::V4(Ipv4Addr::new(168, 63, 129, 16)),
-    IpAddr::V4(Ipv4Addr::new(192, 0, 0, 192)),
-    IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)),
-    IpAddr::V6(Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254)),
+const CREDENTIALS_V4: [Ipv4Addr; 3] = [
+    Ipv4Addr::new(100, 100, 100, 200),
+    Ipv4Addr::new(168, 63, 129, 16),
+    Ipv4Addr::new(192, 0, 0, 192),
+];
+
+/// The same of IPv6, with the length of each range.
+const CREDENTIALS_V6: [(Ipv6Addr, u32); 3] = [
+    // All that Amazon has there: `fd00:ec2::254` for a machine, `fd00:ec2::23` for a pod.
+    (Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0), 32),
+    (Ipv6Addr::new(0xfd00, 0x42, 0, 0, 0, 0, 0, 0x42), 128), // Scaleway
+    (Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254), 128), // Google
 ];
 
 /// How a network that has only IPv6 reaches the rest: the last 32 bits are the address of IPv4.
 const NAT64: Ipv6Addr = Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0, 0);
+/// The same for a network that chooses where in the address the other one is (RFC 8215).
+const NAT64_OF_ONES_OWN: Ipv6Addr = Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0);
+/// Teredo: a tunnel through IPv4, with the address of its server and, turned over, that of its user.
+const TEREDO: Ipv6Addr = Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0);
 
 impl Place {
     #[must_use]
@@ -147,27 +159,55 @@ fn last_half(ip: Ipv6Addr) -> Ipv4Addr {
     Ipv4Addr::new(a, b, c, d)
 }
 
-/// The address of IPv4 that one of IPv6 holds, in any of the ways that a system or a network may take it out again,
-/// or else the address itself.
+/// The 32 bits of `bits` that end `after` bits before its end, as an address of IPv4.
+fn four_at(bits: u128, after: u32) -> Ipv4Addr {
+    let [.., a, b, c, d] = (bits >> after).to_be_bytes();
+    Ipv4Addr::new(a, b, c, d)
+}
+
+/// The address itself, and every address of IPv4 that it holds in one of the ways that a system or a network may take
+/// it out again. A rule about an address is a rule about all of these.
 #[must_use]
-pub fn inside(ip: IpAddr) -> IpAddr {
+pub fn inside(ip: IpAddr) -> Vec<IpAddr> {
+    let mut all = vec![ip];
     let IpAddr::V6(v6) = ip else {
-        return ip;
+        return all;
     };
-    let [first, second, third, ..] = v6.segments();
-    let of_two = |high: u16, low: u16| Ipv4Addr::from_bits(u32::from(high) << 16 | u32::from(low));
-    // `::a.b.c.d`, `::ffff:a.b.c.d` and `::ffff:0:a.b.c.d`; NAT64, also with a prefix of one's own; ISATAP.
-    let is_at_the_end = (v6.to_bits() >> 48 == 0 && !v6.is_loopback() && !v6.is_unspecified())
+    let bits = v6.to_bits();
+    // `::a.b.c.d`, `::ffff:a.b.c.d` and `::ffff:0:a.b.c.d`; NAT64; ISATAP.
+    let is_at_the_end = (bits >> 48 == 0 && !v6.is_loopback() && !v6.is_unspecified())
         || within(v6, Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, 0, 0), 96)
         || within(v6, NAT64, 96)
-        || within(v6, Ipv6Addr::new(0x64, 0xff9b, 1, 0, 0, 0, 0, 0), 48)
         || matches!(v6.segments(), [.., 0 | 0x200, 0x5efe, _, _]);
     if is_at_the_end {
-        last_half(v6).into()
-    } else if first == 0x2002 {
-        of_two(second, third).into()
-    } else {
-        ip
+        all.push(four_at(bits, 0).into());
+    }
+    if within(v6, NAT64_OF_ONES_OWN, 48) {
+        // Wherever a prefix of 48, 56, 64 or 96 bits puts it (RFC 6052). The eight bits after the first 64 are
+        // left out of it.
+        let closed_up = (bits >> 64 << 56) | (bits & ((1 << 56) - 1));
+        all.push(four_at(bits, 0).into());
+        for length in [48, 56, 64] {
+            all.push(four_at(closed_up, 88 - length).into());
+        }
+    }
+    if within(v6, Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0), 16) {
+        all.push(four_at(bits, 80).into()); // 6to4
+    }
+    if within(v6, TEREDO, 32) {
+        all.push(four_at(bits, 64).into());
+        all.push(four_at(!bits, 0).into());
+    }
+    all
+}
+
+fn is_where_credentials_are(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_link_local() || CREDENTIALS_V4.contains(&ip),
+        IpAddr::V6(ip) => {
+            let mut ranges = CREDENTIALS_V6.iter();
+            ip.is_unicast_link_local() || ranges.any(|(range, length)| within(ip, *range, *length))
+        }
     }
 }
 
@@ -175,12 +215,17 @@ pub fn inside(ip: IpAddr) -> IpAddr {
 /// addresses count: that is where most of them do.
 #[must_use]
 pub fn gives_out_credentials(ip: IpAddr) -> bool {
-    let ip = inside(ip);
-    let is_link_local = match ip {
-        IpAddr::V4(ip) => ip.is_link_local(),
-        IpAddr::V6(ip) => ip.is_unicast_link_local(),
-    };
-    is_link_local || CREDENTIALS.contains(&ip)
+    inside(ip).into_iter().any(is_where_credentials_are)
+}
+
+/// Whether an address is this machine's, whatever else it has: `127.0.0.0/8`, `::1`, and `0.0.0.0/8` and `::`, which
+/// Linux takes for itself. In any form.
+#[must_use]
+pub fn is_this_machine(ip: IpAddr) -> bool {
+    inside(ip).into_iter().any(|ip| match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || matches!(ip.octets(), [0, ..]),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified(),
+    })
 }
 
 /// Whether two machines are likely to be in one network, although both have public addresses: the /24 of IPv4 and
@@ -212,13 +257,19 @@ const LOCAL_NAMES: [&str; 14] = [
     "test",
 ];
 
+/// Whether no name of the internet ends like this.
+#[must_use]
+pub fn is_local_ending(ending: &str) -> bool {
+    LOCAL_NAMES.iter().any(|it| ending.eq_ignore_ascii_case(it))
+}
+
 /// Whether a name can be one of the internet. Asking for another one would only tell the network of the server that
 /// somebody asks, and whoever chose the name how the network answers.
 #[must_use]
 pub fn may_be_public(name: &str) -> bool {
     let name = name.strip_suffix('.').unwrap_or(name);
     let last = name.rsplit_once('.').map(|(_, last)| last);
-    last.is_some_and(|last| !LOCAL_NAMES.iter().any(|it| last.eq_ignore_ascii_case(it)))
+    last.is_some_and(|last| !is_local_ending(last))
 }
 
 #[cfg(test)]

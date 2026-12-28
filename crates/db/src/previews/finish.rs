@@ -1,7 +1,7 @@
 //! Storing what was found.
 
 use uuid::Uuid;
-use zettel_api::AccessListId;
+use zettel_api::{AccessListId, PreviewDescription, PreviewSite, PreviewTitle};
 
 use super::PreviewJob;
 use crate::files::{Incoming, Purpose, Stored};
@@ -17,12 +17,12 @@ pub enum PreviewOutcome<'a> {
     Failed,
 }
 
-/// What there is to show, cleaned and cut already.
+/// What there is to show. Its texts are of the types that only cleaned and cut text of a stranger has.
 #[derive(Debug)]
 pub struct FoundPreview<'a> {
-    pub site: &'a str,
-    pub title: Option<&'a str>,
-    pub description: Option<&'a str>,
+    pub site: &'a PreviewSite,
+    pub title: Option<&'a PreviewTitle>,
+    pub description: Option<&'a PreviewDescription>,
     /// All of its bytes are stored.
     pub picture: Option<(&'a Incoming, &'a Stored)>,
 }
@@ -73,12 +73,23 @@ const COUNT: &str = "INSERT INTO link_preview_use AS u (workspace_id, user_id, d
             made = u.made + excluded.made, failed = u.failed + excluded.failed,
             not_allowed = u.not_allowed + excluded.not_allowed, bytes = u.bytes + excluded.bytes";
 
+/// What a job came to, for the count.
+#[derive(Debug, Clone, Copy)]
+enum Came {
+    Made,
+    Failed,
+}
+
 async fn count(
     conn: &mut sqlx::PgConnection,
     job: &PreviewJob,
-    (made, failed): (i32, i32),
+    came: Came,
     cost: PreviewCost,
 ) -> Result<(), DbError> {
+    let (made, failed): (i32, i32) = match came {
+        Came::Made => (1, 0),
+        Came::Failed => (0, 1),
+    };
     sqlx::query(COUNT)
         .bind(job.workspace.0)
         .bind(job.asked_by.0)
@@ -120,7 +131,7 @@ impl Db {
     }
 
     /// Stores what came of a job, and announces its page. If whoever asked cannot edit the page any more, it has
-    /// failed. Nothing happens if it does not wait any more.
+    /// failed. Nothing happens if it does not wait any more, or is gone because its link is.
     ///
     /// # Errors
     ///
@@ -170,13 +181,13 @@ impl Db {
         )
         .bind(job.workspace.0)
         .bind(job.id.0)
-        .bind(found.site)
-        .bind(found.title)
-        .bind(found.description)
+        .bind(found.site.as_str())
+        .bind(found.title.map(PreviewTitle::as_str))
+        .bind(found.description.map(PreviewDescription::as_str))
         .bind(picture)
         .execute(tx.conn())
         .await?;
-        count(tx.conn(), job, (1, 0), cost).await?;
+        count(tx.conn(), job, Came::Made, cost).await?;
         announce_changed(&mut tx, [(job.page, page.list().effective())]);
         tx.commit().await?;
         Ok(true)
@@ -195,7 +206,7 @@ impl Db {
         .bind(job.id.0)
         .fetch_one(tx.conn())
         .await?;
-        count(tx.conn(), job, (0, 1), cost).await?;
+        count(tx.conn(), job, Came::Failed, cost).await?;
         let list = AccessListId(list);
         tx.signal(WorkspaceSignal::Pages(PageSet::Changed {
             before: list,

@@ -10,7 +10,7 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
-use zettel_api::{LinkPreview, LinkPreviewList, LinkPreviewState, PageId};
+use zettel_api::{LinkPreview, LinkPreviewList, LinkPreviewState, PageId, PreviewTitle};
 use zettel_e2e::{Member, Settings, Stage, rounds, until};
 use zettel_test_support::TestDb;
 
@@ -91,11 +91,12 @@ async fn until_done(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
     seen(who, page).await
 }
 
-/// A server on which links to this machine are allowed, and that writes everything into its log.
-async fn at_home() -> Result<Stage> {
+/// A server on which links to `site` are allowed, and that writes everything into its log. This machine and a
+/// port that is not one of the web: only an entry that names both opens them.
+async fn at_home(site: &Site) -> Result<Stage> {
     let db = TestDb::new().await?;
     let settings = Settings::new(&db.url())?
-        .set("ZETTEL_LINK_PREVIEWS_ALLOW", "127.0.0.0/8")
+        .set("ZETTEL_LINK_PREVIEWS_ALLOW", &site.address.to_string())
         .set("RUST_LOG", "debug");
     Stage::with(db, &settings).await
 }
@@ -103,7 +104,7 @@ async fn at_home() -> Result<Stage> {
 #[tokio::test]
 async fn a_link_to_a_machine_at_home_has_a_preview_once_an_admin_allows_it() -> Result<()> {
     let site = Site::start().await?;
-    let stage = at_home().await?;
+    let stage = at_home(&site).await?;
     stage
         .server
         .says("ZETTEL_LINK_PREVIEWS_ALLOW is set")
@@ -116,7 +117,8 @@ async fn a_link_to_a_machine_at_home_has_a_preview_once_an_admin_allows_it() -> 
     let done = until_done(&member, page).await?;
     assert_eq!(done, seen(&guest, page).await?);
     let shown = done[0].shown.as_ref().context("nothing to show")?;
-    assert_eq!(shown.title.as_deref(), Some("At home"));
+    let title = shown.title.as_ref().map(PreviewTitle::as_str);
+    assert_eq!(title, Some("At home"));
     let picture = shown.picture.context("no picture")?;
     let bytes = guest
         .call("download_file", &[&page, &picture])
@@ -169,7 +171,7 @@ const LEFT_OVER: &str = "
 async fn what_somebody_has_asked_for_comes_however_often_the_server_is_killed() -> Result<()> {
     let site = Site::start().await?;
     for rounds in rounds(6)? {
-        let mut stage = at_home().await?;
+        let mut stage = at_home(&site).await?;
         for round in rounds {
             let page = stage.pages.root;
             let member = stage.member(&stage.world.a.member)?;

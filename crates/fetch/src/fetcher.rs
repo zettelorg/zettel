@@ -10,8 +10,7 @@ use hyper::header;
 use hyper_util::rt::TokioIo;
 use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
-use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::instrument::WithSubscriber as _;
 use tracing::subscriber::NoSubscriber;
 use url::{Host, Url};
@@ -19,7 +18,7 @@ use zettel_reach::{Rules, Scheme, Target, Trail, Whereabouts};
 
 use crate::exchange::{Answer, Wish, ask, text};
 use crate::head::ends_here;
-use crate::network::System;
+use crate::network::{Connection, System};
 use crate::tls::Tls;
 use crate::{Failure, Network, Page};
 
@@ -27,8 +26,9 @@ use crate::{Failure, Network, Page};
 const PAGE_TIME: Duration = Duration::from_secs(10);
 /// The same for a picture.
 const PICTURE_TIME: Duration = Duration::from_secs(8);
-/// For the addresses of a name, and to connect to one of them.
-const STEP_TIME: Duration = Duration::from_secs(4);
+/// For the addresses of a name, and to connect to one of them. Also the least that a step takes which comes to
+/// nothing, whatever the reason: see [`Fetcher::step`].
+pub const STEP_TIME: Duration = Duration::from_secs(4);
 
 /// How many addresses of a name are tried.
 const ADDRESSES: usize = 3;
@@ -107,9 +107,8 @@ impl Fetcher {
     /// # Errors
     ///
     /// See [`Failure`].
-    pub async fn page(&self, address: &str, meter: &Meter) -> Result<Page, Failure> {
-        let url = Url::parse(address).ok().ok_or(Failure::Unsuitable)?;
-        let (url, headers, body) = self.follow(url, PAGE, PAGE_TIME, meter).await?;
+    pub async fn page(&self, address: Url, meter: &Meter) -> Result<Page, Failure> {
+        let (url, headers, body) = self.follow(address, PAGE, PAGE_TIME, meter).await?;
         let kind = text(&headers, &header::CONTENT_TYPE).unwrap_or("text/html");
         Page::new(url, kind, body).ok_or(Failure::NotThere)
     }
@@ -135,9 +134,8 @@ impl Fetcher {
             let (mut url, mut trail) = (first, Trail::default());
             for _ in 0..=REDIRECTS {
                 // Each address anew, the one of a redirect like the first.
-                let target = Target::read(&url)?;
-                let answer = self.ask(&url, &target, trail, (wish, meter)).await?;
-                trail = trail.after(&target);
+                let (answer, after) = self.step(&url, trail, (wish, meter)).await?;
+                trail = after;
                 match answer {
                     Answer::Found { headers, body } => return Ok((url, headers, body)),
                     Answer::Elsewhere(next) => url = next,
@@ -149,52 +147,80 @@ impl Fetcher {
         done.map_err(|_elapsed| Failure::TooSlow)?
     }
 
-    async fn ask(
+    /// One address: from reading it to its answer, and what the way is like after it.
+    ///
+    /// **A step that comes to nothing takes [`STEP_TIME`] at least.** Every step of every fetch goes through here,
+    /// and this is the one place that a failure of a step comes out of. So a name that leads into the network of
+    /// the server, one that nobody has, one that is not asked about, an address that is refused, and one where
+    /// nothing listens all end at the same moment after the step began, wherever the step stands: first, after a
+    /// redirect, or as the picture of a page. How long it took to find out does not show.
+    async fn step(
         &self,
         url: &Url,
-        target: &Target,
+        trail: Trail,
+        wish: (Wish, &Meter),
+    ) -> Result<(Answer, Trail), Failure> {
+        let began = Instant::now();
+        let done = self.try_step(url, trail, wish, began).await;
+        if done.is_err() {
+            sleep_until(began + STEP_TIME).await;
+        }
+        done
+    }
+
+    async fn try_step(
+        &self,
+        url: &Url,
         trail: Trail,
         (wish, meter): (Wish, &Meter),
-    ) -> Result<Answer, Failure> {
-        // First, because it is the one thing here that an admin has to read about.
+        began: Instant,
+    ) -> Result<(Answer, Trail), Failure> {
+        let target = Target::read(url)?;
+        // Before what is kept from the log, because it is the one thing here that an admin has to read about.
         let tls = match target.scheme() {
-            Scheme::Https => Some(self.tls.connector().await?),
+            Scheme::Https => Some((self.tls.connector().await?, server_name(&target)?)),
             Scheme::Http => None,
         };
         let asking = async {
-            let stream = self.connect(target, trail).await?;
-            let Some(tls) = tls else {
-                return ask(TokioIo::new(stream), url, wish, meter).await;
+            let line = self.connect(&target, trail, began).await?;
+            let Some((tls, name)) = tls else {
+                return ask(TokioIo::new(line), url, wish, meter).await;
             };
-            let stream = tls.connect(server_name(target)?, stream).await;
-            let stream = stream.map_err(|_untrusted| Failure::NotReached)?;
-            ask(TokioIo::new(stream), url, wish, meter).await
+            let line = tls.connect(name, line).await;
+            let line = line.map_err(|_untrusted| Failure::NotReached)?;
+            ask(TokioIo::new(line), url, wish, meter).await
         };
         // The libraries would write the address into the log.
-        asking.with_subscriber(NoSubscriber::default()).await
+        let answer = asking.with_subscriber(NoSubscriber::default()).await?;
+        Ok((answer, trail.after(&target)))
     }
 
     /// Finds out where the target is, shows every address of it to the rules, and connects to one of those that
     /// they give back.
-    async fn connect(&self, target: &Target, trail: Trail) -> Result<TcpStream, Failure> {
-        let found = self.addresses(target).await?;
+    async fn connect(
+        &self,
+        target: &Target,
+        trail: Trail,
+        began: Instant,
+    ) -> Result<Connection, Failure> {
+        let found = self.addresses(target, began).await?;
         let own = |to| self.network.own_address(to);
         let open = self.rules.admit(target, trail, &found, &own)?;
         for to in open.into_iter().take(ADDRESSES) {
             let connecting = self.network.connect(to);
-            if let Ok(Ok(stream)) = timeout(STEP_TIME, connecting).await {
-                return Ok(stream);
+            if let Ok(Ok(line)) = timeout(STEP_TIME, connecting).await {
+                return Ok(line);
             }
         }
         Err(Failure::NotReached)
     }
 
-    async fn addresses(&self, target: &Target) -> Result<Vec<IpAddr>, Failure> {
+    async fn addresses(&self, target: &Target, began: Instant) -> Result<Vec<IpAddr>, Failure> {
         let name = match self.rules.find(target)? {
             Whereabouts::Known(ip) => return Ok(vec![ip]),
             Whereabouts::Ask(name) => name,
         };
-        let found = timeout(STEP_TIME, self.network.look_up(&name)).await;
+        let found = timeout_at(began + STEP_TIME, self.network.look_up(&name)).await;
         match found {
             Ok(Ok(found)) => Ok(found),
             Ok(Err(_)) | Err(_) => Err(Failure::NotReached),

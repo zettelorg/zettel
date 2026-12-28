@@ -7,7 +7,7 @@ async fn with_a_slow_site() -> Result<Stage> {
     let stage = Stage::new(|_| page_with("")).await?;
     let slow = SocketAddr::new(ip("151.101.1.1"), 80);
     stage.internet.name("slow.example.org", &[&[slow.ip()]]);
-    stage.internet.site(slow, |_| Reply::Silence).await?;
+    stage.internet.site(slow, |_| Reply::Silence);
     Ok(stage)
 }
 

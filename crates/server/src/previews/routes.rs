@@ -12,7 +12,6 @@ use zettel_api::{
 };
 use zettel_db::previews::AskedPreview;
 
-use super::LinkPreviews;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberSession, AsInstanceAdmin, PageScoped, Scoped};
 use crate::error::Refusals;
@@ -99,12 +98,10 @@ pub(crate) async fn fetch_preview(
 ) -> Result<(StatusCode, Json<LinkPreview>), AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::Edit);
     page.await?;
-    match state.config().link_previews {
-        LinkPreviews::On(_) => {}
-        LinkPreviews::Off => {
-            let message = "link previews are turned off on this server";
-            return Err(AppError::refused(ApiErrorCode::Forbidden, message));
-        }
+    // Whether they are off is known in one place: there is nothing then that could fetch.
+    if state.fetcher().is_none() {
+        let message = "link previews are turned off on this server";
+        return Err(AppError::refused(ApiErrorCode::Forbidden, message));
     }
     state.limits().preview(scope.user_id())?;
     match state.db().ask_for_preview(&scope, page_id, &href).await? {

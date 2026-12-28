@@ -1923,8 +1923,8 @@
         "description": "Asks the server to fetch what a link leads to, for the first time or once more.",
         "properties": {
           "href": {
-            "$ref": "#/components/schemas/LinkHref",
-            "description": "It begins with `http://` or `https://`."
+            "$ref": "#/components/schemas/WebLink",
+            "description": "As it is in the text of the page."
           }
         },
         "required": [
@@ -3739,7 +3739,7 @@
         "description": "The preview of one link on one page. All blocks of the page with this link show it.",
         "properties": {
           "href": {
-            "$ref": "#/components/schemas/LinkHref",
+            "$ref": "#/components/schemas/WebLink",
             "description": "As it was asked for."
           },
           "id": {
@@ -3768,13 +3768,16 @@
         "type": "object"
       },
       "LinkPreviewContent": {
-        "description": "Plain text without control characters, all of it from the other site.",
+        "description": "What the other site says about the page. All of its texts are plain text, never HTML.",
         "properties": {
           "description": {
-            "description": "At most 500 characters.",
-            "type": [
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewDescription"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "fetched_at": {
@@ -3792,14 +3795,16 @@
             ]
           },
           "site": {
-            "description": "What the site calls itself, or the name of its server; at most 100 characters.",
-            "type": "string"
+            "$ref": "#/components/schemas/PreviewSite"
           },
           "title": {
-            "description": "At most 300 characters.",
-            "type": [
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewTitle"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -5747,6 +5752,24 @@
           "color"
         ],
         "type": "object"
+      },
+      "PreviewDescription": {
+        "description": "What a page of another site says about itself. Plain text of a stranger: one line, and all of it shows.",
+        "maxLength": 500,
+        "minLength": 1,
+        "type": "string"
+      },
+      "PreviewSite": {
+        "description": "What another site calls itself, or the name of its server. Plain text of a stranger: one line, and all of\nit shows.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "PreviewTitle": {
+        "description": "What a page of another site is called. Plain text of a stranger: one line, and all of it shows.",
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
       },
       "ProviderCheck": {
         "description": "Whether the provider answers the way it should.",
@@ -9145,6 +9168,13 @@
           "notes"
         ],
         "type": "object"
+      },
+      "WebLink": {
+        "description": "A link to somewhere else on the web: a [`LinkHref`] that begins with `http://` or `https://`. Only such a\nlink has a preview, and whatever fetches something for a link takes this and no other address.",
+        "format": "web-address",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
       },
       "WorkspaceEvent": {
         "description": "Something changed in a workspace. An event names pages by id at most: never a title, a name or an\naccess list.",

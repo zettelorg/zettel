@@ -10,7 +10,6 @@ use zettel_api::{Health, HealthStatus, Info, Offered};
 use zettel_db::DbError;
 
 use crate::app_error::AppError;
-use crate::previews::LinkPreviews;
 use crate::{ApiError, AppState, Embeds};
 
 /// Upper bound on the probes' database query, so a hung database changes the
@@ -100,9 +99,9 @@ pub(crate) async fn get_info(State(state): State<AppState>) -> Json<Info> {
     Json(Info {
         name: "zettel".to_owned(),
         version: VERSION.to_owned(),
-        link_previews: match config.link_previews {
-            LinkPreviews::On(_) => Offered::On,
-            LinkPreviews::Off => Offered::Off,
+        link_previews: match state.fetcher() {
+            Some(_) => Offered::On,
+            None => Offered::Off,
         },
         embeds: match config.embeds {
             Embeds::On => Offered::On,

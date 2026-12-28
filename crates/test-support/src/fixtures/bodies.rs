@@ -109,7 +109,7 @@ impl<'a> Bodies<'a> {
             "WITH projected AS (
                INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer,
                                             projector_version, blocks, search_text)
-               VALUES ($1, $2, 1, 1, $3, 2, $4::jsonb, $5)
+               VALUES ($1, $2, 1, 1, $3, 3, $4::jsonb, $5)
              ) INSERT INTO page_revision (workspace_id, id, page_id, generation, seq, writer,
                                           schema_version, cause, title, blocks, contributors)
                SELECT $1, uuidv7(), id, 1, 1, $3, $6, 'auto', title, $4::jsonb, ARRAY[$7::uuid]

@@ -172,7 +172,16 @@ fn credentials_are_known_in_every_form() {
         "::169.254.169.254",
         "64:ff9b::169.254.169.254",
         "64:ff9b:1::169.254.169.254",
+        "64:ff9b:1:a9fe:a9:fe00::",
+        "64:ff9b:1:a9:fe:a9fe::",
+        "64:ff9b:1:0:a9:fea9:fe00:0",
+        "64:ff9b:1:6464:64:c800::",
         "2002:a9fe:a9fe::1",
+        // Teredo: the server of the tunnel, and its user, whose address is turned over.
+        "2001:0:a9fe:a9fe::1",
+        "2001:0:102:304::5601:5601",
+        "fd00:ec2::23",
+        "fd00:42::42",
         "fd12::5efe:169.254.169.254",
         "fd12::200:5efe:169.254.169.254",
         "::ffff:100.100.100.200",
@@ -183,6 +192,32 @@ fn credentials_are_known_in_every_form() {
         let is_one = *text == "fd00:ec2::254";
         let found = gives_out_credentials(text.parse().unwrap());
         assert_eq!(found, is_one, "{text}");
+    }
+}
+
+#[test]
+fn this_machine_is_known_in_every_form() {
+    for text in [
+        "127.0.0.1",
+        "127.255.255.255",
+        "::1",
+        "0.0.0.0",
+        "0.1.2.3",
+        "::",
+        "::ffff:127.0.0.1",
+        "::ffff:0:127.0.0.1",
+        "::127.0.0.1",
+        "::ffff:0.0.0.0",
+        "64:ff9b::127.0.0.1",
+        "64:ff9b:1:7f00:0:100::",
+        "2002:7f00:1::",
+        "2001:0:7f00:1::1",
+        "2001:0:102:304::80ff:fffe",
+    ] {
+        assert!(is_this_machine(text.parse().unwrap()), "{text}");
+    }
+    for text in PUBLIC.iter().chain(&PRIVATE) {
+        assert!(!is_this_machine(text.parse().unwrap()), "{text}");
     }
 }
 

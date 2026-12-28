@@ -120,7 +120,7 @@ pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
-pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
+pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, ImportId, InviteId,
     LinkPreviewId, PageId, PublicLinkId, SessionId, SpaceId, TagId, TokenActivityId, UserId,
@@ -151,8 +151,8 @@ pub use page::{
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{
-    FetchLinkPreview, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
-    LinkPreviewState, LinkPreviewUse,
+    FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
+    LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewSite, PreviewTitle,
 };
 pub use public::{
     CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicConsent, PublicContent,

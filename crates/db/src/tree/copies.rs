@@ -230,8 +230,11 @@ impl CopyPlan {
         self.put_files(tx, &text.files).await
     }
 
-    /// The copies show what the originals do of their links, and share the pictures as they do the bytes of files.
-    /// Nothing is fetched for them.
+    /// The copies show what the originals do of the links that they have in their own text, which is stored by now,
+    /// and share the pictures as they do the bytes of files. Nothing is fetched for them.
+    ///
+    /// The rows of the originals are locked: whatever stores the text of a page removes previews without the lock
+    /// of the workspace, and a picture goes with the last preview that has it.
     async fn put_previews(&self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
         let pages = self.pages();
         sqlx::query(
@@ -241,7 +244,9 @@ impl CopyPlan {
                     p.fetched_at, p.site, p.title, p.description, p.picture_id
                FROM unnest($2::uuid[], $3::uuid[]) AS page (id, copy)
                JOIN link_previews p ON p.workspace_id = $1 AND p.page_id = page.id
-              WHERE p.fetched_at IS NOT NULL ORDER BY p.id",
+               JOIN page_projection text ON text.workspace_id = $1 AND text.page_id = page.copy
+              WHERE p.fetched_at IS NOT NULL AND p.href_sha256 = ANY (text.web_links)
+              ORDER BY p.id FOR UPDATE OF p",
         )
         .bind(tx.scope().workspace_id().0)
         .bind(pages.keys().map(|page| page.0).collect::<Vec<_>>())

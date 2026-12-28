@@ -1,5 +1,11 @@
+-- Which links to other sites the text of a page has, as the server has last read it: the SHA-256 of each address.
+ALTER TABLE page_projection ADD COLUMN web_links BYTEA[] NOT NULL DEFAULT '{}';
+
 -- Previews of links: what the server has found behind a link on a page, to show in its place. They belong to the page:
 -- whoever reads it sees them, and they go with it. Nothing says that another page has the same link.
+--
+-- One lives as long as its link is in the text of its page (`page_projection.web_links`). Whatever stores the text
+-- removes those whose link has gone. One that was asked for a moment ago is there before the text is stored.
 CREATE TABLE link_previews (
     workspace_id UUID NOT NULL,
     id UUID NOT NULL,
@@ -12,7 +18,8 @@ CREATE TABLE link_previews (
     asked_by UUID, -- in whose name it is fetched
     asked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     tries SMALLINT NOT NULL DEFAULT 0, -- how many times the server has begun with it
-    -- What was found the last time that it worked. All of it is text of strangers.
+    -- What was found the last time that it worked. All of it is text of strangers, one line each, cleaned and cut by
+    -- `zettel_api::PreviewTitle` and the like before it is stored.
     fetched_at TIMESTAMPTZ,
     site TEXT,
     title TEXT,
@@ -25,6 +32,9 @@ CREATE TABLE link_previews (
     CONSTRAINT link_previews_asked_by_fkey FOREIGN KEY (asked_by) REFERENCES users ON DELETE SET NULL,
     CONSTRAINT link_previews_state_check CHECK (state IN ('waiting', 'ready', 'failed')),
     CONSTRAINT link_previews_sha256_check CHECK (octet_length(href_sha256) = 32),
+    CONSTRAINT link_previews_href_check CHECK (href ~* '^https?://' AND char_length(href) <= 2048),
+    CONSTRAINT link_previews_text_check CHECK (
+        char_length(site) <= 100 AND char_length(title) <= 300 AND char_length(description) <= 500),
     CONSTRAINT link_previews_found_check CHECK (
         (fetched_at IS NULL) = (site IS NULL)
         AND (state <> 'ready' OR fetched_at IS NOT NULL)
