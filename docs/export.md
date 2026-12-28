@@ -36,8 +36,8 @@ and **it is whole only if its last entry is `zettel/export.json`**. A download t
 it. One export runs at a time for an account, and four on a server; whoever comes after that waits ten seconds and is then told to
 come back. A reader who takes less than 16 KiB a second loses the connection, and so does an export after twelve hours.
 [limits.md](limits.md#exports) has these numbers, and how many pages a server can export at once. A link on another site begins no
-export in the browser of somebody who is signed in: it would take their turn, so it is refused with the status 403 and the code
-`cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
+export in the browser of somebody who is signed in, where the browser says where a request comes from, as all current ones do: it
+would take their turn, so it is refused with the status 403 and the code `cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
 
 ## What is in it
 
@@ -94,12 +94,17 @@ the tree, and `title` is the whole title.
 ### Files of a page
 
 The pictures and files of a page are in the folder `_files` of the folder that has the page's name: `Trip/_files/map.png` for
-`Trip.md`. No page is in such a folder and none is called so, so a file is never where a link leads to a page.
+`Trip.md`. No page and no space is called `_files` anywhere in the archive, in any case: one with that title is `_files 2`. So
+every folder `_files` has files and nothing else, and a file is never where a link leads to a page.
 
-**A file that a browser would run when somebody opens it from a disk has `.txt` after its name**: `chart.svg.txt`. Those are files
-whose names end in `.htm`, `.html`, `.shtml`, `.xht`, `.xhtml`, `.svg`, `.svgz`, `.xml`, `.xsl`, `.xslt`, `.mht`, `.mhtml` or
-`.hta`. Its bytes are unchanged, so take the last `.txt` away to have the file as it was. Its true name is `name` in `files` of
-the page's file for Zettel. A page of the export links to such a file as something to download, and never shows it as a picture.
+**A file that a browser would run when somebody opens it from a disk has `.txt` after its name**: `chart.svg.txt`. Those are the
+files whose names end in what the common browsers take for HTML, for XML, in which a script runs too, or for a page that was kept
+with its parts: `.htm`, `.html`, `.shtm`, `.shtml`, `.ehtml`, `.xht`, `.xhtm`, `.xhtml`, `.svg`, `.svgz`, `.xml`, `.xsl`, `.xslt`,
+`.xbl`, `.xsd`, `.rng`, `.rss`, `.atom`, `.rdf`, `.rdfs`, `.owl`, `.mml`, `.mht`, `.mhtml`, `.eml` or `.hta`. The line is that a
+browser opens the file as a page when it is clicked from an exported page; every other file is as it was uploaded, with its name
+and its bytes, so open one only if you trust whoever put it there. The bytes of a file with `.txt` are unchanged as well, so take
+the last `.txt` away to have the file as it was. Its true name is `name` in `files` of the page's file for Zettel. A page of the
+export links to such a file as something to download, and never shows it as a picture.
 
 ### Markdown
 
@@ -107,8 +112,11 @@ A file begins with what other programs call front matter: YAML between two lines
 other names of the page), `tags` (their names), `created` and `updated`. Every value is written as JSON, which YAML reads as the
 same value, so a title is never taken for a number or a date. Each of `<`, `>`, `&`, `[` and `]` in a value is written as JSON
 writes any character by its number, `\u003c` for `<`, so a program that shows these lines as text finds no HTML and no link in a
-title or the name of a tag. The text follows as `GET …/pages/{page_id}/markdown` gives it, with
-these addresses:
+title or the name of a tag. A character that YAML does not allow as it is, such as U+FFFE, or takes for the end of a line, is
+written by its number too, so a reader of YAML refuses no title that Zettel takes. The text follows as
+`GET …/pages/{page_id}/markdown` gives it. It is CommonMark with the tables, task lists, strikethrough and alerts of GitHub. A `<` of the
+text, and a `&` that could begin the name of a character, are written as `&lt;` and `&amp;`, which older kinds of Markdown read as
+text too; any other character that means something in Markdown has a backslash before it. The addresses are these:
 
 | A link to                                                | is written as                                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------ |
