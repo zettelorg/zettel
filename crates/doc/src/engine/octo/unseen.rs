@@ -12,10 +12,7 @@ use crate::engine::graves::{Grave, Graves};
 use crate::engine::nodes::{NodeKind, Nodes, Parent};
 use crate::engine::ranges::{Ranges, has, of, within, without};
 use crate::engine::unseen::{Characters, UnseenText};
-use crate::engine::update::{Id, utf16_len};
-
-/// The attribute that names a block.
-const BLOCK_ID: &str = "id";
+use crate::engine::update::{ID, Id, utf16_len};
 
 /// The text that dies when everything in `named` is deleted, without what is in `named` itself, in
 /// the order in which it reads. Notes in `graves` where all that was.
@@ -58,7 +55,7 @@ fn blocks_to_look_into(named: &Ranges, nodes: &Nodes, graves: &Graves) -> HashSe
     let is_alive = |id: &Id| {
         let is_node = nodes.get(*id).is_some_and(|node| match node.kind {
             NodeKind::Element | NodeKind::Text => true,
-            NodeKind::Value | NodeKind::Deleted | NodeKind::Unclear => false,
+            NodeKind::Value(_) | NodeKind::Deleted | NodeKind::Unclear => false,
         });
         is_node && graves.of(*id, nodes).is_none()
     };
@@ -72,7 +69,7 @@ fn blocks_to_look_into(named: &Ranges, nodes: &Nodes, graves: &Graves) -> HashSe
 }
 
 fn name_of(block: &XMLElement) -> Option<String> {
-    let name = attribute_from_value(&block.get_attribute(BLOCK_ID)?);
+    let name = attribute_from_value(&block.get_attribute(ID)?);
     name.as_text().map(str::to_owned)
 }
 

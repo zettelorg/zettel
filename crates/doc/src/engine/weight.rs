@@ -50,7 +50,7 @@ impl<'a> Notes<'a> for Count {
         let is_text = matches!(step.holds, Holds::Text(_));
         let left = match step.place {
             Place::Beside { left, .. } => left,
-            Place::Root | Place::In(_) | Place::Attribute(_) | Place::Nowhere => None,
+            Place::Root | Place::In(_) | Place::Attribute(..) | Place::Nowhere => None,
         };
         if !is_text || left != Some(before) {
             self.things += 1;

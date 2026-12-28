@@ -4,7 +4,7 @@ use super::clocks::Clocks;
 use super::error::Refusal;
 use super::nodes::{Node, NodeKind, Nodes, Parent};
 use super::places::Places;
-use super::update::{Holds, Id, Place, Section, Step, UpdateScan};
+use super::update::{Attribute, Holds, Id, Place, Section, Step, UpdateScan, Worth};
 
 /// What is known of the document, and how deep an element may be in it.
 #[derive(Debug, Clone, Copy)]
@@ -74,8 +74,8 @@ enum Spot {
     /// Among elements and texts.
     Among(Parent),
     InText,
-    /// In an attribute of this element.
-    InAttribute(Parent),
+    /// In this attribute of this element.
+    InAttribute(Parent, Attribute),
     /// Next to or in something that was deleted before the document was loaded.
     Unclear,
 }
@@ -131,21 +131,27 @@ impl Client<'_> {
             (Holds::TextNode, Spot::Among(parent)) => Ok(Some((NodeKind::Text, parent))),
             (Holds::Element | Holds::TextNode, Spot::Unclear) => Err(Stop::NeedsPlaces),
             (Holds::Text(_) | Holds::Mark | Holds::Nothing, Spot::InText) => Ok(None),
+            (Holds::Value(Worth::NoName), Spot::Unclear) => Err(Stop::NeedsPlaces),
             // It takes long to find out, and any letter can be next to one that was there before.
-            (Holds::Text(_) | Holds::Mark | Holds::Value | Holds::Nothing, Spot::Unclear) => {
+            (Holds::Text(_) | Holds::Mark | Holds::Value(_) | Holds::Nothing, Spot::Unclear) => {
                 Ok(Some((NodeKind::Unclear, Parent::Gone)))
             }
             (Holds::Text(_) | Holds::Mark, Spot::Among(Parent::Gone)) => {
                 Ok(Some((NodeKind::Deleted, Parent::Gone)))
             }
-            (Holds::Value | Holds::Nothing, Spot::InAttribute(parent)) => {
-                Ok(Some((NodeKind::Value, parent)))
+            (Holds::Value(Worth::NoName), Spot::InAttribute(_, Attribute::Name)) => {
+                Err(NO_NAME.into())
             }
-            (Holds::Value, Spot::Among(Parent::Gone)) => Ok(Some((NodeKind::Value, Parent::Gone))),
+            (Holds::Value(_) | Holds::Nothing, Spot::InAttribute(parent, attribute)) => {
+                Ok(Some((NodeKind::Value(attribute), parent)))
+            }
+            (Holds::Value(_), Spot::Among(Parent::Gone)) => {
+                Ok(Some((NodeKind::Value(Attribute::Other), Parent::Gone)))
+            }
             (Holds::Nothing, Spot::Among(parent)) => Ok(Some((NodeKind::Deleted, parent))),
-            (Holds::Element | Holds::TextNode, Spot::InText | Spot::InAttribute(_))
-            | (Holds::Text(_) | Holds::Mark, Spot::InAttribute(_) | Spot::Among(_))
-            | (Holds::Value, Spot::InText | Spot::Among(_)) => Err(MISPLACED.into()),
+            (Holds::Element | Holds::TextNode, Spot::InText | Spot::InAttribute(..))
+            | (Holds::Text(_) | Holds::Mark, Spot::InAttribute(..) | Spot::Among(_))
+            | (Holds::Value(_), Spot::InText | Spot::Among(_)) => Err(MISPLACED.into()),
         }
     }
 
@@ -158,9 +164,9 @@ impl Client<'_> {
                 Some(_) => Ok(Spot::Among(Parent::Item(parent))),
                 None => Ok(Spot::Among(Parent::Gone)),
             },
-            Place::Attribute(parent) => match self.kind_of_parent(parent)? {
+            Place::Attribute(parent, attribute) => match self.kind_of_parent(parent)? {
                 Some(NodeKind::Text) => Err(MISPLACED),
-                Some(_) | None => Ok(Spot::InAttribute(Parent::Item(parent))),
+                Some(_) | None => Ok(Spot::InAttribute(Parent::Item(parent), attribute)),
             },
             Place::Beside { left, right } => match (left.or(right), right.or(left)) {
                 (Some(left), Some(right)) => self.between(left, right),
@@ -175,7 +181,7 @@ impl Client<'_> {
         match self.node(id).map(|node| node.kind) {
             Some(kind @ (NodeKind::Element | NodeKind::Text)) => Ok(Some(kind)),
             Some(NodeKind::Deleted | NodeKind::Unclear) => Ok(None),
-            Some(NodeKind::Value) => Err(MISPLACED),
+            Some(NodeKind::Value(_)) => Err(MISPLACED),
             None if self.known.loaded.has(id) => Ok(None),
             None => Err(MISPLACED),
         }
@@ -201,7 +207,9 @@ impl Client<'_> {
             Some((NodeKind::Element | NodeKind::Text | NodeKind::Deleted, parent)) => {
                 return Spot::Among(parent);
             }
-            Some((NodeKind::Value, parent)) => return Spot::InAttribute(parent),
+            Some((NodeKind::Value(attribute), parent)) => {
+                return Spot::InAttribute(parent, attribute);
+            }
             Some((NodeKind::Unclear, _)) => {}
             None if self.known.loaded.has(id) => {}
             None => return Spot::InText,
@@ -209,8 +217,8 @@ impl Client<'_> {
         let Some(found) = self.known.places.and_then(|places| places.find(id)) else {
             return Spot::Unclear;
         };
-        if found.is_attribute {
-            return Spot::InAttribute(found.parent);
+        if let Some(attribute) = found.attribute {
+            return Spot::InAttribute(found.parent, attribute);
         }
         let Parent::Item(parent) = found.parent else {
             return Spot::Among(found.parent);
@@ -219,7 +227,7 @@ impl Client<'_> {
             Some(NodeKind::Text) => Spot::InText,
             Some(NodeKind::Element) => Spot::Among(found.parent),
             // The parent itself was deleted before, so it can have been either.
-            Some(NodeKind::Value | NodeKind::Deleted | NodeKind::Unclear) | None => {
+            Some(NodeKind::Value(_) | NodeKind::Deleted | NodeKind::Unclear) | None => {
                 Spot::Among(Parent::Gone)
             }
         }
@@ -242,10 +250,14 @@ impl Client<'_> {
 const MISPLACED: Refusal =
     Refusal::Unsupported("anything but elements in elements and text in texts");
 
+/// Browsers keep what they know of a block under its id. One that is something else could pass for
+/// two of them, or for the one of another page.
+const NO_NAME: Refusal = Refusal::Unsupported("an id that is not one");
+
 fn references(place: Place) -> [Option<Id>; 2] {
     match place {
         Place::Beside { left, right } => [left, right],
-        Place::In(parent) | Place::Attribute(parent) => [Some(parent), None],
+        Place::In(parent) | Place::Attribute(parent, _) => [Some(parent), None],
         Place::Root | Place::Nowhere => [None, None],
     }
 }
