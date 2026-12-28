@@ -1,9 +1,9 @@
 //! What a page can show of other sites inside of itself, in a frame: videos, maps and the like.
 //!
-//! The one list of them is [`EmbedKind`]. A new one is a variant, the origin of its frame, and how its links are read,
+//! The one list of them is [`EmbedKind`]. A new one is a variant, where its frames are, and how its links are read,
 //! after somebody has tried it in a browser: what it shows, what it asks for, and what else is at that origin.
-//! The server allows frames of exactly these origins, and the editor has the same rules in its own terms: a test there
-//! compares them with [`embed_cases()`].
+//! The server allows frames of exactly these addresses, and the editor has the same rules in its own terms: a test
+//! there compares them with [`embed_cases()`].
 //!
 //! Only the link is ever stored. The address of the frame is made here from parts that have been looked at one by one,
 //! never by passing on what somebody has written.
@@ -57,17 +57,32 @@ impl EmbedKind {
         }
     }
 
-    /// Where its frames come from. Nothing else of the internet may be in a frame.
-    #[must_use]
-    pub const fn origin(self) -> &'static str {
+    /// The site of its frames, and the path that all of them are below or, without a `/` at its end, that all of
+    /// them have. They are written in one place, so that no frame can be anywhere else.
+    const fn frames(self) -> (&'static str, &'static str) {
         match self {
             // Sets no cookie before somebody presses play.
-            Self::Youtube => "https://www.youtube-nocookie.com",
-            Self::Vimeo => "https://player.vimeo.com",
-            Self::Openstreetmap => "https://www.openstreetmap.org",
-            Self::Loom => "https://www.loom.com",
-            Self::Spotify => "https://open.spotify.com",
+            Self::Youtube => ("https://www.youtube-nocookie.com", "/embed/"),
+            Self::Vimeo => ("https://player.vimeo.com", "/video/"),
+            Self::Openstreetmap => ("https://www.openstreetmap.org", "/export/embed.html"),
+            Self::Loom => ("https://www.loom.com", "/embed/"),
+            Self::Spotify => ("https://open.spotify.com", "/embed/"),
         }
+    }
+
+    /// The site that its frames come from.
+    #[must_use]
+    pub const fn origin(self) -> &'static str {
+        self.frames().0
+    }
+
+    /// Where its frames are, as a page says it that allows them: the origin and the path. Nothing else of the
+    /// internet may be in a frame, and of the origin nothing else either, as long as the site does not send the
+    /// frame on by itself: after that a browser compares the origin alone.
+    #[must_use]
+    pub fn source(self) -> String {
+        let (origin, path) = self.frames();
+        format!("{origin}{path}")
     }
 
     /// YouTube plays nothing for a page that does not say where it is ("Error 153").
@@ -79,8 +94,8 @@ impl EmbedKind {
         }
     }
 
-    /// What comes after the origin, for a link that leads to something of this site.
-    fn path(self, link: &Url) -> Option<String> {
+    /// What comes after [`Self::source`], for a link that leads to something of this site.
+    fn rest(self, link: &Url) -> Option<String> {
         match self {
             Self::Youtube => youtube(link),
             Self::Vimeo => vimeo(link),
@@ -109,17 +124,18 @@ pub fn embed_of(href: &LinkHref) -> Option<Embed> {
     }
     let mut kinds = EmbedKind::ALL.into_iter();
     kinds.find_map(|kind| {
-        let frame = format!("{}{}", kind.origin(), kind.path(&link)?);
+        let frame = format!("{}{}", kind.source(), kind.rest(&link)?);
         Some(Embed { kind, frame })
     })
 }
 
 /// A kind as the editor needs to know it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EmbedSite {
     pub kind: EmbedKind,
     pub name: &'static str,
     pub origin: &'static str,
+    pub source: String,
     pub referrer: Referrer,
 }
 
@@ -144,6 +160,7 @@ pub fn embed_cases() -> EmbedCases {
         kind: *kind,
         name: kind.name(),
         origin: kind.origin(),
+        source: kind.source(),
         referrer: kind.referrer(),
     });
     let cases = links::EXAMPLES.iter().map(|href| EmbedCase {

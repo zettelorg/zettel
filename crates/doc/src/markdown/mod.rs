@@ -24,6 +24,7 @@
 //! | callout                          | an alert, with the icon before the text: `💡<!-- icon --> …`  |
 //! | toggle                           | `<details><summary>…</summary>`, children, `</details>`       |
 //! | image, file, link to a page      | `![…](zettel:file/…)`, `[…](zettel:file/…)`, `[…](zettel:page/…)`, each alone in a paragraph |
+//! | HTML block                       | a fence with `html preview` behind it                         |
 //! | mention                          | `[@Name](zettel:user/…)`                                      |
 //! | underlined text                  | `<u>…</u>`                                                    |
 //! | line break                       | `\` at the end of a line, or `<br>` where there is one line only |
@@ -46,6 +47,7 @@
 //! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
 
 mod escape;
+mod fence;
 mod inline;
 mod merge;
 mod names;
@@ -76,6 +78,9 @@ const SEPARATOR: &str = "<!-- -->";
 
 /// Stands behind the icon of a callout.
 const ICON: &str = "<!-- icon -->";
+
+/// What stands behind the fence of an HTML block. Without the second word it is code.
+const HTML_BLOCK: &str = "html preview";
 
 /// The address of a mention. No link can have it.
 const USER: &str = "zettel:user/";

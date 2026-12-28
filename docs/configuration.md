@@ -809,7 +809,7 @@ Error: ZETTEL_LINK_PREVIEWS_REFUSE: "nas.lan" is not a range such as 192.168.0.0
 Whether pages can show videos, maps and the like of YouTube, Vimeo, OpenStreetMap, Loom and Spotify.
 
 - **Default:** `on`. Nothing of these sites is loaded before a reader agrees to it, once for each site and browser.
-- **Values:** `on` or `off`, or `true` or `false`. With `off` the server tells browsers to show no page of another site inside of its own, and such a block is a link.
+- **Values:** `on` or `off`, or `true` or `false`. With `on` the server names to browsers the address of the player or map of each of these sites, and no other page of theirs. With `off` it tells them to show no page of another site inside of its own, and such a block is a link.
 - **Example:** `ZETTEL_EMBEDS=off`
 - **Depends on:** nothing
 

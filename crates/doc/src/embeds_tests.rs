@@ -66,13 +66,32 @@ fn check(href: &str) {
         embed.kind.origin(),
         "{href}"
     );
-    let start = match embed.kind {
-        EmbedKind::Youtube | EmbedKind::Loom | EmbedKind::Spotify => "/embed/",
-        EmbedKind::Vimeo => "/video/",
-        EmbedKind::Openstreetmap => "/export/embed.html",
+    // Where a page that allows the source lets a frame be: below a path that ends in `/`, or at exactly the path.
+    let source = Url::parse(&embed.kind.source()).unwrap();
+    let is_allowed = if source.path().ends_with('/') {
+        frame.path().starts_with(source.path()) && frame.path() != source.path()
+    } else {
+        frame.path() == source.path()
     };
-    assert!(frame.path().starts_with(start), "{href}: {frame}");
+    assert!(is_allowed, "{href}: {frame}");
     assert_eq!(frame.fragment(), None, "{href}");
+}
+
+/// A source names one site and one path of it. A page that allowed a whole site would allow its sign-in page too.
+#[test]
+fn the_source_of_a_kind_is_a_path_of_its_site() {
+    for kind in EmbedKind::ALL {
+        let written = kind.source();
+        let source = Url::parse(&written).unwrap();
+        assert_eq!(source.as_str(), written, "{kind:?}");
+        assert_eq!(source.scheme(), "https", "{kind:?}");
+        assert_eq!(source.origin().ascii_serialization(), kind.origin());
+        assert!(source.path().len() > 1, "{written} is the whole site");
+        assert_eq!((source.query(), source.fragment()), (None, None));
+        // Nothing that means more than itself where a page lists its sources, or that ends the list.
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "/:.-".contains(c);
+        assert!(written.chars().all(is_plain), "{written}");
+    }
 }
 
 #[test]

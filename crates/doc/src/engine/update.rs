@@ -12,6 +12,7 @@ use super::clocks::Clocks;
 use super::error::Refusal;
 use super::lib0::{MAX_SAFE_INTEGER, Reader, WireError};
 use super::ranges::{Ranges, union};
+use zettel_api::BlockId;
 
 /// The one root type of a document, the name Tiptap uses unless told otherwise.
 pub(super) const ROOT: &str = "default";
@@ -26,6 +27,32 @@ pub(super) struct Id {
     pub(super) clock: u64,
 }
 
+/// The name of the attribute by which a block, or a mention, is known in its page.
+pub(super) const ID: &str = "id";
+
+/// Which attribute a value is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Attribute {
+    /// The one named [`ID`]. Browsers keep what they know of a block under it.
+    Name,
+    Other,
+}
+
+impl Attribute {
+    fn of(key: &str) -> Self {
+        if key == ID { Self::Name } else { Self::Other }
+    }
+}
+
+/// What a value can be used for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Worth {
+    /// It is an id, or no text at all, and a block with such an id is one without.
+    Anything,
+    /// A text that is no id.
+    NoName,
+}
+
 /// Where a struct belongs, as far as its bytes say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Place {
@@ -36,7 +63,7 @@ pub(super) enum Place {
     /// The first one in this parent.
     In(Id),
     /// The first value of an attribute of this parent.
-    Attribute(Id),
+    Attribute(Id, Attribute),
     /// Nowhere: something collected as garbage, or a gap.
     Nowhere,
 }
@@ -54,7 +81,7 @@ pub(super) enum Holds<'a> {
     /// Where a mark begins or ends in a text.
     Mark,
     /// The value of an attribute.
-    Value,
+    Value(Worth),
     /// Something that was deleted.
     Nothing,
 }
@@ -283,8 +310,8 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
         }
         let parent = self.id()?;
         if has(info::HAS_KEY) {
-            self.reader.string()?;
-            return Ok(Place::Attribute(parent));
+            let attribute = Attribute::of(self.reader.string()?);
+            return Ok(Place::Attribute(parent, attribute));
         }
         Ok(Place::In(parent))
     }
@@ -311,10 +338,13 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
             7 => Ok((self.nested_type()?, 1)),
             8 => {
                 let count = self.reader.uint()?;
+                let mut worth = Worth::Anything;
                 for _ in 0..count {
-                    self.value(0)?;
+                    if self.value(0)? == Worth::NoName {
+                        worth = Worth::NoName;
+                    }
                 }
-                Ok((Holds::Value, count))
+                Ok((Holds::Value(worth), count))
             }
             9 => Err(Refusal::Unsupported("a document inside the document")),
             kind => Err(unknown("kind of content", u64::from(kind)).into()),
@@ -348,7 +378,7 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
     }
 
     /// Reads past one value in lib0's `writeAny`.
-    fn value(&mut self, depth: usize) -> Result<(), WireError> {
+    fn value(&mut self, depth: usize) -> Result<Worth, WireError> {
         if depth > MAX_VALUE_DEPTH {
             return Err(WireError::NestedTooDeeply);
         }
@@ -358,7 +388,12 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
             125 => drop(self.reader.int_is_negative()?),
             124 => drop(self.reader.take(size_of::<f32>())?),
             123 | 122 => drop(self.reader.take(size_of::<f64>())?),
-            119 => drop(self.reader.string()?),
+            119 => {
+                let text = self.reader.string()?;
+                if BlockId::try_from(text.to_owned()).is_err() {
+                    return Ok(Worth::NoName);
+                }
+            }
             118 => {
                 for _ in 0..self.reader.uint()? {
                     self.reader.string()?;
@@ -373,7 +408,7 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
             116 => drop(self.reader.buffer()?),
             tag => return Err(unknown("kind of value", u64::from(tag))),
         }
-        Ok(())
+        Ok(Worth::Anything)
     }
 
     fn deleted_ranges(&mut self) -> Result<(), Refusal> {

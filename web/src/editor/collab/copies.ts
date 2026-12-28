@@ -1,17 +1,12 @@
 import * as Y from "yjs";
 
+import type { BlockId } from "@/api/types";
+
 import { hasAllOf } from "./inlineContent";
 import { type Attributes, lastAttributes, setAttributes } from "./inlinePieces";
 import { liveBlockBefore } from "./lostContent";
-import {
-  blockId,
-  blocksOf,
-  copyId,
-  insertBelow,
-  originalId,
-  removeBlock,
-  rescuedBy,
-} from "./blocks";
+import { copyId, originalId, rescuedBy } from "../schema/ids";
+import { blockId, blocksOf, insertBelow, removeBlock } from "./blocks";
 import { isAlive, spansIn } from "./changes";
 import { type Lineage, rootsOf } from "./lineage";
 import { SpanSet } from "./spans";
@@ -19,7 +14,7 @@ import { Unstored } from "./unstored";
 
 /** A copy this client deleted because another one had everything it held. */
 interface Yielded {
-  id: string;
+  id: BlockId;
   /** What it held, not part of the document. */
   content: Y.XmlElement;
   /** The deleted element, for its place. */
@@ -109,7 +104,7 @@ export class Copies {
   /** Leaves one block for each id, and at least one for each id that had several. */
   resolve(): void {
     this.restore();
-    const copies = new Map<string, Y.XmlElement[]>();
+    const copies = new Map<BlockId, Y.XmlElement[]>();
     for (const block of blocksOf(this.body)) {
       const id = blockId(block);
       if (id !== null) copies.set(id, [...(copies.get(id) ?? []), block]);
@@ -117,7 +112,7 @@ export class Copies {
     for (const [id, blocks] of copies) if (blocks.length > 1) this.resolveOne(id, blocks);
   }
 
-  private resolveOne(id: string, blocks: Y.XmlElement[]): void {
+  private resolveOne(id: BlockId, blocks: Y.XmlElement[]): void {
     // The page of whoever wrote the text knows best. The server may yet take something out of its own.
     const author = rescuedBy(id)?.client;
     const isForeign = (block: Y.XmlElement) => Number(clockOf(block).client !== author);

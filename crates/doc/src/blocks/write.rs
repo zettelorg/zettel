@@ -14,7 +14,7 @@ use super::outline::canonical;
 use crate::engine::{
     AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Number, TextRun,
 };
-use crate::schema::{MarkKind, NodeKind, attribute};
+use crate::schema::{AS_HTML, MarkKind, NodeKind, attribute};
 
 /// The comments that a page has already and may keep.
 pub(super) type Threads<'a> = HashSet<&'a ThreadId>;
@@ -151,7 +151,7 @@ pub(super) fn node_name(content: &BlockContent) -> &str {
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
         | BlockContent::Callout { .. } => NodeKind::TextBlock,
-        BlockContent::Code { .. } => NodeKind::CodeBlock,
+        BlockContent::Code { .. } | BlockContent::Html { .. } => NodeKind::CodeBlock,
         BlockContent::Divider => NodeKind::Divider,
         BlockContent::Image { .. } => NodeKind::Image,
         BlockContent::File { .. } => NodeKind::File,
@@ -210,6 +210,13 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
             attribute::LANGUAGE,
             language.as_ref().map(|language| language.as_str()),
         ),
+        BlockContent::Html { height, .. } => attributes
+            .with(attribute::LANGUAGE, Some(AS_HTML))
+            .with(attribute::VIEW, Some(AS_HTML))
+            .with(
+                attribute::HEIGHT,
+                height.map(|height| i32::from(height.get())),
+            ),
         BlockContent::Image {
             file_id,
             alt,
@@ -241,7 +248,9 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
         return line(text, threads);
     }
     match content {
-        BlockContent::Code { text, .. } => Ok(vec![TextRun::new(text).into()]),
+        BlockContent::Code { text, .. } | BlockContent::Html { text, .. } => {
+            Ok(vec![TextRun::new(text).into()])
+        }
         BlockContent::Table { rows } => rows.iter().map(|cells| row(cells, threads)).collect(),
         BlockContent::Unsupported { name, .. } => Err(ReadOnly::Unsupported { name: name.clone() }),
         BlockContent::Paragraph { .. }

@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import type { Node } from "@tiptap/pm/model";
+import { type ReactNode, useEffect } from "react";
 
 import { Button } from "@/ui";
 
@@ -9,7 +10,11 @@ import { canEdit } from "../steps";
 import { focusCode, selectAllCode } from "./caret";
 import type { CodeHeadProps } from "./CodeHead";
 import type { LazyFormat } from "../format/lazy";
-import { useStore } from "../store";
+import type { Lazy } from "../lazy";
+import { shownAs } from "../shown/kind";
+import { type LazyShown, sharedShown } from "../shown/lazy";
+import { openForCaret } from "../shown/source";
+import { createStore, type Store, useStore } from "../store";
 
 /** How far an arrow key scrolls code from the stop in front of it. */
 const SCROLL_STEP = 40;
@@ -23,20 +28,25 @@ const SCROLLS: Record<string, number> = {
 };
 
 export const NO_HEAD = "The language and the button to copy could not be loaded";
+export const NO_PICTURE = "What this shows could not be loaded";
 
 const SCROLLED = "Code. The arrow keys scroll it.";
 const ENTERED = "Code. The arrow keys scroll it, and Enter puts the caret in it.";
 
 /**
  * A block of code: a head with its language, and the code itself, which never wraps and always
- * reads from the left, whatever the language of the page.
+ * reads from the left, whatever the language of the page. For code that is shown as what it makes,
+ * that stands in the head, and the code is there while it is open: for each person by themselves.
  */
 class CodeBlockView extends ReactBlockView {
   override readonly contentDOM: HTMLElement;
+  private readonly frame = document.createElement("div");
+  private readonly isOpen: Store<boolean>;
+  private readonly stop: () => void;
 
-  constructor(props: BlockViewProps, portals: Portals, Head: BlockPart) {
+  constructor(props: BlockViewProps, portals: Portals, isOpen: Store<boolean>, Head: BlockPart) {
     super(props, portals, Head);
-    const frame = document.createElement("div");
+    const { frame } = this;
     frame.className = "blk-code";
     frame.dir = "ltr";
     const pre = document.createElement("pre");
@@ -46,6 +56,25 @@ class CodeBlockView extends ReactBlockView {
     pre.append(this.wayIn(pre), this.contentDOM);
     frame.append(this.mount, pre);
     this.dom.append(frame);
+    this.isOpen = isOpen;
+    this.stop = openForCaret(props.editor, props.getPos, isOpen);
+    isOpen.subscribe(() => this.drawSource());
+    this.drawSource();
+  }
+
+  protected override changed(before: Node): void {
+    super.changed(before);
+    this.drawSource();
+  }
+
+  private drawSource(): void {
+    const isClosed = shownAs(this.node) !== null && !this.isOpen.get();
+    this.frame.toggleAttribute("data-closed", isClosed);
+  }
+
+  override destroy(): void {
+    this.stop();
+    super.destroy();
   }
 
   /**
@@ -76,26 +105,29 @@ class CodeBlockView extends ReactBlockView {
   }
 }
 
+interface LaterProps<Parts> {
+  lazy: Lazy<Parts>;
+  /** What is said when it could not be fetched. */
+  lost: string;
+  children: (parts: Parts) => ReactNode;
+}
+
 /**
- * The head of a code block, once what draws it has been fetched: it comes with the bar for marked
- * text, since it answers no key in the code. Until then its room is kept, as high as the head will
- * be, so that the code does not move when it comes. If it could not be fetched, the room says so,
- * with a way to try again.
+ * The head of a code block, once what draws it has been fetched: it answers no key in the code.
+ * Until then its room is kept, as high as the head will be, so that the code does not move when it
+ * comes. If it could not be fetched, the room says so, with a way to try again.
  */
-function Head({ lazy, ...head }: CodeHeadProps & { lazy: LazyFormat }) {
+function Later<Parts>({ lazy, lost, children }: LaterProps<Parts>) {
   const fetched = useStore(lazy.state);
   useEffect(() => lazy.want(), [lazy]);
-  if (fetched.is === "here") {
-    const { CodeHead } = fetched.parts;
-    return <CodeHead {...head} />;
-  }
+  if (fetched.is === "here") return children(fetched.parts);
   return (
     <div className="flex items-center gap-2 pt-1.5 pr-2 pl-2 font-sans text-xs text-ink-muted">
       <div className="h-control" aria-hidden="true" />
       {fetched.is === "failed" && (
         <>
           <span role="status" className="mr-auto">
-            {NO_HEAD}
+            {lost}
           </span>
           <Button size="sm" variant="ghost" onClick={lazy.demand}>
             Try again
@@ -106,13 +138,32 @@ function Head({ lazy, ...head }: CodeHeadProps & { lazy: LazyFormat }) {
   );
 }
 
+/** Each comes with a file of its own: the language with the bar for marked text, a picture by itself. */
+export interface CodeParts {
+  format: LazyFormat;
+  shown?: LazyShown;
+}
+
 /** Makes the element of a code block, whose head is drawn with the editor's other React parts. */
 export const codeBlockView =
-  (portals: Portals, lazy: LazyFormat): MakeBlockView =>
+  (portals: Portals, { format, shown = sharedShown }: CodeParts): MakeBlockView =>
   (props) => {
-    const onSelect = () => selectAllCode(props.editor, props.getPos);
-    const onCode = () => focusCode(props.editor, props.getPos);
-    return new CodeBlockView(props, portals, (part) => (
-      <Head {...part} lazy={lazy} editor={props.editor} onSelect={onSelect} onCode={onCode} />
-    ));
+    const { editor, getPos, node } = props;
+    // Nothing is shown of no code, so it is there to be written.
+    const isOpen = createStore(node.content.size === 0);
+    const onSelect = () => selectAllCode(editor, getPos);
+    const onCode = () => focusCode(editor, getPos);
+    return new CodeBlockView(props, portals, isOpen, (part) => {
+      const head: CodeHeadProps = { ...part, editor, onSelect, onCode };
+      const kind = shownAs(part.node);
+      return kind === null ? (
+        <Later lazy={format} lost={NO_HEAD}>
+          {({ CodeHead }) => <CodeHead {...head} />}
+        </Later>
+      ) : (
+        <Later lazy={shown} lost={NO_PICTURE}>
+          {({ Shown }) => <Shown {...head} kind={kind} isOpen={isOpen} />}
+        </Later>
+      );
+    });
   };

@@ -1,12 +1,14 @@
 //! What a page of the UI may put into a frame.
 //!
 //! It is one list: whatever has frames of its own adds the addresses of those to [`sources`], and nothing else can be
-//! in one, not even another address of this server.
+//! in one, not even another address of this server. Of two lists in one policy a browser keeps the first and drops
+//! the other without a word, and of two policies it lets pass only what both allow. So there is one policy with
+//! one list, made here, and nothing else gives a page of the UI one.
 
 use axum::http::HeaderValue;
 use zettel_doc::embeds::EmbedKind;
 
-use crate::{Config, Embeds};
+use crate::{Config, Embeds, sandbox};
 
 /// Only the UI's own files run, connect or frame anything, with three exceptions:
 ///
@@ -22,22 +24,20 @@ const POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; 
 pub(crate) const CLOSED: HeaderValue =
     HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'");
 
-/// The addresses that may be in a frame.
-fn sources(config: &Config) -> Vec<&'static str> {
+/// The addresses that may be in a frame: the page in which a block shows its HTML, always, and the paths of the
+/// sites that a page can show something of. Never a whole site, and never `'self'`.
+fn sources(config: &Config) -> Vec<String> {
+    let mut sources = vec![sandbox::frame_source(&config.public_url)];
     match config.embeds {
-        Embeds::On => EmbedKind::ALL.map(EmbedKind::origin).into(),
-        Embeds::Off => Vec::new(),
+        Embeds::On => sources.extend(EmbedKind::ALL.map(EmbedKind::source)),
+        Embeds::Off => {}
     }
+    sources
 }
 
 /// The policy of every page of the UI on this server.
 pub(super) fn ui_policy(config: &Config) -> HeaderValue {
-    let sources = sources(config);
-    let sources = if sources.is_empty() {
-        "'none'".to_owned()
-    } else {
-        sources.join(" ")
-    };
+    let sources = sources(config).join(" ");
     // An address is always a header. If one were not, the UI would not start, which nobody can miss.
     HeaderValue::try_from(format!("{POLICY} {sources}")).unwrap_or(CLOSED)
 }
@@ -62,19 +62,27 @@ mod tests {
         frames[0].split(' ').map(str::to_owned).collect()
     }
 
-    /// Of all examples there are frames to exactly the origins that the policy has.
+    /// Of all examples there are frames below exactly the sources that the policy has beside our own page, each
+    /// below one of them. Without embeds only that page is left.
     #[test]
-    fn only_the_sites_of_the_list_can_be_in_a_frame() {
-        let cases = zettel_doc::embeds::embed_cases().cases.into_iter();
-        let of_links: BTreeSet<String> = cases
-            .filter_map(|case| Some(url::Url::parse(&case.embed?.frame).unwrap()))
-            .map(|frame| frame.origin().ascii_serialization())
-            .collect();
+    fn only_the_page_for_html_and_the_sites_of_the_list_can_be_in_a_frame() {
+        let ours = "http://localhost:8080/sandbox/still".to_owned();
+        let embeds = zettel_doc::embeds::embed_cases().cases.into_iter();
+        let embeds: Vec<_> = embeds.filter_map(|case| case.embed).collect();
+        let mut of_links: BTreeSet<String> = embeds.iter().map(|it| it.kind.source()).collect();
+        assert!(of_links.insert(ours.clone()));
         assert_eq!(frames(Embeds::On), of_links);
-        for source in frames(Embeds::On) {
-            let is_one = source.starts_with("https://") && !source.contains('*');
-            assert!(is_one, "{source}");
+        for embed in embeds {
+            let allowing = of_links.iter().filter(|it| embed.frame.starts_with(*it));
+            assert_eq!(allowing.count(), 1, "{}", embed.frame);
         }
-        assert_eq!(frames(Embeds::Off), ["'none'".to_owned()].into());
+        for source in frames(Embeds::On) {
+            // One address each: never a whole site, never all of them, never this server as such.
+            let path = url::Url::parse(&source).unwrap().path().len();
+            let is_one = path > 1 && !source.contains('*') && !source.contains('\'');
+            assert!(is_one, "{source}");
+            assert!(source == ours || source.starts_with("https://"), "{source}");
+        }
+        assert_eq!(frames(Embeds::Off), [ours].into());
     }
 }

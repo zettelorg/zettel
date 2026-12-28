@@ -8,10 +8,11 @@ use pulldown_cmark::{
     TagEnd,
 };
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, Indent,
-    Inline, MarkdownLoss, TableCell, TableRow, TodoState, WIRE_LIMITS,
+    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, Indent, Inline,
+    MarkdownLoss, TableCell, TableRow, TodoState, WIRE_LIMITS,
 };
 
+use super::fence::Fence;
 use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_icon};
 use super::{Losses, Names, SEPARATOR, toggle};
 use crate::blocks::{ListNumbers, clean, lines_mut};
@@ -139,7 +140,7 @@ struct Builder<'a> {
     waiting: Option<usize>,
     line: Option<(Destination, Vec<Piece<'a>>)>,
     /// The language and the text of the open code block.
-    code: Option<(Option<CodeLanguage>, String)>,
+    code: Option<(Fence, String)>,
     html: String,
     rows: Vec<TableRow>,
     /// Where in the Markdown the last table cell ended.
@@ -206,7 +207,7 @@ impl<'a> Builder<'a> {
             }
             Tag::CodeBlock(kind) => {
                 self.begin_block()?;
-                self.code = Some((self.language(&kind), String::new()));
+                self.code = Some((self.fence(&kind), String::new()));
             }
             Tag::HtmlBlock => self.end_line()?,
             Tag::List(first) => {
@@ -259,11 +260,11 @@ impl<'a> Builder<'a> {
                 self.containers.pop();
             }
             TagEnd::CodeBlock => {
-                if let Some((language, text)) = self.code.take() {
+                if let Some((fence, text)) = self.code.take() {
                     let text = clean(&text);
                     // Its last line has an end, too.
                     let text = text.strip_suffix('\n').unwrap_or(&text).to_owned();
-                    self.add(BlockContent::Code { language, text })?;
+                    self.add(fence.around(text))?;
                 }
             }
             TagEnd::HtmlBlock => {
@@ -535,21 +536,12 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The first word behind the fence.
-    fn language(&mut self, kind: &CodeBlockKind<'_>) -> Option<CodeLanguage> {
+    fn fence(&mut self, kind: &CodeBlockKind<'_>) -> Fence {
         let info = match kind {
-            CodeBlockKind::Fenced(info) => info.trim(),
+            CodeBlockKind::Fenced(info) => info,
             CodeBlockKind::Indented => "",
         };
-        let is_end = |c: char| c.is_whitespace() || matches!(c, ',' | '{');
-        let name = info.split(is_end).next().unwrap_or_default();
-        let language = (name.len() <= CodeLanguage::MAX_CHARS)
-            .then(|| CodeLanguage::try_from(name.to_owned()).ok())
-            .flatten();
-        if language.as_ref().map_or("", CodeLanguage::as_str) != info.to_ascii_lowercase() {
-            self.state.lost.insert(MarkdownLoss::CodeInfo);
-        }
-        language
+        Fence::read(info, &mut self.state.lost)
     }
 }
 

@@ -1,5 +1,5 @@
-//! How the links of each site are read. Each function gives what comes after the origin of the frame, made only of
-//! ids whose letters have been looked at and of numbers.
+//! How the links of each site are read. Each function gives what comes after the path that the frames of its site
+//! have (`EmbedKind::source`), made only of ids whose letters have been looked at and of numbers.
 
 use url::Url;
 
@@ -43,8 +43,8 @@ pub(super) fn youtube(link: &Url) -> Option<String> {
     let start = query(link, "t").or_else(|| query(link, "start"));
     let start = start.and_then(|start| seconds(&start));
     Some(match start {
-        Some(start) => format!("/embed/{id}?start={start}"),
-        None => format!("/embed/{id}"),
+        Some(start) => format!("{id}?start={start}"),
+        None => id,
     })
 }
 
@@ -86,9 +86,9 @@ pub(super) fn vimeo(link: &Url) -> Option<String> {
         return None;
     }
     match unlisted {
-        None => Some(format!("/video/{id}?dnt=1")),
+        None => Some(format!("{id}?dnt=1")),
         Some(unlisted) if is_id(&unlisted, 1..=40, "") => {
-            Some(format!("/video/{id}?dnt=1&h={unlisted}"))
+            Some(format!("{id}?dnt=1&h={unlisted}"))
         }
         Some(_) => None,
     }
@@ -120,7 +120,7 @@ pub(super) fn openstreetmap(link: &Url) -> Option<String> {
     let (west, right) = ((east - wide).max(-180.0), (east + wide).min(180.0));
     let (south, top) = ((north - high).max(-85.0), (north + high).min(85.0));
     let frame = format!(
-        "/export/embed.html?bbox={west:.5}%2C{south:.5}%2C{right:.5}%2C{top:.5}&layer=mapnik"
+        "?bbox={west:.5}%2C{south:.5}%2C{right:.5}%2C{top:.5}&layer=mapnik"
     );
     let marker = query(link, "mlat").zip(query(link, "mlon"));
     let marker = marker.and_then(|(lat, lon)| Some((number(&lat, 85.0)?, number(&lon, 180.0)?)));
@@ -134,7 +134,7 @@ pub(super) fn loom(link: &Url) -> Option<String> {
     let parts = parts(link);
     match (host(link)?, parts.as_slice()) {
         ("loom.com", ["share" | "embed", id]) if is_id(id, 32..=32, "") => {
-            Some(format!("/embed/{id}"))
+            Some((*id).to_owned())
         }
         _ => None,
     }
@@ -153,7 +153,7 @@ pub(super) fn spotify(link: &Url) -> Option<String> {
         [
             what @ ("track" | "album" | "playlist" | "episode" | "show" | "artist"),
             id,
-        ] if is_id(id, 22..=22, "") => Some(format!("/embed/{what}/{id}")),
+        ] if is_id(id, 22..=22, "") => Some(format!("{what}/{id}")),
         _ => None,
     }
 }

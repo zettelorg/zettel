@@ -1,7 +1,7 @@
 //! Markdown that others wrote, and what one side has no place for.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
+    Block, BlockColor, BlockContent, CellKind, HeadingLevel, HtmlHeight, ImageWidth, Inline, Mark,
     MarkdownLoss, TableRow, TodoState,
 };
 use zettel_doc::markdown::render;
@@ -272,6 +272,14 @@ fn what_markdown_has_no_place_for_is_named() {
             one(image),
             MarkdownLoss::ImageWidth,
             format!("![a](zettel:file/{FILE})\n"),
+        ),
+        (
+            one(BlockContent::Html {
+                height: Some(HtmlHeight::try_from(240).unwrap()),
+                text: "<p>".to_owned(),
+            }),
+            MarkdownLoss::HtmlHeight,
+            "```html preview\n<p>\n```\n".to_owned(),
         ),
         (
             one(unknown),

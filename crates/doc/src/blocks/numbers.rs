@@ -62,6 +62,7 @@ impl ListNumbers {
             | BlockContent::Quote { .. }
             | BlockContent::Callout { .. }
             | BlockContent::Code { .. }
+            | BlockContent::Html { .. }
             | BlockContent::Divider
             | BlockContent::Image { .. }
             | BlockContent::File { .. }

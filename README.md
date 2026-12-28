@@ -11,8 +11,8 @@ together, and nothing to run but one container and Postgres.
 
 ![Two people type in the same page at the same time, and each sees the other's cursor and text](docs/images/together.gif)
 
-**Write quickly.** `/` offers every kind of block: headings, lists, to-dos, toggles, callouts, tables, code, pictures
-and files. Markdown works too.
+**Write quickly.** `/` offers every kind of block: headings, lists, to-dos, toggles, callouts, tables, code,
+diagrams, HTML, pictures and files. Markdown works too.
 
 ![A heading, a callout and a table are made with the keyboard alone](docs/images/writing.gif)
 
@@ -82,6 +82,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
+- [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.

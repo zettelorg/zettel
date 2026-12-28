@@ -2,6 +2,7 @@ import * as Y from "yjs";
 
 import type { PageId } from "@/api/types";
 
+import { readId } from "../schema/ids";
 import type { OfferReason } from "./machine";
 
 /**
@@ -139,7 +140,7 @@ const firstClock = (updates: readonly Uint8Array[], client: number): number =>
 export const blockTexts = (body: Y.XmlFragment): Map<string, string> =>
   new Map(
     [...blocksOf(body)].flatMap(({ block }) => {
-      const id = text(block.getAttribute("id"));
+      const id = readId(block.getAttribute("id"));
       return id === null ? [] : [[id, wholeText(block)]];
     }),
   );
@@ -157,7 +158,7 @@ export function movedIn(
   const from = firstClock(updates, client);
   const moved = [...blocksOf(body)].filter(({ item, block }) => {
     const isMade = item.id.client === client && item.id.clock >= from;
-    return isMade && before.get(text(block.getAttribute("id")) ?? "") === wholeText(block);
+    return isMade && before.get(readId(block.getAttribute("id")) ?? "") === wholeText(block);
   });
   return new Set(moved.map(({ block }) => block));
 }

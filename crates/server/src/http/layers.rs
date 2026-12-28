@@ -439,15 +439,8 @@ mod tests {
     #[tokio::test]
     async fn only_the_files_of_the_ui_and_webassembly_run() {
         let headers = call("/").await.headers().clone();
+        // The whole of it is in `tests/http/sandbox.rs`.
         let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
-        assert_eq!(
-            policy,
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
-             style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; \
-             base-uri 'none'; form-action 'self'; frame-ancestors 'none'; \
-             frame-src https://www.youtube-nocookie.com https://player.vimeo.com \
-             https://www.openstreetmap.org https://www.loom.com https://open.spotify.com"
-        );
         let scripts = policy
             .split("; ")
             .find_map(|rule| rule.strip_prefix("script-src "));

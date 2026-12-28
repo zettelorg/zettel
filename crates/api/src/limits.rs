@@ -2,7 +2,10 @@
 
 use serde::Serialize;
 
-use crate::{FileName, Indent, LinkHref, OtherName, PageEdit, SearchRequest, SearchText, TagName};
+use crate::{
+    BlockId, FileName, ID_ALPHABET, Indent, LinkHref, OtherName, PageEdit, SearchRequest,
+    SearchText, TagName,
+};
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
 /// its types are generated.
@@ -33,6 +36,10 @@ pub struct WireLimits {
     pub other_name_chars: usize,
     pub search_text_chars: usize,
     pub search_filters: usize,
+    /// Of the id of a block or a mention in a document.
+    pub id_chars: usize,
+    /// The characters that such an id is made of. Whoever edits a page makes ids and reads them.
+    pub id_alphabet: &'static str,
     /// How much text one comment may be about: UTF-16 units, which is what a selection in a browser counts in,
     pub comment_range_units: usize,
     /// and the pieces of text that they are in. A line has one, and one more after each line break and mention.
@@ -47,7 +54,7 @@ const MIB: usize = 1 << 20;
 /// The numbers of this version. The tests of `zettel-doc` compare those of the document with the
 /// limits of its engine.
 pub const WIRE_LIMITS: WireLimits = WireLimits {
-    doc_schema_version: 2,
+    doc_schema_version: 3,
     max_indent: Indent::MAX.get(),
     update_bytes: 8 * MIB,
     document_bytes: 16 * MIB,
@@ -61,6 +68,8 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     other_name_chars: OtherName::MAX_CHARS,
     search_text_chars: SearchText::MAX_CHARS,
     search_filters: SearchRequest::MAX_FILTERS,
+    id_chars: BlockId::MAX_CHARS,
+    id_alphabet: ID_ALPHABET,
     comment_range_units: 5_000,
     comment_range_texts: 100,
     comment_overlap: 20,
@@ -73,7 +82,7 @@ mod tests {
     #[test]
     fn the_numbers_are_the_published_ones() {
         let json = serde_json::json!({
-            "doc_schema_version": 2,
+            "doc_schema_version": 3,
             "max_indent": 32,
             "update_bytes": 8_388_608,
             "document_bytes": 16_777_216,
@@ -87,6 +96,8 @@ mod tests {
             "other_name_chars": 200,
             "search_text_chars": 500,
             "search_filters": 20,
+            "id_chars": 200,
+            "id_alphabet": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
             "comment_range_units": 5_000,
             "comment_range_texts": 100,
             "comment_overlap": 20,

@@ -21,6 +21,7 @@ import {
   stubPreviews,
 } from "./testing";
 import { upload } from "./uploads";
+import { madeId } from "../../schema/ids";
 
 closePagesAfterEach();
 beforeEach(() => {
@@ -31,7 +32,7 @@ beforeEach(() => {
 function sending() {
   const files = fakeFiles();
   const page = openFiles(pageOf(line("a"), picture(), line("b", "last")), files.store);
-  act(() => upload(page.doc, files.store, "pic", png()));
+  act(() => upload(page.doc, files.store, madeId("pic"), png()));
   return { files, page };
 }
 

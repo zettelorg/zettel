@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 
-import { elementIn, rescuedBy } from "./blocks";
+import { rescuedBy } from "../schema/ids";
+import { elementIn } from "./blocks";
 import { charactersOf, sizeOf } from "./characters";
 import {
   addedBlocks,
@@ -269,7 +270,7 @@ export class Received {
 
   /** The name of a block that was made for lost text says whose that was, and where it began. */
   private learnPutBack(copy: Y.XmlElement): void {
-    const [first, store] = [rescuedBy(nameOf(copy) ?? ""), copy.doc?.store];
+    const [first, store] = [rescuedBy(nameOf(copy)), copy.doc?.store];
     if (!first || !store || first.clock >= Y.getState(store, first.client)) return;
     const item = Y.getItem(store, Y.createID(first.client, first.clock));
     const old = item instanceof Y.Item ? containerOf(item) : null;

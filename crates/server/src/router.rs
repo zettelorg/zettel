@@ -11,8 +11,8 @@ use zettel_api::ApiErrorCode;
 use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
     ApiError, AppState, Mcp, activity, assistant, audience, collab, content, docs, events, exports,
-    files, http, identity, imports, mcp, meta, pages, personal, previews, public, search, sharing,
-    spa, spaces, sso, tags, tenancy,
+    files, http, identity, imports, mcp, meta, pages, personal, previews, public, sandbox, search,
+    sharing, spa, spaces, sso, tags, tenancy,
 };
 
 /// Builds the full application router.
@@ -20,6 +20,8 @@ pub fn router(state: AppState) -> Router {
     let (api, document) = documented();
     let app = api
         .merge(docs::routes(document))
+        // For what a block shows, which is neither a route of the API nor a file of the UI.
+        .merge(sandbox::routes())
         // For the routes added so far. axum adds the `Allow` header.
         .method_not_allowed_fallback(wrong_method)
         .fallback(no_route)

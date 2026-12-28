@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::ranges::Ranges;
-use super::update::Id;
+use super::update::{Attribute, Id};
 
 /// What something is directly in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,8 +20,8 @@ pub(super) enum Parent {
 pub(super) enum NodeKind {
     Element,
     Text,
-    /// The value of an attribute, or a former one.
-    Value,
+    /// The value of this attribute, or a former one.
+    Value(Attribute),
     /// Something next to elements and texts that its author had deleted before sending it, or
     /// anything at all that came for a place that is gone.
     Deleted,
@@ -54,7 +54,7 @@ impl Nodes {
         // Somebody who types makes one of these after the other.
         let is_text = match node.kind {
             NodeKind::Deleted | NodeKind::Unclear => node.parent == Parent::Gone,
-            NodeKind::Element | NodeKind::Text | NodeKind::Value => false,
+            NodeKind::Element | NodeKind::Text | NodeKind::Value(_) => false,
         };
         if is_text
             && let Some((first, last)) = self.0.range_mut(..id).next_back()

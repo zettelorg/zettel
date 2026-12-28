@@ -2,6 +2,8 @@ import type { Editor } from "@tiptap/core";
 import { RefreshCw, X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import type { BlockId } from "@/api/types";
+
 import { Button, Icon } from "@/ui";
 
 import { idOf } from "../../flat/model";
@@ -30,7 +32,7 @@ export const NOT_HERE = "This file is not on this page";
 export const pageOf = ({ editor, context }: FilePartProps): PageFiles | null =>
   pageFilesOf(editor, context.files);
 
-const NO_UPLOADS = createStore<ReadonlyMap<string, Upload>>(new Map());
+const NO_UPLOADS = createStore<ReadonlyMap<BlockId, Upload>>(new Map());
 
 /** The upload of this block or of the block it is a copy of, if one runs or has failed. */
 export function useUpload(part: FilePartProps): Upload | null {

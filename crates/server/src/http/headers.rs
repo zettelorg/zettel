@@ -34,7 +34,10 @@ pub(crate) async fn describe(
     } else {
         "same-origin"
     };
-    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static(referrer));
+    // What says it itself keeps its own: the page in which a block shows HTML tells nobody where it is.
+    headers
+        .entry(header::REFERRER_POLICY)
+        .or_insert(HeaderValue::from_static(referrer));
     let policy = if is_docs { DOCS_POLICY } else { ui_policy };
     headers
         .entry(header::CONTENT_SECURITY_POLICY)

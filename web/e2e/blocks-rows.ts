@@ -21,6 +21,7 @@ import {
   type Row,
   withPicture,
 } from "./blocks-row.ts";
+import { HTML_ROWS } from "./blocks-rows-html.ts";
 
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Formatting" });
 const firstLink = (page: Page) => blocks(page).first().locator("a");
@@ -152,6 +153,7 @@ export const ROWS: Record<StepName, Row> = {
       await expect(page.getByRole("combobox", { name: "Language" })).toHaveText(/Go/);
     },
   },
+  ...HTML_ROWS,
   table: {
     page: ["/table"],
     late: blockMenu(async (page) => {

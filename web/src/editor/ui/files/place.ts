@@ -2,6 +2,8 @@ import type { Editor } from "@tiptap/core";
 import type { Node, Schema } from "@tiptap/pm/model";
 import type { Command } from "@tiptap/pm/state";
 
+import type { BlockId } from "@/api/types";
+
 import { showToast } from "@/ui";
 
 import { readBlocks } from "../../flat/model";
@@ -18,7 +20,7 @@ const kindOf = (file: File): FileBlockKind => (file.type.startsWith("image/") ? 
 
 /** A file with the block that is made for it. The id is made here, to find the block again. */
 export interface Placed {
-  id: string;
+  id: BlockId;
   file: File;
 }
 

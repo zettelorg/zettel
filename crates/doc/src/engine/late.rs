@@ -36,7 +36,7 @@ impl Rows {
         for (id, step) in update.sections.iter().flat_map(Section::steps) {
             let is_in_text = match step.holds {
                 Holds::Text(_) | Holds::Mark | Holds::Nothing => true,
-                Holds::Gap | Holds::Element | Holds::TextNode | Holds::Value => false,
+                Holds::Gap | Holds::Element | Holds::TextNode | Holds::Value(_) => false,
             };
             let end = id.clock + step.len;
             let clock = id.clock.max(clocks.of(id.client));
@@ -52,7 +52,7 @@ impl Rows {
     fn add(&mut self, first: Id, len: u64, place: Option<Place>) {
         let (left, right) = match place {
             Some(Place::Beside { left, right }) => (left, right),
-            Some(Place::In(_) | Place::Root | Place::Attribute(_) | Place::Nowhere) | None => {
+            Some(Place::In(_) | Place::Root | Place::Attribute(..) | Place::Nowhere) | None => {
                 (None, None)
             }
         };
@@ -164,7 +164,7 @@ impl Letters {
             | Holds::Element
             | Holds::TextNode
             | Holds::Mark
-            | Holds::Value
+            | Holds::Value(_)
             | Holds::Nothing => None,
         });
         Self(letters.collect())

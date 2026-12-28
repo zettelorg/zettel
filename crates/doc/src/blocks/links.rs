@@ -50,6 +50,7 @@ impl Links {
             | BlockContent::Quote { .. }
             | BlockContent::Callout { .. }
             | BlockContent::Code { .. }
+            | BlockContent::Html { .. }
             | BlockContent::Divider
             | BlockContent::Table { .. }
             | BlockContent::Unsupported { .. } => {}
