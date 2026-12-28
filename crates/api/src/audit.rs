@@ -103,6 +103,12 @@ pub enum AuditAction {
     /// For the whole workspace.
     PublicLinksTurnedOn,
     PublicLinksTurnedOff,
+    /// Somebody with full access to a page deleted a comment that another person wrote. This line and the one
+    /// after it name the page to whoever can open it, and to whoever did it. Nothing else about comments is
+    /// logged.
+    CommentRemoved,
+    /// Somebody with full access to a page deleted a whole thread of comments.
+    ThreadRemoved,
 }
 
 words! {
@@ -171,6 +177,8 @@ words! {
         PublicLinkEnded = "public_link_ended",
         PublicLinksTurnedOn = "public_links_turned_on",
         PublicLinksTurnedOff = "public_links_turned_off",
+        CommentRemoved = "comment_removed",
+        ThreadRemoved = "thread_removed",
     }
 }
 

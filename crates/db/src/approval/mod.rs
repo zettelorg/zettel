@@ -12,6 +12,7 @@
 mod deed;
 mod measure;
 mod tell;
+mod tell_comments;
 mod tell_tags;
 mod tell_text;
 
@@ -20,8 +21,8 @@ use std::fmt::Debug;
 use zettel_api::{ApiErrorCode, Made};
 
 pub use deed::{
-    Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned, Shift,
-    Tagged, Thing, VersionNaming, Who,
+    Change, CommentDeed, Deed, Hidden, InGroup, Label, Mark, Named, NewComment, Opens, Place,
+    Readers, Returned, Shift, Tagged, Thing, VersionNaming, Who, Whose,
 };
 pub(crate) use tell::{Doomed, Turn, hides_some_below};
 

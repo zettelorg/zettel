@@ -1,18 +1,21 @@
 //! Titles, names and ids that must not reach somebody.
 //!
 //! Every page is called `SECRET-<number>.`, also by its other name, every space `ROOM-<number>.`, and so on: see
-//! `NAMES`. And every page has the word `TEXT-<number>.` on it, wherever something of its text is kept. So an answer that names one of them can be seen, whatever the rest of it is. Who may open which page
+//! `NAMES`. And every page has the word `TEXT-<number>.` on it, wherever something of its text is kept, and comments
+//! that say `SAID-<number>.`. So an answer that names one of them can be seen, whatever the rest of it is. Who may open which page
 //! is worked out a second time in [`truth`], and everything a route says is held against that.
 
 mod archives;
 mod assistants;
 mod chance;
+mod complete;
 mod known;
 mod may;
 mod people;
 mod random;
 mod reads;
 mod removed;
+mod said;
 mod steps;
 mod texts;
 mod truth;
@@ -73,6 +76,7 @@ async fn mark(stage: &Stage) -> Result<()> {
     for sql in NAMES {
         db.run(sql, &[]).await?;
     }
+    said::mark(db).await?;
     // What the server writes when a space is made. Nobody is named as the one who did it.
     db.run(
         "INSERT INTO audit_log (workspace_id, id, action, subject_id, detail, via)
@@ -128,7 +132,8 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
     ensure!(tally.refusals > 500, "{tally:?}");
-    visitors::everything(&stage.db, &truth).await?;
+    let commented = visitors::everything(&stage, &truth).await?;
+    ensure!(commented > 0, "no visitor was asked after a comment");
     stage.db.close().await
 }
 

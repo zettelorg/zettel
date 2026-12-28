@@ -3,6 +3,7 @@
 //! `db.close().await`, which drops it.
 
 mod assistant;
+mod comments;
 mod content;
 mod described;
 mod errors;

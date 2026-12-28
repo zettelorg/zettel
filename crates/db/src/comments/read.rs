@@ -1,0 +1,290 @@
+//! The threads of a page and what was said in them, for somebody who can open the page.
+
+use std::slice;
+
+use sqlx::PgExecutor;
+use zettel_api::{
+    AccessLevel, ApiErrorCode, CommentId, PageId, ThreadId, ThreadList, ThreadState,
+    ThreadWithComments,
+};
+use zettel_doc::markdown::Names;
+
+use super::rows::{Kept, Row, gather, named, shown};
+use crate::access::{as_reader, readable_cte};
+use crate::body::names_of_people;
+use crate::codec::decode;
+use crate::{Db, DbError, Refusal, Scope};
+
+/// What somebody needs on a page to read its threads and comments. This is the one place that says so: whoever
+/// shows a thread or a comment to anybody reads it with `readable_threads!`, which asks for it.
+pub const TO_READ_COMMENTS: AccessLevel = AccessLevel::View;
+
+impl Refusal {
+    /// Also for a thread of another page.
+    pub const NO_THREAD: Self = Self::new(ApiErrorCode::NotFound, "no such thread on this page");
+
+    /// Also for a comment of another thread.
+    pub const NO_COMMENT: Self =
+        Self::new(ApiErrorCode::NotFound, "no such comment in this thread");
+}
+
+/// The threads `t` that the caller of [`as_reader`] reads at this moment, each with its page `p`, and with what
+/// the caller may do there as `r.level`: those of the pages of the workspace `$1` on which they have the level
+/// `$level`, which is [`TO_READ_COMMENTS`] for whoever binds it.
+///
+/// This is the one piece of SQL that lets anybody at a thread, and so at a comment. It follows `FROM` in a
+/// statement that begins with [`readable_cte`], and gives nothing to somebody who cannot read the page now,
+/// whatever they could do before.
+macro_rules! readable_threads {
+    ($level:literal) => {
+        concat!(
+            "pages p
+             JOIN readable r ON r.id = p.access_list_id AND r.level >= ",
+            $level,
+            "
+             JOIN comment_threads t ON t.workspace_id = $1 AND t.page_id = p.id"
+        )
+    };
+}
+pub(crate) use readable_threads;
+
+/// The same with each comment `c` of those threads.
+macro_rules! readable_comments {
+    ($level:literal) => {
+        concat!(
+            $crate::comments::readable_threads!($level),
+            " JOIN comments c ON ",
+            $crate::comments::said_in!("c", "t.page_id", "t.id")
+        )
+    };
+}
+pub(crate) use readable_comments;
+
+/// The thread `$thread` of the page `$page` of the workspace `$1`, where `$t` is `comment_threads`. A thread is
+/// of its page, and every statement that reads, changes or deletes one says so in these words.
+macro_rules! this_thread {
+    ($t:literal, $page:literal, $thread:literal) => {
+        concat!(
+            $t,
+            ".workspace_id = $1 AND ",
+            $t,
+            ".page_id = ",
+            $page,
+            " AND ",
+            $t,
+            ".id = ",
+            $thread
+        )
+    };
+}
+pub(crate) use this_thread;
+
+/// The comments of that thread, where `$c` is `comments`.
+macro_rules! said_in {
+    ($c:literal, $page:literal, $thread:literal) => {
+        concat!(
+            $c,
+            ".workspace_id = $1 AND ",
+            $c,
+            ".page_id = ",
+            $page,
+            " AND ",
+            $c,
+            ".thread_id = ",
+            $thread
+        )
+    };
+}
+pub(crate) use said_in;
+
+/// Threads of the page `$5` with comments of theirs, for the caller of [`as_reader`], if they have the level
+/// `$6` on the page: a row for each comment, by thread and then by comment. `$which` says which threads, with
+/// values from `$7`, and `$said` which comments of each, where `c.nth` counts them from 1, `c.total` is how
+/// many there are, and `c.listed` is `$listed`: the place of a comment among those that were asked for, or 0.
+macro_rules! threads_of {
+    ($which:literal, $listed:literal, $said:literal) => {
+        concat!(
+            readable_cte!(),
+            ", part AS (
+               SELECT t.id, t.page_id, t.anchor, t.quote, t.state, t.resolved_by, t.resolved_at,
+                      r.level AS reader
+                 FROM ",
+            readable_threads!("$6"),
+            "
+                WHERE p.workspace_id = $1 AND p.id = $5 AND ",
+            $which,
+            ")
+             SELECT part.id AS thread_id, part.page_id, part.anchor, part.quote, part.state,
+                    part.resolved_by, part.resolved_at, part.reader,
+                    c.id, c.author_id, c.via, c.token_name, c.body::text AS body, c.created_at,
+                    c.edited_at, c.nth, c.total, c.listed
+               FROM part
+               JOIN LATERAL (
+                      SELECT c.*, row_number() OVER (ORDER BY c.id) AS nth, count(*) OVER () AS total,
+                             ",
+            $listed,
+            " AS listed
+                        FROM comments c
+                       WHERE ",
+            said_in!("c", "part.page_id", "part.id"),
+            "
+                    ) c ON ",
+            $said,
+            " ORDER BY part.id, c.id"
+        )
+    };
+}
+
+/// Each thread with its first comment and its last.
+const LIST: &str = threads_of!(
+    "t.state = $7 AND ($8::uuid IS NULL OR t.id > $8) ORDER BY t.id LIMIT $9",
+    "0::bigint",
+    "c.nth = 1 OR c.nth = c.total"
+);
+/// A thread with its first comment, its last, and up to `$9` of those that follow the comment `$8`, or of all.
+const PART_OF_ONE: &str = threads_of!(
+    "t.id = $7",
+    "count(*) FILTER (WHERE $8::uuid IS NULL OR c.id > $8) OVER (ORDER BY c.id)",
+    "c.nth = 1 OR c.nth = c.total OR c.listed BETWEEN 1 AND $9"
+);
+const ENDS: &str = threads_of!("t.id = $7", "0::bigint", "c.nth = 1 OR c.nth = c.total");
+const ONE_COMMENT: &str = threads_of!("t.id = $7", "1::bigint", "c.id = $8");
+
+/// Which comments of a thread somebody asks for.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Said {
+    /// Those that follow a comment, or the first ones, and one more than fit in a part, which tells whether
+    /// the thread goes on. With the first and the last of the thread.
+    Part {
+        after: Option<CommentId>,
+    },
+    /// The first and the last, which is what a [`zettel_api::Thread`] has.
+    BothEnds,
+    Only(CommentId),
+}
+
+/// A thread of a page as the caller may read it now, or `None`: for one that is not there, and for a page
+/// that they cannot read.
+pub(super) async fn thread_of(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    (page, thread): (PageId, ThreadId),
+    said: Said,
+) -> Result<Option<Kept>, DbError> {
+    let rows = |sql| {
+        as_reader::<Row>(sql, scope)
+            .bind(page.0)
+            .bind(TO_READ_COMMENTS.as_i16())
+            .bind(thread.0)
+    };
+    let rows = match said {
+        Said::Part { after } => {
+            let more: i64 = decode(ThreadWithComments::PART + 1)?;
+            let after = after.map(|comment| comment.0);
+            rows(PART_OF_ONE).bind(after).bind(more)
+        }
+        Said::BothEnds => rows(ENDS),
+        Said::Only(comment) => rows(ONE_COMMENT).bind(comment.0),
+    };
+    Ok(gather(rows.fetch_all(conn).await?)?.pop())
+}
+
+/// The names of the people of threads, for an answer that names no page.
+pub(super) async fn people_of(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    threads: &[Kept],
+) -> Result<Names, DbError> {
+    let people = names_of_people(conn, scope, &named(threads).people).await?;
+    Ok(Names {
+        people,
+        ..Names::default()
+    })
+}
+
+impl Db {
+    /// Says what a page is to somebody who found no thread on it: nothing if they may not read what is said
+    /// about it, live or in the trash.
+    async fn page_with_comments(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
+        let access = self.page_access(scope, page, TO_READ_COMMENTS);
+        access.await.map(drop)
+    }
+
+    /// The threads of a page that are in this state, oldest first: the first 25, or those that follow `after`.
+    /// Each has its first comment and its last.
+    ///
+    /// The statement is asked first, and by itself it gives a thread only to somebody who reads the page.
+    /// Whoever gets none is then told what the page is to them, so nobody is let in by that second question.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::page_access`], where the caller needs [`TO_READ_COMMENTS`]. Otherwise fails if a query
+    /// fails.
+    pub async fn threads(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        state: ThreadState,
+        after: Option<ThreadId>,
+    ) -> Result<ThreadList, DbError> {
+        let most = ThreadList::PART;
+        let more: i64 = decode(most + 1)?;
+        let rows = as_reader::<Row>(LIST, scope)
+            .bind(page.0)
+            .bind(TO_READ_COMMENTS.as_i16())
+            .bind(state.as_str())
+            .bind(after.map(|thread| thread.0))
+            .bind(more);
+        let mut threads = gather(rows.fetch_all(&self.pool).await?)?;
+        if threads.is_empty() {
+            self.page_with_comments(scope, page).await?;
+        }
+        let next = if threads.len() > most {
+            threads.truncate(most);
+            threads.last().map(|thread| thread.id)
+        } else {
+            None
+        };
+        let names = self.names_in(scope, &threads).await?;
+        let threads = threads.iter().map(|thread| thread.thread(&names));
+        Ok(ThreadList {
+            threads: threads.collect::<Result<_, _>>()?,
+            next,
+            named: shown(&names),
+        })
+    }
+
+    /// A thread of a page with its comments, oldest first: the first 50, or those that follow `after`.
+    ///
+    /// As in [`Db::threads`], the statement decides by itself who gets the thread.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::threads`], and [`Refusal::NO_THREAD`].
+    pub async fn thread(
+        &self,
+        scope: &Scope,
+        (page, thread): (PageId, ThreadId),
+        after: Option<CommentId>,
+    ) -> Result<ThreadWithComments, DbError> {
+        let said = Said::Part { after };
+        let Some(mut found) = thread_of(&self.pool, scope, (page, thread), said).await? else {
+            self.page_with_comments(scope, page).await?;
+            return Err(Refusal::NO_THREAD.into());
+        };
+        let next = found.cut(ThreadWithComments::PART);
+        let names = self.names_in(scope, slice::from_ref(&found)).await?;
+        Ok(ThreadWithComments {
+            thread: found.thread(&names)?,
+            comments: found.comments(&names),
+            next,
+            named: shown(&names),
+        })
+    }
+
+    /// What the people and the pages of these threads are called, as far as the caller may know.
+    async fn names_in(&self, scope: &Scope, threads: &[Kept]) -> Result<Names, DbError> {
+        let named = named(threads);
+        self.names(scope, &named.pages, &named.people).await
+    }
+}
