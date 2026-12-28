@@ -218,6 +218,8 @@ one transaction that commits: a second one would be told that it is done.
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
+   It asks for its answer plain, as gzip and as brotli in turn, as a browser does, and unpacks it (`Packing` in
+   `tests/http/support.rs`): an answer that is a stream of its own has to stand a compression that reads it.
    Every change is sent twice with one `Change-Key` (`sweep/once.rs`): a route that does not answer `already_done` then
    needs a line in `NOT_TOLD` that says why.
    A route that only reads, a search by POST included, gets its rule in `tests/http/leaks/` if it brings a new

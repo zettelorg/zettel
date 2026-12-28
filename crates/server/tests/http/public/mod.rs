@@ -4,6 +4,7 @@ mod consent;
 mod dialog;
 mod files;
 mod limits;
+mod packed;
 mod shown;
 mod wrong;
 
