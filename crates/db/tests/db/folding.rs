@@ -5,6 +5,7 @@
 //! reads the sources: a file with a statement that folds by Postgres takes nothing from `zettel_text`.
 
 use anyhow::Result;
+use zettel_test_support::TestDb;
 
 use crate::doors::sources;
 
@@ -32,6 +33,29 @@ fn no_file_folds_by_both_rules() -> Result<()> {
         "these fold by Postgres and by zettel_text, and could compare one with the other: {both:?}"
     );
     Ok(())
+}
+
+/// What differs in case, in accents or in the way a letter is written is the same text to a filter.
+#[tokio::test]
+async fn postgres_folds_case_accents_and_the_ways_to_write_a_letter() -> Result<()> {
+    let db = TestDb::new().await?;
+    for (written, folded) in [
+        ("Crème BRÛLÉE", "creme brulee"),
+        ("Straße", "strasse"),
+        ("İstanbul", "istanbul"),
+        ("ﬁn Ⅳ", "fin iv"),
+        // Capitals only once the letter is taken apart.
+        ("ℌ ㎑ ℡", "h khz tel"),
+    ] {
+        let found = db.texts("SELECT folded($1)", &[written]).await?;
+        assert_eq!(found, [Some(folded.to_owned())], "{written}");
+        // What is folded stays as it is.
+        let again = db.texts("SELECT folded(folded($1))", &[written]).await?;
+        assert_eq!(again, found, "{written}");
+        let key = db.texts("SELECT sort_key($1)", &[written]).await?;
+        assert_eq!(key, found, "{written}");
+    }
+    db.close().await
 }
 
 /// The signs are the ones that the migrations have: a function of another name would not be seen here.

@@ -17,8 +17,9 @@ CREATE TABLE databases (
 -- filter of a database compares and sorts, which happens here. Search and the names of tags are folded by another
 -- rule, in the server (`zettel_text`), which is for finding words. Nothing that one of them folded is compared with
 -- something that the other folded.
+-- It takes the letters apart before it folds their case: some are capitals only then, as the "H" of "㎑" is.
 CREATE FUNCTION folded(words TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-    RETURN regexp_replace(normalize(casefold(words COLLATE pg_unicode_fast), NFKD), '[\u0300-\u036f]', '', 'g');
+    RETURN regexp_replace(casefold(normalize(words, NFKD) COLLATE pg_unicode_fast), '[\u0300-\u036f]', '', 'g');
 -- How texts are ordered: by their first 100 characters, folded. It cuts before it folds: folding 2,000 characters to
 -- keep 100 of them took 51 µs a text, and this takes 4.
 CREATE FUNCTION sort_key(words TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
@@ -37,6 +38,9 @@ ALTER TABLE properties
     ADD CONSTRAINT properties_points_check CHECK (points_at IS NULL OR type = 'relation'),
     ADD CONSTRAINT properties_tags_check
         CHECK (role IS NULL OR (type = 'multi_select' AND database_id IS NULL AND deleted_at IS NULL)),
+    -- The tags of a workspace are made with its first tag, and are called "Tags". That name is theirs before:
+    -- another property of the workspace with it would keep the first tag from being made.
+    ADD CONSTRAINT properties_tags_name_check CHECK (role IS NOT NULL OR database_id IS NOT NULL OR lower(name) <> 'tags'),
     ADD CONSTRAINT properties_points_fkey FOREIGN KEY (workspace_id, points_at) REFERENCES databases ON DELETE SET NULL (points_at);
 DROP INDEX properties_name_key;
 CREATE UNIQUE INDEX properties_name_key ON properties (database_id, lower(name), workspace_id) NULLS NOT DISTINCT WHERE deleted_at IS NULL;
