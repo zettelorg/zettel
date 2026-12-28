@@ -233,6 +233,10 @@ describe("where a link in a text leads", () => {
     "/api/auth/logout",
     "//example.org",
     "https://example.org/a b",
+    // What the server would not store either: the rule is the one that the editor has.
+    "https://example.org/\u202egnp.exe",
+    `https://example.org/${"a".repeat(2048)}`,
+    "ZETTEL:PAGE/01900000-0000-7000-8000-000000000001",
     "zettel:user/01900000-0000-7000-8000-000000000001",
     `zettel:page/${secret}`,
     "",
