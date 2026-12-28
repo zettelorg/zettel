@@ -184,7 +184,7 @@ mise, run `mise x -- lefthook install` once.
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
 - No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.
 - A release is the merge of the pull request that release-please keeps (`release-please.yaml`, the one workflow with a secret, which is in the
-  environment `release`, for `main` alone). It writes `CHANGELOG.md`, `version.txt` and `.release-please-manifest.json`: never edit one of them. The version and the sections come
+  environment `release`, for `main` alone). It writes `CHANGELOG.md` and `.release-please-manifest.json`: never edit either. The version and the sections come
   from the commit subjects on `main`, by `release-please-config.json`, which is also where `pr:title` reads its types.
 
 ## Writing in a workspace

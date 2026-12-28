@@ -111,7 +111,7 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    1.0.0 on a `feat` gives the next minor, a breaking change the next major and anything else the next patch. So there
    is a pull request of the next release as soon as anything has landed, and it waits until somebody wants one. The
    first release is `0.1.0`. `release-please-config.json` has these rules, and `.release-please-manifest.json` the last
-   version, which only release-please writes, as it does `version.txt`.
+   version, which only release-please writes.
    The changelog of the first release begins where releases were set up (`bootstrap-sha`). Of the 1,650 commits before
    that, release-please would read the last 500, and even that list is longer than the text of a pull request may be.
    After the first release that line means nothing and can go.
