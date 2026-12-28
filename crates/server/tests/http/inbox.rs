@@ -6,10 +6,13 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, NotificationAbout, NotificationId, NotificationList, NotificationState, PageId,
-    Thread, TokenScope, Unread, UnreadWorkspace,
+    ApiErrorCode, ChangeKey, NotificationAbout, NotificationId, NotificationList,
+    NotificationState, PageId, Thread, TokenScope, Unread, UnreadWorkspace,
 };
-use zettel_test_support::fixtures::{Actor, Fixture, PageWorld};
+use zettel_db::Db;
+use zettel_server::{AppState, Config};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, Fixture, PageWorld, World};
 
 use crate::support::App;
 use crate::tenancy::{send, send_with_token, uri, world};
@@ -17,7 +20,7 @@ use crate::tenancy::{send, send_with_token, uri, world};
 const NOT_FOUND: (u16, ApiErrorCode) = (404, ApiErrorCode::NotFound);
 
 fn exactly(unread: u32) -> Unread {
-    Unread::Exactly { unread }
+    Unread::counted(unread)
 }
 
 /// `by` begins a thread on a page and mentions these people in it.
@@ -197,5 +200,81 @@ async fn a_program_has_the_inbox_of_its_person_as_far_as_it_reaches() -> Result<
     let writes = a.api_token(&db, member, TokenScope::Write).await?;
     let marked = send_with_token(&app, &writes, Method::PUT, &one(about_shared), read).await?;
     assert_eq!(marked.json::<Unread>()?, exactly(0));
+    db.close().await
+}
+
+/// A mark that changes nothing is a change that was asked for like any other. Its name is stored, and the
+/// same request arriving once more is told that it is done: it does nothing to what is there by then.
+#[tokio::test]
+async fn a_mark_that_changes_nothing_happens_once_as_well() -> Result<()> {
+    let (db, people, app) = world().await?;
+    let a = &people.a;
+    let pages = PageWorld::create(&db, a).await?;
+    let (admin, member) = (&a.admin, &a.member);
+    mention(&app, (a, admin), pages.root, &[member]).await?;
+    let told = inbox(&app, a, member, "").await?.notifications;
+    let one = uri(a, &format!("/notifications/{}/state", told[0].id.0));
+    let all = uri(a, "/notifications/read");
+    let read = json!({ "state": "read" });
+    let through = json!({ "through": told[0].id.0 });
+    let put = |at: &str, body: &Value, key: ChangeKey| {
+        let call = app.call(Method::PUT, at).cookie(member);
+        call.json(body.to_string()).key(key).send()
+    };
+    let first = put(&one, &read, ChangeKey::generate()).await?;
+    assert_eq!(first.json::<Unread>()?, exactly(0));
+    for (at, body) in [(&one, &read), (&all, &through)] {
+        let key = ChangeKey::generate();
+        let nothing = put(at, body, key).await?;
+        assert_eq!(nothing.json::<Unread>()?, exactly(0), "{at}");
+        // Meanwhile it is unread again: the request that arrives a second time leaves it so.
+        let unread_again = json!({ "state": "unread" });
+        let back = put(&one, &unread_again, ChangeKey::generate()).await?;
+        assert_eq!(back.json::<Unread>()?, exactly(1));
+        let twice = put(at, body, key).await?;
+        assert_eq!(
+            twice.refused_as()?,
+            (409, ApiErrorCode::AlreadyDone),
+            "{at}"
+        );
+        assert_eq!(unread(&app, a, member).await?, exactly(1));
+        let again = put(&one, &read, ChangeKey::generate()).await?;
+        assert_eq!(again.json::<Unread>()?, exactly(0));
+    }
+    db.close().await
+}
+
+/// Whoever made a token sees how much its program has read. A look at the inbox is among that: it answers
+/// with what people said about pages. It counts as one read, however many pages its comments are on, and the
+/// number of unread ones is no text and counts as none.
+#[tokio::test]
+async fn a_look_of_a_program_at_the_inbox_counts_as_a_read() -> Result<()> {
+    let db = TestDb::new().await?;
+    let people = World::create(&db).await?;
+    let state = AppState::new(Db::from_pool(db.pool().clone()), Config::for_tests());
+    let app = App::with_state(state.clone());
+    let a = &people.a;
+    let pages = PageWorld::create(&db, a).await?;
+    for page in [pages.root, pages.child] {
+        mention(&app, (a, &a.admin), page, &[&a.member]).await?;
+    }
+    let reads = a.api_token(&db, &a.member, TokenScope::Read).await?;
+    // The token of the fixtures has read something before.
+    let counted =
+        "SELECT coalesce(sum(pages), 0)::text FROM token_reads WHERE token_id <> $1::uuid";
+    let other = a.token.0.to_string();
+    let count = uri(a, "/notifications/count");
+    let asked = send_with_token(&app, &reads, Method::GET, &count, Value::Null).await?;
+    assert_eq!(asked.json::<Unread>()?, exactly(2));
+    state.store_token_reads().await;
+    assert_eq!(db.texts(counted, &[&other]).await?, [Some("0".to_owned())]);
+
+    let list = uri(a, "/notifications");
+    for _ in 0..2 {
+        let listed = send_with_token(&app, &reads, Method::GET, &list, Value::Null).await?;
+        assert_eq!(listed.json::<NotificationList>()?.notifications.len(), 2);
+    }
+    state.store_token_reads().await;
+    assert_eq!(db.texts(counted, &[&other]).await?, [Some("2".to_owned())]);
     db.close().await
 }

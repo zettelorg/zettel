@@ -151,8 +151,8 @@ pub use import::{
     TypeCount, UnlinkedChoice, WarningCount, WarningTotal,
 };
 pub use inbox::{
-    Notification, NotificationAbout, NotificationKind, NotificationList, NotificationState,
-    NotifiedPage, ReadThrough, SetNotificationState, Unread, UnreadWorkspace,
+    Counted, Notification, NotificationAbout, NotificationKind, NotificationList,
+    NotificationState, NotifiedPage, ReadThrough, SetNotificationState, Unread, UnreadWorkspace,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,

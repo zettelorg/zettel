@@ -182,9 +182,10 @@ async fn whoever_has_just_lost_the_page_is_not_told() -> Result<()> {
     stage.close().await
 }
 
-/// A change tells whoever is mentioned now and was not before. Whoever is not mentioned any more loses the
-/// notification of the mention if they have not read it, and keeps it if they have. The same words again
-/// tell nobody, and somebody who knows of the comment already is not told of it a second time.
+/// A change tells whoever is mentioned now and was not before. Whoever is not mentioned any more, and whom
+/// the comment is for in no other way, loses the notification of it if they have not read it, and keeps it
+/// if they have. The same words again tell nobody, and somebody who knows of the comment already is not told
+/// of it a second time: their notification says that they are mentioned from then on.
 #[tokio::test]
 async fn a_change_tells_who_is_mentioned_now() -> Result<()> {
     let stage = Stage::new().await?;
@@ -216,14 +217,16 @@ async fn a_change_tells_who_is_mentioned_now() -> Result<()> {
     announced(&mut signals)?;
     let other = mentioning("Who comes? ", &[owner])?;
     db.change_comment(&stage.guest, at, &other).await?;
-    let told = kinds([(owner, ON_PAGE), (member, MENTION)]);
+    let told = kinds([(owner, MENTION), (member, MENTION)]);
     assert_eq!(told_of(&stage, first).await?, told);
-    assert_eq!(announced(&mut signals)?, [hear(vec![admin]), pages.clone()]);
+    let heard = announced(&mut signals)?;
+    assert_eq!(heard, [hear(vec![owner, admin]), pages.clone()]);
+    assert_eq!(stored(&stage).await?, 2);
 
     // The admin is mentioned again, and is told again.
     let again = mentioning("Who comes? ", &[owner, admin])?;
     db.change_comment(&stage.guest, at, &again).await?;
-    let told = kinds([(owner, ON_PAGE), (member, MENTION), (admin, MENTION)]);
+    let told = kinds([(owner, MENTION), (member, MENTION), (admin, MENTION)]);
     assert_eq!(told_of(&stage, first).await?, told);
     assert_eq!(announced(&mut signals)?, [hear(vec![admin]), pages]);
     stage.close().await

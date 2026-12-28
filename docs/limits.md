@@ -38,6 +38,16 @@ docker compose exec db psql --username zettel --command 'UPDATE instance_setting
 
 Who can make any at all is [`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces).
 
+## Notifications
+
+Each person has an inbox in each workspace, with what they were told of comments.
+
+- It keeps the newest 500 notifications, read or not, and none for longer than 180 days. What is older goes within an hour.
+- Of one writer it holds the newest 100 and never more. So somebody who writes much cannot push out what everybody else told a
+  person: at most 100 of those go, and only from an inbox that is full.
+- "All as read" marks a notification and every older one. A notification of a page that was closed to somebody while they looked,
+  and is open to them again when the mark arrives, is marked with the rest.
+
 ## Bringing notes in
 
 `max_import_bytes` in the same row is the largest export that can be uploaded for an import: 8 GiB at first, changed in the same way.

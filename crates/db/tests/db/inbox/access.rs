@@ -12,7 +12,7 @@ use zettel_api::{
 use zettel_test_support::fixtures::Tree;
 
 use super::{pages_told, stored, thread_for};
-use crate::support::{refused_as, scope, session};
+use crate::support::{scope, session};
 use crate::tree::support::Stage;
 
 /// The admin begins a thread on `root`, on `child` and on `extended`, and mentions the owner, the member and
@@ -146,17 +146,10 @@ async fn whoever_becomes_a_guest_or_leaves_has_nothing_of_the_pages_they_lost() 
     db.remove_member(&stage.owner, member).await?;
     assert_eq!(stored(&stage).await?, 4, "their rows go with them");
     assert_eq!(db.unread_everywhere(&person).await?, []);
-    let listed = db.notifications(&stage.member, None, None).await;
-    let counted = db.unread(&stage.member).await;
-    match (listed, counted) {
-        (Ok(listed), Ok(counted)) => {
-            assert!(listed.notifications.is_empty() && counted.is_nothing());
-        }
-        (listed, counted) => {
-            let code = Some(zettel_api::ApiErrorCode::NotFound);
-            assert_eq!((refused_as(listed), refused_as(counted)), (code, code));
-        }
-    }
+    // With what they came in with before: nothing, and no refusal.
+    let listed = db.notifications(&stage.member, None, None).await?;
+    let counted = db.unread(&stage.member).await?;
+    assert!(listed.notifications.is_empty() && counted.is_nothing());
     assert_eq!(pages_told(&stage, &stage.owner).await?, all);
     stage.close().await
 }

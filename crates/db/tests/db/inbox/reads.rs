@@ -74,7 +74,7 @@ async fn each_workspace_has_its_own_inbox() -> Result<()> {
     let person = session(db, both).await?.context("not signed in")?;
     let unread = |workspace_id, unread| UnreadWorkspace {
         workspace_id,
-        unread: Unread::Exactly { unread },
+        unread: Unread::counted(unread),
     };
     let mut expected = vec![unread(a.id, 2), unread(b.id, 1)];
     expected.sort_by_key(|workspace| workspace.workspace_id);
@@ -89,8 +89,8 @@ async fn each_workspace_has_its_own_inbox() -> Result<()> {
     let wrong = db.set_notifications_read(&in_a, there[0].id).await;
     assert_eq!(crate::support::refused_as(wrong), not_there);
     let left = db.set_notifications_read(&in_a, here[0].id).await?;
-    assert_eq!(left, Unread::Exactly { unread: 0 });
-    assert_eq!(db.unread(&in_b).await?, Unread::Exactly { unread: 1 });
+    assert_eq!(left, Unread::counted(0));
+    assert_eq!(db.unread(&in_b).await?, Unread::counted(1));
     assert_eq!(db.unread_everywhere(&person).await?, [unread(b.id, 1)]);
     stage.close().await
 }

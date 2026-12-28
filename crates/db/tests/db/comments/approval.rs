@@ -65,7 +65,7 @@ async fn every_change_of_comments_says_what_it_does() -> Result<()> {
     let question = (page, comments.open, comments.question);
     let changed = db.change_comment(&member, question, &words).await;
     assert_eq!(refusal(changed), not);
-    assert_eq!(deed(&by_member)?, said(CommentDeed::Change));
+    assert_eq!(deed(&by_member)?, said(CommentDeed::Change { told: 0 }));
 
     for (thread, to) in [
         (comments.open, ThreadState::Resolved),

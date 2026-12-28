@@ -85,7 +85,9 @@ function handlers(
   };
   /**
    * A notification about a page that its person cannot open is neither listed nor counted, and no
-   * `inbox_changed` says so when a page goes, comes back or is closed to them.
+   * `inbox_changed` says so when a page goes, comes back or is closed to them. A page that comes
+   * back, out of the trash or to where they read, is told as a page that changed, and so is a new
+   * title, which the inbox shows.
    */
   const pagesComeAndGo = () => outdated(keys.inbox(workspace));
   let connected = false;
@@ -111,6 +113,7 @@ function handlers(
         outdated(keys.pageTags(workspace, id));
       }
       outdated(keys.tagged(workspace));
+      pagesComeAndGo();
     },
     pages_removed: ({ page_ids }) => {
       store.removed(page_ids);

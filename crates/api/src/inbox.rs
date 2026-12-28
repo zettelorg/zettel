@@ -68,7 +68,8 @@ pub struct NotifiedPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NotificationAbout {
-    /// Somebody mentioned the reader in the text of the page.
+    /// Somebody mentioned the reader in the text of the page. No notification of this kind is made yet: so
+    /// far only comments tell somebody.
     PageMention {
         /// The mention in the text.
         mention_id: BlockId,
@@ -130,15 +131,49 @@ impl NotificationList {
     pub const PART: usize = 50;
 }
 
-/// How many notifications somebody has not read, of those about pages that they can open now. Nobody counts
-/// past 99.
+/// Whether a count is the number itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "count", rename_all = "snake_case")]
-pub enum Unread {
-    /// As many as it says, from 0 to 99.
-    Exactly { unread: u32 },
-    /// More than it says, which is 99.
-    MoreThan { unread: u32 },
+#[serde(rename_all = "snake_case")]
+pub enum Counted {
+    /// As many as it says.
+    Exactly,
+    /// More than it says.
+    MoreThan,
+}
+
+/// How many notifications somebody has not read, of those about pages that they can open now: `exactly` a
+/// number from 0 to 99, or `more_than` 99. Nobody counts past 99.
+// Only `Unread::counted` makes one, also of what is read from JSON: there is none that says "exactly 5000" or
+// "more than 3".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, TS)]
+pub struct Unread {
+    count: Counted,
+    unread: u32,
+}
+
+/// What an [`Unread`] is on the wire, before anybody has looked at it.
+#[derive(Deserialize)]
+struct UnreadAsWritten {
+    count: Counted,
+    unread: u32,
+}
+
+impl<'de> Deserialize<'de> for Unread {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let UnreadAsWritten { count, unread } = UnreadAsWritten::deserialize(deserializer)?;
+        let found = match count {
+            Counted::Exactly => unread,
+            Counted::MoreThan => unread.saturating_add(1),
+        };
+        let read = Self::counted(found);
+        if read == (Self { count, unread }) {
+            Ok(read)
+        } else {
+            Err(serde::de::Error::custom(
+                "an unread count is exactly 0 to 99, or more than 99",
+            ))
+        }
+    }
 }
 
 impl Unread {
@@ -152,16 +187,34 @@ impl Unread {
     #[must_use]
     pub const fn counted(found: u32) -> Self {
         if found > Self::MOST {
-            Self::MoreThan { unread: Self::MOST }
+            Self {
+                count: Counted::MoreThan,
+                unread: Self::MOST,
+            }
         } else {
-            Self::Exactly { unread: found }
+            Self {
+                count: Counted::Exactly,
+                unread: found,
+            }
         }
     }
 
     /// Whether there is nothing unread.
     #[must_use]
     pub const fn is_nothing(self) -> bool {
-        matches!(self, Self::Exactly { unread: 0 })
+        self.unread == 0
+    }
+
+    /// Whether the number is the count itself, or the count is more.
+    #[must_use]
+    pub const fn count(self) -> Counted {
+        self.count
+    }
+
+    /// The number that is told: the count, or 99 for more.
+    #[must_use]
+    pub const fn unread(self) -> u32 {
+        self.unread
     }
 }
 
@@ -192,11 +245,41 @@ mod tests {
     }
 
     #[test]
-    fn nobody_counts_past_99() {
-        assert_eq!(Unread::counted(0), Unread::Exactly { unread: 0 });
-        assert!(Unread::counted(0).is_nothing());
-        assert_eq!(Unread::counted(99), Unread::Exactly { unread: 99 });
-        assert_eq!(Unread::counted(100), Unread::MoreThan { unread: 99 });
-        assert!(!Unread::counted(100).is_nothing());
+    fn nobody_counts_past_99() -> Result<(), serde_json::Error> {
+        let told = |found| {
+            let unread = Unread::counted(found);
+            (unread.count(), unread.unread(), unread.is_nothing())
+        };
+        assert_eq!(told(0), (Counted::Exactly, 0, true));
+        assert_eq!(told(99), (Counted::Exactly, 99, false));
+        assert_eq!(told(100), (Counted::MoreThan, 99, false));
+        assert_eq!(told(u32::MAX), (Counted::MoreThan, 99, false));
+        let written = serde_json::to_value(Unread::counted(100))?;
+        assert_eq!(
+            written,
+            serde_json::json!({ "count": "more_than", "unread": 99 })
+        );
+        Ok(())
+    }
+
+    /// What is read is what `counted` would have made, or it is not read.
+    #[test]
+    fn an_unread_count_that_cannot_be_is_not_read() -> Result<(), serde_json::Error> {
+        let read = |count: &str, unread: u32| {
+            let written = serde_json::json!({ "count": count, "unread": unread });
+            serde_json::from_value::<Unread>(written)
+        };
+        assert_eq!(read("exactly", 0)?, Unread::counted(0));
+        assert_eq!(read("exactly", 99)?, Unread::counted(99));
+        assert_eq!(read("more_than", 99)?, Unread::counted(100));
+        for (count, unread) in [
+            ("exactly", 100),
+            ("exactly", 5000),
+            ("more_than", 3),
+            ("more_than", 100),
+        ] {
+            assert!(read(count, unread).is_err(), "{count} {unread}");
+        }
+        Ok(())
     }
 }

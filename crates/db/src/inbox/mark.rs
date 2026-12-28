@@ -1,5 +1,7 @@
 //! Marking what one has read.
 
+use std::num::NonZeroU32;
+
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, NotificationId, NotificationState, Unread};
 
@@ -39,9 +41,31 @@ macro_rules! mark {
     };
 }
 
-const ONE: &str = mark!("i.notification_id = $6");
-/// A notification and every older one. Ids are in the order in which a workspace wrote them (`notify.rs`).
-const THROUGH: &str = mark!("i.notification_id <= $6");
+/// Which notifications of the caller's inbox are marked. These are all the ways that there are.
+#[derive(Debug, Clone, Copy)]
+enum Which {
+    One(NotificationId),
+    /// A notification and every older one.
+    Through(NotificationId),
+}
+
+impl Which {
+    const fn named(self) -> NotificationId {
+        match self {
+            Self::One(id) | Self::Through(id) => id,
+        }
+    }
+
+    const fn sql(self) -> &'static str {
+        /// Ids are in the order in which a workspace wrote them (`notify.rs`).
+        const THROUGH: &str = mark!("i.notification_id <= $6");
+        const ONE: &str = mark!("i.notification_id = $6");
+        match self {
+            Self::One(_) => ONE,
+            Self::Through(_) => THROUGH,
+        }
+    }
+}
 
 /// Whether a notification that the caller names is unread, under the lock.
 async fn is_unread(tx: &mut WorkspaceTx, id: NotificationId) -> Result<bool, DbError> {
@@ -54,31 +78,44 @@ async fn is_unread(tx: &mut WorkspaceTx, id: NotificationId) -> Result<bool, DbE
     Ok(is_unread)
 }
 
-/// Marks, and returns how many it were.
+/// Marks, and returns how many it were: `None` if all of them were as asked already.
 async fn mark(
     tx: &mut WorkspaceTx,
-    sql: &'static str,
-    id: NotificationId,
+    which: Which,
     to: NotificationState,
-) -> Result<u32, DbError> {
+) -> Result<Option<NonZeroU32>, DbError> {
     let from_unread = match to {
         NotificationState::Read => true,
         NotificationState::Unread => false,
     };
-    let marked: Vec<(Uuid,)> = as_reader(sql, tx.scope())
+    let marked: Vec<(Uuid,)> = as_reader(which.sql(), tx.scope())
         .bind(TO_READ_COMMENTS.as_i16())
-        .bind(id.0)
+        .bind(which.named().0)
         .bind(from_unread)
         .fetch_all(tx.conn())
         .await?;
-    decode(marked.len())
+    Ok(NonZeroU32::new(decode(marked.len())?))
 }
 
-/// The last step: the caller hears of it wherever they are, and gets the count as it is then.
-async fn commit_marked(mut tx: WorkspaceTx, deed: InboxDeed) -> Result<Unread, DbError> {
+/// The last step: the caller hears of what changed wherever they are, and gets the count as it is then.
+///
+/// A mark that changes nothing is a change that was asked for, too: it is committed with its name, so that
+/// the same request arriving once more is told that it is done, and does nothing to what is there by then.
+async fn commit_marked(
+    mut tx: WorkspaceTx,
+    marked: Option<NonZeroU32>,
+    to: NotificationState,
+) -> Result<Unread, DbError> {
+    let deed = match (marked, to) {
+        (None, _) => InboxDeed::Nothing,
+        (Some(count), NotificationState::Read) => InboxDeed::MarkRead { count },
+        (Some(_), NotificationState::Unread) => InboxDeed::MarkUnread,
+    };
     tx.tell_inbox(deed);
-    let user = tx.scope().user_id();
-    tx.signal(WorkspaceSignal::InboxChanged(vec![user]));
+    if marked.is_some() {
+        let user = tx.scope().user_id();
+        tx.signal(WorkspaceSignal::InboxChanged(vec![user]));
+    }
     let scope = tx.scope().clone();
     let unread = counted(tx.conn(), count_for(&scope)).await?;
     tx.commit().await?;
@@ -87,7 +124,7 @@ async fn commit_marked(mut tx: WorkspaceTx, deed: InboxDeed) -> Result<Unread, D
 
 impl Db {
     /// Marks one notification of the caller as read, or as unread again, and returns how many are unread
-    /// then. The state that it has changes nothing.
+    /// then. The state that it has changes nothing, and nobody hears of that.
     ///
     /// # Errors
     ///
@@ -108,24 +145,16 @@ impl Db {
         to: NotificationState,
     ) -> Result<Unread, DbError> {
         let mut tx = self.write_in(scope).await?;
-        let is_as_asked = match (is_unread(&mut tx, id).await?, to) {
-            (true, NotificationState::Unread) | (false, NotificationState::Read) => true,
-            (true, NotificationState::Read) | (false, NotificationState::Unread) => false,
-        };
-        if is_as_asked {
-            return counted(tx.conn(), count_for(scope)).await;
-        }
-        let count = mark(&mut tx, ONE, id, to).await?;
-        let deed = match to {
-            NotificationState::Read => InboxDeed::MarkRead { count },
-            NotificationState::Unread => InboxDeed::MarkUnread,
-        };
-        commit_marked(tx, deed).await
+        is_unread(&mut tx, id).await?;
+        let marked = mark(&mut tx, Which::One(id), to).await?;
+        commit_marked(tx, marked, to).await
     }
 
     /// Marks a notification of the caller and every older one as read, and returns how many are unread then.
     /// What came after it stays as it is: whoever says "all of them" names the newest that they have seen,
-    /// and what arrived meanwhile is not marked unseen.
+    /// and what arrived meanwhile is not marked unseen. That holds for what was written after it. A
+    /// notification of a page that was closed to the caller while they looked, and is open to them again when
+    /// the mark arrives, is older than the one that they name, and is marked with the rest.
     ///
     /// # Errors
     ///
@@ -146,10 +175,8 @@ impl Db {
     ) -> Result<Unread, DbError> {
         let mut tx = self.write_in(scope).await?;
         is_unread(&mut tx, through).await?;
-        let count = mark(&mut tx, THROUGH, through, NotificationState::Read).await?;
-        if count == 0 {
-            return counted(tx.conn(), count_for(scope)).await;
-        }
-        commit_marked(tx, InboxDeed::MarkRead { count }).await
+        let to = NotificationState::Read;
+        let marked = mark(&mut tx, Which::Through(through), to).await?;
+        commit_marked(tx, marked, to).await
     }
 }

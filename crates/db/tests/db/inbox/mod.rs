@@ -1,6 +1,8 @@
 //! Who is told of a comment, the inbox of each person in a workspace, and what is unread in it.
 
 mod access;
+mod changed;
+mod flood;
 mod gone;
 mod marks;
 mod reads;
@@ -97,6 +99,31 @@ async fn stored(stage: &Stage) -> Result<i64> {
     Ok(sqlx::query_scalar("SELECT count(*) FROM notifications")
         .fetch_one(stage.test_db.pool())
         .await?)
+}
+
+/// So many notifications for a person about comments on a page, each of a writer of its own whom nobody
+/// knows, made with SQL alone: what many people told somebody. They are older than what is written after them.
+async fn told_by_many(stage: &Stage, page: PageId, person: UserId, number: i32) -> Result<()> {
+    sqlx::query(
+        "WITH t AS (
+           INSERT INTO comment_threads (workspace_id, id, page_id, anchor, created_by)
+           SELECT $1, uuidv7(), $2, 'page', gen_random_uuid() FROM generate_series(1, $4)
+           RETURNING id, created_by
+         ), c AS (
+           INSERT INTO comments (workspace_id, id, page_id, thread_id, author_id, body)
+           SELECT $1, uuidv7(), $2, t.id, t.created_by, '[{\"type\":\"text\",\"text\":\"x\",\"marks\":[]}]'::jsonb
+             FROM t
+           RETURNING id, thread_id, author_id
+         ) INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id)
+           SELECT $1, uuidv7(), $3, 'comment_mention', $2, c.thread_id, c.id, c.author_id FROM c",
+    )
+    .bind(stage.world.a.id.0)
+    .bind(page.0)
+    .bind(person.0)
+    .bind(number)
+    .execute(stage.test_db.pool())
+    .await?;
+    Ok(())
 }
 
 /// The whole inbox of somebody, part by part, newest first.

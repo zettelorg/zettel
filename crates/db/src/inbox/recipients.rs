@@ -3,11 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
-use zettel_api::{NotificationKind, ThreadId, UserId};
+use zettel_api::{CommentId, NotificationKind, ThreadId, UserId};
 
 use crate::DbError;
 use crate::access::{chain_cte, people_cte};
-use crate::comments::{TO_READ_COMMENTS, writers_of};
+use crate::comments::{TO_READ_COMMENTS, writers_before};
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
 
@@ -33,16 +33,47 @@ impl Why {
     }
 }
 
-/// What somebody wrote in a thread, with the people whom the words mention.
+/// A comment of the caller in a thread, with the people whom its words mention now.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Wrote<'a> {
-    /// The first comment of a new thread.
-    Thread { mentions: &'a BTreeSet<UserId> },
-    /// An answer.
-    Answer { mentions: &'a BTreeSet<UserId> },
-    /// A comment says something else, and mentions these people whom it did not mention before. Everybody
-    /// else was told of it when it was written.
-    MoreMentions { mentions: &'a BTreeSet<UserId> },
+pub(crate) struct Wrote<'a> {
+    pub at: (ThreadId, CommentId),
+    pub mentions: &'a BTreeSet<UserId>,
+}
+
+/// What a comment tells each person, as [`recipients`] found it in its transaction. Nothing else makes one, so
+/// whoever makes or changes a notification with it knows that its people were looked at under the lock.
+#[derive(Debug)]
+pub(crate) struct Told {
+    at: (ThreadId, CommentId),
+    /// Everybody whom the comment is for, but its writer, each with the first reason that fits.
+    why: BTreeMap<UserId, Why>,
+    /// Who of them can read the page now.
+    readers: BTreeSet<UserId>,
+}
+
+impl Told {
+    pub(super) const fn at(&self) -> (ThreadId, CommentId) {
+        self.at
+    }
+
+    /// Who is told: whomever the comment is for and who can read its page now, each with their reason.
+    pub(super) fn people(&self) -> impl Iterator<Item = (UserId, Why)> + '_ {
+        let told = self.why.iter().map(|(person, why)| (*person, *why));
+        told.filter(|(person, _)| self.readers.contains(person))
+    }
+
+    /// The reason of everybody whom the comment is for, whether they can read its page now or not: a
+    /// notification that is there says what its comment is to its person, also while they cannot see it.
+    pub(super) const fn reasons(&self) -> &BTreeMap<UserId, Why> {
+        &self.why
+    }
+
+    /// The same for these people alone.
+    #[must_use]
+    pub(crate) fn only(mut self, people: &BTreeSet<UserId>) -> Self {
+        self.why.retain(|person, _| people.contains(person));
+        self
+    }
 }
 
 /// Of `people`, those who can read the page now, by the rule that `readable_cte!` has for one person
@@ -87,29 +118,21 @@ async fn maker_of(tx: &mut WorkspaceTx, page: &LivePage) -> Result<Option<UserId
     Ok(maker.map(UserId))
 }
 
-/// Everybody whom a comment could be for, each with the first reason that fits. At most the 20 people that a
+/// Everybody whom a comment is for, each with the first reason that fits. At most the 20 people that a
 /// comment mentions, the 100 who can have written in a thread, and one more.
 async fn concerned(
     tx: &mut WorkspaceTx,
     page: &LivePage,
-    thread: ThreadId,
     wrote: Wrote<'_>,
 ) -> Result<BTreeMap<UserId, Why>, DbError> {
-    let mut concerned: Vec<(UserId, Why)> = Vec::new();
-    let (Wrote::Thread { mentions }
-    | Wrote::Answer { mentions }
-    | Wrote::MoreMentions { mentions }) = wrote;
-    concerned.extend(mentions.iter().map(|person| (*person, Why::Mentioned)));
-    match wrote {
-        Wrote::Thread { .. } => {
-            let maker = maker_of(tx, page).await?;
-            concerned.extend(maker.map(|maker| (maker, Why::OnTheirPage)));
-        }
-        Wrote::Answer { .. } => {
-            let writers = writers_of(tx, page, thread).await?;
-            concerned.extend(writers.into_iter().map(|writer| (writer, Why::Answered)));
-        }
-        Wrote::MoreMentions { .. } => {}
+    let mentioned = wrote.mentions.iter();
+    let mut concerned: Vec<(UserId, Why)> = mentioned.map(|it| (*it, Why::Mentioned)).collect();
+    let before = writers_before(tx, page, wrote.at).await?;
+    if before.is_empty() {
+        let maker = maker_of(tx, page).await?;
+        concerned.extend(maker.map(|maker| (maker, Why::OnTheirPage)));
+    } else {
+        concerned.extend(before.into_iter().map(|writer| (writer, Why::Answered)));
     }
     let mut first: BTreeMap<UserId, Why> = BTreeMap::new();
     for (person, why) in concerned {
@@ -119,27 +142,27 @@ async fn concerned(
     Ok(first)
 }
 
-/// Who is told of what the caller wrote in a thread of a page, and why. This is the one place that says so:
+/// What a comment of the caller tells each person, as the comment and its thread are now. This is the one
+/// place that says so, for a comment that was just written and for one that was changed:
 ///
-/// - whoever the comment mentions;
-/// - of an answer, everybody who wrote in the thread;
-/// - of a new thread, whoever made the page.
+/// - whomever the comment mentions;
+/// - whoever wrote in its thread before it;
+/// - of a comment that nobody wrote before in its thread, whoever made the page.
 ///
-/// Never the writer, and never somebody who cannot read the page at this moment, under the lock of the
-/// workspace: not on a restricted page that they are not on, not in a private space of somebody else, not a
-/// guest without a grant, and not somebody who has left. Whoever is mentioned and cannot read the page is
-/// simply not told, and the mention stands.
+/// Whoever fits several of them has the first one. Never the writer. Only somebody who can read the page at
+/// this moment, under the lock of the workspace, is told: not on a restricted page that they are not on, not
+/// in a private space of somebody else, not a guest without a grant, and not somebody who has left. Whoever is
+/// mentioned and cannot read the page is simply not told, and the mention stands.
 pub(crate) async fn recipients(
     tx: &mut WorkspaceTx,
     page: &LivePage,
-    thread: ThreadId,
     wrote: Wrote<'_>,
-) -> Result<BTreeMap<UserId, Why>, DbError> {
-    let mut told = concerned(tx, page, thread, wrote).await?;
-    told.remove(&tx.scope().user_id());
-    let readers = readers_among(tx, page, told.keys().copied()).await?;
-    told.retain(|person, _| readers.contains(person));
-    Ok(told)
+) -> Result<Told, DbError> {
+    let mut why = concerned(tx, page, wrote).await?;
+    why.remove(&tx.scope().user_id());
+    let readers = readers_among(tx, page, why.keys().copied()).await?;
+    let at = wrote.at;
+    Ok(Told { at, why, readers })
 }
 
 #[cfg(test)]

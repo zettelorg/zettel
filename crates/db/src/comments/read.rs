@@ -109,20 +109,23 @@ macro_rules! said_columns {
 }
 pub(crate) use said_columns;
 
-/// Who wrote in a thread of a page, as it is under the lock: at most as many as a thread has comments.
-pub(crate) async fn writers_of(
+/// Who wrote in a thread of a page before one of its comments, as it is under the lock: at most as many as
+/// a thread has comments. The comments of a thread are in the order of their ids.
+pub(crate) async fn writers_before(
     tx: &mut WorkspaceTx,
     page: &LivePage,
-    thread: ThreadId,
+    (thread, comment): (ThreadId, CommentId),
 ) -> Result<BTreeSet<UserId>, DbError> {
     page.belongs_to(tx)?;
     let writers: Vec<Uuid> = sqlx::query_scalar(concat!(
         "SELECT DISTINCT c.author_id FROM comments c WHERE ",
         said_in!("c", "$2", "$3"),
+        " AND c.id < $4",
     ))
     .bind(tx.scope().workspace_id().0)
     .bind(page.page_id().0)
     .bind(thread.0)
+    .bind(comment.0)
     .fetch_all(tx.conn())
     .await?;
     Ok(writers.into_iter().map(UserId).collect())

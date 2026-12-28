@@ -282,7 +282,7 @@ impl Db {
         .await?;
         add(&mut tx, &live, (thread, comment), &body).await?;
         let says = &new.text;
-        let wrote = Written::BeganThread { says };
+        let wrote = Written::Said { says };
         let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         let new = NewComment::Thread;
         tx.tell_comments(&live, CommentDeed::Write { new, told })
@@ -325,7 +325,7 @@ impl Db {
         room(comments, WIRE_LIMITS.thread_comments, TOO_MANY_COMMENTS)?;
         let comment = CommentId::generate();
         add(&mut tx, &live, (thread, comment), &body).await?;
-        let wrote = Written::Answered { says };
+        let wrote = Written::Said { says };
         let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         let new = NewComment::Answer;
         tx.tell_comments(&live, CommentDeed::Write { new, told })
@@ -395,8 +395,9 @@ impl Db {
             before: before.as_ref(),
             says: body,
         };
-        tell_people(&mut tx, &live, (thread, comment), wrote).await?;
-        tx.tell_comments(&live, CommentDeed::Change).await?;
+        let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
+        tx.tell_comments(&live, CommentDeed::Change { told })
+            .await?;
         let changed = comment_now(&mut tx, (page, thread), comment).await?;
         commit_on(tx, &live).await?;
         Ok(changed)

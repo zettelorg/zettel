@@ -29,6 +29,7 @@ const PAGES: [&str; 11] = [
     "download_file",
     "list_threads",
     "get_thread",
+    // One look at an inbox counts as one read, though it shows comments of up to 50 pages.
     "list_notifications",
     // What stands behind the links of a page.
     "list_previews",

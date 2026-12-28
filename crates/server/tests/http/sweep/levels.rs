@@ -78,8 +78,11 @@ pub(super) fn is_empty_list(body: &[u8]) -> bool {
         Ok(found) if found["hits"].is_array() => serde_json::from_value::<SearchResponse>(found)
             .is_ok_and(|it| it.hits.is_empty() && it.read_as.is_empty() && it.next.is_none()),
         Ok(found) if found["notifications"].is_array() => {
-            serde_json::from_value::<NotificationList>(found)
-                .is_ok_and(|it| it.notifications.is_empty() && it.next.is_none())
+            // Nor a name: what the comments of an inbox name is of pages and people, too.
+            serde_json::from_value::<NotificationList>(found).is_ok_and(|it| {
+                let names_nothing = it.named.people.is_empty() && it.named.pages.is_empty();
+                it.notifications.is_empty() && names_nothing && it.next.is_none()
+            })
         }
         // A count of nothing: a number of what is hidden would tell that it is there.
         Ok(found) if found["count"].is_string() => {

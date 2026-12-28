@@ -65,6 +65,7 @@ export type { BlockColor } from "../generated/BlockColor";
 export type { BlockContent } from "../generated/BlockContent";
 export type { BlockId } from "../generated/BlockId";
 export type { CompareWith } from "../generated/CompareWith";
+export type { Counted } from "../generated/Counted";
 export type { EditedThrough } from "../generated/EditedThrough";
 export type { Editor } from "../generated/Editor";
 export type { ExportFormat } from "../generated/ExportFormat";

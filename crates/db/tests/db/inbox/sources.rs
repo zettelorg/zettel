@@ -24,7 +24,7 @@ fn source(name: &str) -> Result<String> {
 
 /// `read.rs` has `inbox_cte!`, the one piece of SQL by which a person gets at what they were told, and
 /// `mark.rs` begins with it too. The others read for nobody: they write or delete under the lock of the
-/// workspace, thin, look through everything for `zettel verify`, or remove a workspace.
+/// workspace (`retell.rs` changes what a row says after its comment was changed), thin, look through everything for `zettel verify`, or remove a workspace.
 #[test]
 fn the_table_of_notifications_is_named_in_these_files_alone() -> Result<()> {
     let mut found = BTreeSet::new();
@@ -39,6 +39,7 @@ fn the_table_of_notifications_is_named_in_these_files_alone() -> Result<()> {
         "inbox/mark.rs",
         "inbox/notify.rs",
         "inbox/read.rs",
+        "inbox/retell.rs",
         "inbox/thin.rs",
         "removal.rs",
     ];

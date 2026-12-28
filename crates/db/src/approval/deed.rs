@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use uuid::Uuid;
 use zettel_api::{
@@ -378,9 +379,11 @@ pub enum Deed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InboxDeed {
     /// So many are read from now on.
-    MarkRead { count: u32 },
+    MarkRead { count: NonZeroU32 },
     /// One is unread again.
     MarkUnread,
+    /// What was named is as asked already: nothing changes.
+    Nothing,
 }
 
 /// What is done to the comments of a page.
@@ -393,7 +396,10 @@ pub enum CommentDeed {
         told: u32,
     },
     /// A comment of the caller says something else.
-    Change,
+    Change {
+        /// How many people are told of it who were not before: those whom it mentions now.
+        told: u32,
+    },
     /// A thread is resolved, or open again.
     SetThread(ThreadState),
     DeleteComment(Whose),

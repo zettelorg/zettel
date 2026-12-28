@@ -1,11 +1,11 @@
 //! Making notifications.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use uuid::Uuid;
-use zettel_api::{CommentId, ThreadId, UserId};
+use zettel_api::UserId;
 
-use super::recipients::Why;
+use super::recipients::Told;
 use crate::codec::decode;
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
@@ -30,34 +30,68 @@ const TELL: &str =
      ON CONFLICT DO NOTHING
      RETURNING user_id";
 
-/// Tells these people of a comment of the caller, each for its reason, and returns how many of them are told
-/// now. They hear that their inbox has changed once the transaction commits.
+/// How many notifications one writer has in the inbox of one person in a workspace: the newest.
+///
+/// **What one writer does to the inbox of somebody else has an end.** A person keeps [`KEPT`](super::KEPT)
+/// notifications in a workspace, and the older ones go. Without this, one writer could fill all of that room
+/// and push out what everybody else told that person. With it they push out no more than this many, and only
+/// from an inbox that is full.
+pub const KEPT_OF_ONE: u32 = 100;
+
+/// Of the notifications by the writer `$3` in the inboxes of the people `$2`, those beyond the newest `$4` of
+/// each person. The index `notifications_of_one` has them in this order.
+const TOO_MANY_OF_ONE: &str = "DELETE FROM notifications n
+      USING unnest($2::uuid[]) AS told (user_id)
+      CROSS JOIN LATERAL (
+        SELECT m.id FROM notifications m
+         WHERE m.workspace_id = $1 AND m.user_id = told.user_id AND m.actor_id = $3
+         ORDER BY m.id DESC OFFSET $4 LIMIT 1
+      ) first_to_go
+      WHERE n.workspace_id = $1 AND n.user_id = told.user_id AND n.actor_id = $3
+        AND n.id <= first_to_go.id";
+
+/// Tells the people of `told` of the comment that it is about, each for its reason, and returns how many of
+/// them are told now. They hear that their inbox has changed once the transaction commits.
+///
+/// In the same transaction the older notifications by this writer go from the inbox of each of them, beyond
+/// [`KEPT_OF_ONE`]: that is true at every commit, and not an hour later.
 pub(crate) async fn notify(
     tx: &mut WorkspaceTx,
     page: &LivePage,
-    (thread, comment): (ThreadId, CommentId),
-    told: &BTreeMap<UserId, Why>,
+    told: &Told,
 ) -> Result<u32, DbError> {
     page.belongs_to(tx)?;
-    if told.is_empty() {
+    let (people, kinds): (Vec<Uuid>, Vec<&str>) = told
+        .people()
+        .map(|(person, why)| (person.0, why.kind().as_str()))
+        .unzip();
+    if people.is_empty() {
         return Ok(0);
     }
-    let people: Vec<Uuid> = told.keys().map(|person| person.0).collect();
-    let kinds: Vec<&str> = told.values().map(|why| why.kind().as_str()).collect();
+    let (thread, comment) = told.at();
+    let (workspace, writer) = (tx.scope().workspace_id().0, tx.scope().user_id().0);
     let made: Vec<Uuid> = sqlx::query_scalar(TELL)
-        .bind(tx.scope().workspace_id().0)
+        .bind(workspace)
         .bind(page.page_id().0)
         .bind(thread.0)
         .bind(comment.0)
-        .bind(tx.scope().user_id().0)
+        .bind(writer)
         .bind(people)
         .bind(kinds)
         .fetch_all(tx.conn())
         .await?;
     let count = decode(made.len())?;
-    if !made.is_empty() {
-        let made: BTreeSet<UserId> = made.into_iter().map(UserId).collect();
-        tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
+    if made.is_empty() {
+        return Ok(count);
     }
+    sqlx::query(TOO_MANY_OF_ONE)
+        .bind(workspace)
+        .bind(&made)
+        .bind(writer)
+        .bind(i64::from(KEPT_OF_ONE))
+        .execute(tx.conn())
+        .await?;
+    let made: BTreeSet<UserId> = made.into_iter().map(UserId).collect();
+    tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
     Ok(count)
 }

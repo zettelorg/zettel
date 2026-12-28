@@ -5,7 +5,8 @@ use std::time::Duration;
 use crate::Db;
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
 
-/// How many notifications a person keeps in one workspace: the newest, read or not.
+/// How many notifications a person keeps in one workspace: the newest, read or not. Of one writer they are
+/// never more than [`KEPT_OF_ONE`](super::KEPT_OF_ONE) of these, so no one writer fills this room.
 pub const KEPT: u32 = 500;
 
 /// How old a notification gets, read or not: 180 days.
@@ -65,17 +66,8 @@ impl Db {
     ///
     /// Fails if a statement fails, or takes longer than a clean-up may.
     pub async fn thin_inboxes(&self) -> anyhow::Result<u64> {
-        self.thin_inboxes_to(KEPT, KEPT_FOR).await
-    }
-
-    /// [`Db::thin_inboxes`] with numbers of one's own, for tests.
-    ///
-    /// # Errors
-    ///
-    /// As [`Db::thin_inboxes`].
-    pub async fn thin_inboxes_to(&self, kept: u32, kept_for: Duration) -> anyhow::Result<u64> {
-        let seconds = i64::try_from(kept_for.as_secs())?;
+        let seconds = i64::try_from(KEPT_FOR.as_secs())?;
         let old = self.thin_by(TOO_OLD, seconds).await?;
-        Ok(old + self.thin_by(TOO_MANY, i64::from(kept)).await?)
+        Ok(old + self.thin_by(TOO_MANY, i64::from(KEPT)).await?)
     }
 }
