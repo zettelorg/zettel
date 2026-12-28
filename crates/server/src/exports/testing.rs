@@ -1,0 +1,64 @@
+//! One page in an archive of its own, for tests that measure what an export takes.
+
+use time::OffsetDateTime;
+use zettel_api::{
+    AccessLevel, Block, ExportFormat, Page, PageId, PageNode, PageState, PageTitle, Placement,
+    Timestamp, WorkspaceId, WorkspaceName,
+};
+use zettel_doc::markdown::Names;
+use zettel_export::{Archive, Exported, Head, Leaf, PageContent, PageData, Plan, WorkspaceRecord};
+
+/// Writes a page with these blocks, as an export does when its turn comes. What was made of it is in the archive.
+pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
+    let id = PageId::generate();
+    let title = PageTitle::try_from("A page".to_owned()).unwrap();
+    let exported = Exported::Page { page_id: id };
+    let leaf = Leaf {
+        id,
+        space: None,
+        above: None,
+        position: None,
+        title: title.clone(),
+    };
+    let plan = Plan::new(exported, format, &[], vec![leaf]);
+    let now: Timestamp = OffsetDateTime::UNIX_EPOCH.into();
+    let head = Head {
+        exported,
+        workspace: WorkspaceRecord {
+            id: WorkspaceId::generate(),
+            name: WorkspaceName::try_from("Family".to_owned()).unwrap(),
+        },
+        spaces: Vec::new(),
+        tags: Vec::new(),
+        exported_at: now,
+        app_version: String::new(),
+    };
+    let node = PageNode {
+        id,
+        space_id: None,
+        placement: Placement::Root,
+        position: None,
+        title,
+        other_names: Vec::new(),
+        icon: None,
+        level: AccessLevel::View,
+        updated_at: now,
+    };
+    let data = PageData {
+        page: Page {
+            node,
+            state: PageState::Live,
+            created_by: None,
+            created_at: now,
+            is_public: false,
+        },
+        tags: Vec::new(),
+        files: Vec::new(),
+        content: PageContent::Whole { blocks },
+        names: Names::default(),
+    };
+    let mut archive = Archive::new(plan, head);
+    let (place, _) = archive.plan().at(0).unwrap();
+    archive.page(place, data).unwrap();
+    archive
+}

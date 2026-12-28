@@ -13,6 +13,7 @@ use crate::config::Config;
 use crate::content::ContentTurns;
 use crate::cpu::Cpu;
 use crate::events::EventSockets;
+use crate::exports::Exports;
 use crate::files::Files;
 use crate::http::Limits;
 use crate::public::Unread;
@@ -30,6 +31,7 @@ pub struct AppState {
     cpu: Cpu,
     collab: Collab,
     files: Files,
+    exports: Exports,
     content_turns: ContentTurns,
     unread: Unread,
     read_counts: Arc<ReadCounts>,
@@ -66,6 +68,7 @@ impl AppState {
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
             files: Files::default(),
+            exports: Exports::with(config.memory),
             content_turns: ContentTurns::default(),
             unread: Unread::with(config.memory),
             db: db.with_public_links(config.public_links.into()),
@@ -154,6 +157,12 @@ impl AppState {
     #[must_use]
     pub fn files(&self) -> &Files {
         &self.files
+    }
+
+    /// What exports share.
+    #[must_use]
+    pub fn exports(&self) -> &Exports {
+        &self.exports
     }
 
     /// The search indexes.

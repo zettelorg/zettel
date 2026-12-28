@@ -36,6 +36,7 @@ use crate::router::documented;
             zettel_api::PageServerMessage,
             zettel_api::PresentPerson,
             // In the query, where the types of a route are not found by themselves.
+            zettel_api::ExportFormat,
             zettel_api::FileDisposition,
             zettel_api::ImportItemFilter,
             zettel_api::PublicConsent,

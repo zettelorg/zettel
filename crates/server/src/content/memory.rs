@@ -116,6 +116,12 @@ impl Work {
     }
 }
 
+/// What an export makes of a page beside reading it: its text, its file for Zettel, and both as they are packed
+/// into the archive. A test measures it.
+pub(super) const fn for_export(size: Size) -> usize {
+    size.bytes.saturating_mul(3)
+}
+
 /// The most that a page may weigh here after somebody has written to it.
 pub(super) fn most_of_page(state: &AppState) -> usize {
     let room = state.collab().room_for_content();

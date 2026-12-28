@@ -495,4 +495,16 @@ impl Db {
             publishing: PublicConsent::Ask,
         })
     }
+
+    /// The caller as they are in the workspace now. For what has been going on for a while, such as a download
+    /// or an export: whoever was let in an hour ago may have left since.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::SIGN_IN_FIRST`] for a session or a token that is not valid any more, and
+    /// [`Refusal::NO_WORKSPACE`] for someone who has left. Otherwise fails if a query fails.
+    pub async fn enter_again(&self, scope: &Scope) -> Result<Scope, DbError> {
+        let mut conn = self.pool.acquire().await?;
+        scope.hold(&mut conn).await
+    }
 }

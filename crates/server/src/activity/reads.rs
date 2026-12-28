@@ -29,6 +29,15 @@ const PAGES: [&str; 4] = [
 /// And with parts of many.
 const SEARCHES: [&str; 1] = ["search_pages"];
 
+/// Those that answer with the text of many pages. Whoever writes such an answer counts each page when it is in
+/// it: see [`ReadCounts::add_exported`].
+#[cfg(test)]
+const EXPORTS: [&str; 3] = [
+    "download_workspace_export",
+    "download_space_export",
+    "download_page_export",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Count {
     pages: u32,
@@ -73,6 +82,18 @@ impl ReadCounts {
             return;
         };
         self.count((scope.workspace_id(), scope.user_id(), token), count);
+    }
+
+    /// Counts a page that is in the export of a program now.
+    pub(crate) fn add_exported(&self, scope: &Scope) {
+        let Some(token) = scope.token() else {
+            return;
+        };
+        let page = Count {
+            pages: 1,
+            searches: 0,
+        };
+        self.count((scope.workspace_id(), scope.user_id(), token), page);
     }
 
     fn count(&self, key: Key, count: Count) {
@@ -151,12 +172,24 @@ mod tests {
         assert_eq!(Count::of("search_pages"), count(0, 1));
         // The names in the lists are those of routes.
         let operations = catalog().unwrap().operations().iter();
-        let ids = operations.map(|operation| operation.id.as_str());
-        let mut counted: Vec<_> = ids.filter(|id| Count::of(id).is_some()).collect();
+        let ids: Vec<_> = operations.map(|operation| operation.id.as_str()).collect();
+        let counted = |id: &&str| Count::of(id).is_some();
+        let mut counted: Vec<_> = ids.iter().copied().filter(counted).collect();
         counted.sort_unstable();
         let mut expected = [PAGES.as_slice(), &SEARCHES].concat();
         expected.sort_unstable();
         assert_eq!(counted, expected);
+        // An export counts its pages by itself, one by one, and its answer is no page more.
+        for export in EXPORTS {
+            assert!(ids.contains(&export), "{export} is no route");
+            assert_eq!(Count::of(export), None);
+        }
+        let exports = ids.iter().filter(|id| id.ends_with("_export"));
+        assert_eq!(
+            exports.count(),
+            EXPORTS.len(),
+            "an export that counts nothing"
+        );
     }
 
     async fn state() -> Result<(TestDb, Key, AppState)> {

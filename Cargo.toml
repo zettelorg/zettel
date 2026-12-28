@@ -67,6 +67,7 @@ zettel-api = { path = "crates/api" }
 zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
+zettel-export = { path = "crates/export" }
 zettel-find = { path = "crates/find" }
 zettel-import = { path = "crates/import" }
 zettel-index = { path = "crates/index" }

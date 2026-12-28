@@ -1,0 +1,31 @@
+[package]
+name = "zettel-export"
+description = "Writes pages as a ZIP of Markdown or HTML with files that Zettel reads back. Pure: no database, network or async."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crc32fast = { workspace = true }
+flate2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+unicode-normalization = { workspace = true }
+zettel-api = { workspace = true }
+zettel-doc = { workspace = true }
+
+[dev-dependencies]
+allocation-counter = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+utoipa = { workspace = true }
+uuid = { workspace = true }
+zip = { workspace = true }

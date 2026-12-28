@@ -14,7 +14,8 @@
 //! ```
 //!
 //! [`rewrite()`] changes a page that is there already: what Markdown cannot say stays on everything that
-//! did not change.
+//! did not change. [`render_at()`] writes Markdown that leaves Zettel, with links that work in a folder of
+//! files.
 //!
 //! # What is ours
 //!
@@ -55,9 +56,9 @@ use std::collections::BTreeSet;
 
 use zettel_api::MarkdownLoss;
 
-pub use names::{Names, NamesFingerprint};
+pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
-pub use render::{RenderError, Rendered, render};
+pub use render::{RenderError, Rendered, render, render_at};
 pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
 pub use weight::weigh_markdown;
 

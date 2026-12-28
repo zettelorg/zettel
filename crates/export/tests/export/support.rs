@@ -1,0 +1,270 @@
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read as _};
+
+use uuid::Uuid;
+use zettel_api::{
+    AccessLevel, Block, BlockColor, DisplayName, ExportFormat, FileId, FileKind, FileName,
+    OtherName, Page, PageId, PageNode, PageState, PageTitle, Person, Placement, Position, Space,
+    SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, TagName, Timestamp, UserId, WorkspaceId,
+    WorkspaceName,
+};
+use zettel_doc::markdown::Names;
+use zettel_export::{
+    Archive, Closing, Exported, Head, Leaf, PageContent, PageData, Plan, WorkspaceRecord,
+};
+
+pub(crate) fn page_id(number: u128) -> PageId {
+    PageId(Uuid::from_u128(number))
+}
+
+pub(crate) fn space_id(number: u128) -> SpaceId {
+    SpaceId(Uuid::from_u128(number))
+}
+
+pub(crate) fn file_id(number: u128) -> FileId {
+    FileId(Uuid::from_u128(number))
+}
+
+pub(crate) fn user_id(number: u128) -> UserId {
+    UserId(Uuid::from_u128(number))
+}
+
+pub(crate) fn tag_id(number: u128) -> TagId {
+    TagId(Uuid::from_u128(number))
+}
+
+pub(crate) fn at() -> Timestamp {
+    serde_json::from_str("\"2026-12-27T10:00:00.000000Z\"").unwrap()
+}
+
+pub(crate) fn title(text: &str) -> PageTitle {
+    PageTitle::try_from(text.to_owned()).unwrap()
+}
+
+fn other_name(text: &str) -> OtherName {
+    OtherName::try_from(text.to_owned()).unwrap()
+}
+
+pub(crate) fn person(number: u128, name: &str) -> Person {
+    Person {
+        user_id: user_id(number),
+        display_name: DisplayName::try_from(name.to_owned()).unwrap(),
+    }
+}
+
+/// One page of a workspace, and all that is read of it when its turn comes.
+#[derive(Debug, Clone)]
+pub(crate) struct Sheet {
+    pub(crate) id: PageId,
+    pub(crate) space: Option<SpaceId>,
+    pub(crate) above: Option<PageId>,
+    pub(crate) title: String,
+    pub(crate) content: PageContent,
+    pub(crate) tags: Vec<TagId>,
+    pub(crate) other_names: Vec<String>,
+    /// Each with its bytes.
+    pub(crate) files: Vec<(FileId, String, Vec<u8>)>,
+    pub(crate) names: Names,
+    /// It is in the tree, and not there any more when it is to be written.
+    pub(crate) gone: bool,
+}
+
+impl Sheet {
+    pub(crate) fn new(number: u128, above: Option<u128>, name: &str, blocks: Vec<Block>) -> Self {
+        Self {
+            id: page_id(number),
+            space: Some(space_id(1)),
+            above: above.map(page_id),
+            title: name.to_owned(),
+            content: PageContent::Whole { blocks },
+            tags: Vec::new(),
+            other_names: Vec::new(),
+            files: Vec::new(),
+            names: Names::default(),
+            gone: false,
+        }
+    }
+
+    fn leaf(&self, position: usize) -> Leaf {
+        Leaf {
+            id: self.id,
+            space: self.space,
+            above: self.above,
+            position: Some(Position::try_from(format!("a{position:05}")).unwrap()),
+            title: title(&self.title),
+        }
+    }
+
+    fn data(&self) -> PageData {
+        let placement = match self.above {
+            Some(parent_id) => Placement::Child { parent_id },
+            None => Placement::Root,
+        };
+        let node = PageNode {
+            id: self.id,
+            space_id: self.space,
+            placement,
+            position: None,
+            title: title(&self.title),
+            other_names: self
+                .other_names
+                .iter()
+                .map(|name| other_name(name))
+                .collect(),
+            icon: None,
+            level: AccessLevel::View,
+            updated_at: at(),
+        };
+        let file = |(id, name, bytes): &(FileId, String, Vec<u8>)| StoredFile {
+            id: *id,
+            name: FileName::try_from(name.clone()).unwrap(),
+            kind: FileKind::Image,
+            size_bytes: u32::try_from(bytes.len()).unwrap(),
+        };
+        PageData {
+            page: Page {
+                node,
+                state: PageState::Live,
+                created_by: Some(person(9, "Ana")),
+                created_at: at(),
+                is_public: false,
+            },
+            tags: self.tags.clone(),
+            files: self.files.iter().map(file).collect(),
+            content: self.content.clone(),
+            names: self.names.clone(),
+        }
+    }
+}
+
+pub(crate) fn space(number: u128, name: &str) -> Space {
+    Space {
+        id: space_id(number),
+        kind: SpaceKind::Team,
+        name: SpaceName::try_from(name.to_owned()).unwrap(),
+        icon: None,
+        position: Position::try_from(format!("a{number}")).unwrap(),
+        level: AccessLevel::View,
+    }
+}
+
+pub(crate) fn tag(number: u128, name: &str) -> Tag {
+    Tag {
+        id: tag_id(number),
+        name: TagName::try_from(name.to_owned()).unwrap(),
+        color: BlockColor::Green,
+    }
+}
+
+/// What an export is made for.
+#[derive(Debug, Clone)]
+pub(crate) struct Setting {
+    pub(crate) exported: Exported,
+    pub(crate) format: ExportFormat,
+    pub(crate) workspace: String,
+    pub(crate) spaces: Vec<Space>,
+    pub(crate) tags: Vec<Tag>,
+}
+
+impl Setting {
+    pub(crate) fn new(format: ExportFormat) -> Self {
+        Self {
+            exported: Exported::Workspace,
+            format,
+            workspace: "Family".to_owned(),
+            spaces: vec![space(1, "General")],
+            tags: Vec::new(),
+        }
+    }
+
+    pub(crate) fn archive(&self, sheets: &[Sheet]) -> Archive {
+        let leaves = sheets
+            .iter()
+            .enumerate()
+            .map(|(position, sheet)| sheet.leaf(position));
+        let spaces: Vec<_> = self
+            .spaces
+            .iter()
+            .map(|it| (it.id, it.name.clone()))
+            .collect();
+        let plan = Plan::new(self.exported, self.format, &spaces, leaves.collect());
+        let head = Head {
+            exported: self.exported,
+            workspace: WorkspaceRecord {
+                id: WorkspaceId(Uuid::from_u128(77)),
+                name: WorkspaceName::try_from(self.workspace.clone()).unwrap(),
+            },
+            spaces: self.spaces.clone(),
+            tags: self.tags.clone(),
+            exported_at: at(),
+            app_version: "1.2.3".to_owned(),
+        };
+        Archive::new(plan, head)
+    }
+}
+
+/// Makes the whole archive the way a server does: a page, its files in pieces, the next page, the end. `taken`
+/// gets every piece as it comes.
+pub(crate) fn drive(mut archive: Archive, sheets: &[Sheet], mut taken: impl FnMut(Vec<u8>)) {
+    let mut taken = |archive: &mut Archive| {
+        let pieces = std::iter::from_fn(|| Some(archive.take()).filter(|piece| !piece.is_empty()));
+        pieces.for_each(&mut taken);
+    };
+    let mut number = 0;
+    while let Some((place, id)) = archive.plan().at(number) {
+        number += 1;
+        let sheet = sheets.iter().find(|sheet| sheet.id == id).unwrap();
+        if sheet.gone {
+            archive.gone(place);
+            continue;
+        }
+        let files = archive.page(place, sheet.data()).unwrap();
+        taken(&mut archive);
+        for file in files {
+            let (_, _, bytes) = sheet
+                .files
+                .iter()
+                .find(|(id, ..)| *id == file.file.id)
+                .unwrap();
+            archive.file_start(&file).unwrap();
+            for piece in bytes.chunks(1000) {
+                archive.file_piece(piece).unwrap();
+                taken(&mut archive);
+            }
+            archive.file_end().unwrap();
+        }
+    }
+    loop {
+        let closing = archive.close().unwrap();
+        taken(&mut archive);
+        if closing == Closing::Done {
+            break;
+        }
+    }
+}
+
+/// The archive in one piece.
+pub(crate) fn written(setting: &Setting, sheets: &[Sheet]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    drive(setting.archive(sheets), sheets, |piece| bytes.extend(piece));
+    bytes
+}
+
+/// What another program finds in the archive: each entry by its name, in the order of the archive.
+pub(crate) fn unpacked(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let entries = archive.len();
+    let entry = |number: usize| {
+        let mut entry = archive.by_index(number).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        (entry.name().unwrap().into_owned(), bytes)
+    };
+    (0..entries).map(entry).collect()
+}
+
+pub(crate) fn texts(bytes: &[u8]) -> BTreeMap<String, String> {
+    let text =
+        |(name, bytes): (String, Vec<u8>)| (name, String::from_utf8_lossy(&bytes).into_owned());
+    unpacked(bytes).into_iter().map(text).collect()
+}

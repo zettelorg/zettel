@@ -5741,6 +5741,7 @@ version = "0.0.0"
 dependencies = [
  "allocation-counter",
  "base64 0.23.1",
+ "percent-encoding",
  "proptest",
  "pulldown-cmark",
  "serde",
@@ -5773,6 +5774,27 @@ dependencies = [
  "zettel-ops",
  "zettel-test-support",
  "zettel-tls",
+]
+
+[[package]]
+name = "zettel-export"
+version = "0.0.0"
+dependencies = [
+ "allocation-counter",
+ "crc32fast",
+ "flate2",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "time",
+ "unicode-normalization",
+ "utoipa",
+ "uuid",
+ "zettel-api",
+ "zettel-doc",
+ "zip",
 ]
 
 [[package]]
@@ -5955,6 +5977,7 @@ dependencies = [
  "zettel-collab",
  "zettel-db",
  "zettel-doc",
+ "zettel-export",
  "zettel-find",
  "zettel-import",
  "zettel-index",

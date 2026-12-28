@@ -19,6 +19,7 @@ use zettel_api::UserId;
 
 pub(crate) use answer::{Asked, answer};
 pub(crate) use download::Reader;
+pub(crate) use name::content_disposition;
 pub(crate) use read::Shown;
 
 use crate::AppState;
@@ -74,11 +75,13 @@ const VISITS: Size = Size {
     crowd: 200,
 };
 
-/// Each of them holds a connection. A hundred are left for everything else, but in a crowd.
+/// Each of them holds a connection, and so does an export. Eighty-four are left for everything else, but in a
+/// crowd.
 const _: () = {
     let (up, down, visits) = (UPLOADS.in_all, DOWNLOADS.in_all, VISITS.in_all);
     let members = up.running + up.waiting + down.running + down.waiting;
-    assert!(members + visits.running + visits.waiting + 100 <= TOTAL);
+    let files = members + visits.running + visits.waiting;
+    assert!(files + crate::exports::CONNECTIONS + 84 <= TOTAL);
 };
 
 /// How long somebody waits. Many proxies wait 60 seconds for an answer.
