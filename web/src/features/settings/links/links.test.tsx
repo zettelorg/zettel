@@ -54,6 +54,9 @@ function serve(
     // Asked for again after a change, for the marks of the public pages.
     [TREE]: () => ({ pages: [], next: null }),
     [`GET ${W}/spaces`]: () => [],
+    // When a row goes, the focus that was in its question falls to the link of a row beside it,
+    // and a link that has the focus asks for its page ahead. Nothing here looks at that answer.
+    [`GET ${W}/pages/{page_id}`]: () => apiFailure("not_found"),
     ...more,
   });
   return {
