@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/zettelorg/zettel/compare/0.1.0...0.1.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* a change that is stored is answered so when the database goes away at its commit ([5fca23a](https://github.com/zettelorg/zettel/commit/5fca23a209569cb471c4c45eb6a2dba97bed9844))
+
 ## 0.1.0 (2026-12-28)
 
 
