@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +8,7 @@ import { testId, testTime } from "@/test/ids";
 import { aSpace } from "@/test/pages";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 import { cloud, home, theSettings } from "./testing";
 import { whose } from "./words";
@@ -109,6 +110,38 @@ describe("the assistant of a workspace", () => {
     await user.click(within(agreement).getByRole("button", { name: "I agree" }));
     expect(await within(agreement).findByRole("button", { name: "Take it back" })).toBeVisible();
     expect(sent).toEqual([{ origin: cloud.origin }]);
+  });
+
+  it("shows what an admin of the server changed as soon as the workspace is told", async () => {
+    const sockets = mockSockets();
+    let standing = on({ state: "given", at: testTime("2026-12-27T10:00:00Z") });
+    const { api } = open("member", { [STANDING]: () => standing });
+    const agreement = await screen.findByRole("region", { name: "Your agreement" });
+    expect(agreement).toHaveTextContent("api.example.org");
+    expect(within(agreement).getByRole("button", { name: "Take it back" })).toBeVisible();
+    const told = () => {
+      const [socket] = workspaceSockets(sockets);
+      if (socket === undefined) throw new Error("nobody listens to the workspace");
+      act(() => socket.deliver({ type: "workspace_changed" }));
+    };
+
+    // The connection has another address: nothing of theirs goes there before they agree again.
+    standing = { state: "on", model: "large", destination: home, agreement: { state: "missing" } };
+    told();
+    const asked = await screen.findByRole("button", { name: "I agree" });
+    expect(screen.getByRole("region", { name: "Your agreement" })).toHaveTextContent(
+      "192.168.1.20",
+    );
+    expect(asked).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument();
+
+    // And then the connection is gone.
+    standing = OFF;
+    told();
+    const off = await screen.findByRole("region", { name: "In this workspace" });
+    expect(off).toHaveTextContent("The assistant is off");
+    expect(screen.queryByRole("region", { name: "Your agreement" })).not.toBeInTheDocument();
+    expect(api.calls(STANDING)).toHaveLength(3);
   });
 
   it("is not for guests, whom it asks nothing", async () => {
