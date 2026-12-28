@@ -124,7 +124,10 @@ describe("the mark of a public page in its top bar", () => {
     // The screen that made the link read nothing again by itself: the tree is not loaded anew.
     expect(served.api.calls(`GET ${W}/tree`)).toHaveLength(1);
 
-    await user.click(within(dialog).getByRole("switch", { name: "Share with a public link" }));
+    // The switch is out of reach while the dialog with the address above it is still closing.
+    await user.click(
+      await within(dialog).findByRole("switch", { name: "Share with a public link" }),
+    );
     const question = await screen.findByRole("alertdialog", {
       name: "End the public link of “Plan”?",
     });
