@@ -27,6 +27,7 @@
 6 quota_exceeded
 6 slug_taken
 6 title_changed
+6 would_be_public
 7 page_busy
 7 rate_limited
 8 outcome_unknown

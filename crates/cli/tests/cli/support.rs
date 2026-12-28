@@ -152,7 +152,7 @@ pub(crate) fn page(title: &str) -> String {
     format!(
         r#"{{"node":{{"id":"{ID}","title":{title},"other_names":[],"icon":null,"level":"full","placement":{{"at":"root"}},
         "position":"a0","space_id":"{ID}","updated_at":"2026-12-01T10:00:00Z"}},
-        "state":{{"state":"live"}},"created_by":null,"created_at":"2026-12-01T10:00:00Z"}}"#
+        "state":{{"state":"live"}},"created_by":null,"created_at":"2026-12-01T10:00:00Z","is_public":false}}"#
     )
 }
 

@@ -2,7 +2,7 @@
 
 use axum::extract::Request;
 use axum::http::header::InvalidHeaderValue;
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -25,19 +25,28 @@ pub(crate) fn ui_policy(frames: &str) -> Result<HeaderValue, InvalidHeaderValue>
 /// For the documentation, which is somebody else's page with scripts and styles of its own.
 const DOCS_POLICY: HeaderValue = HeaderValue::from_static("frame-ancestors 'none'");
 
+/// Asks search engines not to list something.
+const ROBOTS: HeaderName = HeaderName::from_static("x-robots-tag");
+
 /// Adds them to every answer, whether it is a success or not. How long it may be kept and what it may do
 /// in a browser, a handler can say itself: a file of a page is neither like the UI nor like other answers.
 pub(crate) async fn describe(request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    let (is_api, is_docs) = (is_api(path), is_docs(path));
+    let (is_api, is_docs, is_shared) = (is_api(path), is_docs(path), is_shared(path));
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     let nosniff = HeaderValue::from_static("nosniff");
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, nosniff);
-    let same_origin = HeaderValue::from_static("same-origin");
+    let referrer = if is_shared {
+        // Its address is a secret, and nobody needs to know it but whoever has it.
+        headers.insert(ROBOTS, HeaderValue::from_static("noindex, nofollow"));
+        "no-referrer"
+    } else {
+        "same-origin"
+    };
     headers
         .entry(header::REFERRER_POLICY)
-        .or_insert(same_origin);
+        .or_insert(HeaderValue::from_static(referrer));
     let policy = if is_docs {
         DOCS_POLICY
     } else {
@@ -53,6 +62,11 @@ pub(crate) async fn describe(request: Request, next: Next) -> Response {
         headers.entry(header::CACHE_CONTROL).or_insert(no_store);
     }
     response
+}
+
+/// What a public link leads to: the pages of the UI, and what they ask for.
+fn is_shared(path: &str) -> bool {
+    path.starts_with("/shared/") || path.starts_with("/api/shared/")
 }
 
 /// Swagger UI.

@@ -17,6 +17,7 @@ mod openapi;
 mod operations;
 mod pages;
 mod personal;
+mod public;
 mod refusals;
 mod sandbox;
 mod search;

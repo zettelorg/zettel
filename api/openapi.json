@@ -468,6 +468,7 @@
           "last_full_access",
           "inherited_access_is_wider",
           "access_would_change",
+          "would_be_public",
           "page_trashed",
           "title_changed",
           "parent_trashed",
@@ -521,7 +522,8 @@
           "title_changed": 409,
           "unauthenticated": 401,
           "unavailable": 503,
-          "unknown_route": 404
+          "unknown_route": 404,
+          "would_be_public": 409
         }
       },
       "ApiToken": {
@@ -591,6 +593,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "is_public": {
+            "description": "Whether a public link shows it: then anybody who has the address reads it as well, without an account.\nNever for a space.",
+            "type": "boolean"
+          },
           "readers": {
             "description": "Everybody who can read it, the caller included. Also somebody whose account is disabled now.",
             "format": "int32",
@@ -611,12 +617,13 @@
         },
         "required": [
           "readers",
-          "guests"
+          "guests",
+          "is_public"
         ],
         "type": "object"
       },
       "AuditAction": {
-        "description": "Everything that is logged. Sharing of single pages is not: the line itself would tell an admin\nthat a private page exists.",
+        "description": "Everything that is logged. Sharing a single page with people is not: the line itself would tell an admin\nthat a private page exists. A public link is, because it opens a page to anybody.",
         "enum": [
           "instance_claimed",
           "workspace_created",
@@ -664,7 +671,13 @@
           "space_access_changed",
           "private_space_returned",
           "tag_deleted",
-          "access_taken_over"
+          "access_taken_over",
+          "public_link_created",
+          "public_link_changed",
+          "public_link_renewed",
+          "public_link_ended",
+          "public_links_turned_on",
+          "public_links_turned_off"
         ],
         "type": "string"
       },
@@ -677,7 +690,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Person",
-                "description": "`null` for the command line, or once the account is deleted."
+                "description": "`null` for the command line and for what happened by itself, or once the account is deleted."
               },
               {
                 "type": "null"
@@ -698,14 +711,14 @@
             "$ref": "#/components/schemas/AuditEntryId"
           },
           "subject": {
-            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own. `null` for an invite to a page, and for a space that the reader can neither\nopen nor has changed themselves in this entry.",
+            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own. `null` for an invite to a page, and for a space, or a page with a public link, that\nthe reader can neither open nor has changed themselves in this entry.",
             "type": [
               "string",
               "null"
             ]
           },
           "subject_name": {
-            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space that the reader can open. `null` for everything else, and once it is deleted.",
+            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, a group,\nor a space or page that the reader can open. `null` for everything else, and once it is deleted.",
             "type": [
               "string",
               "null"
@@ -1440,6 +1453,22 @@
         "required": [
           "invite",
           "link"
+        ],
+        "type": "object"
+      },
+      "CreatedPublicLink": {
+        "description": "A public link and its address, which nobody can see again.",
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/SecretUrl"
+          },
+          "link": {
+            "$ref": "#/components/schemas/PublicLink"
+          }
+        },
+        "required": [
+          "link",
+          "address"
         ],
         "type": "object"
       },
@@ -3763,6 +3792,25 @@
               "kind"
             ],
             "type": "object"
+          },
+          {
+            "description": "Its address was in the answer, and nobody can see it again.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "public_link"
+                ],
+                "type": "string"
+              },
+              "public_link_id": {
+                "$ref": "#/components/schemas/PublicLinkId"
+              }
+            },
+            "required": [
+              "public_link_id",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -4357,6 +4405,10 @@
               }
             ]
           },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
           "node": {
             "$ref": "#/components/schemas/PageNode"
           },
@@ -4367,7 +4419,8 @@
         "required": [
           "node",
           "state",
-          "created_at"
+          "created_at",
+          "is_public"
         ],
         "type": "object"
       },
@@ -4641,6 +4694,37 @@
             "type": "object"
           }
         ]
+      },
+      "PagePublicLink": {
+        "description": "How a page can be read without an account.",
+        "properties": {
+          "above": {
+            "description": "The nearest first.",
+            "items": {
+              "$ref": "#/components/schemas/PublicAbove"
+            },
+            "type": "array"
+          },
+          "allowed": {
+            "$ref": "#/components/schemas/PublicLinksAllowed"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicLink",
+                "description": "The page's own link; `null` if it has none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "above"
+        ],
+        "type": "object"
       },
       "PageServerMessage": {
         "description": "What the server says about the page and about this socket's edits.",
@@ -5161,6 +5245,1054 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "PublicAbove": {
+        "description": "A page above that has a public link which shows this page as well.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "page_id",
+              "title",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One that the reader may not open.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "hidden_page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PublicBlock": {
+        "description": "One block of a page, for a visitor.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/PublicContent"
+          },
+          "indent": {
+            "$ref": "#/components/schemas/Indent"
+          }
+        },
+        "required": [
+          "indent",
+          "content"
+        ],
+        "type": "object"
+      },
+      "PublicConsent": {
+        "description": "What the caller says to a page that anybody could read afterwards, because of the public link of a page above it. `ask`,\nand nothing at all, refuses that with `would_be_public`. `accept` agrees, for a person: a program cannot.",
+        "enum": [
+          "ask",
+          "accept"
+        ],
+        "type": "string"
+      },
+      "PublicContent": {
+        "oneOf": [
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "paragraph"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/HeadingLevel"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "heading"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "level",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "bulleted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "start": {
+                "description": "The number of this item. `null` goes on from the item before, or begins at 1.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "numbered"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/TodoState"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "todo"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "toggle"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "quote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "color": {
+                "$ref": "#/components/schemas/BlockColor"
+              },
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "callout"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "color",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "language": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CodeLanguage"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "code"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "HTML that somebody wrote, as they wrote it. No visitor has agreed to its scripts.",
+            "properties": {
+              "height": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HtmlHeight",
+                    "description": "`null` is as high as what it shows, within limits."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "description": "The source.",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "html"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "divider"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "alt": {
+                "type": "string"
+              },
+              "file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "One of `files`. `null` when there is no picture to show."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "image"
+                ],
+                "type": "string"
+              },
+              "width": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ImageWidth"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "alt",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "One of `files`. `null` when there is no file to give."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "file"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A link to a page on a line of its own.",
+            "properties": {
+              "page_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PageId",
+                    "description": "One of `linked`. `null` for a page that the link does not show, whatever the reason: it has no\ntitle and leads nowhere."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "page_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "rows": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicTableRow"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "table"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "rows",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Something that can only be shown as its text.",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "unsupported"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PublicInline": {
+        "description": "A piece of a line of text, for a visitor.",
+        "oneOf": [
+          {
+            "properties": {
+              "marks": {
+                "items": {
+                  "$ref": "#/components/schemas/PublicMark"
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "marks",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "line_break"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "person": {
+                "description": "The place of the name in `people`, from 0. `null` for somebody who is not in the workspace.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "type": {
+                "enum": [
+                  "mention"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "page_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PageId",
+                    "description": "As for the block."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "page_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PublicLink": {
+        "description": "The public link of a page. Its address is shown only when it is made.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PublicLinkId"
+          },
+          "kept_by": {
+            "$ref": "#/components/schemas/Person",
+            "description": "Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the\npage any more, leave the workspace, or have their account disabled."
+          },
+          "last_opened_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "made_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "made_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opened": {
+            "description": "About how often somebody opened it. Who that was is not known.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/PublicLinkSettings"
+          }
+        },
+        "required": [
+          "id",
+          "settings",
+          "made_at",
+          "kept_by",
+          "opened"
+        ],
+        "type": "object"
+      },
+      "PublicLinkId": {
+        "description": "A public link (not its secret).",
+        "format": "uuid",
+        "type": "string"
+      },
+      "PublicLinkPage": {
+        "description": "The page that a public link was made for, as an admin sees it.",
+        "oneOf": [
+          {
+            "properties": {
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "page_id",
+              "title",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One that the reader may not open. Neither its id nor its title is sent.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "hidden_page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PublicLinkSecret": {
+        "description": "Lets whoever has it read one page and what its public link shows with it, and nothing else.",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
+        "type": "string"
+      },
+      "PublicLinkSettings": {
+        "description": "What somebody decides about a public link.",
+        "properties": {
+          "ends_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the link ends by itself. `null`: never, which has to be said."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shows": {
+            "$ref": "#/components/schemas/PublicReach"
+          }
+        },
+        "required": [
+          "shows",
+          "ends_at"
+        ],
+        "type": "object"
+      },
+      "PublicLinksAllowed": {
+        "description": "Whether there can be public links here.",
+        "enum": [
+          "yes",
+          "off_in_workspace",
+          "off_on_server"
+        ],
+        "type": "string"
+      },
+      "PublicLinksSwitch": {
+        "enum": [
+          "on",
+          "off"
+        ],
+        "type": "string"
+      },
+      "PublicMark": {
+        "description": "The look of a piece of text, for a visitor. That there is a comment is not said.",
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "bold"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "italic"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "underline"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "strike"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "code"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An address outside of this server's workspaces.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/LinkHref"
+              },
+              "type": {
+                "enum": [
+                  "link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Leads to one of `linked`.",
+            "properties": {
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "type": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Gives one of `files`.",
+            "properties": {
+              "file_id": {
+                "$ref": "#/components/schemas/FileId"
+              },
+              "type": {
+                "enum": [
+                  "file"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "background": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockColor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockColor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "color"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PublicPage": {
+        "description": "A page as a visitor reads it: the text as it was some seconds after the last edit.",
+        "properties": {
+          "blocks": {
+            "description": "From top to bottom. What is inside a block comes right after it, with a larger `indent`.",
+            "items": {
+              "$ref": "#/components/schemas/PublicBlock"
+            },
+            "type": "array"
+          },
+          "files": {
+            "description": "The pictures and files in the text, each once.",
+            "items": {
+              "$ref": "#/components/schemas/StoredFile"
+            },
+            "type": "array"
+          },
+          "linked": {
+            "description": "The pages that the text links to, each once.",
+            "items": {
+              "$ref": "#/components/schemas/PublicPageRef"
+            },
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PublicPageRef"
+          },
+          "path": {
+            "description": "The way back: from the page that the link was made for down to the one above this one. Empty for the\nformer.",
+            "items": {
+              "$ref": "#/components/schemas/PublicPageRef"
+            },
+            "type": "array"
+          },
+          "people": {
+            "description": "The names of the people that the text mentions, each once.",
+            "items": {
+              "$ref": "#/components/schemas/DisplayName"
+            },
+            "type": "array"
+          },
+          "shows": {
+            "$ref": "#/components/schemas/PublicReach",
+            "description": "Whether the link shows pages below. With `page` there is no use in asking for them."
+          }
+        },
+        "required": [
+          "page",
+          "path",
+          "shows",
+          "blocks",
+          "linked",
+          "people",
+          "files"
+        ],
+        "type": "object"
+      },
+      "PublicPageList": {
+        "description": "Up to 200 pages directly below another one, in their order.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPageRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
+      "PublicPageRef": {
+        "description": "A page that a public link shows, as a name to click on.",
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "page_id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PublicReach": {
+        "description": "Which pages a public link shows. Of the pages below only those that are shared like the page, or with more\npeople. A restricted one is not shown, nor is anything below that.",
+        "enum": [
+          "page",
+          "page_and_below"
+        ],
+        "type": "string"
+      },
+      "PublicTableCell": {
+        "properties": {
+          "columns": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CellKind"
+          },
+          "rows": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "text": {
+            "items": {
+              "$ref": "#/components/schemas/PublicInline"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "columns",
+          "rows",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PublicTableRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTableCell"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "type": "object"
       },
       "ReadAs": {
         "description": "How a word was read, if not as it was typed. Every word is on a page of this part.",
@@ -5797,7 +6929,7 @@
         "type": "string"
       },
       "SecretUrl": {
-        "description": "An address that lets whoever opens it do something once: join a workspace, or choose a new password.\nIts secret is in the fragment.",
+        "description": "An address that holds a secret. Whoever opens it joins a workspace or chooses a new password, once, with the\nsecret in the fragment; or reads a page by its public link, where the secret is in the path.",
         "format": "secret",
         "type": "string"
       },
@@ -5936,6 +7068,18 @@
         "required": [
           "grantee",
           "change"
+        ],
+        "type": "object"
+      },
+      "SetPublicLinks": {
+        "description": "Whether a workspace has public links at all.",
+        "properties": {
+          "public_links": {
+            "$ref": "#/components/schemas/PublicLinksSwitch"
+          }
+        },
+        "required": [
+          "public_links"
         ],
         "type": "object"
       },
@@ -7467,6 +8611,51 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "WorkspacePublicLink": {
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/PublicLink"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PublicLinkPage"
+          }
+        },
+        "required": [
+          "page",
+          "link"
+        ],
+        "type": "object"
+      },
+      "WorkspacePublicLinks": {
+        "description": "Up to 100 public links of a workspace, the newest first.",
+        "properties": {
+          "allowed": {
+            "$ref": "#/components/schemas/PublicLinksAllowed"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspacePublicLink"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicLinkId",
+                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "links"
+        ],
+        "type": "object"
       },
       "WorkspaceRole": {
         "description": "What a member may do in a workspace, from least to most. A role never opens a page: page access\nis granted page by page and space by space.",
@@ -9361,6 +10550,277 @@
         "x-effect": "add"
       }
     },
+    "/api/shared/{secret}": {
+      "get": {
+        "description": "Anybody who has the link can, without signing in. The text is as it was some seconds after the last edit.\n`link_invalid`: there is no such link, or it has ended. It is the same answer to every link that does not work.",
+        "operationId": "open_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkSecret"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPage"
+                }
+              }
+            },
+            "description": "The page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Opens a public link: the page that it was made for.",
+        "tags": [
+          "public"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/shared/{secret}/pages/{page_id}": {
+      "get": {
+        "description": "`not_found` for every other page, whether it exists or not. `link_invalid` as for the link itself.",
+        "operationId": "get_public_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkSecret"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPage"
+                }
+              }
+            },
+            "description": "The page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets a page that a public link shows.",
+        "tags": [
+          "public"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/shared/{secret}/pages/{page_id}/below": {
+      "get": {
+        "description": "Nothing says whether there are others that the link does not show. `not_found` as for the page itself, and\nfor an `after` that is not in the list any more. `link_invalid` as for the link itself.",
+        "operationId": "list_public_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkSecret"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPageList"
+                }
+              }
+            },
+            "description": "One part of the pages"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the pages directly below one that a public link shows, in their order, 200 at a time.",
+        "tags": [
+          "public"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/shared/{secret}/pages/{page_id}/files/{file_id}": {
+      "get": {
+        "description": "As for whoever is signed in: a `Range` header asks for a part, and `If-None-Match` for nothing if the file is\nthe same. `not_found` also for a file that is not in the text any more. The connection ends early when the\nlink does. `link_invalid` as for the link itself.",
+        "operationId": "download_public_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "secret",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkSecret"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          },
+          {
+            "description": "What the browser does with it; `attachment` if left out, and always for a document and an SVG",
+            "in": "query",
+            "name": "disposition",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileDisposition"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "The file"
+          },
+          "206": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "The part that was asked for"
+          },
+          "304": {
+            "description": "The caller has it already"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "416": {
+            "description": "The file has no such part"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Downloads a file that is in the text of a page that a public link shows, or a part of it.",
+        "tags": [
+          "public"
+        ],
+        "x-audience": "public"
+      }
+    },
     "/api/token": {
       "get": {
         "description": "For a program that wants to know what it may do. `forbidden`: a person at a browser has none.",
@@ -10807,7 +12267,7 @@
     },
     "/api/workspaces/{workspace_id}/imports/{import_id}/start": {
       "post": {
-        "description": "It takes `edit` on the page or the space it goes in, and only whoever has uploaded it can do it: for an admin who sees it, it is `not_your_import`. Everything\nis put under one new page there. Notes that the caller has imported before are not imported again, unless\ntheir page is gone. `conflict`: the import is not ready, or the workspace would have more than 5,000 tags.\n`bad_request`: a label is not in the report. `import_running`: another one is running in the workspace.\n`quota_exceeded`: the workspace has no room for the files. `page_trashed`: the parent is in the trash.",
+        "description": "It takes `edit` on the page or the space it goes in, and only whoever has uploaded it can do it: for an admin who sees it, it is `not_your_import`. Everything\nis put under one new page there. Notes that the caller has imported before are not imported again, unless\ntheir page is gone. `conflict`: the import is not ready, or the workspace would have more than 5,000 tags.\n`bad_request`: a label is not in the report. `import_running`: another one is running in the workspace.\n`quota_exceeded`: the workspace has no room for the files. `page_trashed`: the parent is in the trash.\n`would_be_public`: a public link would show everything that is imported there.",
         "operationId": "start_import",
         "parameters": [
           {
@@ -10824,6 +12284,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ImportId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {
@@ -12106,7 +13575,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
       "post": {
-        "description": "`page_trashed`: the page is in the trash.",
+        "description": "`page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.",
         "operationId": "inherit_page_access",
         "parameters": [
           {
@@ -12123,6 +13592,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {
@@ -13781,7 +15259,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
+        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is\n`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -13798,6 +15276,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {
@@ -13874,6 +15361,406 @@
         "x-token": "write"
       }
     },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-link": {
+      "delete": {
+        "description": "It is done as well if there is none. Links of pages above may still show the page.",
+        "operationId": "revoke_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page has no link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends the public link of a page, at once.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      },
+      "get": {
+        "description": "By its own public link, and by those of pages above it.",
+        "operationId": "get_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePublicLink"
+                }
+              }
+            },
+            "description": "The link, if there is one"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets how a page can be read without an account.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-level": "full",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors\ncan change nothing. The link works for as long as the caller has full access to the page.\n`forbidden`: public links are turned off. `conflict`: the page has one. `page_trashed`: the page is in the\ntrash.",
+        "operationId": "create_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicLinkSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedPublicLink"
+                }
+              }
+            },
+            "description": "The link, and its address, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a public link: an address by which anybody can read a page.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      },
+      "put": {
+        "description": "The address stays. The caller keeps the link from now on: it works for as long as they have full access to\nthe page. `not_found` also for a page without a link.",
+        "operationId": "change_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicLinkSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLink"
+                }
+              }
+            },
+            "description": "The link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes what a public link shows, and when it ends.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": {
+      "post": {
+        "description": "The old address stops working. Everything else stays, and the caller keeps the link from now on.\n`not_found` also for a page without a link.",
+        "operationId": "renew_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedPublicLink"
+                }
+              }
+            },
+            "description": "The link, and its address, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives a public link a new address, because the old one cannot be shown again.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
     "/api/workspaces/{workspace_id}/pages/{page_id}/recovery": {
       "get": {
         "description": "`conflict`: the page is not damaged. `not_found`: also when nothing readable is left. Then the page can only\nbegin again without text, by `null` as `from` in `recover`.",
@@ -13947,7 +15834,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
       "post": {
-        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.",
+        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.",
         "operationId": "restore_page",
         "parameters": [
           {
@@ -13964,6 +15851,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {
@@ -14479,6 +16375,148 @@
         "x-audience": "member",
         "x-effect": "change",
         "x-level": "view",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/public-links": {
+      "get": {
+        "description": "The page of a link is named only to an admin who can open it.",
+        "operationId": "list_public_links",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePublicLinks"
+                }
+              }
+            },
+            "description": "One part of the links"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the public links of the workspace, newest first, 100 at a time.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "none"
+      },
+      "put": {
+        "description": "`off` ends every one that there is, and `on` brings none of them back.",
+        "operationId": "set_public_links",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPublicLinks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is so now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Sets whether the workspace has public links at all.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "workspace_admin",
+        "x-effect": "share",
         "x-token": "none"
       }
     },

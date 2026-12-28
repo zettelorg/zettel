@@ -25,6 +25,7 @@ mod openapi;
 mod pages;
 mod personal;
 mod places;
+mod public;
 mod redacted;
 mod router;
 mod sandbox;
@@ -41,7 +42,7 @@ pub mod verify;
 
 pub use activity::keep_token_reads;
 pub use collab::Collab;
-pub use config::{Config, Mcp, PublicUrl};
+pub use config::{Config, Mcp, PublicLinks, PublicUrl};
 pub use cpu::{Cpu, CpuPanic, Lane};
 pub use error::ApiError;
 pub use files::Files;

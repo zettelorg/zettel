@@ -4,13 +4,14 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit, PageId, WorkspaceId,
+    DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit, PageId, PublicConsent,
+    WorkspaceId,
 };
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams};
+use crate::http::{Body, PathParams, Publishing, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState, content};
 
@@ -89,7 +90,8 @@ pub(crate) async fn change_page(
 ///
 /// It takes `edit` on the page and on where it goes. A move that changes who can see the page
 /// takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
-/// nothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new
+/// nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
+/// `would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
 /// parent is in the trash.
 #[utoipa::path(
     post,
@@ -106,6 +108,7 @@ pub(crate) async fn change_page(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
+        ("public" = Option<PublicConsent>, Query, description = "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program"),
     ),
     request_body = MovePage,
     responses(
@@ -118,8 +121,10 @@ pub(crate) async fn move_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Query(Publishing { public }): Query<Publishing>,
     Body(to): Body<MovePage>,
 ) -> Result<Json<Page>, AppError> {
+    let scope = scope.publishing(public);
     Ok(Json(state.db().move_page(&scope, page_id, &to).await?))
 }
 

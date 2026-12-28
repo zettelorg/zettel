@@ -15,10 +15,21 @@ use crate::output::Form;
 use crate::problem::Problem;
 
 /// Routes without a command of their own, and why. A redirect is for browsers only, so it is not here.
-pub(crate) const INSTEAD: [(&str, Instead); 7] = [
+pub(crate) const INSTEAD: [(&str, Instead); 18] = [
+    ("change_public_link", Instead::Browser),
+    ("create_public_link", Instead::Browser),
     ("download_file", Instead::Nothing),
+    ("download_public_file", Instead::Browser),
     ("end_current_session", Instead::Command("logout")),
+    ("get_public_link", Instead::Browser),
+    ("get_public_page", Instead::Browser),
+    ("list_public_links", Instead::Browser),
+    ("list_public_pages", Instead::Browser),
     ("open_page_socket", Instead::Nothing),
+    ("open_public_link", Instead::Browser),
+    ("renew_public_link", Instead::Browser),
+    ("revoke_public_link", Instead::Browser),
+    ("set_public_links", Instead::Browser),
     ("start_session", Instead::Command("login")),
     ("upload_file", Instead::Nothing),
     ("upload_import", Instead::Nothing),
@@ -32,6 +43,9 @@ pub(crate) enum Instead {
     /// It opens a WebSocket, answers with a stream of events, or takes or gives the bytes of a file. No command
     /// does any of that yet.
     Nothing,
+    /// It is about public links. A person makes and ends them in a browser, and their secret must not be typed as an
+    /// argument, where the history of the shell keeps it.
+    Browser,
 }
 
 pub(crate) fn commands() -> [Command; 6] {

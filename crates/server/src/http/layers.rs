@@ -8,6 +8,7 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
+use percent_encoding::percent_decode_str;
 use tracing::Span;
 use uuid::Uuid;
 use zettel_api::ApiErrorCode;
@@ -47,11 +48,53 @@ pub(crate) async fn name(mut request: Request, next: Next) -> Response {
 }
 
 /// What the log says about a request, next to everything that happens during it. Without the query:
-/// the one a sign-in provider sends people back with holds a secret.
+/// the one a sign-in provider sends people back with holds a secret. And without the secret of a public link,
+/// which is in the path: whoever reads the log must not read the page.
 pub(crate) fn span(request: &Request) -> Span {
     let RequestId(id) = request.extensions().get().cloned().unwrap_or_default();
     // At `info`, so that an error that is logged during the request says which one it was.
-    tracing::info_span!("request", %id, method = %request.method(), path = request.uri().path())
+    let path = without_secrets(request.uri().path());
+    tracing::info_span!("request", %id, method = %request.method(), path = path.as_str())
+}
+
+/// The path with `…` where a secret is, or part of one, so that it can be logged, or repeated in an answer.
+///
+/// Whatever comes after `/shared/` is the secret of a public link, also if somebody has lost the end of it or written
+/// a letter in another way. Elsewhere it is everything that is as long as a secret and looks like one, whatever was
+/// typed around it. No id is that long.
+pub(crate) fn without_secrets(path: &str) -> String {
+    let mut is_secret = false;
+    let segments = path.split('/').map(|segment| {
+        let was_before = std::mem::take(&mut is_secret);
+        if segment.is_empty() {
+            is_secret = was_before;
+            return String::new();
+        }
+        if was_before {
+            return "…".to_owned();
+        }
+        is_secret = percent_decode_str(segment)
+            .decode_utf8_lossy()
+            .eq_ignore_ascii_case("shared");
+        without_digits(segment)
+    });
+    segments.collect::<Vec<_>>().join("/")
+}
+
+fn without_digits(path: &str) -> String {
+    const DIGITS: usize = 64;
+    let mut clean = String::with_capacity(path.len());
+    let mut rest = path;
+    while !rest.is_empty() {
+        let digits = rest.bytes().take_while(u8::is_ascii_hexdigit).count();
+        let (run, after) = rest.split_at(digits);
+        clean.push_str(if digits >= DIGITS { "…" } else { run });
+        let others = after.find(|c: char| c.is_ascii_hexdigit());
+        let (between, next) = after.split_at(others.unwrap_or(after.len()));
+        clean.push_str(between);
+        rest = next;
+    }
+    clean
 }
 
 /// Gives up on a request that takes too long. If it was to change something, that may be stored all the same:
@@ -191,6 +234,38 @@ mod tests {
         (parts.status, parts.headers, body.code)
     }
 
+    #[test]
+    fn no_secret_is_in_the_log() {
+        let secret = "0123456789abcdef".repeat(4);
+        for (path, logged) in [
+            ("/", "/".to_owned()),
+            ("/api/abc/é", "/api/abc/é".to_owned()),
+            (
+                "/w/family/p/0190b2f0-7c3a-7e4b-9a51-0242ac120002",
+                "/w/family/p/0190b2f0-7c3a-7e4b-9a51-0242ac120002".to_owned(),
+            ),
+            (&format!("/shared/{secret}"), "/shared/…".to_owned()),
+            (&format!("/%73hared/{secret}."), "/%73hared/…".to_owned()),
+            // The end was lost in a mail, or one letter is written in another way.
+            (
+                &format!("/shared/{}", &secret[..62]),
+                "/shared/…".to_owned(),
+            ),
+            (
+                &format!("/api/shared//%30{}/pages", &secret[1..]),
+                "/api/shared//…/pages".to_owned(),
+            ),
+            (&format!("/w/{secret}."), "/w/….".to_owned()),
+            ("/shared", "/shared".to_owned()),
+            (
+                &format!("/api/shared/{}0/pages/ab", secret.to_uppercase()),
+                "/api/shared/…/pages/ab".to_owned(),
+            ),
+        ] {
+            assert_eq!(without_secrets(path), logged);
+        }
+    }
+
     #[tokio::test]
     async fn a_panic_is_an_internal_error() {
         let (status, headers, code) = failure("/api/panic").await;
@@ -302,6 +377,30 @@ mod tests {
             assert_eq!(policy.contains("script-src"), has_policy, "{uri}");
             let stored = !headers.contains_key(header::CACHE_CONTROL);
             assert_eq!(stored, may_be_stored, "{uri}");
+        }
+    }
+
+    /// The address of such a page is a secret, and it is nobody's to list.
+    #[tokio::test]
+    async fn what_a_public_link_leads_to_tells_nobody_where_it_is() {
+        for (uri, is_shared) in [
+            ("/shared/ab", true),
+            ("/shared/ab/cd?x", true),
+            ("/api/shared/ab", true),
+            ("/", false),
+            ("/sharedx", false),
+            ("/api/fail", false),
+        ] {
+            let headers = call(uri).await.headers().clone();
+            let robots = headers.get("x-robots-tag");
+            let expected = is_shared.then_some("noindex, nofollow");
+            assert_eq!(robots.map(|it| it.to_str().unwrap()), expected, "{uri}");
+            let referrer = if is_shared {
+                "no-referrer"
+            } else {
+                "same-origin"
+            };
+            assert_eq!(headers["referrer-policy"], referrer, "{uri}");
         }
     }
 

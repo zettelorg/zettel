@@ -70,6 +70,11 @@ wire_id! {
     ImportId
 }
 
+wire_id! {
+    /// A public link (not its secret).
+    PublicLinkId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;
@@ -86,5 +91,6 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     FileId::export_all(config)?;
     TagId::export_all(config)?;
     ImportId::export_all(config)?;
+    PublicLinkId::export_all(config)?;
     TokenActivityId::export_all(config)
 }

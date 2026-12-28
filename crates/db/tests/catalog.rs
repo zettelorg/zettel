@@ -31,7 +31,7 @@ const GLOBAL: [&str; 16] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 32] = [
+const TENANT: [&str; 33] = [
     "access_grants",
     "access_lists",
     "api_tokens",
@@ -60,6 +60,7 @@ const TENANT: [&str; 32] = [
     "properties",
     "property_options",
     "property_values",
+    "public_links",
     "spaces",
     "token_activity",
     "token_reads",
@@ -235,7 +236,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 84] = [
+const ONLY_A_BUG: [&str; 90] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -303,6 +304,12 @@ const ONLY_A_BUG: [&str; 84] = [
     "properties.properties_workspace_id_fkey",
     "property_options.property_options_property_fkey",
     "property_values.property_values_page_fkey",
+    "public_links.public_links_kept_by_fkey",
+    "public_links.public_links_made_by_fkey",
+    "public_links.public_links_page_fkey",
+    "public_links.public_links_page_key",
+    "public_links.public_links_secret_key",
+    "public_links.public_links_workspace_id_fkey",
     "sessions.sessions_token_key",
     "sessions.sessions_user_id_fkey",
     "spaces.spaces_one_private_per_member",

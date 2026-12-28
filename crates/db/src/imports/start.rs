@@ -12,6 +12,7 @@ use zettel_api::{
 use super::job::{ChosenTag, ImportChoices};
 use super::list::import_room;
 use crate::access::{as_person, as_reader, readable_cte};
+use crate::public::Publicity;
 use crate::tags::ensure_tags;
 use crate::tree::insert_import_root;
 use crate::write::{WorkspaceTx, retry};
@@ -197,7 +198,7 @@ impl Db {
     ///
     /// [`Refusal::NO_IMPORT`]; [`Refusal::NOT_YOUR_IMPORT`]; [`Refusal::IMPORT_NOT_READY`];
     /// [`Refusal::NO_SUCH_LABEL`]; [`Refusal::NO_ROOM_FOR_IMPORT`]; `conflict` if the workspace would have more
-    /// than 5,000 tags; [`Constraint::ImportRunning`](crate::Constraint::ImportRunning); and as for a new page in
+    /// than 5,000 tags; [`Refusal::WOULD_BE_PUBLIC`]; [`Constraint::ImportRunning`](crate::Constraint::ImportRunning); and as for a new page in
     /// the parent. Otherwise fails if a query fails.
     pub async fn start_import(
         &self,
@@ -230,6 +231,9 @@ impl Db {
             return Err(Refusal::NOT_YOUR_IMPORT.into());
         }
         let root = root?;
+        // It will have everything that comes out of the archive.
+        tx.agree_to_publish(root, Publicity::NotPublic, AccessLevel::Full)
+            .await?;
         let report = import_row.report()?;
         let choices = ImportChoices {
             tags: chosen_tags(&mut tx, &report, &start.tags).await?,

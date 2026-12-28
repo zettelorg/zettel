@@ -41,8 +41,8 @@ export const around: MockHandlers = {
   [`GET ${W}/spaces`]: () => [recipes, mine],
   [`GET ${W}/spaces/{space_id}/audience`]: ({ path: { space_id } }) =>
     space_id === recipes.id
-      ? { space: "Recipes", readers: 5, guests: 1 }
-      : { space: "Ana", readers: 1, guests: 0 },
+      ? { space: "Recipes", readers: 5, guests: 1, is_public: false }
+      : { space: "Ana", readers: 1, guests: 0, is_public: false },
   [`GET ${W}/token-activity`]: () => ({ entries: [], next: null }),
   [`GET ${W}/token-reads`]: () => [],
 };

@@ -11,8 +11,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
     AccessListId, ApiTokenId, AuditAction, AuditEntryId, GroupFill, GroupId, GroupName, GroupRule,
-    InviteId, InviteRole, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope, UserId,
-    WorkspaceId, WorkspaceName, WorkspaceRole,
+    InviteId, InviteRole, PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName,
+    TakeoverReason, TokenScope, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 
 use crate::DbError;
@@ -149,6 +149,67 @@ pub enum WorkspaceAudit<'a> {
         list: AccessListId,
         reason: &'a TakeoverReason,
     },
+    PublicLinkCreated {
+        page: PageId,
+        settings: PublicLinkSettings,
+    },
+    PublicLinkChanged {
+        page: PageId,
+        settings: PublicLinkSettings,
+    },
+    PublicLinkRenewed {
+        page: PageId,
+    },
+    PublicLinkEnded {
+        page: PageId,
+        why: LinkEnd,
+    },
+    PublicLinksTurnedOn,
+    PublicLinksTurnedOff,
+}
+
+/// Why a public link ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkEnd {
+    /// Somebody with full access to the page ended it.
+    Withdrawn,
+    /// At the date that it had from the beginning.
+    Expired,
+    PageTrashed,
+    /// Whoever kept it has no full access to the page any more, or is not in the workspace.
+    KeeperLostAccess,
+    KeeperDisabled,
+    /// Whoever kept it chose a new password with a reset link.
+    PasswordReset,
+    /// An admin turned all links off.
+    TurnedOff,
+}
+
+impl LinkEnd {
+    /// As the log says it.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Withdrawn => "withdrawn",
+            Self::Expired => "expired",
+            Self::PageTrashed => "page_trashed",
+            Self::KeeperLostAccess => "keeper_lost_access",
+            Self::KeeperDisabled => "keeper_disabled",
+            Self::PasswordReset => "password_reset",
+            Self::TurnedOff => "turned_off",
+        }
+    }
+}
+
+/// `page_and_below, until 2027-01-31T23:00:00.000000Z`
+fn described(settings: PublicLinkSettings) -> String {
+    let shows = settings.shows.as_str();
+    let ends_at = settings
+        .ends_at
+        .and_then(|at| serde_json::to_value(at).ok());
+    match ends_at.as_ref().and_then(|at| at.as_str()) {
+        Some(at) => format!("{shows}, until {at}"),
+        None => shows.to_owned(),
+    }
 }
 
 /// Something that happened to accounts or to whole workspaces.
@@ -322,6 +383,18 @@ impl WorkspaceAudit<'_> {
             Self::AccessTakenOver { list, reason } => {
                 detailed(A::AccessTakenOver, list.0, reason.as_str())
             }
+            Self::PublicLinkCreated { page, settings } => {
+                detailed(A::PublicLinkCreated, page.0, &described(settings))
+            }
+            Self::PublicLinkChanged { page, settings } => {
+                detailed(A::PublicLinkChanged, page.0, &described(settings))
+            }
+            Self::PublicLinkRenewed { page } => line(A::PublicLinkRenewed, page.0),
+            Self::PublicLinkEnded { page, why } => {
+                detailed(A::PublicLinkEnded, page.0, why.as_str())
+            }
+            Self::PublicLinksTurnedOn => line(A::PublicLinksTurnedOn, workspace.0),
+            Self::PublicLinksTurnedOff => line(A::PublicLinksTurnedOff, workspace.0),
         }
     }
 }
@@ -391,23 +464,23 @@ impl InstanceAudit<'_> {
     }
 }
 
-/// Writes to a workspace's log that an invite ended with the password of `user`, who made it. The only
-/// line there that does not come from `WorkspaceTx::audit`: a reset holds no lock of a workspace, for
-/// the reason that is given at `end_all_invites_of`.
-pub(crate) async fn record_invite_ended_by_reset(
+/// Writes to a workspace's log what happened there without its lock: an invite ended with the password of whoever
+/// made it, or a public link with the account of whoever kept it. Everything else comes from `WorkspaceTx::audit`.
+/// Why there is no lock is said at `end_all_invites_of`. Without an `actor` nobody in the workspace did it.
+pub(crate) async fn record_apart(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
-    ended: &WorkspaceAudit<'_>,
-    user: UserId,
+    entry: &WorkspaceAudit<'_>,
+    actor: Option<UserId>,
 ) -> Result<(), DbError> {
-    let line = ended.line(workspace);
+    let line = entry.line(workspace);
     sqlx::query(
         "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, via)
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(workspace.0)
     .bind(AuditEntryId::generate().0)
-    .bind(user.0)
+    .bind(actor.map(|actor| actor.0))
     .bind(line.action.as_str())
     .bind(line.subject)
     .bind(line.detail)
