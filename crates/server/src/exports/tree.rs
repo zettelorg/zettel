@@ -164,7 +164,7 @@ fn leaf(node: PageNode) -> Leaf {
 /// The name of the archive, as the names in it are made: safe wherever it is saved.
 fn archive_name(title: &str) -> Result<FileName, AppError> {
     const ENDING: &str = ".zip";
-    let name = Folder::default().page(title, ENDING);
+    let name = Folder::default().folder(title);
     let name = format!("{}{ENDING}", name.as_str());
     FileName::try_from(name).map_err(|error| AppError::Internal(anyhow::anyhow!(error)))
 }

@@ -75,6 +75,8 @@ pub(crate) struct Sheet {
     pub(crate) names: Names,
     /// It is in the tree, and not there any more when it is to be written.
     pub(crate) gone: bool,
+    /// Those of its files whose bytes are not there when their turn comes.
+    pub(crate) lost: Vec<FileId>,
 }
 
 impl Sheet {
@@ -90,6 +92,7 @@ impl Sheet {
             files: Vec::new(),
             names: Names::default(),
             gone: false,
+            lost: Vec::new(),
         }
     }
 
@@ -230,6 +233,10 @@ pub(crate) fn drive(mut archive: Archive, sheets: &[Sheet], mut taken: impl FnMu
         let files = archive.page(place, sheet.data()).unwrap();
         taken(&mut archive);
         for file in files {
+            if sheet.lost.contains(&file.file.id) {
+                archive.file_lost(place, &file);
+                continue;
+            }
             let (_, _, bytes) = sheet
                 .files
                 .iter()

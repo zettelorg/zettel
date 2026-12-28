@@ -287,20 +287,25 @@ impl Writer<'_, '_> {
     }
 
     fn image(&mut self, target: Option<Target<'_>>, alt: &str, width: Option<&str>) {
-        let Some(Target::File(address)) = target else {
-            let what = if alt.is_empty() { "Picture" } else { alt };
-            self.out
-                .open("p", &[("class", "missing")])
-                .text(what)
-                .close("p");
-            return;
-        };
-        let mut attributes = vec![("src", address.as_str()), ("alt", alt)];
-        attributes.extend(width.map(|width| ("style", width)));
-        self.out
-            .open("figure", &[])
-            .void("img", &attributes)
-            .close("figure");
+        let what = if alt.is_empty() { "Picture" } else { alt };
+        match target {
+            Some(Target::File(address)) => {
+                let mut attributes = vec![("src", address.as_str()), ("alt", alt)];
+                attributes.extend(width.map(|width| ("style", width)));
+                self.out
+                    .open("figure", &[])
+                    .void("img", &attributes)
+                    .close("figure");
+            }
+            // Never as a picture: it is a file that a browser runs, and is here as text.
+            Some(inert @ Target::InertFile(_)) => self.link("file", inert, what),
+            Some(Target::Page(_) | Target::Outside | Target::Web(_)) | None => {
+                self.out
+                    .open("p", &[("class", "missing")])
+                    .text(what)
+                    .close("p");
+            }
+        }
     }
 
     /// A link on a line of its own.

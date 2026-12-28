@@ -7,7 +7,7 @@ use super::symbol::is_emoji;
 
 /// A name, or a part of one, without its case and its accents, as search folds words. What stands between the
 /// words counts, so `C++` is not `C`; all white space is the same.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FoldedName(String);
 
 impl FoldedName {

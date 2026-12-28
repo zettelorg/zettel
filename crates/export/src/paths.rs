@@ -12,6 +12,9 @@ const MANIFEST: &str = "export.json";
 /// The folder for pages whose space the reader cannot open.
 pub(crate) const SHARED: &str = "Shared with me";
 pub(crate) const LEFT_OUT: &str = "Left out.txt";
+/// The folder for pages that are so far down in the tree that their path would be too long below the page
+/// above them.
+pub(crate) const FURTHER: &str = "Further down";
 pub(crate) const INDEX: &str = "index.html";
 
 /// The path of an entry: [names](Name) with `/` between them. So it is never absolute, never leads upwards, and

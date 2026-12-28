@@ -2,13 +2,18 @@
 //!
 //! It is made once, before the first byte, from the tree as the reader has it, and it is all that an export
 //! holds of the whole workspace: an id, a title and a few numbers for each page.
+//!
+//! No path is longer than [`MAX_PATH`](crate::MAX_PATH), however deep the tree is. A name gets what the folders
+//! above have left of it, and a page for which that is too little is not put below the page above it but into
+//! one folder at the top, [`FURTHER`](paths::FURTHER), where the pages below it follow it. Its file for Zettel
+//! says where it belongs, as for every page.
 
 use std::collections::BTreeMap;
 
 use zettel_api::{ExportFormat, FileName, PageId, PageTitle, Position, SpaceId, SpaceName};
 use zettel_doc::markdown::RelativeAddress;
 
-use crate::names::{Folder, Name};
+use crate::names::{self, Ending, Folder, Name, Used};
 use crate::paths::{self, EntryPath};
 use crate::sidecar::Exported;
 
@@ -38,7 +43,10 @@ enum Above {
 #[derive(Debug)]
 struct Entry {
     id: PageId,
+    /// What it is in, in the tree.
     above: Above,
+    /// Whether its path begins anew, in the folder at the top for pages that are too far down.
+    is_lifted: bool,
     name: Name,
     /// Its title, if that is not its name.
     title: Option<Box<str>>,
@@ -60,13 +68,26 @@ pub struct Plan {
     /// Each page before the pages below it, and those in their order.
     entries: Vec<Entry>,
     by_id: Vec<(PageId, u32)>,
+    /// The folder at the top for pages that are too far down, and the names that are taken in it.
+    further: (Name, Folder),
 }
 
 /// A page that waits for its turn while the plan is made.
 struct Waiting {
     leaf: u32,
     above: Above,
+    is_lifted: bool,
     name: Name,
+    /// What a path has used inside the folder of this page.
+    inside: Used,
+}
+
+/// A file of a page in the archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilePath {
+    pub path: EntryPath,
+    /// Whether the name is the file's own.
+    pub ending: Ending,
 }
 
 /// The tree while the plan is made.
@@ -124,8 +145,9 @@ impl Plan {
             folders: Vec::new(),
             entries: Vec::new(),
             by_id: Vec::new(),
+            further: (Name::ours(paths::FURTHER), Folder::default()),
         };
-        let ours = [paths::OURS, paths::INDEX, paths::LEFT_OUT].map(Name::ours);
+        let ours = [paths::OURS, paths::INDEX, paths::LEFT_OUT, paths::FURTHER].map(Name::ours);
         let mut top = Folder::with(&ours.each_ref());
         match exported {
             Exported::Workspace => plan.workspace(&tree, spaces, &mut top),
@@ -134,11 +156,11 @@ impl Plan {
                     tree.leaf(**number).and_then(|leaf| leaf.space) == Some(space_id)
                 };
                 let tops: Vec<u32> = tree.tops.iter().filter(in_space).copied().collect();
-                plan.group(&tree, &tops, Above::Top, &mut top);
+                plan.group(&tree, &tops, (Above::Top, Used::NOTHING), &mut top);
             }
             Exported::Page { page_id } => {
                 let tops: Vec<u32> = tree.number_of(page_id).into_iter().collect();
-                plan.group(&tree, &tops, Above::Top, &mut top);
+                plan.group(&tree, &tops, (Above::Top, Used::NOTHING), &mut top);
             }
         }
         let numbers = (0_u32..).zip(&plan.entries);
@@ -161,14 +183,18 @@ impl Plan {
                 continue;
             };
             let folder = u32::try_from(self.folders.len()).unwrap_or(u32::MAX);
-            self.folders.push((space, top.folder(name)));
-            self.group(tree, tops, Above::Folder(folder), &mut Folder::default());
+            let name = top.folder(name);
+            let inside = Used::NOTHING.and(&name);
+            self.folders.push((space, name));
+            let into = (Above::Folder(folder), inside);
+            self.group(tree, tops, into, &mut Folder::default());
         }
     }
 
-    /// Puts `tops` and everything below them into one folder, whose names are in `names`.
-    fn group(&mut self, tree: &Tree, tops: &[u32], above: Above, names: &mut Folder) {
-        let mut waiting = self.named(tree, tops, above, names);
+    /// Puts `tops` and everything below them into one folder, whose names are in `names`. `into` is what that
+    /// folder is, and what a path has used inside it.
+    fn group(&mut self, tree: &Tree, tops: &[u32], into: (Above, Used), names: &mut Folder) {
+        let mut waiting = self.named(tree, tops, into, names);
         while let Some(next) = waiting.pop() {
             let Some(leaf) = tree.leaf(next.leaf) else {
                 continue;
@@ -178,13 +204,16 @@ impl Plan {
             self.entries.push(Entry {
                 id: leaf.id,
                 above: next.above,
+                is_lifted: next.is_lifted,
                 title: (next.name.as_str() != title).then(|| title.into()),
                 name: next.name,
                 below: 0,
             });
             self.count(next.above);
             let kids = tree.kids.get(&next.leaf).map_or(&[][..], Vec::as_slice);
-            let below = self.named(tree, kids, Above::Page(entry), &mut Folder::default());
+            // The folder of a page has the folder of its files in it.
+            let mut names = Folder::with(&[&Name::ours(names::FILES)]);
+            let below = self.named(tree, kids, (Above::Page(entry), next.inside), &mut names);
             waiting.extend(below);
         }
     }
@@ -202,14 +231,28 @@ impl Plan {
         }
     }
 
-    /// The pages of one folder with their names, the first one last, as a stack wants them.
-    fn named(&self, tree: &Tree, leaves: &[u32], above: Above, names: &mut Folder) -> Vec<Waiting> {
+    /// The pages of one folder with their names, the first one last, as a stack wants them. One whose name has
+    /// no room there gets it in the folder at the top.
+    fn named(
+        &mut self,
+        tree: &Tree,
+        leaves: &[u32],
+        (above, used): (Above, Used),
+        names: &mut Folder,
+    ) -> Vec<Waiting> {
+        let ending = self.format.ending();
+        let further = Used::NOTHING.and(&self.further.0);
         let named = leaves.iter().filter_map(|number| {
-            let leaf = tree.leaf(*number)?;
-            let name = names.page(leaf.title.as_str(), self.format.ending());
+            let title = tree.leaf(*number)?.title.as_str();
+            let (name, is_lifted, used) = match names.page(title, ending, used) {
+                Some(name) => (name, false, used),
+                None => (self.further.1.page(title, ending, further)?, true, further),
+            };
             Some(Waiting {
                 leaf: *number,
                 above,
+                is_lifted,
+                inside: used.and(&name),
                 name,
             })
         });
@@ -268,20 +311,28 @@ impl Plan {
         })
     }
 
-    /// The folders that a page is in, from the top down.
+    /// The folders that a page is in, from the top down. They are not the pages above it in the tree where one
+    /// of them had no room for its name.
     fn above(&self, place: Place) -> Vec<&Name> {
         let mut names = Vec::new();
-        let mut above = self.entry(place.0).map(|entry| entry.above);
-        while let Some(Above::Page(number)) = above {
-            let entry = self.entry(number);
-            names.extend(entry.map(|entry| &entry.name));
-            above = entry.map(|entry| entry.above);
-        }
-        if let Some(Above::Folder(folder)) = above {
-            let folder = usize::try_from(folder)
-                .ok()
-                .and_then(|it| self.folders.get(it));
-            names.extend(folder.map(|(_, name)| name));
+        let mut entry = self.entry(place.0);
+        while let Some(at) = entry.take() {
+            if at.is_lifted {
+                names.push(&self.further.0);
+                break;
+            }
+            match at.above {
+                Above::Top => {}
+                Above::Folder(folder) => {
+                    let folder = usize::try_from(folder).ok();
+                    let folder = folder.and_then(|it| self.folders.get(it));
+                    names.extend(folder.map(|(_, name)| name));
+                }
+                Above::Page(number) => {
+                    entry = self.entry(number);
+                    names.extend(entry.map(|entry| &entry.name));
+                }
+            }
         }
         names.reverse();
         names
@@ -318,20 +369,23 @@ impl Plan {
         })
     }
 
-    /// Paths for the files of a page, in its own folder, where the pages below it have their names already.
-    /// They come in the order of `files`.
+    /// Paths for the files of a page, in the folder for them in its own folder: apart from every page, so that
+    /// no file can be taken for one. They come in the order of `files`.
     #[must_use]
-    pub fn files(&self, place: Place, files: &[&FileName]) -> Vec<EntryPath> {
+    pub fn files(&self, place: Place, files: &[&FileName]) -> Vec<FilePath> {
         let mut taken = Folder::default();
-        for below in self.below(place) {
-            if let Some(entry) = self.entry(below.0) {
-                taken.has_page(&entry.name, self.format.ending());
-            }
-        }
-        let folder = self.own(place);
+        let mut folder = self.own(place);
+        let apart = Name::ours(names::FILES);
+        folder.push(&apart);
+        let used = folder
+            .iter()
+            .fold(Used::NOTHING, |used, name| used.and(name));
         let path = |file: &&FileName| {
-            let name = taken.file(file.as_str());
-            EntryPath::new(folder.iter().copied(), &name, "")
+            let named = taken.file(file.as_str(), used);
+            FilePath {
+                path: EntryPath::new(folder.iter().copied(), &named.name, ""),
+                ending: named.ending,
+            }
         };
         files.iter().map(path).collect()
     }
@@ -342,10 +396,17 @@ impl Plan {
         to.seen_from(self.above(from))
     }
 
-    /// How deep a page is below the top of the archive: 0 for a page that is at the top.
+    /// How deep a page is in the tree of the archive: 0 for a page at the top, 1 for one at the top of the
+    /// folder of a space.
     #[must_use]
     pub fn depth(&self, place: Place) -> usize {
-        self.above(place).len()
+        let mut depth = 0;
+        let mut above = self.entry(place.0).map(|entry| entry.above);
+        while let Some(Above::Page(number)) = above {
+            depth += 1;
+            above = self.entry(number).map(|entry| entry.above);
+        }
+        depth + usize::from(matches!(above, Some(Above::Folder(_))))
     }
 
     /// The folder at the top that a page is in or below, if it is in one.

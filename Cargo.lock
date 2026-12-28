@@ -5795,6 +5795,7 @@ dependencies = [
  "uuid",
  "zettel-api",
  "zettel-doc",
+ "zettel-text",
  "zip",
 ]
 

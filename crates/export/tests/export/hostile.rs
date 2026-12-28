@@ -6,10 +6,12 @@ use zettel_api::{
     Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, Inline, LinkHref, Mark,
     TableCell, TableRow,
 };
-use zettel_export::Exported;
+use zettel_doc::media::runs_from_disk;
+use zettel_export::{Exported, MAX_PATH, PageRecord};
+use zettel_text::FoldedName;
 
 use crate::support::{
-    Setting, Sheet, file_id, page_id, space, tag, tag_id, texts, user_id, written,
+    Setting, Sheet, file_id, page_id, space, tag, tag_id, texts, unpacked, user_id, written,
 };
 
 /// What somebody could type to get out of a text, an attribute, a link or a folder.
@@ -220,7 +222,11 @@ fn safe_names(bytes: &[u8]) -> Vec<String> {
             );
             assert!(part.len() <= 205, "{name}");
         }
-        assert!(seen.insert(name.to_lowercase()), "{name} twice");
+        let units = name.encode_utf16().count();
+        assert!(units <= MAX_PATH, "{units} units: {name}");
+        // Without case as any system folds it, and without the form of the letters.
+        let alike = FoldedName::of(&name.to_uppercase());
+        assert!(seen.insert(alike), "{name} twice");
         names.push(name);
     }
     names
@@ -240,16 +246,117 @@ fn a_name_in_the_archive_is_only_a_name() {
     let markdown = texts(&written(&setting(ExportFormat::Markdown), &sheets()));
     let page = markdown
         .iter()
-        .find(|(name, _)| name.ends_with(".md") && name.matches('/').count() == 1);
+        .find(|(name, page)| name.ends_with(".md") && page.contains("]("));
     let (_, page) = page.unwrap();
     assert!(
         page.contains("](__title___style___code__script_alert%281%29__script__img%20src%3Dx%20"),
         "{page}"
     );
+    // What is at the top of a page is no HTML for a program that reads it as Markdown.
+    let top = "---\ntitle: \"\\u003c/title\\u003e\\u003c/style\\u003e\\u003c/code\\u003e\\u003cscript\\u003ealert(1)";
+    assert!(page.starts_with(top), "{page}");
+    let (front, _) = page[4..].split_once("\n---\n").unwrap();
+    assert!(!front.contains(['<', '>', '&']), "{front}");
+    assert!(front.contains("\ntags: [\"\\u003c/title"), "{front}");
+}
+
+/// Whoever may edit one page can put files on it. None of them is in the archive as something that a browser
+/// runs, or where a page of the archive would be.
+#[test]
+fn a_file_of_a_page_is_never_a_page_that_a_browser_runs() {
+    let script = b"<html><script>document.title = 'ran'</script></html>".to_vec();
+    let drawing =
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>".to_vec();
+    let picture = |file: u128| BlockContent::Image {
+        file_id: Some(file_id(file)),
+        alt: "A drawing".to_owned(),
+        width: None,
+    };
+    let linked = BlockContent::File {
+        file_id: Some(file_id(1)),
+        name: "x.html".to_owned(),
+    };
+    let blocks = [picture(4), picture(5), linked].map(Block::new).to_vec();
+    let mut host = Sheet::new(1, None, "Host", blocks);
+    host.files = vec![
+        (file_id(1), "x.html".to_owned(), script.clone()),
+        (file_id(2), "Kid.html".to_owned(), script.clone()),
+        (file_id(3), "index.HTM".to_owned(), script.clone()),
+        (file_id(4), "drawing.svg".to_owned(), drawing.clone()),
+        (file_id(5), "photo.png".to_owned(), b"png".to_vec()),
+        (file_id(6), "page.xhtml.".to_owned(), script.clone()),
+    ];
+    let kid = Sheet::new(2, Some(1), "Kid", Vec::new());
+    let sheets = [host, kid];
+    for format in [ExportFormat::Html, ExportFormat::Markdown] {
+        let mut setting = Setting::new(format);
+        setting.exported = Exported::Space {
+            space_id: crate::support::space_id(1),
+        };
+        let bytes = written(&setting, &sheets);
+        let names = safe_names(&bytes);
+        let files: Vec<&str> = names
+            .iter()
+            .filter_map(|name| name.strip_prefix("Host/_files/"))
+            .collect();
+        let expected = [
+            "x.html.txt",
+            "Kid.html.txt",
+            "index.HTM.txt",
+            "drawing.svg.txt",
+            "photo.png",
+            "page.xhtml.txt",
+        ];
+        assert_eq!(files, expected);
+        // What a browser runs from a disk is what the export wrote itself: its pages, and their tree.
+        let ours: &[&str] = match format {
+            ExportFormat::Html => &["Host.html", "Host/Kid.html", "index.html"],
+            ExportFormat::Markdown => &[],
+        };
+        let runs: Vec<&str> = names
+            .iter()
+            .filter(|name| runs_from_disk(name))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(runs, ours);
+        // Byte for byte as it was uploaded, and its own name and kind are in the file for Zettel.
+        let entries = unpacked(&bytes);
+        let entry = |name: &str| &entries.iter().find(|(entry, _)| entry == name).unwrap().1;
+        assert_eq!(*entry("Host/_files/x.html.txt"), script);
+        assert_eq!(*entry("Host/_files/drawing.svg.txt"), drawing);
+        let record = format!("zettel/pages/{}.json", page_id(1).0);
+        let record = PageRecord::read(entry(&record)).unwrap();
+        let kept: Vec<_> = record
+            .files
+            .iter()
+            .map(|file| (file.file.name.as_str(), file.path.as_str()))
+            .collect();
+        assert_eq!(kept[0], ("x.html", "Host/_files/x.html.txt"));
+        assert_eq!(kept[3], ("drawing.svg", "Host/_files/drawing.svg.txt"));
+        assert_eq!(kept[5], ("page.xhtml.", "Host/_files/page.xhtml.txt"));
+    }
+    // The page links to such a file, and shows it neither as a picture nor in a frame.
+    let mut setting = Setting::new(ExportFormat::Html);
+    setting.exported = Exported::Space {
+        space_id: crate::support::space_id(1),
+    };
+    let html = texts(&written(&setting, &sheets));
+    let host = &html["Host.html"];
+    let link =
+        "<p class=\"file\"><a href=\"Host/_files/drawing.svg.txt\" download=\"\">A drawing</a></p>";
+    assert!(host.contains(link), "{host}");
     assert!(
-        page.starts_with("---\ntitle: \"</title></style></code><script>alert(1)</script>"),
-        "{page}"
+        host.contains("<figure><img src=\"Host/_files/photo.png\" alt=\"A drawing\"></figure>"),
+        "{host}"
     );
+    assert!(
+        host.contains("<a href=\"Host/_files/x.html.txt\" download=\"\">x.html</a>"),
+        "{host}"
+    );
+    assert_eq!(host.matches("<img").count(), 1, "{host}");
+    for tag in ["<iframe", "<object", "<embed", "<frame"] {
+        assert!(!host.contains(tag), "{host}");
+    }
 }
 
 proptest! {

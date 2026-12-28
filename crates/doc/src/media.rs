@@ -97,6 +97,28 @@ impl MediaType {
     }
 }
 
+/// The endings of names that a browser opens as a page when the file is on a disk: HTML, what is XML and so
+/// can be HTML or have a script, SVG among it, a page kept with all its parts, and an application of HTML.
+const RUN_FROM_DISK: [&str; 13] = [
+    "htm", "html", "shtml", "xht", "xhtml", "svg", "svgz", "xml", "xsl", "xslt", "mht", "mhtml",
+    "hta",
+];
+
+/// Whether a browser runs a file of this name as a page when it is opened from a disk.
+///
+/// There nothing says what a file is but its name, and a browser believes the ending whatever the bytes are:
+/// a picture that is called `.html` is read as HTML. So this is a rule about names, and [`sniff`], which is
+/// about bytes, cannot answer it. A server says the type by itself and never asks this.
+#[must_use]
+pub fn runs_from_disk(name: &str) -> bool {
+    // Windows takes no dot or space at the end of a name for a part of it.
+    let name = name.trim_end_matches(['.', ' ']);
+    let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
+    RUN_FROM_DISK
+        .iter()
+        .any(|runs| ending.eq_ignore_ascii_case(runs))
+}
+
 /// How much of a file [`sniff`] looks at. More does no harm.
 pub const SNIFF_BYTES: usize = 512;
 

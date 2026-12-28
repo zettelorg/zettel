@@ -1,7 +1,7 @@
 //! What a file is, by its first bytes.
 
 use zettel_api::FileKind;
-use zettel_doc::media::{MediaType, SNIFF_BYTES, sniff};
+use zettel_doc::media::{MediaType, SNIFF_BYTES, runs_from_disk, sniff};
 
 /// The first bytes of a real file of each format, as common programs write them.
 fn heads() -> Vec<(&'static str, MediaType, Vec<u8>)> {
@@ -166,4 +166,40 @@ fn what_is_stored_says_how_a_file_is_shown() {
         assert_eq!(media.kind(), kind, "{what}");
     }
     assert_eq!(MediaType::from_mime("text/html"), MediaType::Unknown);
+}
+
+/// On a disk a browser goes by the name alone.
+#[test]
+fn a_browser_runs_from_a_disk_what_is_named_as_a_page() {
+    for runs in [
+        "x.html",
+        "x.HTM",
+        "a.b.xhtml",
+        "drawing.svg",
+        "drawing.SVGZ",
+        "feed.xml",
+        "sheet.xsl",
+        "kept.mhtml",
+        "app.hta",
+        // What Windows makes of them.
+        "x.html.",
+        "x.html. .",
+        ".html",
+    ] {
+        assert!(runs_from_disk(runs), "{runs}");
+    }
+    for inert in [
+        "x.html.txt",
+        "html",
+        "x.htmlx",
+        "x.png",
+        "x.pdf",
+        "x.md",
+        "x",
+        "",
+        "x.ht ml",
+        "x.html\u{200d}",
+    ] {
+        assert!(!runs_from_disk(inert), "{inert}");
+    }
 }

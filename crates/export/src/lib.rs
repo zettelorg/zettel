@@ -26,10 +26,12 @@ mod zip;
 
 pub use archive::{Archive, ArchiveError, Closing, FilePlace, Head, PageData};
 pub use html::Html;
-pub use names::{Folder, MAX_BYTES, MAX_CHARS, Name, UNTITLED};
+pub use names::{
+    Ending, FILES, FileNamed, Folder, INERT, MAX_BYTES, MAX_PATH, MAX_UNITS, Name, UNTITLED, Used,
+};
 pub use page::{Below, PageDoc, Target};
 pub use paths::EntryPath;
-pub use plan::{Leaf, Place, Plan};
+pub use plan::{FilePath, Leaf, Place, Plan};
 pub use sidecar::{
     Counts, Exported, FileRecord, Format, LeftFile, LeftOut, Manifest, NotRead, PageContent,
     PageRecord, SpaceRecord, UnknownVersion, Version, Why, WorkspaceRecord,

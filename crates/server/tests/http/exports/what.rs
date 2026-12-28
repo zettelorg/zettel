@@ -23,7 +23,7 @@ async fn a_page_is_there_as_text_and_whole_for_zettel() -> Result<()> {
         [
             "Notes for Gus.md".to_owned(),
             format!("zettel/pages/{}.json", extended.0),
-            "Notes for Gus/report.pdf".to_owned(),
+            "Notes for Gus/_files/report.pdf".to_owned(),
             "Notes for Gus/Broken.md".to_owned(),
             format!("zettel/pages/{}.json", damaged.0),
             "Left out.txt".to_owned(),
@@ -32,7 +32,7 @@ async fn a_page_is_there_as_text_and_whole_for_zettel() -> Result<()> {
     );
     // Byte for byte.
     assert_eq!(
-        export.bytes("Notes for Gus/report.pdf")?,
+        export.bytes("Notes for Gus/_files/report.pdf")?,
         stage.bodies.file_content
     );
 
@@ -49,14 +49,15 @@ async fn a_page_is_there_as_text_and_whole_for_zettel() -> Result<()> {
     assert_eq!(exported, &stage.bodies.written);
     assert_eq!(record.path, "Notes for Gus.md");
     assert_eq!(record.files.len(), 1);
-    assert_eq!(record.files[0].path, "Notes for Gus/report.pdf");
+    assert_eq!(record.files[0].path, "Notes for Gus/_files/report.pdf");
     assert_eq!(record.files[0].file.id, stage.bodies.file);
     let text = export.text("Notes for Gus.md")?;
     assert!(
         text.starts_with("---\ntitle: \"Notes for Gus\"\n"),
         "{text}"
     );
-    // The blocks of the fixtures show a file that the page does not have: that is said, and the rest is there.
+    // The blocks of the fixtures show a file that the page does not have. It keeps the address that Zettel has
+    // for it, and nothing says that it is missing: it was never to be in this export.
     assert!(text.contains("](zettel:file/"), "{text}");
 
     // A page that cannot be read is said to be so, and the rest is there.
@@ -74,7 +75,7 @@ async fn a_page_is_there_as_text_and_whole_for_zettel() -> Result<()> {
         .iter()
         .map(|left| (left.why, left.page_id))
         .collect();
-    assert_eq!(left, [(Why::FileLost, extended), (Why::Damaged, damaged)]);
+    assert_eq!(left, [(Why::Damaged, damaged)]);
     assert!(
         export
             .text("Left out.txt")?

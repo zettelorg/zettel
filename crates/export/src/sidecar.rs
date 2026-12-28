@@ -125,7 +125,7 @@ pub enum Why {
     Damaged,
     /// The page is too large for Markdown. Its blocks are in its file for Zettel.
     TooLarge,
-    /// The page shows or links to a file that is not among its files, or whose bytes were not there any more.
+    /// A file of the page was to be in the archive, and its bytes were not there any more when its turn came.
     FileLost,
 }
 
@@ -145,8 +145,7 @@ pub struct LeftOut {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeftFile {
     pub id: FileId,
-    /// `null` if nothing but the id is known of it.
-    pub name: Option<FileName>,
+    pub name: FileName,
 }
 
 /// `zettel/pages/<page id>.json`.
@@ -176,7 +175,9 @@ pub struct PageRecord {
     pub content: PageContent,
 }
 
-/// A file of a page whose bytes are in the archive: what the API says of it, and where it is.
+/// A file of a page whose bytes are in the archive: what the API says of it, and where it is. `name` is its
+/// own name. The one in `path` is another where two would be alike, or where a browser would run the file from
+/// a disk: `.txt` comes after its ending then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileRecord {
     #[serde(flatten)]

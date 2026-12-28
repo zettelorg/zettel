@@ -66,8 +66,8 @@ fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
         ),
         "divider" => ("\n\n---\n\n![", "<hr>"),
         "image" => (
-            "![A lighthouse](Trip/map.png)",
-            "<figure><img src=\"Trip/map.png\" alt=\"A lighthouse\" style=\"width: 50%\"></figure>",
+            "![A lighthouse](Trip/_files/map.png)",
+            "<figure><img src=\"Trip/_files/map.png\" alt=\"A lighthouse\" style=\"width: 50%\"></figure>",
         ),
         "file" => (
             "\n[report.pdf]()\n",

@@ -1,6 +1,6 @@
 use zettel_api::{
-    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, FileKind, Inline, LinkHref,
-    Mark, TableCell, TableRow,
+    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, FileKind, FileName, Inline,
+    LinkHref, Mark, TableCell, TableRow,
 };
 use zettel_export::{Exported, LeftFile, Manifest, PageContent, PageRecord, Why};
 
@@ -174,9 +174,9 @@ fn the_manifest_is_last_and_says_what_is_in_the_archive() {
     let expected = [
         "Trip.md",
         "zettel/pages/00000000-0000-0000-0000-000000000001.json",
-        "Trip/map.png",
-        "Trip/MAP 2.png",
-        "Trip/Route 2.md",
+        "Trip/_files/map.png",
+        "Trip/_files/MAP 2.png",
+        "Trip/_files/Route.md",
         "Trip/Route.md",
         "zettel/pages/00000000-0000-0000-0000-000000000002.json",
         "zettel/export.json",
@@ -197,9 +197,9 @@ fn the_manifest_is_last_and_says_what_is_in_the_archive() {
     assert_eq!(
         files,
         [
-            ("Trip/map.png", 5000),
-            ("Trip/MAP 2.png", 6),
-            ("Trip/Route 2.md", 0)
+            ("Trip/_files/map.png", 5000),
+            ("Trip/_files/MAP 2.png", 6),
+            ("Trip/_files/Route.md", 0)
         ]
     );
     assert_eq!(record.files[0].file.kind, FileKind::Image);
@@ -263,7 +263,12 @@ fn what_is_missing_is_named_in_the_archive() {
         alt: "A map".to_owned(),
         width: None,
     });
-    let trip = Sheet::new(1, None, "Trip", vec![picture, paragraph(vec![linked])]);
+    let mut trip = Sheet::new(1, None, "Trip", vec![picture, paragraph(vec![linked])]);
+    trip.files = vec![
+        (file_id(9), "scan.pdf".to_owned(), b"pdf".to_vec()),
+        (file_id(10), "kept.pdf".to_owned(), b"pdf".to_vec()),
+    ];
+    trip.lost = vec![file_id(9)];
     let mut gone = Sheet::new(2, Some(1), "Gone", Vec::new());
     gone.gone = true;
     let below_gone = Sheet::new(3, Some(2), "Still here", Vec::new());
@@ -278,16 +283,18 @@ fn what_is_missing_is_named_in_the_archive() {
     let markdown = texts(&written(&setting, &sheets));
 
     let left = "These were to be in this export and are not.\n\n\
-        Trip.md (Trip): the file 00000000-0000-0000-0000-000000000007 is missing\n\
-        Trip.md (Trip): the file 00000000-0000-0000-0000-000000000008 is missing\n\
+        Trip.md (Trip): the file scan.pdf is missing\n\
         Trip/Gone.md (Gone): the page was deleted or closed to you while the export ran\n\
         Damaged.md (Damaged): its content could not be read\n\
         Large.md (Large): too large for Markdown; its content is in the folder zettel\n";
     assert_eq!(markdown["Left out.txt"], left);
     assert!(!markdown.contains_key("Trip/Gone.md"));
+    assert!(!markdown.contains_key("Trip/_files/scan.pdf"));
+    assert!(markdown.contains_key("Trip/_files/kept.pdf"));
     assert!(!markdown.contains_key("zettel/pages/00000000-0000-0000-0000-000000000002.json"));
     assert!(markdown.contains_key("Trip/Gone/Still here.md"));
-    // What is not there keeps the address that Zettel has for it.
+    // What is not there keeps the address that Zettel has for it. A file of another page is no file that is
+    // missing here: nothing says that it was to be in this export.
     let trip = &markdown["Trip.md"];
     assert!(
         trip.contains("![A map](zettel:file/00000000-0000-0000-0000-000000000007)"),
@@ -328,18 +335,18 @@ fn what_is_missing_is_named_in_the_archive() {
         .collect();
     let expected = [
         (Why::FileLost, page_id(1)),
-        (Why::FileLost, page_id(1)),
         (Why::Gone, page_id(2)),
         (Why::Damaged, page_id(4)),
         (Why::TooLarge, page_id(5)),
     ];
     assert_eq!(whys, expected);
     let file = Some(LeftFile {
-        id: file_id(7),
-        name: None,
+        id: file_id(9),
+        name: FileName::try_from("scan.pdf".to_owned()).unwrap(),
     });
     assert_eq!(manifest.left_out[0].file, file);
     assert_eq!(manifest.counts.pages, 4);
+    assert_eq!(manifest.counts.files, 1);
 
     // As HTML nothing is too large, and a picture that is not there is its description.
     setting.format = ExportFormat::Html;

@@ -4,7 +4,7 @@ use std::process::Command;
 use time::macros::datetime;
 
 use super::*;
-use crate::names::{Folder, Name};
+use crate::names::{Folder, Name, Used};
 
 fn stamp() -> Stamp {
     Stamp::of(datetime!(2026-12-27 10:30:15 UTC))
@@ -14,7 +14,7 @@ fn stamp() -> Stamp {
 fn path(names: &[&str]) -> EntryPath {
     let names: Vec<Name> = names
         .iter()
-        .map(|name| Folder::default().file(name))
+        .map(|name| Folder::default().file(name, Used::NOTHING).name)
         .collect();
     let (last, above) = names.split_last().unwrap();
     EntryPath::new(above, last, "")
@@ -150,7 +150,7 @@ fn many() -> (Vec<u8>, usize) {
     let mut folder = Folder::default();
     let mut zip = ZipWriter::new(stamp());
     for number in 0..ENTRIES {
-        let name = folder.file(&format!("{number}.md"));
+        let name = folder.file(&format!("{number}.md"), Used::NOTHING).name;
         zip.start(&EntryPath::new([], &name, ""), Pack::Small, 0)
             .unwrap();
         zip.end().unwrap();

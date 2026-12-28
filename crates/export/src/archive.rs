@@ -4,17 +4,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zettel_api::{
-    DisplayName, FileId, FileName, Page, Placement, Space, StoredFile, Tag, TagId, Timestamp,
-    UserId,
+    DisplayName, FileName, Page, Placement, Space, StoredFile, Tag, TagId, Timestamp, UserId,
 };
 use zettel_doc::blocks::links;
 use zettel_doc::markdown::{Names, Places};
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use crate::index::Index;
+use crate::names::Ending;
 use crate::page::{Below, PageDoc};
 use crate::paths::EntryPath;
-use crate::plan::{Place, Plan};
+use crate::plan::{FilePath, Place, Plan};
 use crate::sidecar::{
     Counts, Exported, FileRecord, Format, LeftFile, LeftOut, Manifest, PageContent, PageRecord,
     SpaceRecord, Version, Why, WorkspaceRecord,
@@ -55,6 +55,8 @@ pub struct PageData {
 pub struct FilePlace {
     pub file: StoredFile,
     pub path: EntryPath,
+    /// Whether it has its own name there, or one that no browser runs.
+    pub ending: Ending,
 }
 
 /// Why the archive cannot go on. Each is a fault of this program.
@@ -157,7 +159,7 @@ impl Archive {
         let names: Vec<&FileName> = data.files.iter().map(|file| &file.name).collect();
         let paths = self.plan.files(place, &names);
         let files = data.files.iter().cloned().zip(paths);
-        let files = files.map(|(file, path)| FilePlace { file, path });
+        let files = files.map(|(file, FilePath { path, ending })| FilePlace { file, path, ending });
         let files: Vec<FilePlace> = files.collect();
         let record = record(&path, &data, &files);
         let places = self.places(place, &record, &files);
@@ -171,6 +173,11 @@ impl Archive {
                 .collect(),
             names: &data.names,
             places: &places,
+            inert: files
+                .iter()
+                .filter(|file| file.ending == Ending::Inert)
+                .map(|file| file.file.id)
+                .collect(),
             below: self.below(place),
             index: self.plan.link(place, &EntryPath::index()),
         };
@@ -186,9 +193,6 @@ impl Archive {
             .extend(by.map(|by| (by.user_id, by.display_name)));
         if let Some(why) = problem {
             self.leave_out(place, why, None);
-        }
-        for id in missing_files(&record) {
-            self.leave_out(place, Why::FileLost, Some(LeftFile { id, name: None }));
         }
         Ok(files)
     }
@@ -271,7 +275,7 @@ impl Archive {
     pub fn file_lost(&mut self, place: Place, file: &FilePlace) {
         let left = LeftFile {
             id: file.file.id,
-            name: Some(file.file.name.clone()),
+            name: file.file.name.clone(),
         };
         self.leave_out(place, Why::FileLost, Some(left));
     }
@@ -427,16 +431,6 @@ fn record(path: &EntryPath, data: &PageData, files: &[FilePlace]) -> PageRecord 
     }
 }
 
-/// The files that the content of a page shows or links to and that are not among its files.
-fn missing_files(record: &PageRecord) -> Vec<FileId> {
-    let PageContent::Whole { blocks } = &record.content else {
-        return Vec::new();
-    };
-    let named = links(blocks).files.into_iter();
-    let missing = named.filter(|id| !record.files.iter().any(|file| file.file.id == *id));
-    missing.collect()
-}
-
 /// `Left out.txt`
 fn left_out_text(left_out: &[LeftOut]) -> String {
     let mut text = String::from("These were to be in this export and are not.\n\n");
@@ -446,11 +440,7 @@ fn left_out_text(left_out: &[LeftOut]) -> String {
         } else {
             &left.title
         };
-        let file = left.file.as_ref();
-        let file = file.map(|file| match &file.name {
-            Some(name) => name.as_str().to_owned(),
-            None => file.id.0.to_string(),
-        });
+        let file = left.file.as_ref().map(|file| file.name.as_str());
         let why = match left.why {
             Why::Gone => "the page was deleted or closed to you while the export ran".to_owned(),
             Why::Damaged => "its content could not be read".to_owned(),

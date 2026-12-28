@@ -61,7 +61,9 @@ fn begin(out: &mut Html, doc: &PageDoc<'_>, mark: &Mark) -> Option<&'static str>
 pub(crate) fn anchor(out: &mut Html, target: Target<'_>) -> &'static str {
     match target {
         Target::Page(address) => out.open("a", &[("href", address.as_str())]),
-        Target::File(address) => out.open("a", &[("href", address.as_str()), ("download", "")]),
+        Target::File(address) | Target::InertFile(address) => {
+            out.open("a", &[("href", address.as_str()), ("download", "")])
+        }
         Target::Web(href) => {
             let rel = ("rel", "noopener noreferrer");
             out.open("a", &[("href", href.as_str()), rel])
