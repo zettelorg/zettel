@@ -7,6 +7,7 @@ import {
   join,
   joinHere,
   makePage,
+  ownSpace,
   pageAddress,
   row,
   teamSpace,
@@ -229,16 +230,20 @@ test("5. the list in the settings offers an admin no ending that the server woul
   const dans = await join(page, browser, dan, "admin");
   await share(page, wishes, dans, "edit");
   await link(page, wishes, "page");
+  const recipes = await makePage(dans, "Recipes", { in: "space", space_id: await ownSpace(dans) });
+  await link(dans, recipes, "page");
 
   await dans.goto("/w/family/settings/links");
   await expect(heading(dans, "Public links")).toBeVisible();
   const theirs = dans.getByRole("row", { name: /^Wishes/ });
   await expect(theirs).toContainText("Somebody with full access to the page can end it.");
   await expect(theirs.getByRole("button")).toHaveCount(0);
-  // The page of a space that everybody is in is the admin's to end.
-  const plans = dans.getByRole("row", { name: /^Plan/ });
-  await expect(plans.getByRole("button", { name: "Actions for the link of “Plan”" })).toBeVisible();
-  await expect(plans).not.toContainText("Somebody with full access");
+  // A page of their own is theirs to end.
+  const own = dans.getByRole("row", { name: /^Recipes/ });
+  await expect(
+    own.getByRole("button", { name: "Actions for the link of “Recipes”" }),
+  ).toBeVisible();
+  await expect(own).not.toContainText("Somebody with full access");
   await expectFits(dans);
   await expectAccessible(dans);
   // The server refuses what the list does not offer.
