@@ -36,6 +36,7 @@ export type { Block } from "./generated/Block";
 export type { BlockColor } from "./generated/BlockColor";
 export type { BlockContent } from "./generated/BlockContent";
 export type { BlockId } from "./generated/BlockId";
+export type { ExportFormat } from "./generated/ExportFormat";
 export type { PageVersion } from "./generated/PageVersion";
 export type { CellKind } from "./generated/CellKind";
 export type { CellSpan } from "./generated/CellSpan";

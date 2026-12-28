@@ -35,6 +35,7 @@ describe("the menu of a page", () => {
       "Add to favourites",
       "Copy link",
       "Duplicate",
+      "Export",
       "Other names…",
       "Move to…",
       "Move to trash",
@@ -45,7 +46,7 @@ describe("the menu of a page", () => {
     const readable: Page = { ...budget, node: { ...budget.node, level: "view" } };
     const above: Page = { ...plan, node: { ...plan.node, level: "view" } };
     const { menu } = await openMenu(readable, serve({ pages: [roadmap, above, readable] }));
-    expect(items(menu)).toEqual(["Add to favourites", "Copy link"]);
+    expect(items(menu)).toEqual(["Add to favourites", "Copy link", "Export"]);
   });
 
   it("offers a guest no copy: the server refuses a guest on a restricted page, and a guest cannot see which are", async () => {
@@ -56,10 +57,24 @@ describe("the menu of a page", () => {
     expect(items(menu)).toEqual([
       "Add to favourites",
       "Copy link",
+      "Export",
       "Other names…",
       "Move to…",
       "Move to trash",
     ]);
+  });
+
+  it("exports the page with what is below it, as either content", async () => {
+    const { user, menu } = await openMenu(plan, serve());
+    await user.click(within(menu).getByRole("menuitem", { name: "Export" }));
+    const markdown = await screen.findByRole("menuitem", { name: "As Markdown" });
+    const address = `/api/workspaces/${aWorkspace().id}/pages/${plan.node.id}/export`;
+    expect(markdown).toHaveAttribute("href", `${address}?format=markdown`);
+    expect(markdown).toHaveAttribute("download");
+    expect(screen.getByRole("menuitem", { name: "As HTML" })).toHaveAttribute(
+      "href",
+      `${address}?format=html`,
+    );
   });
 
   it("copies the address of the page", async () => {

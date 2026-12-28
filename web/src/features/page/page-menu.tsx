@@ -1,6 +1,7 @@
 import {
   Copy,
   CornerUpRight,
+  Download,
   Ellipsis,
   Link2,
   Star,
@@ -11,6 +12,7 @@ import {
 import { useState } from "react";
 
 import type { PageNode } from "@/api/types";
+import { ExportMenu } from "@/features/export";
 import { OtherNames } from "@/features/search";
 import { PagePicker } from "@/features/tree";
 import { Dialog, IconButton, Menu, MenuItem, MenuSeparator, MenuSub } from "@/ui";
@@ -100,7 +102,7 @@ function OtherNamesDialog({ node, onClose }: { node: PageNode; onClose: () => vo
 
 /**
  * What can be done with the page on the screen, behind one button in the top bar. A reader who
- * may not change the page still gets its link and their favourites.
+ * may not change the page still gets its link, their favourites, and the page as files.
  */
 export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }) {
   const [moving, setMoving] = useState(false);
@@ -115,6 +117,7 @@ export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }
           Copy link
         </MenuItem>
         <DuplicateItem menu={menu} />
+        <ExportMenu icon={Download} exported={{ what: "page", page: node.id }} />
         {hasNames && (
           <MenuItem icon={TextCursorInput} onClick={() => setNaming(true)}>
             Other names…
