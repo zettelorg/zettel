@@ -60,7 +60,11 @@ async fn no_answer_has_two_policies_or_one_part_of_it_twice() -> Result<()> {
             (Method::GET, format!("/api/shared/{secret}"), None),
             // What has a policy of its own.
             (Method::GET, file.clone(), Some(member)),
-            (Method::GET, format!("{file}?disposition=inline"), Some(member)),
+            (
+                Method::GET,
+                format!("{file}?disposition=inline"),
+                Some(member),
+            ),
             (Method::GET, file, None),
             (Method::GET, "/api/docs/".to_owned(), None),
             (Method::GET, "/api/openapi.json".to_owned(), None),

@@ -87,9 +87,7 @@ pub(super) fn vimeo(link: &Url) -> Option<String> {
     }
     match unlisted {
         None => Some(format!("{id}?dnt=1")),
-        Some(unlisted) if is_id(&unlisted, 1..=40, "") => {
-            Some(format!("{id}?dnt=1&h={unlisted}"))
-        }
+        Some(unlisted) if is_id(&unlisted, 1..=40, "") => Some(format!("{id}?dnt=1&h={unlisted}")),
         Some(_) => None,
     }
 }
@@ -119,9 +117,7 @@ pub(super) fn openstreetmap(link: &Url) -> Option<String> {
     let high = wide * 0.75 * north.to_radians().cos();
     let (west, right) = ((east - wide).max(-180.0), (east + wide).min(180.0));
     let (south, top) = ((north - high).max(-85.0), (north + high).min(85.0));
-    let frame = format!(
-        "?bbox={west:.5}%2C{south:.5}%2C{right:.5}%2C{top:.5}&layer=mapnik"
-    );
+    let frame = format!("?bbox={west:.5}%2C{south:.5}%2C{right:.5}%2C{top:.5}&layer=mapnik");
     let marker = query(link, "mlat").zip(query(link, "mlon"));
     let marker = marker.and_then(|(lat, lon)| Some((number(&lat, 85.0)?, number(&lon, 180.0)?)));
     Some(match marker {
@@ -133,9 +129,7 @@ pub(super) fn openstreetmap(link: &Url) -> Option<String> {
 pub(super) fn loom(link: &Url) -> Option<String> {
     let parts = parts(link);
     match (host(link)?, parts.as_slice()) {
-        ("loom.com", ["share" | "embed", id]) if is_id(id, 32..=32, "") => {
-            Some((*id).to_owned())
-        }
+        ("loom.com", ["share" | "embed", id]) if is_id(id, 32..=32, "") => Some((*id).to_owned()),
         _ => None,
     }
 }

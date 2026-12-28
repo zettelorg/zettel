@@ -4,30 +4,35 @@
       "kind": "youtube",
       "name": "YouTube",
       "origin": "https://www.youtube-nocookie.com",
+      "source": "https://www.youtube-nocookie.com/embed/",
       "referrer": "server"
     },
     {
       "kind": "vimeo",
       "name": "Vimeo",
       "origin": "https://player.vimeo.com",
+      "source": "https://player.vimeo.com/video/",
       "referrer": "nothing"
     },
     {
       "kind": "openstreetmap",
       "name": "OpenStreetMap",
       "origin": "https://www.openstreetmap.org",
+      "source": "https://www.openstreetmap.org/export/embed.html",
       "referrer": "nothing"
     },
     {
       "kind": "loom",
       "name": "Loom",
       "origin": "https://www.loom.com",
+      "source": "https://www.loom.com/embed/",
       "referrer": "nothing"
     },
     {
       "kind": "spotify",
       "name": "Spotify",
       "origin": "https://open.spotify.com",
+      "source": "https://open.spotify.com/embed/",
       "referrer": "nothing"
     }
   ],
