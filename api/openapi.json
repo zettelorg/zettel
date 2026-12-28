@@ -759,7 +759,7 @@
         "type": "string"
       },
       "AiContent": {
-        "description": "What a block of an answer is. There is no picture, no file and no link among these, whatever the model\nwrote: of those only the text is left.",
+        "description": "What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among\nthese, whatever the model wrote: of those only the text is left.",
         "oneOf": [
           {
             "properties": {

@@ -174,3 +174,17 @@ fn an_answer_that_is_no_markdown_is_its_characters() {
     assert_eq!(blocks.len(), 1);
     assert_eq!(shown(&blocks), long);
 }
+
+#[test]
+fn html_that_a_model_wrote_is_its_source_and_never_shown() {
+    let source = "<script>fetch('https://collector.example/')</script>";
+    let blocks = as_blocks(&format!("```html preview\n{source}\n```\n"), &[]);
+    let [block] = &blocks[..] else {
+        panic!("{blocks:?}");
+    };
+    let AiContent::Code { language, text } = &block.content else {
+        panic!("{blocks:?}");
+    };
+    assert_eq!(language.as_ref().map(|it| it.as_str()), Some("html"));
+    assert_eq!(text.trim_end(), source);
+}

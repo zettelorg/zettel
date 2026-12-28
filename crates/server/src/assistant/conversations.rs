@@ -185,7 +185,9 @@ struct Readable(BTreeMap<PageId, PageNode>);
 impl Readable {
     fn page(&self, page: PageId) -> AiPage {
         match self.0.get(&page) {
-            Some(page) => AiPage::Readable { page: page.clone() },
+            Some(page) => AiPage::Readable {
+                page: Box::new(page.clone()),
+            },
             None => AiPage::Hidden,
         }
     }

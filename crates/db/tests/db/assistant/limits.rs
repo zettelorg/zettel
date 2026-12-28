@@ -34,7 +34,7 @@ impl Asking {
 fn reserved(asked: GoOn) -> Result<Reservation> {
     match asked {
         GoOn::Send(may) => Ok(may.reserved),
-        other => bail!("it may not go on: {other:?}"),
+        other @ (GoOn::End(_) | GoOn::NotThere) => bail!("it may not go on: {other:?}"),
     }
 }
 
@@ -42,7 +42,9 @@ fn reserved(asked: GoOn) -> Result<Reservation> {
 fn resets_at(end: &GoOn) -> Result<Timestamp> {
     match end {
         GoOn::End(TurnEnd::OverLimit { resets_at }) => Ok(*resets_at),
-        other => bail!("not over the limit: {other:?}"),
+        other @ (GoOn::Send(_) | GoOn::End(_) | GoOn::NotThere) => {
+            bail!("not over the limit: {other:?}")
+        }
     }
 }
 
@@ -190,7 +192,7 @@ async fn calls_at_the_same_moment_pass_a_limit_by_one_of_them_at_most() -> Resul
     for answer in answers {
         match answer? {
             GoOn::Send(_) => may_go += 1,
-            over => {
+            over @ (GoOn::End(_) | GoOn::NotThere) => {
                 resets_at(&over)?;
             }
         }

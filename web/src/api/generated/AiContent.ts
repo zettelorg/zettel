@@ -6,8 +6,8 @@ import type { HeadingLevel } from "./HeadingLevel";
 import type { TodoState } from "./TodoState";
 
 /**
- * What a block of an answer is. There is no picture, no file and no link among these, whatever the model
- * wrote: of those only the text is left.
+ * What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among
+ * these, whatever the model wrote: of those only the text is left.
  */
 export type AiContent = { "type": "paragraph", text: Array<AiInline>, } | { "type": "heading", level: HeadingLevel, text: Array<AiInline>, } | { "type": "bulleted", text: Array<AiInline>, } | { "type": "numbered", 
 /**

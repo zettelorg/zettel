@@ -102,7 +102,7 @@ impl Asking {
     pub(super) async fn may_send(&self, turn: &RunningTurn) -> Result<Sent> {
         let may = match self.db.go_on_with_ai_turn(turn, 100).await? {
             GoOn::Send(may) => may,
-            other => bail!("it may not go on: {other:?}"),
+            other @ (GoOn::End(_) | GoOn::NotThere) => bail!("it may not go on: {other:?}"),
         };
         let answers = may.earlier.iter().map(|it| it.answer.as_str().to_owned());
         let sent = (answers.collect(), may.left_out, may.gone);

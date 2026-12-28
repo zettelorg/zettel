@@ -235,7 +235,7 @@ pub struct AiSource {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AiPage {
     Readable {
-        page: PageNode,
+        page: Box<PageNode>,
     },
     /// One that the reader cannot open any more, or that is in the trash or gone. Neither its id nor its title
     /// is sent.
@@ -267,8 +267,8 @@ pub struct AiBlock {
     pub content: AiContent,
 }
 
-/// What a block of an answer is. There is no picture, no file and no link among these, whatever the model
-/// wrote: of those only the text is left.
+/// What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among
+/// these, whatever the model wrote: of those only the text is left.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AiContent {

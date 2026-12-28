@@ -5,14 +5,15 @@
 //! person who followed the link, would carry that text to whoever wrote the page. So the Markdown never goes
 //! to a screen. It is read here, by the reader that pages have, and what is sent is [`AiBlock`], which has no
 //! place for an address: of a link the text is left with the address as characters behind it, of a picture its
-//! description, and a page is only ever named by the number that the server gave it.
+//! description, and a page is only ever named by the number that the server gave it. Nor has it a place for
+//! HTML that is shown: what a model wrote as an HTML block is its source, as code.
 //!
 //! Every kind of block, mark and piece of a line is decided about here by itself, so a new one is nothing in an
 //! answer until somebody has thought about it.
 
 use zettel_api::{
-    AiBlock, AiContent, AiInline, AiMark, AiTableCell, AiTableRow, Block, BlockContent, Indent,
-    Inline, LinkHref, LinkTarget, Mark, PageId, TableCell, TableRow,
+    AiBlock, AiContent, AiInline, AiMark, AiTableCell, AiTableRow, Block, BlockContent,
+    CodeLanguage, Indent, Inline, LinkHref, LinkTarget, Mark, PageId, TableCell, TableRow,
 };
 use zettel_doc::markdown::{Names, parse};
 
@@ -176,6 +177,11 @@ impl Cited<'_> {
                 text: self.line(text),
             },
             B::Code { language, text } => A::Code { language, text },
+            // What a model wrote is never shown as a page would show it. It is its source, as code.
+            B::Html { height: _, text } => A::Code {
+                language: CodeLanguage::try_from("html".to_owned()).ok(),
+                text,
+            },
             B::Divider => A::Divider,
             // No model can have put a picture or a file on the server. What it calls one is words.
             B::Image {
