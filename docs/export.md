@@ -128,11 +128,16 @@ text too; any other character that means something in Markdown has a backslash b
 
 So the links work in the unpacked folder, and in other programs that read Markdown.
 
+A block that shows HTML is a fence of code with `html preview` behind it, longer than any run of backticks in its source: every program
+reads it as code in the language `html`, and Zettel knows the block again by the second word. A diagram is a fence with `mermaid` behind
+it.
+
 ### HTML
 
 Each page is a document of its own with its styles in it, and `index.html` at the top has the tree. No file loads anything from
 the network or runs a script: every text and every attribute is escaped, and each document carries a policy that forbids scripts,
-frames and forms as well. A block that holds HTML or code of somebody's own is shown as its source. A link to a page that is not in
+frames and forms as well. A block that shows HTML is its source in `<pre><code>`, escaped like every text, and never markup of the
+file. A diagram is its source as code too: no drawing is made on the server. A link to a page that is not in
 the archive is text. A link to a file downloads it, and a picture whose file a browser would run is such a link and no picture.
 
 ### What is missing
