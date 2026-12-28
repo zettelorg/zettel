@@ -93,7 +93,8 @@ export async function openAnother(page: Page): Promise<void> {
 }
 
 /** The files of the editor that are fetched after its first one, by their names, built or not. */
-const LATER = /\/(fileParts|formatParts|handleParts|tokenizer)(-[^/]*)?\.(js|ts)(\?.*)?$/;
+const LATER =
+  /\/(fileParts|formatParts|shownParts|handleParts|tokenizer)(-[^/]*)?\.(js|ts)(\?.*)?$/;
 
 /**
  * Holds back what the editor fetches after its first file, as a slow network does. It is asked for

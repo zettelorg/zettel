@@ -3,6 +3,7 @@ import type { Node, Schema } from "@tiptap/pm/model";
 import { type Command, type Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import type { HeadingLevel, TextKind } from "../schema/kinds";
+import { AS_HTML, MERMAID } from "../schema/codeBlock";
 import { contentFor } from "../schema/content";
 import {
   type FlatBlock,
@@ -17,14 +18,28 @@ import {
 export type Target =
   | { kind: "heading"; level: HeadingLevel }
   | { kind: Exclude<TextKind, "heading"> }
-  | { kind: "code" };
+  | { kind: CodeKind };
+
+/** Code, and code that is shown as what it makes. */
+type CodeKind = "code" | "html" | "mermaid";
+
+const CODE: Record<CodeKind, Record<string, string>> = {
+  code: {},
+  html: { language: AS_HTML, view: AS_HTML },
+  mermaid: { language: MERMAID },
+};
+
+/** What a block of code is made with to be that kind, or `null` for a line of text. */
+export const codeAttributes = ({ kind }: Target): Record<string, string> | null =>
+  kind === "code" || kind === "html" || kind === "mermaid" ? CODE[kind] : null;
 
 /** Code is a node of its own, so the block is replaced by one with the same id. */
 function converted(schema: Schema, node: Node, target: Target): Node {
   const attrs = { id: idOf(node), indent: storedIndent(node) };
-  if (target.kind === "code") {
+  const code = codeAttributes(target);
+  if (code) {
     const type = getNodeType("codeBlock", schema);
-    return type.create(attrs, contentFor(type, node));
+    return type.create({ ...attrs, ...code }, contentFor(type, node));
   }
   const type = getNodeType("textBlock", schema);
   return type.create({ ...attrs, ...target }, contentFor(type, node));
@@ -54,11 +69,12 @@ function restoreSelection(tr: Transaction, doc: Node, { anchor, head }: Selectio
 
 /** Changes one block, and tells whether its element was replaced. */
 function change(tr: Transaction, { node, pos, end }: FlatBlock, target: Target): boolean {
-  if (isTextBlock(node) && target.kind !== "code") {
+  const isCode = codeAttributes(target) !== null;
+  if (isTextBlock(node) && !isCode) {
     for (const [name, value] of Object.entries(target)) tr.setNodeAttribute(pos, name, value);
     return false;
   }
-  if (!node.isTextblock || (node.type.spec.code && target.kind === "code")) return false;
+  if (!node.isTextblock || (node.type.spec.code && isCode)) return false;
   tr.replaceWith(pos, end, converted(tr.doc.type.schema, node, target));
   return true;
 }

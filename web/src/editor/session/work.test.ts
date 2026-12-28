@@ -11,6 +11,7 @@ import { SETTLE_MS } from "./leaving";
 import type { Pool } from "./pool";
 import type { FakeSite } from "./testing/fake-site";
 import { openPool, page, typeInto, W } from "./testing/pool";
+import { madeId } from "../schema/ids";
 
 /**
  * Every letter that was typed and is not stored is either in a document that still sends, or in an
@@ -120,7 +121,7 @@ const STATES: Record<string, { words: boolean; make: () => Promise<Made> }> = {
       const { site, pool } = openPool();
       const held = pool.hold(W, P);
       await site.quiet(false);
-      upload(held.session.document, files, "a", new File(["x"], "x.txt"));
+      upload(held.session.document, files, madeId("a"), new File(["x"], "x.txt"));
       return { site, pool };
     },
   },
@@ -245,7 +246,7 @@ const THEN: Record<keyof typeof STATES, (made: Made) => Promise<void>> = {
   },
   "a file on its way": ({ pool }) => {
     const session = pool.get(P);
-    if (session) upload(session.document, files, "b", new File(["y"], "y.txt"));
+    if (session) upload(session.document, files, madeId("b"), new File(["y"], "y.txt"));
     return Promise.resolve();
   },
 };

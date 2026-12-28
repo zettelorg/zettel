@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   Code,
   FilePlus,
   FileText,
@@ -17,6 +18,7 @@ import {
   Table,
   TextQuote,
   Type,
+  Workflow,
 } from "lucide-react";
 
 import type { BlockColor } from "@/api/types";
@@ -158,6 +160,24 @@ const BASIC: Row[] = [
 const MEDIA: Row[] = [
   ["image", "Image", "Upload or paste", Image, null, "picture photo img", { is: "image" }],
   ["file", "File", "Attach any file", Paperclip, null, "attachment upload pdf", { is: "file" }],
+  [
+    "html",
+    "HTML",
+    "Shows what your HTML makes",
+    AppWindow,
+    null,
+    "web script css javascript embed",
+    text({ kind: "html" }),
+  ],
+  [
+    "mermaid",
+    "Diagram",
+    "Drawn from text, with Mermaid",
+    Workflow,
+    null,
+    "mermaid flowchart chart graph sequence",
+    text({ kind: "mermaid" }),
+  ],
   ["table", "Table", "Rows and columns", Table, null, "grid cells", { is: "table" }],
   [
     "pageLink",

@@ -18,6 +18,7 @@ fn of_content(content: &BlockContent) -> usize {
     let inlines = lines(content).into_iter().map(of_line).sum::<usize>();
     let rest = match content {
         BlockContent::Code { text, .. }
+        | BlockContent::Html { text, .. }
         | BlockContent::Unsupported { text, .. }
         | BlockContent::Image { alt: text, .. }
         | BlockContent::File { name: text, .. } => text.len(),

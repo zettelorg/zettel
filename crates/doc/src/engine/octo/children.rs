@@ -47,6 +47,6 @@ impl OctoEngine {
 fn is_child(nodes: &Nodes, id: Id) -> bool {
     nodes.get(id).is_some_and(|node| match node.kind {
         NodeKind::Element | NodeKind::Text => node.parent == Parent::Document,
-        NodeKind::Value | NodeKind::Deleted | NodeKind::Unclear => false,
+        NodeKind::Value(_) | NodeKind::Deleted | NodeKind::Unclear => false,
     })
 }

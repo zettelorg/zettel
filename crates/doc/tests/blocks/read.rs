@@ -1,8 +1,8 @@
 //! From documents to blocks, whatever is in them.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, Icon, ImageWidth, Inline,
-    Mark, TableCell, TableRow, ThreadId, TodoState,
+    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, HtmlHeight, Icon,
+    ImageWidth, Inline, Mark, TableCell, TableRow, ThreadId, TodoState,
 };
 use zettel_doc::blocks::read;
 use zettel_doc::engine::{AttrValue, Attributes, Element, MarkName, Node, Number, TextRun};
@@ -202,6 +202,36 @@ fn code_has_no_marks_and_keeps_its_lines() {
         text: String::new(),
     };
     assert_eq!(read_one(unknown), empty);
+}
+
+#[test]
+fn code_that_is_shown_as_html_is_a_block_of_its_own() {
+    let node = |view: &str, height: i32| {
+        let node = Element::new("codeBlock").with_attribute("language", "html");
+        let node = node.with_attribute("view", view);
+        read_one(
+            node.with_attribute("height", height)
+                .with_child(TextRun::new("<p>\n")),
+        )
+    };
+    let html = |height: Option<u16>| BlockContent::Html {
+        height: height.map(|height| HtmlHeight::try_from(height).unwrap()),
+        text: "<p>\n".to_owned(),
+    };
+    for (height, read) in [
+        (40, Some(40)),
+        (2000, Some(2000)),
+        (39, None),
+        (2001, None),
+        (-1, None),
+        (70_000, None),
+    ] {
+        assert_eq!(node("html", height), html(read), "{height}");
+    }
+    let BlockContent::Code { language, .. } = node("something new", 100) else {
+        panic!("what is not known is code");
+    };
+    assert_eq!(language.unwrap().as_str(), "html");
 }
 
 #[test]

@@ -127,6 +127,7 @@ export type { GroupFilling } from "./generated/GroupFilling";
 export type { GroupRule } from "./generated/GroupRule";
 export type { GuestLevel } from "./generated/GuestLevel";
 export type { HeadingLevel } from "./generated/HeadingLevel";
+export type { HtmlHeight } from "./generated/HtmlHeight";
 export type { Health } from "./generated/Health";
 export type { HealthStatus } from "./generated/HealthStatus";
 export type { Icon } from "./generated/Icon";

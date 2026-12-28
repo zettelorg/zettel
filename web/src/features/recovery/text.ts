@@ -62,7 +62,9 @@ function lineOf(content: LineContent, number: number, names: Names): string {
 
 /** A block as text. What is no text is named. */
 function contentText(content: BlockContent, number: number, names: Names): string {
-  if (content.type === "code" || content.type === "unsupported") return content.text;
+  if (content.type === "code" || content.type === "html" || content.type === "unsupported") {
+    return content.text;
+  }
   if (content.type === "divider") return "---";
   if (content.type === "image")
     return content.alt === "" ? "[Picture]" : `[Picture: ${content.alt}]`;

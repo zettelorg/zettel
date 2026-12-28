@@ -22,6 +22,9 @@ import {
   stubPreviews,
 } from "./testing";
 import { upload } from "./uploads";
+import type { BlockId } from "@/api/types";
+
+import { madeId } from "../../schema/ids";
 
 closePagesAfterEach();
 beforeEach(() => {
@@ -38,8 +41,8 @@ const bars = (page: OpenPage): HTMLElement[] => drawn(page).queryAllByRole("prog
 const empty = (page: OpenPage): HTMLElement[] =>
   drawn(page).queryAllByRole("button", { name: "Add a file" });
 
-const idAt = ({ editor }: OpenPage, index: number): string =>
-  String(editor.state.doc.child(index).attrs["id"]);
+const idAt = ({ editor }: OpenPage, index: number): BlockId =>
+  madeId(String(editor.state.doc.child(index).attrs["id"]));
 
 /** What the document itself says the blocks name, with or without an editor on it. */
 const stored = (doc: Y.Doc): unknown[] =>
@@ -117,17 +120,17 @@ describe("the blocks that wait for one upload", () => {
   it("are left alone by a paste whose blocks cannot be told apart by their order", () => {
     const files = fakeFiles();
     const page = openFiles(pageOf(attachment()), files.store);
-    act(() => upload(page.doc, files.store, "att", pdf()));
+    act(() => upload(page.doc, files.store, madeId("att"), pdf()));
     const slice = new Slice(Fragment.from(page.editor.schema.node("file")), 0, 0);
-    expect(followCopied(page.record, slice, ["att", "other"])).toBe(slice);
-    const followed = followCopied(page.record, slice, ["att"]);
+    expect(followCopied(page.record, slice, [madeId("att"), madeId("other")])).toBe(slice);
+    const followed = followCopied(page.record, slice, [madeId("att")]);
     expect(followed.content.firstChild?.attrs["id"]).toEqual(expect.any(String));
   });
 
   it("include a copy that a merge has left of the block", async () => {
     const files = fakeFiles();
     const page = openFiles(pageOf(attachment(), attachment({ id: "att.200-3" })), files.store);
-    act(() => upload(page.doc, files.store, "att", pdf()));
+    act(() => upload(page.doc, files.store, madeId("att"), pdf()));
     expect(screen.getAllByRole("progressbar")).toHaveLength(2);
     act(() => {
       files.pending[0]?.finish();
@@ -141,8 +144,8 @@ describe("an upload that another one replaces", () => {
   it("is stopped and ends unseen: the block shows the new one, and gets its file", async () => {
     const files = fakeFiles();
     const page = openFiles(pageOf(attachment()), files.store);
-    act(() => upload(page.doc, files.store, "att", pdf("first.pdf")));
-    act(() => upload(page.doc, files.store, "att", pdf("second.pdf")));
+    act(() => upload(page.doc, files.store, madeId("att"), pdf("first.pdf")));
+    act(() => upload(page.doc, files.store, madeId("att"), pdf("second.pdf")));
     expect(files.pending[0]?.signal.aborted).toBe(true);
     await settle();
     expect(screen.getByRole("progressbar", { name: "Uploading second.pdf" })).toBeInTheDocument();
@@ -163,7 +166,7 @@ describe("a document that is gone", () => {
       page.editor.destroy();
       page.doc.destroy();
     });
-    upload(page.doc, files.store, "att", pdf());
+    upload(page.doc, files.store, madeId("att"), pdf());
     expect(files.pending).toHaveLength(0);
   });
 

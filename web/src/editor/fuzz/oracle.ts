@@ -1,7 +1,8 @@
 import type * as Y from "yjs";
 
 import { bodyOf } from "../collab/body";
-import { blocksOf, originalId } from "../collab/blocks";
+import { blocksOf } from "../collab/blocks";
+import { originalId } from "../schema/ids";
 import { idOf } from "../flat/model";
 import type { Client } from "./client";
 import { type Allowed, countCharacters, Entries } from "./entries";
@@ -151,7 +152,7 @@ export class Oracle {
     if (name === "typeAgain") {
       const { $from } = client.editor.state.selection;
       const line = $from.depth > 0 ? idOf($from.node(1)) : null;
-      this.tally.typed(page, now, client.index, originalId(line ?? ""));
+      this.tally.typed(page, now, client.index, line === null ? "" : originalId(line));
     }
     for (const [char, image] of imagesByAlt(client.doc)) {
       const old = images.get(char);

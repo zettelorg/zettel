@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 
-import { createRandomId, type CreateId } from "../schema/ids";
+import { copyId, createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
 import { type Meaning, readMeaning, type Write } from "./edits";
 import { hasChanged, wasThereBefore } from "./changes";
@@ -10,7 +10,7 @@ import { lastAttribute, nameOf } from "./inlinePieces";
 import { type Joined, joinTexts } from "./joinTexts";
 import { Lineage } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
-import { blockId, blocksOf, copyId, removeBlock } from "./blocks";
+import { blockId, blocksOf, removeBlock } from "./blocks";
 import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
 import { judge, type Outcome, type Reverted, type Step, uselessBlocks } from "./undone";
 import { type Heard, readHeard, Received } from "./received";

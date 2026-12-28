@@ -1,20 +1,8 @@
 import * as Y from "yjs";
 
-/** Never part of a generated block id. */
-const COPY_SEPARATOR = ".";
+import type { BlockId } from "@/api/types";
 
-/** The id of a copy that could not be merged into the block it was copied from. */
-export const copyId = (id: string, { client, clock }: Y.ID): string =>
-  `${id}${COPY_SEPARATOR}${client}-${clock}`;
-
-/** The id of the block that a copy was copied from, or of the block itself. */
-export const originalId = (id: string): string => id.split(COPY_SEPARATOR)[0] ?? id;
-
-/** Whose lost text a block was made for, and the clock of its first character. */
-export function rescuedBy(id: string): { client: number; clock: number } | null {
-  const [, client, clock] = /^r(\d+)-(\d+)/.exec(id) ?? [];
-  return client === undefined ? null : { client: Number(client), clock: Number(clock) };
-}
+import { readId } from "../schema/ids";
 
 /** `null` is the start of the page. */
 export function insertBelow(
@@ -39,7 +27,5 @@ export function elementIn({ content }: Y.Item): Y.XmlElement | null {
   return type instanceof Y.XmlElement ? type : null;
 }
 
-export const blockId = (block: Y.XmlElement): string | null => {
-  const id: unknown = block.getAttribute("id");
-  return typeof id === "string" ? id : null;
-};
+/** The id of a block. One that holds a text that is no id has none. */
+export const blockId = (block: Y.XmlElement): BlockId | null => readId(block.getAttribute("id"));

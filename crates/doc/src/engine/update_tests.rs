@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{Holds, Id, Place, UpdateScan, scan, utf16_len};
+use super::{Attribute, Holds, Id, Place, UpdateScan, Worth, scan, utf16_len};
 use crate::engine::error::Refusal;
 use crate::engine::lib0::WireError;
 
@@ -140,8 +140,16 @@ fn it_notes_where_each_struct_belongs() {
         (2, Holds::Text("x"), Place::In(id(1, 1))),
         (3, Holds::Gap, Place::Nowhere),
         (7, Holds::Text("y"), beside),
-        (8, Holds::Value, Place::Attribute(id(1, 0))),
-        (9, Holds::Value, Place::Attribute(id(1, 0))),
+        (
+            8,
+            Holds::Value(Worth::Anything),
+            Place::Attribute(id(1, 0), Attribute::Other),
+        ),
+        (
+            9,
+            Holds::Value(Worth::Anything),
+            Place::Attribute(id(1, 0), Attribute::Other),
+        ),
         (10, Holds::Nothing, Place::Nowhere),
     ];
     let steps = found.sections[0].steps();

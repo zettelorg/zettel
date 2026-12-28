@@ -7,19 +7,19 @@ use std::collections::HashMap;
 
 use super::clocks::Clocks;
 use super::nodes::Parent;
-use super::update::{Id, Place, Step, UpdateScan};
+use super::update::{Attribute, Id, Place, Step, UpdateScan};
 
 /// What a struct is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Position {
     pub(super) parent: Parent,
-    /// Whether it is or was the value of an attribute of the parent, and not among its children.
-    pub(super) is_attribute: bool,
+    /// The attribute of the parent whose value it is or was. `None` among its children.
+    pub(super) attribute: Option<Attribute>,
 }
 
 const GONE: Position = Position {
     parent: Parent::Gone,
-    is_attribute: false,
+    attribute: None,
 };
 
 /// The position of every struct that a document has or ever had.
@@ -90,20 +90,17 @@ impl<'a> Finder<'a> {
             // Should it come back here, which no document does, it finds this.
             self.found.insert(id, GONE);
             way.push(id);
-            let (parent, is_attribute) = match step.place {
+            let (parent, attribute) = match step.place {
                 Place::Beside { left, right } => {
                     at = left.or(right).and_then(|next| self.struct_at(next));
                     continue;
                 }
-                Place::In(parent) => (Parent::Item(parent), false),
-                Place::Attribute(parent) => (Parent::Item(parent), true),
-                Place::Root => (Parent::Document, false),
+                Place::In(parent) => (Parent::Item(parent), None),
+                Place::Attribute(parent, name) => (Parent::Item(parent), Some(name)),
+                Place::Root => (Parent::Document, None),
                 Place::Nowhere => break GONE,
             };
-            break Position {
-                parent,
-                is_attribute,
-            };
+            break Position { parent, attribute };
         };
         for id in way {
             self.found.insert(id, position);
