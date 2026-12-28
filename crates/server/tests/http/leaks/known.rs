@@ -29,7 +29,7 @@ impl Known {
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for word in [
-        "SECRET-", "TEXT-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
+        "SECRET-", "TEXT-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-", "SAID-",
     ] {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);

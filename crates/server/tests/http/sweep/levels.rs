@@ -120,6 +120,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_versions::cases(),
         super::cases_files::cases(),
         super::cases_tags::cases(),
+        super::cases_comments::cases(),
         super::cases_imports::cases(),
         super::cases_search::cases(),
     ];

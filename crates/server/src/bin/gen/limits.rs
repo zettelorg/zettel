@@ -35,6 +35,6 @@ mod tests {
             file.contains("\n  body_request_bytes: 8388608;\n"),
             "{file}"
         );
-        assert_eq!(file.matches(';').count(), 18, "{file}");
+        assert_eq!(file.matches(';').count(), 23, "{file}");
     }
 }

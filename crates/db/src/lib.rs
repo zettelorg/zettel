@@ -13,6 +13,7 @@ mod audit;
 pub mod body;
 mod cleanup;
 mod codec;
+pub mod comments;
 mod connect;
 mod editor;
 mod error;

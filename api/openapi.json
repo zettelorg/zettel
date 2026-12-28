@@ -1603,7 +1603,9 @@
           "public_link_renewed",
           "public_link_ended",
           "public_links_turned_on",
-          "public_links_turned_off"
+          "public_links_turned_off",
+          "comment_removed",
+          "thread_removed"
         ],
         "type": "string"
       },
@@ -2343,6 +2345,124 @@
         "format": "code-language",
         "maxLength": 40,
         "minLength": 1,
+        "type": "string"
+      },
+      "Comment": {
+        "description": "One comment of a thread.",
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/CommentAuthor"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "edited_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When its author changed it last. `null` if never."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/CommentId"
+          },
+          "text": {
+            "$ref": "#/components/schemas/CommentBody"
+          }
+        },
+        "required": [
+          "id",
+          "by",
+          "text",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "CommentAuthor": {
+        "description": "Who wrote a comment.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "person"
+                ],
+                "type": "string"
+              },
+              "person": {
+                "$ref": "#/components/schemas/Person"
+              },
+              "through": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EditedThrough",
+                    "description": "The program that wrote it for them. `null` for somebody at a browser."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "person",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Somebody who has left the workspace.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "gone"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "CommentBody": {
+        "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+        "items": {
+          "$ref": "#/components/schemas/Inline"
+        },
+        "maxItems": 200,
+        "minItems": 1,
+        "type": "array"
+      },
+      "CommentId": {
+        "description": "One comment of a thread. Later ones have greater ids.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "CommentInput": {
+        "description": "A comment to add to a thread, or what a comment says from now on.",
+        "properties": {
+          "text": {
+            "$ref": "#/components/schemas/CommentBody"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "CommentQuote": {
+        "description": "The words of a page that a thread is about, as they were when the page was last read with them: one line.",
+        "format": "single-line",
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "CompareWith": {
@@ -4649,6 +4769,22 @@
           }
         ]
       },
+      "LinkedPage": {
+        "description": "A page that a comment links to, for a reader who can open it.",
+        "properties": {
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "page_id",
+          "title"
+        ],
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -4980,6 +5116,44 @@
               "kind"
             ],
             "type": "object"
+          },
+          {
+            "description": "Of comments, with its first one.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "thread"
+                ],
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            },
+            "required": [
+              "thread_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "In a thread that was there.",
+            "properties": {
+              "comment_id": {
+                "$ref": "#/components/schemas/CommentId"
+              },
+              "kind": {
+                "enum": [
+                  "comment"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "comment_id",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -5289,6 +5463,30 @@
         ],
         "type": "object"
       },
+      "NamedInComments": {
+        "description": "What the people and the pages of some comments are called, for one reader.",
+        "properties": {
+          "pages": {
+            "description": "The pages that the comments link to, of those that the reader can open.",
+            "items": {
+              "$ref": "#/components/schemas/LinkedPage"
+            },
+            "type": "array"
+          },
+          "people": {
+            "description": "Whoever wrote or resolved one of them, or is mentioned in them, and is in the workspace. Somebody who is\nmissing has left.",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "pages"
+        ],
+        "type": "object"
+      },
       "NewAccounts": {
         "description": "Who gets an account by signing in through a provider.",
         "enum": [
@@ -5460,6 +5658,22 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NewThread": {
+        "description": "A thread to start, with its first comment.",
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/ThreadTarget"
+          },
+          "text": {
+            "$ref": "#/components/schemas/CommentBody"
+          }
+        },
+        "required": [
+          "target",
+          "text"
         ],
         "type": "object"
       },
@@ -8355,6 +8569,18 @@
         ],
         "type": "object"
       },
+      "SetThreadState": {
+        "description": "The state that a thread is to have.",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/ThreadState"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "SetupToken": {
         "description": "Printed by a server that nobody has claimed yet; whoever holds it becomes its first admin.",
         "format": "secret",
@@ -9220,10 +9446,257 @@
         ],
         "type": "object"
       },
+      "Thread": {
+        "description": "A conversation about a page, or about some words of it.",
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/ThreadAnchor"
+          },
+          "first": {
+            "$ref": "#/components/schemas/Comment",
+            "description": "The comment that it began with."
+          },
+          "id": {
+            "$ref": "#/components/schemas/ThreadId"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Comment",
+                "description": "The newest of those. `null` without any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "replies": {
+            "description": "How many comments came after the first.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ThreadStatus"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "anchor",
+          "status",
+          "first",
+          "replies"
+        ],
+        "type": "object"
+      },
+      "ThreadAnchor": {
+        "description": "What a thread is about.",
+        "oneOf": [
+          {
+            "description": "The whole page.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Some words of the page.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "quote": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentQuote",
+                    "description": "Those words, or their beginning. `null` until the page was read with them."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Words that are not on the page any more.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "detached"
+                ],
+                "type": "string"
+              },
+              "quote": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentQuote",
+                    "description": "What they were, if the page was ever read with them."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ThreadId": {
         "description": "A comment thread. The words that it is about carry it as a mark.",
         "format": "uuid",
         "type": "string"
+      },
+      "ThreadList": {
+        "description": "Up to 50 threads of a page, oldest first.",
+        "properties": {
+          "named": {
+            "$ref": "#/components/schemas/NamedInComments"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreadId",
+                "description": "Where the next part starts; `null` on the last one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "threads",
+          "named"
+        ],
+        "type": "object"
+      },
+      "ThreadState": {
+        "description": "Whether a thread is still talked about.",
+        "enum": [
+          "open",
+          "resolved"
+        ],
+        "type": "string"
+      },
+      "ThreadStatus": {
+        "description": "The state of a thread, with who resolved it.",
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "open"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Person",
+                    "description": "`null` for somebody who has left the workspace."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "enum": [
+                  "resolved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ThreadTarget": {
+        "description": "What a new thread is about. Only the whole page can be named so far.",
+        "oneOf": [
+          {
+            "properties": {
+              "on": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "on"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ThreadWithComments": {
+        "description": "A thread with everything that was said in it, oldest first.",
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            },
+            "type": "array"
+          },
+          "named": {
+            "$ref": "#/components/schemas/NamedInComments"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/Thread"
+          }
+        },
+        "required": [
+          "thread",
+          "comments",
+          "named"
+        ],
+        "type": "object"
       },
       "Timestamp": {
         "description": "A point in time: RFC 3339 in UTC, always with six digits after the second, such as\n`2026-12-25T15:00:00.500000Z`. So two of them compare as text the way they do in time.",
@@ -18439,6 +18912,740 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/threads": {
+      "get": {
+        "description": "Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in\nthe trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages\nthat the comments link to, of those that the caller can open.",
+        "operationId": "list_threads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "The threads in this state; `open` if left out",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadState"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadList"
+                }
+              }
+            },
+            "description": "One part of the threads"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the comment threads of a page, oldest first and 50 at a time.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "post": {
+        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.",
+        "operationId": "create_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThread"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                }
+              }
+            },
+            "description": "The new thread"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Starts a comment thread about a page, with its first comment.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "comment",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": {
+      "delete": {
+        "description": "It takes full access to the page, and is written to the log of the workspace. `page_trashed`: the page is\nin the trash.",
+        "operationId": "delete_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The thread is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes a comment thread with everything that was said in it, whoever said it.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-effect": "destroy",
+        "x-level": "full",
+        "x-token": "full"
+      },
+      "get": {
+        "description": "A thread of another page is `not_found`, like one that is not there.",
+        "operationId": "get_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadWithComments"
+                }
+              }
+            },
+            "description": "The thread and its comments"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets a comment thread with everything that was said in it, oldest first.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments": {
+      "post": {
+        "description": "It takes the level `comment` on the page. `page_trashed`: the page is in the trash. `conflict`: the thread\nis resolved and has to be opened again first, or it has 100 comments, which is the most.",
+        "operationId": "add_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            },
+            "description": "The new comment"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Adds a comment to a thread of a page.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "comment",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": {
+      "delete": {
+        "description": "A thread goes with its last comment. Deleting what somebody else wrote is written to the log of the\nworkspace. A program needs a token with the scope `full`, also for a comment of its owner: what is deleted is\ngone for good. `forbidden`: somebody else wrote it, and the caller has no full access to the page.\n`page_trashed`: the page is in the trash.",
+        "operationId": "delete_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CommentId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The comment is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes a comment: one's own, or anybody's with full access to the page.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-effect": "destroy",
+        "x-level": "comment",
+        "x-token": "full"
+      },
+      "put": {
+        "description": "The same words again change nothing. `forbidden`: somebody else wrote it, whatever the caller may do with\nthe page. `page_trashed`: the page is in the trash.",
+        "operationId": "change_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CommentId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            },
+            "description": "The comment as it is now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes what a comment says, for whoever wrote it.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "comment",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/state": {
+      "put": {
+        "description": "It takes the level `comment` on the page, also for a thread that somebody else began. The state that it has\nchanges nothing. `page_trashed`: the page is in the trash.",
+        "operationId": "set_thread_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ThreadId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetThreadState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                }
+              }
+            },
+            "description": "The thread as it is now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Sets the state of a comment thread: resolved, or open again.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "comment",
         "x-token": "write"
       }
     },

@@ -151,6 +151,8 @@ const lostSecrets: Record<Made["kind"], string | null> = {
   ai_connection: null,
   // The words for a link say what to do.
   public_link: null,
+  thread: null,
+  comment: null,
 };
 
 function doneWords(error: ApiError): string {

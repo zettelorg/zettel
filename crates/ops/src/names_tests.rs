@@ -129,6 +129,14 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("imports", "cancel_import", "cancel"),
     ("imports", "delete_import_record", "delete-record"),
     ("pages", "search_pages", "search"),
+    ("comments", "list_threads", "list-threads"),
+    ("comments", "create_thread", "create-thread"),
+    ("comments", "get_thread", "thread"),
+    ("comments", "set_thread_state", "set-thread-state"),
+    ("comments", "delete_thread", "delete-thread"),
+    ("comments", "add_comment", "add"),
+    ("comments", "change_comment", "change"),
+    ("comments", "delete_comment", "delete"),
 ];
 
 #[test]

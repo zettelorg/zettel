@@ -53,7 +53,11 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
     let mut elsewhere = sweep.world.clone();
     elsewhere.pages.team = pages.closed;
     what_is_outside_is_unknown(sweep, &token, &elsewhere, "another space").await?;
-    if sweep.method()? != Method::GET && sweep.promise.level == Some(AccessLevel::Edit) {
+    let writes = matches!(
+        sweep.promise.level,
+        Some(AccessLevel::Comment | AccessLevel::Edit)
+    );
+    if sweep.method()? != Method::GET && writes {
         let world = with_page(&sweep.world, pages.extended);
         let answer = send(sweep, &token, (sweep.case.path)(&world), &world).await?;
         let is_refused = answer.status == StatusCode::FORBIDDEN;

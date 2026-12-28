@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, DisplayName, EmailAddress, GroupName, PageTitle, SharingMode, SpaceName, TagName,
-    Timestamp, WorkspaceName, WorkspaceRole,
+    ThreadState, Timestamp, WorkspaceName, WorkspaceRole,
 };
 use zettel_doc::blocks::Extent;
 
@@ -363,4 +363,48 @@ pub enum Deed {
         from: Place,
         readers: Readers,
     },
+    /// Something about the comments of a page. `readers` are those who read them: no visitor of a public link
+    /// does, whatever `is_public` says about the page.
+    Comments {
+        on: Place,
+        what: CommentDeed,
+        readers: Readers,
+    },
+}
+
+/// What is done to the comments of a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentDeed {
+    /// The caller says something.
+    Write {
+        new: NewComment,
+        /// How many people are told of it.
+        told: u32,
+    },
+    /// A comment of the caller says something else.
+    Change,
+    /// A thread is resolved, or open again.
+    SetThread(ThreadState),
+    DeleteComment(Whose),
+    /// A thread goes, with so many comments.
+    DeleteThread {
+        comments: u32,
+    },
+}
+
+/// What a new comment is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewComment {
+    /// The first of a thread.
+    Thread,
+    /// An answer in a thread.
+    Answer,
+}
+
+/// Whose comment it is: never who that is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    /// The caller's.
+    Own,
+    Another,
 }

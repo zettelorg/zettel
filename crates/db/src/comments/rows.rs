@@ -1,0 +1,221 @@
+//! Threads and comments as they are stored, and as one reader gets them.
+
+use anyhow::anyhow;
+use sqlx::FromRow;
+use sqlx::types::time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{
+    AccessLevel, Comment, CommentAuthor, CommentBody, CommentId, CommentNames, Inline, LinkedPage,
+    NamedInComments, PageId, Person, Thread, ThreadAnchor, ThreadId, ThreadState, ThreadStatus,
+    Timestamp, UserId,
+};
+use zettel_doc::markdown::Names;
+
+use crate::DbError;
+use crate::codec::decode;
+use crate::editor::How;
+
+/// One comment with its thread, and with what its reader may do on the page.
+#[derive(FromRow)]
+pub(super) struct Row {
+    thread_id: Uuid,
+    page_id: Uuid,
+    anchor: String,
+    quote: Option<String>,
+    state: String,
+    resolved_by: Option<Uuid>,
+    resolved_at: Option<OffsetDateTime>,
+    reader: i16,
+    id: Uuid,
+    author_id: Uuid,
+    via: Option<String>,
+    token_name: Option<String>,
+    body: String,
+    created_at: OffsetDateTime,
+    edited_at: Option<OffsetDateTime>,
+    /// How many comments the thread has.
+    total: i64,
+}
+
+/// A thread before anybody in it is named, with the comments that were asked for: all of them, or the first and
+/// the last. The oldest is first.
+#[derive(Debug)]
+pub(super) struct Kept {
+    pub(super) id: ThreadId,
+    page: PageId,
+    anchor: ThreadAnchor,
+    /// Who resolved it and when, if it is resolved.
+    resolved: Option<(Option<UserId>, Timestamp)>,
+    reader: AccessLevel,
+    total: u32,
+    comments: Vec<Said>,
+}
+
+#[derive(Debug)]
+struct Said {
+    id: CommentId,
+    author: UserId,
+    how: How,
+    body: CommentBody,
+    created_at: Timestamp,
+    edited_at: Option<Timestamp>,
+}
+
+/// Reads what is stored as the body of a comment.
+pub(super) fn read_body(json: &str) -> Result<CommentBody, DbError> {
+    let line: Vec<Inline> =
+        serde_json::from_str(json).map_err(|error| DbError::Internal(error.into()))?;
+    decode(line)
+}
+
+impl Row {
+    fn read(self) -> Result<(Kept, Said), DbError> {
+        let state: ThreadState = decode(self.state.as_str())?;
+        let resolved = match (state, self.resolved_at) {
+            (ThreadState::Open, None) => None,
+            (ThreadState::Resolved, Some(at)) => Some((self.resolved_by.map(UserId), at.into())),
+            (ThreadState::Open, Some(_)) | (ThreadState::Resolved, None) => {
+                return Err(DbError::Internal(anyhow!(
+                    "a thread does not say when it was resolved, or is not resolved and says so"
+                )));
+            }
+        };
+        let quote = self.quote.map(decode).transpose()?;
+        let thread = Kept {
+            id: ThreadId(self.thread_id),
+            page: PageId(self.page_id),
+            anchor: decode_anchor(&self.anchor, quote)?,
+            resolved,
+            reader: decode(self.reader)?,
+            total: decode(self.total)?,
+            comments: Vec::new(),
+        };
+        let said = Said {
+            id: CommentId(self.id),
+            author: UserId(self.author_id),
+            how: How::read(self.via, self.token_name)?,
+            body: read_body(&self.body)?,
+            created_at: self.created_at.into(),
+            edited_at: self.edited_at.map(Timestamp::from),
+        };
+        Ok((thread, said))
+    }
+}
+
+fn decode_anchor(
+    kind: &str,
+    quote: Option<zettel_api::CommentQuote>,
+) -> Result<ThreadAnchor, DbError> {
+    ThreadAnchor::from_row(kind, quote).map_err(|error| DbError::Internal(error.into()))
+}
+
+/// The threads of rows that come by thread, and by comment within each.
+pub(super) fn gather(rows: Vec<Row>) -> Result<Vec<Kept>, DbError> {
+    let mut threads: Vec<Kept> = Vec::new();
+    for row in rows {
+        let (mut thread, said) = row.read()?;
+        match threads.last_mut() {
+            Some(last) if last.id == thread.id => last.comments.push(said),
+            Some(_) | None => {
+                thread.comments.push(said);
+                threads.push(thread);
+            }
+        }
+    }
+    Ok(threads)
+}
+
+/// Everybody and every page that these threads name: who wrote, who resolved, and what the comments say.
+pub(super) fn named(threads: &[Kept]) -> CommentNames {
+    let mut all = CommentNames::default();
+    for thread in threads {
+        all.people.extend(thread.resolved.and_then(|(by, _)| by));
+        for said in &thread.comments {
+            let CommentNames { people, pages } = said.body.named();
+            all.people.insert(said.author);
+            all.people.extend(people);
+            all.pages.extend(pages);
+        }
+    }
+    all
+}
+
+fn person(names: &Names, id: UserId) -> Option<Person> {
+    let name = names.people.get(&id)?;
+    Some(Person {
+        user_id: id,
+        display_name: name.clone(),
+    })
+}
+
+impl Said {
+    fn comment(&self, names: &Names, reader: AccessLevel) -> Comment {
+        let by = match person(names, self.author) {
+            Some(person) => CommentAuthor::Person {
+                person,
+                through: self.how.clone().told_to(reader),
+            },
+            None => CommentAuthor::Gone,
+        };
+        Comment {
+            id: self.id,
+            by,
+            text: self.body.clone(),
+            created_at: self.created_at,
+            edited_at: self.edited_at,
+        }
+    }
+}
+
+impl Kept {
+    /// The thread for its reader. Whoever `names` does not have is not named.
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Internal`] for a thread without a comment, which no function here leaves behind.
+    pub(super) fn thread(&self, names: &Names) -> Result<Thread, DbError> {
+        let (Some(first), Some(last)) = (self.comments.first(), self.comments.last()) else {
+            return Err(DbError::Internal(anyhow!("a thread has no comment")));
+        };
+        let replies = self.total.saturating_sub(1);
+        Ok(Thread {
+            id: self.id,
+            page_id: self.page,
+            anchor: self.anchor.clone(),
+            status: match self.resolved {
+                None => ThreadStatus::Open,
+                Some((by, at)) => ThreadStatus::Resolved {
+                    by: by.and_then(|by| person(names, by)),
+                    at,
+                },
+            },
+            first: first.comment(names, self.reader),
+            replies,
+            last: (replies > 0).then(|| last.comment(names, self.reader)),
+        })
+    }
+
+    /// The comments that were asked for, oldest first.
+    pub(super) fn comments(&self, names: &Names) -> Vec<Comment> {
+        let comments = self.comments.iter();
+        comments
+            .map(|said| said.comment(names, self.reader))
+            .collect()
+    }
+}
+
+/// Everybody and every page in `names`, as an answer has them.
+pub(super) fn shown(names: &Names) -> NamedInComments {
+    let people = names.people.iter().map(|(id, name)| Person {
+        user_id: *id,
+        display_name: name.clone(),
+    });
+    let pages = names.pages.iter().map(|(id, title)| LinkedPage {
+        page_id: *id,
+        title: title.clone(),
+    });
+    NamedInComments {
+        people: people.collect(),
+        pages: pages.collect(),
+    }
+}

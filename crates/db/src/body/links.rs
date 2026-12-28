@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use sqlx::PgExecutor;
 use uuid::Uuid;
-use zettel_api::{DisplayName, PageId, PageList, PageTitle, UserId};
+use zettel_api::{DisplayName, PageId, PageList, PageTitle, UserId, WorkspaceId};
 use zettel_doc::markdown::Names;
 
 use crate::access::{as_reader, readable_cte};
@@ -38,7 +39,7 @@ impl Db {
         pages: &BTreeSet<PageId>,
         people: &BTreeSet<UserId>,
     ) -> Result<Names, DbError> {
-        let people = self.names_of_people(scope, people);
+        let people = names_of_people(&self.pool, scope.workspace_id(), people);
         let (pages, people) = tokio::try_join!(self.titles(scope, pages), people)?;
         Ok(Names { pages, people })
     }
@@ -62,26 +63,27 @@ impl Db {
         rows.map(|(id, title)| Ok((PageId(id), decode(title)?)))
             .collect()
     }
+}
 
-    async fn names_of_people(
-        &self,
-        scope: &Scope,
-        people: &BTreeSet<UserId>,
-    ) -> Result<BTreeMap<UserId, DisplayName>, DbError> {
-        if people.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let ids: Vec<Uuid> = people.iter().map(|person| person.0).collect();
-        let rows: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT u.id, u.display_name FROM memberships m JOIN users u ON u.id = m.user_id
-              WHERE m.workspace_id = $1 AND m.user_id = ANY($2)",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
-        let rows = rows.into_iter();
-        rows.map(|(id, name)| Ok((UserId(id), decode(name)?)))
-            .collect()
+/// The names of those of `people` who are in the workspace, as everybody there may know them.
+pub(crate) async fn names_of_people(
+    conn: impl PgExecutor<'_>,
+    workspace: WorkspaceId,
+    people: &BTreeSet<UserId>,
+) -> Result<BTreeMap<UserId, DisplayName>, DbError> {
+    if people.is_empty() {
+        return Ok(BTreeMap::new());
     }
+    let ids: Vec<Uuid> = people.iter().map(|person| person.0).collect();
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT u.id, u.display_name FROM memberships m JOIN users u ON u.id = m.user_id
+          WHERE m.workspace_id = $1 AND m.user_id = ANY($2)",
+    )
+    .bind(workspace.0)
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    let rows = rows.into_iter();
+    rows.map(|(id, name)| Ok((UserId(id), decode(name)?)))
+        .collect()
 }

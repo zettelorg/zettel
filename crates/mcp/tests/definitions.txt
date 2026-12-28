@@ -1,3 +1,225 @@
+=== add_comment
+Adds a comment to a thread of a page.
+
+It takes the level `comment` on the page. `page_trashed`: the page is in the trash. `conflict`: the thread
+is resolved and has to be opened again first, or it has 100 comments, which is the most.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "text": {
+      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+      "items": {
+        "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
+        "oneOf": [
+          {
+            "properties": {
+              "marks": {
+                "items": {
+                  "description": "The look of a piece of text. A piece has each at most once, except comments.",
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "bold",
+                            "italic",
+                            "underline",
+                            "strike",
+                            "code"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "href": {
+                          "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+                          "format": "link-address",
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "link"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "href",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "background": {
+                          "description": "The colours of callouts, text and tags.",
+                          "enum": [
+                            "grey",
+                            "blue",
+                            "green",
+                            "amber",
+                            "rose",
+                            "violet"
+                          ],
+                          "type": "string"
+                        },
+                        "text": {
+                          "description": "The colours of callouts, text and tags.",
+                          "enum": [
+                            "grey",
+                            "blue",
+                            "green",
+                            "amber",
+                            "rose",
+                            "violet"
+                          ],
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "color"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "description": "It can be read, not written.",
+                      "properties": {
+                        "thread_id": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "comment"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "thread_id",
+                        "type"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "marks",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "line_break"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "id": {
+                "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
+                "format": "block-id",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "mention"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "page_id": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "page_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "type": "array"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "destination",
+    "text"
+  ],
+  "type": "object"
+}
+
 === add_group_member
 Puts a member of the workspace in a group, which gives them everything that is shared with it.
 
@@ -25,6 +247,232 @@ Also succeeds when they are in it.
     "group_id",
     "user_id",
     "consequence"
+  ],
+  "type": "object"
+}
+
+=== change_comment
+Changes what a comment says, for whoever wrote it.
+
+The same words again change nothing. `forbidden`: somebody else wrote it, whatever the caller may do with
+the page. `page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "comment_id": {
+      "type": "string"
+    },
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "text": {
+      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+      "items": {
+        "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
+        "oneOf": [
+          {
+            "properties": {
+              "marks": {
+                "items": {
+                  "description": "The look of a piece of text. A piece has each at most once, except comments.",
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "bold",
+                            "italic",
+                            "underline",
+                            "strike",
+                            "code"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "href": {
+                          "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+                          "format": "link-address",
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "link"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "href",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "background": {
+                          "description": "The colours of callouts, text and tags.",
+                          "enum": [
+                            "grey",
+                            "blue",
+                            "green",
+                            "amber",
+                            "rose",
+                            "violet"
+                          ],
+                          "type": "string"
+                        },
+                        "text": {
+                          "description": "The colours of callouts, text and tags.",
+                          "enum": [
+                            "grey",
+                            "blue",
+                            "green",
+                            "amber",
+                            "rose",
+                            "violet"
+                          ],
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "color"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "description": "It can be read, not written.",
+                      "properties": {
+                        "thread_id": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "comment"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "thread_id",
+                        "type"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "marks",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "line_break"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "id": {
+                "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
+                "format": "block-id",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "mention"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "page_id": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "page_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "type": "array"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "comment_id",
+    "destination",
+    "text"
   ],
   "type": "object"
 }
@@ -685,6 +1133,281 @@ its case (`field` is `name`), or the workspace has 5,000 tags, which is the most
   "type": "object"
 }
 
+=== create_thread
+Starts a comment thread about a page, with its first comment.
+
+It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a
+public link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,
+which is the most.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "target": {
+      "description": "What a new thread is about. Only the whole page can be named so far.",
+      "oneOf": [
+        {
+          "properties": {
+            "on": {
+              "enum": [
+                "page"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "on"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "text": {
+      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+      "items": {
+        "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
+        "oneOf": [
+          {
+            "properties": {
+              "marks": {
+                "items": {
+                  "description": "The look of a piece of text. A piece has each at most once, except comments.",
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "bold",
+                            "italic",
+                            "underline",
+                            "strike",
+                            "code"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "href": {
+                          "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+                          "format": "link-address",
+                          "maxLength": 2048,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "link"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "href",
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "background": {
+                          "description": "The colours of callouts, text and tags.",
+                          "enum": [
+                            "grey",
+                            "blue",
+                            "green",
+                            "amber",
+                            "rose",
+                            "violet"
+                          ],
+                          "type": "string"
+                        },
+                        "text": {
+                          "description": "The colours of callouts, text and tags.",
+                          "enum": [
+                            "grey",
+                            "blue",
+                            "green",
+                            "amber",
+                            "rose",
+                            "violet"
+                          ],
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "color"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "description": "It can be read, not written.",
+                      "properties": {
+                        "thread_id": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "enum": [
+                            "comment"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "thread_id",
+                        "type"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "marks",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "line_break"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "id": {
+                "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
+                "format": "block-id",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "mention"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "page_id": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "page_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "target",
+    "text"
+  ],
+  "type": "object"
+}
+
+=== delete_comment
+Deletes a comment: one's own, or anybody's with full access to the page.
+
+A thread goes with its last comment. Deleting what somebody else wrote is written to the log of the
+workspace. A program needs a token with the scope `full`, also for a comment of its owner: what is deleted is
+gone for good. `forbidden`: somebody else wrote it, and the caller has no full access to the page.
+`page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "comment_id": {
+      "type": "string"
+    },
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "comment_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
 === delete_group
 Deletes a group, and with it the access it gave.
 
@@ -785,6 +1508,36 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
   "type": "object"
 }
 
+=== delete_thread
+Deletes a comment thread with everything that was said in it, whoever said it.
+
+It takes full access to the page, and is written to the log of the workspace. `page_trashed`: the page is
+in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
 === duplicate_page
 Copies a page with its text and files next to the original, with or without the pages below it.
 
@@ -826,7 +1579,7 @@ recovered first.
 === find_tools
 Finds tools of Zettel by what they do, also the trash and who can see a page, or tells everything about one by its name.
 
-There are tools about: audit, favorites, files, groups, invites, members, pages, search, sharing, spaces, tags, tokens, versions, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
+There are tools about: audit, comments, favorites, files, groups, invites, members, pages, search, sharing, spaces, tags, tokens, versions, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -981,6 +1734,29 @@ It names nobody. A page in the space may have more readers, or fewer.
   },
   "required": [
     "space_id"
+  ],
+  "type": "object"
+}
+
+=== get_thread
+Gets a comment thread with everything that was said in it, oldest first.
+
+A thread of another page is `not_found`, like one that is not there.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id"
   ],
   "type": "object"
 }
@@ -1401,6 +2177,45 @@ Lists the tags on a page, by name.
       "type": "string"
     },
     "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== list_threads
+Lists the comment threads of a page, oldest first and 50 at a time.
+
+Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in
+the trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages
+that the comments link to, of those that the caller can open.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "state": {
+      "description": "The threads in this state; `open` if left out",
+      "enum": [
+        "open",
+        "resolved"
+      ],
       "type": "string"
     }
   },
@@ -2695,6 +3510,44 @@ shared. `not_found` also for a person or a group that is not in the workspace.
     "consequence",
     "change",
     "grantee"
+  ],
+  "type": "object"
+}
+
+=== set_thread_state
+Sets the state of a comment thread: resolved, or open again.
+
+It takes the level `comment` on the page, also for a thread that somebody else began. The state that it has
+changes nothing. `page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "state": {
+      "description": "Whether a thread is still talked about.",
+      "enum": [
+        "open",
+        "resolved"
+      ],
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "destination",
+    "state"
   ],
   "type": "object"
 }

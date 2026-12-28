@@ -6,9 +6,9 @@ use anyhow::Result;
 
 use super::promise::promises;
 use super::{
-    cases_assistant, cases_bodies, cases_files, cases_identity, cases_imports, cases_live,
-    cases_pages, cases_public, cases_search, cases_spaces, cases_sso, cases_tags, cases_tenancy,
-    cases_versions,
+    cases_assistant, cases_bodies, cases_comments, cases_files, cases_identity, cases_imports,
+    cases_live, cases_pages, cases_public, cases_search, cases_spaces, cases_sso, cases_tags,
+    cases_tenancy, cases_versions,
 };
 
 /// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
@@ -36,6 +36,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_versions::cases(),
         cases_files::cases(),
         cases_tags::cases(),
+        cases_comments::cases(),
         cases_assistant::cases(),
         cases_imports::cases(),
         cases_search::cases(),
