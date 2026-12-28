@@ -24,7 +24,7 @@ pub(super) enum Wanted {
     Workspace,
     Space(SpaceId),
     /// With what is below it.
-    Page(PageAccess),
+    Page(Box<PageAccess>),
 }
 
 impl Wanted {

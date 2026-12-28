@@ -12,6 +12,7 @@ use tokio::time::timeout;
 use zettel_api::{ApiErrorCode, UserId};
 
 use crate::app_error::AppError;
+use crate::http::TIME_LIMIT;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{COME_BACK, Room};
 use crate::memory::Memory;
@@ -92,6 +93,10 @@ impl Exports {
     }
 }
 
+// Whoever has waited for both has half of the time left to read the tree.
+const _: () =
+    assert!((PATIENCE.as_secs() + PATIENCE_FOR_MEMORY.as_secs()) * 2 <= TIME_LIMIT.as_secs());
+
 /// The memory that one export has for what it keeps, until it is dropped.
 #[derive(Debug)]
 pub(super) struct Kept {
@@ -103,6 +108,17 @@ pub(super) struct Kept {
 }
 
 impl Kept {
+    /// As on a server that has nothing for exports.
+    #[cfg(test)]
+    pub(super) fn of_nothing() -> Self {
+        Self {
+            places: Places::new(0),
+            all: 0,
+            held: None,
+            mib: 0,
+        }
+    }
+
     /// Takes more, so that it has `bytes` in all. It never gives any back.
     ///
     /// # Errors

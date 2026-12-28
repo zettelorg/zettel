@@ -305,6 +305,31 @@ async fn only_members_enter_a_workspace() -> Result<()> {
     test_db.close().await
 }
 
+/// For what goes on for a while, such as a download: whoever was let in is looked at again as they are now.
+#[tokio::test]
+async fn whoever_enters_again_is_who_they_are_now() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let again = db.enter_again(&member).await?;
+    assert_eq!(again.shown_role(), WorkspaceRole::Member);
+    let demote = "UPDATE memberships SET role = 'guest' WHERE user_id = $1";
+    run(test_db.pool(), demote, &world.a.member).await?;
+    let again = db.enter_again(&member).await?;
+    assert_eq!(again.shown_role(), WorkspaceRole::Guest);
+    assert_eq!(again.user_id(), member.user_id());
+    let remove = "DELETE FROM memberships WHERE user_id = $1";
+    run(test_db.pool(), remove, &world.a.member).await?;
+    let gone = refused_as(db.enter_again(&member).await);
+    assert_eq!(gone, Some(ApiErrorCode::NotFound));
+    // A session that has ended is told to sign in, wherever its account is.
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let end = "DELETE FROM sessions WHERE user_id = $1";
+    run(test_db.pool(), end, &world.a.admin).await?;
+    let ended = refused_as(db.enter_again(&admin).await);
+    assert_eq!(ended, Some(ApiErrorCode::Unauthenticated));
+    test_db.close().await
+}
+
 /// The person is an owner of both workspaces; the token is for one of them.
 #[tokio::test]
 async fn a_token_enters_only_its_own_workspace() -> Result<()> {

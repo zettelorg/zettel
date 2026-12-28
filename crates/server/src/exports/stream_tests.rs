@@ -83,6 +83,23 @@ async fn the_first_bytes_are_given_out_before_the_last_page_is_read() -> Result<
     stage.close().await
 }
 
+/// What an export keeps for every page is counted before it begins, and too much of it is no answer at all.
+#[tokio::test]
+async fn more_pages_than_there_is_memory_for_are_refused_before_the_first_byte() -> Result<()> {
+    let stage = Stage::new().await?;
+    let mut kept = Kept::of_nothing();
+    let wanted = (&Wanted::Workspace, ExportFormat::Html);
+    let begun = begin(&stage.state, &stage.scope, wanted, &mut kept).await;
+    let refused = ApiError::from(begun.err().context("it began")?);
+    assert_eq!(refused.code(), ApiErrorCode::Conflict);
+    let words = format!("{refused:?}");
+    assert!(
+        words.contains("not enough memory to export so many pages"),
+        "{words}"
+    );
+    stage.close().await
+}
+
 #[tokio::test]
 async fn an_export_ends_when_its_reader_is_no_member_any_more() -> Result<()> {
     for (change, is_over) in [

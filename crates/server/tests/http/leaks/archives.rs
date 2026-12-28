@@ -12,11 +12,14 @@ use super::truth::MARKS;
 /// Where an export keeps each page as Zettel reads it.
 const PAGES: &str = "zettel/pages/";
 
-/// Each entry of an archive: its name and its bytes.
-fn entries(body: &[u8]) -> Option<Result<Vec<(String, Vec<u8>)>>> {
+/// An entry of an archive: its name and its bytes.
+type Entry = (String, Vec<u8>);
+
+/// Each entry of an archive, or `None` for what is none.
+fn entries(body: &[u8]) -> Option<Result<Vec<Entry>>> {
     let mut archive = ZipArchive::new(Cursor::new(body)).ok()?;
     let count = archive.len();
-    let mut entry = |index: usize| -> Result<(String, Vec<u8>)> {
+    let mut entry = |index: usize| -> Result<Entry> {
         let mut entry = archive.by_index(index)?;
         let name = entry.name()?.into_owned();
         let mut bytes = Vec::new();

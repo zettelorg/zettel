@@ -136,7 +136,13 @@ pub(crate) async fn download_page_export(
         PagePlace::Live => {}
         PagePlace::InTrash => return Err(Refusal::PAGE_TRASHED.into()),
     }
-    answer(&state, scope, (Wanted::Page(page), format), &place).await
+    answer(
+        &state,
+        scope,
+        (Wanted::Page(Box::new(page)), format),
+        &place,
+    )
+    .await
 }
 
 /// Begins the export of what `scope` may read of `wanted`. Whoever calls this has made sure that they can open it.
