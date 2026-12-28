@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test, type Download, type Page } from "@playwright/test";
 
-import { claim } from "./support/app.ts";
+import { claim, signIn } from "./support/app.ts";
 import { heading, makePage, pageAddress, teamSpace } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
@@ -59,6 +59,7 @@ test("1. a page is exported from its menu, with the pages below it and no others
 test("2. the settings export every page of the workspace, to read in a browser", async ({
   page,
 }) => {
+  await signIn(page, ana);
   await page.goto("/w/family/settings/general");
   const section = page.getByRole("region", { name: "Export" });
   await expect(section).toContainText("The export has the pages that you can open.");
@@ -80,6 +81,7 @@ test("2. the settings export every page of the workspace, to read in a browser",
 });
 
 test("3. a space is exported from the list of spaces", async ({ page }) => {
+  await signIn(page, ana);
   await page.goto("/w/family/settings/spaces");
   await page.getByRole("button", { name: "Actions for General" }).click();
   await page.getByRole("menuitem", { name: "Export", exact: true }).click();
