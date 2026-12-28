@@ -269,6 +269,9 @@ in a place calls `agree_to_publish`: only a person can say that anybody may read
 - **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
   or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put
   `meta: { handles: ["conflict"] }` on a mutation that explains a `toast` code itself.
+- **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", a paste or a drop, makes it
+  with `asCopy` (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one.
+  Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request

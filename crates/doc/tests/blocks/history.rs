@@ -1,12 +1,14 @@
 //! Older versions of a page: what is different in them, and how one comes back.
 
 use proptest::prelude::*;
-use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss, ThreadId};
+use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss};
 use zettel_doc::blocks::{Extent, bring_back, compare, count_letters, read, replace};
 use zettel_doc::engine::{DocEngine as _, Element};
 
 use crate::generate::{any_page, tidy};
-use crate::support::{block, commented, make, marked, page, paragraph, text_block, without_ids};
+use crate::support::{
+    block, block_id, commented, make, marked, page, paragraph, text_block, without_ids,
+};
 
 fn lines(lines: &[(&str, &str)]) -> Vec<Block> {
     let blocks = lines.iter();
@@ -91,7 +93,7 @@ fn brought_back(
 
 #[test]
 fn a_comment_comes_back_only_if_the_page_still_has_it() {
-    let thread_id = ThreadId::try_from("t".to_owned()).unwrap();
+    let thread_id = crate::support::thread("t");
     let comment = Mark::Comment { thread_id };
     let words = |marks: &[Mark]| BlockContent::Paragraph {
         text: vec![marked("Eggs", marks)],
@@ -130,6 +132,67 @@ fn a_block_that_this_version_does_not_know_comes_back_as_its_text() {
     let (after, lost) = brought_back(vec![line.into()], older);
     assert_eq!(after, [block("p", 0, paragraph("Soup or salad?"))]);
     assert_eq!(lost, [MarkdownLoss::UnknownBlock]);
+}
+
+fn canvas(id: &str) -> Element {
+    Element::new("canvas").with_attribute("id", id)
+}
+
+/// Two people who turn a block into two kinds leave two blocks with one id, and a version can be kept before
+/// the editor has put that right.
+#[test]
+fn a_version_with_an_id_twice_comes_back() {
+    let line = |id: &str| Element::new("textBlock").with_attribute("id", id);
+    let then = vec![line("b0").into(), canvas("b0").into(), line("b1").into()];
+    let older = read(&page(then).tree().unwrap());
+    let now = vec![canvas("b0").into(), text_block("a").into()];
+
+    let (after, lost) = brought_back(now, older.clone());
+    assert_eq!(without_ids(&after), without_ids(&older));
+    assert_eq!(lost, []);
+    // The block that nobody can write is the one of the page, and the other one is new.
+    assert_eq!(after[1].id, Some(block_id("b0")));
+    assert_ne!(after[0].id, after[1].id);
+}
+
+/// The page has such a block once, so it is that for one block of the version.
+#[test]
+fn a_block_that_nobody_can_write_stays_once() {
+    let plan = || canvas("p").with_child(text_block("Floor plan"));
+    let older = read(&page(vec![plan().into(), plan().into()]).tree().unwrap());
+    assert_eq!(older[0].id, older[1].id, "as the document has it");
+
+    let (after, lost) = brought_back(vec![plan().into()], older.clone());
+    assert_eq!(after[0], older[0]);
+    assert_eq!(after[1].content, paragraph("Floor plan"));
+    assert_eq!(lost, [MarkdownLoss::UnknownBlock]);
+}
+
+/// The page still has both blocks with one id. Nothing is different then, whichever of them has it.
+#[test]
+fn a_page_with_an_id_twice_gets_its_own_version_back() {
+    let now = || {
+        vec![
+            text_block("Eggs").with_attribute("id", "b0").into(),
+            canvas("b0").into(),
+        ]
+    };
+    let older = read(&page(now()).tree().unwrap());
+    let mut page = page(now());
+    let tree = page.tree().unwrap();
+    let (wanted, lost) = bring_back(&older, older.clone());
+    assert_eq!(lost.into_iter().collect::<Vec<_>>(), []);
+    assert_eq!(replace(&tree, &wanted).unwrap(), []);
+
+    // The other way around, each of the two is found again.
+    let turned: Vec<Block> = older.iter().rev().cloned().collect();
+    let (wanted, lost) = bring_back(&older, turned.clone());
+    assert_eq!(lost.into_iter().collect::<Vec<_>>(), []);
+    make(&mut page, &replace(&tree, &wanted).unwrap());
+    assert_eq!(
+        without_ids(&read(&page.tree().unwrap())),
+        without_ids(&turned)
+    );
 }
 
 proptest! {

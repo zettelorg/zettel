@@ -14,6 +14,7 @@
 //! | how much a change is about, for a person   | [`Extent`]                            |
 //! | what is different in two versions          | [`compare()`]                         |
 //! | an older version, for the page to have it  | [`bring_back()`]                      |
+//! | the mark of a comment thread on its words  | [`comment_mark()`], [`COMMENT_RANGE`] |
 //! | how long the text is, for a person         | [`count_letters()`]                   |
 //! | how much memory blocks take                | [`held()`]                            |
 //! | how much a page takes that has them        | [`weigh()`], [`weigh_json()`]         |
@@ -55,6 +56,7 @@ mod align;
 mod bring_back;
 mod change_line;
 mod change_table;
+mod comment;
 mod compare;
 mod copy;
 mod difference;
@@ -83,9 +85,11 @@ pub(crate) use outline::canonical;
 pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
 pub use bring_back::bring_back;
+pub use comment::{COMMENT_RANGE, comment_mark};
 pub use compare::compare;
 pub use copy::{Copies, copy_of};
 pub use extent::{Extent, count_letters};
+pub use line::canonical_line;
 pub use lines::lines_mut;
 pub use links::{Links, links};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};

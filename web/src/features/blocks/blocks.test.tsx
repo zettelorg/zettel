@@ -2,8 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { parseText } from "@/api/boundary";
-import type { Block, BlockContent, Inline, Mark, ThreadId } from "@/api/types";
+import type { Block, BlockContent, Inline, Mark } from "@/api/types";
 import { aBlock, words } from "@/test/history";
 import { testId } from "@/test/ids";
 
@@ -27,12 +26,6 @@ const sources: BlockSources = {
   person: (id) => (id === ben ? "Ben" : null),
   file: (id, disposition) => `/files/${id}?disposition=${disposition}`,
 };
-
-function aThread(): ThreadId {
-  const thread = parseText("ThreadId", "a1");
-  if (thread === null) throw new Error("a1 is no thread");
-  return thread;
-}
 
 const marked = (text: string, ...marks: Mark[]): Inline => ({ type: "text", text, marks });
 
@@ -77,7 +70,7 @@ describe("the blocks of a page, to read", () => {
           marked("struck", { type: "strike" }, { type: "underline" }),
           marked("code", { type: "code" }),
           marked("red", { type: "color", text: "rose", background: "amber" }),
-          marked("noted", { type: "comment", thread_id: aThread() }),
+          marked("noted", { type: "comment", thread_id: testId("ThreadId", 1) }),
         ],
       }),
     ]);

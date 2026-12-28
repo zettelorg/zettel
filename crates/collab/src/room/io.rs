@@ -94,6 +94,16 @@ pub struct Plan {
     pub(super) make: PlanFn,
     pub(super) bytes: usize,
     pub(super) receipt: Option<Arc<Receipt>>,
+    pub(super) signed: Signed,
+}
+
+/// In whose name the rows of a plan are stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Signed {
+    /// Whoever asked for it has edited the page.
+    ByWhoAsked,
+    /// Nobody has edited the page by it: the rows are the server's own.
+    ByTheServer,
 }
 
 impl Plan {
@@ -108,6 +118,19 @@ impl Plan {
             bytes: bytes + size_of_val(&plan),
             make: Box::new(plan),
             receipt: None,
+            signed: Signed::ByWhoAsked,
+        }
+    }
+
+    /// The same edits in the server's own name, for a change that is no edit of the text, such as the mark of
+    /// a comment. Their rows have no author and are made through nothing, so nobody has edited the page by
+    /// them. They still wait at the cost of whoever asked, and an account that may only read is refused
+    /// with [`EditRefused::Busy`].
+    #[must_use]
+    pub fn as_server(self) -> Self {
+        Self {
+            signed: Signed::ByTheServer,
+            ..self
         }
     }
 
@@ -172,6 +195,10 @@ pub enum Input {
     Saved(BatchOutcome),
     /// A change by the server. All its edits are made and stored, or none. It is refused with
     /// [`EditRefused::Busy`] when too much waits because of its author already.
+    ///
+    /// `author` is the account that asked for it, and what waits counts against that account in any
+    /// case. Its rows are stored as edits of that account, unless the plan is one
+    /// [`as_server`](Plan::as_server).
     Edit {
         plan: Plan,
         author: UserId,

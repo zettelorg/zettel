@@ -2,12 +2,10 @@
 
 use uuid::Uuid;
 use zettel_api::{
-    Block, BlockContent, BlockId, FileId, Indent, Inline, LinkHref, Mark, PageId, UserId,
+    Block, BlockContent, BlockId, FileId, Indent, Inline, LinkHref, Mark, PageId, ThreadId, UserId,
 };
-use zettel_doc::blocks::{read, write};
-use zettel_doc::engine::{
-    Attributes, ClientId, DocEngine, Edit, Element, MarkName, Node, OctoEngine, TextRun, Tree,
-};
+use zettel_doc::blocks::{comment_mark, read, write};
+use zettel_doc::engine::{ClientId, DocEngine, Edit, Element, Node, OctoEngine, TextRun, Tree};
 use zettel_doc::schema::engine_config;
 
 pub(crate) const PAGE: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120001";
@@ -69,11 +67,17 @@ pub(crate) fn text_block(line: &str) -> Element {
     Element::new("textBlock").with_child(TextRun::new(line))
 }
 
-/// Text with a comment on it.
-pub(crate) fn commented(text: &str, id: &str) -> TextRun {
-    let name = MarkName::overlapping("comment", &[("threadId", Some(id))]);
-    let attributes = Attributes::from([("threadId".to_owned(), id.into())]);
-    TextRun::new(text).with_mark(name, attributes)
+/// The thread that tests call `name`: its bytes are the first of the id.
+pub(crate) fn thread(name: &str) -> ThreadId {
+    let mut bytes = [0; 16];
+    bytes[..name.len()].copy_from_slice(name.as_bytes());
+    ThreadId(Uuid::from_bytes(bytes))
+}
+
+/// Text with a comment on it, of the thread that tests call `name`.
+pub(crate) fn commented(text: &str, name: &str) -> TextRun {
+    let mark = comment_mark(thread(name));
+    TextRun::new(text).with_mark(mark.name, mark.attributes)
 }
 
 /// An open page with these nodes.

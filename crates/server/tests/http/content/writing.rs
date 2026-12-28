@@ -140,7 +140,7 @@ async fn a_change_that_is_refused_has_not_happened_and_nobody_saw_any_of_it() ->
     let page = stage.pages.child;
     let mut ana = stage.open(page, stage.member(), 7001).await?;
     let read = stage.blocks(page).await?;
-    let comment = json!({ "type": "comment", "thread_id": "t1" });
+    let comment = json!({ "type": "comment", "thread_id": zettel_api::ThreadId::generate() });
     let commented = json!({ "type": "text", "text": "x", "marks": [comment] });
     for unwritable in [
         json!({ "type": "unsupported", "name": "chart", "text": "" }),
