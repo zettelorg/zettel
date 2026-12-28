@@ -22,11 +22,7 @@ export type PageView =
   | { status: "missing" }
   /** The server could not be asked, and nothing is known to show instead. */
   | { status: "failed"; error: Error }
-  | {
-      status: "open";
-      node: PageNode;
-      state: PageState;
-    };
+  | { status: "open"; node: PageNode; state: PageState };
 
 const live: PageState = { state: "live" };
 
@@ -38,6 +34,11 @@ const live: PageState = { state: "live" };
  * said what became of it. The workspace's own word for it, `pages_removed`, does not say: it comes
  * for a page that went to the trash, which the reader can still open, as it does for one that was
  * deleted or taken away from them.
+ *
+ * Whether a public link shows the page is said by the node that is drawn, and by nothing beside
+ * it: the row of the tree reads the same node, so the two never say different things. The
+ * server names every page that a link begins to show, or stops showing, like any other page
+ * that changed, and the tree reads those again.
  */
 export function pageView({ id, node, asked }: Known): PageView {
   if (id === null) return { status: "missing" };

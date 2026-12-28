@@ -113,14 +113,23 @@ export async function fetchAs(page: Page, address: string): Promise<APIResponse>
 const overflowOfThePage =
   "[document.documentElement, ...document.querySelectorAll('main')].map((box) => box.scrollWidth - box.clientWidth)";
 
-/** Fails when the page, or what scrolls in it, is wider than the window. */
-export async function expectFits(page: Page): Promise<void> {
+/** How many pixels the widest of them is too wide. Nothing measured counts as too wide. */
+async function widest(page: Page): Promise<number> {
   const measured: unknown = await page.evaluate(overflowOfThePage);
   const overflow = (Array.isArray(measured) ? measured : []).filter(
     (pixels) => typeof pixels === "number",
   );
-  expect(overflow.length, "boxes measured").toBeGreaterThan(0);
-  expect(Math.max(...overflow), "pixels that do not fit the width").toBeLessThanOrEqual(0);
+  return overflow.length === 0 ? Number.POSITIVE_INFINITY : Math.max(...overflow);
+}
+
+/**
+ * Fails when the page, or what scrolls in it, is wider than the window. A window that was just
+ * given another size is drawn anew a moment later, so this waits until it fits.
+ */
+export async function expectFits(page: Page): Promise<void> {
+  await expect
+    .poll(() => widest(page), { message: "pixels that do not fit the width" })
+    .toBeLessThanOrEqual(0);
 }
 
 /**

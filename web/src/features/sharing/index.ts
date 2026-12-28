@@ -1,4 +1,5 @@
 export {
+  offersSharing,
   ShareButton,
   SharingDialog,
   type ShareButtonProps,

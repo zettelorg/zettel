@@ -28,6 +28,7 @@ export function aNode(n: number, changes: Partial<PageNode> = {}): PageNode {
     level: "edit",
     updated_at: testTime("2026-12-01T09:00:00Z"),
     edited_by: null,
+    is_public: false,
     ...changes,
   };
 }

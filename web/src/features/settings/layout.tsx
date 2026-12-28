@@ -27,6 +27,7 @@ const pages = [
   { page: "members", label: "Members", to: "/w/$slug/settings/members" },
   { page: "groups", label: "Groups", to: "/w/$slug/settings/groups" },
   { page: "invites", label: "Invites", to: "/w/$slug/settings/invites" },
+  { page: "links", label: "Public links", to: "/w/$slug/settings/links" },
   { page: "tokens", label: "API tokens", to: "/w/$slug/settings/tokens" },
   { page: "audit", label: "Audit log", to: "/w/$slug/settings/audit" },
   { page: "search", label: "Search index", to: "/w/$slug/settings/search" },

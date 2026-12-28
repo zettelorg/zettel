@@ -24,7 +24,7 @@ fn below(page_id: PageId) -> MovePage {
 /// Whether the page says so.
 pub(super) async fn is_public(db: &Db, who: &Scope, page: PageId) -> Result<bool> {
     let page = db.page_access(who, page, AccessLevel::View).await?;
-    Ok(db.page(&page).await?.is_public)
+    Ok(db.page(&page).await?.node.is_public)
 }
 
 async fn is_shown(db: &Db, link: &Hash, page: PageId) -> Result<bool> {
@@ -68,7 +68,7 @@ async fn a_move_below_a_public_page_takes_full_access_and_a_yes() -> Result<()> 
     let there = db
         .move_page(&owner.clone().publishing(yes), moved, &to)
         .await?;
-    assert!(there.is_public);
+    assert!(there.node.is_public);
     assert!(is_shown(&db, &link, inside).await?);
     // From one public place to another nothing changes, and nobody is asked. Nor on the way out.
     db.move_page(&owner, inside, &below(pages.child)).await?;
@@ -76,7 +76,7 @@ async fn a_move_below_a_public_page_takes_full_access_and_a_yes() -> Result<()> 
         parent: pages.team.top(),
         ..to
     };
-    assert!(!db.move_page(&owner, moved, &out).await?.is_public);
+    assert!(!db.move_page(&owner, moved, &out).await?.node.is_public);
     test_db.close().await
 }
 
@@ -95,6 +95,7 @@ async fn it_is_only_asked_where_a_link_shows_what_is_below() -> Result<()> {
     assert!(
         !db.move_page(&owner, moved, &below(pages.child))
             .await?
+            .node
             .is_public
     );
     let out = MovePage {
@@ -146,7 +147,7 @@ async fn the_other_ways_there_ask_as_well() -> Result<()> {
     for (page, how) in [(gone, &RestorePage::Original), (elsewhere, &into)] {
         let refused = db.restore_page(&owner, page, how).await;
         assert_eq!(refused_as(refused), PUBLIC);
-        assert!(db.restore_page(&agreeing, page, how).await?.is_public);
+        assert!(db.restore_page(&agreeing, page, how).await?.node.is_public);
         assert!(is_shown(&db, &link, page).await?);
     }
 
@@ -179,13 +180,13 @@ async fn a_new_page_and_a_copy_need_no_yes() -> Result<()> {
         icon: None,
     };
     let new = db.create_page(&member, &new).await?;
-    assert!(new.is_public);
+    assert!(new.node.is_public);
     let copy = copy_pages(&db, &member, pages.child, SubpageCopy::All).await?;
     assert!(is_shown(&db, &link, copy.page.node.id).await?);
 
     // It is beside the original, where the link shows what is not restricted. Its copy stays so.
     let copy = copy_pages(&db, &member, pages.restricted, SubpageCopy::All).await?;
-    assert!(!copy.page.is_public);
+    assert!(!copy.page.node.is_public);
     assert!(!is_shown(&db, &link, copy.page.node.id).await?);
     test_db.close().await
 }

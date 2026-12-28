@@ -68,6 +68,46 @@ describe("starting an import", () => {
     await waitFor(() => expect(api.calls(ONE).length).toBeGreaterThan(asked));
   });
 
+  it("asks before the pages go to where a public link shows them, and starts with the yes", async () => {
+    const { user, api } = await openImport({
+      imports: [ready],
+      more: {
+        [START]: ({ query }) =>
+          query["public"] === "accept" ? running(0) : apiFailure("would_be_public"),
+      },
+    });
+    await user.click(await importButton());
+    const question = await screen.findByRole("alertdialog", {
+      name: "Make the imported pages public?",
+    });
+    expect(question).toHaveTextContent(
+      "Anybody with the link of a page above it will be able to read the imported pages, without an account.",
+    );
+    // A question, and no failure of the import.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(within(question).getByRole("button", { name: "Import and make public" }));
+    expect(await heading(/^Importing/)).toBeInTheDocument();
+    const sent = api.calls(START);
+    expect(sent.map(({ query }) => query["public"])).toEqual(["ask", "accept"]);
+    // The yes is to what was asked about: the same place and the same labels.
+    expect(sent[1]?.body).toEqual(sent[0]?.body);
+  });
+
+  it("starts nothing after Cancel at that question, and leaves the import as it was", async () => {
+    const { user, api } = await openImport({
+      imports: [ready],
+      more: { [START]: () => apiFailure("would_be_public") },
+    });
+    await user.click(await importButton());
+    const question = await screen.findByRole("alertdialog");
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(await heading("What will be imported")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.calls(START)).toHaveLength(1);
+    expect(await importButton()).toBeEnabled();
+  });
+
   it("is held back while the report may be out of date, and asks until it is not", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

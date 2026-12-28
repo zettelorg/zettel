@@ -38,4 +38,9 @@ updated_at: Timestamp,
 /**
  * Who did that. `null` if nobody knows, or that account is gone.
  */
-edited_by: Editor | null, };
+edited_by: Editor | null, 
+/**
+ * Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,
+ * without an account.
+ */
+is_public: boolean, };
