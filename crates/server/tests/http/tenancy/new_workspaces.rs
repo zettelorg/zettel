@@ -129,7 +129,7 @@ async fn whoever_asks_again_learns_that_it_was_made() -> Result<()> {
     db.close().await
 }
 
-/// The reviewer's way around the limit, as a client would go it: Ana invites an address that nobody checks.
+/// A way around the limit, as a client would go it: Ana invites an address that nobody checks.
 #[tokio::test]
 async fn the_limit_holds_for_whoever_ana_invites() -> Result<()> {
     let (db, world, app) = world().await?;
