@@ -115,10 +115,12 @@ a server with about 2.7 GiB. The pages are counted while the tree is read, befor
 **A least speed and a longest time.** A server has four turns, so nobody keeps one for as long as they like. Whoever takes an export
 has to take 16 KiB a second, as a visitor has to for a page: Zettel looks whenever it has waited a minute for them in all, and closes
 the connection if less than that has gone through. And an export may take twelve hours, which is about 675 MiB at the least speed
-and 10 GiB on a line of 2 Mbit/s. Either way the answer breaks off, and the turn is free for the next one. What has arrived is no
-archive: it has no directory and no `zettel/export.json` at its end, so no program opens it, and `ztl export` keeps no file. For the
-longest time the log of the server says `an export may take twelve hours, and this one took longer`. A proxy that takes the answer
-faster than its reader does is the reader for Zettel, as for visitors.
+and 10 GiB on a line of 2 Mbit/s: an export of N GiB needs about N times 24 KiB a second to fit, so 48 KiB a second for 2 GiB.
+Either way the answer breaks off, and the turn is free for the next one. What has arrived is no archive: it has no directory and no
+`zettel/export.json` at its end, so no program opens it. A person sees that the download failed in the browser, which says no more
+than that, and `ztl export` says `what the server sent is not a whole archive` and keeps no file. Only the log of the server has
+the reason: `an export ended early`, and for the longest time `an export may take twelve hours, and this one took longer`. A space
+or a page is a smaller export. A proxy that takes the answer faster than its reader does is the reader for Zettel, as for visitors.
 
 A file in an export is as large as a file may be anyway. A page whose Markdown would be too large is in the archive with its
 blocks, and `Left out.txt` says so.
