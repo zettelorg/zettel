@@ -2,6 +2,7 @@ import { useParams } from "@tanstack/react-router";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,7 +25,7 @@ import { flatten, indexRows, type ItemRow, type PageRow, type Row } from "./rows
 import { GroupRowView, LabelRowView, PageRowView, type RowEvents } from "./sidebar-rows";
 import type { TreeView } from "./store";
 import { useLive, useTreeView } from "./tree";
-import { TreeList, useRowHeight, type RowSlot } from "./TreeList";
+import { focusRow, TreeList, useRowHeight, type RowSlot } from "./TreeList";
 import { TreeStatus } from "./TreeStatus";
 import { useTreeCommands } from "./use-tree-commands";
 import { useTreeDrag } from "./use-tree-drag";
@@ -57,11 +58,21 @@ function useUnfoldTo(tree: Tree, current: PageId | null, unfold: TreeUi["unfold"
   }, [tree, node, current, unfold]);
 }
 
-/** The menu of the row that was last asked for one. One menu serves every row. */
+/** What of the tree's state the menu of a row needs. */
+type MenuUi = Pick<TreeUi, "focus" | "take" | "renaming">;
+
+/**
+ * The menu of the row that was last asked for one. One menu serves every row.
+ *
+ * Where focus goes when it closes is decided here, in the drawing that closes it, and by nobody
+ * else: the menu itself gives it back to nothing. The title field has it when "Rename" opened
+ * one. Otherwise what the menu was opened on has it, the row or its button. A dialog that an
+ * entry opens takes it from there, and gives it back there. Nothing of this waits for a frame or
+ * a timer, which come in no promised order.
+ */
 function useRowMenu(
   list: RowList,
-  focus: (key: string) => void,
-  take: (key: string) => void,
+  { focus, take, renaming }: MenuUi,
   /** Whether the row is of a page the server has not made yet. */
   unmade: (row: ItemRow) => boolean,
 ) {
@@ -70,32 +81,37 @@ function useRowMenu(
     open: false,
   });
   const row = state.key === null ? null : itemAt(list, state.key);
+  /** The button the menu was opened at, when it was one. */
+  const at = useRef<HTMLElement | null>(null);
+  /** The row whose menu has closed, until focus is given to something. */
+  const closed = useRef<string | null>(null);
 
   /** Lets the menu open only on a row that has one, and notes which. */
   const onContextMenu = (event: MouseEvent) => {
-    const element = event.target instanceof Element ? event.target.closest("[data-row]") : null;
-    const asked = itemAt(list, element?.getAttribute("data-row") ?? "");
+    const target = event.target instanceof Element ? event.target : null;
+    const asked = itemAt(list, target?.closest("[data-row]")?.getAttribute("data-row") ?? "");
     if (asked === null || !hasMenu(asked) || unmade(asked)) {
       event.stopPropagation();
       return;
     }
+    at.current = target?.closest<HTMLElement>("button") ?? null;
+    closed.current = null;
     focus(asked.key);
     setState({ key: asked.key, open: true });
   };
   const onOpenChange = (open: boolean) => {
+    if (!open) closed.current = state.key;
     setState((was) => ({ ...was, open }));
-    const { key } = state;
-    if (open || key === null) return;
-    // A menu that closes gives focus back to what it was opened on, which is not always the row.
-    // Unless a field or a dialog has taken it by then, the row gets it.
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      const onRow = active?.closest("[role=treeitem], [role=dialog], [role=alertdialog]") != null;
-      if (active === null || active === document.body || !onRow) {
-        take(key);
-      }
-    });
   };
+  useLayoutEffect(() => {
+    const key = closed.current;
+    if (state.open || key === null) return;
+    closed.current = null;
+    if (renaming !== null) return;
+    if (at.current?.isConnected === true) at.current.focus({ preventScroll: true });
+    // A row that is gone has a neighbour, which the list finds.
+    else if (!focusRow(key)) take(key);
+  }, [state.open, renaming, take]);
   /** The button on a row opens the same menu, below itself. */
   const openAt = useCallback((_key: string, button: HTMLElement) => {
     const { left, bottom } = button.getBoundingClientRect();
@@ -146,8 +162,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   };
   const menu = useRowMenu(
     list,
-    ui.focus,
-    ui.take,
+    ui,
     (row) => row.kind === "page" && pending.get(row.node.id) === "create",
   );
   // A name field belongs to the row it was opened on. When that page is taken away the field
@@ -227,6 +242,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
     <ContextMenu
       menu={<RowMenu row={menu.row} on={{ ...commands.menu, step }} sharing={role !== "guest"} />}
       onOpenChange={menu.onOpenChange}
+      returnFocus={false}
       className="flex min-h-0 flex-1 flex-col"
     >
       {/* The menu belongs to the rows. Elsewhere the browser's own opens, as it always does. */}
