@@ -3,6 +3,8 @@ Puts a member of the workspace in a group, which gives them everything that is s
 
 Also succeeds when they are in it.
 
+`conflict`: the sign-in provider fills the group. People get into it there.
+
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
@@ -685,6 +687,8 @@ its case (`field` is `name`), or the workspace has 5,000 tags, which is the most
 
 === delete_group
 Deletes a group, and with it the access it gave.
+
+`conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -1636,7 +1640,10 @@ The old one answers until then, unless it is damaged. `conflict`: that is being 
 === remove_group_member
 Takes someone out of a group, so that they lose everything that is shared only with the group.
 
-Also succeeds when they are not in it.
+Also succeeds when they are not in it, but not for somebody who is not in the workspace.
+
+If the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in
+through it. Take them out there first.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -1665,7 +1672,8 @@ Also succeeds when they are not in it.
 === rename_group
 Renames a group.
 
-`conflict`: another group has this name, whatever its case.
+`conflict`: another group has this name, whatever its case (`field` is `name`), or the sign-in
+provider fills this one, so that nobody can rename it here.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}

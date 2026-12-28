@@ -251,7 +251,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== admin, the workspace, tools=core: 34 tools, 26719 characters
+=== admin, the workspace, tools=core: 34 tools, 26765 characters
 add_group_member
 change_member_role
 change_page
@@ -287,7 +287,7 @@ set_space_access
 trash_page
 write_page
 
-=== admin, the workspace, tools=all: 60 tools, 38748 characters
+=== admin, the workspace, tools=all: 60 tools, 38794 characters
 add_group_member
 change_member_role
 change_page

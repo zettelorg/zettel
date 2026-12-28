@@ -65,6 +65,7 @@ fn a_provider_needs_three_things_and_the_rest_has_defaults() {
     assert_eq!(config.new_accounts, NewAccounts::Invited);
     assert_eq!(config.admin_group, None);
     assert_eq!(config.workspaces, []);
+    assert_eq!(config.groups, []);
     assert_eq!(config.session_days, 7);
     assert_eq!(config.auto_redirect, AutoRedirect::Off);
 
@@ -75,7 +76,10 @@ fn a_provider_needs_three_things_and_the_rest_has_defaults() {
         (ADMIN_GROUP, "zettel admins"),
         (SESSION_DAYS, "180"),
         (AUTO_REDIRECT, "true"),
+        (WORKSPACES, "family=home:member:follow"),
+        (GROUPS, "parents=home:Parents"),
     ]);
+    assert_eq!((config.workspaces.len(), config.groups.len()), (1, 1));
     assert_eq!(config.name.as_str(), "authentik");
     assert_eq!(config.new_accounts, NewAccounts::Anyone);
     assert_eq!(config.admin_group.as_deref(), Some("zettel admins"));
@@ -118,6 +122,7 @@ fn a_value_that_cannot_work_stops_the_server_and_is_named() {
         (WORKSPACES, "family=Smith Family:member"),
         (WORKSPACES, "=smith-family:member"),
         (WORKSPACES, "a=b:member c=d:member"),
+        (GROUPS, "parents=home"),
         (SESSION_DAYS, "0"),
         (SESSION_DAYS, "181"),
         (SESSION_DAYS, "-1"),
@@ -235,25 +240,4 @@ fn the_secret_is_never_shown() {
     let shown = format!("{:?}", sso(&[]));
     assert!(shown.contains("auth.example.org"), "{shown}");
     assert!(!shown.contains("hunter2"), "{shown}");
-}
-
-#[test]
-fn groups_join_workspaces() {
-    let config = sso(&[(
-        WORKSPACES,
-        "family=smith-family:member, *=wiki:guest,, a b = work : admin ,",
-    )]);
-    let rules: Vec<_> = config
-        .workspaces
-        .iter()
-        .map(|rule| (rule.group.as_str(), rule.workspace.as_str(), rule.role))
-        .collect();
-    assert_eq!(
-        rules,
-        [
-            ("family", "smith-family", InviteRole::Member),
-            ("*", "wiki", InviteRole::Guest),
-            ("a b", "work", InviteRole::Admin),
-        ]
-    );
 }

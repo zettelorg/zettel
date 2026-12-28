@@ -15,13 +15,13 @@
 pub(crate) mod accounts;
 mod attempts;
 mod connection;
-mod groups;
 mod invites;
 mod issuer;
 mod links;
 mod logout;
 mod person;
 mod proof;
+mod rules;
 mod settle;
 mod sign_in;
 
@@ -30,5 +30,7 @@ pub use links::{ConfirmedBy, HeldConnection, PendingSecret};
 pub use logout::ProviderLogout;
 pub use person::ProviderPerson;
 pub use proof::Connecting;
+pub(crate) use rules::keep_by_hand;
+pub use rules::{GroupRules, KnownGroups, Unknown};
 pub use settle::Provider;
 pub use sign_in::{Admit, SsoOutcome, SsoRules, SsoSession};

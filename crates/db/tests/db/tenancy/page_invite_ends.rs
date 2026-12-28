@@ -62,7 +62,7 @@ async fn an_invite_to_a_page_ends_with_the_right_of_whoever_made_it() -> Result<
             "guest" => drop(db.change_role(&owner, member, WorkspaceRole::Guest).await?),
             "removed" => db.remove_member(&owner, member).await?,
             "group deleted" => db.delete_group(&owner, family).await?,
-            _ => db.remove_group_member(&owner, family, member).await?,
+            _ => drop(db.remove_group_member(&owner, family, member).await?),
         }
         assert_eq!(open_invites(&test_db, member).await?, 0, "{end}");
         test_db.close().await?;

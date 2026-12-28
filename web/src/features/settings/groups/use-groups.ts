@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { Group, Member } from "@/api/types";
+import type { Group, Member, UserId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
 import { useChange } from "../shared/change";
@@ -20,19 +20,31 @@ export function useGroups() {
   });
 }
 
+/** A name that was sent, for a new group or for one that is there. */
+interface Naming {
+  name: string;
+  group: Group | null;
+}
+
+const filled =
+  "The sign-in provider fills this group now, so nobody can rename or delete it here, or add somebody.";
+
 /**
  * What saving a name is refused for, about the name that was sent. The server answers `conflict`
- * for a name that is taken, naming the field, and for a workspace that is full, naming none.
+ * for a name that is taken, naming the field. Naming none, it is a workspace that is full, or a group
+ * that the sign-in provider has begun to fill.
  * "Not found" is about the group only while the viewer is still in the workspace, which
  * `useWhileHere` asks first.
  */
-export const nameRefusals = refusalsAbout<string>(
+export const nameRefusals = refusalsAbout<Naming>(
   [
     "conflict",
-    (name, field) =>
-      field === "name"
-        ? `A group called ${name} exists already. Choose another name.`
-        : "A workspace has at most 200 groups. Delete one that is no longer needed, then make this one.",
+    ({ name, group }, field) => {
+      if (field === "name") return `A group called ${name} exists already. Choose another name.`;
+      return group === null
+        ? "A workspace has at most 200 groups. Delete one that is no longer needed, then make this one."
+        : filled;
+    },
   ],
   ["not_found", () => "This group is gone: someone has deleted it in the meantime."],
 );
@@ -61,12 +73,15 @@ export function useSaveGroup(group: Group | null) {
       group === null
         ? `We don't know if the group ${name} was made.`
         : `We don't know if the group ${group.name} was renamed.`,
-    known: (name) => whileHere(nameRefusals.about(name)),
+    known: (name) => whileHere(nameRefusals.about({ name, group })),
     settled: (_group, error) => settle(client, error, keys.groups(id)),
   });
 }
 
-export const deleteRefusals = refusals(["not_found", "This group is gone already."]);
+export const deleteRefusals = refusals(
+  ["conflict", filled],
+  ["not_found", "This group is gone already."],
+);
 
 /** Deletes a group. It waits for the server: its members lose access with it. */
 export function useDeleteGroup() {
@@ -92,14 +107,29 @@ export interface Membership {
 }
 
 function withMembership(group: Group, { person, inGroup }: Membership): Group {
-  const others = group.member_ids.filter((id) => id !== person.user_id);
-  return { ...group, member_ids: inGroup ? [...others, person.user_id] : others };
+  const changed = (ids: readonly UserId[]) => {
+    const others = ids.filter((id) => id !== person.user_id);
+    return inGroup ? [...others, person.user_id] : others;
+  };
+  const { filling } = group;
+  return {
+    ...group,
+    member_ids: changed(group.member_ids),
+    // Nobody can be put in there. Whoever is shown again after a refusal is a rule's until the list comes.
+    filling:
+      filling.by === "people" || inGroup
+        ? filling
+        : { ...filling, by_hand_ids: changed(filling.by_hand_ids) },
+  };
 }
 
-export const membershipRefusals = refusals([
-  "not_found",
-  "The group or the person is gone: someone has removed one of them in the meantime.",
-]);
+export const membershipRefusals = refusals(
+  ["conflict", filled],
+  [
+    "not_found",
+    "The group or the person is gone: someone has removed one of them in the meantime.",
+  ],
+);
 
 /**
  * Puts someone into a group or takes them out. The list shows it at once and takes it back if the

@@ -54,7 +54,13 @@ export const family: readonly Member[] = [
 ];
 
 export function aGroup(changes: Partial<Group> = {}): Group {
-  return { id: testId("GroupId", 1), name: "Design", member_ids: [], ...changes };
+  return {
+    id: testId("GroupId", 1),
+    name: "Design",
+    member_ids: [],
+    filling: { by: "people" },
+    ...changes,
+  };
 }
 
 export function anInvite(changes: Partial<Invite> = {}): Invite {

@@ -17,6 +17,7 @@ mod methods;
 mod person;
 pub mod policy;
 mod provider;
+mod rules;
 mod start;
 
 pub use config::{AutoRedirect, SsoConfig};

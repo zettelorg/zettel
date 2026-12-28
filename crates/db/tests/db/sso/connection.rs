@@ -38,10 +38,16 @@ async fn the_only_way_in_stays() -> Result<()> {
                     let principal = server.principal(&actor).await?;
                     let (password, link) = db.account_sign_in(&principal, ISSUER, policy).await?;
                     assert_eq!(password == PasswordState::Set, has_password, "{case}");
-                    let LinkState::Linked { disconnect, .. } = link else {
+                    let LinkState::Linked {
+                        disconnect,
+                        is_server_admin,
+                        ..
+                    } = link
+                    else {
                         anyhow::bail!("{case}: not connected");
                     };
                     assert_eq!(disconnect == Disconnect::Allowed, allowed, "{case}");
+                    assert_eq!(is_server_admin, group.is_some(), "{case}");
                     let done = db.disconnect_identity(&principal, ISSUER, policy).await;
                     let expected = (!allowed).then_some(ApiErrorCode::Conflict);
                     assert_eq!(refused_as(done), expected, "{case}");

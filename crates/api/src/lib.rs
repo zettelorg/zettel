@@ -129,7 +129,10 @@ pub use invite::{
     NewInvite, NewInvitee,
 };
 pub use limits::{WIRE_LIMITS, WireLimits};
-pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
+pub use member::{
+    AfterGroup, Group, GroupFilling, GroupInput, Member, MemberAccount, Person, RemovedFromGroup,
+    UpdateMember,
+};
 pub use newtypes::{Branded, BytesError, NameError, SecretError, is_hex_secret, is_invisible};
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
@@ -152,10 +155,10 @@ pub use sharing::{
 };
 pub use space::{NewSpace, Space, SpaceEdit, SpaceKind, SpaceOrder};
 pub use sso::{
-    AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupRule, LinkState,
-    NewAccounts, PasswordSignIn, PasswordState, PendingConnection, ProviderCheck, ProviderLink,
-    SignInMethods, SsoFailure, SsoOverview, SsoProvider, SsoRedirect, SsoSettings, StartSso,
-    UnlinkedAccount,
+    AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupEffect, GroupFill,
+    GroupRule, LinkState, Loss, NewAccounts, PasswordSignIn, PasswordState, PendingConnection,
+    ProviderCheck, ProviderGift, ProviderLink, SignInMethods, SsoFailure, SsoOverview, SsoProvider,
+    SsoRedirect, SsoSettings, StartSso, UnlinkedAccount,
 };
 pub use tags::{NewTag, Tag, TagEdit, TagName};
 pub use text::{

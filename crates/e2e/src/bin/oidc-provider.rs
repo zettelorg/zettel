@@ -1,8 +1,9 @@
 //! A sign-in provider as a program of its own: `crates/oidc-mock`, with accounts and a line to talk to it.
 //!
 //! `oidc-provider <redirect address> <name>[:<group>,…]…` says on its first line who it is, as JSON. Then it
-//! reads `logout <name> <address>`: that person has logged out here, and the server at that address is told.
-//! It answers with the status. It ends when nobody can say anything to it any more.
+//! reads lines. `logout <name> <address>`: that person has logged out here, and the server at that address is told.
+//! It answers with the status. `person <name>[:<group>,…]`: that person is in these groups from now on, of which
+//! nobody is told. It answers `done`. It ends when nobody can say anything to it any more.
 
 use std::io::Write as _;
 
@@ -26,11 +27,19 @@ fn say(line: &str) -> Result<()> {
     Ok(stdout.flush()?)
 }
 
-async fn log_out(provider: &MockProvider, line: &str) -> Result<u16> {
+async fn obey(provider: &MockProvider, line: &str) -> Result<String> {
     let words: Vec<&str> = line.split(' ').collect();
-    let ["logout", name, server] = words[..] else {
-        anyhow::bail!("not something to do: {line}");
-    };
+    match words[..] {
+        ["logout", name, server] => Ok(log_out(provider, name, server).await?.to_string()),
+        ["person", described] => {
+            provider.welcome(person(described));
+            Ok("done".to_owned())
+        }
+        _ => anyhow::bail!("not something to do: {line}"),
+    }
+}
+
+async fn log_out(provider: &MockProvider, name: &str, server: &str) -> Result<u16> {
     let token = provider.logout_token(Ended::SessionOf(&Persona::new(name)))?;
     let told = reqwest::Client::new()
         .post(server)
@@ -55,7 +64,7 @@ async fn main() -> Result<()> {
     })?)?;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
-        say(&log_out(&provider, &line).await?.to_string())?;
+        say(&obey(&provider, &line).await?)?;
     }
     Ok(())
 }

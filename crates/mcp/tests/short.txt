@@ -1,7 +1,5 @@
 === add_group_member
-Puts a member of the workspace in a group, which gives them everything that is shared with it.
-
-Also succeeds when they are in it.
+Puts a member of the workspace in a group, which gives them everything that is shared with it. `find_tools` with this name has the rest.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -286,7 +284,7 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
 }
 
 === delete_group
-Deletes a group, and with it the access it gave.
+Deletes a group, and with it the access it gave. `find_tools` with this name has the rest.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -899,9 +897,7 @@ Makes the search index of the workspace anew, in the background. `find_tools` wi
 }
 
 === remove_group_member
-Takes someone out of a group, so that they lose everything that is shared only with the group.
-
-Also succeeds when they are not in it.
+Takes someone out of a group, so that they lose everything that is shared only with the group. `find_tools` with this name has the rest.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}

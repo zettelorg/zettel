@@ -176,9 +176,12 @@ impl MockProvider {
     }
 
     /// Gives somebody an account. They can log in at the address of a sign-in over HTTP, by adding
-    /// `login_hint` with their user name to it. Nobody is asked for a password.
+    /// `login_hint` with their user name to it. Nobody is asked for a password. Somebody who has one is from now
+    /// on as they are described here.
     pub fn welcome(&self, who: Persona) {
-        self.shared.state().people.push(who);
+        let mut state = self.shared.state();
+        state.people.retain(|other| other.subject != who.subject);
+        state.people.push(who);
     }
 
     /// Does what a browser does with the address of a sign-in: logs in as `who`, and returns the

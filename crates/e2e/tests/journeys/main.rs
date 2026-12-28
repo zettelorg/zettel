@@ -24,6 +24,7 @@ mod sent_again;
 mod settings;
 mod slow_network;
 mod sso;
+mod sso_groups;
 mod stopping;
 mod tags;
 mod two_servers;

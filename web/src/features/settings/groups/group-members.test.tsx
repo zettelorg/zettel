@@ -49,7 +49,7 @@ describe("who is in a group", () => {
         await added.promise;
         return null;
       },
-      [`DELETE ${W}/groups/{group_id}/members/{user_id}`]: () => null,
+      [`DELETE ${W}/groups/{group_id}/members/{user_id}`]: () => ({ afterwards: "stays_out" }),
     });
     const ben = () => within(dialog).getByRole("checkbox", { name: "Ben" });
 

@@ -83,11 +83,26 @@ impl Provider {
     /// Fails if the server does not accept that.
     pub async fn log_out(&mut self, name: &str, server: &Settings) -> Result<()> {
         let told = format!("http://{}/api/auth/sso/oidc/logout", server.address());
-        let line = format!("logout {name} {told}\n");
-        self.input.write_all(line.as_bytes()).await?;
-        let status = self.output.next_line().await?.context("it has ended")?;
+        let status = self.tell(&format!("logout {name} {told}")).await?;
         ensure!(status == "204", "the server answered {status}");
         Ok(())
+    }
+
+    /// Changes the groups of somebody, written as `name:group,group`. As with a real provider, nobody hears of
+    /// it before they sign in again.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it has ended.
+    pub async fn change(&mut self, person: &str) -> Result<()> {
+        let answer = self.tell(&format!("person {person}")).await?;
+        ensure!(answer == "done", "the provider answered {answer}");
+        Ok(())
+    }
+
+    async fn tell(&mut self, line: &str) -> Result<String> {
+        self.input.write_all(format!("{line}\n").as_bytes()).await?;
+        self.output.next_line().await?.context("it has ended")
     }
 
     /// Ends it, as if it had crashed.

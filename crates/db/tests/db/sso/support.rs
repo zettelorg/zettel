@@ -55,6 +55,7 @@ impl Claims {
             sid: self.sid,
             email: self.email.as_ref(),
             display_name: self.name.as_ref(),
+            name: self.name.as_ref(),
             groups: &self.groups,
         }
     }

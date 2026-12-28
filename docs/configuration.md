@@ -578,29 +578,58 @@ The group of the provider whose members are server admins, as long as they are s
 
 ### `ZETTEL_OIDC_WORKSPACES`
 
-Which groups of the provider join which workspaces, when somebody signs in through it.
+Which groups of the provider join which workspaces, when somebody signs in through it, and whether they leave again with the group.
 
 - **Default:** none. People join by an invite.
-- **Values:** `group=workspace:role`, with a comma between several. The workspace is its address, the part after `/w/` in the browser. The role is `guest`, `member`
-  or `admin`. The group `*` is everybody.
-- **Example:** `ZETTEL_OIDC_WORKSPACES=family=smith-family:member,*=wiki:guest`
+- **Values:** `group=workspace:role`, or `group=workspace:role:follow`, with a comma between several. The workspace is its address, the part after `/w/` in the browser.
+  The role is `guest`, `member` or `admin`. The group `*` is everybody. Any other is compared letter by letter.
+- **Example:** `ZETTEL_OIDC_WORKSPACES=family=smith-family:member:follow,*=wiki:guest`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`.
 
-It only ever adds people. [authentik.md](authentik.md#5-what-authentik-does-not-do-for-you) says how to take somebody out again.
+Without `:follow` a rule lets people in who are not in the workspace, and that is all: it removes nobody and changes no role. With it, somebody who is no longer in the
+group loses what the rule gave them when they next sign in through the provider, and has the role of the rule for as long as they are in the group. What somebody in the
+workspace gave them by hand stays. If the provider names no group of theirs at all, nothing is taken away.
+[authentik.md](authentik.md#5-how-to-take-access-away) says how to take somebody out, and why everybody should be in one common group.
 
 ```console
 ZETTEL_OIDC_WORKSPACES=family=smith-family
-Error: ZETTEL_OIDC_WORKSPACES: "family=smith-family" is not group=workspace:admin, :member or :guest
+Error: ZETTEL_OIDC_WORKSPACES: "family=smith-family" is not group=workspace:admin, :member or :guest, nor one of them with :follow after it
 ```
 
-If there is no such workspace, nobody joins it, and the log says `ZETTEL_OIDC_WORKSPACES names no workspace of this server` when somebody signs in.
+```console
+ZETTEL_OIDC_WORKSPACES=family=smith-family:member,family=smith-family:admin:follow
+Error: ZETTEL_OIDC_WORKSPACES: "family=smith-family:member" and "family=smith-family:admin:follow" are for the same group and workspace, and only one rule can follow a group there
+```
+
+If there is no such workspace, nobody joins it, and the log says `a rule for single sign-on names no workspace of this server` when somebody signs in.
+
+### `ZETTEL_OIDC_GROUPS`
+
+Which groups of the provider fill which groups of a workspace. Pages are shared with those.
+
+- **Default:** none. Admins of a workspace put people into its groups.
+- **Values:** `group=workspace:group there`, with a comma between several. The second group is written as in the workspace, letter by letter, and has to be there: an admin
+  makes it. Several may fill the same one. The group `*` is everybody in the workspace.
+- **Example:** `ZETTEL_OIDC_GROUPS=parents=smith-family:Parents,kids=smith-family:Kids`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`. It lets nobody into the workspace: that takes
+  `ZETTEL_OIDC_WORKSPACES`, or an invite.
+
+When somebody signs in through the provider, a rule puts them into the group, or takes them out again if it had put them in. Whoever was in the group by hand before stays. While there is
+such a rule nobody can add somebody to the group by hand, rename it or delete it. [authentik.md](authentik.md#rules-for-groups) has the details.
+
+```console
+ZETTEL_OIDC_GROUPS=parents=smith-family
+Error: ZETTEL_OIDC_GROUPS: "parents=smith-family" is not group=workspace:the name of a group there
+```
+
+If the workspace has no such group, the log says `ZETTEL_OIDC_GROUPS names no group of that workspace: somebody has to make it` when somebody signs in.
 
 ### `ZETTEL_OIDC_SESSION_DAYS`
 
 After how many days somebody who signed in through the provider has to do so again.
 
 - **Default:** `7`
-- **Values:** a whole number from 1 to 180. Groups are read when somebody signs in, so this is also how long somebody can stay an admin who has left the group.
+- **Values:** a whole number from 1 to 180. Groups are read when somebody signs in, so this is also how long somebody keeps what a group gave after leaving it, such as the role of a server admin.
 - **Example:** `ZETTEL_OIDC_SESSION_DAYS=30`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`
 

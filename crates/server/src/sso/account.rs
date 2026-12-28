@@ -49,9 +49,13 @@ pub(crate) async fn get_sign_in_settings(
 
 /// Disconnects the account from a provider.
 ///
-/// Signs out every other session that began there. This one stays, without what the provider's
-/// group gave. `reauthenticate`: this session is older than 15 minutes. `not_found`: the account is
-/// not connected. `conflict`: there would be no way in left.
+/// Takes away what the rules for the provider's groups gave: workspaces with everything in them that was the
+/// person's own, places in groups, and the role of a server admin. `GET /api/me/sign-in` lists it before. Signs out
+/// every other session that began there. This one stays.
+///
+/// `reauthenticate`: this session is older than 15 minutes. `not_found`: the account is not connected.
+/// `conflict`: there would be no way in left. `last_owner`: a workspace would have no owner any more. Make
+/// somebody else an owner there first.
 #[utoipa::path(
     delete,
     path = "/api/me/sign-in/{provider}",

@@ -5,15 +5,17 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{
-    ApiErrorCode, ApiTokenSecret, DuplicatedPage, PageId, SubpageCopy, TokenScope, WorkspaceId,
+    ApiErrorCode, ApiTokenSecret, DuplicatedPage, GroupEffect, GroupRule, InviteRole, PageId,
+    SubpageCopy, TokenScope, UserId, WorkspaceId, WorkspaceSlug,
 };
+use zettel_db::sso::GroupRules;
 use zettel_db::tree::CopiedText;
 use zettel_db::{
     Channel, ClientInfo, Db, DbError, Principal, Refusal, Scope, SecretHash, SessionPrincipal,
     SessionSecret,
 };
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture, World};
+use zettel_test_support::fixtures::{Actor, Fixture, ISSUER, World};
 
 /// Two workspaces, and the handle under test.
 pub(crate) async fn world() -> Result<(TestDb, World, Db)> {
@@ -60,6 +62,54 @@ pub(crate) fn refused_as<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> 
             | DbError::OutcomeUnknown(_)
             | DbError::Internal(_),
         ) => None,
+    }
+}
+
+/// Rules for groups of the provider, written as in the settings: `family=a:member:follow *=b:guest`.
+pub(crate) fn group_rules(list: &str) -> Result<Vec<GroupRule>> {
+    let rule = |text: &str| {
+        let (group, place) = text.split_once('=').context("no group")?;
+        let mut words = place.split(':');
+        let mut word = || words.next().context("a word is missing");
+        anyhow::Ok(GroupRule {
+            group: group.to_owned(),
+            workspace: word()?.to_owned().try_into()?,
+            role: InviteRole::try_from(word()?)?,
+            effect: word().map_or(Ok(GroupEffect::Add), GroupEffect::try_from)?,
+        })
+    };
+    list.split_whitespace().map(rule).collect()
+}
+
+/// Somebody signs in at the provider, and a rule for everyone lets them in: `a:member`. Returns the addresses that no
+/// workspace has.
+pub(crate) async fn by_a_rule(
+    (test_db, db): (&TestDb, &Db),
+    user: UserId,
+    place: &str,
+) -> Result<Vec<WorkspaceSlug>> {
+    connect_everybody(test_db).await?;
+    let rules = group_rules(&format!("*={place}"))?;
+    Ok(db
+        .follow_groups(user, joins(&rules), None)
+        .await?
+        .workspaces)
+}
+
+/// Connects every account that is there to somebody at the provider. Nobody else gets anything by a rule.
+pub(crate) async fn connect_everybody(test_db: &TestDb) -> Result<()> {
+    let sql = "INSERT INTO identities (issuer, subject, user_id)
+               SELECT $1, 'subject-of-' || email, id FROM users ON CONFLICT DO NOTHING";
+    test_db.run(sql, &[ISSUER]).await?;
+    Ok(())
+}
+
+/// Without any that fill a group.
+pub(crate) fn joins(rules: &[GroupRule]) -> GroupRules<'_> {
+    GroupRules {
+        issuer: ISSUER,
+        workspaces: rules,
+        groups: &[],
     }
 }
 
