@@ -154,13 +154,22 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn is_kept(&self, body: &BodyRef) -> Result<bool, DbError> {
+        self.page_is_kept(body.workspace, body.page).await
+    }
+
+    /// The same for whoever looks at something else that a page has.
+    pub(crate) async fn page_is_kept(
+        &self,
+        workspace: WorkspaceId,
+        page: PageId,
+    ) -> Result<bool, DbError> {
         // By itself: for a join Postgres looks up the least and the greatest value of a column while it plans, and
         // would then fail for every page if the block with one of those cannot be read.
         let list: Option<Uuid> = sqlx::query_scalar(
             "SELECT access_list_id FROM pages WHERE workspace_id = $1 AND id = $2",
         )
-        .bind(body.workspace.0)
-        .bind(body.page.0)
+        .bind(workspace.0)
+        .bind(page.0)
         .fetch_optional(&self.pool)
         .await?;
         let Some(list) = list else {
@@ -171,7 +180,7 @@ impl Db {
                 AND EXISTS (SELECT 1 FROM access_lists
                              WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL)",
         );
-        let kept = kept.bind(body.workspace.0).bind(list);
+        let kept = kept.bind(workspace.0).bind(list);
         Ok(kept.fetch_one(&self.pool).await?)
     }
 }

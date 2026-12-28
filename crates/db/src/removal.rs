@@ -66,9 +66,13 @@ macro_rules! some_of {
 }
 
 /// What is on a page and can be much, in an order in which nothing refers to what is gone. Each version, snapshot
-/// or projection can have many megabytes, so they do not have to go in one statement with their page. Everything
-/// else goes with it.
-const OF_PAGES: [&str; 7] = [
+/// or projection can have many megabytes, and a page can have two thousand threads of a hundred comments, so
+/// they do not have to go in one statement with their page. Everything else goes with it.
+const OF_PAGES: [&str; 11] = [
+    some_of!("notifications", " AND page_id = ANY($3)"),
+    some_of!("comments", " AND page_id = ANY($3)"),
+    some_of!("comment_threads", " AND page_id = ANY($3)"),
+    some_of!("page_mentions", " AND page_id = ANY($3)"),
     some_of!("page_doc_update", " AND page_id = ANY($3)"),
     some_of!("page_doc_client", " AND page_id = ANY($3)"),
     some_of!("page_doc_unseen", " AND page_id = ANY($3)"),

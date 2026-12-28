@@ -192,6 +192,13 @@ pub enum WorkspaceAudit<'a> {
     },
     PublicLinksTurnedOn,
     PublicLinksTurnedOff,
+    /// A comment that somebody else wrote.
+    CommentRemoved {
+        page: PageId,
+    },
+    ThreadRemoved {
+        page: PageId,
+    },
 }
 
 /// Why a public link ended.
@@ -456,6 +463,8 @@ impl WorkspaceAudit<'_> {
             }
             Self::PublicLinksTurnedOn => plain(A::PublicLinksTurnedOn, workspace.0),
             Self::PublicLinksTurnedOff => plain(A::PublicLinksTurnedOff, workspace.0),
+            Self::CommentRemoved { page } => plain(A::CommentRemoved, page.0),
+            Self::ThreadRemoved { page } => plain(A::ThreadRemoved, page.0),
         }
     }
 }

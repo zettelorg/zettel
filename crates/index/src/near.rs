@@ -59,16 +59,24 @@ impl<'d> Sight<'d> {
         number: usize,
         term: &Term,
     ) -> tantivy::Result<()> {
+        let docs = self.docs;
         for alternative in &term.alternatives {
-            match stored(&alternative.form, inside(term)) {
+            let form = &alternative.form;
+            match stored(form, inside(term)) {
                 Stored::Any(tokens) => {
                     for (token, end) in tokens {
-                        self.look_for_token(view, segment, number, &token, end)?;
+                        self.look_for_token(view, segment, number, docs, &token, end)?;
                     }
                 }
                 Stored::All(words) => {
+                    // One of the words alone is nothing of the term. Which pages have all of them is asked
+                    // where their strength is asked, so that the two cannot say different things.
+                    let times = view.times(segment, Part::Text, form, inside(term))?;
+                    let mut with_all = segment.docs_of(&times);
+                    with_all.keep(docs);
                     for word in words {
-                        self.look_for_token(view, segment, number, &word.text, word.end)?;
+                        let (text, end) = (&word.text, word.end);
+                        self.look_for_token(view, segment, number, &with_all, text, end)?;
                     }
                 }
                 Stored::Phrase(words) => {
@@ -82,11 +90,13 @@ impl<'d> Sight<'d> {
         Ok(())
     }
 
+    /// Sees where a token stands on those of `docs`, as a place of the term with that number.
     fn look_for_token(
         &mut self,
         view: &ReadableView,
         segment: &Segment,
         number: usize,
+        docs: &Docs,
         token: &str,
         end: WordEnd,
     ) -> tantivy::Result<()> {
@@ -95,20 +105,14 @@ impl<'d> Sight<'d> {
             WordEnd::Open => view.beginning_with(token)?,
         };
         for token in tokens.iter() {
-            segment.each_places(
-                Part::Text,
-                token,
-                WordEnd::Whole,
-                self.docs,
-                |mut places| {
-                    for doc in self.docs.iter() {
-                        for at in places.on(doc)?.iter().take(PLACES) {
-                            self.see(doc, *at, number);
-                        }
+            segment.each_places(Part::Text, token, WordEnd::Whole, docs, |mut places| {
+                for doc in docs.iter() {
+                    for at in places.on(doc)?.iter().take(PLACES) {
+                        self.see(doc, *at, number);
                     }
-                    Ok(())
-                },
-            )?;
+                }
+                Ok(())
+            })?;
         }
         Ok(())
     }

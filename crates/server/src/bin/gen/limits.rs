@@ -39,6 +39,6 @@ mod tests {
             file.contains("\n  id_alphabet: \"-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz\";\n"),
             "{file}"
         );
-        assert_eq!(file.matches(';').count(), 20, "{file}");
+        assert_eq!(file.matches(';').count(), 26, "{file}");
     }
 }

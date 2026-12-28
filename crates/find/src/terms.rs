@@ -54,7 +54,8 @@ pub enum Form {
     Stem(String),
     /// Words at fixed distances.
     Phrase(Vec<PhraseWord>),
-    /// All of these words, in any place.
+    /// All of these words, in any place. A page with only some of them has nothing of it: no strength, and
+    /// no place that stands near another term.
     All(Vec<Pattern>),
 }
 

@@ -1,3 +1,34 @@
+=== add_comment
+Adds a comment to a thread of a page. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "text": {
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "destination",
+    "text"
+  ],
+  "type": "object"
+}
+
 === add_group_member
 Puts a member of the workspace in a group, which gives them everything that is shared with it. `find_tools` with this name has the rest.
 
@@ -21,6 +52,41 @@ Puts a member of the workspace in a group, which gives them everything that is s
     "group_id",
     "user_id",
     "consequence"
+  ],
+  "type": "object"
+}
+
+=== change_comment
+Changes what a comment says, for whoever wrote it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "comment_id": {
+      "type": "string"
+    },
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "text": {
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "comment_id",
+    "destination",
+    "text"
   ],
   "type": "object"
 }
@@ -283,6 +349,84 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
   "type": "object"
 }
 
+=== create_thread
+Starts a comment thread about a page, with its first comment. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "target": {
+      "description": "What a new thread is about. Only the whole page can be named so far.",
+      "oneOf": [
+        {
+          "properties": {
+            "on": {
+              "enum": [
+                "page"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "on"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "text": {
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "target",
+    "text"
+  ],
+  "type": "object"
+}
+
+=== delete_comment
+Deletes a comment: one's own, or anybody's with full access to the page. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "comment_id": {
+      "type": "string"
+    },
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "comment_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
 === delete_group
 Deletes a group, and with it the access it gave. `find_tools` with this name has the rest.
 
@@ -370,6 +514,33 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
   },
   "required": [
     "tag_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== delete_thread
+Deletes a comment thread with everything that was said in it, whoever said it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
     "consequence"
   ],
   "type": "object"
@@ -515,6 +686,36 @@ How many people can read a new page at the top of a space, and how many of them 
   },
   "required": [
     "space_id"
+  ],
+  "type": "object"
+}
+
+=== get_thread
+Gets a comment thread with what was said in it, oldest first and 50 comments at a time. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id"
   ],
   "type": "object"
 }
@@ -858,6 +1059,40 @@ Lists the tags on a page, by name.
       "type": "string"
     },
     "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== list_threads
+Lists the comment threads of a page, oldest first and 25 at a time. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "state": {
+      "description": "The threads in this state; `open` if left out",
+      "enum": [
+        "open",
+        "resolved"
+      ],
       "type": "string"
     }
   },
@@ -1326,6 +1561,41 @@ Gives someone access to a space, changes their level, or takes it away. `find_to
     "consequence",
     "change",
     "grantee"
+  ],
+  "type": "object"
+}
+
+=== set_thread_state
+Sets the state of a comment thread: resolved, or open again. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "state": {
+      "description": "Whether a thread is still talked about.",
+      "enum": [
+        "open",
+        "resolved"
+      ],
+      "type": "string"
+    },
+    "thread_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "thread_id",
+    "destination",
+    "state"
   ],
   "type": "object"
 }
