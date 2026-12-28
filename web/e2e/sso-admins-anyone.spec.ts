@@ -76,11 +76,16 @@ test("somebody who cancels while connecting goes on with the account they have",
   await expect(cys.getByLabel("Email address")).toBeVisible();
   await expect(providerButton(cys)).toHaveCount(0);
 
+  // Somebody who has nothing to connect says so. This is not one, and comes with the password once more.
+  await cys.getByRole("button", { name: "Do not connect it" }).click();
+  await expect(providerButton(cys)).toBeVisible();
+  await cys.goto("/login?password");
+
   // At the provider they have another address than here, so nothing but this keeps the two together.
   await leaveToConnect(cys);
   await signInAtProvider(cys, "sam");
   await expect(cys).toHaveURL(/\/connect$/);
-  await cys.getByRole("button", { name: "Connect", exact: true }).click();
+  await cys.getByRole("button", { name: "Connect and sign in", exact: true }).click();
   await expect(cys).toHaveURL(/\/no-workspace$/);
   expect((await whoAmI(cys)).id).toBe(id);
 
@@ -89,16 +94,4 @@ test("somebody who cancels while connecting goes on with the account they have",
   await expect(cys).toHaveURL(/\/login\?signed_out/);
   await expect(providerButton(cys)).toBeVisible();
   await cys.context().close();
-});
-
-test("whoever has no account to connect says so, and sees the provider again", async ({
-  browser,
-}) => {
-  const stranger = await newPerson(browser);
-  await stranger.goto("/login?password");
-  await leaveToConnect(stranger);
-  await stranger.goto("/login");
-  await stranger.getByRole("button", { name: "Do not connect it" }).click();
-  await expect(providerButton(stranger)).toBeVisible();
-  await stranger.context().close();
 });
