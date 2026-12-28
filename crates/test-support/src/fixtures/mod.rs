@@ -1,6 +1,7 @@
 //! People and workspaces to test with. Written with SQL, so they are quick to make and do not
 //! depend on the code under test.
 
+mod assistant;
 mod bodies;
 mod imports;
 mod many;
@@ -11,6 +12,7 @@ mod public;
 mod tags;
 mod world;
 
+pub use assistant::AssistantWorld;
 pub use bodies::{Bodies, BodyWorld, every_block, paragraph};
 pub use imports::{ImportWorld, Imports};
 pub use pages::{PageWorld, TestSpace, Tree};

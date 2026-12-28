@@ -113,6 +113,12 @@ export const settingsScreens: readonly Screen[] = [
       return page.getByRole("alertdialog");
     },
   },
+  { route: settings("assistant") },
+  {
+    route: settings("assistant"),
+    name: "opening a private space",
+    open: alert("Open Private"),
+  },
   { route: settings("tokens") },
   { route: settings("tokens"), name: "new", open: dialogOf("New token") },
   {
@@ -258,4 +264,10 @@ export const settingsScreens: readonly Screen[] = [
   },
   { route: "/admin/audit" },
   { route: "/admin/sso" },
+  { route: "/admin/assistant" },
+  {
+    route: "/admin/assistant",
+    name: "a new connection",
+    open: dialogOf("New connection"),
+  },
 ];

@@ -10,8 +10,10 @@ use url::Url;
 use zettel_api::{PasswordSignIn, PublicLinksSwitch};
 use zettel_db::WorkspaceMakers;
 
+use crate::assistant::SecretKey;
 use crate::memory::Memory;
 use crate::redacted::Redacted;
+use crate::secret_setting::secret_setting;
 use crate::setting_names;
 use crate::sso::{SsoConfig, read_config};
 
@@ -39,6 +41,8 @@ pub struct Config {
     pub mcp: Mcp,
     /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
     pub public_links: PublicLinks,
+    /// What keys of providers are sealed with (`ZETTEL_SECRET_KEY`). Without it the server keeps none.
+    pub secret_key: Option<SecretKey>,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.
     pub cache_dir: PathBuf,
@@ -127,6 +131,20 @@ impl Config {
         database_url(text("DATABASE_URL", std::env::var_os("DATABASE_URL"))?)
     }
 
+    /// `ZETTEL_SECRET_KEY` alone, or the file that has it, for whoever looks at what is sealed with it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is set and is no secret key.
+    pub fn secret_key_from_env() -> anyhow::Result<Option<SecretKey>> {
+        let key = std::env::var_os("ZETTEL_SECRET_KEY");
+        let file = std::env::var_os("ZETTEL_SECRET_KEY_FILE");
+        secret_key(
+            text("ZETTEL_SECRET_KEY", key)?,
+            text("ZETTEL_SECRET_KEY_FILE", file)?,
+        )
+    }
+
     /// `ZETTEL_BIND` alone, for whoever only asks the server.
     ///
     /// # Errors
@@ -166,6 +184,7 @@ impl Config {
                 PublicLinks::Off,
             )?
             .unwrap_or_default(),
+            secret_key: secret_key(var("ZETTEL_SECRET_KEY")?, var("ZETTEL_SECRET_KEY_FILE")?)?,
             cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
                 None => default_cache(),
                 Some(folder) if folder.is_absolute() => folder,
@@ -194,10 +213,20 @@ impl Config {
             new_workspaces: WorkspaceMakers::Anyone,
             mcp: Mcp::On,
             public_links: PublicLinks::On,
+            secret_key: None,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
         }
     }
+}
+
+fn secret_key(value: Option<String>, file: Option<String>) -> anyhow::Result<Option<SecretKey>> {
+    let (name, file_name) = ("ZETTEL_SECRET_KEY", "ZETTEL_SECRET_KEY_FILE");
+    let in_file = file.is_some();
+    let secret = secret_setting((name, value), (file_name, file))?;
+    let name = if in_file { file_name } else { name };
+    let key = secret.map(|secret| SecretKey::parse(name, &secret));
+    key.transpose()
 }
 
 fn default_cache() -> PathBuf {
@@ -439,6 +468,8 @@ mod tests {
             "ZETTEL_NEW_WORKSPACES",
             "ZETTEL_MCP",
             "ZETTEL_PUBLIC_LINKS",
+            "ZETTEL_SECRET_KEY",
+            "ZETTEL_SECRET_KEY_FILE",
             "ZETTEL_CACHE_DIR",
         ] {
             let error = Config::read(|asked| match asked {

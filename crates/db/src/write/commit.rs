@@ -38,10 +38,12 @@ pub(super) struct Open {
     pub(super) row: Row,
     /// The name of the change, if whoever asked for it gave it one.
     naming: Naming,
-    /// What is new, and in which workspace.
-    pub(super) made: Option<(Made, WorkspaceId)>,
+    /// What is new, and in which workspace if it is in one.
+    pub(super) made: Option<(Made, Option<WorkspaceId>)>,
     /// When the caller began to wait for this transaction.
     pub(super) began: Instant,
+    /// What else is announced after the commit: see `WriteTx::signal_in`.
+    pub(super) also: Vec<Committed>,
 }
 
 /// The row of the workspace that a transaction writes in, by whose lock others can tell when it is over.
@@ -78,6 +80,7 @@ impl Open {
             naming,
             made: None,
             began,
+            also: Vec::new(),
         })
     }
 
@@ -106,7 +109,12 @@ impl Open {
             return;
         }
         let Self {
-            tx, db, turn, row, ..
+            tx,
+            db,
+            turn,
+            row,
+            also,
+            ..
         } = self;
         let mut commit = Box::pin(tx.commit());
         let answer = tokio::time::timeout(COMMIT_LIMIT, &mut commit).await;
@@ -114,6 +122,7 @@ impl Open {
         let (outcome, answered) = match answer {
             Ok(Ok(())) => {
                 db.hub.announce(committed);
+                also.into_iter().for_each(|more| db.hub.announce(more));
                 let _ = tell.send(Ok(()));
                 return;
             }

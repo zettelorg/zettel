@@ -1,5 +1,6 @@
 //! People who change one thing after the other while something happens to the server.
 
+mod assistant;
 mod book;
 mod by_assistant;
 mod writer;

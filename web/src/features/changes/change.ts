@@ -47,6 +47,8 @@ export interface ChangeOptions<Input, Answer> {
   done?: (answer: Answer, input: Input) => unknown;
   /** After the answer, whatever it was: the place to ask for the lists again. */
   settled?: (answer: Answer | undefined, error: Error | null, input: Input) => unknown;
+  /** There is a secret in what is sent, so nothing of it is kept once its form is gone. */
+  secret?: true;
   /** Changes with the same scope are sent one after another, in the order they were made. */
   scope?: string;
 }
@@ -151,6 +153,7 @@ export function useChange<Input, Answer>(options: ChangeOptions<Input, Answer>) 
   const mutation = useMutation({
     mutationFn: options.send,
     ...(options.scope !== undefined && { scope: { id: options.scope } }),
+    ...(options.secret === true && { gcTime: 0 }),
     onMutate: (input) => {
       note(options.row?.(input), { status: "pending" });
       return options.early?.(input);

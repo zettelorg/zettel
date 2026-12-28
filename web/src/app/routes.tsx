@@ -6,14 +6,12 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
-import type { Me, SessionState } from "@/api/types";
 import { takeLinkFragment } from "@/lib/link-fragment";
-import { safeNext } from "@/lib/local-path";
-import { signedOutHere } from "@/lib/signed-out";
 
 import { askEarly } from "./ask-early";
+import { requireMe, toStart } from "./entry";
 import { importSearch } from "./import-search";
-import { landing, placeLeft } from "./landing";
+import { landing } from "./landing";
 import { loginSearch, ssoSearch } from "./login-search";
 import { forgetCopies, restoreCache } from "./persist";
 import { queryClient } from "./query-client";
@@ -36,33 +34,11 @@ const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
 const tags = () => import("@/features/tags");
+const assistant = () => import("@/features/ai-settings");
 const imports = () => import("@/features/imports");
 
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
-
-/** The person who is signed in, or a redirect to the page that comes first. */
-function requireMe(session: SessionState, href: string) {
-  switch (session.state) {
-    case "setup_required":
-      throw redirect({ to: "/setup" });
-    case "anonymous": {
-      const next = safeNext(href)?.href ?? "/";
-      throw redirect({
-        to: "/login",
-        search: { ...(next !== "/" && { next }), ...(signedOutHere() && { signed_out: true }) },
-      });
-    }
-    case "authenticated":
-      return session.me;
-  }
-}
-
-/** The redirect from `/`: to where the installed app was last, or to the workspace used last. */
-function toStart(me: Me) {
-  const place = placeLeft(me);
-  return place === null ? redirect(landing(me)) : redirect({ href: place.href });
-}
 
 const root = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -284,6 +260,12 @@ const spaceSettings = createRoute({
   component: lazyRouteComponent(spaces, "SpacesPage"),
 });
 
+const assistantSettings = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/assistant",
+  component: lazyRouteComponent(assistant, "AssistantPage"),
+});
+
 const orphaned = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/orphans",
@@ -353,6 +335,12 @@ const adminSso = createRoute({
   component: lazyRouteComponent(sso, "SsoAdminPage"),
 });
 
+const adminAssistant = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/assistant",
+  component: lazyRouteComponent(assistant, "AssistantAdminPage"),
+});
+
 const settingsPages = [
   settingsStart,
   general,
@@ -364,6 +352,7 @@ const settingsPages = [
   audit,
   searchIndex,
   spaceSettings,
+  assistantSettings,
   orphaned,
   importing,
 ];
@@ -391,7 +380,14 @@ export const routeTree = root.addChildren([
       ]),
       profile,
       security,
-      instanceAdmin.addChildren([adminStart, users, adminWorkspaces, adminAudit, adminSso]),
+      instanceAdmin.addChildren([
+        adminStart,
+        users,
+        adminWorkspaces,
+        adminAudit,
+        adminSso,
+        adminAssistant,
+      ]),
     ]),
   ]),
 ]);

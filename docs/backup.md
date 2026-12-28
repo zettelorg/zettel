@@ -52,7 +52,8 @@ If you have something that watches over your machine already, let it run this on
 
 The search index needs no backup. It is in a volume of its own, `search-index`, and Zettel makes whatever is missing there from the database.
 
-**Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there.
+**Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
+another place than the backup: whoever has both can read the keys of your providers.
 
 ## Try a backup out
 
@@ -147,13 +148,14 @@ docker compose up --detach --wait
 docker compose run --rm zettel verify
 ```
 
-It reads every table, opens every page as the server does, and compares every file with the checksum from its upload. It changes nothing, and people can
-go on working. 100,000 pages take about a minute.
+It reads every table, opens every page as the server does, and compares every file with the checksum from its upload. If the server keeps keys of providers of
+language models, it opens each with `ZETTEL_SECRET_KEY`, which the command above has from `.env` as the server does. It changes nothing, and people can go on
+working. 100,000 pages take about a minute.
 
 | It ends with | which means                                                                       |
 | ------------ | --------------------------------------------------------------------------------- |
 | 0            | Everything is whole.                                                              |
-| 1            | Something is damaged. It names each table, page and file.                         |
+| 1            | Something is damaged. It names each table, page, file and connection.             |
 | 2            | It could not look, or nobody has ever used this database. The last line says why. |
 
 With `--workspace family` at the end it names only the pages and files of the workspace with the address `family`.
@@ -164,6 +166,11 @@ back that is whole, best on another disk. `backup.sh` makes no new one from such
 **If it names a page:** open any page of the same workspace. Take the last 32 characters of the address away, and put the id there, without its hyphens. The page
 offers its last readable text, and says when that is from. Whoever may change the page can recover it with that. If that is too old, or there is none, get the
 text [out of a backup](#look-into-it).
+
+**If it names a connection:** its key was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, which is so after a backup is put back onto
+another server. Set the secret key that the server had then, or enter the key of the provider again under **Server admin**, then **Assistant**. No page and
+no file is lost by it. The nightly job deletes no old backup until one of the two is done. Without any `ZETTEL_SECRET_KEY` the command only counts the keys and says
+that it has not looked at them, and ends with 0.
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing altogether.
 
