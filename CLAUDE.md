@@ -51,8 +51,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
   `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
-  `databases` lists, and its rows are the pages below it: `Db::tree_page` leaves them out, `Db::every_page` has them,
-  and `Db::pages_by_id` gives the one that is named.
+  `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
+  the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
+  is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
@@ -62,8 +63,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
   can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
-  in no list, and are found and run. One that shares or deletes for good is in every list all the same, because only its
-  own name runs it.
+  in no list, and are found and run. One that only its own name runs is in every list all the same: whatever shares or
+  deletes for good, and whatever takes a token with full access, but for the few in `FOUND_WITH_FULL_ACCESS`.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
@@ -275,7 +276,8 @@ one transaction that commits: a second one would be told that it is done.
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
-   `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
+   `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
+   `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
