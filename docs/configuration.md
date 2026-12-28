@@ -709,7 +709,8 @@ Whether a page can be shared with people who have no account, by a link that onl
 - **Example:** `ZETTEL_PUBLIC_LINKS=off`
 - **Depends on:** `ZETTEL_PUBLIC_URL`, where the links lead: `https://notes.example.org/shared/…`
 
-The admins of a workspace can turn them off for that workspace as well, which ends its links for good.
+The admins of a workspace can turn them off for that workspace as well, which ends its links for good. How much people without an account can
+take, and how fast they have to take it, is in [limits.md](limits.md#pages-for-everybody).
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
 `ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a

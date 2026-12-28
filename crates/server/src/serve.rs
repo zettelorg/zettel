@@ -30,7 +30,8 @@ pub(crate) struct Patience {
     /// request has a limit of its own (`http/layers.rs`).
     pub(crate) idle: Duration,
     /// For a visitor who takes an answer that keeps something from others. Whenever the server has waited so long for
-    /// them in all, they have to have taken what a line of 128 kbit/s carries in that time.
+    /// them in all, they have to have taken what a line of 128 kbit/s carries in that time: on this connection, or for
+    /// files on all of theirs.
     pub(crate) slow: Duration,
     /// For everything that is still under way when the server is told to stop.
     pub(crate) stop: Duration,

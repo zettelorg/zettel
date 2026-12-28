@@ -11,6 +11,7 @@ mod read;
 mod receive;
 mod serve;
 
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use utoipa_axum::router::OpenApiRouter;
@@ -25,8 +26,8 @@ use crate::AppState;
 use crate::app_error::AppError;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
-use crate::http::turns::Room;
-use crate::http::{Haste, Hurry, Network};
+use crate::http::turns::{Lanes, Room};
+use crate::http::{Haste, Hurry, Network, Together};
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::receive;
@@ -109,6 +110,8 @@ pub struct Files {
     uploads: FairLine<UserId>,
     downloads: FairLine<UserId>,
     visits: FairLine<Network>,
+    /// How much each visitor has taken, on all their connections.
+    taken: Lanes<Network, AtomicUsize>,
 }
 
 impl Default for Files {
@@ -117,6 +120,7 @@ impl Default for Files {
             uploads: FairLine::new(UPLOADS),
             downloads: FairLine::new(DOWNLOADS),
             visits: FairLine::new(VISITS),
+            taken: Lanes::default(),
         }
     }
 }
@@ -131,16 +135,19 @@ impl Files {
         Ok(FileTurn::OfMember { _place: place })
     }
 
-    /// For somebody at `network`, who has to take the file on this connection without delay once it is their turn.
+    /// For somebody at `network`, who asks on this connection. Once it is their turn they have to be fast enough: with
+    /// all the files that they take at the same time, because a browser asks for as many as there are places for one
+    /// address, and each of them has only a part of the line then.
     pub(crate) async fn visit(
         &self,
         network: Network,
         connection: &Haste,
     ) -> Result<FileTurn, AppError> {
         let place = self.visits.turn(network, PATIENCE).await?;
+        let taken = Together::from(self.taken.of(network, AtomicUsize::default));
         Ok(FileTurn::OfVisitor {
             _place: place,
-            _hurry: connection.hurry(),
+            _hurry: connection.hurry_with(&taken),
         })
     }
 }

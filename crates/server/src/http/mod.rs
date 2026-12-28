@@ -29,6 +29,7 @@ pub(crate) use extract::{
     After, Before, Body, Client, PathParams, Publishing, Query, is_json, parse,
 };
 pub(crate) use file_bytes::FileBytes;
+pub(crate) use haste::Together;
 pub use haste::{Haste, Hurry, Taking};
 pub(crate) use layers::{TIME_LIMIT, without_secrets};
 pub(crate) use once::Named;

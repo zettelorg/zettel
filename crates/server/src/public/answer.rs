@@ -235,6 +235,28 @@ mod tests {
         assert_eq!(unread.large.available_permits(), unread.units);
     }
 
+    /// `docs/limits.md` tells whoever runs a server how much there is.
+    #[test]
+    fn the_room_is_as_it_is_written_down() {
+        let written = include_str!("../../../../docs/limits.md");
+        let mib = |units: usize| match units * 10 * UNIT / MIB {
+            tenths if tenths % 10 == 0 => format!("{} MiB", tenths / 10),
+            tenths => format!("{}.{} MiB", tenths / 10, tenths % 10),
+        };
+        for (memory, name) in [(256, "256 MiB"), (1024, "1 GiB"), (2048, "2 GiB and more")] {
+            let units = Unread::with(Memory::from_mib(memory)).units;
+            let mut expected = vec![name.to_owned(), mib(units)];
+            expected.extend(SHARES.map(|part| mib(units / part)));
+            let row = format!("| {name} ");
+            let row = written.lines().find(|line| line.starts_with(&row));
+            let cells = row.unwrap().trim_matches('|').split('|');
+            let cells: Vec<&str> = cells.map(str::trim).collect();
+            assert_eq!(cells, expected);
+        }
+        let larger = Unread::with(Memory::from_mib(1 << 20)).units;
+        assert_eq!(mib(larger), "128 MiB", "more memory gives no more");
+    }
+
     /// The bytes that hyper has taken from the body, and not written yet, are still there.
     #[tokio::test]
     async fn a_piece_keeps_the_room_of_the_whole_and_the_hurry() {
