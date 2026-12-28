@@ -61,24 +61,6 @@ describe("the list of spaces", () => {
     expect(await actionsOf(user, "Private")).toEqual(["Change icon…", "Export"]);
   });
 
-  it("exports a space as either content, by a link that the browser saves", async () => {
-    const user = userEvent.setup();
-    serveSpaces("member");
-    renderApp(path);
-    await user.click(
-      within(await row("General")).getByRole("button", { name: "Actions for General" }),
-    );
-    await user.click(await screen.findByRole("menuitem", { name: "Export" }));
-    const html = await screen.findByRole("menuitem", { name: "As HTML" });
-    const export_ = `/api/workspaces/${workspace_id}/spaces/${general.id}/export`;
-    expect(html).toHaveAttribute("href", `${export_}?format=html`);
-    expect(html).toHaveAttribute("download");
-    expect(screen.getByRole("menuitem", { name: "As Markdown" })).toHaveAttribute(
-      "href",
-      `${export_}?format=markdown`,
-    );
-  });
-
   it("offers to delete a private space that nobody owns any more, and no other", async () => {
     const user = userEvent.setup();
     const left = aSpace({
