@@ -38,7 +38,8 @@ with an icon and a window of its own.
 ## How far it is
 
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
-their tree, pictures, files, links and labels. What is not there: bringing notes from other programs, looking at older versions of a page, databases, comments, public links, an assistant of its own, export, and an app for the desktop. All of that is planned. Until
+their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
+What is not there: bringing notes from other programs, databases, comments, public links, an assistant of its own, export, and an app for the desktop. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it

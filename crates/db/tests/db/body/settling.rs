@@ -4,12 +4,11 @@ use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
-use zettel_api::PageId;
+use zettel_api::{PageId, VersionCause};
 use zettel_collab::{Generation, LogEntry, LogSeq, WriterEpoch};
 use zettel_db::DbError;
 use zettel_db::body::{
     Damage, DamagedBody, Needs, NewRevision, NewSnapshot, PageContent, Projection, ReadBody,
-    RevisionCause,
 };
 use zettel_doc::engine::{ClientId, DocEngine as _};
 use zettel_test_support::fixtures::paragraph;
@@ -286,8 +285,13 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
             .await
     };
     let first = end(&server.read(page).await?);
-    capture(first, RevisionCause::Auto, "one").await?;
-    capture(first, RevisionCause::BeforeRestore, "again").await?;
+    let kept = capture(first, VersionCause::Auto, "one").await?;
+    let kept = kept.context("the page is gone")?.version;
+    // What was there already is now also the way back from something.
+    for cause in [VersionCause::BeforeRestore, VersionCause::Auto] {
+        let again = capture(first, cause, "again").await?;
+        assert_eq!(again.context("the page is gone")?.version, kept);
+    }
 
     // Two people, and the server itself.
     server.write(page, &["Three", "Four", "Five"]).await?;
@@ -308,7 +312,7 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
         .run("UPDATE page_revision SET id = 'ffffffff-ffff-7fff-bfff-ffffffffffff' WHERE page_id = $1", page)
         .await?;
     let last = end(&server.read(page).await?);
-    capture(last, RevisionCause::BeforeReplace, "two").await?;
+    capture(last, VersionCause::BeforeReplace, "two").await?;
     let kept: Vec<(i64, String, String, String, Vec<Uuid>)> = sqlx::query_as(
         "SELECT seq, cause, title, blocks::text, contributors FROM page_revision
           WHERE page_id = $1 ORDER BY seq",
@@ -321,7 +325,7 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
     };
     assert_eq!(
         (one.0, one.1.as_str(), one.2.as_str()),
-        (2, "auto", "Budget")
+        (2, "before_restore", "Budget")
     );
     assert_eq!(one.4, [server.member().0]);
     assert_eq!(
@@ -339,6 +343,55 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
         .await?
         .context("two revisions")?;
     assert_eq!(good.version.on(page), last.into());
+    server.close().await
+}
+
+/// Somebody typed before the page could be replaced, so the version is not the way back from anything.
+#[tokio::test]
+async fn a_version_that_was_kept_for_nothing_is_taken_back() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let body = server.body(page).await?;
+    let (db, writer) = (server.db(), server.writer());
+    let at = end(&server.read(page).await?);
+    let capture = async |cause| {
+        let content = PageContent::new(vec![paragraph("one")]);
+        let revision = NewRevision { at, cause, content };
+        let kept = db.capture_revision(writer, &body, &revision).await?;
+        kept.context("the page is gone")
+    };
+    let causes = async || {
+        let causes = "SELECT cause FROM page_revision WHERE page_id = $1::uuid";
+        let causes = server.test_db.texts(causes, &[&page.0.to_string()]).await?;
+        anyhow::Ok(causes.into_iter().flatten().collect::<Vec<_>>())
+    };
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, [""; 0]);
+
+    capture(VersionCause::Auto).await?;
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    assert_eq!(causes().await?, ["before_restore"]);
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["auto"]);
+
+    // The page starts over at that moment, which is why the change is refused. What was there is in no other version.
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    capture(VersionCause::BeforeRestart).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["before_restart"]);
+    server.test_db.run("DELETE FROM page_revision", &[]).await?;
+    let kept = capture(VersionCause::BeforeReplace).await?;
+    capture(VersionCause::BeforeRestart).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["before_restart"]);
+    server.test_db.run("DELETE FROM page_revision", &[]).await?;
+
+    // It is the way back from a replacement that did happen.
+    capture(VersionCause::BeforeReplace).await?;
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["before_replace"]);
     server.close().await
 }
 
@@ -482,7 +535,7 @@ async fn a_server_that_was_replaced_settles_nothing() -> Result<()> {
     let (db, writer) = (server.db(), server.writer());
     let revision = NewRevision {
         at: end(&read),
-        cause: RevisionCause::Auto,
+        cause: VersionCause::Auto,
         content: PageContent::new(Vec::new()),
     };
     let projection = Projection {

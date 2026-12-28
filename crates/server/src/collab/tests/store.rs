@@ -10,14 +10,14 @@ use anyhow::anyhow;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
-use zettel_api::{BodyPoint, PageId, UserId};
+use zettel_api::{BodyPoint, PageId, UserId, VersionId};
 use zettel_collab::{
     Batch, BatchOutcome, Generation, LogEntry, LogSeq, LogView, OpenBody, Position, SettledSoFar,
     StoredUpdate, WriterEpoch,
 };
 use zettel_db::body::{
-    Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Recovery, Restart, SaveError,
+    Behind, BodyRef, DamagedBody, Kept, LogPage, NewBody, NewRevision, NewSnapshot, Opened,
+    Projection, ReadBody, Recovery, Restart, SaveError,
 };
 use zettel_db::{DbError, Scope};
 use zettel_doc::engine::ClientId;
@@ -64,6 +64,7 @@ struct Inner {
     calls: Vec<Call>,
     behind: Vec<Behind>,
     cleaned: u64,
+    thinned: u64,
 }
 
 /// Clones share the pages.
@@ -113,6 +114,7 @@ impl FakeStore {
                 calls: Vec::new(),
                 behind: Vec::new(),
                 cleaned: 0,
+                thinned: 0,
             })),
             is_away: Arc::new(watch::Sender::new(false)),
             loses_restarts: Arc::default(),
@@ -188,6 +190,11 @@ impl FakeStore {
 
     pub(in crate::collab) fn cleaned(&self) -> u64 {
         self.lock().cleaned
+    }
+
+    /// How often somebody has asked for old versions to be thinned out.
+    pub(in crate::collab) fn thinned(&self) -> u64 {
+        self.lock().thinned
     }
 
     /// Looks at a page, or changes it.
@@ -403,8 +410,20 @@ impl BodyStore for FakeStore {
         }))
     }
 
-    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, ()> {
-        Box::pin(self.read(body, move |page| page.revisions.push(revision)))
+    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>> {
+        Box::pin(self.read(body, move |page| {
+            let cause = revision.cause;
+            page.revisions.push(revision);
+            Some(Kept {
+                version: VersionId::generate(),
+                cause,
+                was: None,
+            })
+        }))
+    }
+
+    fn forget_revision(&self, body: BodyRef, _kept: Kept) -> Stored<'_, ()> {
+        Box::pin(self.read(body, |page| drop(page.revisions.pop())))
     }
 
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool> {
@@ -476,6 +495,15 @@ impl BodyStore for FakeStore {
             self.reachable()?;
             let mut inner = self.lock();
             inner.cleaned += 1;
+            Ok(0)
+        })
+    }
+
+    fn thin_versions(&self) -> Stored<'_, usize> {
+        Box::pin(async move {
+            self.reachable()?;
+            let mut inner = self.lock();
+            inner.thinned += 1;
             Ok(0)
         })
     }

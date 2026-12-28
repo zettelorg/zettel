@@ -323,8 +323,8 @@ async fn store(conn: &mut PgConnection, writer: &Writer, free: &[&Batch]) -> Res
     let mut clients = ClientColumns::default();
     let mut notes = NoteColumns::default();
     let receipts = free.iter().flat_map(|batch| {
-        let workspace = batch.body().workspace;
-        batch.receipts().map(move |receipt| (workspace, receipt))
+        let body = batch.body();
+        batch.receipts().map(move |receipt| (body, receipt))
     });
     let receipts: Vec<_> = receipts.collect();
     let changes: Vec<_> = free

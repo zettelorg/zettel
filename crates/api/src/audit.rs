@@ -71,6 +71,9 @@ pub enum AuditAction {
     PrivateSpaceReturned,
     /// Off every page that had it. The other changes of tags are not logged.
     TagDeleted,
+    /// Somebody put the text of a page back as an older version has it. The page is named only to an admin who can
+    /// open it, and to whoever did it.
+    PageVersionRestored,
     /// An admin took over content that nobody had full access to.
     AccessTakenOver,
     /// Anybody who has the address can read a page from now on. This line and the three after it name the page
@@ -134,6 +137,7 @@ words! {
         SpaceAccessChanged = "space_access_changed",
         PrivateSpaceReturned = "private_space_returned",
         TagDeleted = "tag_deleted",
+        PageVersionRestored = "page_version_restored",
         AccessTakenOver = "access_taken_over",
         PublicLinkCreated = "public_link_created",
         PublicLinkChanged = "public_link_changed",

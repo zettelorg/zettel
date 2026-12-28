@@ -3,12 +3,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use zettel_api::VersionCause;
 use zettel_collab::{
     FreshDocumentError, Position, StartOverReason, StartOverResult, StoredBody, fresh_document,
 };
 use zettel_db::DbError;
 use zettel_db::body::{
-    BodyRef, Damage, DamagedBody, NewBody, NewRevision, Opened, PageContent, Restart, RevisionCause,
+    BodyRef, Damage, DamagedBody, NewBody, NewRevision, Opened, PageContent, Restart,
 };
 use zettel_doc::blocks::read;
 use zettel_doc::engine::{ClientId, DocEngine as _, LoadError, OctoEngine};
@@ -86,7 +87,7 @@ async fn replace(
     };
     let revision = NewRevision {
         at: from,
-        cause: RevisionCause::BeforeRestart,
+        cause: VersionCause::BeforeRestart,
         content: new.content.clone(),
     };
     rooms.store.capture_revision(body, revision).await?;

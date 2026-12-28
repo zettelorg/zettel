@@ -8,9 +8,10 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
-    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageOrder,
-    ParentRef, PublicLinkSettings, PublicReach, RestorePage, RestrictKeep, RestrictPage,
-    StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, WriteMarkdown, WrittenMarkdown,
+    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageId,
+    PageOrder, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestorePage,
+    RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, VersionId,
+    VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
     Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
@@ -257,6 +258,13 @@ impl Writer {
                 let write = call("write_page", page).body(&WriteMarkdown::Append { markdown });
                 write.get::<WrittenMarkdown>().await?;
             }
+            Change::NameVersion(page) => {
+                let page = self.book.id(page);
+                let version = self.oldest_version(page).await?;
+                let name = Some(typed(&title)?);
+                let rename = self.member.call("rename_version", &[&page, &version]);
+                rename.body(&RenameVersion { name }).done().await?;
+            }
             Change::MakeGroup => {
                 let name = typed(&title)?;
                 let group = self.member.call("create_group", &[]);
@@ -265,6 +273,28 @@ impl Writer {
             Change::Tag(change) => return self.send_tag(change).await,
         }
         Ok(None)
+    }
+
+    /// The one that is always the same, however many follow. The server makes it some time after the answer to the first
+    /// text.
+    async fn oldest_version(&self, page: PageId) -> Result<VersionId, CallError> {
+        let mut before = None;
+        let mut oldest = None;
+        loop {
+            let list = self.member.call("list_versions", &[&page]);
+            let list = match before {
+                Some(before) => list.query("before", String::from(before)),
+                None => list,
+            };
+            let list: VersionList = list.get().await?;
+            oldest = list.versions.last().map(|version| version.id).or(oldest);
+            before = list.next;
+            match oldest {
+                Some(oldest) if before.is_none() => return Ok(oldest),
+                Some(_) => {}
+                None => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
     }
 
     async fn send_tag(&self, change: TagChange) -> Result<Option<Made>, CallError> {

@@ -95,7 +95,10 @@ fn secret_of(action: AuditAction) -> Secret {
         A::PageInviteCreated | A::PageInviteLinkRenewed | A::PageInviteRevoked => {
             Secret::PageInvite
         }
-        A::PublicLinkCreated | A::PublicLinkChanged | A::PublicLinkRenewed => Secret::Page,
+        A::PublicLinkCreated
+        | A::PublicLinkChanged
+        | A::PublicLinkRenewed
+        | A::PageVersionRestored => Secret::Page,
         A::PublicLinkEnded => Secret::EndedLink,
         A::InstanceClaimed
         | A::WorkspaceCreated

@@ -7,6 +7,7 @@ use zettel_api::{
 use super::LivePage;
 use super::announce::announce_changed;
 use super::read::read_page;
+use crate::editor::edited_by_caller;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -18,7 +19,8 @@ use crate::{Db, DbError, Refusal, Scope};
 const SET_TITLE: &str = "UPDATE pages
     SET title = $3, updated_at = CASE WHEN title = $3 THEN updated_at ELSE now() END
   WHERE workspace_id = $1 AND id = $2
-    AND ($4::text[] IS NULL OR title = ANY($4) OR title = $3)";
+    AND ($4::text[] IS NULL OR title = ANY($4) OR title = $3)
+  RETURNING old.title <> new.title";
 
 const SET_ICON: &str = "UPDATE pages SET icon = $3 WHERE workspace_id = $1 AND id = $2";
 
@@ -65,16 +67,16 @@ async fn set_title(
         let known = known.as_slice().iter().map(PageTitle::as_str);
         known.collect::<Vec<_>>()
     });
-    let changed = sqlx::query(SET_TITLE)
+    let is_edited: Option<bool> = sqlx::query_scalar(SET_TITLE)
         .bind(tx.scope().workspace_id().0)
         .bind(page.page_id().0)
         .bind(title.as_str())
         .bind(expected)
-        .execute(tx.conn())
+        .fetch_optional(tx.conn())
         .await?;
     // The page itself is there: it was read under the lock.
-    if changed.rows_affected() == 0 {
-        return Err(Refusal::TITLE_CHANGED.into());
+    if is_edited.ok_or(Refusal::TITLE_CHANGED)? {
+        edited_by_caller(tx, &[page.page_id()]).await?;
     }
     Ok(())
 }

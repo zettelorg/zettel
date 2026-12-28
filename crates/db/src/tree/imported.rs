@@ -14,6 +14,7 @@ use super::order::position_in;
 use super::position::between;
 use crate::access::list_in;
 use crate::codec::decode;
+use crate::editor::made_by_import;
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
 
@@ -103,6 +104,7 @@ pub(crate) async fn insert_import_root(
         icon: None,
     };
     let list = insert(tx, &place, draft).await?;
+    made_by_import(tx, &[id]).await?;
     announce_new(tx, [(id, list)]);
     Ok(id)
 }
@@ -164,6 +166,8 @@ pub(crate) async fn insert_imported(
     .bind(titles)
     .execute(tx.conn())
     .await?;
-    announce_new(tx, pages.iter().map(|page| page.id).zip(lists));
+    let made: Vec<PageId> = pages.iter().map(|page| page.id).collect();
+    made_by_import(tx, &made).await?;
+    announce_new(tx, made.into_iter().zip(lists));
     Ok(landed)
 }

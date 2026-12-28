@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout, timeout_at};
-use zettel_api::{Block, UserId, WorkspaceId};
+use zettel_api::{Block, PageId, UserId, WorkspaceId};
 use zettel_collab::EditName;
 use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{held, weigh, weigh_json};
@@ -191,6 +191,8 @@ pub(crate) struct ContentTurns {
     alone: Arc<Semaphore>,
     /// One for each name of a change.
     named: Lanes<([u8; 32], UserId)>,
+    /// One for each page of which something is replaced.
+    replaced: Lanes<PageId>,
 }
 
 impl Default for ContentTurns {
@@ -203,6 +205,7 @@ impl Default for ContentTurns {
             visits: Lines::new(VISITS),
             alone: Arc::new(Semaphore::new(1)),
             named: Lanes::default(),
+            replaced: Lanes::default(),
         }
     }
 }
@@ -276,6 +279,20 @@ pub(super) async fn copying(state: &AppState, account: UserId) -> Result<Turn, A
 pub(super) async fn recovering(state: &AppState, account: UserId) -> Result<Turn, AppError> {
     let until = Instant::now() + PATIENCE;
     in_time(until, state.content_turns().recoveries.line(account).turn()).await
+}
+
+/// Waits until nobody else replaces what is on this page. For the moment in which a version is kept and the room is
+/// asked: it saves the text of others meanwhile.
+///
+/// # Errors
+///
+/// `page_busy` if that takes too long.
+pub(super) async fn replacing(
+    state: &AppState,
+    page: PageId,
+) -> Result<OwnedSemaphorePermit, AppError> {
+    let lane = state.content_turns().replaced.lane(page, 1);
+    in_time(Instant::now() + PATIENCE, lane.acquire_owned()).await
 }
 
 /// Waits until nobody else makes the change with this name. The same request can come again while the first one is on

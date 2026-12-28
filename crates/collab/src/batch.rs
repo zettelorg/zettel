@@ -4,7 +4,9 @@ use std::fmt::Debug;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use zettel_api::{PageId, TokenActivityId, UserId, WorkspaceId};
+use zettel_api::{
+    ApiTokenId, AuditAction, AuditEntryId, PageId, TokenActivityId, TokenVia, UserId, WorkspaceId,
+};
 use zettel_doc::engine::ClientId;
 
 use crate::close::CloseReason;
@@ -35,6 +37,8 @@ pub struct Row {
     pub update: OriginalUpdate,
     /// `None` is the server itself.
     pub author: Option<UserId>,
+    /// `None` for somebody at a browser.
+    pub through: Option<Through>,
     pub(crate) origin: Origin,
 }
 
@@ -63,6 +67,21 @@ pub struct EditName {
     pub request: [u8; 32],
 }
 
+/// The program that edits a page for somebody: how it came in, and with which of their tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Through {
+    pub via: TokenVia,
+    pub token: ApiTokenId,
+}
+
+/// A line for the log of the workspace: what was done with the page, and by whom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoggedEdit {
+    pub entry: AuditEntryId,
+    pub action: AuditAction,
+    pub account: UserId,
+}
+
 /// What is written down about an edit in the very transaction that stores it. So it is there exactly if the edit is,
 /// whatever becomes of the server or of whoever asked.
 #[derive(Debug, Default)]
@@ -70,6 +89,9 @@ pub struct Receipt {
     pub name: Option<EditName>,
     /// The line in what programs have done. It says "done" then.
     pub line: Option<TokenActivityId>,
+    pub logged: Option<LoggedEdit>,
+    /// What the edit is made through. It is stored with each of its rows.
+    pub through: Option<Through>,
     /// Whoever asks for the same once more waits until this is dropped: then the edit is stored, or never will be.
     pub turn: Option<Box<dyn Debug + Send + Sync>>,
 }
@@ -77,7 +99,7 @@ pub struct Receipt {
 impl Receipt {
     /// Whether it says anything that has to be written down.
     pub(crate) fn is_to_store(&self) -> bool {
-        self.name.is_some() || self.line.is_some()
+        self.name.is_some() || self.line.is_some() || self.logged.is_some()
     }
 }
 

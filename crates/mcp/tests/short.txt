@@ -519,6 +519,58 @@ How many people can read a new page at the top of a space, and how many of them 
   "type": "object"
 }
 
+=== get_version
+Gets an older version of a page as blocks.
+
+Its pictures and files are still files of the page.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
+=== get_version_changes
+Compares an older version of a page with the one before it, or with the page now, block by block. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    },
+    "with": {
+      "description": "`before`, also if left out: what the version before it has become in this one. `now`: what this one has become since",
+      "enum": [
+        "before",
+        "now"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
 === get_workspace
 The workspace, and the caller's role in it.
 
@@ -808,6 +860,33 @@ Lists what the caller can see of the trash, newest first and 500 pages at a time
   "type": "object"
 }
 
+=== list_versions
+Lists up to 50 older versions of a page, newest first. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "before": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "maxLength": 48,
+      "minLength": 48,
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === move_page
 Moves a page, and everything below it, to another place. `find_tools` with this name has the rest.
 
@@ -871,6 +950,27 @@ It is like `move_page`, but it agrees that other people can see the page afterwa
     "consequence",
     "order",
     "parent"
+  ],
+  "type": "object"
+}
+
+=== read_version
+Reads an older version of a page as Markdown. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
   ],
   "type": "object"
 }
@@ -945,6 +1045,46 @@ Renames a group. `find_tools` with this name has the rest.
   },
   "required": [
     "group_id",
+    "destination",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== rename_version
+Gives an older version of a page a name, or takes the name away. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "oneOf": [
+        {
+          "description": "`null` takes the name away, which has to be said: the version may be deleted then.\nWhat somebody calls a version of a page: a single line. White space around it is removed. Two versions\nmay have the same one.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id",
     "destination",
     "name"
   ],
@@ -1032,6 +1172,32 @@ It is like `restore_page`, but it agrees that other people can see the page afte
     "page_id",
     "consequence",
     "body"
+  ],
+  "type": "object"
+}
+
+=== restore_version
+Puts the text of a page back as an older version has it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id",
+    "destination"
   ],
   "type": "object"
 }
