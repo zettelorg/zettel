@@ -48,7 +48,7 @@ fn one_that_others_could_have_a_part_in_is_refused() {
         home.path().join("file"),
         PathBuf::from("/proc"),
     ];
-    // What root makes counts as provided by root, and CI runs the tests as root. The next test has the rule itself.
+    // What root makes counts as provided by root, and in some containers root runs the tests. The next test has the rule itself.
     if fs::metadata(home.path()).unwrap().uid() != 0 {
         refused.extend(open_to_others);
     }

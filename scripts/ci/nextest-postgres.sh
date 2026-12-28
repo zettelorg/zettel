@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The nextest setup script (`[scripts.setup.postgres]` in .config/nextest.toml): runs the
-# `nextest-postgres` binary of crates/test-support, the one the `build` job compiled when CI fetched
-# it, and otherwise through cargo.
+# `nextest-postgres` binary of crates/test-support, in CI the one that the `build` job compiled, and
+# otherwise through cargo.
 #
 # `exec` in both cases: the binary watches its parent process, which has to be nextest.
 set -euo pipefail

@@ -5,11 +5,13 @@
 #   bash scripts/ci/e2e.sh              every web/e2e/*.spec.ts, and the seeding tool (scripts/dev/seed.sql)
 #   bash scripts/ci/e2e.sh smoke auth   these only, with the image as it was last built
 #
+# In CI several jobs share the first of the two: ZETTEL_SHARD=1/3 runs every third of them, from the second.
+#
 # Every spec file gets a server and an empty database of its own, so each can set the server up from
 # the start. The browser runs in a container (web/e2e/Dockerfile) in the network namespace of the
 # server: the page is at http://localhost:8080, which browsers treat as a secure origin. Nothing is
 # published on a host port and nothing is mounted, so it also works against a remote
-# (Docker-in-Docker) daemon, as CI runners provide.
+# (Docker-in-Docker) daemon.
 #
 # A spec with a web/e2e/<spec>.seed gets a server that Ana has claimed, with that many pages in it.
 # One with a web/e2e/<spec>.sql gets a claimed server too, and that file is run in its database before
@@ -32,9 +34,19 @@ if ! image_id=$(docker image inspect --format '{{.Id}}' "$image"); then
 fi
 
 specs=("$@")
+with_seed=
 if [[ ${#specs[@]} -eq 0 ]]; then
+  check_shard
+  position=0
+  # The seeding tool has the first place.
+  if in_shard "$position"; then
+    with_seed=1
+  fi
   for file in web/e2e/*.spec.ts; do
-    specs+=("$(basename "$file" .spec.ts)")
+    position=$((position + 1))
+    if in_shard "$position"; then
+      specs+=("$(basename "$file" .spec.ts)")
+    fi
   done
 fi
 for spec in "${specs[@]}"; do
@@ -194,7 +206,7 @@ SQL
 
 rm -rf web/test-results
 failed=()
-if [[ $# -eq 0 ]]; then
+if [[ -n "$with_seed" ]]; then
   echo "== seed"
   check_seed || failed+=("seed")
   docker rm --force --volumes "${run}-server-seed" >/dev/null 2>&1 || true

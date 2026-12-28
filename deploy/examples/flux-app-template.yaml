@@ -28,8 +28,6 @@ spec:
   values:
     defaultPodOptions:
       terminationGracePeriodSeconds: 15
-      imagePullSecrets:
-        - name: zettel-registry
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -46,7 +44,7 @@ spec:
         containers:
           app:
             image:
-              repository: git.example.org/perf3ct/zettel
+              repository: ghcr.io/zettelorg/zettel
               # Better one that stays, with its digest: main-1a2b3c4@sha256:…
               tag: main
             env:

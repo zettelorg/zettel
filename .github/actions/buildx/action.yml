@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-action.json
+#
+# A builder for the container image that can read and write GitHub's cache. GitHub tells only its actions where
+# that is, and `docker buildx build` in scripts/ci/image-build.sh has to know it as well.
+name: Set up buildx
+description: Makes a builder, and lets it use GitHub's cache
+
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          for (const name of ["ACTIONS_RESULTS_URL", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_CACHE_SERVICE_V2"]) {
+            core.exportVariable(name, process.env[name] ?? "");
+          }

@@ -3,13 +3,20 @@
 //!
 //! - a task is run as `run: mise run <task>` and nothing else. `mise run x || true`, a second command
 //!   or a script around it can lose the exit status;
-//! - a step has no `if:`, which could be false for good. Only `if: always()` on a set-up task is
-//!   allowed, because the statistics are wanted after a failure too;
-//! - nothing sets `shell:`, which decides what a failing command does.
-
-use std::collections::BTreeSet;
+//! - a step has no `if:`, which could be false for good. Only a step that moves files ([`MOVES_FILES`])
+//!   may have one;
+//! - nothing sets `shell:`, which decides what a failing command does;
+//! - jobs that share the tests of a gate say which part is theirs with [`SHARD`] and nothing else. A number
+//!   written by hand, and one job more or less, would leave tests out.
 
 const RUN: &str = "run: mise run ";
+/// Actions that check nothing: they only bring files to a job or take them away.
+const MOVES_FILES: &[&str] = &[
+    "uses: actions/cache/save@",
+    "uses: actions/upload-artifact@",
+];
+/// How a job of a matrix says which part of the tests is its own.
+const SHARD: &str = "ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}";
 
 /// A step's key, with the 1-based number of its line.
 #[derive(Debug, Clone, Copy)]
@@ -24,16 +31,14 @@ struct Step<'a> {
     /// The column of its `- `. Its keys are further in.
     indent: usize,
     condition: Option<Key<'a>>,
-    task: Option<&'a str>,
+    moves_files: bool,
 }
 
 impl Step<'_> {
-    /// The step's `if:`, unless it is `always()` on a set-up task.
-    fn refused_condition(&self, setup: &BTreeSet<String>) -> Option<String> {
+    /// The step's `if:`, unless the step only moves files.
+    fn refused_condition(&self) -> Option<String> {
         let condition = self.condition?;
-        let for_setup = self.task.is_some_and(|task| setup.contains(task));
-        let allowed = condition.text == "if: always()" && for_setup;
-        (!allowed).then(|| shown(condition))
+        (!self.moves_files).then(|| shown(condition))
     }
 }
 
@@ -55,13 +60,14 @@ fn key_name(text: &str) -> Option<&str> {
 
 /// Whether the line itself breaks a rule, whatever step it is in.
 fn refused_line(text: &str) -> bool {
-    key_name(text) == Some("shell") || (text.contains("mise run ") && exact_task(text).is_none())
+    key_name(text) == Some("shell")
+        || (key_name(text) == Some("ZETTEL_SHARD") && text != SHARD)
+        || (text.contains("mise run ") && exact_task(text).is_none())
 }
 
 /// Goes through the lines of a workflow, one step at a time.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Reader<'a> {
-    setup: &'a BTreeSet<String>,
     step: Option<Step<'a>>,
     found: Vec<String>,
 }
@@ -69,11 +75,7 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     /// Ends the open step, if any, and judges its `if:`.
     fn close(&mut self) {
-        let setup = self.setup;
-        let refused = self
-            .step
-            .take()
-            .and_then(|step| step.refused_condition(setup));
+        let refused = self.step.take().and_then(|step| step.refused_condition());
         self.found.extend(refused);
     }
 
@@ -95,7 +97,7 @@ impl<'a> Reader<'a> {
             self.found.push(shown(key));
         }
         if let Some(open) = &mut self.step {
-            open.task = open.task.or(exact_task(key.text));
+            open.moves_files |= MOVES_FILES.iter().any(|uses| key.text.starts_with(uses));
             if key_name(key.text) == Some("if") {
                 open.condition = Some(key);
             }
@@ -104,12 +106,8 @@ impl<'a> Reader<'a> {
 }
 
 /// Every line of the workflow that lets a gate fail unseen, or not run, as `line N: <text>`.
-pub(crate) fn loose(text: &str, setup: &BTreeSet<String>) -> Vec<String> {
-    let mut reader = Reader {
-        setup,
-        step: None,
-        found: Vec::new(),
-    };
+pub(crate) fn loose(text: &str) -> Vec<String> {
+    let mut reader = Reader::default();
     for (at, line) in text.lines().enumerate() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -130,11 +128,11 @@ pub(crate) fn loose(text: &str, setup: &BTreeSet<String>) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// The loose lines of a workflow with these steps, where `ci:stats` is the only set-up task.
+    /// The loose lines of a workflow with these steps.
     fn loose_in(steps: &str) -> Vec<String> {
         let text =
             format!("jobs:\n  a:\n    needs:\n      - b\n    if: always()\n    steps:\n{steps}");
-        loose(&text, &BTreeSet::from(["ci:stats".to_owned()]))
+        loose(&text)
     }
 
     #[test]
@@ -142,8 +140,10 @@ mod tests {
         let steps = "      - uses: actions/checkout@v7\n        with:\n          ref: x\n\
                      \x20     - run: mise run lint:ui\n        env:\n          A: b\n\
                      \x20     # - run: mise run x || true\n\
-                     \x20     - if: always()\n        run: mise run ci:stats\n\
-                     \x20     - run: mise run ci:stats\n        if: always()\n\
+                     \x20     - if: failure()\n        uses: actions/upload-artifact@v7\n\
+                     \x20     - uses: actions/cache/save@v6\n        if: github.ref == 'x'\n\
+                     \x20     - run: mise run test\n        env:\n\
+                     \x20         ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}\n\
                      \x20     - run: |\n          if [ \"$r\" != ok ]; then\n            exit 1\n          fi\n";
         assert_eq!(loose_in(steps), Vec::<String>::new());
     }
@@ -171,14 +171,20 @@ mod tests {
     }
 
     #[test]
-    fn a_condition_fails_unless_it_is_always_on_a_setup_task() {
+    fn a_condition_fails_unless_the_step_only_moves_files() {
         let cases = [
             ("      - if: false\n        run: mise run x\n", 1),
             ("      - run: mise run x\n        if: always()\n", 1),
             ("      - run: mise run x\n        \"if\": false\n", 1),
-            ("      - if: failure()\n        run: mise run ci:stats\n", 1),
             ("      - if: always()\n        uses: some/action@v1\n", 1),
-            ("      - if: always()\n        run: mise run ci:stats\n", 0),
+            (
+                "      - if: always()\n        uses: actions/cache/save@v6\n",
+                0,
+            ),
+            (
+                "      - uses: actions/cache/save@v6\n      - if: false\n        run: mise run x\n",
+                1,
+            ),
             (
                 "      - if: false\n        run: mise run x\n      - run: mise run y\n",
                 1,
@@ -195,6 +201,19 @@ mod tests {
         let step = "      - run: mise run x\n        shell: bash -c '{0} || true'\n";
         assert_eq!(loose_in(step), ["line 8: shell: bash -c '{0} || true'"]);
         let defaults = "defaults:\n  run:\n    shell: bash\njobs:\n";
-        assert_eq!(loose(defaults, &BTreeSet::new()), ["line 3: shell: bash"]);
+        assert_eq!(loose(defaults), ["line 3: shell: bash"]);
+    }
+
+    #[test]
+    fn a_part_of_the_tests_that_is_counted_by_hand_fails() {
+        for shard in [
+            "${{ matrix.shard }}/3",
+            "0/3",
+            "${{ strategy.job-index }}/3",
+        ] {
+            let step =
+                format!("      - run: mise run x\n        env:\n          ZETTEL_SHARD: {shard}\n");
+            assert_eq!(loose_in(&step), [format!("line 9: ZETTEL_SHARD: {shard}")]);
+        }
     }
 }

@@ -1,7 +1,7 @@
 {
   // Renovate policy for this repository. STANDALONE on purpose: no `local>` / `github>` preset
-  // extends beyond Renovate's own built-ins, so a fork works on any forge without access to
-  // anyone else's shared-config repo. Everything a shared preset would carry is vendored below.
+  // extends beyond Renovate's own built-ins, so a fork works without access to anyone else's
+  // shared-config repo. Everything a shared preset would carry is vendored below.
   //
   // RULE ORDER MATTERS: packageRules are applied top to bottom and a LATER matching rule wins
   // for every key it sets. The layout is therefore:
@@ -28,11 +28,9 @@
   // automergeType "pr" (not "branch"): CI runs on `pull_request`, so a bare renovate/* branch
   // never gets checks and a branch automerge would wait forever.
   //
-  // platformAutomerge false: Renovate defaults it to TRUE, which asks the forge to "merge when
-  // checks succeed" in the same call that opens the PR. Some forges (Forgejo/Gitea) treat a base
-  // branch without a protected-branch rule as "checks passed" without reading a single status
-  // and merge within seconds, CI still pending. With it false, Renovate itself verifies the
-  // statuses on every platform.
+  // platformAutomerge false: Renovate defaults it to TRUE, which asks GitHub to merge when all required
+  // checks have passed. That goes by the rules of the branch alone: without a required check there is
+  // nothing to wait for. With it false, Renovate itself reads every status, whatever the rules say.
   automergeType: "pr",
   platformAutomerge: false,
 
@@ -52,7 +50,8 @@
   // checks this literal against that number, so change both together.
   minimumReleaseAge: "3 days",
 
-  // Each pull request is a full CI run, and all of them share a few runners with the work on main.
+  // Each pull request is a full CI run of two dozen jobs, and GitHub runs twenty at once for the whole
+  // organisation.
   prConcurrentLimit: 4,
 
   // Refresh transitive deps in Cargo.lock / pnpm-lock.yaml once a month.
@@ -245,15 +244,6 @@
       overridePackageName: "bjw-s-labs/helm-charts",
       extractVersion: "^common-(?<version>.+)$",
       semanticCommitScope: "helm",
-      automerge: false,
-    },
-
-    {
-      // The actions of the Claude review, loaded by full URL. They hold its tokens, and the review
-      // skips Renovate's pull requests, so no check ever runs a new version before it is merged.
-      description: "Actions of the Claude review: always reviewed by a human",
-      matchManagers: ["github-actions"],
-      matchDepNames: ["/^https:/"],
       automerge: false,
     },
 

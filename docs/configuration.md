@@ -72,10 +72,6 @@ Settings are below `env` in your values, one line for each. A secret is never wr
 
 ```yaml
 # my-values.yaml
-defaultPodOptions:
-  imagePullSecrets:
-    - name: zettel-registry
-
 controllers:
   zettel:
     containers:
@@ -146,9 +142,6 @@ spec:
     kind: OCIRepository
     name: zettel
   values:
-    defaultPodOptions:
-      imagePullSecrets:
-        - name: zettel-registry
     controllers:
       zettel:
         containers:

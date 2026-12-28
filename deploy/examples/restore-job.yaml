@@ -26,8 +26,6 @@ spec:
         fsGroup: 70
         seccompProfile:
           type: RuntimeDefault
-      imagePullSecrets:
-        - name: zettel-registry
       # One after the other, and nothing goes on after a failure.
       initContainers:
         - name: load

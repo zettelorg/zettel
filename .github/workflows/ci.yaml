@@ -1,0 +1,392 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+#
+# CI, on GitHub Actions and GitHub's own runners. docs/ci.md describes the jobs, the caches and what is
+# published.
+#
+# EVERY GATE IS A ONE-LINE MISE TASK STEP. The commands live in .mise/config.toml, nowhere else,
+# and the set of tasks this file runs must equal `[tasks.ci].depends` there, plus the few set-up tasks
+# (`ci:*`) that `ci:parity` lists. The `ci:parity` task (itself a gate below) fails the
+# build if they drift in either direction. Adding a gate means adding the task, one step here, and
+# one entry in `[tasks.ci].depends`. (Comments in this file avoid spelling out the step syntax,
+# because the parity check greps for it.) The same check requires every job holding such a step to be
+# in the `ci` job's `needs` and in its result loop, and refuses continue-on-error anywhere here: each
+# would let a gate fail without failing the required check. A job that publishes comes after `ci` instead,
+# and the check wants it to need `ci`, to run for main or a release alone, and to have no gate.
+#
+# Gates that take long are shared between jobs that run at once: `strategy.job-index` says which part of the
+# tests a job runs, so to have more jobs, add numbers to `part`, and to have fewer, take some away.
+#
+# Nothing here has a secret. The token of a run can only read, but for the one job that publishes, and a pull
+# request from a fork gets no other.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    # Releases (cliff.toml).
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per PR (newer pushes cancel older ones). A push to main is a group of its own, by its
+  # commit: in a shared group a third push cancels the one that waits, cancel-in-progress or not, and
+  # that commit would never get a verdict. The tag of a release has another name for the same commit.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && format('{0}-{1}', github.ref_name, github.sha)) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental compilation only pays off across repeated local builds.
+  CARGO_INCREMENTAL: 0
+  # A backtrace names functions, but no lines. A panic and a failed assertion say their line anyway. With line
+  # tables the tests are several times the size, and every job that runs them has to get them.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # A job names its tools. Without this, the first task would install all of them.
+  MISE_AUTO_INSTALL: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+jobs:
+  lint:
+    name: Lint + ratchets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: >-
+            rust actionlint shellcheck aqua:zizmorcore/zizmor aqua:helm/helm aqua:yannh/kubeconform
+            aqua:mikefarah/yq aqua:EmbarkStudios/cargo-deny aqua:nextest-rs/nextest/cargo-nextest
+          compiled: lint
+      - run: mise run lint:workflows
+      - run: mise run lint:shell
+      - run: mise run lint:helm
+      - run: mise run ratchet:lines
+      - run: mise run ratchet:suppressions
+      - run: mise run ratchet:complexity
+      - run: mise run ratchet:pins
+      - run: mise run ratchet:sql
+      - run: mise run ci:parity
+      - run: mise run ratchet:test
+      - run: mise run check:lock
+      - run: mise run check:deny
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust
+          compiled: clippy
+      - run: mise run lint:rust
+
+  docs:
+    name: Docs + generated files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust
+          compiled: docs
+      - run: mise run check:gen
+      - run: mise run check:docs
+
+  build:
+    name: Build the Rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Not in target/, which the cache takes as it is.
+      ZETTEL_TEST_ARCHIVES: /tmp/zettel-tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust aqua:nextest-rs/nextest/cargo-nextest
+          compiled: tests
+      - run: mise run ci:tests:build
+      - name: Hand them to the jobs that run them
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests
+          path: /tmp/zettel-tests
+          if-no-files-found: error
+          # They are compressed.
+          compression-level: 0
+          retention-days: 3
+
+  test:
+    name: Rust tests
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    env:
+      ZETTEL_TEST_ARCHIVES: /tmp/zettel-tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: aqua:nextest-rs/nextest/cargo-nextest
+      - name: Get the tests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests
+          path: /tmp/zettel-tests
+      - run: mise run test:rust
+        env:
+          ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
+
+  web-test:
+    name: Web tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust node pnpm
+          compiled: find
+      - run: mise run test:ui
+        env:
+          ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
+
+  web:
+    name: Web UI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Rust for `fmt:check`, and for the title search, which is WebAssembly.
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust node pnpm oxfmt
+          compiled: find
+      - run: mise run fmt:check
+      - run: mise run lint:ui
+      - run: mise run check:types
+      - run: mise run build:ui
+      - run: mise run check:bundle
+      - run: mise run lint:renovate
+
+  image:
+    name: Container image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: aqua:mikefarah/yq
+      - name: Set up buildx
+        uses: $/.github/actions/buildx
+      - id: build
+        run: mise run build:image
+        env:
+          ZETTEL_LAYER_CACHE: read
+      - name: Hand it to the jobs that test it, and to the one that publishes it
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: target/image
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # What main has built, for the image of the next pull request. It is no gate and nobody waits for it, so it
+  # begins when no other job needs the runner.
+  layers:
+    name: Layer cache
+    needs: ci
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+      - name: Set up buildx
+        uses: $/.github/actions/buildx
+      - run: mise run ci:image:layers
+
+  browser:
+    name: Browser tests
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    env:
+      ZETTEL_IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: aqua:mikefarah/yq
+      - name: Get the image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: target/image
+      - run: mise run test:e2e
+        env:
+          ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
+      - name: Keep the screenshots and traces of what failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-tests-${{ matrix.part }}
+          path: web/test-results
+          retention-days: 7
+
+  operate:
+    name: Backup, restore and publishing
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ZETTEL_IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: aqua:docker/compose aqua:mikefarah/yq aqua:helm/helm aqua:google/go-containerregistry
+      - name: Get the image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: target/image
+      - run: mise run test:publish
+      - run: mise run test:restore
+
+  # The single required status check. `if: always()` so it reports (red) even when a dependency
+  # failed or was cancelled: GitHub takes a required check that was skipped for one that has passed.
+  ci:
+    name: CI
+    needs: [lint, clippy, docs, build, test, web, web-test, image, browser, operate]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All jobs succeeded
+        env:
+          LINT: ${{ needs.lint.result }}
+          CLIPPY: ${{ needs.clippy.result }}
+          DOCS: ${{ needs.docs.result }}
+          BUILD: ${{ needs.build.result }}
+          TEST: ${{ needs.test.result }}
+          WEB: ${{ needs.web.result }}
+          WEB_TEST: ${{ needs.web-test.result }}
+          IMAGE: ${{ needs.image.result }}
+          BROWSER: ${{ needs.browser.result }}
+          OPERATE: ${{ needs.operate.result }}
+        run: |
+          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST image=$IMAGE browser=$BROWSER operate=$OPERATE"
+          echo "$all"
+          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$IMAGE" "$BROWSER" "$OPERATE"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::a CI job did not succeed ($all)"
+              exit 1
+            fi
+          done
+
+  # Pushes the image that the jobs above have tested, and the chart for it. It builds nothing, and is the only
+  # job that may write anything to GitHub.
+  publish:
+    name: Publish the image and the Helm chart
+    needs: [ci, image]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ZETTEL_IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      # With the whole history: the tags of releases, and which commit comes after which.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: aqua:helm/helm aqua:mikefarah/yq aqua:google/go-containerregistry
+      - name: Get the image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: target/image
+      - run: mise run publish:image
+        env:
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}
+      - run: mise run publish:chart
+        env:
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}

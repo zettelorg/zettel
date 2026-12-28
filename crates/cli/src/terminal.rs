@@ -1,7 +1,7 @@
 //! Asking the person at the terminal. Questions go to standard error, so they never end up in a result.
 
 use std::io::{self, BufRead as _, IsTerminal as _, Read as _, Write as _};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use rustix::termios::{
     LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
@@ -75,6 +75,9 @@ fn ask(question: &str) -> io::Result<()> {
 /// Says that something is about to be hidden, for whoever waits for signals.
 pub(crate) static HIDES: Notify = Notify::const_new();
 
+/// Set once somebody waits for them. A signal that came before that would end the program with nothing put back.
+pub(crate) static LISTENS: OnceLock<()> = OnceLock::new();
+
 /// What the terminal was like before something was hidden. Whoever ends the program needs it too.
 static BEFORE: Mutex<Option<Termios>> = Mutex::new(None);
 
@@ -93,6 +96,7 @@ impl Hidden {
         quiet.special_codes[SpecialCodeIndex::VMIN] = 1;
         quiet.special_codes[SpecialCodeIndex::VTIME] = 0;
         HIDES.notify_one();
+        LISTENS.wait();
         *kept() = Some(before);
         tcsetattr(&stdin, OptionalActions::Now, &quiet)?;
         Ok(Self)

@@ -2,7 +2,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type BrowserContext, expect, request, test, type Page } from "@playwright/test";
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  request,
+  test,
+  type Page,
+} from "@playwright/test";
 
 import {
   call,
@@ -15,10 +22,10 @@ import {
   setupLink,
   whoAmI,
   workspaceId,
-} from "./support/app.ts";
-import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./support/axe.ts";
-import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace } from "./support/pages.ts";
-import { ana, type Made, type Screen, screens } from "./support/screens.ts";
+} from "./app.ts";
+import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./axe.ts";
+import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace } from "./pages.ts";
+import { ana, type Made, type Screen, screens } from "./screens.ts";
 
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
 const gus = { name: "Gus", email: "gus@example.org", password: "only here for the menu" };
@@ -26,6 +33,19 @@ const dan = { name: "Dan", email: "dan@example.org", password: "gone before the 
 const eve = { name: "Eve", email: "eve@example.org", password: "disabled for a while" };
 
 const W = "/api/workspaces/{workspace_id}";
+
+/**
+ * Looking at all screens takes minutes, so four spec files share them, and CI looks at four at once. Every
+ * screen is in one of the parts: `tooling/screens.test.ts` fails if a part has no file.
+ */
+export const parts = ["outside", "pages", "settings", "tokens"] as const;
+type Part = (typeof parts)[number];
+
+function partOf({ route }: Screen): Part {
+  if (!route.startsWith("/w/")) return "outside";
+  if (!route.startsWith("/w/$slug/settings/")) return "pages";
+  return route === "/w/$slug/settings/tokens" ? "tokens" : "settings";
+}
 
 type Who = NonNullable<Screen["who"]> | "ana";
 type Session = Awaited<ReturnType<BrowserContext["storageState"]>>;
@@ -143,8 +163,8 @@ async function importInto(
   await program.dispose();
 }
 
-test("the setup screen, and everything that the others show", async ({ page, browser }) => {
-  test.setTimeout(120_000);
+/** The first test of each part: a server with everything on it that the others show. */
+async function makeWorld({ page, browser }: { page: Page; browser: Browser }): Promise<void> {
   await page.goto(setupLink());
   await expect(page.getByRole("heading", { level: 1, name: "Set up Zettel" })).toBeVisible();
   await expectAccessibleAtEverySize(page);
@@ -184,7 +204,7 @@ test("the setup screen, and everything that the others show", async ({ page, bro
   for (const other of [bobs, guests, dans, eves]) await other.context().close();
   const all: World = { sessions, made: { ...made, reset: pathOf(read(reset.body, "url")) } };
   writeFileSync(world, JSON.stringify(all));
-});
+}
 
 const isWorld = (value: unknown): value is World =>
   typeof value === "object" && value !== null && "sessions" in value && "made" in value;
@@ -199,20 +219,31 @@ function readWorld(): World {
 const idIn = (address: string) =>
   (address.split("/").at(-1) ?? "").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 
-for (const screen of screens) {
-  const { route, name, who = "ana", address, open, part } = screen;
-  test(`${route}${name === undefined ? "" : `, ${name}`}`, async ({ browser }) => {
-    const { sessions, made } = readWorld();
-    for (const size of sizes) {
-      const page = await newPerson(browser, { storageState: sessions[who], viewport: size });
-      await page.goto(address?.(made) ?? route.replace("$slug", "family"));
-      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      if (open !== undefined) await expect(await open(page)).toBeVisible();
-      // Nothing is still on its way: a screen that waits shows less than there is.
-      await expect(page.getByRole("status", { name: /^Loading/ })).toHaveCount(0);
-      await expectFits(page);
-      await expectAccessible(page, part);
-      await page.context().close();
-    }
+async function look(browser: Browser, screen: Screen): Promise<void> {
+  const { route, who = "ana", address, open, part } = screen;
+  const { sessions, made } = readWorld();
+  for (const size of sizes) {
+    const page = await newPerson(browser, { storageState: sessions[who], viewport: size });
+    await page.goto(address?.(made) ?? route.replace("$slug", "family"));
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    if (open !== undefined) await expect(await open(page)).toBeVisible();
+    // Nothing is still on its way: a screen that waits shows less than there is.
+    await expect(page.getByRole("status", { name: /^Loading/ })).toHaveCount(0);
+    await expectFits(page);
+    await expectAccessible(page, part);
+    await page.context().close();
+  }
+}
+
+/** The tests of a spec file: whether everybody can use the screens of this part. */
+export function lookAtScreens(wanted: Part): void {
+  test("the setup screen, and everything that the others show", async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    await makeWorld({ page, browser });
   });
+  for (const screen of screens.filter((it) => partOf(it) === wanted)) {
+    const { route, name } = screen;
+    test(`${route}${name === undefined ? "" : `, ${name}`}`, ({ browser }) =>
+      look(browser, screen));
+  }
 }

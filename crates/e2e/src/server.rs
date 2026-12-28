@@ -18,6 +18,7 @@ use zettel_test_support::shell::Ran;
 use crate::output::Output;
 use crate::port::free_address;
 use crate::programs::program;
+use crate::until::patience;
 
 /// Docker kills a container that has not stopped after this long.
 const STOP_LIMIT: Duration = Duration::from_secs(10);
@@ -130,7 +131,7 @@ impl Settings {
     /// Fails if it does not, or is killed.
     pub async fn run(&self, arguments: &[&str]) -> Result<Ran> {
         let mut command = self.command()?;
-        let ended = tokio::time::timeout(2 * STOP_LIMIT, command.args(arguments).output()).await;
+        let ended = tokio::time::timeout(patience(), command.args(arguments).output()).await;
         let output = ended.context("it did not end")??;
         Ok(Ran {
             code: output.status.code().context("it was killed")?,
