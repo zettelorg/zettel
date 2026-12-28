@@ -33,7 +33,9 @@
 //! word and `**`, and behind a link that would otherwise be a block. Inside a link to a page it
 //! says that the text is the author's own, even if it is the title of the page.
 //!
-//! No other HTML means anything. It becomes text, and as text it is written.
+//! No other HTML means anything. It becomes text, and as text it is written: a `<` of a page's text is
+//! `&lt;`, and a `&` that could begin the name of a character is `&amp;`. The older kinds of Markdown read
+//! those as text too, and know no backslash before either.
 //!
 //! The line of a toggle stands inside of HTML, where whoever reads Markdown takes nothing for Markdown and no
 //! backslash counts. So its Markdown is written there as HTML writes text, `&amp;`, `&lt;` and `&gt;`, and

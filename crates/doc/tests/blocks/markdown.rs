@@ -109,7 +109,7 @@ fn toggles() {
             (2, paragraph("h")),
             (0, bulleted("i")),
         ]),
-        "<details><summary>a \\&lt;b&gt; \\*c\\*</summary>\n\nd\n\n<details><summary>e</summary>\n\n\
+        "<details><summary>a &amp;lt;b&gt; \\*c\\*</summary>\n\nd\n\n<details><summary>e</summary>\n\n\
          </details>\n\n</details>\n\n- f\n\n  <details><summary>g</summary>\n\n  h\n\n  \
          </details>\n\n- i\n",
     );
@@ -341,10 +341,13 @@ fn text_stays_text() {
         ("[ ] a", "\\[ \\] a\n"),
         ("a_b _c_ d", "a_b \\_c\\_ d\n"),
         ("a * b", "a \\* b\n"),
-        ("R&D &amp; &#35; &", "R\\&D \\&amp; \\&#35; \\&\n"),
+        (
+            "R&D &amp; &#35; & b &",
+            "R&amp;D &amp;amp; &amp;#35; & b &amp;\n",
+        ),
         (
             "<script>alert(1)</script>",
-            "\\<script>alert(1)\\</script>\n",
+            "&lt;script>alert(1)&lt;/script>\n",
         ),
         ("a@b.c https://example.org", "a@b.c https://example.org\n"),
         ("    a  ", "&#32;   a &#32;\n"),
