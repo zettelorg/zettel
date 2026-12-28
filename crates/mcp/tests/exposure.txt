@@ -81,8 +81,8 @@ list_guest_invites               Refused  read     no: RefusesTokens  -
 create_guest_invite              Refused  share    no: RefusesTokens  -
 revoke_guest_invite              Refused  share    no: RefusesTokens  -
 renew_guest_invite_link          Refused  share    no: RefusesTokens  -
-read_page                        Read     read     listed             in a space
-write_page                       Write    change   listed             in a space
+read_page                        Read     read     core               in a space
+write_page                       Write    change   core               in a space
 move_page                        Write    change   core               in a space
 get_page_recovery                Read     read     listed             in a space
 restore_page                     Write    change   listed             in a space
@@ -93,7 +93,7 @@ untag_page                       Write    change   listed             in a space
 trash_page                       Write    change   core               in a space
 record_page_visit                Refused  change   no: RefusesTokens  -
 list_recent_pages                Read     read     core               in a space
-search_pages                     Read     read     listed             in a space
+search_pages                     Read     read     core               in a space
 rebuild_search                   Admin    change   by name            -
 get_search_state                 Admin    read     listed             -
 list_spaces                      Read     read     core               in a space

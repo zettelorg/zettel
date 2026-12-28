@@ -6,6 +6,7 @@ use zettel_tools::{Caller, Reached, Tool, Tools};
 
 use crate::finder;
 use crate::options::{Options, Shown};
+use crate::short::in_short;
 
 /// What `tools/list` answers: always in the same order, and by token and address alone.
 pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<Definition> {
@@ -15,18 +16,29 @@ pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<De
     };
     let offered = tools.all().iter().filter(|tool| tool.is_for(caller));
     let mut listed: Vec<_> = offered.filter(is_shown).map(define).collect();
-    match options.tools {
-        Shown::All => {}
-        Shown::Core => listed.extend(finder::definitions(caller)),
-    }
+    listed.extend(finder::definitions(tools, caller, options.tools));
     listed.sort_by(|one, other| one.name.cmp(&other.name));
     listed
 }
 
+/// Usual enough to be in every list, but few conversations need them, and what they take is long.
+const USUAL_IN_SHORT: [&str; 2] = ["change_page", "move_page"];
+
+/// Whether a list has everything about a tool. Those are for searching, reading, writing and making pages.
+fn is_whole(tool: &Tool) -> bool {
+    tool.reached() == Reached::InCore && !USUAL_IN_SHORT.contains(&tool.name())
+}
+
+/// A tool as it is in a list: whole, or in short.
 pub(crate) fn define(tool: &Tool) -> Definition {
-    let (name, text) = (tool.name().to_owned(), tool.text().to_owned());
+    let (text, schema) = if is_whole(tool) {
+        (tool.text().to_owned(), tool.schema().clone())
+    } else {
+        in_short(tool)
+    };
     let hints = hints(tool.effect(), is_repeatable(tool.route()));
-    let definition = Definition::new(name, text, tool.schema().clone()).with_annotations(hints);
+    let name = tool.name().to_owned();
+    let definition = Definition::new(name, text, schema).with_annotations(hints);
     match tool.reached() {
         Reached::InCore | Reached::ByFinding => definition,
         Reached::ByName => definition.with_meta(a_person_decides()),

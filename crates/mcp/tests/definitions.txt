@@ -820,16 +820,16 @@ recovered first.
 }
 
 === find_tools
-Finds more tools of Zettel by what they do: members, groups, the trash, who can see a page, and more.
+Finds tools of Zettel by what they do, also the trash and who can see a page, or tells everything about one by its name.
 
-The answer has up to 8 of them, each with what it does, its arguments, and how to call it.
+There are tools about: audit, favorites, files, groups, invites, members, pages, search, sharing, spaces, tags, tokens, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "query": {
-      "description": "What you want to do, in a few English words",
+      "description": "What you want to do, in a few English words, or names of tools",
       "type": "string"
     }
   },

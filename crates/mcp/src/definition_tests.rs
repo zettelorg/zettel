@@ -62,27 +62,66 @@ fn how_every_route_is_exposed_is_written_down() {
     is_as_committed("exposure.txt", &lines);
 }
 
-/// What a model reads, and what a person reads who approves a call.
+fn written_down(definition: Definition, schema: &Value) -> String {
+    let hints = serde_json::to_string(&definition.annotations).unwrap();
+    let (name, about) = (&definition.name, definition.description.unwrap_or_default());
+    let mut text = format!("=== {name}\n{about}\n\n{hints}\n");
+    if let Some(meta) = definition.meta {
+        writeln!(text, "{}", Value::Object(meta.0)).unwrap();
+    }
+    writeln!(text, "{schema:#}\n").unwrap();
+    text
+}
+
+/// What there is to know about each tool, as `find_tools` tells it, and the tools of this crate.
 #[test]
 fn every_definition_is_written_down() {
     let tools = tools();
-    let mut text = String::new();
-    let definitions = tools.all().iter().map(define);
-    let mut definitions: Vec<_> = definitions
-        .chain(finder::definitions(&caller(TokenScope::Admin)))
+    let mut texts: Vec<_> = finder::definitions(&tools, &caller(TokenScope::Admin), Shown::Core)
+        .map(|finder| {
+            let schema = Value::Object((*finder.input_schema).clone());
+            (finder.name.to_string(), written_down(finder, &schema))
+        })
         .collect();
-    definitions.sort_by(|one, other| one.name.cmp(&other.name));
-    for definition in definitions {
-        let hints = serde_json::to_string(&definition.annotations).unwrap();
-        let schema = Value::Object((*definition.input_schema).clone());
-        let (name, about) = (&definition.name, definition.description.unwrap_or_default());
-        writeln!(text, "=== {name}\n{about}\n\n{hints}").unwrap();
-        if let Some(meta) = definition.meta {
-            writeln!(text, "{}", Value::Object(meta.0)).unwrap();
-        }
-        writeln!(text, "{schema:#}\n").unwrap();
-    }
+    texts.extend(tools.all().iter().map(|tool| {
+        let mut definition = define(tool);
+        definition.description = Some(tool.text().to_owned().into());
+        let schema = Value::Object(tool.schema().as_ref().clone());
+        (tool.name().to_owned(), written_down(definition, &schema))
+    }));
+    texts.sort();
+    let text: String = texts.into_iter().map(|(_, text)| text).collect();
     is_as_committed("definitions.txt", &text);
+}
+
+/// The same tools as a list shows them that has them in short.
+#[test]
+fn every_tool_in_short_is_written_down() {
+    let mut text = String::new();
+    for tool in tools().all() {
+        if !is_whole(tool) {
+            let definition = define(tool);
+            let schema = Value::Object((*definition.input_schema).clone());
+            text += &written_down(definition, &schema);
+        }
+    }
+    is_as_committed("short.txt", &text);
+}
+
+/// A route that is new adds one tool in short to the longest list, and no more than this.
+const MOST_OF_ONE: usize = 1100;
+
+/// So whoever adds a route hears that its first sentence or its plain arguments are too long, and not that there is
+/// no room for it.
+#[test]
+fn no_tool_in_short_is_long() {
+    for tool in tools().all() {
+        if !is_whole(tool) {
+            let size = serde_json::to_string(&define(tool)).unwrap();
+            let size = size.chars().count();
+            assert!(size <= MOST_OF_ONE, "{}: {size}", tool.name());
+        }
+    }
 }
 
 /// `tools/list`, for every kind of token and both options.
@@ -120,6 +159,11 @@ fn every_list_is_written_down() {
 }
 
 /// Every token that lists them pays for it in each conversation.
+///
+/// If the longest list is full one day, there are too many tools to choose from, however short each is. Then those
+/// that hardly anybody needs, such as the ones for running a workspace, leave the list of `all` and are found and run
+/// as those of `core` are. Do not cut a description for it.
+/// In the usual list of an admin only those that share or delete for good are added.
 #[test]
 fn the_lists_stay_small() {
     let tools = tools();
@@ -127,14 +171,16 @@ fn the_lists_stay_small() {
         let listed = listed(&tools, &caller(scope), options);
         serde_json::to_string(&listed).unwrap().chars().count()
     };
+    // The usual tools are most of it, and are chosen one by one (`MAX_CORE`). More tokens add those that only their
+    // own name reaches.
     let core = size(TokenScope::Write, CORE);
-    assert!(core < 13_000, "{core}");
-    let all = size(TokenScope::Admin, ALL);
-    assert!(all < 60_000, "{all}");
+    assert!(core < 15_500, "{core}");
+    let core = size(TokenScope::Full, CORE);
+    assert!(core < 24_000, "{core}");
     let core = size(TokenScope::Admin, CORE);
     assert!(core < 30_000, "{core}");
-    let core = size(TokenScope::Full, CORE);
-    assert!(core < 25_000, "{core}");
+    let all = size(TokenScope::Admin, ALL);
+    assert!(all < 60_000, "{all}");
 }
 
 #[test]

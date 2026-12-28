@@ -7,6 +7,8 @@
 //! **It decides about no permission.** Which tools a client sees, and in which words, is decided here. Whether
 //! a call is allowed is decided where it is for everybody else, by the route.
 //!
+//! - A list has the usual tools with all that can be said about them, and the others in short (`short.rs`), so
+//!   that it does not grow with every route as long as its description.
 //! - What shares or deletes for good is reached only by its own name (`definition.rs`, `finder.rs`).
 //! - An answer can have many megabytes. It is written into what the protocol puts around it while it is sent
 //!   (`envelope.rs`).
@@ -18,6 +20,7 @@ mod icon;
 mod instructions;
 mod options;
 mod serve;
+mod short;
 #[cfg(test)]
 mod testing;
 

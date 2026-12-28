@@ -10,7 +10,7 @@ mod killed;
 mod measure;
 mod people;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use zettel_api::{
     Import, ImportId, ImportStatus, PageId, ParentRef, StartImport, TagName, UnlinkedChoice,
 };
@@ -100,16 +100,24 @@ async fn start_with(
     Ok(root_page_id)
 }
 
-/// Waits for its end, also while the database is away.
+/// Waits for its end, also while the database is away, and for as long as it gets on: how long all of it takes says
+/// more about the machine than about the import. The runner has a limit for the whole test.
 async fn done(who: &Member, import: ImportId) -> Result<()> {
-    until("the import is done", async || {
-        match status(who, import).await {
-            Ok(ImportStatus::Done { .. }) => Ok(true),
-            Ok(ImportStatus::Running { .. }) | Err(CallError::Refused(_)) => Ok(false),
-            other => bail!("{other:?}"),
-        }
-    })
-    .await
+    let (mut pages, mut is_done) = (None, false);
+    while !is_done {
+        until("the import has more pages, or is done", async || {
+            match status(who, import).await {
+                Ok(ImportStatus::Done { .. }) => is_done = true,
+                Ok(ImportStatus::Running { done, .. }) if pages != Some(done) => pages = Some(done),
+                Ok(ImportStatus::Running { .. }) | Err(CallError::Refused(_)) => return Ok(false),
+                other => bail!("{other:?}"),
+            }
+            Ok(true)
+        })
+        .await
+        .with_context(|| format!("it had {pages:?} pages"))?;
+    }
+    Ok(())
 }
 
 /// A second workspace on the stage, with an import that nobody disturbs.
