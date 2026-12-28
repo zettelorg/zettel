@@ -1,7 +1,7 @@
 # Export
 
 Everything that you can open leaves Zettel as files in one ZIP: the whole workspace, one space, or a page with the pages below it.
-The pages are Markdown, or HTML that every browser opens, in folders like the tree, with their pictures and files beside them. A
+The pages are Markdown, or HTML that every browser opens, in folders like the tree, each with a folder for its pictures and files. A
 folder `zettel/` has what neither of them can say, so that Zettel can read an export back without loss. It does not do that yet:
 this page describes the format, so that it can, and so that other programs can read it.
 
@@ -14,16 +14,30 @@ this page describes the format, so that it can, and so that other programs can r
 - **By the API:** `GET /api/workspaces/{workspace_id}/export`, `…/spaces/{space_id}/export` and `…/pages/{page_id}/export`, each
   with `?format=markdown` or `?format=html`. A token needs the scope `read`.
 
+| What is exported             | Who may                                                          |
+| ---------------------------- | ---------------------------------------------------------------- |
+| the workspace                | every member, guests too: each gets the pages that they can open |
+| a space                      | full members who can open the space, and no guest                |
+| a page with what is below it | whoever can open the page                                        |
+
 **An export has the pages that its reader can open, and says nothing of any other.** An admin who exports a workspace does not get the
 private pages of other people. A guest gets the pages that were shared with them. A token for one space gets that space. A page whose
-access was taken away while the export ran is not in it, and somebody who has left the workspace meanwhile gets no more of it: the
-connection ends. Pages in the trash and older versions of a page are not exported. Somebody who reads a page by a public link cannot
-export it.
+access was taken away while the export ran is not in it. Pages in the trash and older versions of a page are not exported. Somebody
+who reads a page by a public link cannot export it.
+
+**Whoever is no longer let in gets no further page.** With each page the server asks again whether the session or the token that began
+the export is still good, and what role its owner has. Once the session has ended, the token is revoked, the account is disabled, or
+its owner has left the workspace or has a lower role than at the beginning, such as a member who became a guest, the connection ends.
+What has arrived then has no directory and no `zettel/export.json`, so no program opens it, and it names no page that was still to
+come. The log of the server says `an export ended early`, and why.
 
 The archive is written while it is sent, page by page, so a workspace of any size needs little memory. The answer has no length,
 and **it is whole only if its last entry is `zettel/export.json`**. A download that broke off has no directory, and no program opens
 it. One export runs at a time for an account, and four on a server; whoever comes after that waits ten seconds and is then told to
-come back. [limits.md](limits.md#exports) says how many pages a server can export at once.
+come back. A reader who takes less than 16 KiB a second loses the connection, and so does an export after twelve hours.
+[limits.md](limits.md#exports) has these numbers, and how many pages a server can export at once. A link on another site begins no
+export in the browser of somebody who is signed in: it would take their turn, so it is refused with the status 403 and the code
+`cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
 
 ## What is in it
 
@@ -31,10 +45,13 @@ come back. [limits.md](limits.md#exports) says how many pages a server can expor
 Family.zip
 ├── General/                      a space: only an export of a workspace has this level
 │   ├── Trip.md                   a page (Trip.html as HTML)
-│   └── Trip/                     what belongs to it: the pages below it, and its pictures and files
-│       ├── Packing list.md
-│       └── map.png
+│   └── Trip/                     what belongs to it
+│       ├── Packing list.md       a page below it
+│       └── _files/               its pictures and files, and never a page
+│           ├── map.png
+│           └── chart.svg.txt     a file that a browser would run
 ├── Shared with me/               pages whose space the reader cannot open
+├── Further down/                 only if a page is too far down for its path
 ├── index.html                    as HTML only: the tree, with a link to every page
 ├── Left out.txt                  only if something is missing
 └── zettel/                       for Zettel
@@ -51,25 +68,52 @@ A name is made from the title of a page, or from the name of a file, so that eve
 
 - It is in Unicode NFC. Each of `< > : " / \ | ? *`, every control character and every character that turns text around becomes
   `_`. White space becomes single spaces, and dots and spaces at both ends go.
-- It has at most 80 characters and 200 bytes. A file keeps its ending.
-- A name that shows nothing is `Untitled`. A name that Windows keeps for a device (`CON`, `NUL`, `COM1`, …) gets a `_`.
-- Two names in one folder never differ only in case. The second `Plan` is `Plan 2`, the third `Plan 3`. Pages come first, in their
-  order, then files.
+- It has at most 80 units of UTF-16, which is how Windows and macOS count: one for most characters, two for an emoji. And it has
+  at most 200 bytes. A file keeps its ending.
+- A name that shows nothing is `Untitled`. A name that Windows keeps for a device (`CON`, `NUL`, `COM1`, `CONIN$`, `CLOCK$`, …)
+  gets a `_`.
+- Two names in one folder never differ only in case, in the form of their letters or in their accents: `Straße` and `STRASSE` are
+  one name by this rule, `ﬁle` and `file`, `Café` and `Cafe`. That is more than any file system takes for the same. The second
+  `Plan` is `Plan 2`, the third `Plan 3`. Pages come first, in their order.
 
 Names in the archive are UTF-8 with `/` between folders. None is absolute and none has `..`. The true title of a page is in its
 Markdown, in its HTML and in its file for Zettel.
+
+### Paths
+
+**A whole path has at most 200 units of UTF-16**, however deep the tree is and however long its titles are. Windows takes 259 for a
+path in most programs, from the letter of the drive on, so 59 are left for the folder that an archive is unpacked in. In bytes a
+path has at most 600, which is less than the 1,023 of macOS and the 4,095 of Linux. A lower number would leave nothing of a title
+a few folders down.
+
+A name gets the room that the folders above it have left, so a long title far down is cut shorter than one at the top, to no less
+than 24 units. A page for which even that is not left goes to the folder `Further down/` at the top, and the pages below it follow
+it there. Nothing is left out for its depth. Where a page belongs is in its file for Zettel: `parent_id` is the page above it in
+the tree, and `title` is the whole title.
+
+### Files of a page
+
+The pictures and files of a page are in the folder `_files` of the folder that has the page's name: `Trip/_files/map.png` for
+`Trip.md`. No page is in such a folder and none is called so, so a file is never where a link leads to a page.
+
+**A file that a browser would run when somebody opens it from a disk has `.txt` after its name**: `chart.svg.txt`. Those are files
+whose names end in `.htm`, `.html`, `.shtml`, `.xht`, `.xhtml`, `.svg`, `.svgz`, `.xml`, `.xsl`, `.xslt`, `.mht`, `.mhtml` or
+`.hta`. Its bytes are unchanged, so take the last `.txt` away to have the file as it was. Its true name is `name` in `files` of
+the page's file for Zettel. A page of the export links to such a file as something to download, and never shows it as a picture.
 
 ### Markdown
 
 A file begins with what other programs call front matter: YAML between two lines of `---`, with `title`, `icon`, `aliases` (the
 other names of the page), `tags` (their names), `created` and `updated`. Every value is written as JSON, which YAML reads as the
-same value, so a title is never taken for a number or a date. The text follows as `GET …/pages/{page_id}/markdown` gives it, with
+same value, so a title is never taken for a number or a date. Each of `<`, `>`, `&`, `[` and `]` in a value is written as JSON
+writes any character by its number, `\u003c` for `<`, so a program that shows these lines as text finds no HTML and no link in a
+title or the name of a tag. The text follows as `GET …/pages/{page_id}/markdown` gives it, with
 these addresses:
 
 | A link to                                                | is written as                                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | a page in the archive                                    | the relative path from this file, percent-encoded: `[Plan](../Work/Plan.md)`   |
-| a picture or a file of the page                          | its relative path: `![map](Trip/map.png)`                                      |
+| a picture or a file of the page                          | its relative path: `![map](Trip/_files/map.png)`                               |
 | a page that is not in the archive, or a file that is not | `zettel:page/<id>` or `zettel:file/<id>`, with the title that the reader knows |
 | a person                                                 | `[@Ana](zettel:user/<id>)`                                                     |
 | the web                                                  | as it is                                                                       |
@@ -81,7 +125,7 @@ So the links work in the unpacked folder, and in other programs that read Markdo
 Each page is a document of its own with its styles in it, and `index.html` at the top has the tree. No file loads anything from
 the network or runs a script: every text and every attribute is escaped, and each document carries a policy that forbids scripts,
 frames and forms as well. A block that holds HTML or code of somebody's own is shown as its source. A link to a page that is not in
-the archive is text.
+the archive is text. A link to a file downloads it, and a picture whose file a browser would run is such a link and no picture.
 
 ### What is missing
 
@@ -92,9 +136,11 @@ the archive is text.
 | `gone`      | The page was deleted, moved to the trash or closed to the reader while the export ran.                       |
 | `damaged`   | The content of the page could not be read. Its file says so, and its file for Zettel has what else is known. |
 | `too_large` | The page is too large for Markdown. Its blocks are in its file for Zettel.                                   |
-| `file_lost` | The page shows or links to a file that is not among its files, or whose bytes were not there any more.       |
+| `file_lost` | The bytes of a file of the page were not there any more when its turn came.                                  |
 
-Neither names a page that the reader could not open when the export began.
+Neither names a page that the reader could not open when the export began. A link to a file of another page is no loss: it is
+written as `zettel:file/<id>`. Both are for a reader who is still let in. For one who is not, the connection ends, and nothing
+names what was still to come.
 
 ## The files for Zettel
 
@@ -138,7 +184,7 @@ version.
 | `files`                    | Its files whose bytes are in the archive: what `GET …/files` says of each (`id`, `name`, `kind`, `size_bytes`), and its `path`. |
 | `content`                  | `{"state":"whole","blocks":[…]}` or `{"state":"damaged"}`.                                                                      |
 
-`blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
+`name` of a file is the name that it has in Zettel, also where its `path` has another one or ends in `.txt`. `blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
 colours, the widths of columns, merged cells, the places of comments, the state of a task. A link in them names a page or a file by
 its id, also one that is not in the archive. Whoever reads an export back makes the pages from these blocks, and never from the
 Markdown.
