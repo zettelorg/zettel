@@ -16,7 +16,7 @@ use crate::{AppState, Lane, VERSION};
 
 /// About what an export keeps for a page until its end, without its title: its entry in the plan, and two in
 /// the directory of the archive. The plan says what it really is, once it is made.
-const FOR_A_PAGE: usize = 320;
+pub(super) const FOR_A_PAGE: usize = 320;
 
 /// What somebody may export, because they can open it.
 #[derive(Debug)]

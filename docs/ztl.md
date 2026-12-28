@@ -126,6 +126,17 @@ what you are about to agree to.
 **Passwords and tokens are never arguments**, because everybody on the computer can read those. `ztl` asks for them without showing them, or takes
 them from a file, `--password-file <FILE>`, where `-` is standard input.
 
+**`ztl export` takes everything out that you can open**, as Markdown or HTML in one ZIP, with the pictures and files of the pages:
+
+```sh
+ztl export family.zip
+ztl export --space <SPACE> recipes.zip
+ztl export --page <PAGE> --format html soup.zip
+```
+
+The file has its name only when all of it has arrived, so a script never takes half an export for a whole one, and one that is
+there stays unless you say `--overwrite`. [export.md](export.md) says what is in it.
+
 ## 4. In scripts
 
 ```sh

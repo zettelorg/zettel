@@ -181,6 +181,54 @@ mod tests {
         exports.memory().grow_to(64 * MIB).await.unwrap();
     }
 
+    /// `docs/limits.md` tells whoever runs a server how many pages one export has, and what is said to one that
+    /// has more.
+    #[test]
+    fn the_memory_is_as_it_is_written_down() {
+        let written = include_str!("../../../../docs/limits.md");
+        let words: Vec<&str> = written.split_whitespace().collect();
+        let words = words.join(" ");
+        assert!(words.contains(TOO_MANY_PAGES), "the words of the refusal");
+        // With a title of 15 letters.
+        let a_page = super::super::tree::FOR_A_PAGE + 2 * 15;
+        assert!(words.contains(&format!("about {a_page} bytes a page")));
+        for pages in ["10,000", "100,000", "500,000"] {
+            let count: usize = pages.replace(',', "").parse().unwrap();
+            let kept = match count * a_page / 100_000 {
+                tenths if tenths % 10 == 0 => format!("{} MB", tenths / 10),
+                tenths => format!("{}.{} MB", tenths / 10, tenths % 10),
+            };
+            let row = format!("| {pages} ");
+            let row = written.lines().find(|line| line.starts_with(&row));
+            let cells = row.unwrap().trim_matches('|').split('|');
+            let cells: Vec<&str> = cells.map(str::trim).collect();
+            assert_eq!(cells, [pages, &kept]);
+        }
+        let all = |mib: usize| Exports::with(Memory::from_mib(mib)).mib * MIB;
+        assert!(words.contains("a server with 1 GiB has 64 MiB"));
+        assert_eq!(all(1024), 64 * MIB);
+        assert!(words.contains("one export of about 190,000 pages"));
+        assert_eq!(all(1024) / a_page / 10_000, 19);
+        // 2.7 GiB are enough for 500,000 pages, and 2.6 GiB are not.
+        assert!(words.contains("500,000 pages needs a server with about 2.7 GiB"));
+        assert!(all(2765) >= 500_000 * a_page && all(2662) < 500_000 * a_page);
+        assert!(words.contains("about 10.5 GiB for the server"));
+        assert!(all(10_752) >= 4 * 500_000 * a_page && all(10_240) < 4 * 500_000 * a_page);
+        assert!(words.contains("at least 16 MiB"));
+        assert_eq!(all(64), 16 * MIB);
+        assert!(words.contains("Four exports run at a time"));
+        assert!(
+            words
+                .contains("One export runs at a time for an account, and two more of its own wait")
+        );
+        assert!(words.contains("Twelve wait on a server"));
+        let rooms = [TURNS.in_all, TURNS.for_each].map(|room| (room.running, room.waiting));
+        assert_eq!(rooms, [(4, 12), (1, 2)]);
+        assert!(words.contains("waits five seconds for them"));
+        assert!(words.contains("Whoever waits longer than ten seconds"));
+        assert_eq!((PATIENCE_FOR_MEMORY.as_secs(), PATIENCE.as_secs()), (5, 10));
+    }
+
     #[tokio::test]
     async fn a_small_server_can_export_as_well() {
         let exports = Exports::with(Memory::from_mib(256));

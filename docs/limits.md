@@ -86,3 +86,31 @@ nginx does unless it is told otherwise, is a fast reader for Zettel: then the pr
 
 None of this stops somebody with many addresses. Sixteen IPv4 addresses, or eight /48, that ask all the time and take nothing fill the room for
 pages, and other visitors are refused meanwhile. People who are signed in notice nothing. `ZETTEL_PUBLIC_LINKS=off` ends it.
+
+## Exports
+
+An export is written while it is sent, one page and one piece of a file at a time, so its size is not a limit. What an export keeps
+until its end is a line for each page: where the page is in the archive, and its two entries in the directory of the ZIP, which is
+written last. That is about 350 bytes a page with a title of 15 letters, and twice the title more for a longer one.
+
+| Pages   | Kept until the end |
+| ------- | ------------------ |
+| 10,000  | 3.5 MB             |
+| 100,000 | 35 MB              |
+| 500,000 | 175 MB             |
+
+A sixteenth of the server's memory ([`ZETTEL_MEMORY`](configuration.md#zettel_memory)) is for that, for all exports together, and at
+least 16 MiB. So a server with 1 GiB has 64 MiB, which is one export of about 190,000 pages, and a workspace of 500,000 pages needs
+a server with about 2.7 GiB. The pages are counted while the tree is read, before the first byte is sent:
+
+- An export that would keep more than all of it is refused with the status 409 and the words `this server has not enough memory to
+  export so many pages at once: export a space or a page, or give the server more memory`. A space or a page with what is below it
+  is a smaller export, and so is the same workspace for somebody who can open less of it.
+- Four exports run at a time, and they share that memory: four of 500,000 pages each need four times as much, about 10.5 GiB for the
+  server. An export that does not fit beside the others waits five seconds for them, and is then told with the status 429 to come
+  back. It is never started with memory that is not there.
+- One export runs at a time for an account, and two more of its own wait. Twelve wait on a server. Whoever waits longer than ten
+  seconds is told to come back, too.
+
+A file in an export is as large as a file may be anyway. A page whose Markdown would be too large is in the archive with its
+blocks, and `Left out.txt` says so.
