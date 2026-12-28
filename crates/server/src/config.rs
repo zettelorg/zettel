@@ -6,12 +6,12 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
-use tracing_subscriber::EnvFilter;
 use url::Url;
 use zettel_api::{PasswordSignIn, PublicLinksSwitch};
 
 use crate::memory::Memory;
 use crate::redacted::Redacted;
+use crate::setting_names;
 use crate::sso::{SsoConfig, read_config};
 
 /// Default listen address when `ZETTEL_BIND` is unset.
@@ -52,16 +52,6 @@ pub enum Mcp {
     Off,
 }
 
-impl Mcp {
-    fn parse(raw: &str) -> anyhow::Result<Self> {
-        match raw {
-            "on" => Ok(Self::On),
-            "off" => Ok(Self::Off),
-            _ => bail!("ZETTEL_MCP={raw:?} must be on or off"),
-        }
-    }
-}
-
 /// Public links, in every workspace of the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PublicLinks {
@@ -80,16 +70,6 @@ impl From<PublicLinks> for PublicLinksSwitch {
     }
 }
 
-impl PublicLinks {
-    fn parse(raw: &str) -> anyhow::Result<Self> {
-        match raw {
-            "on" => Ok(Self::On),
-            "off" => Ok(Self::Off),
-            _ => bail!("ZETTEL_PUBLIC_LINKS={raw:?} must be on or off"),
-        }
-    }
-}
-
 impl Config {
     /// Reads the environment, and logs what an admin should know about it.
     ///
@@ -98,7 +78,21 @@ impl Config {
     /// Fails if `DATABASE_URL` is missing or a variable is malformed. No
     /// message repeats `DATABASE_URL`.
     pub fn from_env() -> anyhow::Result<Self> {
+        // First, because a misspelled name can be why the rest cannot be read.
+        for warning in setting_names::unknown(std::env::vars_os()) {
+            tracing::warn!("{warning}");
+        }
         let config = Self::read(|name| std::env::var_os(name))?;
+        if std::env::var_os("ZETTEL_MEMORY").is_some()
+            && let Some(limit) = config.memory.is_more_than()
+        {
+            tracing::warn!(
+                mib = config.memory.bytes() >> 20,
+                limit_mib = limit >> 20,
+                "ZETTEL_MEMORY is more than there is for this server, and the system may end it for that. Leave it \
+                 out, and the server finds its limit by itself"
+            );
+        }
         if std::env::var_os("ZETTEL_PUBLIC_URL").is_none() {
             tracing::warn!(
                 public_url = config.public_url.origin(),
@@ -113,39 +107,50 @@ impl Config {
         Ok(config)
     }
 
+    /// `DATABASE_URL` alone, for whoever only looks at the database: a backup is looked at where nothing else is set.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is missing.
+    pub fn database_url_from_env() -> anyhow::Result<Redacted<String>> {
+        database_url(text("DATABASE_URL", std::env::var_os("DATABASE_URL"))?)
+    }
+
+    /// `ZETTEL_BIND` alone, for whoever only asks the server.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is not an address with a port.
+    pub fn bind_from_env() -> anyhow::Result<SocketAddr> {
+        bind(text("ZETTEL_BIND", std::env::var_os("ZETTEL_BIND"))?)
+    }
+
     /// Reads the variables through `var`. An empty one counts as unset.
     fn read(var: impl Fn(&str) -> Option<OsString>) -> anyhow::Result<Self> {
         let var = |name: &str| text(name, var(name));
-        let bind = match var("ZETTEL_BIND")? {
-            Some(bind) => bind
-                .parse()
-                .with_context(|| format!("ZETTEL_BIND={bind:?} is not a socket address"))?,
-            None => DEFAULT_BIND,
-        };
+        let bind = bind(var("ZETTEL_BIND")?)?;
         let public_url = var("ZETTEL_PUBLIC_URL")?;
         let public_url = public_url.map(|url| PublicUrl::parse(&url)).transpose()?;
-        let database_url = var("DATABASE_URL")?.context(
-            "DATABASE_URL must be set to a Postgres URL, e.g. postgres://user:pass@localhost/zettel",
-        )?;
+        let database_url = database_url(var("DATABASE_URL")?)?;
         let (sso, password_sign_in) = read_config(var, public_url.as_ref())?;
         Ok(Self {
             bind,
             public_url: match public_url {
                 Some(url) => url,
-                None => PublicUrl::parse(&format!("http://{bind}"))?,
+                None => PublicUrl::of_the_listener(bind)?,
             },
             trusted_proxies: parse_proxies(&var("ZETTEL_TRUSTED_PROXIES")?.unwrap_or_default())?,
-            database_url: Redacted::new(database_url),
+            database_url,
             sso,
             password_sign_in,
-            mcp: var("ZETTEL_MCP")?
-                .map(|word| Mcp::parse(&word))
-                .transpose()?
-                .unwrap_or_default(),
-            public_links: var("ZETTEL_PUBLIC_LINKS")?
-                .map(|word| PublicLinks::parse(&word))
-                .transpose()?
-                .unwrap_or_default(),
+            mcp: switch("ZETTEL_MCP", var("ZETTEL_MCP")?, Mcp::On, Mcp::Off)?.unwrap_or_default(),
+            public_links: switch(
+                "ZETTEL_PUBLIC_LINKS",
+                var("ZETTEL_PUBLIC_LINKS")?,
+                PublicLinks::On,
+                PublicLinks::Off,
+            )?
+            .unwrap_or_default(),
             cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
                 None => default_cache(),
                 Some(folder) if folder.is_absolute() => folder,
@@ -185,7 +190,7 @@ fn default_cache() -> PathBuf {
 
 /// The value of the variable `name`, or `None` when it is unset or empty. A value that is not text is
 /// an error, and is not repeated: it could be `DATABASE_URL`.
-fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
+pub(crate) fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
     let value = match value.map(OsString::into_string) {
         None => return Ok(None),
         Some(Ok(value)) => value,
@@ -194,32 +199,36 @@ fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
     Ok(Some(value).filter(|value| !value.trim().is_empty()))
 }
 
-/// Libraries that write what they are given into the log, at any length. The one that speaks MCP has several lines for
-/// every request, with whatever a client has sent, and a program could fill the disk: the server has a line of its own
-/// for each call. The two that read HTML have one for each word of the notes that somebody imports, at `debug`.
-const TALKATIVE: [&str; 3] = ["rmcp", "html5ever", "markup5ever"];
-
-/// What to log, from `RUST_LOG`: `info` when it is unset or empty. Nothing from the libraries that say too much,
-/// unless one is named.
-///
-/// # Errors
-///
-/// Fails if a part of `RUST_LOG` is not a filter, so that a typing error does
-/// not silently log something else.
-pub fn log_filter_from_env() -> anyhow::Result<EnvFilter> {
-    log_filter(std::env::var_os("RUST_LOG"))
+fn bind(value: Option<String>) -> anyhow::Result<SocketAddr> {
+    let Some(bind) = value else {
+        return Ok(DEFAULT_BIND);
+    };
+    bind.parse().with_context(|| {
+        format!("ZETTEL_BIND={bind:?} is not an IP address with a port, such as 0.0.0.0:8080")
+    })
 }
 
-fn log_filter(raw: Option<OsString>) -> anyhow::Result<EnvFilter> {
-    let mut filter = text("RUST_LOG", raw)?.unwrap_or_else(|| "info".to_owned());
-    for library in TALKATIVE {
-        if !filter.contains(library) {
-            filter = format!("{filter},{library}=off");
-        }
+fn database_url(value: Option<String>) -> anyhow::Result<Redacted<String>> {
+    let url = value.context(
+        "DATABASE_URL must be set to a Postgres URL, e.g. postgres://user:pass@localhost/zettel",
+    )?;
+    Ok(Redacted::new(url))
+}
+
+/// What a setting says that is on or off. YAML makes `true` of `on` and `false` of `off` where they have no quotes, so
+/// each of these settings takes both.
+pub(crate) fn switch<T>(
+    name: &str,
+    value: Option<String>,
+    on: T,
+    off: T,
+) -> anyhow::Result<Option<T>> {
+    let Some(value) = value else { return Ok(None) };
+    match value.trim() {
+        "on" | "true" => Ok(Some(on)),
+        "off" | "false" => Ok(Some(off)),
+        _ => bail!("{name}={value:?} must be on or off, or true or false"),
     }
-    EnvFilter::builder().parse(&filter).with_context(|| {
-        format!("RUST_LOG={filter:?} is not a log filter such as info,zettel_db=debug")
-    })
 }
 
 fn parse_proxies(list: &str) -> anyhow::Result<Vec<IpNet>> {
@@ -265,6 +274,16 @@ impl PublicUrl {
         Ok(Self {
             origin: url.origin().ascii_serialization(),
         })
+    }
+
+    /// Without `ZETTEL_PUBLIC_URL`: where the server listens.
+    fn of_the_listener(bind: SocketAddr) -> anyhow::Result<Self> {
+        ensure!(
+            !bind.ip().is_unspecified(),
+            "ZETTEL_PUBLIC_URL must be set to the address that people have in their browser, such as \
+             https://notes.example.org. ZETTEL_BIND={bind} is every address of this machine, and no link can lead there"
+        );
+        Self::parse(&format!("http://{bind}"))
     }
 
     /// The origin, exactly as a browser sends it in `Origin`.
@@ -319,13 +338,20 @@ mod tests {
 
     #[test]
     fn ai_clients_can_connect_unless_that_is_turned_off() {
-        for (raw, expected) in [("", Mcp::On), ("on", Mcp::On), ("off", Mcp::Off)] {
+        for (raw, expected) in [
+            ("", Mcp::On),
+            ("on", Mcp::On),
+            ("off", Mcp::Off),
+            // What YAML makes of these two without quotes.
+            ("true", Mcp::On),
+            ("false", Mcp::Off),
+        ] {
             assert_eq!(
                 read(&[DATABASE, ("ZETTEL_MCP", raw)]).unwrap().mcp,
                 expected
             );
         }
-        for bad in ["false", "Off", "0"] {
+        for bad in ["no", "Off", "0"] {
             let error = read(&[DATABASE, ("ZETTEL_MCP", bad)]).unwrap_err();
             assert!(error.to_string().contains("ZETTEL_MCP"), "{error}");
         }
@@ -337,11 +363,13 @@ mod tests {
             ("", PublicLinks::On),
             ("on", PublicLinks::On),
             ("off", PublicLinks::Off),
+            ("true", PublicLinks::On),
+            ("false", PublicLinks::Off),
         ] {
             let config = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", raw)]).unwrap();
             assert_eq!(config.public_links, expected);
         }
-        for bad in ["false", "Off", "0"] {
+        for bad in ["no", "Off", "0"] {
             let error = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", bad)]).unwrap_err();
             assert!(error.to_string().contains("ZETTEL_PUBLIC_LINKS"), "{error}");
         }
@@ -391,38 +419,17 @@ mod tests {
     }
 
     #[test]
-    fn the_log_filter_has_a_default_unless_it_is_set_and_refuses_what_it_cannot_read() {
-        let filter = |raw: Option<&str>| log_filter(raw.map(OsString::from));
-        for unset in [None, Some(""), Some(" ")] {
-            let filter = filter(unset).unwrap().to_string();
-            for library in TALKATIVE {
-                let is_off = filter.contains(&format!("{library}=off"));
-                assert!(is_off, "{unset:?}: {filter}");
-            }
-            assert!(filter.split(',').any(|part| part == "info"), "{filter}");
-        }
-        let set = filter(Some("warn,zettel_db=debug")).unwrap().to_string();
-        assert!(
-            set.contains("zettel_db=debug") && set.contains("rmcp=off"),
-            "{set}"
-        );
-        let named = filter(Some("info,rmcp=debug")).unwrap().to_string();
-        assert!(
-            named.contains("rmcp=debug") && !named.contains("rmcp=off"),
-            "{named}"
-        );
-        for bad in ["zettel=loud", "warn,a=b=c"] {
-            let error = format!("{:#}", filter(Some(bad)).unwrap_err());
-            assert!(error.contains("RUST_LOG"), "{error}");
-            assert!(error.contains(bad), "{error}");
-        }
-    }
-
-    #[test]
     fn the_public_url_defaults_to_the_listen_address() {
         let config = read(&[DATABASE, ("ZETTEL_BIND", "[::1]:3000")]).unwrap();
         assert_eq!(config.public_url.origin(), "http://[::1]:3000");
         assert!(read(&[DATABASE, ("ZETTEL_BIND", "localhost")]).is_err());
+        for everywhere in ["0.0.0.0:8080", "[::]:8080"] {
+            let bind = ("ZETTEL_BIND", everywhere);
+            let error = read(&[DATABASE, bind]).unwrap_err().to_string();
+            assert!(error.contains("ZETTEL_PUBLIC_URL must be set"), "{error}");
+            let url = ("ZETTEL_PUBLIC_URL", "https://notes.example.org");
+            assert!(read(&[DATABASE, bind, url]).is_ok());
+        }
     }
 
     #[test]

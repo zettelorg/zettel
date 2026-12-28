@@ -34,6 +34,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?put POSTGRES_PASSWORD into the file .env (docs/install.md)}
       ZETTEL_PUBLIC_URL: ${ZETTEL_PUBLIC_URL:?put ZETTEL_PUBLIC_URL into the file .env (docs/install.md)}
       ZETTEL_BIND: 0.0.0.0:8080
+      # Where the volume below is. All of `.env` goes to the server, and would lead away from it.
+      ZETTEL_CACHE_DIR: /var/cache/zettel
     volumes:
       # Made from the database whenever something is missing. It needs no backup.
       - search-index:/var/cache/zettel

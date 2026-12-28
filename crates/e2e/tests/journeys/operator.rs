@@ -112,13 +112,48 @@ async fn whoever_is_locked_out_gets_a_link_from_the_command_line() -> Result<()>
         (&["reset-link", "ben"], "email address"),
         (&["reset-link"], "zettel reset-link <email>"),
         (&["reset-link", "a@b.c", "x"], "zettel reset-link <email>"),
-        (&["--help"], "zettel reset-link <email>"),
+        (&["--halp"], "zettel reset-link <email>"),
     ] {
         let failed = settings.run(arguments).await?;
         let said = failed.failed(1);
         assert!(said.contains(why), "{arguments:?}: {said}");
     }
     server.stop().await?;
+    db.close().await
+}
+
+/// What it is asked for is no mistake, and needs no setting.
+#[tokio::test]
+async fn the_program_says_what_it_can_do_and_which_version_it_is() -> Result<()> {
+    let settings = Settings::new("")?;
+    for option in ["--help", "-h"] {
+        let ran = settings.run(&[option]).await?;
+        assert!(ran.printed().starts_with("usage: zettel,"), "{ran:?}");
+    }
+    let ran = settings.run(&["--version"]).await?;
+    assert!(ran.printed().starts_with("zettel "), "{ran:?}");
+    Ok(())
+}
+
+/// An older server may be running, which would find its tables changed.
+#[tokio::test]
+async fn a_command_that_changes_accounts_leaves_an_older_database_alone() -> Result<()> {
+    let first = zettel_test_support::MIGRATOR.iter().next();
+    let first = first.map(|migration| migration.version);
+    let db = TestDb::left_at(first).await?;
+    let settings = with_provider(Settings::new(&db.url())?);
+    let reference = include_str!("../../../../docs/configuration.md");
+    for arguments in [
+        &["reset-link", "ana@example.org"][..],
+        &["sso-move-issuer", ISSUER, NEW_ISSUER],
+    ] {
+        let ran = settings.run(arguments).await?;
+        let said = ran.failed(1).lines().find(|it| it.starts_with("Error: "));
+        assert!(said.is_some_and(|said| reference.contains(said)), "{ran:?}");
+    }
+    let applied = "SELECT version::text FROM _sqlx_migrations";
+    let applied = db.texts(applied, &[]).await?;
+    assert_eq!(applied, [first.map(|version| version.to_string())]);
     db.close().await
 }
 

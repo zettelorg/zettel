@@ -137,7 +137,7 @@ async fn not_being_able_to_look_is_another_end_than_damage() -> Result<()> {
             &["--workspace", "nobody"],
             "no workspace with the address",
         ),
-        (&nowhere, &[], "connecting to DATABASE_URL"),
+        (&nowhere, &[], "nothing answers at 127.0.0.1:1"),
         (
             &settings.clone().unset("DATABASE_URL"),
             &[],
@@ -169,11 +169,13 @@ async fn a_backup_of_an_older_version_is_brought_up_to_date_without_a_server() -
     let ran = verify(&settings, &[]).await?;
     assert_eq!(ran.code, 2, "{ran:?}");
     assert!(ran.err.contains("zettel migrate"), "{ran:?}");
-    let ran = settings.run(&["migrate"]).await?;
-    ensure!(ran.code == 0, "{ran:?}");
-    assert_eq!(ran.out, "The database is up to date.\n");
+    // As in the image, where nobody has set an address for people.
+    let bare = settings.clone().unset("ZETTEL_PUBLIC_URL");
+    let bare = bare.set("ZETTEL_BIND", "0.0.0.0:8080");
+    let ran = bare.run(&["migrate"]).await?;
+    assert_eq!(ran.printed(), "The database is up to date.\n");
     // It is of this version now, and nobody has used it.
-    let ran = verify(&settings, &[]).await?;
+    let ran = verify(&bare, &[]).await?;
     assert!(ran.err.contains("no account"), "{ran:?}");
     db.close().await
 }
@@ -184,6 +186,10 @@ async fn the_health_check_says_whether_the_server_answers() -> Result<()> {
     let settings = stage.server.settings().clone();
     let ran = settings.run(&["health"]).await?;
     ensure!(ran.code == 0 && ran.out.is_empty(), "{ran:?}");
+    // It needs no more than the address to ask.
+    let bare = settings.clone().unset("DATABASE_URL");
+    let bare = bare.set("ZETTEL_PUBLIC_URL", "nowhere");
+    assert_eq!(bare.run(&["health"]).await?.printed(), "");
     stage.end().await?;
     until("it notices", async || {
         Ok(settings.run(&["health"]).await?.code == 1)
