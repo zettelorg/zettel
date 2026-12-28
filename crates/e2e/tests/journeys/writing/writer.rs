@@ -4,14 +4,15 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use proptest::test_runner::{RngAlgorithm, TestRng};
+use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
     DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageId,
     PageOrder, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestorePage,
-    RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, VersionId,
-    VersionList, WriteMarkdown, WrittenMarkdown,
+    RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId,
+    VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
     Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
@@ -43,6 +44,8 @@ pub(crate) struct Writer {
     /// While it is connected. It may make only so many changes in a row, and then they go on by themselves.
     assistant: Option<Assistant>,
     space: TestSpace,
+    /// Somebody who reads their space and writes nothing: their comments mention this person, who is told.
+    reader: UserId,
     book: Book,
     /// The book with the change that was sent and not answered.
     unanswered: Option<(Change, Book)>,
@@ -101,6 +104,9 @@ impl Writer {
         let space = tree.team_space(&name).await?;
         let user = Grantee::User { user_id: actor.id };
         tree.grant(space.list, user, AccessLevel::Full).await?;
+        let reader = workspace.member.id;
+        let user = Grantee::User { user_id: reader };
+        tree.grant(space.list, user, AccessLevel::View).await?;
         Ok(Self {
             member: Person::signed_in(server, actor)?.member_of(workspace.id),
             user: actor.id.0.to_string(),
@@ -108,6 +114,7 @@ impl Writer {
             secret: None,
             assistant: None,
             space,
+            reader,
             book: Book::of(&name, Notes::default()),
             unanswered: None,
         })
@@ -292,6 +299,17 @@ impl Writer {
                 let name = typed(&title)?;
                 let group = self.member.call("create_group", &[]);
                 group.body(&GroupInput { name }).get::<Group>().await?;
+            }
+            Change::Comment(page) => {
+                let text = json!([
+                    { "type": "text", "text": title, "marks": [] },
+                    { "type": "mention", "id": null, "user_id": self.reader },
+                ]);
+                let new = json!({ "target": { "on": "page" }, "text": text });
+                call("create_thread", page)
+                    .body(&new)
+                    .get::<Thread>()
+                    .await?;
             }
             Change::Tag(change) => return self.send_tag(change).await,
             Change::Assistant(change) => {
