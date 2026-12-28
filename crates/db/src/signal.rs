@@ -96,6 +96,18 @@ pub enum KnownTo {
     Readers,
 }
 
+impl KnownTo {
+    /// Whether somebody knows of it who reads no page that shows it. `is_member` says that they are a member
+    /// and no guest, and no program that is held to one space.
+    #[must_use]
+    pub fn includes(self, is_member: bool) -> bool {
+        match self {
+            Self::Members => is_member,
+            Self::Readers => false,
+        }
+    }
+}
+
 /// Whoever may be able to open more or less than before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Readers {

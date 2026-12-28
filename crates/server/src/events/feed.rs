@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use zettel_api::{AccessListId, PageId, WorkspaceEvent, WorkspaceId, WorkspaceRole};
 use zettel_db::{
-    Committed, KnownTo, PageIds, PageSet, Principal, ReadableLists, Readers, Scope, WorkspaceSignal,
+    Committed, PageIds, PageSet, Principal, ReadableLists, Readers, Scope, WorkspaceSignal,
 };
 
 use super::goodbye::Goodbye;
@@ -32,11 +32,15 @@ impl Access {
         self.lists.level(list).is_some()
     }
 
+    fn reads_any(&self, lists: &[AccessListId]) -> bool {
+        lists.iter().any(|list| self.reads(*list))
+    }
+
     fn is_among(&self, readers: &Readers) -> bool {
         match readers {
             Readers::People(people) => people.contains(&self.scope.user_id()),
             Readers::Everyone => self.scope.shown_role() > WorkspaceRole::Guest,
-            Readers::Of(lists) => lists.iter().any(|list| self.reads(*list)),
+            Readers::Of(lists) => self.reads_any(lists),
         }
     }
 
@@ -168,6 +172,9 @@ pub(super) fn tell(
     let mut is_touched = false;
     // A program for one space hears of pages and spaces that it can read, and nothing else.
     let is_confined = after.scope.is_confined();
+    // What every member who is no guest knows without reading a page: who is here, and the names of tags and of
+    // the properties of the workspace.
+    let is_told_as_member = !is_confined && after.scope.require(WorkspaceRole::Member).is_ok();
     let signals = backlog.commits.iter().filter_map(|commit| match &**commit {
         Committed::Workspace { signals, .. } => Some(signals),
         Committed::Account(_) | Committed::Resync => None,
@@ -179,30 +186,20 @@ pub(super) fn tell(
                 values.follow_all(Some(*list), Some(*list), page_ids);
             }
             WorkspaceSignal::PropertiesChanged { known, lists } => {
-                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
-                let knows_all = match known {
-                    KnownTo::Members => !is_guest && !is_confined,
-                    KnownTo::Readers => false,
-                };
                 // Whoever has lost what showed it since is told that access changed, and asks again too.
-                others.properties |= knows_all || lists.iter().any(|list| after.reads(*list));
+                others.properties |= known.includes(is_told_as_member) || after.reads_any(lists);
             }
             WorkspaceSignal::SpacesChanged(list) => {
                 others.spaces |= before.reads(*list) || after.reads(*list);
             }
-            WorkspaceSignal::MembersChanged => {
-                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
-                others.members |= !is_guest && !is_confined;
-            }
+            WorkspaceSignal::MembersChanged => others.members |= is_told_as_member,
             WorkspaceSignal::WorkspaceChanged => others.workspace |= !is_confined,
             WorkspaceSignal::FavoritesChanged(user) => {
                 others.favorites |= *user == before.scope.user_id() && !is_confined;
             }
             WorkspaceSignal::TagsChanged(lists) => {
-                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
                 // Whoever has lost a page with it since is told that access changed, and fetches the tags too.
-                others.tags |=
-                    (!is_guest && !is_confined) || lists.iter().any(|list| after.reads(*list));
+                others.tags |= is_told_as_member || after.reads_any(lists);
             }
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
@@ -218,14 +215,10 @@ pub(super) fn tell(
     let may_be_stale = is_touched && backlog.access_changes > 1;
     others.access = !after.is_the_same_as(before) || may_be_stale;
     let mut events = pages.events();
-    match values.sorted() {
-        // Too many to name, or one that must not be named: ask again for what is on the screen.
-        None => others.properties = true,
-        Some(Named { changed, .. }) if !changed.is_empty() => {
-            events.push(WorkspaceEvent::ValuesChanged { page_ids: changed });
-        }
-        Some(Named { .. }) => {}
-    }
+    let values = values.sorted();
+    // Too many to name, or one that must not be named: ask again for what is on the screen.
+    others.properties |= values.is_none();
+    events.extend(values.and_then(Named::values_changed));
     if others.access {
         // The client fetches the tree anyway. This would only tell that there were many pages, which may
         // have been gone before the reader could see the list they were on.
@@ -286,6 +279,15 @@ struct Fate {
 struct Named {
     changed: Vec<PageId>,
     removed: Vec<PageId>,
+}
+
+impl Named {
+    /// The event about pages of which only the values changed. One that the reader cannot open any more
+    /// is not in it: they hear that it is gone when it is.
+    fn values_changed(self) -> Option<WorkspaceEvent> {
+        let page_ids = self.changed;
+        (!page_ids.is_empty()).then_some(WorkspaceEvent::ValuesChanged { page_ids })
+    }
 }
 
 impl<'a> Pages<'a> {

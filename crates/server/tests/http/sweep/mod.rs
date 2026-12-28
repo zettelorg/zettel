@@ -104,7 +104,8 @@ impl<'a> Sweep<'a> {
             case,
             promise,
             is_built: is_built(case.op),
-            world: World::create(&db).await?,
+            // The world is large, and so is what makes it: it is not carried in every test that waits here.
+            world: Box::pin(World::create(&db)).await?,
             app: rooms::app_for(case.op, &db).await?,
             db,
         })
