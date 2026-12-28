@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { addressShown, hostShown, LinkCard } from "./LinkCard";
+import { addressShown, hostShown, hostsShown, LinkCard } from "./LinkCard";
 
 describe("a host on a card", () => {
   it.each([
@@ -13,6 +13,18 @@ describe("a host on a card", () => {
     ["www", "www"],
   ])("%s is shown as %s", (host, shown) => {
     expect(hostShown(host)).toBe(shown);
+  });
+});
+
+describe("the hosts that a card names", () => {
+  it.each([
+    ["https://example.org/trip", "www.example.org", ["example.org"]],
+    ["https://www.example.org/trip", "example.org", ["example.org"]],
+    ["https://sender.example/x", "bank.example", ["sender.example", "bank.example"]],
+    ["https://example.org/trip", null, ["example.org"]],
+    ["not an address", "example.org", ["example.org"]],
+  ])("for %s, answered by %s, are %j", (href, answered, shown) => {
+    expect(hostsShown(href, answered)).toEqual(shown);
   });
 });
 
@@ -48,6 +60,20 @@ describe("a card for a link", () => {
     // The whole name is there for whoever points at it.
     expect(screen.getByTitle("www.example.org")).toBeVisible();
     expect(card().querySelector("img")).toHaveAttribute("src", "/files/7");
+  });
+
+  it("names the host that its link leads to, and beside it another one that answered for it", () => {
+    render(
+      <LinkCard
+        href="https://sender.example/x"
+        title="A bank"
+        description={null}
+        host="www.bank.example"
+        picture={null}
+      />,
+    );
+    expect(card()).toHaveAttribute("href", "https://sender.example/x");
+    expect(card()).toHaveTextContent("sender.example (sent on to bank.example)");
   });
 
   it("says the address when nothing else is known, and has no picture then", () => {

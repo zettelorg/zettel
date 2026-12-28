@@ -25,6 +25,34 @@ function lineWithCaret({ selection }: EditorState): string | null {
   return href === null ? null : `${linkShowOf($from.parent.attrs["kind"]) ?? ""} ${href}`;
 }
 
+interface OffersProps {
+  editor: Editor;
+  links: LinkShows;
+  href: string;
+  shows: readonly LinkShow[];
+}
+
+/**
+ * The buttons themselves. While they are there the page knows what the server has stored of its
+ * links, so that a press asks about a link only if nobody has asked before.
+ */
+function Offered({ editor, links, href, shows }: OffersProps) {
+  useFollowed(links.previews);
+  const showAs = (show: LinkShow) => {
+    if (runAsStep(editor, "turnInto", turnInto({ kind: show }))) wantPreview(links, href);
+  };
+  return shows.map((show) => (
+    <Tooltip key={show} content={SHOW_AS[show]} side="bottom">
+      <IconButton
+        icon={SHOW_ICONS[show]}
+        label={SHOW_AS[show]}
+        size="sm"
+        onClick={() => showAs(show)}
+      />
+    </Tooltip>
+  ));
+}
+
 /**
  * What a link that is alone on its line can be shown as, beside the line that it is: a button for
  * each, under the link with the caret. The kind of the block changes and nothing else, and the
@@ -36,17 +64,7 @@ export function ShowLinkAs({ editor, links }: { editor: Editor; links: LinkShows
   if (line === null || offers.is !== "here") return null;
   const at = line.indexOf(" ");
   const href = line.slice(at + 1);
-  const showAs = (show: LinkShow) => {
-    if (runAsStep(editor, "turnInto", turnInto({ kind: show }))) wantPreview(links, href);
-  };
-  return otherShows(offers.value, href, linkShowOf(line.slice(0, at))).map((show) => (
-    <Tooltip key={show} content={SHOW_AS[show]} side="bottom">
-      <IconButton
-        icon={SHOW_ICONS[show]}
-        label={SHOW_AS[show]}
-        size="sm"
-        onClick={() => showAs(show)}
-      />
-    </Tooltip>
-  ));
+  const shows = otherShows(offers.value, href, linkShowOf(line.slice(0, at)));
+  if (shows.length === 0) return null;
+  return <Offered editor={editor} links={links} href={href} shows={shows} />;
 }

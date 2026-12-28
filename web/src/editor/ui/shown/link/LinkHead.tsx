@@ -31,9 +31,12 @@ export function LinkHead({ part, icon, label, status = "", children }: LinkHeadP
   const mayEdit = useCanEdit(editor);
   const offers = useFollowed(links.offers);
   const others = mayEdit && offers.is === "here" ? otherShows(offers.value, href, show) : [];
+  // The head goes with the kind, and its menu with it: the keyboard goes to the text, with the block chosen.
   const showAs = (other: LinkShow) => {
-    setAttribute("turnInto", "kind", other);
-    wantPreview(links, href);
+    showAsCode({ editor, onCode: () => backToText(part) }, () => {
+      setAttribute("turnInto", "kind", other);
+      wantPreview(links, href);
+    });
   };
   const toLine = (change: () => void) => showAsCode({ editor, onCode: onLine }, change);
   return (

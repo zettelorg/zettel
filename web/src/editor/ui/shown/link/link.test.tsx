@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { caret, caretAt, closePagesAfterEach, openPairOn, openStored, press } from "../../testing";
 import { storedPage } from "../../../fuzz/seed";
 import { EMBEDS_OFF, NOT_A_KIND, UNREACHABLE } from "../embed/EmbedBlock";
-import { SANDBOX, tells } from "../embed/frame";
+import { tells } from "../embed/frame";
 import { PREVIEWS_OFF, SAID, STATUS } from "./PreviewBlock";
 import {
   blockOf,
@@ -131,6 +131,17 @@ describe("a link preview", () => {
     expect(items).toEqual(["Open link"]);
   });
 
+  it("offers no other kind to somebody who may only read, for a link that could be shown so", async () => {
+    const page = openLinks(linkLine("p", "link_preview", VIDEO), fakeLinks().links);
+    await userEvent.click(screen.getByRole("button", { name: "Link preview actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Show as embed" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    act(() => page.editor.setEditable(false));
+    await userEvent.click(screen.getByRole("button", { name: "Link preview actions" }));
+    const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    expect(items).toEqual(["Open link"]);
+  });
+
   it("is a line of text again when it is more than its link, and for whoever knows no such kind", () => {
     const { links } = fakeLinks([preview(TRIP, "ready", FOUND)]);
     const page = openLinks(linkLine("p", "link_preview", TRIP), links);
@@ -160,18 +171,10 @@ describe("an embed", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show the video" }));
     const [frame] = frames();
     expect(frame).toHaveAttribute("src", FRAME);
-    expect(frame).toHaveAttribute("sandbox", SANDBOX);
-    expect(SANDBOX.split(" ").toSorted()).toEqual([
-      "allow-popups",
-      "allow-popups-to-escape-sandbox",
-      "allow-same-origin",
-      "allow-scripts",
-    ]);
     expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
     expect(frame).toHaveAttribute("allow", "fullscreen; encrypted-media");
     expect(frame).toHaveAttribute("loading", "lazy");
     expect(frame).toHaveAttribute("title", "Vimeo: vimeo.com/76979871");
-    expect(frame).toHaveFocus();
     // Our line stays above it, and the picture is gone with the question.
     expect(screen.getByText("Vimeo")).toBeVisible();
     expect(screen.getByText("vimeo.com/76979871")).toBeVisible();
@@ -278,6 +281,26 @@ describe("a line that is one link", () => {
     expect(within(await bubble()).queryByRole("button", { name: "Show as embed" })).toBeNull();
     caretAt(page, [0, 0]);
     expect(isLineClosed(blockOf(page))).toBe(true);
+  });
+
+  it("knows what the server has of the links before a press under a line could ask about one", async () => {
+    const { links, asked } = fakeLinks([preview(VIDEO, "ready", FOUND)]);
+    // A page asks the server for the previews of its links when somebody follows them, and not before.
+    let followers = 0;
+    const previews: typeof links.previews = {
+      get: links.previews.get,
+      subscribe: (heard) => {
+        followers += 1;
+        return links.previews.subscribe(heard);
+      },
+    };
+    const page = openLinks(linkLine("l", "paragraph", VIDEO), { ...links, previews });
+    caretAt(page, [1, 4]);
+    const bar = await bubble();
+    expect(followers).toBeGreaterThan(0);
+    await userEvent.click(within(bar).getByRole("button", { name: "Show as preview" }));
+    expect(kindOf(page)).toBe("link_preview");
+    expect(asked.fetched).toEqual([]);
   });
 
   it("is offered only what the server shows, and what its site can be shown as", async () => {

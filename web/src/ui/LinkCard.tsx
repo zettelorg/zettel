@@ -11,6 +11,26 @@ import "./link-card.css";
  */
 export const hostShown = (host: string): string => host.replace(/^www\./, "");
 
+/** The host that a press on the address leads to, as the browser will ask for it. */
+function hostOf(href: string): string | null {
+  try {
+    return new URL(href).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The hosts that a card names: the one that its address leads to, and the one that answered when it
+ * was fetched if that is another. Whoever holds the first address decides where it leads today, so
+ * the words of the second site never stand under its name alone.
+ */
+export function hostsShown(href: string, answered: string | null): string[] {
+  const own = hostOf(href);
+  const hosts = [own, answered].flatMap((host) => (host === null ? [] : [hostShown(host)]));
+  return [...new Set(hosts)];
+}
+
 /** An address without what every one of them has: its scheme, and a `/` at its end. */
 export const addressShown = (href: string): string =>
   href.replace(/^https?:\/\//i, "").replace(/\/$/, "");
@@ -20,7 +40,10 @@ export interface LinkCardProps {
   /** What the other site calls the page. Without it the card says the address. */
   title: string | null;
   description: string | null;
-  /** Whose server answered for the address, when that is known. */
+  /**
+   * Whose server answered when the address was fetched, when that is known. The card names the host
+   * of the address itself, to which a press leads, and this one beside it where it is another.
+   */
   host: string | null;
   /** Where the picture is: on this server. A card never loads anything from the other site. */
   picture: string | null;
@@ -34,6 +57,7 @@ export interface LinkCardProps {
  */
 export function LinkCard({ href, title, description, host, picture, rel }: LinkCardProps) {
   const [lost, setLost] = useState<string | null>(null);
+  const [own, answered] = hostsShown(href, host);
   return (
     <a
       href={href}
@@ -54,7 +78,13 @@ export function LinkCard({ href, title, description, host, picture, rel }: LinkC
         {host !== null && (
           <span className="link-card-host" title={host}>
             <Icon icon={Globe} size="xs" />
-            <bdi>{hostShown(host)}</bdi>
+            <bdi>{own}</bdi>
+            {answered !== undefined && (
+              <>
+                {" "}
+                (sent on to <bdi>{answered}</bdi>)
+              </>
+            )}
           </span>
         )}
       </span>

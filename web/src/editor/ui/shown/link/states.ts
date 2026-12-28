@@ -22,8 +22,8 @@ export type PreviewState =
   | { is: "unreachable" }
   /** Nobody has asked the server about this link. */
   | { is: "none" }
-  | { is: "asking" }
-  | { is: "refused"; words: string }
+  | { is: "asking"; found: LinkPreviewContent | null }
+  | { is: "refused"; words: string; found: LinkPreviewContent | null }
   | { is: "waiting"; found: LinkPreviewContent | null }
   | { is: "ready"; found: LinkPreviewContent }
   | { is: "failed"; found: LinkPreviewContent | null };
@@ -40,9 +40,9 @@ export function previewState({ offers, previews, tries }: LinkNews, href: string
   if (offers.is === "here" && offers.value.link_previews === "off") return { is: "off" };
   if (offers.is === "failed" || previews.is === "failed") return { is: "unreachable" };
   if (offers.is === "loading" || previews.is === "loading") return { is: "loading" };
-  const tried = tries.get(href);
-  if (tried !== undefined) return tried;
   const preview = previews.value.get(href);
+  const tried = tries.get(href);
+  if (tried !== undefined) return { ...tried, found: preview?.shown ?? null };
   return preview === undefined ? { is: "none" } : STORED[preview.state](preview);
 }
 

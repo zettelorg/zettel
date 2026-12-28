@@ -50,11 +50,16 @@ describe("what a preview shows", () => {
       news(preview("ready", null)),
       { is: "failed", found: null },
     ],
-    ["somebody here asks", news(null, [[TRIP, { is: "asking" }]]), { is: "asking" }],
+    ["somebody here asks", news(null, [[TRIP, { is: "asking" }]]), { is: "asking", found: null }],
+    [
+      "somebody asks again",
+      news(preview("ready", found), [[TRIP, { is: "asking" }]]),
+      { is: "asking", found },
+    ],
     [
       "the server refused",
       news(preview("ready", found), [[TRIP, { is: "refused", words: "Too many." }]]),
-      { is: "refused", words: "Too many." },
+      { is: "refused", words: "Too many.", found },
     ],
     ["a try for another link", news(null, [[VIDEO, { is: "asking" }]]), { is: "none" }],
     ["previews are off", news(preview("ready", found), [], offers("off", "on")), { is: "off" }],

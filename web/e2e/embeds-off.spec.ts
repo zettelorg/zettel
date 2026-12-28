@@ -25,6 +25,8 @@ test("an embed is its link where the server shows none, says so, and is offered 
   // Neither the menu of blocks nor the bar under a link offers what the server does not show.
   await blocks(page).nth(1).locator(".blk-text").click();
   await page.keyboard.type("/embed");
+  // The menu is there, with the one block that the word still finds.
+  await expect(menu(page).getByRole("option", { name: /^HTML/ })).toBeVisible();
   await expect(menu(page).getByRole("option", { name: /^Embed/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
