@@ -50,6 +50,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
+  `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
+  `databases` lists, and its rows are the pages below it: `Db::tree_page` leaves them out, `Db::every_page` has them,
+  and `Db::pages_by_id` gives the one that is named.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
@@ -57,7 +60,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   the database, nor how a model gets to know of the tools.
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
-  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
+  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
+  can pass (`the_lists_stay_small`): the tools of the areas in `ONLY_FOUND` (`definition.rs`) are in no list, and
+  are found and run.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
@@ -262,7 +267,7 @@ one transaction that commits: a second one would be told that it is done.
    which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
-7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
+7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
@@ -347,8 +352,8 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails
   if the OpenAPI schemas and the ts-rs exports differ in either direction; a type no route mentions
   goes in `components(schemas(..))` in `crates/server/src/openapi.rs`. The UI imports wire types only from
-  `web/src/api/types.ts` (eslint forbids importing `generated/` elsewhere; `types.test.ts` fails if
-  a generated type is missing from it) and never declares API JSON shapes itself. Branch on
+  `web/src/api/types.ts` (eslint forbids importing `generated/` or one of its parts in `wire/` elsewhere;
+  `types.test.ts` fails if a generated type is missing from them) and never declares API JSON shapes itself. Branch on
   generated unions exhaustively (`Record<HealthStatus, …>`, `satisfies Record<ApiErrorCode, …>`) so
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).
