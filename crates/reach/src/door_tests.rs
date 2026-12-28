@@ -23,7 +23,7 @@ fn admit_after(
     found: &[&str],
 ) -> Result<Vec<SocketAddr>, Refusal> {
     let found: Vec<IpAddr> = found.iter().map(|ip| ip.parse().unwrap()).collect();
-    let open = rules.admit(&target(address), trail, &found, &|_| None)?;
+    let open = rules.admit(&target(address), trail, &found, &|_| Own::NoWay)?;
     Ok(open.into_iter().map(Reachable::address).collect())
 }
 
@@ -143,7 +143,11 @@ fn the_neighbours_of_the_server_are_not_public_to_it() {
     let only_public = Rules::default();
     let own = |to: SocketAddr| {
         let own: IpAddr = "2a02:810:1:2::3".parse().unwrap();
-        to.is_ipv6().then_some(own)
+        if to.is_ipv6() {
+            Own::Address(own)
+        } else {
+            Own::NoWay
+        }
     };
     let from_there = |ip: &str| {
         let found: [IpAddr; 1] = [ip.parse().unwrap()];
@@ -153,6 +157,165 @@ fn the_neighbours_of_the_server_are_not_public_to_it() {
     assert_eq!(neighbour.err(), Some(Refusal::NotAllowed));
     assert!(from_there("2a02:810:2:7::9").is_ok());
     assert!(from_there(SITE).is_ok());
+}
+
+/// A machine that cannot say which address it would connect from does not know either whether an address is its
+/// own. Nothing is opened then, whatever the list says, and nobody is blamed for it.
+#[test]
+fn nothing_is_admitted_while_the_own_address_is_unknown() {
+    for allowed in ["", "every-address", "192.168.0.0/16", "192.168.1.5"] {
+        let rules = rules(Schemes::HttpToo, allowed, &[]);
+        for (address, found) in [
+            ("https://example.org/", [SITE, "1.1.1.1"]),
+            ("http://nas.example.org/", ["192.168.1.5", "192.168.1.6"]),
+        ] {
+            let found = found.map(|ip| ip.parse::<IpAddr>().unwrap());
+            for unknown_at in 0..found.len() {
+                let own = |to: SocketAddr| {
+                    if to.ip() == found[unknown_at] {
+                        Own::Unknown
+                    } else {
+                        Own::NoWay
+                    }
+                };
+                let open = rules.admit(&target(address), Trail::Plain, &found, &own);
+                assert_eq!(open.err(), Some(Refusal::Unknown), "{allowed:?} {address}");
+            }
+        }
+    }
+}
+
+/// **An address of IPv4 that is written as one of IPv6 is judged as the one of IPv4 that it is, and is what comes
+/// out.** One of IPv6 that holds one of IPv4 in a way that a network takes apart is at most what that one is. So no
+/// entry opens through such a form what the rules of IPv4 keep shut, and nothing of the internet is fetched through
+/// it in a way that it is not by its number.
+#[test]
+fn an_address_inside_of_another_is_judged_as_what_it_holds() {
+    let v4 = |ip: &str, port| Ok(vec![SocketAddr::new(ip.parse().unwrap(), port)]);
+    for (allowed, address, found, expected) in [
+        // The internet, through the list: as by its number, so only `https` on its port.
+        (
+            "every-address",
+            "http://x.example.org/",
+            "::ffff:93.184.216.34",
+            Err(Refusal::Unsuitable),
+        ),
+        (
+            "::/0",
+            "http://x.example.org/",
+            "::ffff:93.184.216.34",
+            Err(Refusal::Unsuitable),
+        ),
+        (
+            "every-address",
+            "http://x.example.org/",
+            "93.184.216.34",
+            Err(Refusal::Unsuitable),
+        ),
+        (
+            "every-address",
+            "https://x.example.org/",
+            "::ffff:93.184.216.34",
+            v4(SITE, 443),
+        ),
+        (
+            "",
+            "https://x.example.org/",
+            "::ffff:93.184.216.34",
+            v4(SITE, 443),
+        ),
+        (
+            "every-address",
+            "http://x.example.org/",
+            "64:ff9b::5db8:d822",
+            Err(Refusal::Unsuitable),
+        ),
+        (
+            "every-address",
+            "http://x.example.org/",
+            "2002:5db8:d822::1",
+            Err(Refusal::Unsuitable),
+        ),
+        // Inner addresses of IPv4, through a range of IPv6.
+        (
+            "::/0",
+            "http://x.example.org/",
+            "::ffff:10.0.0.5",
+            Err(Refusal::NotAllowed),
+        ),
+        (
+            "::/0",
+            "http://x.example.org/",
+            "64:ff9b::10.0.0.5",
+            Err(Refusal::NotAllowed),
+        ),
+        (
+            "::/0",
+            "http://x.example.org/",
+            "::10.0.0.5",
+            Err(Refusal::NotAllowed),
+        ),
+        (
+            "::/0",
+            "http://x.example.org/",
+            "2002:a00:5::1",
+            Err(Refusal::NotAllowed),
+        ),
+        (
+            "::/0",
+            "http://x.example.org/",
+            "10.0.0.5",
+            Err(Refusal::NotAllowed),
+        ),
+        // What the rules of IPv4 open is open in that form too, and is connected to by its number.
+        (
+            "10.0.0.0/8",
+            "http://x.example.org/",
+            "::ffff:10.0.0.5",
+            v4("10.0.0.5", 80),
+        ),
+        (
+            "10.0.0.0/8:8096",
+            "http://x.example.org:8096/",
+            "::ffff:10.0.0.5",
+            v4("10.0.0.5", 8096),
+        ),
+        (
+            "10.0.0.0/8",
+            "http://x.example.org:8096/",
+            "::ffff:10.0.0.5",
+            Err(Refusal::Unsuitable),
+        ),
+        (
+            "::ffff:10.0.0.5",
+            "http://x.example.org/",
+            "10.0.0.5",
+            v4("10.0.0.5", 80),
+        ),
+        // This machine and the credentials, by their own entry alone, in that form as in the other.
+        (
+            "every-address, ::/0",
+            "http://x.example.org/",
+            "::ffff:127.0.0.1",
+            Err(Refusal::NotAllowed),
+        ),
+        (
+            "every-address, ::/0",
+            "http://x.example.org/",
+            "::ffff:169.254.169.254",
+            Err(Refusal::NotAllowed),
+        ),
+        (
+            "127.0.0.1",
+            "http://x.example.org/",
+            "::ffff:127.0.0.1",
+            v4("127.0.0.1", 80),
+        ),
+    ] {
+        let rules = rules(Schemes::OnlyHttps, allowed, &[]);
+        let open = admit(&rules, address, &[found]);
+        assert_eq!(open, expected, "{allowed:?} {address} {found}");
+    }
 }
 
 #[test]

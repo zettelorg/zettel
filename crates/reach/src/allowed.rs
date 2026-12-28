@@ -1,6 +1,6 @@
 //! What may be reached although it is not public, because the admin of the server has said so.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
 
 use url::{Host, Url};
@@ -8,7 +8,7 @@ use url::{Host, Url};
 use crate::range::{BadRange, Range};
 use crate::{
     Place, are_neighbours, gives_out_credentials, inside, is_local_ending, is_this_machine,
-    may_be_public,
+    may_be_public, opens_nothing,
 };
 
 const EVERY_ADDRESS: &str = "every-address";
@@ -60,6 +60,22 @@ pub enum BadEntry {
          parts or more, such as *.home.example, or before an ending that no name of the internet has, such as *.lan"
     )]
     PublicEnding(String),
+    /// `127.0.0.0/8`: a range of addresses that each open only by an entry of their own.
+    #[error(
+        "{0:?} opens nothing. An address of this machine, or one where clouds give out the credentials of a machine, \
+         is opened only by an entry that is that one address, such as 127.0.0.1:8096"
+    )]
+    OpensNothing(String),
+    /// `fd00::5:8123`: one address, which looks like another one with a port.
+    #[error(
+        "{written:?} can be read as one address, or as {place} with the port {port}. Write [{written}] for the one \
+         address, or [{place}]:{port} for the port"
+    )]
+    TwoReadings {
+        written: String,
+        place: Ipv6Addr,
+        port: u16,
+    },
     #[error(
         "{0:?} is not an address such as 192.168.1.5, a range such as 192.168.0.0/16, a name such as home.example or \
          *.lan, or the word every-address, each of them with or without a port behind it such as :8123"
@@ -142,6 +158,24 @@ impl What {
     }
 }
 
+/// A port as it is written behind an entry: digits and nothing else, so that it is read as it looks.
+fn port_of(text: &str) -> Option<u16> {
+    let is_plain = text.bytes().all(|byte| byte.is_ascii_digit()) && !text.starts_with('0');
+    text.parse().ok().filter(|_| is_plain)
+}
+
+/// What an address of IPv6 without brackets could be as well: `fd00::5:8123` is one address, and looks like
+/// `fd00::5` with a port. Whoever wrote it may have meant either, so it is written with brackets.
+fn two_readings(entry: &str) -> Option<BadEntry> {
+    let (place, port) = entry.rsplit_once(':')?;
+    let (place, port) = (place.parse::<Ipv6Addr>().ok()?, port_of(port)?);
+    Some(BadEntry::TwoReadings {
+        written: entry.to_owned(),
+        place,
+        port,
+    })
+}
+
 /// An entry without its port, and the port. `fd00::5` has colons and no port: with one it is `[fd00::5]:8123`, as in
 /// a link.
 fn port_apart(entry: &str) -> Option<(&str, Option<&str>)> {
@@ -170,20 +204,29 @@ impl FromStr for Entry {
 
     fn from_str(entry: &str) -> Result<Self, BadEntry> {
         let unknown = || BadEntry::Unknown(entry.to_owned());
+        if let Some(bad) = two_readings(entry) {
+            return Err(bad);
+        }
         let (place, port) = port_apart(entry).ok_or_else(unknown)?;
         let port = match port {
             None => None,
-            Some(port) => {
-                let port = port.parse::<u16>().ok().filter(|port| *port != 0);
-                Some(port.ok_or_else(unknown)?)
-            }
+            Some(port) => Some(port_of(port).ok_or_else(unknown)?),
         };
         let what = What::read(place).map_err(|bad| match bad {
             // The whole entry is what the admin wrote.
             BadEntry::Unknown(_) => unknown(),
-            bad @ (BadEntry::HostBits(_) | BadEntry::OneWord(_) | BadEntry::PublicEnding(_)) => bad,
+            bad @ (BadEntry::HostBits(_)
+            | BadEntry::OneWord(_)
+            | BadEntry::PublicEnding(_)
+            | BadEntry::OpensNothing(_)
+            | BadEntry::TwoReadings { .. }) => bad,
         })?;
-        Ok(Self { what, port })
+        match &what {
+            What::Range(range) if opens_nothing(range) => {
+                Err(BadEntry::OpensNothing(entry.to_owned()))
+            }
+            What::Range(_) | What::Names(_) | What::Every => Ok(Self { what, port }),
+        }
     }
 }
 

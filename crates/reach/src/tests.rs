@@ -34,7 +34,7 @@ const PRIVATE: [&str; 11] = [
     "fdff:ffff::1",
 ];
 
-const ELSEWHERE: [&str; 45] = [
+const ELSEWHERE: [&str; 42] = [
     "0.0.0.0",
     "0.1.2.3",
     // Where clouds give out the credentials of a machine.
@@ -56,11 +56,8 @@ const ELSEWHERE: [&str; 45] = [
     "240.0.0.1",
     "255.255.255.255",
     "::",
-    // An address of IPv4 inside of one of IPv6, in every way there is.
-    "::ffff:127.0.0.1",
-    "::ffff:10.0.0.1",
+    // An address of IPv4 inside of one of IPv6, in every way in which a network takes it out again.
     "::ffff:169.254.169.254",
-    "::ffff:93.184.216.34",
     "::ffff:0:127.0.0.1",
     "::127.0.0.1",
     "::7f00:1",
@@ -86,6 +83,38 @@ const ELSEWHERE: [&str; 45] = [
 
 fn place(text: &str) -> Place {
     Place::of(text.parse().unwrap())
+}
+
+/// `::ffff:a.b.c.d` is how a program writes an address of IPv4 where only IPv6 fits. The system connects to
+/// `a.b.c.d`, so that is what it is, to every question.
+#[test]
+fn an_address_of_ipv4_written_as_one_of_ipv6_is_that_address() {
+    for (written, held) in [
+        ("::ffff:127.0.0.1", "127.0.0.1"),
+        ("::ffff:10.0.0.1", "10.0.0.1"),
+        ("::ffff:169.254.169.254", "169.254.169.254"),
+        ("::ffff:93.184.216.34", "93.184.216.34"),
+        ("::ffff:5db8:d822", "93.184.216.34"),
+    ] {
+        let (ip, held): (IpAddr, IpAddr) = (written.parse().unwrap(), held.parse().unwrap());
+        assert_eq!(unwrapped(ip), held, "{written}");
+        assert_eq!(Place::of(ip), Place::of(held), "{written}");
+        assert_eq!(inside(ip), [held], "{written}");
+        let url: Url = format!("http://[{written}]/").parse().unwrap();
+        assert_eq!(Place::of_url(&url), Some(Place::of(held)), "{written}");
+    }
+    // The other forms are addresses of IPv6 to the system. A network may take them apart: `inside` says how.
+    for other in [
+        "::ffff:0:127.0.0.1",
+        "::127.0.0.1",
+        "64:ff9b::10.0.0.1",
+        "2002:7f00:1::",
+        "10.0.0.1",
+        "fd00::1",
+    ] {
+        let ip: IpAddr = other.parse().unwrap();
+        assert_eq!(unwrapped(ip), ip, "{other}");
+    }
 }
 
 #[test]

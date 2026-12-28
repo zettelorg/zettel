@@ -34,7 +34,8 @@ impl FromStr for Range {
 
     fn from_str(text: &str) -> Result<Self, BadRange> {
         if let Ok(one) = text.parse::<IpAddr>() {
-            return Ok(Self(IpNet::from(one)));
+            // As every address is judged: `::ffff:10.0.0.5` is `10.0.0.5`.
+            return Ok(Self(IpNet::from(crate::unwrapped(one))));
         }
         let Ok(written) = text.parse::<IpNet>() else {
             return Err(BadRange::NoRange(text.to_owned()));

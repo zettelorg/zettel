@@ -26,8 +26,8 @@ use crate::{Failure, Network, Page};
 const PAGE_TIME: Duration = Duration::from_secs(10);
 /// The same for a picture.
 const PICTURE_TIME: Duration = Duration::from_secs(8);
-/// For the addresses of a name, and to connect to one of them. Also the least that a step takes which comes to
-/// nothing, whatever the reason: `Fetcher::step` waits for it.
+/// For the addresses of a name and to connect to one of them, both together. Also the least that a step takes which
+/// comes to nothing, whatever the reason: `Fetcher::step` waits for it.
 pub const STEP_TIME: Duration = Duration::from_secs(4);
 
 /// How many addresses of a name are tried.
@@ -149,11 +149,15 @@ impl Fetcher {
 
     /// One address: from reading it to its answer, and what the way is like after it.
     ///
-    /// **A step that comes to nothing takes [`STEP_TIME`] at least.** Every step of every fetch goes through here,
-    /// and this is the one place that a failure of a step comes out of. So a name that leads into the network of
-    /// the server, one that nobody has, one that is not asked about, an address that is refused, and one where
-    /// nothing listens all end at the same moment after the step began, wherever the step stands: first, after a
-    /// redirect, or as the picture of a page. How long it took to find out does not show.
+    /// **A step that gets no connection ends [`STEP_TIME`] after it began, not sooner and not later.** Every step of
+    /// every fetch goes through here, and this is the one place that a failure of a step comes out of: it waits
+    /// until then, and [`Fetcher::connect`] gives up then. So a name that leads into the network of the server, one
+    /// that nobody has, one that is not asked about, an address that is refused, one where a machine says that
+    /// nothing listens, and one where nobody answers at all end at the same moment, wherever the step stands: first,
+    /// after a redirect, or as the picture of a page. How long it took to find out does not show.
+    ///
+    /// Once there is a connection, the time is that of whoever answers there: a site that says nothing after it
+    /// took the connection shows that it is there.
     async fn step(
         &self,
         url: &Url,
@@ -197,6 +201,9 @@ impl Fetcher {
 
     /// Finds out where the target is, shows every address of it to the rules, and connects to one of those that
     /// they give back.
+    ///
+    /// All of that is over when the step is [`STEP_TIME`] old: the lookup and every address together. Each address
+    /// gets an equal part of what is left, so one that never answers does not take the turn of the next.
     async fn connect(
         &self,
         target: &Target,
@@ -206,9 +213,14 @@ impl Fetcher {
         let found = self.addresses(target, began).await?;
         let own = |to| self.network.own_address(to);
         let open = self.rules.admit(target, trail, &found, &own)?;
-        for to in open.into_iter().take(ADDRESSES) {
-            let connecting = self.network.connect(to);
-            if let Ok(Ok(line)) = timeout(STEP_TIME, connecting).await {
+        let open: Vec<_> = open.into_iter().take(ADDRESSES).collect();
+        let end = began + STEP_TIME;
+        let mut turns = u32::try_from(open.len()).unwrap_or(u32::MAX);
+        for to in open {
+            let left = end.saturating_duration_since(Instant::now());
+            let turn = left.checked_div(turns).unwrap_or_default();
+            turns = turns.saturating_sub(1);
+            if let Ok(Ok(line)) = timeout(turn, self.network.connect(to)).await {
                 return Ok(line);
             }
         }

@@ -10,8 +10,8 @@ use std::net::{IpAddr, SocketAddr};
 use url::{Host, Url};
 
 use crate::allowed::{Allowed, Verdict};
-use crate::inside;
 use crate::range::Range;
+use crate::{inside, unwrapped};
 
 /// What of the internet is reached.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -40,6 +40,21 @@ pub enum Refusal {
     /// Not `http` or `https`, `http` where only `https` is allowed, or an unusual port.
     #[error("the scheme or the port is not allowed")]
     Unsuitable,
+    /// This machine could not say which address it would connect from, so nobody knows whether the address is its
+    /// own. That says nothing about the address or about who asked.
+    #[error("whose the address is could not be found out")]
+    Unknown,
+}
+
+/// The address that this machine would connect from, to an address that the rules are asked about. An address that
+/// is the server's own is opened by itself alone, and one beside the server's is not public to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Own {
+    Address(IpAddr),
+    /// There is no way there: this machine has no address of that kind, or no route. Nothing can connect there.
+    NoWay,
+    /// It could not be found out. Nothing is opened then.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,37 +193,53 @@ impl Rules {
     /// come back as addresses to connect to, all of them or none. `own` says which address this machine would
     /// connect from.
     ///
+    /// Every address is judged [`unwrapped`], and that is what comes back: `::ffff:10.0.0.5` is `10.0.0.5` here, for
+    /// the list, for the ports and for the connection.
+    ///
     /// # Errors
     ///
-    /// [`Refusal::NotAllowed`] if one of them is not allowed, and [`Refusal::Unsuitable`] if the scheme or the port
-    /// is not right for whose they are.
+    /// [`Refusal::NotAllowed`] if one of them is not allowed, [`Refusal::Unsuitable`] if the scheme or the port
+    /// is not right for whose they are, and [`Refusal::Unknown`] if `own` could not say for one of them.
     pub fn admit(
         &self,
         target: &Target,
         trail: Trail,
         found: &[IpAddr],
-        own: &dyn Fn(SocketAddr) -> Option<IpAddr>,
+        own: &dyn Fn(SocketAddr) -> Own,
     ) -> Result<Vec<Reachable>, Refusal> {
-        let at = |ip: &IpAddr| SocketAddr::new(*ip, target.port);
-        let verdicts = found
-            .iter()
-            .map(|ip| self.judge(at(ip), target, own(at(ip))));
+        let found = found.iter().map(|ip| unwrapped(*ip));
+        let found: Vec<SocketAddr> = found.map(|ip| SocketAddr::new(ip, target.port)).collect();
+        let mut verdicts = Vec::new();
+        for to in &found {
+            let own = match own(*to) {
+                Own::Address(own) => Some(unwrapped(own)),
+                Own::NoWay => None,
+                Own::Unknown => return Err(Refusal::Unknown),
+            };
+            verdicts.push(self.judge(*to, target, own));
+        }
         // One that is not allowed spoils all: whoever answers for the name decides which there are.
-        let Some(verdict) = verdicts.min() else {
+        let Some(verdict) = verdicts.into_iter().min() else {
             return Ok(Vec::new());
         };
         self.check(target, verdict, trail)?;
-        Ok(found.iter().map(|ip| Reachable(at(ip))).collect())
+        Ok(found.into_iter().map(Reachable).collect())
     }
 
+    /// What may be done at `to`, which is unwrapped. An address of IPv6 that holds one of IPv4, as a network takes
+    /// it out again, is at most what that one is: no entry opens through it what the rules of IPv4 keep shut, and
+    /// nothing public is fetched through it in a way that it would not be by its own number.
     fn judge(&self, to: SocketAddr, target: &Target, own: Option<IpAddr>) -> Verdict {
-        // Also what the address holds: a system or a network may connect to that.
         let held = inside(to.ip());
         let is_refused = |range: &Range| held.iter().any(|ip| range.contains(*ip));
         if self.refused.iter().any(is_refused) {
             return Verdict::Refused;
         }
-        self.allowed.judge(to, target.name(), own)
+        let each = held.into_iter().map(|ip| {
+            let at = SocketAddr::new(ip, to.port());
+            self.allowed.judge(at, target.name(), own)
+        });
+        each.min().unwrap_or(Verdict::Refused)
     }
 
     /// Whether the scheme and the port are right for whom the target belongs to.

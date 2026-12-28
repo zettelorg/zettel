@@ -21,7 +21,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use url::{Host, Url};
 
 pub use allowed::{Allowed, BadEntry};
-pub use door::{Reachable, Refusal, Rules, Scheme, Schemes, Target, Trail, Whereabouts};
+pub use door::{Own, Reachable, Refusal, Rules, Scheme, Schemes, Target, Trail, Whereabouts};
 pub use range::{BadRange, Range, ranges};
 
 /// Where an address leads.
@@ -71,19 +71,63 @@ const V6: [(Ipv6Addr, u32); 5] = [
     (Ipv6Addr::new(0x3fff, 0, 0, 0, 0, 0, 0, 0), 20),
 ];
 
-/// Where clouds give out the credentials of a machine to whoever asks from it, besides the link-local addresses.
-const CREDENTIALS_V4: [Ipv4Addr; 3] = [
-    Ipv4Addr::new(100, 100, 100, 200),
-    Ipv4Addr::new(168, 63, 129, 16),
-    Ipv4Addr::new(192, 0, 0, 192),
+/// Some addresses from a first one on, as the tables below have them.
+#[derive(Clone, Copy)]
+struct Block {
+    first: IpAddr,
+    length: u32,
+}
+
+impl Block {
+    const fn v4([a, b, c, d]: [u8; 4], length: u32) -> Self {
+        let first = IpAddr::V4(Ipv4Addr::new(a, b, c, d));
+        Self { first, length }
+    }
+
+    const fn v6([a, b, c, d, e, f, g, h]: [u16; 8], length: u32) -> Self {
+        let first = IpAddr::V6(Ipv6Addr::new(a, b, c, d, e, f, g, h));
+        Self { first, length }
+    }
+
+    fn has(self, ip: IpAddr) -> bool {
+        match (self.first, ip) {
+            (IpAddr::V4(first), IpAddr::V4(ip)) => {
+                let rest = 32 - self.length;
+                ip.to_bits().checked_shr(rest) == first.to_bits().checked_shr(rest)
+            }
+            (IpAddr::V6(first), IpAddr::V6(ip)) => within(ip, first, self.length),
+            (IpAddr::V4(_), IpAddr::V6(_)) | (IpAddr::V6(_), IpAddr::V4(_)) => false,
+        }
+    }
+
+    /// Whether all of `range` is in it.
+    fn holds(self, range: &Range) -> bool {
+        let range = range.net();
+        u32::from(range.prefix_len()) >= self.length && self.has(range.network())
+    }
+}
+
+/// This machine, whatever else it has: `127.0.0.0/8` and `::1`, and `0.0.0.0/8` and `::`, which Linux takes for
+/// itself.
+const THIS_MACHINE: [Block; 4] = [
+    Block::v4([127, 0, 0, 0], 8),
+    Block::v4([0, 0, 0, 0], 8),
+    Block::v6([0, 0, 0, 0, 0, 0, 0, 1], 128),
+    Block::v6([0; 8], 128),
 ];
 
-/// The same of IPv6, with the length of each range.
-const CREDENTIALS_V6: [(Ipv6Addr, u32); 3] = [
+/// Where clouds give out the credentials of a machine to whoever asks from it. All link-local addresses count: that
+/// is where most of them do.
+const CREDENTIALS: [Block; 8] = [
+    Block::v4([169, 254, 0, 0], 16),
+    Block::v4([100, 100, 100, 200], 32),
+    Block::v4([168, 63, 129, 16], 32),
+    Block::v4([192, 0, 0, 192], 32),
+    Block::v6([0xfe80, 0, 0, 0, 0, 0, 0, 0], 10),
     // All that Amazon has there: `fd00:ec2::254` for a machine, `fd00:ec2::23` for a pod.
-    (Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0), 32),
-    (Ipv6Addr::new(0xfd00, 0x42, 0, 0, 0, 0, 0, 0x42), 128), // Scaleway
-    (Ipv6Addr::new(0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254), 128), // Google
+    Block::v6([0xfd00, 0xec2, 0, 0, 0, 0, 0, 0], 32),
+    Block::v6([0xfd00, 0x42, 0, 0, 0, 0, 0, 0x42], 128), // Scaleway
+    Block::v6([0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254], 128), // Google
 ];
 
 /// How a network that has only IPv6 reaches the rest: the last 32 bits are the address of IPv4.
@@ -96,7 +140,7 @@ const TEREDO: Ipv6Addr = Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0);
 impl Place {
     #[must_use]
     pub fn of(ip: IpAddr) -> Self {
-        match ip {
+        match unwrapped(ip) {
             IpAddr::V4(ip) => Self::of_v4(ip),
             IpAddr::V6(ip) => Self::of_v6(ip),
         }
@@ -128,8 +172,8 @@ impl Place {
         }
         let is_given = within(ip, Ipv6Addr::new(0x2000, 0, 0, 0, 0, 0, 0, 0), 3);
         let is_taken_out = V6.iter().any(|(range, length)| within(ip, *range, *length));
-        // The rest: `::`, IPv4 inside of IPv6 (`::ffff:0:0/96`, `::/96`), link-local, site-local, multicast, and all
-        // that nobody has been given yet.
+        // The rest: `::`, IPv4 inside of IPv6 (`::ffff:0:0:0/96`, `::/96`), link-local, site-local, multicast, and
+        // all that nobody has been given yet.
         if is_given && !is_taken_out {
             Self::Public
         } else {
@@ -144,7 +188,7 @@ impl Place {
             Host::Domain("localhost") => Some(Self::ThisMachine),
             Host::Domain(_) => None,
             Host::Ipv4(ip) => Some(Self::of_v4(ip)),
-            Host::Ipv6(ip) => Some(Self::of_v6(ip)),
+            Host::Ipv6(ip) => Some(Self::of(ip.into())),
         }
     }
 }
@@ -166,16 +210,24 @@ fn four_at(bits: u128, after: u32) -> Ipv4Addr {
     Ipv4Addr::new(a, b, c, d)
 }
 
-/// The address itself, and every address of IPv4 that it holds in one of the ways that a system or a network may take
-/// it out again. A rule about an address is a rule about all of these.
+/// The address as the system connects to it. `::ffff:a.b.c.d` is the address of IPv4 written as one of IPv6: the
+/// system takes it for `a.b.c.d`, so everything here judges it as that. This is the one place that says so.
+#[must_use]
+pub fn unwrapped(ip: IpAddr) -> IpAddr {
+    ip.to_canonical()
+}
+
+/// The address itself, [`unwrapped`], and every address of IPv4 that it holds in one of the ways that a network may
+/// take it out again. A rule about an address is a rule about all of these.
 #[must_use]
 pub fn inside(ip: IpAddr) -> Vec<IpAddr> {
+    let ip = unwrapped(ip);
     let mut all = vec![ip];
     let IpAddr::V6(v6) = ip else {
         return all;
     };
     let bits = v6.to_bits();
-    // `::a.b.c.d`, `::ffff:a.b.c.d` and `::ffff:0:a.b.c.d`; NAT64; ISATAP.
+    // `::a.b.c.d` and `::ffff:0:a.b.c.d`; NAT64; ISATAP.
     let is_at_the_end = (bits >> 48 == 0 && !v6.is_loopback() && !v6.is_unspecified())
         || within(v6, Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, 0, 0), 96)
         || within(v6, NAT64, 96)
@@ -202,31 +254,29 @@ pub fn inside(ip: IpAddr) -> Vec<IpAddr> {
     all
 }
 
-fn is_where_credentials_are(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => ip.is_link_local() || CREDENTIALS_V4.contains(&ip),
-        IpAddr::V6(ip) => {
-            let mut ranges = CREDENTIALS_V6.iter();
-            ip.is_unicast_link_local() || ranges.any(|(range, length)| within(ip, *range, *length))
-        }
-    }
+fn is_in(blocks: &[Block], ip: IpAddr) -> bool {
+    let mut held = inside(ip).into_iter();
+    held.any(|ip| blocks.iter().any(|block| block.has(ip)))
 }
 
-/// Whether clouds give out the credentials of a machine there, to any program on it that asks. All link-local
-/// addresses count: that is where most of them do.
+/// Whether clouds give out the credentials of a machine there, to any program on it that asks. In any form.
 #[must_use]
 pub fn gives_out_credentials(ip: IpAddr) -> bool {
-    inside(ip).into_iter().any(is_where_credentials_are)
+    is_in(&CREDENTIALS, ip)
 }
 
-/// Whether an address is this machine's, whatever else it has: `127.0.0.0/8`, `::1`, and `0.0.0.0/8` and `::`, which
-/// Linux takes for itself. In any form.
+/// Whether an address is this machine's, whatever else it has. In any form.
 #[must_use]
 pub fn is_this_machine(ip: IpAddr) -> bool {
-    inside(ip).into_iter().any(|ip| match ip {
-        IpAddr::V4(ip) => ip.is_loopback() || matches!(ip.octets(), [0, ..]),
-        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified(),
-    })
+    is_in(&THIS_MACHINE, ip)
+}
+
+/// Whether a range of more than one address has only addresses of this machine in it, or only such that give out
+/// credentials. The list of an admin opens each of those by itself alone, so such a range opens nothing.
+pub(crate) fn opens_nothing(range: &Range) -> bool {
+    let net = range.net();
+    let mut blocks = THIS_MACHINE.iter().chain(&CREDENTIALS);
+    net.prefix_len() < net.max_prefix_len() && blocks.any(|block| block.holds(range))
 }
 
 /// Whether two machines are likely to be in one network, although both have public addresses: the /24 of IPv4 and

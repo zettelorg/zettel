@@ -214,6 +214,12 @@ impl Worker {
             failure = failure.map(tracing::field::display),
             "fetched the preview of a link"
         );
+        if failure == Some(Failure::OwnAddressUnknown) {
+            // Nothing about the link or who asked: an admin has to look at the machine.
+            tracing::warn!(
+                "this machine could not say which address it would connect from, so nothing was fetched"
+            );
+        }
         Ok(())
     }
 

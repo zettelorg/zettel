@@ -71,7 +71,7 @@ async fn what_is_beside_the_list_is_refused() {
         ("0.0.0.0/0", "nas.lan", "169.254.170.2"),
         // Nor this machine: a range that goes past it does not mean it.
         ("every-address", "nas.lan", "127.0.0.1"),
-        ("127.0.0.0/8", "localhost", "127.0.0.1"),
+        ("126.0.0.0/7", "localhost", "127.0.0.1"),
         ("0.0.0.0/0, ::/0", "nas.lan", "::1"),
     ] {
         let internet = at_home(name, address, 80);
@@ -159,5 +159,58 @@ async fn the_servers_own_address_is_opened_by_itself_alone() {
         let found = page(&internet, only_https(allowed), "http://zettel.example.org/").await;
         assert_eq!(found.is_ok(), opens, "{allowed}: {:?}", found.err());
         assert_eq!(internet.connected().len(), usize::from(opens), "{allowed}");
+    }
+}
+
+/// An address of IPv4 that a link writes as one of IPv6 is fetched as the address of IPv4 that it is, or not at all.
+#[tokio::test(start_paused = true)]
+async fn an_address_written_as_another_kind_is_fetched_as_what_it_is() {
+    for (allowed, link_to, expected) in [
+        // The internet stays the internet: only `https`, whatever the list has.
+        (
+            "every-address",
+            "http://[::ffff:93.184.216.34]/",
+            Failure::Unsuitable,
+        ),
+        (
+            "::/0",
+            "http://[::ffff:93.184.216.34]/",
+            Failure::Unsuitable,
+        ),
+        ("::/0", "http://[::ffff:5db8:d822]/", Failure::Unsuitable),
+        // And what is inside stays shut where the list has only addresses of IPv6.
+        ("::/0", "http://[::ffff:10.0.0.5]/", Failure::NotAllowed),
+        ("::/0", "http://[64:ff9b::10.0.0.5]/", Failure::NotAllowed),
+        ("fd00::/8", "http://[::ffff:10.0.0.5]/", Failure::NotAllowed),
+    ] {
+        let internet = Internet::new();
+        for address in ["93.184.216.34", "10.0.0.5", "::ffff:10.0.0.5"] {
+            internet.site(at(address, 80), |_: &str| titled("Reached"));
+        }
+        let found = page(&internet, only_https(allowed), link_to).await;
+        assert_eq!(found.err(), Some(expected), "{allowed} {link_to}");
+        assert_eq!(internet.connected(), [], "{allowed} {link_to}");
+    }
+    // What the list opens by its number is the same machine in that form, and is connected to by its number.
+    let internet = at_home("nas.lan", "10.0.0.5", 80);
+    let found = page(
+        &internet,
+        only_https("10.0.0.0/8"),
+        "http://[::ffff:10.0.0.5]/",
+    );
+    assert_eq!(title(&found.await.unwrap()).as_deref(), Some("At home"));
+    assert_eq!(internet.connected(), [at("10.0.0.5", 80)]);
+}
+
+/// A machine that cannot say which address it would connect from cannot say either that an address is not its own.
+/// It fetches nothing until it can.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_fetched_while_the_own_address_is_unknown() {
+    for allowed in ["", "every-address", "93.184.216.34"] {
+        let internet = example();
+        internet.live_nowhere_known();
+        let found = page(&internet, plain(allowed), "http://example.org/").await;
+        assert_eq!(found.err(), Some(Failure::OwnAddressUnknown), "{allowed}");
+        assert_eq!(internet.connected(), [], "{allowed}");
     }
 }

@@ -714,7 +714,8 @@ Whether this server fetches what links lead to.
 - **Depends on:** nothing. The server needs a way out to the internet. It uses no proxy, whatever `HTTPS_PROXY` says.
 
 It only goes to addresses that anybody on the internet can reach, and never into its own network: neither by a number, nor by a name that leads there, nor when another site sends it on. It fetches six at a time, two for one person, and gives up
-after some seconds or megabytes. A site gets to know the address of this server, and that some server of Zettel asks. An admin sees in the API how much was fetched for whom (`GET /api/admin/link-previews`), without the links. Neither are they in the log.
+after some seconds or megabytes. A site gets to know the address of this server, and that some server of Zettel asks. An admin sees in the API how much was fetched for whom (`GET /api/admin/link-previews`), without the links. Neither are they in the log. If this machine cannot say which of its
+own addresses it would connect from, it fetches nothing, because it cannot tell either whether an address is its own, and the log has a warning.
 
 ```console
 ZETTEL_LINK_PREVIEWS=http
@@ -732,7 +733,7 @@ What this server may fetch although it is not public, for links to services in y
   - a star before an ending that no name of the internet has: `*.lan`, `*.internal`, `*.local`, `*.home`, `*.corp`, `*.intranet`, `*.localdomain`, `*.test`. Not `*.com`: every name with a public ending would then open your network. One word, such
     as `nas` or `lan`, is no entry.
   - `every-address`, in small letters: all addresses.
-  - any of these with a port behind it: `192.168.1.5:8123`, `*.lan:8096`, `[fd00::5]:8123` for IPv6.
+  - any of these with a port behind it: `192.168.1.5:8123`, `*.lan:8096`, `[fd00::5]:8123` for IPv6. An address of IPv6 whose end could be a port, such as `fd00::5:8123`, is written with brackets: `[fd00::5:8123]` is the one address.
 - **Example:** `ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,*.lan:8096`
 - **Depends on:** `ZETTEL_LINK_PREVIEWS`
 
@@ -745,8 +746,10 @@ machine. A guest who may edit one page is enough. For a family that is fine. For
   of a camera.
 - **A name in the list trusts whoever answers for it.** The name says whose machines these are, and its name servers say where they are: every private address that they give is fetched. List only names whose name servers are yours.
 - Each fetch is a plain request (`GET`) that the service sees as one of this server. A service that acts on such a request, or that trusts every machine of its network without a password, does so for them.
-- Whoever asks sees whether something came. So they can find out which machines of the list answer.
-- What is in the list is fetched without encryption as well. For the internet that changes nothing.
+- Whoever asks sees whether something came, and how long a machine took that answered. So they can find out which machines of the list answer on a port that the list opens. A machine whose port is shut and an address that
+  nobody has look the same to them.
+- What is in the list is fetched without encryption as well. For the internet that changes nothing: a public address is fetched as without a list, also with `every-address`, and also where it is written inside an address of IPv6.
+- An address of IPv4 that is written as one of IPv6, `::ffff:10.0.0.5`, is `10.0.0.5` to every entry. A range of IPv6, such as `::/0`, opens no address of IPv4.
 - A service with a certificate of its own making needs `http://`, or the server has to know the certificate: `SSL_CERT_FILE`.
 
 What stays closed until an entry says otherwise:
@@ -754,7 +757,7 @@ What stays closed until an entry says otherwise:
 - **Every port but 80 and 443.** An entry opens the port that is written behind it and no other: with `192.168.0.0/16` nobody reaches a database on 5432, Docker on 2375, Redis on 6379 or a search engine on 9200, and with
   `192.168.1.5:8123` only that one more. `every-address` is no exception.
 - **This machine,** with the port of Zettel itself and whatever else listens on it: `127.0.0.1`, `::1`, `0.0.0.0` and the addresses that the server has itself. A range around it does not open it, nor does `every-address`, nor a name
-  that leads there. Only an entry that is exactly that address does, such as `127.0.0.1:8096`.
+  that leads there. Only an entry that is exactly that address does, such as `127.0.0.1:8096`. A range with nothing else in it, such as `127.0.0.0/8` or `169.254.0.0/16`, would open nothing, and is no entry.
 - **The addresses where clouds give out the credentials of a machine,** in the same way: all of `169.254.0.0/16` and `fe80::/10`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, all of `fd00:ec2::/32`, `fd00:42::42` and `fd20:ce::254`, and each
   of them written inside an address of IPv6. If your network reaches IPv4 through a prefix of its own that is not `64:ff9b::/96` or `64:ff9b:1::/48`, put that prefix into `ZETTEL_LINK_PREVIEWS_REFUSE`.
 - The database is not known to this list by its address. Its port is closed like every other, unless an entry names it.
@@ -769,6 +772,20 @@ A range with the address of one machine in it would open more than it seems to s
 ```console
 ZETTEL_LINK_PREVIEWS_ALLOW=10.1.2.3/8
 Error: ZETTEL_LINK_PREVIEWS_ALLOW: "10.1.2.3/8" is one address with the length of a range: write 10.0.0.0/8 for the range, or 10.1.2.3 for the one address
+```
+
+A range that only has addresses in it which open by themselves alone:
+
+```console
+ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,127.0.0.0/8
+Error: ZETTEL_LINK_PREVIEWS_ALLOW: "127.0.0.0/8" opens nothing. An address of this machine, or one where clouds give out the credentials of a machine, is opened only by an entry that is that one address, such as 127.0.0.1:8096
+```
+
+An address of IPv6 that looks like another one with a port:
+
+```console
+ZETTEL_LINK_PREVIEWS_ALLOW=fd00::5:8123
+Error: ZETTEL_LINK_PREVIEWS_ALLOW: "fd00::5:8123" can be read as one address, or as fd00::5 with the port 8123. Write [fd00::5:8123] for the one address, or [fd00::5]:8123 for the port
 ```
 
 ### `ZETTEL_LINK_PREVIEWS_REFUSE`

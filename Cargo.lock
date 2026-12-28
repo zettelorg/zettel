@@ -5803,6 +5803,7 @@ dependencies = [
  "html5ever",
  "hyper",
  "hyper-util",
+ "rustix",
  "rustls",
  "rustls-platform-verifier",
  "thiserror",

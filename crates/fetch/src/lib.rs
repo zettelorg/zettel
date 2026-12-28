@@ -27,7 +27,9 @@ pub use network::{Connection, Line, Network};
 pub use page::{Described, Page};
 // Where it goes is for `zettel-reach` to say. These are its words, for whoever makes a `Fetcher` or a `Network`.
 use zettel_reach::Refusal;
-pub use zettel_reach::{Allowed, BadEntry, BadRange, Range, Reachable, Rules, Schemes, ranges};
+pub use zettel_reach::{
+    Allowed, BadEntry, BadRange, Own, Range, Reachable, Rules, Schemes, ranges,
+};
 
 /// Why nothing came of it. For the log and for counting. Whoever asked is not told: the differences say how the
 /// network of the server answers.
@@ -50,6 +52,10 @@ pub enum Failure {
     TooManyRedirects,
     #[error("the answer was no page or no picture")]
     NotThere,
+    /// Nothing about the link: nothing was fetched, because nobody could tell whether the address is the server's
+    /// own.
+    #[error("this machine could not say which address it would connect from")]
+    OwnAddressUnknown,
 }
 
 impl From<Refusal> for Failure {
@@ -57,6 +63,7 @@ impl From<Refusal> for Failure {
         match refusal {
             Refusal::NotAllowed => Self::NotAllowed,
             Refusal::Unsuitable => Self::Unsuitable,
+            Refusal::Unknown => Self::OwnAddressUnknown,
         }
     }
 }

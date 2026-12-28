@@ -4,8 +4,9 @@ fn list(text: &str) -> Allowed {
     text.parse().unwrap()
 }
 
+/// Unwrapped, as the door hands every address to the list.
 fn at(ip: &str, port: u16) -> SocketAddr {
-    SocketAddr::new(ip.parse().unwrap(), port)
+    SocketAddr::new(crate::unwrapped(ip.parse().unwrap()), port)
 }
 
 /// On the port of `http`.
@@ -75,8 +76,9 @@ fn a_range_opens_what_is_in_it_and_nothing_beside_it() {
         ("127.0.0.1", Verdict::Refused),
         // Teredo, with a listed address in it, turned over as it is for its user.
         ("2001:0:102:304::3f57:fefe", Verdict::Refused),
-        // Written as another kind of address it is another address.
-        ("::ffff:192.168.1.1", Verdict::Refused),
+        // The same address, as a program writes it where only IPv6 fits.
+        ("::ffff:192.168.1.1", Verdict::Opened),
+        // Inside of another kind of address it is another address, and no entry is about that one.
         ("64:ff9b::192.168.1.1", Verdict::Refused),
         ("2002:c0a8:101::1", Verdict::Refused),
     ] {
@@ -113,7 +115,7 @@ fn a_name_opens_private_addresses_for_itself_and_those_below_it() {
         "::1",
         "0.0.0.0",
         "::",
-        "::ffff:192.168.1.5",
+        "64:ff9b::192.168.1.5",
         "224.0.0.1",
     ] {
         assert_eq!(
@@ -141,7 +143,7 @@ fn every_address_is_every_one_but_those_that_only_an_entry_of_their_own_opens() 
     }
     assert_eq!(judge(&every, "93.184.216.34", None), Verdict::Public);
     // However much is allowed around them.
-    let wide = "every-address, 0.0.0.0/0, ::/0, 169.254.0.0/16, 127.0.0.0/8, 100.64.0.0/10, fd00::/8, 2001::/32, \
+    let wide = "every-address, 0.0.0.0/0, ::/0, 169.0.0.0/8, 126.0.0.0/7, 100.64.0.0/10, fd00::/8, 2001::/32, \
                 64:ff9b:1::/48, cloud.internal, every-address:8080";
     for allowed in [every, list(wide)] {
         for ip in CREDENTIALS.iter().chain(&THIS_MACHINE) {
@@ -158,7 +160,7 @@ fn every_address_is_every_one_but_those_that_only_an_entry_of_their_own_opens() 
     for other in [
         "169.254.169.253",
         "169.254.170.2",
-        "::ffff:169.254.169.254",
+        "64:ff9b::169.254.169.254",
         "127.0.0.2",
         "::1",
     ] {
@@ -336,6 +338,29 @@ fn a_list_with_a_wrong_entry_is_no_list() {
         ("[fd00::5]8080", "is not an address such as"),
         ("[fd00::5", "is not an address such as"),
         ("fd00::zz", "is not an address such as"),
+        // A port is written with its digits and nothing else.
+        ("10.0.0.5:+80", "is not an address such as"),
+        ("10.0.0.5:080", "is not an address such as"),
+        ("[fd00::5]:+80", "is not an address such as"),
+        // One address, which looks like another one with a port. Brackets say which.
+        (
+            "fd00::5:8123",
+            "Write [fd00::5:8123] for the one address, or [fd00::5]:8123 for the port",
+        ),
+        ("2001:db8::1:80", "or [2001:db8::1]:80 for the port"),
+        ("::ffff:8080", "or [::ffff]:8080 for the port"),
+        // Every address in it opens only by an entry of its own, so the range would open nothing.
+        ("127.0.0.0/8", "opens nothing"),
+        ("127.0.0.0/8:8096", "opens nothing"),
+        ("127.0.0.0/24", "opens nothing"),
+        ("0.0.0.0/8", "opens nothing"),
+        ("169.254.0.0/16", "opens nothing"),
+        ("169.254.169.0/24", "opens nothing"),
+        ("fe80::/10", "opens nothing"),
+        ("fe80::/64", "opens nothing"),
+        ("[fe80::/10]:8080", "opens nothing"),
+        ("fd00:ec2::/32", "opens nothing"),
+        ("fd00:ec2::/64", "opens nothing"),
     ] {
         let error = format!("10.0.0.0/8, {bad}").parse::<Allowed>().unwrap_err();
         let error = error.to_string();
@@ -352,7 +377,9 @@ fn a_list_with_a_wrong_entry_is_no_list() {
 fn what_is_an_entry_is_read() {
     let all = "192.168.0.0/16, 10.0.0.5, fd00::/8, ::1, 192.168.1.5:8123, 10.0.0.0/8:9000, [fd00::5]:8123, [fd00::5], \
                [fd00::/8]:3000, home.example, Home.Example, *.home.example, a_b.home.example, 1.home.example, \
-               nas.lan:8096, *.lan, *.LAN, *.internal:8080, *.co.uk, every-address, every-address:8123";
+               nas.lan:8096, *.lan, *.LAN, *.internal:8080, *.co.uk, every-address, every-address:8123, \
+               [fd00::5:8123], [fd00::5:8123]:80, fd00::5:8a23, fd00:1:2:3:4:5:6:7, 127.0.0.1, 127.0.0.1:8096, \
+               169.254.169.254, fe80::1, 126.0.0.0/7, 169.0.0.0/8, 0.0.0.0/0, ::/0, 10.0.0.5:80";
     assert!(all.parse::<Allowed>().is_ok());
     for entry in all.split(',') {
         assert!(entry.trim().parse::<Allowed>().is_ok(), "{entry}");

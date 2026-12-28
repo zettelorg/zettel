@@ -31,11 +31,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
   has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
-  connects to such an address takes a `Reachable` and nothing else. The list of an admin (`Allowed`) is read once, and
-  one wrong entry is no list.
+  connects to such an address takes a `Reachable` and nothing else. An address of IPv4 that is written as one of IPv6
+  is judged as the one it is (`unwrapped`). The list of an admin (`Allowed`) is read once, and one wrong entry is no
+  list.
 - `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
-  `Network` connects to a `Reachable` only, also after a redirect, and every address that comes to nothing takes the
-  same time (`Fetcher::step`). `crates/fetch-mock` is an internet for its tests, without sockets. A new file that opens
+  `Network` connects to a `Reachable` only, also after a redirect, and every step that comes to nothing takes the
+  same time, however many addresses a name has (`Fetcher::step`). `crates/fetch-mock` is an internet for its tests, without sockets. A new file that opens
   a connection gets its line in `crates/server/src/ways_out_tests.rs`.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a

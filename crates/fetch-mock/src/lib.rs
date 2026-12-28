@@ -6,7 +6,7 @@
 //! A connection is a pipe in memory, so no test waits for the network of the machine, and one with a clock that
 //! stands still sees exactly the time that the client under test takes.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Error, ErrorKind, Result};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,7 +21,7 @@ use tokio::io::{
 };
 use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
-use zettel_fetch::{Connection, Network, Reachable};
+use zettel_fetch::{Connection, Network, Own, Reachable};
 
 /// How much a pipe holds before whoever writes has to wait for the other side.
 const PIPE_BYTES: usize = 64 * 1024;
@@ -78,7 +78,9 @@ struct State {
     /// How long whoever asks for a name waits for the answer.
     slow: BTreeMap<String, Duration>,
     servers: BTreeMap<SocketAddr, Server>,
-    own: Option<IpAddr>,
+    /// Where nobody answers, not even to say that nothing listens.
+    silent: BTreeSet<SocketAddr>,
+    own: Option<Own>,
     looked_up: Vec<String>,
     connected: Vec<SocketAddr>,
     requests: Vec<String>,
@@ -108,7 +110,17 @@ impl Internet {
 
     /// The address that the client under test has itself.
     pub fn live_at(&self, own: IpAddr) {
-        self.state().own = Some(own);
+        self.state().own = Some(Own::Address(own));
+    }
+
+    /// Has the machine of the client under test not know which address it would connect from.
+    pub fn live_nowhere_known(&self) {
+        self.state().own = Some(Own::Unknown);
+    }
+
+    /// Has nobody answer at an address: whoever connects there waits for as long as they like.
+    pub fn silence(&self, at: SocketAddr) {
+        self.state().silent.insert(at);
     }
 
     /// Has `name` lead to each of these in turn, one for each time that somebody asks. The last one stays.
@@ -276,12 +288,17 @@ impl Network for Internet {
         let mut state = self.state();
         state.connected.push(to);
         let server = state.servers.get(&to).cloned();
+        let is_silent = state.silent.contains(&to);
         drop(state);
+        if is_silent {
+            return Box::pin(std::future::pending());
+        }
         let line = server.map(|server| Box::new(self.open(server)) as Connection);
         Box::pin(async move { line.ok_or_else(|| ErrorKind::ConnectionRefused.into()) })
     }
 
-    fn own_address(&self, _to: SocketAddr) -> Option<IpAddr> {
-        self.state().own
+    fn own_address(&self, _to: SocketAddr) -> Own {
+        // A test that says nothing about it is about something else: there is no way that would be its own.
+        self.state().own.unwrap_or(Own::NoWay)
     }
 }

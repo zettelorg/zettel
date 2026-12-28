@@ -108,3 +108,66 @@ async fn a_dead_end_late_in_a_page_ends_with_the_page() {
         assert_eq!(tenths(began.elapsed()), 100, "{to}");
     }
 }
+
+/// Addresses that a list opens, in a network where the asker has a name of their own for them.
+const OPENED: [&str; 3] = ["10.0.0.5", "10.0.0.6", "10.0.0.7"];
+
+/// `own.example.org` leads to the first `addresses` of [`OPENED`], after `slow`. Nothing listens there.
+fn opened(addresses: usize, slow: Duration, is_silent: bool) -> Internet {
+    let internet = Internet::new();
+    let found: Vec<IpAddr> = OPENED[..addresses].iter().map(|it| ip(it)).collect();
+    internet.name("own.example.org", &[&found]);
+    internet.slow_name("own.example.org", slow);
+    if is_silent {
+        for address in found {
+            internet.silence(SocketAddr::new(address, 80));
+        }
+    }
+    internet
+}
+
+/// **Where nobody answers at all, a step ends at the same moment as where a machine says that nothing listens.**
+/// With a range in the list somebody could otherwise tell a machine with a shut port from an address that nobody
+/// has, by a name of their own with slow name servers or with several addresses.
+#[tokio::test(start_paused = true)]
+async fn silence_takes_as_long_as_a_refusal() {
+    let slow = Duration::from_millis(3500);
+    for (link_to, addresses, slow) in [
+        ("http://10.0.0.5/", 1, Duration::ZERO),
+        ("http://own.example.org/", 1, Duration::ZERO),
+        ("http://own.example.org/", 1, slow),
+        ("http://own.example.org/", 2, Duration::ZERO),
+        ("http://own.example.org/", 2, slow),
+        ("http://own.example.org/", 3, Duration::ZERO),
+        ("http://own.example.org/", 3, slow),
+    ] {
+        for is_silent in [false, true] {
+            let internet = opened(addresses, slow, is_silent);
+            let fetcher = fetcher(&internet, plain("10.0.0.0/8"));
+            let meter = Meter::default();
+            let about = format!("{link_to}, {addresses} after {slow:?}, silent: {is_silent}");
+            let began = Instant::now();
+            let page = fetcher.page(link(link_to), &meter).await;
+            assert_eq!(page.err(), Some(Failure::NotReached), "{about}");
+            assert_eq!(tenths(began.elapsed()), tenths(STEP_TIME), "{about}");
+            let began = Instant::now();
+            let picture = fetcher.picture(link(link_to), &meter).await;
+            assert_eq!(picture.err(), Some(Failure::NotReached), "{about}");
+            assert_eq!(tenths(began.elapsed()), tenths(STEP_TIME), "{about}");
+            // Each address had its turn, for the page and for the picture.
+            assert_eq!(internet.connected().len(), 2 * addresses, "{about}");
+        }
+    }
+}
+
+/// An address that never answers does not take the turn of the next one.
+#[tokio::test(start_paused = true)]
+async fn the_address_behind_a_silent_one_is_reached() {
+    let internet = opened(2, Duration::ZERO, false);
+    internet.silence(at(OPENED[0], 80));
+    internet.site(at(OPENED[1], 80), |_: &str| titled("Behind"));
+    let began = Instant::now();
+    let found = page(&internet, plain("10.0.0.0/8"), "http://own.example.org/").await;
+    assert_eq!(title(&found.unwrap()).as_deref(), Some("Behind"));
+    assert_eq!(began.elapsed(), STEP_TIME / 2);
+}
