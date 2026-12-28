@@ -197,7 +197,7 @@ version.
 | `edited_by`                | Who edited it last, and through what, as the tree of the API says it to this reader, or `null`.                                 |
 | `files`                    | Its files whose bytes are in the archive: what `GET …/files` says of each (`id`, `name`, `kind`, `size_bytes`), and its `path`. |
 | `content`                  | `{"state":"whole","blocks":[…]}` or `{"state":"damaged"}`.                                                                      |
-| `threads`                  | The threads of comments on the page, the open ones first and then the resolved ones, each oldest first. The last field.         |
+| `threads`                  | The threads of comments on the page, open and resolved ones together, oldest first. The last field.                             |
 
 `name` of a file is the name that it has in Zettel, also where its `path` has another one or ends in `.txt`. `blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
 colours, the widths of columns, merged cells, the places of comments, the state of a task. A link in them names a page or a file by

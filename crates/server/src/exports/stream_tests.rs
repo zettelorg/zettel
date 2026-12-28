@@ -3,7 +3,7 @@ use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, anyhow};
 use futures_util::FutureExt as _;
-use zettel_api::{ApiTokenSecret, ExportFormat, PageId, TokenScope};
+use zettel_api::{ApiTokenSecret, ExportFormat, PageId, ThreadState, TokenScope};
 use zettel_db::{Channel, SecretHash};
 use zettel_export::{Manifest, PageRecord, Why};
 use zettel_test_support::fixtures::{BodyWorld, Comments, Tree, words};
@@ -311,31 +311,43 @@ async fn until_threads(export: &mut Export) -> Result<Vec<u8>> {
     Ok(taken)
 }
 
-/// A thread is read when its turn comes, as a page is: what is said in it meanwhile is in the archive, and one
-/// that is deleted meanwhile is not.
+/// A thread is read when its turn comes, as a page is, however short it is: what is said in it meanwhile is in
+/// the archive, one that is deleted meanwhile is not, and one that is resolved meanwhile is there once, resolved.
 #[tokio::test]
 async fn a_thread_is_read_when_its_turn_comes() -> Result<()> {
     let stage = Stage::new().await?;
     let (page, [short, deleted, grown]) = with_threads(&stage).await?;
+    let (db, a) = (&stage.test_db, &stage.world.a);
+    let write = Comments::new(db, a);
+    let (alone, _) = write.thread(page, &a.member, &words("Alone")).await?;
+    let (asked, _) = write.thread(page, &a.member, &words("Asked")).await?;
     let mut export = begun(&stage).await?;
     let first = until_threads(&mut export).await?;
-    let (db, a) = (&stage.test_db, &stage.world.a);
     let late = words("Said afterwards");
-    let write = Comments::new(db, a);
     let late = write.answer((page, grown), &a.owner, &late).await?;
-    let gone = deleted.0.to_string();
-    db.run("DELETE FROM comments WHERE thread_id = $1::uuid", &[&gone])
-        .await?;
-    let delete = "DELETE FROM comment_threads WHERE id = $1::uuid";
-    assert_eq!(db.run(delete, &[&gone]).await?, 1);
+    let answer = words("Answered afterwards");
+    let answer = write.answer((page, asked), &a.owner, &answer).await?;
+    write.resolve(short, &a.owner).await?;
+    for gone in [deleted, alone] {
+        let gone = gone.0.to_string();
+        db.run("DELETE FROM comments WHERE thread_id = $1::uuid", &[&gone])
+            .await?;
+        let delete = "DELETE FROM comment_threads WHERE id = $1::uuid";
+        assert_eq!(db.run(delete, &[&gone]).await?, 1);
+    }
 
     let entries = rest(&mut export, first.into()).await?;
     let threads = record(&entries, page).context("no page")?.threads;
     let ids: Vec<_> = threads.iter().map(|thread| thread.id).collect();
-    assert_eq!(ids, [short, grown]);
-    let last = threads.last().and_then(|thread| thread.comments.last());
-    assert_eq!(last.map(|comment| comment.id), Some(late));
-    assert_eq!(threads.last().map(|thread| thread.comments.len()), Some(4));
+    assert_eq!(ids, [short, grown, asked]);
+    let [resolved, grown, asked] = threads.as_slice() else {
+        anyhow::bail!("{threads:?}");
+    };
+    assert_eq!(resolved.status.state(), ThreadState::Resolved);
+    for (thread, last, all) in [(grown, late, 4), (asked, answer, 2)] {
+        let comments: Vec<_> = thread.comments.iter().map(|comment| comment.id).collect();
+        assert_eq!((comments.last(), comments.len()), (Some(&last), all));
+    }
     drop(export);
     stage.close().await
 }

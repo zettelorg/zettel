@@ -15,7 +15,7 @@ use super::rows::{Kept, Row, gather, named, shown};
 use crate::access::{as_reader, readable_cte};
 use crate::body::names_of_people;
 use crate::codec::decode;
-use crate::tree::LivePage;
+use crate::tree::{LivePage, PageAccess};
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -166,9 +166,9 @@ macro_rules! threads_of {
     };
 }
 
-/// Each thread with its first comment and its last.
+/// Each thread in the state `$7`, or in any, with its first comment and its last.
 const LIST: &str = threads_of!(
-    "t.state = $7 AND ($8::uuid IS NULL OR t.id > $8) ORDER BY t.id LIMIT $9",
+    "($7::text IS NULL OR t.state = $7) AND ($8::uuid IS NULL OR t.id > $8) ORDER BY t.id LIMIT $9",
     "0::bigint",
     "c.nth = 1 OR c.nth = c.total"
 );
@@ -180,6 +180,14 @@ const PART_OF_ONE: &str = threads_of!(
 );
 const ENDS: &str = threads_of!("t.id = $7", "0::bigint", "c.nth = 1 OR c.nth = c.total");
 const ONE_COMMENT: &str = threads_of!("t.id = $7", "1::bigint", "c.id = $8");
+
+/// The threads of a page that somebody asks for.
+#[derive(Debug, Clone, Copy)]
+enum Listed {
+    In(ThreadState),
+    /// The open ones and the resolved ones together.
+    InAnyState,
+}
 
 /// Which comments of a thread somebody asks for.
 #[derive(Debug, Clone, Copy)]
@@ -241,6 +249,44 @@ impl Db {
         access.await.map(drop)
     }
 
+    /// One part of the list of a page's threads, oldest first, as the caller reads them now. The statement
+    /// gives a thread only to somebody who reads the page, so the list is empty for everybody else, as it is
+    /// for a page without threads. This is the one place that lists threads.
+    async fn listed(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        which: Listed,
+        after: Option<ThreadId>,
+    ) -> Result<ThreadList, DbError> {
+        let most = ThreadList::PART;
+        let more: i64 = decode(most + 1)?;
+        let state = match which {
+            Listed::In(state) => Some(state.as_str()),
+            Listed::InAnyState => None,
+        };
+        let rows = as_reader::<Row>(LIST, scope)
+            .bind(page.0)
+            .bind(TO_READ_COMMENTS.as_i16())
+            .bind(state)
+            .bind(after.map(|thread| thread.0))
+            .bind(more);
+        let mut threads = gather(rows.fetch_all(&self.pool).await?)?;
+        let next = if threads.len() > most {
+            threads.truncate(most);
+            threads.last().map(|thread| thread.id)
+        } else {
+            None
+        };
+        let names = self.names_in(scope, &threads).await?;
+        let threads = threads.iter().map(|thread| thread.thread(&names));
+        Ok(ThreadList {
+            threads: threads.collect::<Result<_, _>>()?,
+            next,
+            named: shown(&names),
+        })
+    }
+
     /// The threads of a page that are in this state, oldest first: the first 25, or those that follow `after`.
     /// Each has its first comment and its last.
     ///
@@ -258,31 +304,36 @@ impl Db {
         state: ThreadState,
         after: Option<ThreadId>,
     ) -> Result<ThreadList, DbError> {
-        let most = ThreadList::PART;
-        let more: i64 = decode(most + 1)?;
-        let rows = as_reader::<Row>(LIST, scope)
-            .bind(page.0)
-            .bind(TO_READ_COMMENTS.as_i16())
-            .bind(state.as_str())
-            .bind(after.map(|thread| thread.0))
-            .bind(more);
-        let mut threads = gather(rows.fetch_all(&self.pool).await?)?;
-        if threads.is_empty() {
+        let part = self.listed(scope, page, Listed::In(state), after).await?;
+        if part.threads.is_empty() {
             self.page_with_comments(scope, page).await?;
         }
-        let next = if threads.len() > most {
-            threads.truncate(most);
-            threads.last().map(|thread| thread.id)
-        } else {
-            None
-        };
-        let names = self.names_in(scope, &threads).await?;
-        let threads = threads.iter().map(|thread| thread.thread(&names));
-        Ok(ThreadList {
-            threads: threads.collect::<Result<_, _>>()?,
-            next,
-            named: shown(&names),
-        })
+        Ok(part)
+    }
+
+    /// The threads of a page in any state, oldest first, for somebody who has the page open and goes through
+    /// all of it, as an export does: the first 25, or those that follow `after`.
+    ///
+    /// It is the list of [`Db::threads`], by the same statement, and what `page` was when it was asked for
+    /// lets nobody in: the statement asks again who reads. The first part costs that one statement, whatever
+    /// it finds: whoever cannot read the page any more gets an empty one, as for a page without threads, and
+    /// is not told which of the two it is. Only whoever goes on after a thread and finds nothing is told what
+    /// the page is to them, so that a list never ends early for somebody who lost the page on the way.
+    ///
+    /// # Errors
+    ///
+    /// After a thread, as for [`Db::threads`]. Otherwise fails if a query fails.
+    pub async fn threads_of(
+        &self,
+        page: &PageAccess,
+        after: Option<ThreadId>,
+    ) -> Result<ThreadList, DbError> {
+        let (scope, page) = (page.scope(), page.page_id());
+        let part = self.listed(scope, page, Listed::InAnyState, after).await?;
+        if after.is_some() && part.threads.is_empty() {
+            self.page_with_comments(scope, page).await?;
+        }
+        Ok(part)
     }
 
     /// A thread of a page with its comments, oldest first: the first 50, or those that follow `after`.

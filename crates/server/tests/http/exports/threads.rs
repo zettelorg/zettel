@@ -51,7 +51,7 @@ async fn an_export_has_the_threads_that_its_reader_can_read_and_nothing_of_the_o
             let export = stage.export(by, &rest).await?;
             let records = export.records()?;
 
-            // The open thread first, with both of its comments, then the resolved one.
+            // The older thread first, with both of its comments. It is open, and the other one is resolved.
             let extended = threads_of(&export, pages.extended)?;
             assert_eq!(ids(&extended), [told.open, told.resolved], "{who}");
             let [open, resolved] = extended.as_slice() else {
@@ -128,16 +128,14 @@ async fn many_threads_and_long_ones_are_whole_and_in_their_order() -> Result<()>
     let stage = Stage::new().await?;
     let (a, pages) = (&stage.world.a, &stage.pages);
     let write = Comments::new(&stage.db, a);
-    let (mut open, mut resolved) = (Vec::new(), Vec::new());
+    let mut in_order = Vec::new();
     for number in 0..60 {
         let line = words(&format!("Thread {number}"));
         let (thread, _) = write.thread(pages.child, &a.member, &line).await?;
         if number % 3 == 0 {
             write.resolve(thread, &a.owner).await?;
-            resolved.push(thread);
-        } else {
-            open.push(thread);
         }
+        in_order.push(thread);
     }
     let (long, first) = write
         .thread(pages.root, &a.owner, &words("Comment 0"))
@@ -159,10 +157,15 @@ async fn many_threads_and_long_ones_are_whole_and_in_their_order() -> Result<()>
         .export(by, &format!("/pages/{}/export", pages.root.0))
         .await?;
     let on_child = threads_of(&page, pages.child)?;
-    let in_order: Vec<ThreadId> = open.iter().chain(&resolved).copied().collect();
+    // Open ones and resolved ones together, oldest first.
     assert_eq!(ids(&on_child), in_order);
-    for thread in &on_child {
+    for (number, thread) in on_child.iter().enumerate() {
         assert_eq!(thread.comments.len(), 1, "{thread:?}");
+        let state = match number % 3 {
+            0 => ThreadState::Resolved,
+            _ => ThreadState::Open,
+        };
+        assert_eq!(thread.status.state(), state, "{thread:?}");
     }
     let on_root = threads_of(&page, pages.root)?;
     assert_eq!(ids(&on_root), [long, short]);

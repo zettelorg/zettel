@@ -1,33 +1,31 @@
-//! The threads of comments on a page of an export, read one part at a time by the functions that show them to
-//! a reader everywhere else: there is no rule of its own here about who reads a comment.
+//! The threads of comments on a page of an export, read by the functions that show them to a reader everywhere
+//! else: there is no rule of its own here about who reads a comment.
+//!
+//! The list says which threads there are, in parts. Each thread is then read when its turn comes, as a page is,
+//! however short it is: an export can take long, and what was deleted or resolved meanwhile is as it is now.
 
 use std::collections::VecDeque;
 
-use zettel_api::{Comment, CommentId, Person, Thread, ThreadId, ThreadState};
+use zettel_api::{Person, Thread, ThreadId};
 use zettel_db::{Db, DbError, PageAccess, Refusal};
 use zettel_export::ThreadRecord;
 
-/// The states in the order in which an export has the threads of a page.
-const STATES: [ThreadState; 2] = [ThreadState::Open, ThreadState::Resolved];
-
-/// Where the list of a page's threads goes on.
+/// What of the list of a page's threads is still to read.
 #[derive(Debug, Clone, Copy)]
-struct Next {
-    /// The place in [`STATES`].
-    state: usize,
-    after: Option<ThreadId>,
+enum Rest {
+    /// What follows this thread, or all of it.
+    After(Option<ThreadId>),
+    /// Nothing: its last part was read.
+    Nothing,
 }
 
-/// The threads of one page on their way into an export. It holds one part of the list, which is up to 25
-/// threads with two comments each, and never the comments of more than one thread.
+/// The threads of one page on their way into an export. It holds the ids of one part of the list, which is up
+/// to 25, and never the comments of more than one thread.
 #[derive(Debug)]
 pub(super) struct Threads {
-    /// Read and not written yet, oldest first.
-    waiting: VecDeque<Thread>,
-    /// `None` once the last part of the list was read.
-    next: Option<Next>,
-    /// What the people of the parts are called that were read, until somebody takes them.
-    people: Vec<Person>,
+    /// Listed and not written yet, oldest first.
+    waiting: VecDeque<ThreadId>,
+    rest: Rest,
 }
 
 /// A thread with all of its comments, and what the people are called whom those name.
@@ -38,56 +36,41 @@ pub(super) struct Whole {
 }
 
 impl Threads {
-    /// Reads the first threads of a page, as its reader may read them now. `None` for a page without any.
+    /// Reads which threads a page has first, as its reader may read them now. `None` for a page without any
+    /// that they can read, which is one statement.
     ///
     /// # Errors
     ///
-    /// What [`Db::threads`] refuses: the page is gone or closed to the reader.
+    /// Fails if a query fails.
     pub(super) async fn begin(db: &Db, page: &PageAccess) -> Result<Option<Self>, DbError> {
         let mut threads = Self {
             waiting: VecDeque::new(),
-            next: Some(Next {
-                state: 0,
-                after: None,
-            }),
-            people: Vec::new(),
+            rest: Rest::After(None),
         };
         threads.fill(db, page).await?;
         Ok(Some(threads).filter(|threads| !threads.waiting.is_empty()))
     }
 
-    /// Reads parts of the list until one has a thread, or the list is at its end.
+    /// Reads the next part of the list once every thread of the last one was taken.
     async fn fill(&mut self, db: &Db, page: &PageAccess) -> Result<(), DbError> {
-        while let (true, Some(Next { state, after })) = (self.waiting.is_empty(), self.next) {
-            let Some(in_state) = STATES.get(state).copied() else {
-                self.next = None;
-                break;
-            };
-            let part = db
-                .threads(page.scope(), page.page_id(), in_state, after)
-                .await?;
-            self.next = Some(match part.next {
-                Some(last) => Next {
-                    state,
-                    after: Some(last),
-                },
-                None => Next {
-                    state: state + 1,
-                    after: None,
-                },
-            });
-            self.waiting = part.threads.into();
-            self.people.extend(part.named.people);
-        }
+        let (true, Rest::After(after)) = (self.waiting.is_empty(), self.rest) else {
+            return Ok(());
+        };
+        let part = db.threads_of(page, after).await?;
+        self.rest = match part.next {
+            Some(last) => Rest::After(Some(last)),
+            None => Rest::Nothing,
+        };
+        self.waiting = part.threads.iter().map(|thread| thread.id).collect();
         Ok(())
     }
 
-    /// The next thread with all of its comments, or `None` after the last one. A thread that was deleted since
-    /// the list was read is not there.
+    /// The next thread as it is now, with all of its comments, or `None` after the last one. A thread that was
+    /// deleted since the list was read is not there.
     ///
     /// # Errors
     ///
-    /// As for [`Threads::begin`].
+    /// What [`Db::threads_of`] and [`Db::thread`] refuse: the page is gone or closed to the reader.
     pub(super) async fn next(
         &mut self,
         db: &Db,
@@ -98,50 +81,38 @@ impl Threads {
             let Some(thread) = self.waiting.pop_front() else {
                 return Ok(None);
             };
-            let mut people = std::mem::take(&mut self.people);
-            match comments(db, page, &thread).await {
-                Ok((comments, named)) => {
-                    people.extend(named);
-                    let Thread {
-                        id, anchor, status, ..
-                    } = thread;
-                    let thread = ThreadRecord {
-                        id,
-                        anchor,
-                        status,
-                        comments,
-                    };
-                    return Ok(Some(Whole { thread, people }));
-                }
-                Err(DbError::Refused(Refusal::NO_THREAD)) => self.people = people,
+            match whole(db, page, thread).await {
+                Ok(whole) => return Ok(Some(whole)),
+                Err(DbError::Refused(Refusal::NO_THREAD)) => {}
                 Err(error) => return Err(error),
             }
         }
     }
 }
 
-/// All comments of a thread, oldest first, with what their people are called if they were read for it. A
-/// thread shows its first comment and its last by itself: only one with more is asked for, in parts.
-async fn comments(
-    db: &Db,
-    page: &PageAccess,
-    thread: &Thread,
-) -> Result<(Vec<Comment>, Vec<Person>), DbError> {
-    if thread.replies <= 1 {
-        let ends = [Some(&thread.first), thread.last.as_ref()];
-        return Ok((ends.into_iter().flatten().cloned().collect(), Vec::new()));
-    }
+/// A thread with all of its comments, oldest first, read in parts, and what their people are called. What the
+/// thread is about and whether it is resolved is what its last part says.
+async fn whole(db: &Db, page: &PageAccess, thread: ThreadId) -> Result<Whole, DbError> {
+    let at = (page.page_id(), thread);
     let (mut comments, mut people) = (Vec::new(), Vec::new());
-    let mut after: Option<CommentId> = None;
+    let mut after = None;
     loop {
-        let part = db
-            .thread(page.scope(), (page.page_id(), thread.id), after)
-            .await?;
+        let part = db.thread(page.scope(), at, after).await?;
         comments.extend(part.comments);
         people.extend(part.named.people);
-        match part.next {
-            Some(next) => after = Some(next),
-            None => return Ok((comments, people)),
+        if let Some(next) = part.next {
+            after = Some(next);
+            continue;
         }
+        let Thread {
+            id, anchor, status, ..
+        } = part.thread;
+        let thread = ThreadRecord {
+            id,
+            anchor,
+            status,
+            comments,
+        };
+        return Ok(Whole { thread, people });
     }
 }
