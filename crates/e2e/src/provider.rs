@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
+use zettel_api::{SsoRedirect, StartSso};
+
 use crate::programs::program;
-use crate::{Person, Settings};
+use crate::{CallError, Person, Settings, typed};
 
 /// What an operator copies from the provider into the settings of the server.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,7 +30,8 @@ pub struct Provider {
 }
 
 impl Provider {
-    /// Starts one for the server with these settings. It knows `people`, each written as `name:group,group`.
+    /// Starts one for the server with these settings. It knows `people`, each written as `name:group,group`, or as
+    /// `name:group,group:email` for somebody with an address of their own.
     ///
     /// # Errors
     ///
@@ -62,6 +65,40 @@ impl Provider {
             .set("ZETTEL_OIDC_ISSUER", &self.identity.issuer)
             .set("ZETTEL_OIDC_CLIENT_ID", &self.identity.client_id)
             .set("ZETTEL_OIDC_CLIENT_SECRET", &self.identity.client_secret)
+    }
+
+    /// What the provider's button on the sign-in page does: where it sends the browser, which is to the provider.
+    /// `return_to` is where they want to be afterwards.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the server refuses, or does not answer.
+    pub async fn button(browser: &Person, return_to: &str) -> Result<String, CallError> {
+        let start = StartSso::SignIn {
+            return_to: typed(return_to)?,
+        };
+        let start = browser.call("start_sso_sign_in", &[&"oidc"]).body(&start);
+        Ok(start.get::<SsoRedirect>().await?.url)
+    }
+
+    /// Somebody signs in at a new browser, by way of the provider. At which browser, and where the server at
+    /// `server` sends them in the end.
+    ///
+    /// # Errors
+    ///
+    /// Fails if either shows an error page, or they end up at another server.
+    pub async fn sign_in(
+        &self,
+        server: String,
+        name: &str,
+        return_to: &str,
+    ) -> Result<(Person, String)> {
+        let browser = Person::stranger(server.clone())?;
+        let address = Self::button(&browser, return_to).await?;
+        let landed = self.log_in(&browser, &address, name).await?;
+        let path = landed.strip_prefix(&server);
+        let path = path.with_context(|| format!("another server: {landed}"))?;
+        Ok((browser, path.to_owned()))
     }
 
     /// Somebody at their browser is sent to the provider with `address`, logs in there, and is sent back.
