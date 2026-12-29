@@ -22,6 +22,21 @@ pub(crate) fn delete_letter(client: u64, clock: u64) -> Vec<u8> {
     update
 }
 
+/// The bytes that the room says somebody has made the server read.
+fn read_for(rig: &Rig, who: u128) -> usize {
+    let read = |said: &Output| {
+        let Output::Repeated { account, bytes } = said else {
+            return 0;
+        };
+        if *account == self::account(who) {
+            *bytes
+        } else {
+            0
+        }
+    };
+    rig.said.iter().map(read).sum()
+}
+
 /// Ana has written this into a block, and Mallory, who has not seen it, deletes the block.
 fn long_text_lost(policy: Policy, text: &str) -> (Rig, Tab, Tab, u64) {
     let mut rig = Rig::with(Db::new(), policy);
@@ -189,17 +204,7 @@ fn whoever_keeps_the_server_busy_has_to_wait() {
     };
     assert_eq!(kill(&mut rig, 5), None);
     assert_eq!(kill(&mut rig, 15), Some(CloseReason::Busy));
-    let read = |said: &Output| {
-        let Output::Repeated {
-            account: who,
-            bytes,
-        } = said
-        else {
-            return 0;
-        };
-        if *who == account(MALLORY) { *bytes } else { 0 }
-    };
-    let read: usize = rig.said.iter().map(read).sum();
+    let read = read_for(&rig, MALLORY);
     assert!((10 * MIB..14 * MIB).contains(&read), "{read}");
     // Not on another socket either, but later.
     rig.save_all();
@@ -440,6 +445,64 @@ fn looking_for_what_is_not_there_is_work() {
         rig.send(&mallory, update);
     }
     assert_eq!(rig.why_closed(&mallory), Some(CloseReason::Busy));
+}
+
+/// So many strings of one letter under the next clock of a client, each between the same two letters
+/// of a text, byte by byte.
+fn strings_between(client: u64, clock: u64, sides: [(u64, u64); 2], strings: u64) -> Vec<u8> {
+    let [left, right] = sides;
+    let write = |update: &mut Vec<u8>, numbers: &[u64]| {
+        for number in numbers {
+            zettel_doc::engine::lib0::write_uint(update, *number);
+        }
+    };
+    let mut update = vec![1];
+    write(&mut update, &[strings, client, clock]);
+    for _ in 0..strings {
+        // A string with something on its left and something on its right, and its one letter.
+        update.push(0xc4);
+        write(&mut update, &[left.0, left.1, right.0, right.1, 1]);
+        update.push(b'b');
+    }
+    update.push(0);
+    update
+}
+
+/// Mallory says that she puts a text back, and writes a letter at many places of a long page. To see
+/// what stands between two of them the page is read, 32 times for 33 letters. She pays for each time
+/// before it, and the page is not read once she has to wait.
+#[test]
+fn looking_at_the_page_for_what_is_put_back_is_work() {
+    let policy = Policy {
+        work_bytes: 20 * MIB,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let mallory = rig.join(1, MALLORY);
+    rig.send(&mallory, mallory.editor.add_block(0, "m", "a"));
+    rig.send(&mallory, mallory.editor.type_in(0, true, "c"));
+    let update = mallory.editor.add_block(1, "large", &"x".repeat(MIB));
+    rig.send(&mallory, update);
+    rig.save_all();
+    let letters = mallory.editor.named_letters().swap_remove(0);
+    let sides = [letters[0], letters[1]].map(|(client, clock, _)| (client, clock));
+    let clock = mallory.editor.clocks()[&1];
+    assert_eq!(read_for(&rig, MALLORY), 0);
+    // What she says that she puts back: a letter that nobody waits for.
+    let named: Vec<_> = std::iter::once(0..1).collect();
+    rig.rescue(&mallory, named.clone());
+    rig.send(&mallory, strings_between(1, clock, sides, 33));
+    assert_eq!(rig.why_closed(&mallory), None);
+    // Twenty looks at a page of a little more than 1 MiB, and none of the twelve after them.
+    let looked = read_for(&rig, MALLORY);
+    assert!((20 * MIB..20 * MIB + MIB / 2).contains(&looked), "{looked}");
+    rig.rescue(&mallory, named);
+    rig.send(&mallory, strings_between(1, clock + 33, sides, 33));
+    assert_eq!(rig.why_closed(&mallory), Some(CloseReason::Busy));
+    assert_eq!(read_for(&rig, MALLORY), looked);
+    // What she wrote is on the page, as letters of hers.
+    rig.save_all();
+    assert_eq!(texts(&rig)[0], format!("a{}c", "b".repeat(33)));
 }
 
 /// Bob has worked offline on a large page. He has deleted twenty blocks in which people had typed who
