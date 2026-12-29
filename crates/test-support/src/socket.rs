@@ -112,6 +112,20 @@ impl Client {
         self.is_told(&Heard::Closed(code)).await
     }
 
+    /// Fails unless the server ends the connection in order after it has said why. A connection that is reset
+    /// may take the reason with it before the client has read it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the server keeps the connection for a long time.
+    pub async fn is_over(&mut self) -> Result<()> {
+        let end = tokio::time::timeout(PATIENCE, self.stream.next()).await;
+        match end.context("the server keeps the connection")? {
+            None => Ok(()),
+            Some(more) => bail!("the connection did not end in order: {more:?}"),
+        }
+    }
+
     async fn is_told(&mut self, expected: &Heard) -> Result<()> {
         let heard = self.next().await?;
         ensure!(heard == *expected, "{heard:?} instead of {expected:?}");

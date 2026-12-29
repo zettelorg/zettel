@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use time::OffsetDateTime;
-use zettel_api::{PageId, SearchCertainty, SearchRank};
+use zettel_api::{PageId, SearchCertainty, SearchLimit, SearchRank};
 use zettel_db::search::Confirmed;
 use zettel_find::constants::{CANDIDATES, ENOUGH, LEAST_ROUNDS, ROUNDS};
 use zettel_find::{
@@ -26,8 +26,8 @@ use super::marks::Marks;
 use super::wanted::{By, Wanted};
 use crate::cpu::{Asking, InVain};
 
-/// How many results are shown at once.
-pub(super) const SHOWN: usize = 20;
+/// How many results are looked for at once, and shown unless somebody wants fewer.
+pub(super) const SHOWN: usize = SearchLimit::MAX.get() as usize;
 
 /// Asks the database which pages may be shown.
 pub(super) type Database = Asking<Vec<PageId>, Vec<Confirmed>>;
@@ -115,10 +115,13 @@ pub(super) fn look(index: &Index, look: &Look, database: &mut Database) -> Resul
         database,
         known: HashMap::new(),
     };
-    let (rows, has_more) = match look.wanted.order {
+    let (mut rows, mut has_more) = match look.wanted.order {
         By::Rank => by_rank(&view, &mut pages)?,
         By::Date(order) => by_date(&view, order, &mut pages)?,
     };
+    // Whoever wants fewer gets the first of the same results: how far it is looked does not depend on it.
+    has_more |= rows.len() > look.wanted.limit;
+    rows.truncate(look.wanted.limit);
     Ok(Results {
         rows,
         has_more,

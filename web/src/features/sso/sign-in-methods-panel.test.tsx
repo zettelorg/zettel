@@ -10,7 +10,7 @@ import { passwordOnly } from "@/test/sign-in";
 
 import { leaveForProvider } from "./leave";
 import { SignInMethodsPanel } from "./sign-in-methods-panel";
-import { accountSignIn, authorize, linked, renderAt } from "./testing";
+import { accountSignIn, authorize, linked, notLinked, renderAt, signInMethod } from "./testing";
 
 vi.mock("./leave");
 // The security page belongs to another feature. Here it is this panel and nothing else, inside
@@ -20,7 +20,6 @@ vi.mock("@/features/account", () => ({ SecurityPage: () => <SignInMethodsPanel /
 const LIST = "GET /api/me/sign-in";
 const START = "POST /api/auth/sso/{provider}/start";
 const UNLINK = "DELETE /api/me/sign-in/{provider}";
-const notLinked = { state: "not_linked" } as const;
 
 beforeEach(() => {
   vi.mocked(leaveForProvider).mockReset();
@@ -31,8 +30,7 @@ function open(list: AccountSignIn, handlers: MockHandlers = {}, address = "/acco
   return { api, user: userEvent.setup(), ...renderAt(address, <SignInMethodsPanel />) };
 }
 
-const section = () => screen.findByRole("region", { name: "Sign-in methods" });
-const row = async (name: string) => within(await section()).getByRole("listitem", { name });
+const row = signInMethod;
 
 describe("the ways into an account", () => {
   it("are not shown on a server without a provider", async () => {

@@ -282,24 +282,28 @@ impl WorkspaceTx {
         Ok(())
     }
 
-    pub(crate) async fn tell_trash(&mut self, before: Option<Before>) -> Result<(), DbError> {
-        if let Some(Before {
-            page: _,
-            thing,
-            mut people,
-            is_public,
-            lists,
-        }) = before
-        {
-            people.extend(people_on_any(self, &lists).await?);
-            self.tell(Deed::Trash {
-                readers: Readers {
-                    is_public,
-                    ..Readers::of(&people)
-                },
-                page: thing,
-            });
+    /// The pages that went to the trash together. None if nobody has to approve it.
+    pub(crate) async fn tell_trash(&mut self, before: Vec<Before>) -> Result<(), DbError> {
+        if before.is_empty() {
+            return Ok(());
         }
+        let (mut pages, mut readers) = (Vec::new(), People::new());
+        let (mut lists, mut is_public) = (BTreeSet::new(), false);
+        for page in before {
+            pages.push(page.thing);
+            readers.extend(page.people);
+            lists.extend(page.lists);
+            is_public |= page.is_public;
+        }
+        let lists: Vec<_> = lists.into_iter().collect();
+        readers.extend(people_on_any(self, &lists).await?);
+        self.tell(Deed::Trash {
+            pages,
+            readers: Readers {
+                is_public,
+                ..Readers::of(&readers)
+            },
+        });
         Ok(())
     }
 

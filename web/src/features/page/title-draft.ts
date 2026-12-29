@@ -255,8 +255,11 @@ function serverChanged(state: TitleState, server: string): Step {
     case "idle":
       return only(known);
     case "editing": {
-      const changed = state.composing || asTitle(title.draft) !== title.base;
-      if (changed) return only(known);
+      const draft = asTitle(title.draft);
+      const changed = state.composing || draft !== title.base;
+      // The tree may tell of a title only after its save was answered. That is what the field holds
+      // already, and the space after it, from which the person types on, stays.
+      if (changed || draft === server) return only(known);
       return only({ ...known, title: { ...title, draft: server, base: server } });
     }
     case "saving": {

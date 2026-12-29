@@ -1,44 +1,44 @@
 use super::*;
 
-fn parsed(raw: &str) -> Result<(String, String, Place), BadAddress> {
+fn parsed(raw: &str) -> Result<(String, String, Side), BadAddress> {
     let address = Address::parse(raw)?;
     Ok((
         address.as_str().to_owned(),
         address.origin(),
-        address.place(),
+        address.side(),
     ))
 }
 
 #[test]
 fn an_address_has_one_form_and_says_where_it_is() {
-    for (raw, address, origin, place) in [
+    for (raw, address, origin, side) in [
         (
             "https://api.example.org/v1/",
             "https://api.example.org/v1",
             "https://api.example.org",
-            Place::Outside,
+            Side::Outside,
         ),
         (
             " HTTPS://API.Example.org:443 ",
             "https://api.example.org/",
             "https://api.example.org",
-            Place::Outside,
+            Side::Outside,
         ),
         (
             "http://192.168.1.5:11434/v1",
             "http://192.168.1.5:11434/v1",
             "http://192.168.1.5:11434",
-            Place::OwnNetwork,
+            Side::OwnNetwork,
         ),
         // As a browser reads them.
         (
             "http://2130706433:11434/v1",
             "http://127.0.0.1:11434/v1",
             "http://127.0.0.1:11434",
-            Place::OwnNetwork,
+            Side::OwnNetwork,
         ),
     ] {
-        let expected = (address.to_owned(), origin.to_owned(), place);
+        let expected = (address.to_owned(), origin.to_owned(), side);
         assert_eq!(parsed(raw), Ok(expected), "{raw}");
     }
 }
@@ -50,22 +50,33 @@ fn plain_http_stays_in_the_own_network() {
         "http://ollama:11434/v1",
         "http://ollama.ai.svc.cluster.local:11434/v1",
         "http://box.lan/v1",
+        "http://box.home.arpa/v1",
         "http://10.1.2.3/v1",
         "http://100.64.0.1/v1",
         "http://[::1]/v1",
         "http://[fd12::1]/v1",
         "http://[::ffff:192.168.1.5]/v1",
+        // No name of the internet ends like these either.
+        "http://models.corp:11434/v1",
+        "http://box.localdomain/v1",
+        "http://box.test/v1",
     ] {
-        let (_, _, place) = parsed(own).unwrap();
-        assert_eq!(place, Place::OwnNetwork, "{own}");
+        let (_, _, side) = parsed(own).unwrap();
+        assert_eq!(side, Side::OwnNetwork, "{own}");
     }
     for outside in [
         "http://api.example.org/v1",
         "http://localhost.example.org/v1",
+        // Whoever holds a range of addresses answers for its names below `in-addr.arpa`.
+        "http://4.3.2.1.in-addr.arpa:11434/v1",
         "http://93.184.216.34/v1",
         "http://100.128.0.1/v1",
         "http://[2001:db8::1]/v1",
         "http://[64:ff9b::5db8:d822]/v1",
+        // A private address inside of another one is not the address that the system connects to.
+        "http://[64:ff9b::192.168.1.5]/v1",
+        "http://[2002:c0a8:105::1]/v1",
+        "http://[::192.168.1.5]/v1",
     ] {
         assert_eq!(parsed(outside), Err(BadAddress::NeedsHttps), "{outside}");
     }
@@ -91,8 +102,15 @@ fn nobody_reaches_where_clouds_give_out_credentials() {
         "http://[fd20:ce::254]/",
         "https://[fd20:ce:0:0:0:0:0:254]:8443/v1",
         "http://100.100.100.200/",
+        "http://168.63.129.16/",
+        "http://192.0.0.192/",
+        "http://[fd00:42::42]/",
+        "http://[fd00:ec2::23]/",
+        "http://[64:ff9b:1::a9fe:a9fe]/",
+        "http://[2001:0:a9fe:a9fe::1]/",
         "http://0.0.0.0:8080/",
         "http://0/",
+        "https://0.1.2.3/",
         "http://[::]/",
         "http://224.0.0.1/",
         "http://255.255.255.255/",
@@ -117,6 +135,11 @@ fn what_is_no_address_is_refused_without_being_repeated() {
             BadAddress::HasMore,
         ),
         ("https://api.example.org/v1#hunter2", BadAddress::HasMore),
+        ("http://ana:hunter2@api.example.org", BadAddress::HasMore),
+        (
+            "ftp://ana:hunter2@api.example.org",
+            BadAddress::NotAnAddress,
+        ),
     ] {
         assert_eq!(parsed(raw), Err(why), "{raw}");
         assert!(!why.to_string().contains("hunter2"));

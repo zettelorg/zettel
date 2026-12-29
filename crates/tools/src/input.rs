@@ -17,6 +17,7 @@ use crate::brief::shorten;
 use crate::consent::{Consent, Question, is_asked};
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::Failure;
+use crate::file::{self, CONTENT};
 
 /// Comes from the token, and is never an argument.
 const WORKSPACE: &str = "workspace_id";
@@ -26,6 +27,9 @@ const BODY: &str = "body";
 
 /// Which version of a text the caller has read.
 const EXPECTED: &str = "expected";
+
+/// The type that says whether somebody is still typing. A program never is.
+const TYPING: &str = "Typing";
 
 /// Why a route cannot be a tool as it is.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -64,6 +68,16 @@ enum Shape {
     Fields,
     /// All of it is the argument `body`.
     Whole,
+    /// It is a file, which is the argument `content`.
+    File,
+}
+
+/// What a request brings.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Sent {
+    Nothing,
+    Json(Map<String, Value>),
+    File(Vec<u8>),
 }
 
 /// A request to the API, without who sends it.
@@ -72,7 +86,7 @@ pub(crate) struct Call {
     pub(crate) method: Method,
     /// Made of what the document says, and of ids and words that were read as such.
     pub(crate) uri: String,
-    pub(crate) body: Option<Map<String, Value>>,
+    pub(crate) body: Sent,
     /// The page in the path.
     pub(crate) page: Option<Uuid>,
     /// For what changes something.
@@ -96,8 +110,9 @@ impl Input {
             parameters.push(read);
         }
         if let Some(name) = approval::argument(effect) {
-            let schema = json!({ "type": "string", "description": approval::ABOUT });
-            arguments.add(name, schema, true)?;
+            let schema = json!({ "type": "string", "description": approval::about(effect) });
+            // Without it nothing is changed, and the answer says it. So a call without it is a good one.
+            arguments.add(name, schema, false)?;
         }
         if excerpt::list_in(operation).is_some() {
             arguments.add(CONTINUE, excerpt::argument(), false)?;
@@ -109,8 +124,13 @@ impl Input {
             question: None,
             expected: None,
         };
-        if let Body::Json(body) = &operation.body {
-            input.take_body(body, schemas, &mut arguments)?;
+        match &operation.body {
+            Body::None => {}
+            Body::Json(body) => input.take_body(body, schemas, &mut arguments)?,
+            Body::Bytes => {
+                arguments.add(CONTENT, file::argument(), true)?;
+                input.body = Shape::File;
+            }
         }
         input.schema = Arc::new(arguments.into_schema());
         Ok(input)
@@ -136,6 +156,11 @@ impl Input {
         if let Some(question) = &self.question {
             question.leave_out(&mut written.schema);
         }
+        for field in fields.iter().flat_map(|fields| &fields.all) {
+            if field.of.as_ref().is_some_and(|of| of.name() == TYPING) {
+                leave_out(&field.name, &mut written.schema);
+            }
+        }
         // Whether `serde_json` keeps the order of fields depends on what else is built with it, and then a field
         // that is taken out leaves its place to the last one. The list of what is required follows that order.
         written.schema.sort_all_objects();
@@ -153,6 +178,10 @@ impl Input {
         }
         self.body = Shape::Fields;
         Ok(())
+    }
+
+    pub(crate) fn takes_a_file(&self) -> bool {
+        matches!(self.body, Shape::File)
     }
 
     pub(crate) fn asks_for_consent(&self) -> bool {
@@ -205,13 +234,10 @@ impl Input {
         })
     }
 
-    fn body(
-        &self,
-        mut arguments: JsonObject,
-        consent: Consent,
-    ) -> Result<Option<Map<String, Value>>, Failure> {
+    fn body(&self, mut arguments: JsonObject, consent: Consent) -> Result<Sent, Failure> {
         let mut body = match self.body {
-            Shape::None => return Ok(None),
+            Shape::None => return Ok(Sent::Nothing),
+            Shape::File => return file::read(arguments.remove(CONTENT)).map(Sent::File),
             Shape::Fields => arguments,
             Shape::Whole => match arguments.remove(BODY) {
                 Some(Value::Object(body)) => body,
@@ -224,7 +250,7 @@ impl Input {
         if let Some(question) = &self.question {
             question.answer(consent, &mut body);
         }
-        Ok(Some(body))
+        Ok(Sent::Json(body))
     }
 
     /// The API lets a caller replace a text without having seen it. A model must not: it would undo what
@@ -238,6 +264,13 @@ impl Input {
             return Err(Failure::bad_request(message, EXPECTED));
         }
         Ok(())
+    }
+}
+
+/// Takes a field that nobody has to send out of the schema of a body.
+fn leave_out(field: &str, schema: &mut Value) {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.remove(field);
     }
 }
 

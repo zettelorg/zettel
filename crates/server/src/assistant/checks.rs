@@ -193,9 +193,10 @@ async fn try_model(
         Ok(models) => (None, context_of(models, name.as_str())),
         // Asking once more would only make somebody wait.
         Err(broken) => match broken.trouble {
-            Trouble::NotReached | Trouble::AddressNotAllowed | Trouble::KeyRefused => {
-                (Some(broken.clone()), None)
-            }
+            Trouble::NotReached
+            | Trouble::AddressNotAllowed
+            | Trouble::LeadsOutside
+            | Trouble::KeyRefused => (Some(broken.clone()), None),
             // Some have no list, and answer all the same.
             Trouble::NoCredit
             | Trouble::Busy
@@ -277,6 +278,7 @@ fn failure(broken: Broken) -> AiFailure {
         why: match broken.trouble {
             Trouble::NotReached => AiTrouble::NotReached,
             Trouble::AddressNotAllowed => AiTrouble::AddressNotAllowed,
+            Trouble::LeadsOutside => AiTrouble::LeadsOutside,
             Trouble::KeyRefused => AiTrouble::KeyRefused,
             Trouble::NoCredit => AiTrouble::NoCredit,
             Trouble::Busy => AiTrouble::Busy,

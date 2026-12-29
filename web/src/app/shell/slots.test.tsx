@@ -11,6 +11,7 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { setMediaQuery } from "@/test/dom";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { takeRouteErrors } from "@/test/route-errors";
 import { passwordOnly } from "@/test/sign-in";
 
 /** A screen that draws in the shell, as the tree and a page will. It counts clicks to show its state. */
@@ -141,4 +142,7 @@ it("a screen that throws is replaced in the main area, and the shell stays", asy
   ).toBeInTheDocument();
   expect(screen.getByRole("complementary", { name: "Workspace" })).toBeInTheDocument();
   expect(screen.getAllByRole("main")).toHaveLength(1);
+  // The route has caught what the screen threw, and nothing else.
+  const caught = takeRouteErrors().map((thrown) => thrown.split("\n", 1)[0]);
+  expect(new Set(caught)).toEqual(new Set(["Error: this screen is broken"]));
 });

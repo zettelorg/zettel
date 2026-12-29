@@ -1,26 +1,32 @@
 import type { PageId, ParentRef } from "@/api/types";
 import { Dialog } from "@/ui";
 
-import { UNTITLED } from "./names";
+import { movesTo } from "./drop-several";
+import { countedPages, UNTITLED } from "./names";
 import { PagePicker } from "./PagePicker";
 import { useTree } from "./tree";
 import { useTreeActions } from "./use-tree-actions";
 
 export interface MoveDialogProps {
-  page: PageId;
-  /** The person chose where the page goes, and the move is on its way. */
+  /** At least one, and none of them below another one. */
+  pages: readonly PageId[];
+  /** The person chose where they go, and the move is on its way. */
   onMoved: (parent: ParentRef) => void;
   onClose: () => void;
 }
 
 /**
- * "Move to…": the keyboard's way to put a page into any other page or space, as dragging does
- * for the pointer. The page becomes the last one there.
+ * "Move to…": the keyboard's way to put pages into any other page or space, as dragging does
+ * for the pointer. They become the last ones there.
  */
-export function MoveDialog({ page, onMoved, onClose }: MoveDialogProps) {
+export function MoveDialog({ pages, onMoved, onClose }: MoveDialogProps) {
   const state = useTree();
-  const { move } = useTreeActions();
-  const title = state.status === "ready" ? (state.tree.byId.get(page)?.title ?? "") : "";
+  const { moveAll } = useTreeActions();
+  const [page, ...more] = pages;
+  const node = state.status === "ready" && page !== undefined ? state.tree.byId.get(page) : null;
+  const title = node?.title ?? "";
+  const one = `“${title === "" ? UNTITLED : title}”`;
+  const named = more.length > 0 ? countedPages(pages.length) : one;
   return (
     <Dialog
       open
@@ -28,13 +34,13 @@ export function MoveDialog({ page, onMoved, onClose }: MoveDialogProps) {
         if (!open) onClose();
       }}
       size="sm"
-      title={`Move “${title === "" ? UNTITLED : title}” to`}
-      description="Choose the space or the page to put it in."
+      title={`Move ${named} to`}
+      description={`Choose the space or the page to put ${more.length > 0 ? "them" : "it"} in.`}
     >
       <PagePicker
-        exclude={page}
+        exclude={pages}
         onPick={(parent) => {
-          move.mutate({ page, parent, order: { to: "last" } });
+          moveAll.mutate(movesTo(pages, { parent, order: { to: "last" } }));
           onMoved(parent);
           onClose();
         }}

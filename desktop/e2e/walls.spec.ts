@@ -19,7 +19,7 @@ import {
   windowAt,
   World,
 } from "./support/app.ts";
-import { begun, offered, watch } from "./support/person.ts";
+import { begun, offered, pressAway, watch } from "./support/person.ts";
 import { FILE } from "./support/stand-in.ts";
 
 let world: World;
@@ -117,7 +117,7 @@ test("a notification opens its path in the window of its own server, and in no o
   // The window shows the other server now. A desktop may still show what the first one asked for.
   await choose(app, "Choose a server…");
   const screen = await picker(app);
-  await screen.getByRole("listitem").first().getByRole("button", { name: "Open" }).click();
+  await pressAway(app, screen.getByRole("listitem").first().getByRole("button", { name: "Open" }));
   const other = await windowAt(app, first.origin);
   await watch(app);
   await other.evaluate(

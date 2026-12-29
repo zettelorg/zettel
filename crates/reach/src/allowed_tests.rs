@@ -270,6 +270,7 @@ fn a_name_is_only_looked_up_if_it_can_lead_anywhere() {
         ("192.168.0.0/16", "nas", None),
         ("127.0.0.1", "localhost", Some("localhost")),
         ("*.lan", "nas.lan", Some("nas.lan.")),
+        ("*.home.arpa", "nas.home.arpa", Some("nas.home.arpa.")),
         ("nas.lan:8096", "nas.lan", Some("nas.lan.")),
         ("*.lan", "nas.local", None),
         ("every-address", "db", Some("db")),
@@ -309,6 +310,9 @@ fn a_list_with_a_wrong_entry_is_no_list() {
         ("com", "is one word"),
         ("*.com", "to every name with that ending"),
         ("*.org:8080", "to every name with that ending"),
+        // Whoever holds a range of addresses answers for its names below `in-addr.arpa` and `ip6.arpa`.
+        ("*.arpa", "to every name with that ending"),
+        ("*.ARPA:8096", "to every name with that ending"),
         ("192.168.1.x", "is not an address such as"),
         ("1.lan", "is not an address such as"),
         (".", "is not an address such as"),

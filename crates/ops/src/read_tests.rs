@@ -341,7 +341,7 @@ fn how_a_route_is_a_tool_follows_from_it() {
         (json!({ "responses": answer("303") }), off(Reason::Redirect)),
         (
             json!({ "requestBody": { "content": bytes, "required": true } }),
-            off(Reason::Bytes),
+            Exposure::Listed,
         ),
         (
             json!({ "responses": { "200": { "description": "", "content": bytes } } }),

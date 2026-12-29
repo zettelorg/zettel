@@ -8,7 +8,7 @@ import { testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { ana, aPage, aSpace, ben, positions } from "@/test/sharing";
-import { mockSockets, workspaceSockets } from "@/test/socket-mock";
+import { mockSockets, type MockSocket, textSockets, workspaceSockets } from "@/test/socket-mock";
 
 export const W = "/api/workspaces/{workspace_id}";
 export const P = `${W}/pages/{page_id}`;
@@ -121,6 +121,39 @@ export async function open(path: string, served: Served) {
   });
   served.say({ type: "ready" });
   return { ...app, user: userEvent.setup() };
+}
+
+/**
+ * Plays a server that ends every connection for the text of a page with `code`, as one does whose page has
+ * come to that: the ones that are there, and each that comes after them, until `shown` finds what the person
+ * is to see of it. The app asks a second time when the first answer came before a screen showed the page:
+ * such an end is nobody's, and the screen starts anew.
+ */
+export async function endText(
+  served: Served,
+  code: number,
+  shown: () => HTMLElement | null,
+): Promise<HTMLElement> {
+  const told = new Set<MockSocket>();
+  let found: HTMLElement | null = null;
+  while (found === null) {
+    act(() => {
+      for (const socket of textSockets(served.sockets)) {
+        if (told.has(socket)) continue;
+        told.add(socket);
+        socket.accept();
+        socket.drop(code);
+      }
+    });
+    found = await waitFor(() => {
+      const there = shown();
+      const isAsked = textSockets(served.sockets).some((socket) => !told.has(socket));
+      if (there === null && !isAsked)
+        throw new Error("the page shows nothing of it, and asks no more");
+      return there;
+    });
+  }
+  return found;
 }
 
 /** The field the title of the page is typed in. */

@@ -16,6 +16,8 @@ use crate::consent::Consent;
 use crate::destination;
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::{Failure, ToolProblem};
+use crate::file;
+use crate::hits;
 use crate::input::{Call, Fault, Input};
 use crate::reply::Reply;
 use crate::{Caller, JsonObject};
@@ -241,11 +243,16 @@ impl Tool {
                 "It is like `{id}`, but it agrees that other people can see the page afterwards."
             )),
         };
-        let parts = match self.consent {
-            Consent::Withheld => [Some(summary), Some(details), about_consent.as_ref()],
-            Consent::Given => [Some(summary), about_consent.as_ref(), None],
+        let about_file = self.input.takes_a_file().then(file::about);
+        let about_hits = (id.as_str() == hits::SEARCH).then(|| hits::ABOUT.to_owned());
+        let ours = [about_consent, about_file, about_hits];
+        let ours = ours.iter().map(Option::as_ref);
+        let details = match self.consent {
+            Consent::Withheld => Some(details),
+            Consent::Given => None,
         };
-        let parts = parts.into_iter().flatten().filter(|part| !part.is_empty());
+        let parts = [Some(summary), details].into_iter().chain(ours);
+        let parts = parts.flatten().filter(|part| !part.is_empty());
         let parts: Vec<&str> = parts.map(String::as_str).collect();
         parts.join("\n\n")
     }
@@ -285,9 +292,11 @@ impl Tool {
         let line = approval::argument(self.effect);
         if let Some(line) = line {
             // Without the line nothing is changed, and the answer says it. So it is no error of its own.
-            arguments
-                .entry(line)
-                .or_insert_with(|| approval::ASK.into());
+            // Many programs send what they leave out as `null`.
+            let said = arguments.entry(line).or_insert(Value::Null);
+            if said.is_null() {
+                *said = approval::ASK.into();
+            }
         }
         let mut arguments = Value::Object(arguments);
         // Of several wrong ones the first is named, by the order of their names.
@@ -305,10 +314,16 @@ impl Tool {
         call.approval.clone_from(&approval);
         let page = call.page;
         let answer = api.send(call).await;
+        let is_question = approval.as_ref().is_some_and(Approval::is_question);
         let missing = approval.and_then(|approval| approval.missing());
         if let (Some(argument), Some(line)) = (line, missing) {
-            return Err(not_approved(argument, line));
+            return Err(not_approved(argument, line, is_question));
         }
+        let answer = if self.route.id.as_str() == hits::SEARCH {
+            answer.map(hits::shorten)
+        } else {
+            answer
+        };
         let answer = match &self.list {
             Some(list) => excerpt::cut(answer?, list, from.as_ref())?,
             None => answer?,
@@ -348,12 +363,23 @@ struct New {
 }
 
 /// The change was made, looked at, and undone.
-fn not_approved(argument: &str, line: String) -> Failure {
+fn not_approved(argument: &str, line: String, is_question: bool) -> Failure {
+    let (problem, why) = if is_question {
+        (
+            ToolProblem::DestinationNeeded,
+            "this is what the change does",
+        )
+    } else {
+        (
+            ToolProblem::DestinationChanged,
+            "what was sent is not what the change does, or not any more",
+        )
+    };
     let message = format!(
-        "nothing was changed yet: `{argument}` has to say what this does. The line is in this answer. If that is \
-         what the person wants, call again with it, word for word"
+        "nothing was changed yet: {why}. The line is in this answer, as `{argument}`. If that is what the person \
+         wants, call again with it, word for word"
     );
-    let failure = Failure::new(ToolProblem::DestinationChanged, message);
+    let failure = Failure::new(problem, message);
     failure.and("field", argument).and(argument, line)
 }
 

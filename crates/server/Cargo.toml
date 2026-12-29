@@ -53,7 +53,7 @@ thiserror = { workspace = true }
 time = { workspace = true }
 # `sync`: passwords are hashed a few at a time. `time`: the health check bounds its database probe
 # with a timeout.
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "sync", "time"] }
 # The sockets of pages, whose large messages go in parts. axum has the same one inside.
 tokio-tungstenite = { workspace = true }
 tokio-util = { workspace = true }

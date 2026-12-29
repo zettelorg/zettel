@@ -139,11 +139,15 @@ pub struct MarkdownBody {
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum WriteMarkdown {
     /// Adds it at the end.
-    Append { markdown: String },
+    Append {
+        #[schema(max_length = 8_388_608)]
+        markdown: String,
+    },
     /// Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.
     /// `expected` is the version that was read, and nothing is written if the page or a name in it has
     /// changed since. `null` replaces whatever is there, and has to be said.
     Replace {
+        #[schema(max_length = 8_388_608)]
         markdown: String,
         #[serde(deserialize_with = "decided")]
         #[schema(required = true)]

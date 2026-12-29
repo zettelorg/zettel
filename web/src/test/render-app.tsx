@@ -6,6 +6,7 @@ import { App } from "../App";
 import { queryClient } from "../app/query-client";
 import { createAppRouter } from "../app/router";
 import { whenTestEnds } from "./rest";
+import { noteCaught } from "./route-errors";
 
 /** The app's query client, empty, and without the second try that would only slow a test down. */
 export function freshQueryClient(): QueryClient {
@@ -29,6 +30,16 @@ export function freshQueryClient(): QueryClient {
  */
 export function renderApp(path: string) {
   const client = freshQueryClient();
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  const router = appRouterAt(path);
   return { ...render(<App router={router} />), router, queryClient: client };
+}
+
+/**
+ * The app's router at a path, in memory. A test never makes that router another way: what its routes catch
+ * is noted here, and a screen that crashed fails its test (`route-errors.ts`).
+ */
+export function appRouterAt(path: string) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  router.options.defaultOnCatch = noteCaught;
+  return router;
 }

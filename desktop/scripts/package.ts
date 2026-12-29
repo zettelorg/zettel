@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
 
 import { configuration, packagesOf } from "./packaging.ts";
-import { incomplete, levelOf, noticeFor, signingFrom, type Asked } from "./signing.ts";
+import { askedOn, dropEmpty, isRefused, levelOf, noticeFor, refusal } from "./signing.ts";
 import { DESKTOP, system, version } from "./steps.ts";
 
 const PACKAGES = /\.(?:AppImage|deb|dmg|exe)$/;
@@ -34,17 +34,18 @@ async function writeChecksum(path: string): Promise<void> {
   process.stdout.write(`${sum}  ${basename(path)}\n`);
 }
 
-const asked: Asked =
-  process.platform === "darwin" ? signingFrom(process.env) : { kind: "unsigned" };
-// Some of the secrets and not the others: nothing is built, so that no release goes out as less than it
-// was meant to be while its run looks well.
-if (asked.kind === "incomplete") {
-  const words = incomplete(asked.missing);
+const asked = askedOn(process.platform, process.env, version());
+// Some of the secrets and not the others, or none for the release of an app that is signed: nothing is
+// built, so that no release goes out as less than it was meant to be while its run looks well.
+if (isRefused(asked)) {
+  const words = refusal(asked);
   // GitHub shows a line of this form on the page of the run.
   if (process.env["GITHUB_ACTIONS"] === "true")
     process.stdout.write(`::error title=macOS::${words}\n`);
   throw new Error(words);
 }
+// A secret that is not set comes as an empty value, which electron-builder would read as set.
+dropEmpty(process.env);
 const signing = asked.kind;
 // In a pull request electron-builder signs nothing unless it is told to, not even as nobody (`-`), and the
 // app that is tried there would not be the one that a release without a certificate has. No secret is used
@@ -55,7 +56,7 @@ if (process.platform === "darwin" && signing === "unsigned") {
 const made = await build({
   projectDir: DESKTOP,
   targets: targets(),
-  config: configuration(signing, version()),
+  config: configuration(asked, version()),
   publish: "never",
 });
 const packages = made.filter((candidate) => PACKAGES.test(candidate));

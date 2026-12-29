@@ -20,6 +20,7 @@ import {
   Twisty,
 } from "./row-parts";
 import { placeIn, type GroupRow, type LabelRow, type PageRow } from "./rows";
+import { isSelectable } from "./selection";
 import { itemProps } from "./TreeList";
 
 /** What the rows of the sidebar tell their owner. One object for all rows, the same on every draw. */
@@ -61,6 +62,10 @@ function useAttached(on: RowEvents, key: string) {
 
 /** What a row on which a page can be dropped looks like while one is held over it. */
 const dropOn = "data-drop:bg-accent-soft data-drop:text-ink";
+
+/** A selected row. The bar at its edge tells it from the row of the page on screen, also without colour. */
+const picked =
+  "aria-selected:bg-accent-soft aria-selected:text-ink aria-selected:before:absolute aria-selected:before:inset-y-1 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-accent";
 
 const slotOf = ({ top, height, tabStop }: Placed, indent: number) =>
   ({
@@ -142,6 +147,8 @@ export interface PageRowProps extends Placed {
   pending: PendingKind | null;
   renaming: boolean;
   drop: boolean;
+  /** The row is one of those that are selected. */
+  selected: boolean;
   /** The row is being dragged. */
   dragged: boolean;
   /** The row's menu is open. */
@@ -196,10 +203,11 @@ export const PageRowView = memo(function PageRowView(props: PageRowProps) {
       aria-label={node.title || UNTITLED}
       aria-describedby={node.is_public ? mark : undefined}
       aria-current={props.current ? "page" : undefined}
+      aria-selected={isSelectable(row) ? props.selected : undefined}
       aria-busy={pending !== null || undefined}
       data-drop={props.drop || undefined}
       data-menu={props.menu || undefined}
-      className={cx(treeRow, dropOn, props.dragged && "opacity-40")}
+      className={cx(treeRow, picked, dropOn, props.dragged && "opacity-40")}
     >
       <Twisty twist={row.twist} onToggle={() => on.toggle(row.key)} />
       {renaming ? (

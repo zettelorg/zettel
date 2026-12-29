@@ -112,8 +112,12 @@ impl Db {
     ) -> Result<Incoming, DbError> {
         // Room is not the file, which may never come.
         let mut tx = self.write_in(&page.scope().beforehand()).await?;
-        tx.live_page(page.page_id(), AccessLevel::Edit).await?;
+        let live = tx.live_page(page.page_id(), AccessLevel::Edit).await?;
         check_page(&mut tx, page.page_id(), 1).await?;
+        // Whoever has to agree is asked before anything is stored, and again when the file is put on the page.
+        tx.only_asks();
+        tx.tell_writing(live.space_id(), Some(live.page_id()))
+            .await?;
         let room = self.take_room(&mut tx, Purpose::File, &[announced]).await?;
         tx.commit().await?;
         let incoming = room.into_iter().next();
@@ -149,7 +153,7 @@ impl Db {
         stored: &Stored,
     ) -> Result<StoredFile, DbError> {
         let mut tx = self.write_in(&upload.scope).await?;
-        tx.live_page(upload.page, AccessLevel::Edit).await?;
+        let live = tx.live_page(upload.page, AccessLevel::Edit).await?;
         check_page(&mut tx, upload.page, 1).await?;
         check_room(&mut tx).await?;
         let id = FileId::generate();
@@ -162,6 +166,8 @@ impl Db {
         };
         put_on_pages(&mut tx, &[file]).await?;
         let file = stored_file(id, upload.name.clone(), stored.media, stored.size)?;
+        tx.tell_writing(live.space_id(), Some(live.page_id()))
+            .await?;
         tx.tell_subject(upload.page.0);
         tx.tell_made(Made::File { file_id: id });
         tx.commit().await?;

@@ -61,6 +61,7 @@ impl Stage {
             order: PageOrder::Last,
             title: title.map_err(|error| DbError::Internal(error.into()))?,
             icon: None,
+            markdown: None,
         };
         let page = self.db.create_page(scope, &page).await?;
         Ok(Made::Page {

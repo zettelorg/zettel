@@ -4,7 +4,8 @@
 //! - a task is run as `run: mise run <task>` and nothing else. `mise run x || true`, a second command
 //!   or a script around it can lose the exit status;
 //! - a step has no `if:`, which could be false for good. Only a step that moves files ([`MOVES_FILES`])
-//!   may have one;
+//!   may have one, and the step by which the job that leaves jobs out doubts its own `no`, which is there
+//!   for a `no` alone (`ci_decider`);
 //! - nothing sets `shell:`, which decides what a failing command does;
 //! - jobs that share the tests of a gate say which part is theirs with [`SHARD`] and nothing else. A number
 //!   written by hand, and one job more or less, would leave tests out.
@@ -32,13 +33,15 @@ struct Step<'a> {
     indent: usize,
     condition: Option<Key<'a>>,
     moves_files: bool,
+    /// Whether it is the doubt of the job that leaves jobs out, by its command to the letter.
+    doubts: bool,
 }
 
 impl Step<'_> {
-    /// The step's `if:`, unless the step only moves files.
+    /// The step's `if:`, unless the step only moves files or is that doubt.
     fn refused_condition(&self) -> Option<String> {
         let condition = self.condition?;
-        (!self.moves_files).then(|| shown(condition))
+        (!self.moves_files && !self.doubts).then(|| shown(condition))
     }
 }
 
@@ -98,6 +101,7 @@ impl<'a> Reader<'a> {
         }
         if let Some(open) = &mut self.step {
             open.moves_files |= MOVES_FILES.iter().any(|uses| key.text.starts_with(uses));
+            open.doubts |= crate::ci_decider::doubts(key.text);
             if key_name(key.text) == Some("if") {
                 open.condition = Some(key);
             }
@@ -193,6 +197,22 @@ mod tests {
         for (steps, want) in cases {
             let found = loose_in(steps);
             assert_eq!(found.len(), want, "{steps}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn the_doubt_of_the_decider_has_its_condition_and_no_other_step_has() {
+        let doubt = "git diff --quiet HEAD^1 HEAD -- desktop/scripts .github/workflows/ci.yaml \
+                     .github/actions/setup 'mise*' '.mise*' '.config/mise*' '.tool-versions*'";
+        let no = "if: steps.desktop.outputs.desktop == 'no'";
+        assert_eq!(
+            loose_in(&format!("      - {no}\n        run: {doubt}\n")),
+            Vec::<String>::new()
+        );
+        // The condition of the doubt on a gate would be false for good, and so on any other command.
+        for run in ["mise run x", "git diff --quiet HEAD^1 HEAD -- docs"] {
+            let found = loose_in(&format!("      - {no}\n        run: {run}\n"));
+            assert_eq!(found, [format!("line 7: {no}")], "{run}");
         }
     }
 

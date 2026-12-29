@@ -16,6 +16,7 @@ async fn a_new_page_is_where_and_what_was_asked_for() -> Result<()> {
     let icon = Some(Icon::try_from("\u{1f41f}".to_owned())?);
     let asked = NewPage {
         icon: icon.clone(),
+        markdown: None,
         ..new(below(root), PageOrder::Last, "  Fish ")?
     };
     let page = stage.db.create_page(&stage.member, &asked).await?;

@@ -5,11 +5,77 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_ai_mock::{FORGETFUL, KEY, MODEL, Misbehaviour, MockModels};
 use zettel_api::{
-    AiCheck, AiKeyState, AiLongText, AiModelList, AiModelResult, AiPlace, AiReach, AiSaid,
-    AiSecretKey, AiTools, AiTrouble, ApiErrorCode,
+    AiCheck, AiConnectionId, AiKeyState, AiLongText, AiModelList, AiModelResult, AiPlace, AiReach,
+    AiSaid, AiSecretKey, AiTools, AiTrouble, ApiErrorCode,
 };
 
 use super::{CONNECTIONS, Rig, input, server, set, with};
+
+/// An address that an older version took for the network of the server: a private address inside of one that a
+/// network without IPv4 makes. By now it is `http` to the outside, which nobody can enter.
+const ONCE_INSIDE: &str = "http://[64:ff9b::c0a8:105]:11434";
+
+/// A connection whose stored address is such a one.
+async fn stored_before(rig: &Rig) -> Result<AiConnectionId> {
+    let home = MockModels::start_without_a_key().await?;
+    let none = json!({ "change": "none" });
+    let id = rig.add(input(&home, none)).await?.id;
+    let moved = "UPDATE ai_connections SET address = $1 || '/v1', origin = $1";
+    anyhow::ensure!(rig.db.run(moved, &[ONCE_INSIDE]).await? == 1, "no row");
+    Ok(id)
+}
+
+#[tokio::test]
+async fn a_stored_address_that_is_refused_now_is_not_checked() -> Result<()> {
+    let rig = Rig::new().await?;
+    let id = stored_before(&rig).await?;
+    let uri = format!("{CONNECTIONS}/{}/check", id.0);
+    let body = json!({ "model": null });
+    let refused = rig.as_root(Method::POST, &uri, body).await?;
+    assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+    let error = refused.error()?;
+    assert_eq!(error.field.as_deref(), Some("address"));
+    let why = "http:// is only for the network of this server";
+    assert!(error.message.contains(why), "{error:?}");
+    assert!(!error.message.contains("64:ff9b"), "{error:?}");
+    assert_eq!(rig.overview().await?.connections[0].check, AiCheck::Never);
+    rig.db.close().await
+}
+
+#[tokio::test]
+async fn a_stored_address_that_is_refused_now_is_shown_as_outside() -> Result<()> {
+    let rig = Rig::new().await?;
+    let id = stored_before(&rig).await?;
+    let overview = rig.overview().await?;
+    let [connection] = overview.connections.as_slice() else {
+        anyhow::bail!("{overview:?}");
+    };
+    assert_eq!(connection.id, id);
+    assert_eq!(connection.destination.place, AiPlace::Outside);
+    assert_eq!(connection.destination.origin.as_str(), ONCE_INSIDE);
+    assert_eq!(connection.address.as_str(), format!("{ONCE_INSIDE}/v1"));
+    rig.db.close().await
+}
+
+/// Nothing reads the address when the server starts. Afterwards an admin enters one that is an address.
+#[tokio::test]
+async fn the_server_starts_with_a_stored_address_that_is_refused_now() -> Result<()> {
+    let mut rig = Rig::new().await?;
+    let id = stored_before(&rig).await?;
+    rig.app = server(&rig.db, Some("ab"))?;
+    let health = rig.as_root(Method::GET, "/api/health", Value::Null).await?;
+    assert_eq!(health.status, StatusCode::OK);
+    assert_eq!(rig.overview().await?.connections.len(), 1);
+    let home = MockModels::start_without_a_key().await?;
+    let none = json!({ "change": "none" });
+    let entered = rig.change(id, input(&home, none)).await?;
+    assert_eq!(entered.status, StatusCode::OK);
+    let AiCheck::Done { list, .. } = rig.check(id, None).await? else {
+        anyhow::bail!("no result");
+    };
+    assert!(matches!(list, AiModelList::Listed { .. }), "{list:?}");
+    rig.db.close().await
+}
 
 #[tokio::test]
 async fn a_key_goes_in_once_and_never_comes_out() -> Result<()> {
