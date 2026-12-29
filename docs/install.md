@@ -249,9 +249,10 @@ In that case put the backup from step 1 back, as [backup.md](backup.md#put-a-bac
 the update is not in it.
 
 **Back to 0.1.1 or 0.1.0 from a later version:** the later one keeps the text of a page in a newer form from the first time that somebody
-opens the page, whatever is on the page. The older version cannot read that form. It shows each of those pages as damaged and changes
-nothing of their text. Nothing is lost, and nothing is wrong with them: update again, and the later version reads all of them as
-before. Do not recover such a page on the older version, which would put an older text in its place.
+opens the page, whatever is on the page. A page that is made with its text is in that form from the start, opened or not: every copy of a
+page, and every page of an import. The older version cannot read that form. It shows each of those pages as damaged and changes nothing of
+their text. Nothing is lost, and nothing is wrong with them: update again, and the later version reads all of them as before. Do not recover
+such a page on the older version, which would put an older text in its place.
 
 ## Other settings
 
