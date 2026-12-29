@@ -423,6 +423,16 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "20 ms for a message between two tabs to arrive, and the time after which a mark is taken away",
     },
     Frozen {
+        key: "web/src/editor/session/testing/fake-server.ts",
+        value: 1,
+        reason: "the fake server of the editor rests 10 ms longer than the browser collects changes before it sends them: fake timers",
+    },
+    Frozen {
+        key: "web/src/editor/session/testing/fake-site.ts",
+        value: 1,
+        reason: "the fake site of the editor rests 10 ms longer than the browser collects changes before it sends them: fake timers",
+    },
+    Frozen {
         key: "web/src/features/page/body.test.tsx",
         value: 1,
         reason: "1.3 s, longer than the address waits for a title to rest: fake timers",

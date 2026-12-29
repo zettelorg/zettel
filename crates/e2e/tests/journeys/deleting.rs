@@ -9,7 +9,7 @@ use zettel_e2e::{Person, Stage, refused, typed, until};
 use zettel_test_support::fixtures::{PageWorld, Tree};
 use zettel_test_support::page_client::{Address, Gone};
 use zettel_test_support::socket::Heard;
-use zettel_test_support::{Browser, PageClient};
+use zettel_test_support::{AS_LONG_AS_IT_TAKES, Browser, PageClient, Seen, until_within};
 
 use crate::typing::measure::show;
 use crate::typing::typist::{Typist, expect_once, read};
@@ -159,9 +159,21 @@ async fn delete(stage: &Stage, is_workspace: bool) -> Result<(Duration, Duration
             .await?;
     }
     let answered = asked.elapsed();
-    until("nothing of it is left", async || {
-        Ok(count(stage, PAGES).await? + count(stage, WORKSPACES).await? == 0)
-    })
+    // Seldom, so that looking does not slow down the saves that are measured meanwhile.
+    let seldom = Duration::from_millis(500);
+    until_within(
+        "nothing of it is left",
+        AS_LONG_AS_IT_TAKES,
+        seldom,
+        async || {
+            let left = count(stage, PAGES).await? + count(stage, WORKSPACES).await?;
+            Ok(if left == 0 {
+                Seen::Yes(())
+            } else {
+                Seen::NotYet(format!("{left} rows"))
+            })
+        },
+    )
     .await?;
     Ok((answered, asked.elapsed()))
 }

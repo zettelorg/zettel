@@ -9,7 +9,7 @@
 
 use std::io::Write as _;
 use std::time::{Duration, Instant};
-use zettel_test_support::until;
+use zettel_test_support::{AS_LONG_AS_IT_TAKES, until};
 
 use anyhow::{Context as _, Result};
 use tempfile::TempDir;
@@ -118,7 +118,7 @@ async fn how_long_a_search_takes() -> Result<()> {
     let began = Instant::now();
     library.ana.search("plan").await?;
     say_once("the first answer, from an index that begins", began)?;
-    library.until_ready().await?;
+    library.until_ready(AS_LONG_AS_IT_TAKES).await?;
     say_once("every page is read", began)?;
     system()?;
     for (name, queries) in [
@@ -141,7 +141,7 @@ async fn how_long_a_search_takes() -> Result<()> {
     let began = Instant::now();
     library.ana.search("plan").await?;
     say_once("the first answer after a restart", began)?;
-    library.until_ready().await?;
+    library.until_ready(AS_LONG_AS_IT_TAKES).await?;
     say_once("and with every page", began)?;
     system()?;
     library.close().await

@@ -48,7 +48,8 @@ pub use proxy::Proxy;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template, migrations};
 pub use test_db::{TestDb, unreachable_pool};
 pub use until::{
-    Seen, passes, patience, until, until_equal, until_found, until_seen, until_some, wait_until,
+    AS_LONG_AS_IT_TAKES, Seen, passes, patience, until, until_equal, until_found, until_seen,
+    until_some, until_within, wait_until,
 };
 
 /// Environment variable holding the admin connection URL (a superuser, or a

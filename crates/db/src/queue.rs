@@ -78,10 +78,11 @@ impl Queue {
     /// How many write in a workspace or wait to, for a test that waits until somebody has come.
     pub(crate) fn places(&self, workspace: WorkspaceId) -> usize {
         let locks = self.locks();
-        // The map has one of its own.
+        // The map has one of its own. Everybody else has two: that of their place, and that of the guard or of
+        // the wait for it.
         locks
             .get(&workspace)
-            .map_or(0, |lock| Arc::strong_count(lock) - 1)
+            .map_or(0, |lock| (Arc::strong_count(lock) - 1) / 2)
     }
 }
 
@@ -119,6 +120,27 @@ mod tests {
             done.unwrap().unwrap();
         }
         assert!(queue.locks().is_empty(), "every lock is gone again");
+    }
+
+    #[tokio::test]
+    async fn whoever_writes_and_whoever_waits_has_one_place() {
+        let queue = Queue::default();
+        let a = WorkspaceId::generate();
+        assert_eq!(queue.places(a), 0);
+        let first = queue.turn(a).await.unwrap();
+        assert_eq!(queue.places(a), 1);
+        let mut waiting = JoinSet::new();
+        waiting.spawn({
+            let queue = queue.clone();
+            async move { queue.turn(a).await.map(drop) }
+        });
+        while queue.places(a) < 2 {
+            tokio::task::yield_now().await;
+        }
+        assert!(waiting.try_join_next().is_none(), "it did not wait");
+        drop(first);
+        waiting.join_next().await.unwrap().unwrap().unwrap();
+        assert_eq!(queue.places(a), 0);
     }
 
     #[tokio::test]

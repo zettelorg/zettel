@@ -203,11 +203,13 @@ test("names taken away one after the other on a slow line all stay away", async 
     await field.press("Enter");
   }
   await expect(dialog.getByRole("listitem")).toHaveText(["One", "Two", "Three", "Four"]);
-  // No change is answered from now on, until the test lets it.
+  // Neither removal is answered from now on, until the test lets it. A name that is still being added is sent
+  // with "One" in its list, and is neither held nor counted.
   const answers = door();
   let answered = 0;
   await page.route("**/api/workspaces/*/pages/*", async (route) => {
-    const isChange = route.request().method() === "PATCH";
+    const sent = route.request();
+    const isChange = sent.method() === "PATCH" && !(sent.postData() ?? "").includes('"One"');
     if (isChange) await answers.opened;
     await route.continue();
     if (!isChange) return;

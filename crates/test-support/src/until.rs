@@ -28,6 +28,10 @@ pub fn patience() -> Duration {
 /// Between two looks.
 const MOMENT: Duration = Duration::from_millis(2);
 
+/// The limit of a measurement that somebody runs by hand, for [`until_within`]: it takes as long as its numbers
+/// are large, and an hour is no limit for it.
+pub const AS_LONG_AS_IT_TAKES: Duration = Duration::from_secs(60 * 60);
+
 /// What one look found.
 #[derive(Debug)]
 pub enum Seen<T> {
@@ -45,22 +49,38 @@ pub enum Seen<T> {
 /// # Errors
 ///
 /// Fails if looking does, or after [`patience`].
-pub async fn until_seen<T>(
+pub async fn until_seen<T>(what: &str, look: impl AsyncFnMut() -> Result<Seen<T>>) -> Result<T> {
+    until_within(what, patience(), MOMENT, look).await
+}
+
+/// The same with a limit and a pause of its own, for the few things that [`patience`] is wrong for: what takes
+/// longer than anything else, such as a large corpus that is read into an index, and a measurement that looking
+/// often would disturb. A look that does not end is given up at the limit as well.
+///
+/// # Errors
+///
+/// Fails if looking does, or after `limit`.
+pub async fn until_within<T>(
     what: &str,
+    limit: Duration,
+    pause: Duration,
     mut look: impl AsyncFnMut() -> Result<Seen<T>>,
 ) -> Result<T> {
     let began = Instant::now();
+    let mut last = "no look has ended".to_owned();
     loop {
-        match look().await? {
-            Seen::Yes(found) => return Ok(found),
-            Seen::NotYet(seen) if began.elapsed() > patience() => {
-                bail!(
-                    "it never came to this in {:?}: {what}. Seen last: {seen}",
-                    patience()
-                );
-            }
-            Seen::NotYet(_) => tokio::time::sleep(MOMENT).await,
+        let left = limit.saturating_sub(began.elapsed());
+        match tokio::time::timeout(left, look()).await {
+            Ok(seen) => match seen? {
+                Seen::Yes(found) => return Ok(found),
+                Seen::NotYet(seen) => last = seen,
+            },
+            Err(_never) => last = format!("a look that did not end, and before it: {last}"),
         }
+        if began.elapsed() >= limit {
+            bail!("it never came to this in {limit:?}: {what}. Seen last: {last}");
+        }
+        tokio::time::sleep(pause).await;
     }
 }
 

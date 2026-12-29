@@ -31,7 +31,11 @@ use super::waits_kept::{ALLOWED, OWED};
 use crate::repo;
 use crate::report::{Report, Section};
 
-const THIS_FILE: &str = "crates/xtask/src/ratchet/waits_kept.rs";
+/// Where the two lists are.
+const KEPT_FILE: &str = "crates/xtask/src/ratchet/waits_kept.rs";
+
+/// Where the floors are.
+const THIS_FILE: &str = "crates/xtask/src/ratchet/waits.rs";
 
 /// The sleeps of tokio and of `std::thread`, and with the first of them `pg_` + `sleep(` in a statement.
 const RUST_WAITS: &[&str] = &[concat!("sle", "ep("), concat!("sle", "ep_until(")];
@@ -50,13 +54,13 @@ const DEADLINE: &str = concat!("test.set", "Timeout(");
 
 /// Vacuous-pass guards, as in `lines.rs`: test files of each language. Raise as the repo grows.
 const MIN_RUST: usize = 750;
-const MIN_SCRIPT: usize = 500;
+const MIN_SCRIPT: usize = 550;
 
 const WORDING: Wording = Wording {
     offender_heading: "test file(s) that wait a fixed time",
     unit: "waits",
     list: "ALLOWED or OWED",
-    file: THIS_FILE,
+    file: KEPT_FILE,
     fix: "Wait for the thing itself. Rust: `until`, `until_seen`, `until_equal` (zettel-test-support), \
           `TestDb::until_waiting` for somebody who waits for a lock, `TestDb::until_at_door` to act in the \
           middle of a statement, `passes` on a clock that the test has stopped. Browser: a locator or \
@@ -86,9 +90,13 @@ pub(crate) fn is_test_path(path: &str) -> bool {
                     || matches!(name, "tests.rs" | "testing.rs"))
         }
         Some(Lang::Script) => {
+            let stem = name.split('.').next().unwrap_or(name);
             ["web/e2e/", "web/tooling/", "web/src/test/"]
                 .iter()
                 .any(|folder| path.starts_with(folder))
+                || path.contains("/testing/")
+                || stem == "testing"
+                || stem.ends_with("-testing")
                 || name.contains(".test.")
                 || name.contains(".spec.")
         }
@@ -297,7 +305,7 @@ pub(crate) fn evaluate(
     report.push(Section::new(
         "entr(y/ies) that a list has twice, or with no wait",
         twice,
-        format!("One entry for a file in each list of {THIS_FILE}, with the number of its waits."),
+        format!("One entry for a file in each list of {KEPT_FILE}, with the number of its waits."),
     ));
     Limit {
         cap: 0,

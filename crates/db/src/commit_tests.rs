@@ -18,11 +18,11 @@ use crate::Db;
 use crate::connect::connect;
 use crate::once::Unnamed;
 
-/// Renames workspace A in a transaction whose commit stalls.
 /// A session that Postgres has a `COMMIT` of, and no answer to it yet.
 const IN_A_COMMIT: &str = "SELECT pid::text FROM pg_stat_activity
   WHERE datname = current_database() AND query = 'COMMIT' AND state = 'active'";
 
+/// Renames workspace A in a transaction whose commit stalls.
 async fn stalling_commit(test_db: &TestDb, db: &Db, owner: &Scope) -> Result<WorkspaceTx> {
     on_commit(test_db, Trigger::Stall).await?;
     let mut tx = db.write_in(owner).await?;

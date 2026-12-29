@@ -10,7 +10,7 @@ use zettel_api::{
     TokenReads, TokenScope, TokenVia,
 };
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
-use zettel_test_support::{TestDb, until_found, until_some};
+use zettel_test_support::{Seen, TestDb, until_found, until_seen, until_some};
 
 use super::{Assistant, trusted};
 use crate::support::App;
@@ -252,10 +252,14 @@ async fn what_a_token_may_not_do_is_listed_as_tried() -> Result<()> {
         code: ApiErrorCode::Forbidden,
     };
     let mcp = TokenVia::Mcp;
-    let found = until_some("every attempt is counted", async || {
+    let found = until_seen("every attempt is counted", async || {
         let found = scene.activity(member).await?;
         let attempts = found.iter().map(|it| it.attempts).sum::<u32>();
-        Ok((attempts == 6).then_some(found))
+        Ok(if attempts == 6 {
+            Seen::Yes(found)
+        } else {
+            Seen::NotYet(format!("{found:?}"))
+        })
     })
     .await?;
     let mut lines: Vec<_> = found
@@ -308,9 +312,13 @@ async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
         assert_eq!(second.refused_as()?, (409, ApiErrorCode::AlreadyDone));
     }
     // What is written after an answer is written in no order, so a line of the second could come last.
-    let mut lines = until_some("both changes have their line", async || {
+    let mut lines = until_seen("both changes have their line", async || {
         let lines = scene.activity(admin).await?;
-        Ok((lines.len() == 2).then_some(lines))
+        Ok(if lines.len() == 2 {
+            Seen::Yes(lines)
+        } else {
+            Seen::NotYet(format!("{lines:?}"))
+        })
     })
     .await?;
     tokio::time::sleep(Duration::from_millis(100)).await;

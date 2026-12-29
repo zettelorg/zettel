@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, PageId};
 use zettel_server::Lane;
-use zettel_test_support::{PageClient, Seen, until, until_seen, until_some};
+use zettel_test_support::{PageClient, Seen, until, until_seen};
 
 use super::support::{Stage, append, exchange, replace};
 
@@ -190,12 +190,16 @@ async fn words_typed_into_what_a_program_removes_come_back() -> Result<()> {
     let gone = mia.browser.lines()?;
     ensure!(!gone.concat().contains("The plan"), "{gone:?}");
     drop(mia);
-    let lines = until_some("her words are there", async || {
+    let lines = until_seen("her words are there", async || {
         let lines = stage.lines(page).await?;
         let has_them = lines
             .iter()
             .any(|line| line.contains("Not seen by the program"));
-        Ok(has_them.then_some(lines))
+        Ok(if has_them {
+            Seen::Yes(lines)
+        } else {
+            Seen::NotYet(format!("{lines:?}"))
+        })
     })
     .await?;
     ensure!(lines.contains(&"Something else".to_owned()), "{lines:?}");
