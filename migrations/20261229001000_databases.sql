@@ -18,16 +18,18 @@ CREATE TABLE databases (
 -- How texts are compared: as Unicode folds them, with no table of our own. A letter is taken apart (NFKD), its case
 -- is folded, and the marks that were set on it (U+0300 to U+036F) are dropped. So "É" is "e", "ß" is "ss", and "й"
 -- is "и", which Unicode composes of a letter and a mark. "ø", "ł", "đ" and "æ" are letters of their own: they stay.
--- Everything it calls is built into Postgres. It is for what a filter of a database compares and sorts, which
--- happens here. Search and the names of tags are folded by another rule, in the server (`zettel_text`), which is for
--- finding words. Nothing that one of them folded is compared with something that the other folded.
+-- Everything it calls is built into Postgres, and none of it goes by the locale of the database. It is for what a
+-- filter of a database compares and sorts, which happens here, and for holding the names of properties apart. Search
+-- and the names of tags are folded by another rule, in the server (`zettel_text`), which is for finding words.
+-- Nothing that one of them folded is compared with something that the other folded.
 -- It takes the letters apart before it folds their case: some are capitals only then, as the "H" of "㎑" is.
 -- A text of marks alone folds to the empty text. It is a value all the same: whether a page has one is asked of its
 -- row, never of what is folded.
 --
 -- NEVER replace this function in place. What it made is stored (`property_values.folded_value`) and indexed
--- (`property_values_text`), and `CREATE OR REPLACE` would leave both as the old rule made them, without a word.
--- Another rule is a function with another name, and a migration that makes the column and the index anew.
+-- (`property_values_text`, `properties_name_key`), and `CREATE OR REPLACE` would leave all of it as the old rule made
+-- it, without a word. Another rule is a function with another name, and a migration that makes the column and the
+-- indexes anew.
 CREATE FUNCTION folded(words TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
     RETURN regexp_replace(casefold(normalize(words, NFKD) COLLATE pg_unicode_fast), '[\u0300-\u036f]', '', 'g');
 -- How texts are ordered: by their first 100 characters, folded. It cuts before it folds: folding 2,000 characters to
@@ -56,10 +58,12 @@ ALTER TABLE properties
         CHECK (role IS NULL OR (type = 'multi_select' AND database_id IS NULL AND deleted_at IS NULL)),
     -- The tags of a workspace are made with its first tag, and are called "Tags". That name is theirs before:
     -- another property of the workspace with it would keep the first tag from being made.
-    ADD CONSTRAINT properties_tags_name_check CHECK (role IS NOT NULL OR database_id IS NOT NULL OR lower(name) <> 'tags'),
+    ADD CONSTRAINT properties_tags_name_check CHECK (role IS NOT NULL OR database_id IS NOT NULL OR folded(name) <> 'tags'),
     ADD CONSTRAINT properties_points_fkey FOREIGN KEY (workspace_id, points_at) REFERENCES databases ON DELETE SET NULL (points_at);
+-- One name in one home, as `folded` makes it: whatever its case, its accents and the width of its letters. Not by
+-- `lower`, which goes by the locale of the database: in one made with `C` it held "École" and "école" apart.
 DROP INDEX properties_name_key;
-CREATE UNIQUE INDEX properties_name_key ON properties (database_id, lower(name), workspace_id) NULLS NOT DISTINCT WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX properties_name_key ON properties (database_id, folded(name), workspace_id) NULLS NOT DISTINCT WHERE deleted_at IS NULL;
 -- For `properties_home_fkey`: the key above is for the properties that are not deleted, so a database that goes would
 -- read all properties of the server to find its own.
 CREATE INDEX properties_home ON properties (database_id) WHERE database_id IS NOT NULL;

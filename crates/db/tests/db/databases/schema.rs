@@ -158,6 +158,56 @@ async fn the_setup_of_a_view_is_an_object() -> Result<()> {
     db.close().await
 }
 
+/// Two properties of one home are two names as `folded` makes them: whatever their case, their accents and the
+/// width of their letters, and whatever the locale of the database, which `lower` goes by. In the locale `C` it
+/// knows the case of ASCII alone, and held `École` and `école` apart.
+#[tokio::test]
+async fn names_of_one_home_differ_however_the_database_was_made() -> Result<()> {
+    let usual = TestDb::new().await?;
+    let plain = TestDb::in_the_locale_c().await?;
+    let knows = "SELECT (lower('École') = lower('école'))::text";
+    assert_eq!(usual.texts(knows, &[]).await?, [Some("true".to_owned())]);
+    assert_eq!(plain.texts(knows, &[]).await?, [Some("false".to_owned())]);
+    for db in [plain, usual] {
+        let world = zettel_test_support::fixtures::World::create(&db).await?;
+        let pages = PageWorld::create(&db, &world.a).await?;
+        let made = DatabaseWorld::create(&db, &world.a, &pages).await?;
+        let make = Databases::new(&db, &world.a);
+        for home in [None, Some(made.tasks)] {
+            make.property(home, "École", "text").await?;
+            make.property(home, "Straße", "text").await?;
+            for same in [
+                "école",
+                "ÉCOLE",
+                "Ecole",
+                "ｅｃｏｌｅ",
+                "STRASSE",
+                "strasse",
+            ] {
+                let taken = make.property(home, same, "text").await;
+                let locale =
+                    "SELECT datctype::text FROM pg_database WHERE datname = current_database()";
+                let locale = db.texts(locale, &[]).await?;
+                refused_by(taken, "properties_name_key")
+                    .map_err(|it| it.context(format!("{same} in {locale:?}")))?;
+            }
+        }
+        // The name of the tags is theirs in the workspace, however it is written, and free in a database.
+        for tags in ["Tags", "TAGS", "Ｔａｇｓ", "Tágs"] {
+            let taken = make.property(None, tags, "text").await;
+            refused_by(taken, "properties_tags_name_check")?;
+        }
+        make.property(Some(made.tasks), "Tags", "text").await?;
+        // In another home, and when the first is deleted, the name is free.
+        make.property(Some(made.ledger), "école", "text").await?;
+        let gone = "UPDATE properties SET deleted_at = now() WHERE workspace_id = $1::uuid AND name = 'École'";
+        assert_eq!(db.run(gone, &[&world.a.id.0.to_string()]).await?, 2);
+        make.property(None, "école", "text").await?;
+        db.close().await?;
+    }
+    Ok(())
+}
+
 /// The nil UUID says "of the workspace" where a column names the home of its property. A database with that id
 /// would have properties that every other database takes as columns, so there is none, whatever page there is.
 #[tokio::test]

@@ -45,8 +45,8 @@ pub(crate) async fn list_properties(
 /// Makes a property of the workspace, which any page can have a value of.
 ///
 /// Everybody in the workspace but guests can see its name. `conflict`: there is one with this name,
-/// whatever its case, or the name is "Tags", which the tags of the workspace have (`field` is `name`), or
-/// the workspace has 500 properties, which is the most.
+/// whatever its case and its accents, or the name is "Tags", which the tags of the workspace have (`field`
+/// is `name`), or the workspace has 500 properties, which is the most.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/properties",
@@ -78,9 +78,9 @@ pub(crate) async fn create_property(
 /// Gives a property another name, or has a relation offer other pages, wherever the property stands.
 ///
 /// For a column of a database it takes `edit` on the database. A property of the workspace is changed by
-/// everybody but guests. `conflict`: its home has another one with this name, whatever its case, or it is
-/// of the workspace and the name is "Tags" (`field` is `name`); or it is the tags of the workspace, which
-/// cannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).
+/// everybody but guests. `conflict`: its home has another one with this name, whatever its case and its
+/// accents, or it is of the workspace and the name is "Tags" (`field` is `name`); or it is the tags of the
+/// workspace, which cannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}",

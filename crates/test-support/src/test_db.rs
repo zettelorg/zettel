@@ -81,7 +81,22 @@ impl TestDb {
     /// The same in the Postgres that `admin` leads to. It has the template too.
     pub(crate) async fn on(admin: &PgConnectOptions) -> anyhow::Result<Self> {
         let template = DbName::new(TEMPLATE_DB).context("TEMPLATE_DB is a valid name")?;
-        Self::copy_of(template, admin).await
+        Self::copy_of(template, "", admin).await
+    }
+
+    /// A database with every migration, in the locale `C`: there Postgres knows the case of the letters of ASCII
+    /// alone, so `lower('É')` is `É`. A server can be given such a database, and a rule that is to hold in every
+    /// database is tried in this one as well.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`TestDb::new`] does, and if a migration does.
+    pub async fn in_the_locale_c() -> anyhow::Result<Self> {
+        let empty = DbName::new("template0").context("a valid name")?;
+        let locale = " LC_COLLATE 'C' LC_CTYPE 'C'";
+        let db = Self::copy_of(empty, locale, &shared()?).await?;
+        MIGRATOR.run(&db.pool).await?;
+        Ok(db)
     }
 
     /// A database as an older version left it: with the migrations up to `version` and no later ones.
@@ -93,7 +108,7 @@ impl TestDb {
     pub async fn left_at(version: Option<i64>) -> anyhow::Result<Self> {
         // The empty database that every Postgres has.
         let empty = DbName::new("template0").context("a valid name")?;
-        let db = Self::copy_of(empty, &shared()?).await?;
+        let db = Self::copy_of(empty, "", &shared()?).await?;
         if let Some(version) = version {
             anyhow::ensure!(MIGRATOR.version_exists(version), "no migration {version}");
             MIGRATOR.run_to(version, &db.pool).await?;
@@ -101,7 +116,12 @@ impl TestDb {
         Ok(db)
     }
 
-    async fn copy_of(template: DbName, admin: &PgConnectOptions) -> anyhow::Result<Self> {
+    /// `locale`: what follows the template in the statement, or nothing for the locale of the template.
+    async fn copy_of(
+        template: DbName,
+        locale: &'static str,
+        admin: &PgConnectOptions,
+    ) -> anyhow::Result<Self> {
         let name = DbName::unique_test_name();
 
         let mut conn = PgConnection::connect_with(admin)
@@ -109,7 +129,7 @@ impl TestDb {
             .context("connecting to the admin database")?;
         ddl(
             &mut conn,
-            format!("CREATE DATABASE {name} TEMPLATE {template}"),
+            format!("CREATE DATABASE {name} TEMPLATE {template}{locale}"),
         )
         .await?;
         conn.close().await?;

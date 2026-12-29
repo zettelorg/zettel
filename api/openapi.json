@@ -18454,7 +18454,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/columns": {
       "post": {
-        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody who can open the database sees its name. `conflict`: the database has a column with this\nname, whatever its case (`field` is `name`), or it has 100 columns, which is the most. `not_found`:\nthere is no such property of the workspace that the caller knows.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody who can open the database sees its name. `conflict`: the database has a column with this\nname, whatever its case and its accents (`field` is `name`), or it has 100 columns, which is the most. `not_found`:\nthere is no such property of the workspace that the caller knows.",
         "operationId": "add_column",
         "parameters": [
           {
@@ -26596,7 +26596,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody in the workspace but guests can see its name. `conflict`: there is one with this name,\nwhatever its case, or the name is \"Tags\", which the tags of the workspace have (`field` is `name`), or\nthe workspace has 500 properties, which is the most.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody in the workspace but guests can see its name. `conflict`: there is one with this name,\nwhatever its case and its accents, or the name is \"Tags\", which the tags of the workspace have (`field`\nis `name`), or the workspace has 500 properties, which is the most.",
         "operationId": "create_property",
         "parameters": [
           {
@@ -26753,7 +26753,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. `conflict`: its home has another one with this name, whatever its case, or it is\nof the workspace and the name is \"Tags\" (`field` is `name`); or it is the tags of the workspace, which\ncannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. `conflict`: its home has another one with this name, whatever its case and its\naccents, or it is of the workspace and the name is \"Tags\" (`field` is `name`); or it is the tags of the\nworkspace, which cannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).",
         "operationId": "change_property",
         "parameters": [
           {

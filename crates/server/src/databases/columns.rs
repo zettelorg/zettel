@@ -16,7 +16,7 @@ use crate::{ApiError, AppState};
 /// Gives a database a column: a new property of its own, or a property of the workspace.
 ///
 /// Everybody who can open the database sees its name. `conflict`: the database has a column with this
-/// name, whatever its case (`field` is `name`), or it has 100 columns, which is the most. `not_found`:
+/// name, whatever its case and its accents (`field` is `name`), or it has 100 columns, which is the most. `not_found`:
 /// there is no such property of the workspace that the caller knows.
 #[utoipa::path(
     post,
