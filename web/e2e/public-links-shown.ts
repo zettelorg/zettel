@@ -18,8 +18,8 @@ import { Sink } from "./support/sink.ts";
  * What the tests of blocks that show something share, for a page that somebody without an account
  * reads by a public link: such a reader sees what the writer sees, by the same code, and nothing of a
  * source runs or connects for them either. Every engine holds an HTML block in its own way, and has
- * its own workers for what draws a diagram, so those tests are run in each:
- * `public-links-html.spec.ts`, `…-firefox` and `…-webkit`.
+ * its own workers for what draws a diagram and for what reads code (`public-links-code.ts`), so those
+ * tests are run in each: `public-links-html.spec.ts`, `…-firefox` and `…-webkit`.
  */
 
 /** A diagram with this source, as Markdown. */
@@ -28,12 +28,16 @@ export const fence = (source: string): string => `\`\`\`mermaid\n${source}\n\`\`
 /** A diagram that was drawn: its picture, which a press shows large. */
 export const picture = (page: Page) => page.getByRole("button", { name: /Show it large/ });
 
+/** The member leaves the page, so nobody has it open. */
+async function leave(page: Page): Promise<void> {
+  await page.goto("/w/family/settings/links");
+  await expect(page.getByRole("heading", { name: "Public links" })).toBeVisible();
+}
+
 /** Gives the page that the member has open a public link, and answers with its address. */
 async function share(page: Page): Promise<string> {
   const { address } = await link(page, pageIdOf(page), "page");
-  // The member leaves the page, so nobody has it open.
-  await page.goto("/w/family/settings/links");
-  await expect(page.getByRole("heading", { name: "Public links" })).toBeVisible();
+  await leave(page);
   return address;
 }
 
@@ -64,6 +68,20 @@ export async function visitMarkdown(page: Page, browser: Browser, markdown: stri
   await openWith(page, [{ line: "Before" }]);
   await write(page, pageIdOf(page), `Above\n\n${markdown}`);
   return arrive(browser, await share(page), "Above");
+}
+
+/**
+ * The same, written when the member has left the page. For a text that no editor should have open:
+ * an editor reads the code of its own page in the page's thread, and slow code would hold the member's
+ * page, which is not what a test of the visitor's page is about.
+ */
+export async function visitUnopened(page: Page, browser: Browser, markdown: string) {
+  await openWith(page, [{ line: "Before" }]);
+  const id = pageIdOf(page);
+  await leave(page);
+  await write(page, id, `Above\n\n${markdown}`);
+  const { address } = await link(page, id, "page");
+  return arrive(browser, address, "Above");
 }
 
 /** What of these addresses is not this server. A picture that is written out is no request. */
