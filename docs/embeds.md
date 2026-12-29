@@ -76,7 +76,8 @@ in Firefox, which lets a frame take the keyboard that nobody pressed in, can hav
   behind the one address that the site has for its players. Nobody types the address of a frame, and none is stored. A link that the table
   does not know is a link.
 - **The policy of the page.** The pages of Zettel name to the browser, for each site, the one address that its players begin with
-  (`Content-Security-Policy`, `frame-src`). No other page can be in a frame, also not another page of these sites.
+  (`Content-Security-Policy`, `frame-src`). No page of any other site can be in a frame, and another page of these sites only if the site's
+  own server sends the frame on to it (the table below).
 - **The sandbox.** The frame runs the scripts of its site as that site, and opens links in tabs of their own. It cannot take your tab to
   an address of its choice, send a form, open a dialog of the browser or start a download. It can send your tab **one step back in its
   history**, to the page that you were on before, in Firefox and in WebKit (Safari), with no press: Chromium refuses that. A page cannot
