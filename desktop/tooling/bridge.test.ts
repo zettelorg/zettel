@@ -10,7 +10,8 @@ import { MEMBERS } from "../src/shared/bridge.ts";
 
 /** The members of `ZettelDesktop` as a file declares them, without comments and the names of what they take. */
 function declared(path: string): string[] {
-  const source = readFileSync(new URL(path, import.meta.url), "utf8");
+  // A checkout on Windows may end its lines with two characters.
+  const source = readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
   const inside = /export interface ZettelDesktop \{\n(?<members>[\s\S]*?)\n\}/.exec(source)
     ?.groups?.["members"];
   if (inside === undefined) throw new Error(`${path} declares no ZettelDesktop`);
