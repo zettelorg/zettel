@@ -9,6 +9,7 @@
   //   2. automerge policy (broad)
   //   3. toolchains, editor and stemmer (narrow; they override automerge back to manual)
   //   4. manager-specific fixes (narrowest)
+  //   5. what runs beside the certificate of the desktop app (last: nothing of it merges itself)
   // Put a new broad rule above the groups, or it will silently undo them.
   //
   // Validate with `mise run lint:renovate` (a CI gate).
@@ -44,10 +45,10 @@
   // or broken release has time to be yanked first. Top-level, so it covers every manager — mise
   // tools and CI actions included, both of which run code on every machine.
   //
-  // web/pnpm-workspace.yaml sets `minimumReleaseAge: 4320` (minutes) = the same 3 days, and pnpm
-  // refuses to write a lockfile containing anything younger (ERR_PNPM_NO_MATURE_MATCHING_VERSION).
-  // If the two disagree, Renovate opens PRs whose lockfile update fails. `mise run ratchet:pins`
-  // checks this literal against that number, so change both together.
+  // web/pnpm-workspace.yaml and desktop/pnpm-workspace.yaml set `minimumReleaseAge: 4320` (minutes) =
+  // the same 3 days, and pnpm refuses to write a lockfile containing anything younger
+  // (ERR_PNPM_NO_MATURE_MATCHING_VERSION). If they disagree, Renovate opens PRs whose lockfile update
+  // fails. `mise run ratchet:pins` checks this literal against those numbers, so change all together.
   minimumReleaseAge: "3 days",
 
   // Each pull request is a full CI run of two dozen jobs, and GitHub runs twenty at once for the whole
@@ -170,16 +171,17 @@
       automerge: false,
     },
     {
-      // .mise/config.toml `node` (mise), the Dockerfile's `ARG NODE_VERSION` (customManager) and
-      // web/package.json `engines.node` (npm manager).
+      // .mise/config.toml `node` (mise), `ARG NODE_VERSION` in the Dockerfile and in
+      // desktop/e2e/Dockerfile (customManager), and `engines.node` in web/package.json and in
+      // desktop/package.json (npm manager).
       description: "node: mise pin, Dockerfile ARG and engines.node together",
       matchDepNames: ["node"],
       groupName: "node",
       automerge: false,
     },
     {
-      // .mise/config.toml `pnpm` (mise), web/package.json `packageManager` and
-      // `devEngines.packageManager` (npm), and the Dockerfile `ARG PNPM_VERSION` (regex). pnpm
+      // .mise/config.toml `pnpm` (mise), `packageManager` and `devEngines.packageManager` in
+      // web/package.json and in desktop/package.json (npm), and the Dockerfile `ARG PNPM_VERSION` (regex). pnpm
       // re-execs the packageManager version, so a split pin means the mise one never actually runs.
       description: "pnpm: mise pin, packageManager, devEngines and Dockerfile ARG together",
       matchDepNames: ["pnpm"],
@@ -195,8 +197,9 @@
       groupName: "wasm-bindgen",
     },
     {
-      // web/package.json (npm) and the tag of the browser image in web/e2e/Dockerfile (customManager
-      // below), which holds the browsers of exactly one Playwright version.
+      // web/package.json and desktop/package.json (npm), and the tag of the Playwright image in
+      // web/e2e/Dockerfile and in desktop/e2e/Dockerfile (customManager below). The image holds the
+      // browsers of exactly one Playwright version.
       description: "Playwright: npm package and browser image together",
       matchDepNames: ["@playwright/test"],
       groupName: "playwright",
@@ -230,6 +233,17 @@
       // with a bump of `ANALYZER_VERSION` in crates/text.
       description: "Search stemmer: always reviewed by a human",
       matchPackageNames: ["rust-stemmers"],
+      automerge: false,
+    },
+    {
+      // desktop/package.json. Electron is the browser and the Node that the desktop app ships, and a new
+      // one can change what a page may do there. electron-builder and the fuses decide what is in a
+      // package and how it is signed. No `matchUpdateTypes`, so this wins over every automerge rule in
+      // section 2, for a patch too.
+      description: "Electron and what packages it: always reviewed by a human",
+      matchManagers: ["npm"],
+      matchPackageNames: ["electron", "electron-builder", "@electron/fuses"],
+      groupName: "electron",
       automerge: false,
     },
 
@@ -272,6 +286,32 @@
       overridePackageName: "nextest-rs/nextest",
       extractVersion: "^cargo-nextest-(?<version>.+)$",
     },
+
+    // ── 5. What runs beside the certificate ──────────────────────────────────────────────────
+    // LAST, so that it wins over every rule above for the one key that it sets.
+    {
+      // The packages of desktop/ and the actions of desktop-release.yaml run in the job that signs the
+      // desktop app, on the machine that holds the certificate: the tool that packages and signs with all
+      // that it brings along, the compiler of the app, the installer of the tools. No update of any of them
+      // merges itself: not a patch, not a digest, not the monthly refresh of desktop/pnpm-lock.yaml. An
+      // update of an action that another workflow uses as well is one pull request for all of them, and a
+      // pull request merges itself only if every part of it may, so it waits for a person too.
+      description: "The desktop app and the workflow that signs it: always reviewed by a human",
+      matchFileNames: [
+        "desktop/**",
+        ".github/workflows/desktop-release.yaml",
+        ".github/actions/setup/**",
+      ],
+      automerge: false,
+    },
+    {
+      // Renovate refreshes every lock file in one branch. With a branch of its own for desktop/, the refresh
+      // of web/ and of the crates merges itself as before, and the one of desktop/ is what waits.
+      description: "The refresh of desktop/pnpm-lock.yaml: a pull request of its own",
+      matchFileNames: ["desktop/**"],
+      matchUpdateTypes: ["lockFileMaintenance"],
+      additionalBranchPrefix: "desktop-",
+    },
   ],
 
   customManagers: [
@@ -307,7 +347,7 @@
       // Images are published with each npm release, under the same version.
       customType: "regex",
       description: "Playwright version in the tag of the browser image",
-      managerFilePatterns: ["/^web/e2e/Dockerfile$/"],
+      managerFilePatterns: ["/^web/e2e/Dockerfile$/", "/^desktop/e2e/Dockerfile$/"],
       matchStrings: ["FROM mcr\\.microsoft\\.com/playwright:v(?<currentValue>[0-9.]+)-"],
       depNameTemplate: "@playwright/test",
       datasourceTemplate: "npm",

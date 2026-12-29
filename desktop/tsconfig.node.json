@@ -1,0 +1,14 @@
+{
+  "extends": "../web/tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": true,
+    "paths": {
+      "eslint": ["./node_modules/eslint"]
+    }
+  },
+  "include": ["eslint.config.js", "vitest.config.ts", "scripts", "tooling"]
+}

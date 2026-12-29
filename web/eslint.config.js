@@ -5,6 +5,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+import { strictRules } from "./eslint.base.js";
 import { httpClients } from "./tooling/http-clients.js";
 
 /** The one module that may assert a type. It turns untyped input into wire types. */
@@ -234,29 +235,7 @@ export default defineConfig(
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
     rules: {
-      // Only `as const`. Narrow with a check, or give the value its type where it is made.
-      "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],
-      "@typescript-eslint/consistent-type-imports": [
-        "error",
-        { prefer: "type-imports", fixStyle: "inline-type-imports" },
-      ],
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
-      ],
-      // Every member of a union gets a case, and `default` is refused where it could hide a new one.
-      "@typescript-eslint/switch-exhaustiveness-check": [
-        "error",
-        {
-          allowDefaultCaseForExhaustiveSwitch: false,
-          considerDefaultExhaustiveForUnions: false,
-          requireDefaultForNonUnion: true,
-        },
-      ],
-      // `onClick={() => setOpen(true)}` is how React handlers are written.
-      "@typescript-eslint/no-confusing-void-expression": ["error", { ignoreArrowShorthand: true }],
-      // A number prints as itself. Objects, `null` and `undefined` stay forbidden.
-      "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
+      ...strictRules,
       // The router's own signals are thrown, and are not Errors.
       "@typescript-eslint/only-throw-error": [
         "error",
@@ -270,9 +249,6 @@ export default defineConfig(
           ],
         },
       ],
-      complexity: ["error", 15],
-      "max-depth": ["error", 4],
-      eqeqeq: ["error", "always", { null: "ignore" }],
       ...restrictSyntax(brands, desktopName),
     },
   },

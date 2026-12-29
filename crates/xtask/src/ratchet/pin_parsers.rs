@@ -140,6 +140,39 @@ pub(crate) fn playwright_images(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Every image that a `FROM` starts from by a name alone, without `@sha256:` and the 64 digits of the
+/// image itself. A stage of the same file is no image, and neither is `scratch`.
+pub(crate) fn images_by_name_alone(text: &str) -> Vec<String> {
+    let mut stages: Vec<String> = Vec::new();
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = strip_prefix_ignore_case(line.trim(), "FROM ") else {
+            continue;
+        };
+        let mut words = rest
+            .split_whitespace()
+            .filter(|word| !word.starts_with("--"));
+        let Some(image) = words.next() else { continue };
+        let local = image == "scratch" || stages.iter().any(|stage| stage == image);
+        if !local && !has_digest(image) {
+            found.push(image.to_owned());
+        }
+        // `AS <name>`, in either case.
+        stages.extend(words.nth(1).map(str::to_owned));
+    }
+    found
+}
+
+fn has_digest(image: &str) -> bool {
+    image
+        .rsplit_once("@sha256:")
+        .is_some_and(|(_, digest)| digest.len() == 64 && digest.chars().all(is_lower_hex))
+}
+
+fn is_lower_hex(digit: char) -> bool {
+    matches!(digit, '0'..='9' | 'a'..='f')
+}
+
 /// `POSTGRES_TAG` in the test harness, which the scripts that start a Postgres read as well.
 pub(crate) fn postgres_tag(text: &str) -> Result<String> {
     text.lines()
