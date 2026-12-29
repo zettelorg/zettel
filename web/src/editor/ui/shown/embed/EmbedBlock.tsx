@@ -59,11 +59,12 @@ function Shown({ embed, part, onGuard, onTaken }: ShownProps) {
       frame: inFrame,
       room: inRoom,
       shield: over,
+      text: editor.view.dom,
       onTaken: taken,
-      giveBack: (last) => {
+      giveBack: (to) => {
         if (editor.isDestroyed) return;
-        if (last === editor.view.dom) editor.view.focus();
-        else last?.focus({ preventScroll: true });
+        if (to === editor.view.dom) editor.view.focus();
+        else to.focus({ preventScroll: true });
       },
     });
     watched(watch);
@@ -174,15 +175,16 @@ function OwnLink({ href }: { href: string }) {
  * with every visit of the page: until then a picture stands there that this server has, and words
  * of ours that say what asking tells the other site. What it is and where it leads stands above the
  * frame, whatever the frame shows. A page shows one such frame at a time (`Players`): asking for
- * this one makes a card of the one that was shown.
+ * this one makes a card of the one that was shown. A block that leaves the page and comes back is a
+ * card again.
  */
 export function EmbedBlock(part: ShownLinkProps) {
   const { href, links, editor, node } = part;
   const offers = useFollowed(links.offers);
   const state = embedState({ offers }, href);
   const frame = "embed" in state ? state.embed.frame : "";
-  const id = idOf(node);
-  const [player, setPlayer] = usePlayer(editor, id === null ? null : `${id} ${frame}`);
+  const block = idOf(node);
+  const [player, setPlayer] = usePlayer(editor, block === null ? null : { block, frame });
   const watch = useRef<Guard | null>(null);
   if (state.is === "off") return <AsLine>{EMBEDS_OFF}</AsLine>;
   if (state.is === "unknown") return <AsLine>{NOT_A_KIND}</AsLine>;

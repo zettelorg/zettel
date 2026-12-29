@@ -12,7 +12,7 @@ import { Others, shows, VIDEO, VIDEO_FRAME } from "./embeds-page.ts";
  * each, beside the walls.
  */
 
-const TOOK_KEYBOARD =
+export const TOOK_KEYBOARD =
   "It was closed because it took the keyboard while you were elsewhere on the page.";
 
 const TELLS = `const tell = (what) => fetch("/heard?" + encodeURIComponent(what)).catch(() => {});
@@ -20,7 +20,7 @@ addEventListener("keydown", (event) => { if (event.key.length === 1) tell(event.
 addEventListener("pointerdown", () => tell("<press>"), true);`;
 
 /** Says what it hears, and takes nothing. */
-const LISTENER = `<!doctype html><title>A player</title><input id="field"><script>${TELLS}
+export const LISTENER = `<!doctype html><title>A player</title><input id="field"><script>${TELLS}
 tell("<here>");</script>`;
 
 /** Takes the keyboard thirty times a second. */
@@ -29,7 +29,7 @@ setInterval(() => { window.focus(); document.getElementById("field").focus(); },
 tell("<here>");</script>`;
 
 /** Takes the keyboard once when the page says the name of its site, which no page of the app does. */
-const TAKES_WHEN_TOLD = `<!doctype html><title>A player</title><input id="field"><script>${TELLS}
+export const TAKES_WHEN_TOLD = `<!doctype html><title>A player</title><input id="field"><script>${TELLS}
 addEventListener("message", ({ data }) => {
   if (data !== location.host) return;
   window.focus();
@@ -44,31 +44,33 @@ history.back();
 tell("<back>");</script>`;
 
 /** Answers for every other site with `body`, and for what the player says that it heard with nothing. */
-const playerOf = (context: BrowserContext, body: string): Promise<Others> =>
+export const playerOf = (context: BrowserContext, body: string): Promise<Others> =>
   Others.of(context, (url) => (url.pathname === "/heard" ? "" : body));
 
-const YOUTUBE = new URL(VIDEO_FRAME).host;
+export const YOUTUBE = new URL(VIDEO_FRAME).host;
 const VIMEO = "https://vimeo.com/76979871";
 const VIMEO_PLAYER = "player.vimeo.com";
 
 /** What the players said that they heard, or the one of `site`, of the addresses that were asked for. */
-const heardOf = (asked: readonly string[], site?: string) =>
+export const heardOf = (asked: readonly string[], site?: string) =>
   asked
     .map((address) => new URL(address))
     .filter((url) => url.pathname === "/heard" && (site === undefined || url.host === site))
     .map((url) => decodeURIComponent(url.search.slice(1)));
 
-const keys = (heard: readonly string[]) => heard.filter((what) => what.length === 1).join("");
-const presses = (heard: readonly string[]) => heard.filter((what) => what === "<press>").length;
+export const keys = (heard: readonly string[]) =>
+  heard.filter((what) => what.length === 1).join("");
+export const presses = (heard: readonly string[]) =>
+  heard.filter((what) => what === "<press>").length;
 
 /** The keys that the player has heard by now: whatever it said before this look has been seen. */
-async function keysHeard(page: Page, others: Others): Promise<string> {
+export async function keysHeard(page: Page, others: Others): Promise<string> {
   await others.news(page);
   return keys(heardOf(others.soFar));
 }
 
 /** Asks for the player of a block, which is there once it has said so as often as it was asked for. */
-async function ask(block: Locator, others: Others, site: string = YOUTUBE): Promise<void> {
+export async function ask(block: Locator, others: Others, site: string = YOUTUBE): Promise<void> {
   const here = () => heardOf(others.soFar, site).filter((what) => what === "<here>").length;
   const before = here();
   await block.getByRole("button", { name: "Show the video" }).click();
@@ -84,7 +86,7 @@ async function shown(page: Page, others: Others): Promise<Locator> {
 }
 
 /** A press where the player is, as a reader makes it: on the screen, whatever lies there. */
-async function pressOn(page: Page, block: Locator): Promise<void> {
+export async function pressOn(page: Page, block: Locator): Promise<void> {
   await block.locator("iframe").scrollIntoViewIfNeeded();
   const box = await block.locator("iframe").boundingBox();
   if (box === null) throw new Error("There is no player");
@@ -187,7 +189,7 @@ function theReaderGoesIn(): void {
 }
 
 /** Says the name of a site to every player on the page: the one of that site takes the keyboard. */
-const tellToTake = (page: Page, site: string): Promise<void> =>
+export const tellToTake = (page: Page, site: string): Promise<void> =>
   page.evaluate(`(() => {
     for (const frame of document.querySelectorAll("iframe.blk-embed-frame")) {
       frame.contentWindow.postMessage(${JSON.stringify(site)}, "*");

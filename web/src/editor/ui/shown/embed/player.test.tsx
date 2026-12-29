@@ -139,6 +139,35 @@ describe("the keyboard and the player of another site", () => {
     await frameHasKeyboard(frame);
     expect(frames()).toEqual([]);
   });
+
+  it("gives the keyboard back to the text from a player that was drawn anew while the reader typed", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    const { links, offers } = fakeLinks();
+    const page = openLinks(linkLine("e", "embed", VIDEO), links);
+    await userEvent.click(screen.getByRole("button", { name: "Show the video" }));
+    caretAt(page, [0, 2]);
+    // The keyboard stays in the text while the frame is drawn anew, and nothing says so to the new one.
+    const said = offers.get();
+    act(() => offers.set({ is: "loading" }));
+    act(() => offers.set(said));
+    expect(page.editor.view.hasFocus()).toBe(true);
+    const [frame] = frames();
+    if (frame === undefined) throw new Error("There is no frame");
+    await frameHasKeyboard(frame);
+    expect(frames()).toEqual([]);
+    expect(page.editor.view.hasFocus()).toBe(true);
+  });
+
+  it("gives the keyboard to the text when a player takes it from a reader who had it nowhere", async () => {
+    const { page, frame } = await shown();
+    // A press beside everything: nothing of the page has the keyboard.
+    fireEvent.pointerDown(document.body);
+    act(() => screen.getByRole("group", { name: "Vimeo: vimeo.com/76979871" }).blur());
+    expect(document.body).toHaveFocus();
+    await frameHasKeyboard(frame);
+    expect(frames()).toEqual([]);
+    expect(page.editor.view.hasFocus()).toBe(true);
+  });
 });
 
 describe("what the frame of a player may do", () => {
