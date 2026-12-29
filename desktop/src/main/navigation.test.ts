@@ -17,13 +17,14 @@ function server(origin: string): ServerAddress {
 }
 
 const SERVER = server("https://notes.example.org");
-const JOURNEYS: readonly Journey[] = ["home", "armed", "away"];
+const JOURNEYS: readonly Journey[] = ["nowhere", "home", "armed", "away"];
 
 /** A step in few words, for a table. */
 function told(step: Step): string {
   switch (step.kind) {
     case "stay":
     case "nothing":
+    case "lost":
       return step.kind;
     case "outside":
       return `outside ${step.link.href}`;
@@ -53,6 +54,21 @@ describe("a navigation of the window", () => {
     ["not an address", "nothing"],
   ])("to %s from the server is: %s", (target, step) => {
     expect(told(decide(target, SERVER, "home"))).toBe(step);
+  });
+
+  it.each([
+    "https://example.com/garden",
+    "https://login.example.com/authorize?x=1",
+    "http://notes.example.org/",
+    "mailto:ana@example.org",
+    "file:///etc/passwd",
+  ])("to %s before the window has shown anything leaves it with nothing to show", (target) => {
+    // Nothing is opened in the system's browser: nobody pressed a link.
+    expect(told(decide(target, SERVER, "nowhere"))).toBe("lost");
+  });
+
+  it("goes to the server's own first page, and where that page sends it on the server", () => {
+    expect(told(decide("https://notes.example.org/login", SERVER, "nowhere"))).toBe("stay");
   });
 
   it.each<Journey>(["armed", "away"])("may go on at a provider of a sign-in (%s)", (journey) => {

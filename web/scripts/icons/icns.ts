@@ -6,12 +6,12 @@ const MAGIC = "icns";
 const HEAD = 8;
 
 /**
- * The names that Apple's format has for a picture of each size, as its own tool writes them. The
- * later five are for a screen with twice the pixels: the same sizes again under other names.
+ * The names that Apple's format has for a picture of each size that may be a PNG. The later five are
+ * for a screen with twice the pixels: the same sizes again under other names. The two names for 16
+ * and 32 pixels on a plain screen are not here: a PNG under them is shown as noise where the icon is
+ * that of an app, so a Mac makes those sizes of the others.
  */
 const KINDS: readonly (readonly [name: string, side: number])[] = [
-  ["icp4", 16],
-  ["icp5", 32],
   ["ic07", 128],
   ["ic08", 256],
   ["ic09", 512],

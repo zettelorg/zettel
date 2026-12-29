@@ -21,11 +21,16 @@ import { complain, safely } from "./safely.ts";
 import type { Remembered } from "./store.ts";
 import { whatIs, type ServerWindow } from "./windows.ts";
 
-/** Shows a page of a server in its main window. */
-export type ShowInside = (server: Remembered, at: ServerPath) => void;
+/** What a step leads to that is not the page's own to do. */
+export interface Ways {
+  /** Shows a page of a server in its main window. */
+  readonly showInside: (server: Remembered, at: ServerPath) => void;
+  /** A window whose first page was sent on to another place has nothing to show. */
+  readonly lost: (window: ServerWindow) => void;
+}
 
 /** Does what a step says is done outside the page, and tells whether the page itself may go on. */
-function take(step: Step, window: ServerWindow, showInside: ShowInside): "go on" | "stop" {
+function take(step: Step, window: ServerWindow, ways: Ways): "go on" | "stop" {
   switch (step.kind) {
     case "stay":
       return "go on";
@@ -33,9 +38,17 @@ function take(step: Step, window: ServerWindow, showInside: ShowInside): "go on"
       openOutside(step.link);
       return "stop";
     case "inside":
-      showInside(window.server, step.at);
+      ways.showInside(window.server, step.at);
       return "stop";
     case "nothing":
+      return "stop";
+    case "lost":
+      // Not from inside the event of the window that this takes away.
+      setImmediate(
+        safely("a window that has nothing to show", () => {
+          ways.lost(window);
+        }),
+      );
       return "stop";
   }
 }
@@ -49,7 +62,7 @@ function serverWindow(contents: WebContents): ServerWindow | null {
 function leaving(
   contents: WebContents,
   details: Event<WebContentsWillNavigateEventParams>,
-  showInside: ShowInside,
+  ways: Ways,
 ): void {
   // A frame in the page goes where the page's own policy lets it. The window stays where it is.
   if (!details.isMainFrame) return;
@@ -58,7 +71,7 @@ function leaving(
     const window = serverWindow(contents);
     if (window !== null) {
       const step = decide(details.url, window.server.address, window.journey);
-      verdict = take(step, window, showInside);
+      verdict = take(step, window, ways);
     }
   } catch (error) {
     complain("a navigation could not be judged", error);
@@ -66,10 +79,10 @@ function leaving(
   if (verdict === "stop") details.preventDefault();
 }
 
-function asksForWindow(contents: WebContents, target: string, showInside: ShowInside): void {
+function asksForWindow(contents: WebContents, target: string, ways: Ways): void {
   const window = serverWindow(contents);
   if (window === null) return;
-  take(decideNewWindow(target, window.server.address, window.journey), window, showInside);
+  take(decideNewWindow(target, window.server.address, window.journey), window, ways);
 }
 
 /** Keeps the window's place up to date: see `Journey`. */
@@ -85,19 +98,19 @@ function movedWithinPage(contents: WebContents, topFrame: boolean): void {
   if (window.journey === "armed") window.journey = "home";
 }
 
-export function guard(contents: WebContents, showInside: ShowInside): void {
+export function guard(contents: WebContents, ways: Ways): void {
   contents.on("will-navigate", (details) => {
-    leaving(contents, details, showInside);
+    leaving(contents, details, ways);
   });
   contents.on("will-redirect", (details) => {
-    leaving(contents, details, showInside);
+    leaving(contents, details, ways);
   });
   contents.on("will-attach-webview", (event) => {
     event.preventDefault();
   });
   contents.setWindowOpenHandler(({ url }) => {
     try {
-      asksForWindow(contents, url, showInside);
+      asksForWindow(contents, url, ways);
     } catch (error) {
       complain("a new window could not be judged", error);
     }

@@ -42,6 +42,12 @@ const made = await build({
   publish: "never",
 });
 const packages = made.filter((candidate) => PACKAGES.test(candidate));
+// A file for an updater, or anything else that the build writes beside a package, would go to a release
+// with it, where a file without a checksum is refused, and all of the packages with it.
+const others = made.filter((candidate) => !PACKAGES.test(candidate));
+if (others.length > 0) {
+  throw new Error(`the build also made ${others.map((path) => basename(path)).join(", ")}`);
+}
 // Each package that people are told of, and no other: a name that changes would be a link that is dead.
 const names = packages.map((path) => basename(path)).sort();
 const wanted = packagesOf(system(), version()).sort();

@@ -129,6 +129,9 @@ function row(server: ListedServer): HTMLLIElement {
       await showServers();
     });
   });
+  // Every row has the same two buttons, so each is described by the address beside it.
+  where.id = `server-${server.id}`;
+  for (const each of [open, forget]) each.setAttribute("aria-describedby", where.id);
   item.append(where, open, forget);
   return item;
 }

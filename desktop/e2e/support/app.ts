@@ -1,7 +1,7 @@
 /**
  * Starts the app for a test, on data of its own, and keeps what would leave the app: an address for the
- * system's browser, a notification, the number on the icon. Nothing of that reaches the desktop the tests
- * run on.
+ * system's browser, a notification, the number on the icon, a question or a message in a window of the
+ * system. Nothing of that reaches the desktop the tests run on, and no question waits for a person.
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -34,6 +34,11 @@ interface Kept {
   /** The texts of the notifications that the app took away again. */
   readonly closed: string[];
   readonly badges: number[];
+  /** The questions that the app asked before it left a page, and what a person answers to the next. */
+  readonly asked: string[];
+  answer: "leave" | "stay";
+  /** What the app said in a window of the system, as its message and what stands under it. */
+  readonly told: string[];
 }
 
 declare global {
@@ -95,6 +100,19 @@ export function run(data: string, more: readonly string[]): Promise<Ended> {
   });
 }
 
+/**
+ * Ends an app, whatever its page holds: a test that answered "stay" would keep it open for good. An app
+ * that has ended already has nobody to tell, which is the one thing that is let pass here.
+ */
+async function leaveAndClose(app: ElectronApplication): Promise<void> {
+  await app
+    .evaluate(() => {
+      if (globalThis.zettelKept !== undefined) globalThis.zettelKept.answer = "leave";
+    })
+    .catch(() => undefined);
+  await app.close();
+}
+
 /** What a test has started, so that all of it ends with the test. */
 export class World {
   readonly #apps: ElectronApplication[] = [];
@@ -112,8 +130,32 @@ export class World {
     // the app refuses to start like that.
     const app = await _electron.launch({ args: argumentsFor(data, more), chromiumSandbox: true });
     this.#apps.push(app);
-    await app.evaluate(({ app: electron, shell, Notification }) => {
-      const kept: Kept = { opened: [], shown: [], closed: [], badges: [] };
+    await app.evaluate(({ app: electron, dialog, shell, Notification }) => {
+      const kept: Kept = {
+        opened: [],
+        shown: [],
+        closed: [],
+        badges: [],
+        asked: [],
+        answer: "stay",
+        told: [],
+      };
+      /** A part of what a window of the system was to show. It is given with or without a window in front. */
+      const said = (name: string, first: unknown, second?: unknown): string => {
+        const options = second ?? first;
+        const part: unknown =
+          typeof options === "object" && options !== null ? Reflect.get(options, name) : "";
+        return typeof part === "string" ? part : "";
+      };
+      dialog.showMessageBoxSync = (first: unknown, second?: unknown): number => {
+        kept.asked.push(said("message", first, second));
+        // The place of each answer among the buttons: "Leave", then "Stay".
+        return kept.answer === "leave" ? 0 : 1;
+      };
+      dialog.showMessageBox = (first: unknown, second?: unknown) => {
+        kept.told.push(`${said("message", first, second)} ${said("detail", first, second)}`);
+        return Promise.resolve({ response: 0, checkboxChecked: false });
+      };
       shell.openExternal = (address) => {
         kept.opened.push(address);
         return Promise.resolve();
@@ -134,7 +176,7 @@ export class World {
   }
 
   async end(): Promise<void> {
-    await Promise.all(this.#apps.map((app) => app.close()));
+    await Promise.all(this.#apps.map((app) => leaveAndClose(app)));
     await Promise.all(this.#servers.map((server) => server.close()));
   }
 }
@@ -161,6 +203,40 @@ export async function press(app: ElectronApplication, at: number): Promise<void>
   await app.evaluate((_electron, index) => {
     globalThis.zettelKept?.shown[index]?.emit("click");
   }, at);
+}
+
+/** The questions that the app has asked before it left a page with something unsaved. */
+export function asked(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(() => globalThis.zettelKept?.asked ?? []);
+}
+
+/** What a person answers the next time the app asks whether to leave such a page. */
+export async function answerWith(
+  app: ElectronApplication,
+  answer: "leave" | "stay",
+): Promise<void> {
+  await app.evaluate((_electron, given) => {
+    if (globalThis.zettelKept !== undefined) globalThis.zettelKept.answer = given;
+  }, answer);
+}
+
+/** What the app has said in a window of the system. */
+export function told(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(() => globalThis.zettelKept?.told ?? []);
+}
+
+/** Whether each window of the app is on the screen. */
+export function visible(app: ElectronApplication): Promise<boolean[]> {
+  return app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((window) => window.isVisible()),
+  );
+}
+
+/** Closes every window as a person does, with the button of the window. */
+export async function closeWindows(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const window of BrowserWindow.getAllWindows()) window.close();
+  });
 }
 
 export function badges(app: ElectronApplication): Promise<number[]> {

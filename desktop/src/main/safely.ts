@@ -4,10 +4,19 @@
  * instead, where its error is written down and the handler has done nothing.
  */
 
+/**
+ * What an error is called. Electron puts the address into the words of a load that failed, and gives such
+ * an error a short name as well (`ERR_CONNECTION_REFUSED`): that name is taken, and not the words.
+ */
+export function nameOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const code: unknown = "code" in error ? error.code : undefined;
+  return typeof code === "string" && code !== "" ? code : error.message;
+}
+
 /** Writes down what went wrong. Never the address or the text a page sent: only what our own code says. */
 export function complain(what: string, error: unknown): void {
-  const said = error instanceof Error ? error.message : String(error);
-  console.error(`zettel-desktop: ${what}: ${said}`);
+  console.error(`zettel-desktop: ${what}: ${nameOf(error)}`);
 }
 
 /** The same function, which does nothing but complain when it throws. */

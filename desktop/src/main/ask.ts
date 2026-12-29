@@ -10,18 +10,32 @@ import type { Answer, Ask, Question } from "./server.ts";
 /** Kept in memory only, and shared with no window. */
 const PLACE = "check";
 
-/** Reads an answer up to the length that was asked for. */
-function read(response: IncomingMessage, longest: number, done: (answer: Answer) => void): void {
+/**
+ * Reads an answer up to the length that was asked for. One that is longer is told at once as an answer
+ * without a text, and `stop` ends it: the rest is not waited for.
+ */
+function read(
+  response: IncomingMessage,
+  longest: number,
+  done: (answer: Answer) => void,
+  stop: () => void,
+): void {
   const status = response.statusCode;
   const parts: Buffer[] = [];
   let size = 0;
   response.on("data", (part) => {
+    if (size > longest) return;
     size += part.byteLength;
-    if (size <= longest) parts.push(part);
+    if (size <= longest) {
+      parts.push(part);
+      return;
+    }
+    done({ kind: "answered", status, body: null });
+    stop();
   });
   response.on("end", () => {
-    const body = size <= longest ? Buffer.concat(parts).toString("utf8") : null;
-    done({ kind: "answered", status, body });
+    if (size <= longest)
+      done({ kind: "answered", status, body: Buffer.concat(parts).toString("utf8") });
   });
 }
 
@@ -45,7 +59,9 @@ function send(request: ClientRequest, { longest, signal }: Question): Promise<An
       response.on("aborted", () => {
         reject(new Error("the answer ended early"));
       });
-      read(response, longest, finish);
+      read(response, longest, finish, () => {
+        request.abort();
+      });
     });
     request.on("error", reject);
     request.end();

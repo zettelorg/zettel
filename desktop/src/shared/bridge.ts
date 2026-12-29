@@ -71,7 +71,11 @@ export class ServerPath {
     if (typeof raw !== "string" || raw.length > LIMITS.address || !raw.startsWith("/")) return null;
     if (!URL.canParse(raw, origin)) return null;
     const resolved = new URL(raw, origin);
-    return resolved.origin === origin ? new ServerPath(resolved) : null;
+    // `/.//example.org` is a path of this server whose own text names another one.
+    if (resolved.origin !== origin || resolved.pathname.startsWith("//")) return null;
+    const at = new ServerPath(resolved);
+    // Encoding makes a path longer, and what is sent on is read again by this same rule.
+    return at.path.length <= LIMITS.address ? at : null;
   }
 }
 

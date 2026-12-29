@@ -17,6 +17,8 @@ const SESSIONS = "src/main/sessions.ts";
 /** The one module that serves the pages of the app itself. */
 const PAGES = "src/main/pages.ts";
 const PRELOADS = "src/preload/**";
+/** The one module that asks or tells a person something in a window of the system. */
+const ASKING = "src/main/asking.ts";
 
 /**
  * The parts of Electron that only some modules may take, each with the files that may. A wall of the
@@ -31,6 +33,7 @@ const confined = {
   session: [ASK, SESSIONS],
   ipcRenderer: [PRELOADS],
   contextBridge: [PRELOADS],
+  dialog: [ASKING],
   // Nobody: other ways to a page, to the network or to another program than the ones above, and
   // what would update the app or tell somebody about it. All of Electron under one name is every part
   // of it, by a way that this list does not read.
@@ -135,6 +138,23 @@ const restrict = (file, more) => ({
  * Type-aware flat config, with the rules of `web/` (`strictRules`) and the same presets.
  * `tooling/eslint.test.ts` shows each rule named here failing on a bad example.
  */
+/**
+ * The properties that no file of the app uses. `opening` are those that open something outside the app,
+ * which differ for the one module that opens addresses.
+ * @param {string[]} opening
+ * @param {string} why
+ * @returns {["error", ...{ property: string, message: string }[]]}
+ */
+const properties = (opening, why) => [
+  "error",
+  ...[...networkApis, "sendBeacon"].map((property) => ({ property, message: NOBODY })),
+  ...opening.map((property) => ({ property, message: why })),
+  ...["setCertificateVerifyProc", "executeJavaScript", "loadExtension"].map((property) => ({
+    property,
+    message: "This takes away a wall between a page and this computer.",
+  })),
+];
+
 export default defineConfig(
   { ignores: ["dist/**", "release/**", "node_modules/**"] },
   // Comments in the code cannot turn a rule off, or on.
@@ -156,18 +176,10 @@ export default defineConfig(
       ...restrict(null, []),
       "no-restricted-syntax": ["error", ...walls],
       "no-restricted-globals": ["error", ...networkApis.map((name) => ({ name, message: NOBODY }))],
-      "no-restricted-properties": [
-        "error",
-        ...[...networkApis, "sendBeacon"].map((property) => ({ property, message: NOBODY })),
-        ...["openExternal", "openPath", "showItemInFolder"].map((property) => ({
-          property,
-          message: `Only ${OUTSIDE} opens something outside the app, and only an ExternalLink.`,
-        })),
-        ...["setCertificateVerifyProc", "executeJavaScript", "loadExtension"].map((property) => ({
-          property,
-          message: "This takes away a wall between a page and this computer.",
-        })),
-      ],
+      "no-restricted-properties": properties(
+        ["openExternal", "openPath", "showItemInFolder"],
+        `Only ${OUTSIDE} opens something outside the app, and only an ExternalLink.`,
+      ),
     },
   },
   ...privileged.map((file) => ({ files: [file], rules: restrict(file, []) })),
@@ -187,13 +199,12 @@ export default defineConfig(
   {
     files: [OUTSIDE],
     rules: {
-      "no-restricted-properties": [
-        "error",
-        ...["openPath", "showItemInFolder"].map((property) => ({
-          property,
-          message: "The app opens addresses in the system's browser, and no file.",
-        })),
-      ],
+      // The whole list once more, with one name less: a later entry for a rule takes the place of the
+      // earlier one, and adds nothing to it.
+      "no-restricted-properties": properties(
+        ["openPath", "showItemInFolder"],
+        "The app opens addresses in the system's browser, and no file.",
+      ),
     },
   },
   {

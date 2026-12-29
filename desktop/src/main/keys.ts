@@ -23,6 +23,22 @@ export function keysShown(platform: NodeJS.Platform): string {
 }
 
 /**
+ * How a menu names the keys beside "Quick capture". The system has them already, so the menu must not take
+ * them a second time. A line under the label is for macOS alone; elsewhere they stand where the keys of an
+ * item stand, as keys that the menu does not register.
+ */
+export function keysInMenu(
+  platform: NodeJS.Platform,
+  keys: string,
+):
+  | { readonly sublabel: string }
+  | { readonly accelerator: string; readonly registerAccelerator: false } {
+  return platform === "darwin"
+    ? { sublabel: keys }
+    : { accelerator: keys, registerAccelerator: false };
+}
+
+/**
  * What opens quick capture when the keys do not: a person types it, or gives it a key in the settings of
  * the desktop. A package of Linux puts the program where a shell finds it by its name. An AppImage is a
  * file wherever its owner keeps it, and says where; on the other systems the program is named by its place.

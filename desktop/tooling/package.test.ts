@@ -138,6 +138,7 @@ describe("what is packaged", () => {
   it("tells nobody that it exists, and has nothing for an updater", () => {
     expect(packaged.publish).toBeNull();
     expect(packaged.nsis?.differentialPackage).toBe(false);
+    expect(packaged.dmg?.writeUpdateInfo).toBe(false);
   });
 
   it("is signed for a Mac by what the build has", () => {
@@ -151,6 +152,10 @@ describe("what is packaged", () => {
     });
     const notarized = configuration("notarized", "1.2.3").mac;
     expect(notarized).toMatchObject({ hardenedRuntime: true, notarize: true });
+    // A certificate that signs nothing ends the build, and no app goes out unsigned in its name.
+    expect(notarized).toMatchObject({ forceCodeSigning: true });
+    expect(configuration("signed", "1.2.3").mac).toMatchObject({ forceCodeSigning: true });
+    expect(configuration("unsigned", "1.2.3").mac).not.toHaveProperty("forceCodeSigning");
     // With a certificate the identity is the one of the certificate, and not nobody.
     expect(notarized).not.toHaveProperty("identity");
   });

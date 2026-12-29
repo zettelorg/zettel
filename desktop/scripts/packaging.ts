@@ -34,10 +34,12 @@ function macSigning(signing: Signing): NonNullable<Configuration["mac"]> {
     // `-` signs as nobody. Without it a Mac with Apple's own processor does not start the app at all.
     case "unsigned":
       return { identity: "-", hardenedRuntime: false, notarize: false };
+    // A certificate that signs nothing, as one that has run out, ends the build. Without this
+    // electron-builder only warns, and a release would get an app that nobody signed.
     case "signed":
-      return { hardenedRuntime: true, notarize: false };
+      return { forceCodeSigning: true, hardenedRuntime: true, notarize: false };
     case "notarized":
-      return { hardenedRuntime: true, notarize: true };
+      return { forceCodeSigning: true, hardenedRuntime: true, notarize: true };
   }
 }
 
@@ -82,7 +84,9 @@ export function configuration(signing: Signing, version: string): Configuration 
       gatekeeperAssess: false,
       ...macSigning(signing),
     },
-    dmg: { sign: false },
+    // Nothing for an updater beside the `.dmg` either (a `.blockmap`): a release takes packages and their
+    // checksums, and refuses whatever else has their name.
+    dmg: { sign: false, writeUpdateInfo: false },
     win: { icon: "build/icon.ico", executableName: PROGRAM },
     nsis: { artifactName: `${NAMED}-setup.\${ext}`, differentialPackage: false },
   };

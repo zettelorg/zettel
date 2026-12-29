@@ -10,5 +10,5 @@
       "eslint": ["./node_modules/eslint"]
     }
   },
-  "include": ["eslint.config.js", "vitest.config.ts", "playwright.config.ts", "scripts", "tooling"]
+  "include": ["eslint.config.js", "vitest.config.ts", "scripts", "tooling"]
 }

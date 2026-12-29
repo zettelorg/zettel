@@ -5,10 +5,14 @@ import { keysFor, keysShown } from "../src/main/keys.ts";
 import {
   addresses,
   choose,
+  closeWindows,
   dataWith,
   follow,
   picker,
+  remembered,
   run,
+  told,
+  visible,
   windowAt,
   World,
 } from "./support/app.ts";
@@ -52,10 +56,16 @@ test("a start with --capture shows the app and quick capture", async () => {
 test("without a server, quick capture asks for one", async () => {
   const data = await dataWith([]);
   const app = await world.start(data);
-  await picker(app);
+  const screen = await picker(app);
+  // Out of sight first, so that it is the second start that brings the screen back.
+  await screen.getByLabel("Address").fill("notes.example");
+  await closeWindows(app);
+  await expect.poll(() => visible(app)).toEqual([false]);
   expect((await run(data, ["--capture"])).code).toBe(0);
-  await picker(app);
-  await expect.poll(() => app.windows().length).toBe(1);
+  await expect.poll(() => visible(app)).toEqual([true]);
+  // It is the same screen, with what somebody was typing there.
+  await expect(screen.getByLabel("Address")).toHaveValue("notes.example");
+  expect(app.windows()).toHaveLength(1);
 });
 
 test("closing the window hides it, and a second start shows it again", async () => {
@@ -63,16 +73,56 @@ test("closing the window hides it, and a second start shows it again", async () 
   const data = await dataWith([server.origin]);
   const app = await world.start(data);
   await windowAt(app, server.origin);
-  const visible = (): Promise<boolean[]> =>
-    app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows().map((window) => window.isVisible()),
-    );
-  await app.evaluate(({ BrowserWindow }) => {
-    for (const window of BrowserWindow.getAllWindows()) window.close();
-  });
-  await expect.poll(visible).toEqual([false]);
+  await closeWindows(app);
+  await expect.poll(() => visible(app)).toEqual([false]);
   expect((await run(data, [])).code).toBe(0);
-  await expect.poll(visible).toEqual([true]);
+  await expect.poll(() => visible(app)).toEqual([true]);
+});
+
+test("quick capture that cannot be opened goes alone, and the main window stays as it is", async () => {
+  const server = await world.server();
+  const data = await dataWith([server.origin]);
+  const app = await world.start(data);
+  const main = await windowAt(app, `${server.origin}/`);
+  // The server is gone, which is when a page has most that is not saved yet.
+  await server.close();
+
+  expect((await run(data, ["--capture"])).code).toBe(0);
+  await expect
+    .poll(() => told(app))
+    .toEqual([
+      `Quick capture could not be opened. ${server.origin} could not be loaded (ERR_CONNECTION_REFUSED).`,
+    ]);
+  expect(addresses(app)).toEqual([`${server.origin}/`]);
+  await expect(main.getByRole("heading")).toHaveText("Stand-in /");
+});
+
+test("quick capture goes with its server, when another one is opened or it is forgotten", async () => {
+  const [first, second] = [await world.server(), await world.server()];
+  const data = await dataWith([first.origin, second.origin]);
+  const app = await world.start(data);
+  await windowAt(app, `${second.origin}/`);
+  await choose(app, "Choose a server…");
+  const screen = await picker(app);
+
+  // The screen that chooses a server is up, and the chosen server is still the second.
+  expect((await run(data, ["--capture"])).code).toBe(0);
+  await windowAt(app, `${second.origin}/capture`);
+  await screen.getByRole("listitem").first().getByRole("button", { name: "Open" }).click();
+  await windowAt(app, `${first.origin}/`);
+  // A note would have gone to the server that is no longer the chosen one.
+  await expect.poll(() => addresses(app)).toEqual([`${first.origin}/`]);
+
+  await choose(app, "Choose a server…");
+  const again = await picker(app);
+  expect((await run(data, ["--capture"])).code).toBe(0);
+  await windowAt(app, `${first.origin}/capture`);
+  const row = again.getByRole("listitem").filter({ hasText: first.origin });
+  await row.getByRole("button", { name: "Forget" }).click();
+  await row.getByRole("button", { name: "Forget and sign out here?" }).click();
+  await expect.poll(() => remembered(data)).toEqual([second.origin]);
+  // No page of a server that was forgotten runs on, to store again what was just removed.
+  await expect.poll(() => addresses(app).filter((at) => at.startsWith(first.origin))).toEqual([]);
 });
 
 test("quick capture in the main window takes that window with it, and the app opens a new one", async () => {

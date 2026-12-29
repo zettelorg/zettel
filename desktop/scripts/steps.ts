@@ -30,6 +30,8 @@ interface How {
   readonly env?: NodeJS.ProcessEnv;
   /** Keep what the step writes instead of showing it. */
   readonly quiet?: boolean;
+  /** How long the step may take, in milliseconds. One that takes longer is ended, and has no code. */
+  readonly within?: number;
 }
 
 /** Runs a program and waits for its end. */
@@ -42,8 +44,11 @@ export function run(program: string, given: readonly string[], how: How = {}): P
     });
     const out: Buffer[] = [];
     child.stdout?.on("data", (part: Buffer) => out.push(part));
+    const late =
+      how.within === undefined ? null : setTimeout(() => child.kill("SIGKILL"), how.within);
     child.on("error", reject);
     child.on("close", (code) => {
+      if (late !== null) clearTimeout(late);
       resolve({ code, out: Buffer.concat(out).toString("utf8") });
     });
   });
@@ -61,8 +66,12 @@ export async function must(
 }
 
 /** Runs one of the scripts of this folder with the Node that runs this one. */
-export function script(name: string, given: readonly string[] = []): Promise<string> {
-  return must(process.execPath, [`${DESKTOP}scripts/${name}.ts`, ...given]);
+export function script(
+  name: string,
+  given: readonly string[] = [],
+  how: How = {},
+): Promise<string> {
+  return must(process.execPath, [`${DESKTOP}scripts/${name}.ts`, ...given], how);
 }
 
 /** The systems that the app is packaged for. */

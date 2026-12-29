@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { captureCommand, keysFor, keysShown, stateAfter } from "./keys.ts";
+import { captureCommand, keysFor, keysInMenu, keysShown, stateAfter } from "./keys.ts";
 
 it("takes keys that type no character on the system", () => {
   expect(keysFor("darwin")).toBe("Control+Alt+N");
@@ -59,4 +59,15 @@ it("names the command that opens quick capture as the system finds the program",
   expect(
     captureCommand({ platform: "win32", env: {} }, "C:\\Programs\\Zettel\\zettel-desktop.exe"),
   ).toBe('"C:\\Programs\\Zettel\\zettel-desktop.exe" --capture');
+});
+
+it("names the keys in a menu where the system shows them, and never takes them a second time", () => {
+  // A line under the label is drawn on macOS alone.
+  expect(keysInMenu("darwin", "Control+Option+N")).toEqual({ sublabel: "Control+Option+N" });
+  for (const platform of ["linux", "win32"] as const) {
+    expect(keysInMenu(platform, "Alt+Shift+N")).toEqual({
+      accelerator: "Alt+Shift+N",
+      registerAccelerator: false,
+    });
+  }
 });

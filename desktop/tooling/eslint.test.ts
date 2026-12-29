@@ -23,6 +23,7 @@ const CONFINED = [
   ["protocol", "src/main/pages.ts", "src/main/main.ts"],
   ["ipcRenderer", BRIDGE, "src/main/ipc.ts"],
   ["contextBridge", "src/preload/picker.ts", "src/main/windows.ts"],
+  ["dialog", "src/main/asking.ts", SHELL],
 ] as const;
 
 const NOBODYS = [
@@ -142,6 +143,16 @@ describe("eslint refuses", () => {
     expect(await broken(OUTSIDE, open("openExternal"))).not.toContain("no-restricted-properties");
     expect(await broken(OUTSIDE, open("openPath"))).toContain("no-restricted-properties");
     expect(await broken(OUTSIDE, open("showItemInFolder"))).toContain("no-restricted-properties");
+    // It may open an address, and is held to everything else like any other module.
+    for (const code of [
+      `void globalThis.fetch("https://example.org/");`,
+      `import type { WebContents } from "electron"; export const g = (c: WebContents) => c.executeJavaScript("1");`,
+      `import type { Session } from "electron"; export const g = (s: Session) => { s.setCertificateVerifyProc((_request, done) => { done(0); }); };`,
+    ]) {
+      expect(await broken(OUTSIDE, `${code} export {};`), code).toContain(
+        "no-restricted-properties",
+      );
+    }
   });
 
   it("Node, Electron and the main process in a page of the app and in what it shares", async () => {

@@ -113,7 +113,16 @@ it is a Zettel, shows what answered, and remembers it when you press "Use this s
 
 The app remembers several servers. "Choose a server…" in the menu of the app and of the tray icon shows the list,
 where you open another one or forget one. Each server has its own sign-in: forgetting a server also removes its
-cookies and everything that its pages have stored.
+cookies and everything that its pages have stored. Quick capture is of the chosen server: its window closes when you
+open another server or forget this one.
+
+A server whose first page sends the window on to another place, as a sign-in in front of the whole server does, is not
+shown. The app goes back to the list and says why, and opens no browser. Signing in with a provider works once your
+server has shown a page of its own ([below](#what-the-app-lets-a-page-do)).
+
+**Something unsaved.** A page can hold back whoever leaves it, as a page of your server does while a change is not
+saved yet. The app then asks "Some changes are not saved yet." before it leaves that page: when you choose a server,
+reload, follow a link, or end the app. "Stay" leaves everything as it was.
 
 ## Quick capture
 
@@ -128,6 +137,8 @@ A program cannot always take a key for itself. Another program may have it, and 
 decides, and does not say what it decided. So the screen that chooses a server tells you whether the key was taken,
 and names the command that works either way. Give that command a key of your choice in the settings of your desktop
 if the built-in one does not work.
+
+If the screen cannot be loaded, the app says so and closes that small window alone. The large one stays as it is.
 
 The window closes when the note is saved, and with Escape or "Close". What you had typed and not saved is kept, and
 is there the next time. The next note gets a new window.

@@ -56,5 +56,5 @@ RUN --mount=type=cache,target=/root/.cache/electron \
     node scripts/package.ts
 # As a person installs it. The helper of the sandbox belongs to root here too: the script of the package
 # decides that by what the system of the moment allows, which is not the system that runs the app later.
-RUN apt-get install --yes --no-install-recommends ./release/*-amd64.deb && \
+RUN apt-get install --yes --no-install-recommends "./release/"*"-$(dpkg --print-architecture).deb" && \
     chmod 4755 /opt/Zettel/chrome-sandbox

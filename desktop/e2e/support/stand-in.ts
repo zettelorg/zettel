@@ -56,6 +56,11 @@ const PAGES: Readonly<Record<string, string>> = {
     `<textarea id="note"></textarea><button id="done" onclick="window.close()">Done</button>${REPORT}`,
   ),
   "/framed": page("Framed", `<iframe id="inner" src="/inner"></iframe>`),
+  // A page that holds back whoever leaves it, as the editor does while something is not saved.
+  "/unsaved": page(
+    "Unsaved",
+    `<button id="edit">Edit</button><script>addEventListener("beforeunload", (event) => { event.preventDefault(); });</script>`,
+  ),
   "/inner": page("Inner", ""),
 };
 

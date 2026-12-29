@@ -117,7 +117,15 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.system }}
-          path: desktop/release/zettel-desktop-*
+          # Each package and its checksum, by name: the job that puts them on the release refuses a file that
+          # is neither.
+          path: |
+            desktop/release/zettel-desktop-*.AppImage
+            desktop/release/zettel-desktop-*.AppImage.sha256
+            desktop/release/zettel-desktop-*.deb
+            desktop/release/zettel-desktop-*.deb.sha256
+            desktop/release/zettel-desktop-*.exe
+            desktop/release/zettel-desktop-*.exe.sha256
           if-no-files-found: error
           # They are compressed.
           compression-level: 0
@@ -157,6 +165,9 @@ jobs:
             (umask 077 && printf '%s\n' "$KEY" > "$file")
             echo "file=$file" >> "$GITHUB_OUTPUT"
           fi
+      # The packages of npm are installed before a step has a secret. `build:desktop` asks for them once more,
+      # and nothing is left to install then.
+      - run: mise run desktop:install
       # The names are the ones that electron-builder reads (desktop/scripts/signing.ts). A secret that is not
       # set is empty here, and the app is then built without it and says so.
       - run: mise run build:desktop
@@ -171,7 +182,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-macOS
-          path: desktop/release/zettel-desktop-*
+          # Each package and its checksum, by name: the job that puts them on the release refuses a file that
+          # is neither.
+          path: |
+            desktop/release/zettel-desktop-*.dmg
+            desktop/release/zettel-desktop-*.dmg.sha256
           if-no-files-found: error
           # They are compressed.
           compression-level: 0

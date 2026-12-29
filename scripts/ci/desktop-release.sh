@@ -58,43 +58,54 @@ verify() {
 }
 
 # attach DIR: every package in DIR is of this release and is what its checksum says, or nothing is put
-# anywhere. A package that the release has already is left as it is, so that a second run completes a
-# first one and never changes what somebody may have downloaded.
+# anywhere. A package that the release has already, with its checksum, is left as it is, so that a second
+# run completes a first one and never changes what somebody may have downloaded and could check. A package
+# of which the release has only one of the two is put there anew with the other: what was built this time
+# need not be the bytes of the last time, and the two belong together.
 attach() {
   local dir=$1 path name there
-  local -a packages=() missing=()
+  local -a packages=() put=()
   shopt -s nullglob
   for path in "$dir"/*; do
     name=$(basename "$path")
     if [[ "$name" != "zettel-desktop-${tag}-"* ]]; then
       refuse "${name} is not a package of ${tag}"
     fi
-    packages+=("$path")
+    if [[ "$name" != *.sha256 ]]; then
+      packages+=("$path")
+    elif [[ ! -f "${path%.sha256}" ]]; then
+      refuse "${name} is the checksum of a package that is not there"
+    fi
   done
   shopt -u nullglob
   if [[ ${#packages[@]} -eq 0 ]]; then
     refuse "there are no packages in ${dir}"
   fi
   for path in "${packages[@]}"; do
-    if [[ "$path" != *.sha256 ]]; then
-      [[ -f "${path}.sha256" ]] || refuse "$(basename "$path") has no checksum beside it"
-      (cd "$dir" && sha256sum --check --strict --quiet "$(basename "$path").sha256") ||
-        refuse "$(basename "$path") is not what its checksum says"
-    fi
+    name=$(basename "$path")
+    [[ -f "${path}.sha256" ]] || refuse "${name} has no checksum beside it"
+    (cd "$dir" && sha256sum --check --strict --quiet "${name}.sha256") ||
+      refuse "${name} is not what its checksum says"
   done
 
   there=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
   for path in "${packages[@]}"; do
-    if grep --fixed-strings --line-regexp --quiet -- "$(basename "$path")" <<<"$there"; then
-      echo "the release has $(basename "$path") already"
+    name=$(basename "$path")
+    if has "$there" "$name" && has "$there" "${name}.sha256"; then
+      echo "the release has ${name} and its checksum already"
     else
-      missing+=("$path")
+      put+=("$path" "${path}.sha256")
     fi
   done
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "${missing[@]}"
+  if [[ ${#put[@]} -gt 0 ]]; then
+    gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${put[@]}"
   fi
-  echo "the release ${tag} has the ${#packages[@]} files of the desktop app"
+  echo "the release ${tag} has the ${#packages[@]} packages of the desktop app, each with its checksum"
+}
+
+# has LINES NAME: whether one of the lines is this name.
+has() {
+  grep --fixed-strings --line-regexp --quiet -- "$2" <<<"$1"
 }
 
 case "${1:-}" in

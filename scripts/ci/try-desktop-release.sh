@@ -65,7 +65,9 @@ case "$1 $2" in
     ;;
   "release upload")
     tag=$3
-    shift 5
+    # As GitHub, which takes no second file of a name unless it is told to replace the first.
+    [[ "$6" == --clobber ]] || { echo "gh: a file of that name may be there" >&2; exit 2; }
+    shift 6
     cp "$@" "$GH_STATE/releases/$tag/"
     ;;
   *)
@@ -108,6 +110,11 @@ echo "1.2.0 ${merged}" >>"$state/passed"
 expect "a tag without a release" 1 "there is no release 1.2.0" \
   github env TAG=1.2.0 bash "$script" verify
 
+# agrees FOLDER CHECKSUM: the file in FOLDER is what the checksum beside it says.
+agrees() {
+  (cd "$1" && sha256sum --check --strict --quiet "$2")
+}
+
 # ── attach ────────────────────────────────────────────────────────────────────────────────────────
 packages="$work/packages"
 mkdir "$packages"
@@ -115,20 +122,35 @@ for name in zettel-desktop-1.1.0-linux-amd64.deb zettel-desktop-1.1.0-mac-arm64.
   echo "the bytes of ${name}" >"$packages/$name"
   (cd "$packages" && sha256sum "$name" >"$name.sha256")
 done
-expect "the packages of a release" 0 "has the 4 files" \
+expect "the packages of a release" 0 "has the 2 packages" \
   github env TAG=1.1.0 bash "$script" attach "$packages"
 expect "which the release has then" 0 "zettel-desktop-1.1.0-mac-arm64.dmg.sha256" \
   ls "$state/releases/1.1.0"
 
-# A second run completes the first, and changes nothing that is there.
+# A second run completes the first. A package that is there with its checksum is left, whatever was built
+# this time. One of which only the checksum is there comes anew with a checksum of its own: this time the
+# build made other bytes, as it does when it signs.
+dmg=zettel-desktop-1.1.0-mac-arm64.dmg
 echo "what somebody has downloaded" >"$state/releases/1.1.0/zettel-desktop-1.1.0-linux-amd64.deb"
-rm "$state/releases/1.1.0/zettel-desktop-1.1.0-mac-arm64.dmg"
-expect "a second run" 0 "has zettel-desktop-1.1.0-linux-amd64.deb already" \
+rm "$state/releases/1.1.0/$dmg"
+echo "the bytes of a second build" >"$packages/$dmg"
+(cd "$packages" && sha256sum "$dmg" >"$dmg.sha256")
+expect "a second run" 0 "has zettel-desktop-1.1.0-linux-amd64.deb and its checksum already" \
   github env TAG=1.1.0 bash "$script" attach "$packages"
 expect "which leaves what was there" 0 "what somebody has downloaded" \
   cat "$state/releases/1.1.0/zettel-desktop-1.1.0-linux-amd64.deb"
-expect "and brings what was missing" 0 "the bytes of" \
-  cat "$state/releases/1.1.0/zettel-desktop-1.1.0-mac-arm64.dmg"
+expect "and brings what was missing" 0 "the bytes of a second build" \
+  cat "$state/releases/1.1.0/$dmg"
+expect "with the checksum of these bytes, and not the one of the first run" 0 "" \
+  agrees "$state/releases/1.1.0" "$dmg.sha256"
+# The same the other way round: the package is there, and its checksum is gone.
+rm "$state/releases/1.1.0/$dmg.sha256"
+echo "the bytes of a third build" >"$packages/$dmg"
+(cd "$packages" && sha256sum "$dmg" >"$dmg.sha256")
+expect "a run for a package without its checksum" 0 "has the 2 packages" \
+  github env TAG=1.1.0 bash "$script" attach "$packages"
+expect "which replaces both" 0 "" \
+  agrees "$state/releases/1.1.0" "$dmg.sha256"
 
 echo "other bytes" >"$packages/zettel-desktop-1.1.0-mac-arm64.dmg"
 expect "a package that is not what its checksum says" 1 "is not what its checksum says" \
@@ -136,6 +158,10 @@ expect "a package that is not what its checksum says" 1 "is not what its checksu
 rm "$packages/zettel-desktop-1.1.0-mac-arm64.dmg.sha256"
 expect "a package without a checksum" 1 "has no checksum beside it" \
   github env TAG=1.1.0 bash "$script" attach "$packages"
+echo "a checksum" >"$packages/zettel-desktop-1.1.0-win-x64.exe.sha256"
+expect "a checksum without a package" 1 "is the checksum of a package that is not there" \
+  github env TAG=1.1.0 bash "$script" attach "$packages"
+rm "$packages/zettel-desktop-1.1.0-win-x64.exe.sha256"
 expect "the packages of another release" 1 "is not a package of 9.9.9" \
   github env TAG=9.9.9 bash "$script" attach "$packages"
 expect "which gets nothing" 0 "" test -z "$(ls "$state/releases/9.9.9")"

@@ -87,8 +87,8 @@ describe("every window", () => {
     const server = openServer(seat()).webContents;
     const capture = openCapture(seat()).webContents;
     expect(whatIs(picker)).toEqual({ kind: "picker" });
-    expect(whatIs(server)).toMatchObject({ kind: "server", journey: "home" });
-    expect(whatIs(capture)).toMatchObject({ kind: "capture", journey: "home" });
+    expect(whatIs(server)).toMatchObject({ kind: "server", journey: "nowhere" });
+    expect(whatIs(capture)).toMatchObject({ kind: "capture", journey: "nowhere" });
 
     made.gone.get(server.id)?.();
     expect(whatIs(server)).toBeNull();

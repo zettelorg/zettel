@@ -1,6 +1,7 @@
 /** Where the program begins. */
-import { app, dialog } from "electron";
+import { app } from "electron";
 
+import { tellRefusal } from "./asking.ts";
 import { APP_ID, refusedSwitches, startHandedOver, startOf, type Start } from "./cli.ts";
 import { guard, refuseCertificatesOfOthers } from "./guard.ts";
 import { listenToPages, listenToPicker } from "./ipc.ts";
@@ -28,7 +29,7 @@ function refuse(switches: readonly string[]): void {
   app
     .whenReady()
     .then(() => {
-      dialog.showErrorBox("Zettel", said);
+      tellRefusal(said);
     })
     .finally(() => {
       app.exit(REFUSED);
@@ -53,7 +54,10 @@ function run(first: Start): void {
   fetchNoDictionary();
   let shell: Shell | null = null;
   app.on("web-contents-created", (_event, contents) => {
-    guard(contents, (server, at) => shell?.openAt(server, at));
+    guard(contents, {
+      showInside: (server, at) => shell?.openAt(server, at),
+      lost: (window) => shell?.lost(window),
+    });
     contents.on(
       "context-menu",
       safely("the context menu", (_menu, params) => {

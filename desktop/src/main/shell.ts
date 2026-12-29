@@ -6,6 +6,10 @@
  * it hides it, because the app stays in the tray for quick capture: "Quit" ends it. A page that closes its
  * own window (`window.close()`, as quick capture does when it is done) is not asked: that window is gone,
  * and the app makes a new one the next time it is shown.
+ *
+ * A window with a page of a server is never taken away under what somebody has written there and not
+ * saved. It is closed as a person closes a window, the page says if it holds something, and the app asks
+ * (`#askBeforeLeaving`). Only a page that cannot be shown any more goes without a question.
  */
 import { join } from "node:path";
 
@@ -15,18 +19,25 @@ import type { Notice, ServerPath } from "../shared/bridge.ts";
 import { ExternalLink } from "../shared/links.ts";
 import { PICKER_PAGE, type ShortcutState } from "../shared/picker.ts";
 
+import { askToLeave, tell, type Leaving } from "./asking.ts";
 import type { Start } from "./cli.ts";
 import type { ForPages } from "./ipc.ts";
 import { setAppMenu, setTray, type Asks, type Facts } from "./menus.ts";
 import { dropNotices, showNotice, showUnread } from "./notices.ts";
 import { openOutside } from "./outside.ts";
-import { problemOf, STOPPED, stoppedWorking } from "./problems.ts";
+import { failedAt, problemOf, sendsOn, STOPPED, stoppedWorking } from "./problems.ts";
 import { complain, safely } from "./safely.ts";
 import { pickerSession, sessionOf } from "./sessions.ts";
 import { keysShown } from "./keys.ts";
 import { takeShortcut } from "./shortcut.ts";
 import { chosen, load, save, STORE_FILE, type Remembered, type Servers } from "./store.ts";
-import { openCapture, openPicker, openServer, type ServerSeat } from "./windows.ts";
+import {
+  openCapture,
+  openPicker,
+  openServer,
+  type ServerSeat,
+  type ServerWindow,
+} from "./windows.ts";
 
 /** Where the newest version is. The app only shows the way there: it fetches nothing itself. */
 export const RELEASES = "https://github.com/zettelorg/zettel/releases/latest";
@@ -60,6 +71,8 @@ export class Shell implements ForPages, Asks {
   #shortcut: ShortcutState = "taken";
   #unread = 0;
   #quitting = false;
+  /** The window that is being closed for the screen that chooses a server, which comes once it is gone. */
+  #leaving: BrowserWindow | null = null;
 
   get servers(): Servers {
     return this.#servers;
@@ -75,8 +88,13 @@ export class Shell implements ForPages, Asks {
 
   /** Writes the list down first, and only then goes by it. */
   keep(servers: Servers): void {
+    const before = chosen(this.#servers);
     save(this.#file, servers);
     this.#servers = servers;
+    // Quick capture is a page of the chosen server, so it goes when another one is chosen, or none: its
+    // next note would be the old server's, and a server that is forgotten leaves nothing running.
+    const now = chosen(servers);
+    if (before !== null && now?.id.is(before.id) !== true) this.#capture?.destroy();
     this.#refresh();
   }
 
@@ -108,7 +126,8 @@ export class Shell implements ForPages, Asks {
   readonly capture = (): void => {
     const server = chosen(this.#servers);
     if (server === null) {
-      this.#showPicker();
+      // The screen that chooses one, as it is: somebody may be typing an address there.
+      this.show();
     } else if (this.#capture === null) {
       this.#openCapture(server);
     } else {
@@ -118,7 +137,15 @@ export class Shell implements ForPages, Asks {
 
   readonly chooseServer = (): void => {
     this.#problem = null;
-    this.#showPicker();
+    const main = this.#main;
+    if (main?.kind !== "server") {
+      this.#showPicker();
+      return;
+    }
+    // Its page may hold what is not saved, and says so only to a window that is closed, not to one that
+    // is taken away. The screen that chooses a server comes when this one is gone (`#setMain`).
+    this.#leaving = main.window;
+    main.window.close();
   };
 
   readonly showReleases = (): void => {
@@ -156,36 +183,90 @@ export class Shell implements ForPages, Asks {
     this.#problem = null;
     const window = openServer(this.#seat(server));
     this.#setMain({ kind: "server", window, server });
-    this.#watch(window, server, () => {
-      this.#showPicker();
+    this.#watch(window, server, (problem) => {
+      this.#mainFailed(window, problem);
     });
     window.show();
     go(window, `${server.address.origin}/`);
+  }
+
+  /** A server that sends its first page to another place has nothing that the app may show. */
+  readonly lost = (from: ServerWindow): void => {
+    const problem = sendsOn(from.server.address.origin);
+    if (from.kind === "capture") {
+      if (this.#capture !== null) this.#captureFailed(this.#capture, problem);
+    } else if (this.#main?.kind === "server" && this.#main.server.id.is(from.server.id)) {
+      this.#mainFailed(this.#main.window, problem);
+    }
+  };
+
+  /** The main window cannot show its page: the screen that chooses a server takes its place, and says why. */
+  #mainFailed(window: BrowserWindow, problem: string): void {
+    if (this.#main?.window !== window) return;
+    this.#problem = problem;
+    this.#showPicker();
+  }
+
+  /**
+   * Quick capture cannot show its page. Only its own window goes: the main window may be well, with
+   * something in it that is not saved, most of all while the server cannot be reached.
+   */
+  #captureFailed(window: BrowserWindow, problem: string): void {
+    window.destroy();
+    if (this.#main?.kind === "server") {
+      tell("Quick capture could not be opened.", problem);
+      return;
+    }
+    this.#problem = problem;
+    this.#showPicker();
   }
 
   #seat(server: Remembered): ServerSeat {
     return { server, session: sessionOf(server), version: app.getVersion() };
   }
 
-  /** A page that cannot be shown leaves no empty window behind: the screen that chooses a server says why. */
-  #watch(window: BrowserWindow, server: Remembered, after: () => void): void {
+  /** A page that cannot be shown leaves no empty window behind: `failed` is told why. */
+  #watch(window: BrowserWindow, server: Remembered, failed: (problem: string) => void): void {
     const { origin } = server.address;
     window.webContents.on(
       "did-fail-load",
-      safely("a failed load", (_event, code, said, _address, topFrame) => {
+      safely("a failed load", (_event, code, said, address, topFrame) => {
         if (!topFrame || code === STOPPED) return;
-        this.#problem = problemOf(code, said, origin);
-        after();
+        failed(problemOf(code, said, failedAt(address, origin)));
       }),
     );
     window.webContents.on(
       "render-process-gone",
       safely("a page that ended", (_event, { reason }) => {
         if (reason === "clean-exit") return;
-        this.#problem = stoppedWorking(origin);
-        after();
+        failed(stoppedWorking(origin));
       }),
     );
+    this.#askBeforeLeaving(window);
+  }
+
+  /**
+   * A page that holds something unsaved holds back whoever closes it or leaves it (`beforeunload`), and a
+   * browser asks the person then. Electron asks nobody and stays, so that "Quit" would do nothing, without
+   * a word. So the app asks.
+   */
+  #askBeforeLeaving(window: BrowserWindow): void {
+    window.webContents.on("will-prevent-unload", (event) => {
+      let answer: Leaving = "stay";
+      try {
+        bringUp(window);
+        answer = askToLeave(window);
+      } catch (error) {
+        complain("the question about what is not saved", error);
+      }
+      if (answer === "leave") {
+        event.preventDefault();
+        return;
+      }
+      // Whatever was to end with this window does not: the app is not ending, and nobody is leaving.
+      this.#quitting = false;
+      this.#leaving = null;
+    });
   }
 
   #openCapture(server: Remembered): void {
@@ -194,9 +275,8 @@ export class Shell implements ForPages, Asks {
     window.on("closed", () => {
       if (this.#capture === window) this.#capture = null;
     });
-    this.#watch(window, server, () => {
-      window.destroy();
-      this.#showPicker();
+    this.#watch(window, server, (problem) => {
+      this.#captureFailed(window, problem);
     });
     window.show();
     go(window, `${server.address.origin}${CAPTURE}`);
@@ -215,17 +295,23 @@ export class Shell implements ForPages, Asks {
     const before = this.#main;
     this.#main = next;
     next.window.on("close", (event) => {
-      if (this.#quitting || this.#main?.window !== next.window) return;
+      if (this.#quitting || this.#leaving === next.window) return;
+      if (this.#main?.window !== next.window) return;
       event.preventDefault();
       next.window.hide();
     });
     next.window.on(
       "closed",
       safely("a window that went", () => {
-        // Its page closed it, which nothing here can hold back.
-        if (this.#quitting || this.#main?.window !== next.window) return;
+        if (this.#main?.window !== next.window) return;
+        // Somebody left it for the screen that chooses a server, or its page closed it, which nothing
+        // here can hold back. Either way it is gone, and is never asked for again.
+        const left = this.#leaving === next.window;
+        this.#leaving = null;
         this.#main = null;
+        if (this.#quitting) return;
         this.#left(next);
+        if (left) this.#showPicker();
       }),
     );
     if (before === null) return;

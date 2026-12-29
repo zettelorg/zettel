@@ -61,6 +61,8 @@ docker exec "${run}-pg" wget --quiet --output-document /dev/null \
 if ! docker run --init --cap-add=SYS_ADMIN --shm-size=1g --name "$app" --network "container:${server}" \
   -e ZETTEL_DESKTOP_SERVER=http://localhost:8080 -e "SEEDED_EMAIL=${email}" -e "SEEDED_PASSWORD=${password}" \
   "$app_image" node scripts/run.ts server --here; then
+  # `docker cp` would put a second copy inside the first.
+  rm -rf desktop/test-results/server
   mkdir -p desktop/test-results
   docker cp "${app}:/repo/desktop/test-results" desktop/test-results/server || true
   fail "the app did not pass against ${image}"

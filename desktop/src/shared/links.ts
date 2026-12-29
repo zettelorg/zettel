@@ -25,6 +25,7 @@ export class ExternalLink {
     if (!SCHEMES.has(url.protocol)) return null;
     // A name and a password in front of the host are how an address pretends to be another one.
     if (url.username !== "" || url.password !== "") return null;
-    return new ExternalLink(url.href);
+    // Encoding makes an address longer, and this is the text that the system is given.
+    return url.href.length <= LONGEST_ADDRESS ? new ExternalLink(url.href) : null;
   }
 }

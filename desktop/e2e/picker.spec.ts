@@ -96,6 +96,8 @@ test("the screen that chooses a server goes nowhere itself", async () => {
   const server = await world.server();
   const app = await world.start(await dataWith([]));
   const screen = await picker(app);
+  // The screen writes the version into its title once it knows it.
+  await expect(screen).toHaveTitle(/^Zettel \d/);
   const before = await showing(app);
   await follow(screen, `${server.origin}/`);
   await follow(screen, `${server.origin}/`, "_blank");
@@ -146,6 +148,19 @@ test("a server whose certificate is not trusted is not shown", async () => {
   );
   expect(secret.asked).toEqual([]);
   expect(app.windows()).toHaveLength(1);
+});
+
+test("a server that sends its first page to another place is not shown, and no browser is opened", async () => {
+  // It was a Zettel when it was chosen, and answers with another address now.
+  const moved = await world.server("elsewhere");
+  const app = await world.start(await dataWith([moved.origin]));
+  const screen = await picker(app);
+  await expect(screen.getByRole("alert")).toContainText(
+    `${moved.origin} sends the app on to another place before it shows anything.`,
+  );
+  // No empty window is left, and nobody pressed a link: the system's browser is not asked.
+  expect(app.windows()).toHaveLength(1);
+  expect(await opened(app)).toEqual([]);
 });
 
 test("the screen says which version this is, and where the newest one is", async () => {

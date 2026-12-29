@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   isLoopback,
+  PATIENCE_MS,
   ServerAddress,
   TypedAddress,
   versionOf,
@@ -125,13 +126,20 @@ describe("the check of an address", () => {
   });
 
   it("gives up after the time that an address has", async () => {
-    let signal: AbortSignal | undefined;
-    const ask: Ask = (question) => {
-      signal = question.signal;
-      return Promise.resolve(zettel);
-    };
-    await ServerAddress.check(typed("notes.example.org"), ask);
-    expect(signal?.aborted).toBe(false);
+    const { signal } = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);
+    try {
+      let given: AbortSignal | undefined;
+      const ask: Ask = (question) => {
+        given = question.signal;
+        return Promise.resolve(zettel);
+      };
+      await ServerAddress.check(typed("notes.example.org"), ask);
+      expect(timeout).toHaveBeenCalledWith(PATIENCE_MS);
+      expect(given).toBe(signal);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 });
 

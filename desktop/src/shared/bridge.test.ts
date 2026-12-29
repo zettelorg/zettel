@@ -35,8 +35,20 @@ describe("a path of the server", () => {
     "javascript:alert(1)",
     "file:///etc/passwd",
     `/${"x".repeat(LIMITS.address)}`,
+    // A path of this server whose own text, once it is sent on and read again, names another one.
+    "/.//example.org",
+    "/x/..//example.org/w",
   ])("refuses %j, which is no path or names another place", (raw) => {
     expect(ServerPath.read(raw, ORIGIN)).toBeNull();
+  });
+
+  it("measures a path as it is sent on, which is longer than it was typed", () => {
+    // One such letter is nine once it is encoded.
+    const typed = `/${"字".repeat(300)}`;
+    expect(typed.length).toBeLessThan(LIMITS.address);
+    expect(ServerPath.read(typed, ORIGIN)).toBeNull();
+    const short = ServerPath.read(`/${"字".repeat(200)}`, ORIGIN);
+    expect(ServerPath.read(short?.path, ORIGIN)?.href).toBe(short?.href);
   });
 
   it.each([7, null, undefined, {}, ["/w"]])("refuses %j, which is no text", (raw) => {

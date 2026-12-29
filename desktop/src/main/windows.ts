@@ -117,7 +117,7 @@ function ofServer({ server, session, version }: ServerSeat): WebPreferences {
 export function openServer(seat: ServerSeat): BrowserWindow {
   return open(
     { width: 1280, height: 860, minWidth: 480, minHeight: 360, webPreferences: ofServer(seat) },
-    { kind: "server", server: seat.server, journey: "home" },
+    { kind: "server", server: seat.server, journey: "nowhere" },
   );
 }
 
@@ -134,6 +134,6 @@ export function openCapture(seat: ServerSeat): BrowserWindow {
       fullscreenable: false,
       webPreferences: ofServer(seat),
     },
-    { kind: "capture", server: seat.server, journey: "home" },
+    { kind: "capture", server: seat.server, journey: "nowhere" },
   );
 }

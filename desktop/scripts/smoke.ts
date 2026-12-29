@@ -144,7 +144,8 @@ async function checkFuses(program: string): Promise<void> {
 }
 
 async function checkVersion(program: string): Promise<void> {
-  const { code, out } = await run(program, ["--version"], { quiet: true });
+  // A program that does not know the word would start as the app, and never end.
+  const { code, out } = await run(program, ["--version"], { quiet: true, within: PATIENCE_MS });
   if (code !== 0 || out.trim() !== version()) fail(`--version said "${out.trim()}"`);
 }
 
@@ -169,8 +170,12 @@ async function checkServer(program: string): Promise<void> {
     };
     if (!same(page, wanted)) fail(`a page of the server saw ${JSON.stringify(page)}`);
 
-    // A second start hands over to the first and ends.
-    const second = await run(program, [data, ...through, "--capture"], { quiet: true });
+    // A second start hands over to the first and ends. One that does not would be an app of its own,
+    // which stays: it is ended, and has no code.
+    const second = await run(program, [data, ...through, "--capture"], {
+      quiet: true,
+      within: PATIENCE_MS,
+    });
     if (second.code !== 0) fail(`a second start ended with ${String(second.code)}`);
     await until("quick capture", () => seenAt(server, "/capture"));
 

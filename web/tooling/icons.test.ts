@@ -128,7 +128,7 @@ describe("the files of the icon", () => {
       inIcns(apple.pictures).map(({ side }) => side),
     );
     expect(() => unicns(written.subarray(0, written.length - 1))).toThrow("not an icon file");
-    expect(() => icns([picture])).toThrow("no picture of 16 pixels");
+    expect(() => icns([picture])).toThrow("no picture of 128 pixels");
     const damaged = png(picture);
     damaged.writeUInt8(damaged.readUInt8(40) ^ 1, 40);
     expect(() => unpng(damaged)).toThrow("damaged");

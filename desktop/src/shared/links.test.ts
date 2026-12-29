@@ -41,3 +41,13 @@ it("takes an address up to its longest length, and none beyond", () => {
   expect(ExternalLink.read(start + "x".repeat(LONGEST_ADDRESS - start.length))).not.toBeNull();
   expect(ExternalLink.read(start + "x".repeat(LONGEST_ADDRESS - start.length + 1))).toBeNull();
 });
+
+it("measures the address that the system is given, which is longer than it was typed", () => {
+  // One such letter is nine once it is encoded.
+  const typed = `https://example.org/${"字".repeat(300)}`;
+  expect(typed.length).toBeLessThan(LONGEST_ADDRESS);
+  expect(ExternalLink.read(typed)).toBeNull();
+  expect(
+    ExternalLink.read(`https://example.org/${"字".repeat(200)}`)?.href.length,
+  ).toBeLessThanOrEqual(LONGEST_ADDRESS);
+});

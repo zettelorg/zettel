@@ -107,15 +107,19 @@ test("the window leaves for a sign-in only when the server has begun one", async
 
 test("a page is refused what it asks the browser for", async () => {
   const server = await world.server();
-  const app = await world.start(await dataWith([server.origin]));
+  // With devices that Chromium makes up, so that a refusal is the app's and not a missing camera's.
+  const app = await world.start(await dataWith([server.origin]), [
+    "--use-fake-device-for-media-stream",
+  ]);
   const page = await windowAt(app, server.origin);
   const answers = await page.evaluate(async () => {
     const state = async (name: PermissionName): Promise<string> =>
       (await navigator.permissions.query({ name })).state;
+    /** How a request ended: with what was asked for, or with the name of why not. */
     const refused = (asked: Promise<unknown>): Promise<string> =>
       asked.then(
         () => "given",
-        () => "refused",
+        (error: unknown) => (error instanceof DOMException ? error.name : "refused"),
       );
     return {
       notifications: await Notification.requestPermission(),
@@ -128,8 +132,9 @@ test("a page is refused what it asks the browser for", async () => {
   expect(answers).toEqual({
     notifications: "denied",
     geolocation: "denied",
-    camera: "refused",
-    microphone: "refused",
-    screen: "refused",
+    // Not allowed, which is another answer than a camera that is not there.
+    camera: "NotAllowedError",
+    microphone: "NotAllowedError",
+    screen: "NotAllowedError",
   });
 });

@@ -15,24 +15,24 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 
 ## Jobs
 
-| Job              | What it runs                                                                                                                               | Without caches       | With them    |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | ------------ |
-| `lint`           | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny, the script of a desktop release                                       | 1:00                 | 0:40         |
-| `clippy`         | `lint:rust`                                                                                                                                | 2:10                 | 1:00         |
-| `docs`           | `check:gen` and `check:docs`                                                                                                               | 4:20                 | 1:00         |
-| `web`            | formatting, eslint, tsc, the UI build and its size, the Renovate file                                                                      | 2:10                 | 1:40         |
-| `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45         | 2:45 to 3:00 |
-| `build`          | compiles the Rust tests once                                                                                                               | 10:10                | 2:10         |
-| `test`           | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                                                             | 3:30 to 7:00         | the same     |
-| `desktop`        | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | DESKTOP_TIMES        | the same     |
-| `image`          | builds the container image and tries it                                                                                                    | 7:00 to 10:00        | 6:00         |
-| `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30         | the same     |
-| `operate`        | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20                 | the same     |
-| `desktop-server` | after `image`: `test:desktop:server`, the desktop app against that image                                                                   | DESKTOP_SERVER_TIMES | the same     |
-| `ci`             | fails unless every job above succeeded: the one required status check                                                                      | 0:05                 | the same     |
-| `publish`        | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry                                                   | —                    | —            |
-| `layers`         | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it                                            | 10:00                | 6:30         |
-|                  | **Until `ci` is there**                                                                                                                    | **17:00**            | **11:00**    |
+| Job              | What it runs                                                                                                                               | Without caches | With them    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------- | ------------ |
+| `lint`           | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny, the script of a desktop release                                       | 1:00           | 0:40         |
+| `clippy`         | `lint:rust`                                                                                                                                | 2:10           | 1:00         |
+| `docs`           | `check:gen` and `check:docs`                                                                                                               | 4:20           | 1:00         |
+| `web`            | formatting, eslint, tsc, the UI build and its size, the Renovate file                                                                      | 2:10           | 1:40         |
+| `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45   | 2:45 to 3:00 |
+| `build`          | compiles the Rust tests once                                                                                                               | 10:10          | 2:10         |
+| `test`           | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                                                             | 3:30 to 7:00   | the same     |
+| `desktop`        | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | 2:20 to 3:00   | the same     |
+| `image`          | builds the container image and tries it                                                                                                    | 7:00 to 10:00  | 6:00         |
+| `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30   | the same     |
+| `operate`        | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20           | the same     |
+| `desktop-server` | after `image`: `test:desktop:server`, the desktop app against that image                                                                   | 1:30           | the same     |
+| `ci`             | fails unless every job above succeeded: the one required status check                                                                      | 0:05           | the same     |
+| `publish`        | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry                                                   | —              | —            |
+| `layers`         | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it                                            | 10:00          | 6:30         |
+|                  | **Until `ci` is there**                                                                                                                    | **17:00**      | **11:00**    |
 
 The times are minutes and seconds from December 2026, and GitHub's machines are not all equally fast. "With them" is a commit that changes one
 file of the server. The image for `main` is always built without them ([Trust](#trust)).
@@ -140,8 +140,9 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    These are not the files that the run of CI for the tag built: that run has no version to give them and nothing to
    sign with. They are built by the same task (`build:desktop`) from the same commit.
    To build them once more for a release that is out, after the secrets were set or when a runner failed:
-   **Actions → Desktop release → Run workflow**, on `main`, with the tag. A package that the release has already is left
-   as it is, so delete those that are to be replaced first.
+   **Actions → Desktop release → Run workflow**, on `main`, with the tag. A package that the release has already, with its
+   checksum, is left as it is, so delete those that are to be replaced first. A package of which only one of the two is there is put there
+   anew with the other.
 
 For another version than the one it proposes, put `Release-As: 1.0.0` into the body of a commit on `main`. To see
 what the next release would have without waiting for a push, start the workflow by hand: **Actions → Release Please →
@@ -197,7 +198,9 @@ it, and goes on only if the tag is three numbers, the gates of that very tag hav
 the history of `main`. So what is signed is code that was merged, and a tag on anything else is refused before a job with a secret begins. The
 jobs after it check out that commit by its hash, so moving the tag in between changes nothing. They take nothing from the run that started
 them: no artifact, no cache. `mise run test:desktop:release` tries that script with a repository and a GitHub of its own, and is a gate.
-Only the step that packages gets the secrets, and the app that is started afterwards does not. The one permission to write, `contents: write`,
+Two steps of the job `mac` get the secrets: the one that writes the API key to a file, and the one that runs `build:desktop`. The packages of
+npm are installed in a step before them, so the install that `build:desktop` begins with finds nothing left to do. Of what it runs after that, the
+tool that packages and signs has the secrets in its environment, and the script that builds the app and the app that is started afterwards have not. The one permission to write, `contents: write`,
 is in the job `attach`, which has no secret and builds nothing.
 
 **Whoever can push a branch to this repository can publish from it**, because they can edit the workflow and ask for the permission. So

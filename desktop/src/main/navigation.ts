@@ -15,6 +15,8 @@ import { isLoopback, type ServerAddress } from "./server.ts";
 
 /** Where the window is, as far as leaving the server goes. */
 export type Journey =
+  /** Nowhere yet: the first page of the window is on its way. */
+  | "nowhere"
   /** On the server. */
   | "home"
   /** On the server, which has begun a sign-in at a provider: the next address may be the provider's. */
@@ -31,10 +33,13 @@ export type Step =
   /** There is no new window, and the main window of the server shows the page instead. */
   | { readonly kind: "inside"; readonly at: ServerPath }
   /** It is stopped, and that is all. */
-  | { readonly kind: "nothing" };
+  | { readonly kind: "nothing" }
+  /** It is stopped before the window has shown anything, so the window has nothing to show. */
+  | { readonly kind: "lost" };
 
 const STAY: Step = { kind: "stay" };
 const NOTHING: Step = { kind: "nothing" };
+const LOST: Step = { kind: "lost" };
 
 /** The path that begins a sign-in at a provider, as `crates/server/src/sso/start.rs` has it. */
 const START = /^\/api\/auth\/sso\/[^/]+\/start$/;
@@ -66,6 +71,10 @@ function outside(target: string): Step {
 export function decide(target: string, server: ServerAddress, journey: Journey): Step {
   if (server.holds(target)) return STAY;
   switch (journey) {
+    // The server answers its first page with another place. Nobody pressed a link, so nothing is opened
+    // in the system's browser either: a start of the app that opens a browser would be a surprise.
+    case "nowhere":
+      return LOST;
     case "home":
       return outside(target);
     case "armed":

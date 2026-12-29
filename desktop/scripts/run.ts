@@ -16,6 +16,8 @@ import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { PROGRAM } from "../src/main/cli.ts";
+
 import { withoutSecrets } from "./signing.ts";
 import { DESKTOP, must, ROOT, run, script, system, version } from "./steps.ts";
 
@@ -58,12 +60,11 @@ async function drive(config: string): Promise<void> {
   await onScreen(process.execPath, [playwright, "test", "--config", config]);
 }
 
-/** The one package of this kind in `release/`. */
+/** The package of this build with this ending. `release/` may hold those of an earlier version as well. */
 async function packageNamed(ends: string): Promise<string> {
-  const found = (await readdir(join(DESKTOP, "release"))).filter((name) => name.endsWith(ends));
-  const [name] = found;
-  if (name === undefined || found.length !== 1) {
-    throw new Error(`release/ has ${String(found.length)} packages that end with ${ends}`);
+  const name = `${PROGRAM}-${version()}${ends}`;
+  if (!(await readdir(join(DESKTOP, "release"))).includes(name)) {
+    throw new Error(`release/ has no ${name}`);
   }
   return join(DESKTOP, "release", name);
 }
@@ -99,7 +100,8 @@ async function install(): Promise<{ program: string; remove: () => Promise<void>
 async function tryPackage(): Promise<void> {
   // The image for Linux has the packages in it already, and one of them installed.
   if (process.platform !== "linux") {
-    await script("build");
+    // What signs is for the step that packages alone.
+    await script("build", [], { env: withoutSecrets(process.env) });
     await script("package");
   }
   const { program, remove } = await install();

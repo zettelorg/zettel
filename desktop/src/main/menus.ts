@@ -9,6 +9,7 @@ import {
   type WebContents,
 } from "electron";
 
+import { keysInMenu } from "./keys.ts";
 import { complain, safely } from "./safely.ts";
 import { ICONS } from "./windows.ts";
 
@@ -37,8 +38,8 @@ function captureItem(asks: Asks, facts: Facts): MenuItemConstructorOptions {
     click: safely("quick capture", asks.capture),
   };
   // Only shown beside the item: the system has the keys already, or does not give them.
-  if (facts.captureKeys !== null) item.sublabel = facts.captureKeys;
-  return item;
+  if (facts.captureKeys === null) return item;
+  return { ...item, ...keysInMenu(process.platform, facts.captureKeys) };
 }
 
 function serverItems(asks: Asks, facts: Facts): MenuItemConstructorOptions[] {
