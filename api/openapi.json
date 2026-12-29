@@ -11130,7 +11130,7 @@
             "type": "object"
           },
           {
-            "description": "What the reader was told in this workspace is different: ask for the count again, and for the list if it\nis open. It says nothing else, and no page.",
+            "description": "What the reader was told in this workspace is different: ask for the count again, and for the list if it\nis open. It says nothing else, and no page. It is not sent when a page goes, comes back, or is closed or\nopened to the reader, which changes the count and the list as well: ask again on `pages_changed`,\n`pages_removed`, `tree_changed` and `access_changed` too.",
             "properties": {
               "type": {
                 "enum": [

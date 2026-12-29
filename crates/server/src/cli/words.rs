@@ -114,6 +114,13 @@ pub(super) fn summary(found: &Verified) -> String {
         );
         let _ = writeln!(text, "Comments: {}. {comments}", grouped(found.comments));
     }
+    if found.damaged_notifications > 0 {
+        let _ = writeln!(
+            text,
+            "Notifications about a comment that is not where they say: {}. No comment is lost with them.",
+            grouped(found.damaged_notifications)
+        );
+    }
     if found.waiting_pages > 0 {
         let _ = writeln!(
             text,
@@ -207,6 +214,7 @@ mod tests {
         uploads: 0,
         comments: 0,
         damaged_comments: 0,
+        damaged_notifications: 0,
         keys: Keys::None,
     };
 
@@ -254,6 +262,17 @@ mod tests {
         assert!(!damaged.is_whole());
         let said = summary(&damaged);
         let counted = "\nComments: 1,200. Threads and comments that cannot be read: 2.\n";
+        assert!(said.ends_with(counted), "{said}");
+        // A notification that names a comment where it is not is no comment that cannot be read.
+        let told = Verified {
+            comments: 1200,
+            damaged_notifications: 5,
+            ..FOUND
+        };
+        assert!(!told.is_whole());
+        let said = summary(&told);
+        let counted = "\nComments: 1,200. All of them can be read.\nNotifications about a comment that is not \
+                       where they say: 5. No comment is lost with them.\n";
         assert!(said.ends_with(counted), "{said}");
         let (page, thread) = (Uuid::nil(), Uuid::max());
         let found = |comment: Option<Uuid>, damage| {

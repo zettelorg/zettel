@@ -147,6 +147,10 @@ async fn a_notification_about_a_comment_that_is_not_there_is_named() -> Result<(
         comment.0, thread.0, pages.root.0
     );
     assert!(ran.out.contains(&named), "{ran:?}");
+    // The comment itself can be read, and the last lines say so.
+    let counted = "All of them can be read.\nNotifications about a comment that is not where they say: 1. No \
+                   comment is lost with them.\n";
+    assert!(ran.out.contains(counted), "{ran:?}");
     db.close().await
 }
 

@@ -32,7 +32,9 @@ pub enum WorkspaceEvent {
     WorkspaceChanged,
     FavoritesChanged,
     /// What the reader was told in this workspace is different: ask for the count again, and for the list if it
-    /// is open. It says nothing else, and no page.
+    /// is open. It says nothing else, and no page. It is not sent when a page goes, comes back, or is closed or
+    /// opened to the reader, which changes the count and the list as well: ask again on `pages_changed`,
+    /// `pages_removed`, `tree_changed` and `access_changed` too.
     InboxChanged,
     /// A tag that the reader knows of was made, changed or deleted. A deleted one is on no page any more, and no
     /// page is named for that. A page that somebody puts a tag on or takes it off is in `pages_changed`.

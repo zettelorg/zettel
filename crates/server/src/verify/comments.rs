@@ -36,9 +36,18 @@ impl<F: FnMut(News)> Look<'_, F> {
         loop {
             match readable(self.db.inspect_notifications(&mut walk, PART).await)? {
                 Some(None) => return Ok(()),
-                Some(Some(part)) => self.name_comments(part, 0),
+                Some(Some(part)) => self.name_notifications(part),
                 None => {}
             }
+        }
+    }
+
+    /// A notification that names a comment where it is not is counted by itself: the comment can be read, and
+    /// several people can have been told of one.
+    fn name_notifications(&mut self, part: InspectedComments) {
+        for damaged in part.damaged {
+            self.found.damaged_notifications += 1;
+            (self.tell)(News::DamagedComment(damaged));
         }
     }
 

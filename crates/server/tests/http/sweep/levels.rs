@@ -200,6 +200,10 @@ fn what_depends_on_access_says_so() -> Result<()> {
     Ok(())
 }
 
+/// An inbox without a notification that names a page all the same, and one that names a person.
+const NAMES_A_PAGE: &str = r#"{"notifications":[],"next":null,"named":{"people":[],"pages":[{"page_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","title":"x"}]}}"#;
+const NAMES_SOMEBODY: &str = r#"{"notifications":[],"next":null,"named":{"people":[{"user_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","display_name":"x"}],"pages":[]}}"#;
+
 #[test]
 fn an_empty_list_is_recognised() {
     for (body, is_empty) in [
@@ -222,6 +226,9 @@ fn an_empty_list_is_recognised() {
             r#"{"notifications":[],"next":null,"named":{"people":[],"pages":[]}}"#,
             true,
         ),
+        // It names a page, or somebody.
+        (NAMES_A_PAGE, false),
+        (NAMES_SOMEBODY, false),
         (r#"{"count":"exactly","unread":0}"#, true),
         (r#"{"count":"exactly","unread":1}"#, false),
         (r#"{"count":"more_than","unread":99}"#, false),
@@ -229,5 +236,10 @@ fn an_empty_list_is_recognised() {
         ("", false),
     ] {
         assert_eq!(is_empty_list(body.as_bytes()), is_empty, "{body}");
+    }
+    // Both are inboxes as the API writes them, and not empty for their names alone.
+    for body in [NAMES_A_PAGE, NAMES_SOMEBODY] {
+        let read = serde_json::from_str::<NotificationList>(body);
+        assert!(read.is_ok_and(|it| it.notifications.is_empty()), "{body}");
     }
 }

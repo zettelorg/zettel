@@ -75,7 +75,7 @@ fn whatever_reads_an_inbox_begins_with_the_one_statement() -> Result<()> {
         assert!(rule.contains(piece), "{piece}");
     }
     assert_eq!(rule.matches("notifications n").count(), 1);
-    // After the rule, the table is named once more: for the workspaces of a person, by their memberships.
+    // After the rule, the table is not named again: the workspaces of a person come from their memberships.
     assert_eq!(statements.matches("FROM notifications").count(), 0);
     assert_eq!(statements.matches("JOIN notifications").count(), 0);
     assert_eq!(

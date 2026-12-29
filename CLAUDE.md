@@ -340,7 +340,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   `#[allow]` to silence a lint. Fix the code.
 - **As async as possible, never at the cost of correctness.** Before the answer: permission checks,
   validation, the transaction with its audit line, and ending sessions and sockets when access is taken
-  away. Everything else (indexing, notifications, clean-up) is tracked background work that can be
+  away. The rows of an inbox are written in the transaction of their comment too: the order of their ids and the
+  share of one writer count on its lock, and only `inbox_changed` follows the commit. Everything else (indexing,
+  clean-up) is tracked background work that can be
   repeated and has a stored marker, so a crash delays it and never loses it. Never block a runtime
   thread: hashing and parsing go to `spawn_blocking` behind a semaphore. Never hold a database
   connection while waiting for something else. Independent reads run together (`try_join!`), and one
