@@ -1,8 +1,8 @@
 //! Short ways to make and compare documents.
 
 use zettel_doc::engine::{
-    Applied, ApplyError, ClientId, Config, DocEngine, Edit, Element, Erased, Node, NodePath,
-    OctoEngine, Refusal, Stored, TextRun, Tree,
+    AddedText, Applied, ApplyError, ClientId, Config, DocEngine, Edit, Element, Erased, Node,
+    NodePath, OctoEngine, Pays, Refusal, Stored, TextRun, Tree,
 };
 
 pub(crate) fn config() -> Config {
@@ -15,6 +15,31 @@ pub(crate) fn config() -> Config {
 
 pub(crate) fn client(id: u64) -> ClientId {
     ClientId::new(id).unwrap()
+}
+
+/// Somebody who pays for so many looks at a document, and counts how often they were asked to.
+pub(crate) struct Payer {
+    has: usize,
+    pub(crate) asked: usize,
+}
+
+impl Payer {
+    pub(crate) fn with(has: usize) -> Self {
+        Self { has, asked: 0 }
+    }
+}
+
+impl Pays for Payer {
+    fn look(&mut self) -> Option<()> {
+        self.asked += 1;
+        self.has = self.has.checked_sub(1)?;
+        Some(())
+    }
+}
+
+/// The letters that an update of this client adds to a page, when every look at the page is paid for.
+pub(crate) fn added_text(page: &OctoEngine, update: &[u8], client: ClientId) -> Vec<AddedText> {
+    page.added_text(update, client, &mut Payer::with(usize::MAX))
 }
 
 pub(crate) fn empty(id: u64) -> OctoEngine {
