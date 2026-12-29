@@ -9,6 +9,7 @@ import { comes, frames, lastFrame, ready, says } from "@/test/frames";
 import {
   FRAME_TITLE,
   HAS_SCRIPTS,
+  HTML_HEIGHT,
   LOST,
   MOST_BY_ITSELF,
   UNKNOWN,
@@ -82,6 +83,15 @@ describe("an HTML block on the page of a public link", () => {
     await waitFor(() => expect(rooms()).toEqual(["300px", "250px"]));
     says(lastFrame(), { is: "height", height: 1e9 });
     await waitFor(() => expect(rooms()).toEqual(["300px", `${MOST_BY_ITSELF}px`]));
+  });
+
+  // The server stores no such height. Whatever comes, the page holds it to what may be stored.
+  it("is never higher or lower than a block may be stored, whatever height comes with it", async () => {
+    visit(html("<p>a</p>", 1e9), html("<p>b</p>", 1));
+    await framed(2);
+    expect(rooms()).toEqual([`${HTML_HEIGHT.max}px`, `${HTML_HEIGHT.min}px`]);
+    for (const frame of frames()) comes(frame, 250);
+    expect(rooms()).toEqual([`${HTML_HEIGHT.max}px`, `${HTML_HEIGHT.min}px`]);
   });
 
   it("takes the keyboard only after a press on a button of this page, and Escape gives it back to that", async () => {
