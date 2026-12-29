@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zettel_api::{
-    DisplayName, FileName, Page, Placement, Space, StoredFile, Tag, TagId, Timestamp, UserId,
+    CommentAuthor, DisplayName, FileName, Page, Person, Placement, Space, StoredFile, Tag, TagId,
+    ThreadStatus, Timestamp, UserId,
 };
 use zettel_doc::blocks::links;
 use zettel_doc::markdown::{Names, Places};
@@ -17,13 +18,17 @@ use crate::paths::EntryPath;
 use crate::plan::{FilePath, Place, Plan};
 use crate::sidecar::{
     Counts, Exported, FileRecord, Format, LeftFile, LeftOut, Manifest, PageContent, PageRecord,
-    SpaceRecord, Version, Why, WorkspaceRecord,
+    SpaceRecord, ThreadRecord, Version, Why, WorkspaceRecord,
 };
 use crate::zip::{Pack, Stamp, ZipError, ZipWriter};
 use crate::{html_page, markdown};
 
 /// How many pages of the tree are written to `index.html` at a time.
 const INDEX_STEP: usize = 500;
+
+/// What the file of a page for Zettel ends with before its threads are in it, and what is put after them.
+const THREADS_BEGIN: &[u8] = b"\"threads\":[";
+const THREADS_END: &[u8] = b"]}";
 
 /// What is the same for the whole archive.
 #[derive(Debug, Clone)]
@@ -48,6 +53,17 @@ pub struct PageData {
     pub content: PageContent,
     /// What the pages and people are called that the content names, for this reader.
     pub names: Names,
+    pub threads: Threads,
+}
+
+/// Whether threads of comments come after a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Threads {
+    /// The page has none that this reader can read.
+    None,
+    /// [`Archive::thread`] takes each of them, and [`Archive::threads_end`] says that it was the last. The
+    /// file of the page for Zettel is open until then, so a page with thousands of them is never held whole.
+    Follow,
 }
 
 /// A file whose bytes the archive waits for, after its page.
@@ -70,6 +86,12 @@ pub enum ArchiveError {
     Place,
     #[error("the archive is closed already")]
     Closed,
+    #[error("the file of a page for Zettel does not end with its threads")]
+    Record,
+    #[error("no page waits for its threads")]
+    NoThreads,
+    #[error("the threads of the page before are not ended")]
+    ThreadsOpen,
 }
 
 /// Whether there is more to close.
@@ -104,6 +126,8 @@ pub struct Archive {
     tags: BTreeSet<TagId>,
     counts: Counts,
     left_out: Vec<LeftOut>,
+    /// How many threads were written of the page whose file for Zettel is open for them.
+    threads: Option<u64>,
     end: End,
 }
 
@@ -118,6 +142,7 @@ impl Archive {
             tags: BTreeSet::new(),
             counts: Counts::default(),
             left_out: Vec::new(),
+            threads: None,
             end: End::Open,
         }
     }
@@ -145,16 +170,18 @@ impl Archive {
         self.plan.weight() + self.zip.held()
     }
 
-    /// Writes a page: its text, and its file for Zettel. The bytes of the files that it gives back come next,
-    /// in this order.
+    /// Writes a page: its text, and its file for Zettel. Its threads come next, if it says that some follow,
+    /// and then the bytes of the files that it gives back, in this order.
     ///
     /// # Errors
     ///
-    /// When the place is of another plan, or the archive is being closed.
+    /// When the place is of another plan, the threads of the page before are not ended, or the archive is being
+    /// closed.
     pub fn page(&mut self, place: Place, data: PageData) -> Result<Vec<FilePlace>, ArchiveError> {
         if !matches!(self.end, End::Open) {
             return Err(ArchiveError::Closed);
         }
+        self.threads_are_ended()?;
         let path = self.plan.path(place).ok_or(ArchiveError::Place)?;
         let names: Vec<&FileName> = data.files.iter().map(|file| &file.name).collect();
         let paths = self.plan.files(place, &names);
@@ -183,7 +210,7 @@ impl Archive {
         };
         let (text, problem) = self.text(&doc);
         self.entry(&path, text.as_bytes())?;
-        self.entry(&EntryPath::record(record.id), &serde_json::to_vec(&record)?)?;
+        self.record(&record, data.threads)?;
         self.counts.pages += 1;
         self.tags.extend(&record.tags);
         self.people.extend(data.names.people);
@@ -195,6 +222,80 @@ impl Archive {
             self.leave_out(place, why, None);
         }
         Ok(files)
+    }
+
+    /// Nothing else is written while the file of a page for Zettel waits for its threads.
+    const fn threads_are_ended(&self) -> Result<(), ArchiveError> {
+        match self.threads {
+            Some(_) => Err(ArchiveError::ThreadsOpen),
+            None => Ok(()),
+        }
+    }
+
+    /// Writes the file of a page for Zettel. One whose threads follow is left open before them.
+    fn record(&mut self, record: &PageRecord, threads: Threads) -> Result<(), ArchiveError> {
+        let json = serde_json::to_vec(record)?;
+        let path = EntryPath::record(record.id);
+        match threads {
+            Threads::None => Ok(self.entry(&path, &json)?),
+            Threads::Follow => {
+                let head = json.strip_suffix(THREADS_END);
+                let head = head.filter(|head| head.ends_with(THREADS_BEGIN));
+                let head = head.ok_or(ArchiveError::Record)?;
+                // Nobody knows how many bytes come: the most threads with the most comments are gigabytes.
+                self.zip.start(&path, Pack::Small, u64::MAX)?;
+                self.zip.write(head)?;
+                self.threads = Some(0);
+                Ok(())
+            }
+        }
+    }
+
+    /// Writes the next thread of the page that was written last, which said that its threads follow. Whoever
+    /// wrote in it and whoever resolved it are among the people of the manifest.
+    ///
+    /// # Errors
+    ///
+    /// When no page waits for its threads.
+    pub fn thread(&mut self, thread: &ThreadRecord) -> Result<(), ArchiveError> {
+        let written = self.threads.as_mut().ok_or(ArchiveError::NoThreads)?;
+        if *written > 0 {
+            self.zip.write(b",")?;
+        }
+        *written += 1;
+        self.zip.write(&serde_json::to_vec(thread)?)?;
+        let resolved_by = match &thread.status {
+            ThreadStatus::Open => None,
+            ThreadStatus::Resolved { by, .. } => by.as_ref(),
+        };
+        let wrote = thread
+            .comments
+            .iter()
+            .filter_map(|comment| match &comment.by {
+                CommentAuthor::Person { person, .. } => Some(person),
+                CommentAuthor::Gone => None,
+            });
+        let people: Vec<Person> = wrote.chain(resolved_by).cloned().collect();
+        self.name(people);
+        Ok(())
+    }
+
+    /// Says what the people are called whom the comments of a page mention, as this reader may know them.
+    pub fn name(&mut self, people: impl IntoIterator<Item = Person>) {
+        let people = people.into_iter();
+        self.people
+            .extend(people.map(|person| (person.user_id, person.display_name)));
+    }
+
+    /// Ends the file for Zettel of the page whose threads were written.
+    ///
+    /// # Errors
+    ///
+    /// When no page waits for its threads.
+    pub fn threads_end(&mut self) -> Result<(), ArchiveError> {
+        self.threads.take().ok_or(ArchiveError::NoThreads)?;
+        self.zip.write(THREADS_END)?;
+        Ok(self.zip.end()?)
     }
 
     /// The text of a page, and what is wrong with it, if anything.
@@ -286,6 +387,7 @@ impl Archive {
     ///
     /// When another entry is open.
     pub fn file_start(&mut self, file: &FilePlace) -> Result<(), ArchiveError> {
+        self.threads_are_ended()?;
         Ok(self
             .zip
             .start(&file.path, Pack::AsItIs, u64::from(file.file.size_bytes))?)
@@ -318,6 +420,7 @@ impl Archive {
     ///
     /// When a file is still open.
     pub fn close(&mut self) -> Result<Closing, ArchiveError> {
+        self.threads_are_ended()?;
         let next = match &mut self.end {
             End::Open => self.begin_index()?,
             End::Index(index) => match index.step(&self.plan, INDEX_STEP) {
@@ -428,6 +531,8 @@ fn record(path: &EntryPath, data: &PageData, files: &[FilePlace]) -> PageRecord 
         edited_by: node.edited_by.clone(),
         files: files.iter().map(file).collect(),
         content: data.content.clone(),
+        // They are written after it, one at a time.
+        threads: Vec::new(),
     }
 }
 
