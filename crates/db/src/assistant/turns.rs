@@ -226,7 +226,8 @@ impl From<NoRoom> for TurnEnd {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
     Stored,
-    /// The turn was not running any more: its conversation was deleted, or its person has left.
+    /// The turn was not running any more. Its conversation was deleted, its person has left, it was
+    /// `interrupted`, or an end was stored before: also by an earlier try whose answer never came.
     NotThere,
 }
 

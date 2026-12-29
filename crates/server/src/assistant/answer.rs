@@ -10,10 +10,14 @@
 //!
 //! Every kind of block, mark and piece of a line is decided about here by itself, so a new one is nothing in an
 //! answer until somebody has thought about it.
+//!
+//! The reader makes a character of what was written as `&#x202e;`. So the characters that no answer may have
+//! ([`may_be_written`]) are left out here once more, behind the reader, wherever text is put into an answer.
 
 use zettel_api::{
     AiBlock, AiContent, AiInline, AiMark, AiTableCell, AiTableRow, Block, BlockContent,
     CodeLanguage, Indent, Inline, LinkHref, LinkTarget, Mark, PageId, TableCell, TableRow,
+    may_be_written,
 };
 use zettel_doc::markdown::{Names, parse};
 
@@ -180,11 +184,14 @@ impl Cited<'_> {
             } => A::Quote {
                 text: self.line(text),
             },
-            B::Code { language, text } => A::Code { language, text },
+            B::Code { language, text } => A::Code {
+                language,
+                text: written(&text),
+            },
             // What a model wrote is never shown as a page would show it. It is its source, as code.
             B::Html { height: _, text } => A::Code {
                 language: CodeLanguage::try_from("html".to_owned()).ok(),
-                text,
+                text: written(&text),
             },
             B::Divider => A::Divider,
             // No model can have put a picture or a file on the server. What it calls one is words.
@@ -232,12 +239,19 @@ fn link_of(inline: &Inline) -> Option<&LinkHref> {
     })
 }
 
+/// `text` without the characters that no answer may have.
+fn written(text: &str) -> String {
+    text.chars().filter(|c| may_be_written(*c)).collect()
+}
+
 /// A line that is being put together.
 struct Line(Vec<AiInline>);
 
 impl Line {
-    /// Adds characters. Two pieces with the same look are one piece.
+    /// Adds the characters of `text` that an answer may have. All text of a line comes through here, also the
+    /// address behind a link. Two pieces with the same look are one piece.
     fn text(&mut self, text: &str, marks: &[AiMark]) {
+        let text = written(text);
         if text.is_empty() {
             return;
         }
@@ -247,11 +261,11 @@ impl Line {
         }) = self.0.last_mut()
             && look == marks
         {
-            before.push_str(text);
+            before.push_str(&text);
             return;
         }
         self.0.push(AiInline::Text {
-            text: text.to_owned(),
+            text,
             marks: marks.to_vec(),
         });
     }

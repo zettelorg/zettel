@@ -89,7 +89,7 @@ pub struct AiTurn {
     pub id: AiTurnId,
     pub question: AiQuestion,
     /// Empty while the question is `running`: it is stored when that ends. Also empty when the model said
-    /// nothing, or when the server stopped in the middle.
+    /// nothing, when the question was `interrupted`, or when its end could not be stored.
     pub answer: Vec<AiBlock>,
     pub state: AiTurnState,
     pub standing: AiTurnStanding,
@@ -122,7 +122,8 @@ pub enum AiTurnState {
     Failed {
         why: AiTurnFailure,
     },
-    /// The server stopped in the middle. Nothing of the answer is left.
+    /// The server stopped in the middle, or the question was `running` for longer than one may. Nothing of
+    /// the answer is left.
     Interrupted,
 }
 
@@ -284,7 +285,8 @@ pub struct AiBlock {
 }
 
 /// What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among
-/// these, whatever the model wrote: of those only the text is left.
+/// these, whatever the model wrote. A link is its text with the address behind it as characters, a picture
+/// its description, and HTML its source as `code`. Show all of it as characters, and follow nothing in it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AiContent {

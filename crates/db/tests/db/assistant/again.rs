@@ -1,8 +1,9 @@
 //! What of a conversation goes to a provider again, and when a question that is being answered ends.
 //!
-//! Every test has two answers from before: one for which the model read a page of the team's space, and one
-//! after it for which it read nothing, and which was written with the first one before it. The question that is
-//! running was given something of another page there.
+//! A test that starts with [`begin`] has two answers from before: one for which the model read a page of the
+//! team's space, and one after it for which it read nothing, and which was written with the first one before
+//! it. The question that is running was given something of another page there. The other tests start with a
+//! conversation in which nothing was asked, and say what they ask.
 
 use anyhow::{Context as _, Result};
 use zettel_api::{

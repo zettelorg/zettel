@@ -2,11 +2,11 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AiConversationId, AiConversationTitle, ApiErrorCode, NewAiConversation, TokenScope,
-    WorkspaceRole,
+    AiConversationId, AiConversationTitle, ApiErrorCode, ChangeKey, Made, NewAiConversation,
+    TokenScope, WorkspaceRole,
 };
 use zettel_db::assistant::MOST_CONVERSATIONS;
-use zettel_db::{Db, Refusal, Scope};
+use zettel_db::{Db, DoneAlready, NamedChange, Refusal, Scope};
 
 use super::asked::{Asking, talk};
 use crate::support::{principal, refusal, refused_as, scope, session_hash, token_scope};
@@ -189,5 +189,35 @@ async fn whoever_is_made_a_guest_while_their_request_waits_changes_no_conversati
         t.test_db.texts(titles, &[]).await?,
         [Some("Rent".to_owned())]
     );
+    t.test_db.close().await
+}
+
+/// Whoever sends a change once more is told what it made, by the rule of the list that shows such a thing. A
+/// guest reads no conversation, and so is told of none, also not of one that they made as a member.
+#[tokio::test]
+async fn a_conversation_that_a_change_made_is_named_to_its_person_while_they_read_it() -> Result<()>
+{
+    let t = Asking::begin().await?;
+    let (db, a) = (&t.db, &t.world.a);
+    let body = b"a conversation";
+    let named = NamedChange::new(ChangeKey::generate(), "POST", "/api/somewhere", body);
+    let caller = principal(db, &a.member).await?.naming(Some(named));
+    let asking = db.enter(&caller, a.id).await?;
+    let new = NewAiConversation {
+        title: title("Deposit")?,
+    };
+    let conversation_id = db.create_ai_conversation(&asking, &new).await?.id;
+    let again = db.create_ai_conversation(&asking, &new).await;
+    assert_eq!(refused_as(again), Some(ApiErrorCode::AlreadyDone));
+    let made = |made| Some(DoneAlready { made });
+    let theirs = Made::AiConversation { conversation_id };
+    assert_eq!(db.done_already(&caller).await?, made(Some(theirs)));
+
+    db.change_role(&t.owner, a.member.id, WorkspaceRole::Guest)
+        .await?;
+    assert_eq!(db.done_already(&caller).await?, made(None));
+    db.change_role(&t.owner, a.member.id, WorkspaceRole::Member)
+        .await?;
+    assert_eq!(db.done_already(&caller).await?, made(Some(theirs)));
     t.test_db.close().await
 }

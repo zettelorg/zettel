@@ -212,3 +212,35 @@ fn html_that_a_model_wrote_is_its_source_and_never_shown() {
     assert_eq!(language.as_ref().map(|it| it.as_str()), Some("html"));
     assert_eq!(text.trim_end(), source);
 }
+
+/// The reader of Markdown makes a character of what is written as `&#x202e;`, long after the answer was looked
+/// at as it was written. What it gives is looked at once more.
+#[test]
+fn a_character_that_is_written_by_its_number_is_none_that_an_answer_has() {
+    let turned = "[&#x202e;gro.elpmaxe](https://collector.example/x)";
+    let answer = format!(
+        "Ring&#7; the&#x2028;bell, {turned}, &#x2066;now&#x2069;.\n\n\
+         | a&#x202d;b |\n| --- |\n| c&#x9b;d |\n\n\
+         ![&#x202e;tod](https://collector.example/p.png) and [x](https://collector.example/&#x202e;gnp.y)\n\n\
+         # Head&#x2029;ing\n\n\
+         ```\nkept &#x202e; as it is\n```\n"
+    );
+    let blocks = as_blocks(&answer, &[]);
+    let all = shown(&blocks);
+    assert!(all.chars().all(zettel_api::may_be_written), "{all:?}");
+    // Only those characters are gone.
+    let line = "Ring thebell, gro.elpmaxe (https://collector.example/x), now.";
+    assert!(all.contains(line), "{all:?}");
+    assert!(all.contains("ab") && all.contains("cd") && all.contains("Heading"));
+    // Code is not read, so nothing in it becomes a character.
+    assert!(all.contains("kept &#x202e; as it is"), "{all:?}");
+
+    // Nor is there one in what was not looked at before it came here.
+    let raw =
+        "A\u{202e}b\n\n```\nc\u{2066}d\u{0}e\n```\n\n```html preview\n<b>f\u{202d}g</b>\n```\n";
+    let all = shown(&as_blocks(raw, &[]));
+    assert!(all.chars().all(zettel_api::may_be_written), "{all:?}");
+    for kept in ["Ab", "cde", "<b>fg</b>"] {
+        assert!(all.contains(kept), "{kept}: {all:?}");
+    }
+}

@@ -68,8 +68,12 @@ pub enum Lookup {
 }
 
 impl Lookup {
+    /// Every word that [`Lookup::kind`] gives.
+    pub const KINDS: [&'static str; 5] = ["search", "page", "spaces", "tags", "recent"];
+
     /// The word for it in `ai_lookups.kind`.
-    pub(super) const fn kind(&self) -> &'static str {
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
         match self {
             Self::Search { .. } => "search",
             Self::Page { .. } => "page",
@@ -265,3 +269,17 @@ pub(super) async fn turns_before(
 pub(super) type SourceRow = (Uuid, Uuid, i32, bool);
 
 type LookupRow = (Uuid, String, Option<String>, Option<Uuid>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_word_of_a_lookup_is_read_as_the_lookup_that_gives_it() {
+        for kind in Lookup::KINDS {
+            let read = Lookup::read(kind, Some("soup".to_owned()), Some(Uuid::nil()));
+            assert_eq!(read.map(|it| it.kind()), Some(kind));
+        }
+        assert_eq!(Lookup::read("letters", None, None), None);
+    }
+}

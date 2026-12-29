@@ -130,8 +130,8 @@ impl Db {
 
     /// By the rules of the lists that show such a thing. No two things have the same id, so it need not say
     /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite, a public link,
-    /// a token or a conversation with the assistant. A thread and a comment are for whoever reads the comments
-    /// of their page.
+    /// a token or a conversation with the assistant, and a guest has no such conversation to read. A thread and
+    /// a comment are for whoever reads the comments of their page.
     async fn sees(&self, scope: &Scope, made: Made) -> Result<bool, DbError> {
         let (is_visible,) = as_reader(
             concat!(
@@ -173,8 +173,9 @@ impl Db {
                    SELECT 1 FROM api_tokens t
                     WHERE t.workspace_id = $1 AND t.id = $5 AND t.user_id = $2 AND $6
                    UNION ALL
-                   SELECT 1 FROM ai_conversations c
+                   SELECT 1 FROM ai_conversations c CROSS JOIN me
                     WHERE c.workspace_id = $1 AND c.id = $5 AND c.user_id = $2 AND $6
+                      AND me.role <> 'guest'
                    UNION ALL
                    SELECT 1 FROM ",
                 readable_threads!("$7"),

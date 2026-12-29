@@ -13,7 +13,7 @@ use zettel_api::{
     SearchText, SpaceName, TagName, ThreadAnchor, ThreadState, TokenName, TokenScope, TokenVia,
     VersionName, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
-
+use zettel_db::assistant::Lookup;
 use zettel_test_support::fixtures::{
     AssistantWorld, BodyWorld, Comments, Imports, PageWorld, Tags, words as said,
 };
@@ -253,6 +253,10 @@ async fn enums_have_the_same_words_in_both_places() -> Result<()> {
         (
             "ai_turns_standing_check",
             known(AiTurnStanding::ALL, AiTurnStanding::as_str),
+        ),
+        (
+            "ai_lookups_kind_check",
+            Lookup::KINDS.map(str::to_owned).into(),
         ),
         (
             "comment_threads_state_check",

@@ -7,7 +7,8 @@ import type { TodoState } from "./TodoState";
 
 /**
  * What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among
- * these, whatever the model wrote: of those only the text is left.
+ * these, whatever the model wrote. A link is its text with the address behind it as characters, a picture
+ * its description, and HTML its source as `code`. Show all of it as characters, and follow nothing in it.
  */
 export type AiContent = { "type": "paragraph", text: Array<AiInline>, } | { "type": "heading", level: HeadingLevel, text: Array<AiInline>, } | { "type": "bulleted", text: Array<AiInline>, } | { "type": "numbered", 
 /**

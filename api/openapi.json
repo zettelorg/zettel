@@ -759,7 +759,7 @@
         "type": "string"
       },
       "AiContent": {
-        "description": "What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among\nthese, whatever the model wrote: of those only the text is left.",
+        "description": "What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among\nthese, whatever the model wrote. A link is its text with the address behind it as characters, a picture\nits description, and HTML its source as `code`. Show all of it as characters, and follow nothing in it.",
         "oneOf": [
           {
             "properties": {
@@ -1896,7 +1896,7 @@
         "description": "One question and its answer. `Debug` shows how much there is of it, and none of its text: an answer says what\nis on pages.",
         "properties": {
           "answer": {
-            "description": "Empty while the question is `running`: it is stored when that ends. Also empty when the model said\nnothing, or when the server stopped in the middle.",
+            "description": "Empty while the question is `running`: it is stored when that ends. Also empty when the model said\nnothing, when the question was `interrupted`, or when its end could not be stored.",
             "items": {
               "$ref": "#/components/schemas/AiBlock"
             },
@@ -2094,7 +2094,7 @@
             "type": "object"
           },
           {
-            "description": "The server stopped in the middle. Nothing of the answer is left.",
+            "description": "The server stopped in the middle, or the question was `running` for longer than one may. Nothing of\nthe answer is left.",
             "properties": {
               "state": {
                 "enum": [
