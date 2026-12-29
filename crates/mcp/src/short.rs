@@ -24,9 +24,15 @@ const FIELDS: &str = "`find_tools` has its fields.";
 
 /// Arguments that many tools have. The instructions of the server or an earlier answer say what they are for.
 const SAID_ELSEWHERE: [(&str, &str); 3] = [
-    ("consequence", "The server's line: `?` asks for it."),
+    (
+        "consequence",
+        "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+    ),
     ("continue", "The `more` of an answer."),
-    ("destination", "The server's line: `?` asks for it."),
+    (
+        "destination",
+        "Like `Read by 3 people: Family`. Omit to get it.",
+    ),
 ];
 
 /// The text and the arguments of a tool.

@@ -103,6 +103,7 @@ pub(crate) fn new(parent: ParentRef, order: PageOrder, title: &str) -> Result<Ne
         order,
         title: title.map_err(|error| DbError::Internal(error.into()))?,
         icon: None,
+        markdown: None,
     })
 }
 

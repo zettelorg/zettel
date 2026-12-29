@@ -9,7 +9,8 @@ use serde_json::{Map, Value};
 use crate::failure::Failure;
 
 /// The longest text where the definition names no limit, in characters: ids, cursors, and the line that says
-/// what a call does. The server's own lines are shorter.
+/// what a call does. The server's own lines are shorter. Whatever somebody writes has a limit in the document:
+/// `every_text_that_somebody_writes_says_how_long_it_may_be` looks for one that has not.
 const TEXT: usize = 1000;
 
 /// The longest list.

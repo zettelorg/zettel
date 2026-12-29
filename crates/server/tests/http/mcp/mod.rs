@@ -6,6 +6,7 @@ mod carry;
 mod endpoint;
 mod lines;
 mod once;
+mod one_call;
 mod readers;
 mod tag_lines;
 mod text_lines;
@@ -93,7 +94,9 @@ impl Assistant {
     pub(crate) async fn insist(&self, tool: &str, mut arguments: Value) -> Result<Told> {
         let first = self.call(tool, arguments.clone()).await?;
         match &first {
-            Told::Refused(error) if first.code() == "destination_changed" => {
+            Told::Refused(error)
+                if ["destination_needed", "destination_changed"].contains(&first.code()) =>
+            {
                 let argument = error["field"].as_str().context("no field")?;
                 arguments[argument] = error[argument].clone();
                 self.call(tool, arguments).await

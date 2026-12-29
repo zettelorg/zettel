@@ -58,7 +58,9 @@ impl Told {
     #[must_use]
     pub fn line(&self) -> Option<(&str, &str)> {
         match self {
-            Self::Refused(why) if self.code() == "destination_changed" => {
+            Self::Refused(why)
+                if ["destination_needed", "destination_changed"].contains(&self.code()) =>
+            {
                 let argument = why["field"].as_str()?;
                 Some((argument, why[argument].as_str()?))
             }
