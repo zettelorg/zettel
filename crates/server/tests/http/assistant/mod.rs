@@ -5,16 +5,14 @@ mod connections;
 mod reads;
 mod workspace;
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_ai_mock::MockModels;
 use zettel_api::{AiCheck, AiConnection, AiConnectionId, AiOverview};
 use zettel_server::{Config, SecretKey};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
+use zettel_test_support::{TestDb, until_some};
 
 use crate::support::{Answer, App};
 
@@ -82,16 +80,13 @@ impl Rig {
         let body = json!({ "model": model });
         let answer = self.as_root(Method::POST, &uri, body).await?;
         anyhow::ensure!(answer.status == 204, "{answer:?}");
-        for _ in 0..2400 {
+        until_some("the check has ended", async || {
             let overview = self.overview().await?;
             let mut connections = overview.connections.into_iter();
             let connection = connections.find(|it| it.id == id).context("it is gone")?;
-            if connection.check != AiCheck::Running {
-                return Ok(connection.check);
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        anyhow::bail!("the check does not end")
+            Ok((connection.check != AiCheck::Running).then_some(connection.check))
+        })
+        .await
     }
 }
 

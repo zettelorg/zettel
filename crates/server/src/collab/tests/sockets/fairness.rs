@@ -10,7 +10,7 @@ use anyhow::Result;
 use futures_util::future::join_all;
 use zettel_test_support::page_client::PageClient;
 
-use super::{Rig, ms};
+use super::Rig;
 use crate::Lane;
 use crate::collab::tests::store::Fate;
 
@@ -69,9 +69,8 @@ async fn typing_waits_for_nothing_that_goes_on_beside_it() -> Result<()> {
         let calls = rig.store.calls();
         calls.iter().any(|call| call.pages.contains(&stuck))
     };
-    while !is_stuck() {
-        tokio::time::sleep(ms(5)).await;
-    }
+    zettel_test_support::until("the save of the one page is stuck", async || Ok(is_stuck()))
+        .await?;
 
     // Every place on the processor for what is made in the background is taken.
     let cpu = rig.state.cpu().clone();
@@ -100,9 +99,7 @@ async fn typing_waits_for_nothing_that_goes_on_beside_it() -> Result<()> {
         anyhow::Ok(())
     };
     let typing = async {
-        while rig.test_db.texts(HOLDERS, &[]).await?.is_empty() {
-            tokio::time::sleep(ms(5)).await;
-        }
+        zettel_test_support::until_found(&rig.test_db, HOLDERS).await?;
         type_on(&mut ana, &mut ben).await?;
         is_over.store(true, Ordering::Relaxed);
         rig.test_db.run(LET_GO, &[]).await?;

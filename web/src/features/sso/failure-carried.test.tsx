@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mockApi } from "@/test/api-mock";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { settle } from "@/test/rest";
 
 import { methods } from "./testing";
 
@@ -55,7 +56,7 @@ describe("a failed sign-in of somebody who is still signed in", () => {
     const { router } = comeBack("/login");
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
     expect(screen.queryByText("Signing in again did not work")).not.toBeInTheDocument();
   });
 });

@@ -13,13 +13,16 @@ use zettel_search_eval::corpus::{Corpus, LISTS, Page, ana_can_read};
 use zettel_search_eval::texts::page_id;
 use zettel_search_eval::titles::all;
 use zettel_server::{AppState, Config, Cpu, Search};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Bodies, Fixture, TestSpace, Tree, World, paragraph};
+use zettel_test_support::{Seen, TestDb, until_within};
 
 use super::Asker;
 
 /// How many pages are written with one statement.
 const PART: usize = 2_000;
+
+/// How often a test asks whether every page is read.
+const LOOK_EVERY: Duration = Duration::from_millis(20);
 
 /// A server on the workspace, for Ana.
 pub(super) struct Library {
@@ -130,11 +133,19 @@ impl Library {
     }
 
     /// The first answer comes before all pages are read, and says so.
-    pub(super) async fn until_ready(&self) -> Result<()> {
-        while self.ana.search("plan").await?.0.index != IndexState::Ready {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        Ok(())
+    ///
+    /// Reading takes as long as the corpus is large, so the caller says how long that may be. It looks seldom,
+    /// because each look is a search beside the reading that is measured.
+    pub(super) async fn until_ready(&self, limit: Duration) -> Result<()> {
+        until_within("the index is ready", limit, LOOK_EVERY, async || {
+            let index = self.ana.search("plan").await?.0.index;
+            Ok(if index == IndexState::Ready {
+                Seen::Yes(())
+            } else {
+                Seen::NotYet(format!("{index:?}"))
+            })
+        })
+        .await
     }
 
     /// Another server takes its place.

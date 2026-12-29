@@ -23,6 +23,7 @@ mod browser;
 pub mod container;
 mod cookies;
 mod db_name;
+mod door;
 pub mod fixtures;
 mod lost;
 pub mod open_page;
@@ -35,6 +36,7 @@ pub mod socket;
 mod template;
 mod test_db;
 pub mod trilium;
+mod until;
 
 pub use browser::{Browser, lines};
 pub use cookies::Cookies;
@@ -45,6 +47,10 @@ pub use page_client::PageClient;
 pub use proxy::Proxy;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template, migrations};
 pub use test_db::{TestDb, unreachable_pool};
+pub use until::{
+    AS_LONG_AS_IT_TAKES, Seen, passes, patience, until, until_equal, until_found, until_seen,
+    until_some, until_within, wait_until,
+};
 
 /// Environment variable holding the admin connection URL (a superuser, or a
 /// role with `CREATEDB`, connected to a maintenance database such as

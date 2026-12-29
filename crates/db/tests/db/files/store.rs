@@ -1,13 +1,12 @@
 //! Bytes in and out of the store.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
 use futures_util::future::join_all;
 use futures_util::{StreamExt as _, stream};
 use zettel_db::DbError;
 use zettel_db::files::{ByteRange, CHUNK_BYTES, PutError};
+use zettel_test_support::until_found;
 
 use super::support::{
     Stage, content, name, put, read, stored, with_connections, with_one_connection,
@@ -112,9 +111,7 @@ async fn a_slow_sender_holds_no_connection() -> Result<()> {
     let sent = blob.store().put(blob, first.chain(stream::pending()));
     let others = async {
         let is_there = "SELECT 'here' FROM blob_chunks WHERE seq = 0 AND octet_length(data) > 9999";
-        while stage.test_db.texts(is_there, &[]).await?.is_empty() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        until_found(&stage.test_db, is_there).await?;
         db.ping().await?;
         anyhow::Ok(())
     };

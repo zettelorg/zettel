@@ -1,7 +1,5 @@
 //! A server that does what there is to do for imports, when a test wants it to.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -14,8 +12,8 @@ use zettel_api::{
 use zettel_db::Db;
 use zettel_db::body::{ServerLock, Writer, start};
 use zettel_server::{AppState, Config, Cpu, run_imports};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
+use zettel_test_support::{TestDb, until_equal, until_some};
 
 use crate::support::{Answer, App};
 
@@ -131,29 +129,20 @@ impl Stage {
 
     /// Waits until `sql` counts so many.
     pub(super) async fn comes_to(&self, sql: &'static str, expected: usize) -> Result<()> {
-        for _ in 0..2_000 {
-            if self.count(sql).await? == expected {
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        anyhow::bail!("it never comes to {expected}: {sql}")
+        until_equal(sql, &expected, async || self.count(sql).await).await
     }
 
     /// Waits until the import does nothing more by itself.
     pub(super) async fn settled(&self, who: &Actor, import: ImportId) -> Result<ImportStatus> {
-        for _ in 0..4_000 {
+        until_some("the import does nothing more by itself", async || {
             let status = self.import(who, import).await?.status;
             let is_busy = matches!(
                 status,
                 ImportStatus::Uploading | ImportStatus::Analysing | ImportStatus::Running { .. }
             );
-            if !is_busy {
-                return Ok(status);
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        anyhow::bail!("the import goes on for ever")
+            Ok((!is_busy).then_some(status))
+        })
+        .await
     }
 
     pub(super) async fn ready(

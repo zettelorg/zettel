@@ -7,8 +7,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncRead, BufReader};
 use tokio::process::Child;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
-
-use crate::until::patience;
+use zettel_test_support::patience;
 
 /// Both outputs of a running program, in the order in which they arrive.
 #[derive(Debug)]

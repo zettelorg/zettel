@@ -26,14 +26,14 @@ mod trace;
 mod work;
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{AccessLevel, ParentRef};
 use zettel_db::Db;
 use zettel_db::body::{Started, start};
 use zettel_test_support::fixtures::{PageWorld, Tree, World};
-use zettel_test_support::{Proxy, TestDb};
+use zettel_test_support::{Proxy, Seen, TestDb, until_seen};
 
 use crate::support::scope;
 use case::Case;
@@ -130,16 +130,13 @@ impl Server {
 
 /// Tries until it works: a connection may just have been broken, or Postgres is starting.
 async fn again<T>(attempt: impl AsyncFn() -> Result<T>) -> Result<T> {
-    let began = Instant::now();
-    loop {
-        match attempt().await {
-            Ok(done) => return Ok(done),
-            Err(error) if began.elapsed() > Duration::from_secs(40) => {
-                return Err(error.context("for 40 s"));
-            }
-            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
-        }
-    }
+    until_seen("it works again", async || {
+        Ok(match attempt().await {
+            Ok(done) => Seen::Yes(done),
+            Err(error) => Seen::NotYet(format!("{error:#}")),
+        })
+    })
+    .await
 }
 
 fn number(name: &str, otherwise: u64) -> Result<u64> {

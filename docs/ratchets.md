@@ -13,7 +13,8 @@ All of them live in `crates/xtask` and run through mise:
 | `mise run ratchet:suppressions` | per-file lint-suppression count may only fall                |
 | `mise run ratchet:pins`         | toolchain pins and the supply-chain soak agree across files  |
 | `mise run ratchet:sql`          | runtime strings become SQL in named files, checks at COMMIT  |
-| `mise run ratchet`              | all five                                                     |
+| `mise run ratchet:waits`        | no test waits a fixed time for something else                |
+| `mise run ratchet`              | all six                                                      |
 | `mise run ratchet:test`         | the ratchets' own unit tests                                 |
 | `mise run ci:parity`            | `ci.yaml` and `[tasks.ci].depends` run the same set of gates |
 
@@ -31,7 +32,7 @@ missing file, an unparseable config). A layout error is never treated as a pass.
 
 ## The shared rules for frozen exceptions
 
-`lines`, `complexity` and `suppressions` share one policy (`crates/xtask/src/ratchet/frozen.rs`).
+`lines`, `complexity`, `suppressions` and `waits` share one policy (`crates/xtask/src/ratchet/frozen.rs`).
 An entry is `Frozen { key, value, reason }`, and **the only passing state for a frozen entry is
 "over the cap and exactly at its frozen number"**. Everything else fails:
 
@@ -54,8 +55,9 @@ ceiling.
 **Why stale fails.** An entry that outlives its fix would let the next change push that file back
 over the cap without anyone noticing.
 
-All exception lists **ship empty**. Keep them that way where you can. Adding an entry should be
-rare enough that a reviewer asks about it.
+All exception lists **ship empty**, but for the two of `waits`, which hold what was there before
+that gate. Keep them that way where you can. Adding an entry should be rare enough that a reviewer
+asks about it.
 
 Each scan also has a floor. A scan that finds fewer files than that is treated as broken (wrong
 root, broken git listing), not as clean. That stops the gate passing when it has checked nothing.
@@ -202,6 +204,28 @@ the same pin:
   `String`, `Box` or `Vec` passes for a literal.
 - **For reviewers:** a string built at run time and kept in a `static` `OnceLock` or `LazyLock` is a
   `&'static str` as well, and no gate sees it. Look for one that ends up in a query.
+
+## `ratchet:waits`
+
+- **Measures:** every fixed wait in test code, for each file, and the cap is zero. In Rust that is a call of
+  `sleep` or `sleep_until`, Postgres' `pg_sleep` in a statement included. In TypeScript and JavaScript it is
+  Playwright's `waitForTimeout`, a timer that a promise waits for and that is set for longer than no time, and a
+  call of `pause(…)`. A promise goes from the line with `new Promise` to the next line that is indented no further.
+  A timer outside of one only runs something later, and nobody waits there: a timer that lets go of something which a
+  test waits for by another way is not seen, so do not write one. Lines that are comments are skipped, and so is the
+  deadline of a test (`test.setTimeout`).
+- **Test code** is what never ships: `crates/e2e`, `crates/test-support`, the mocks, every `tests` folder and
+  `*_tests.rs`, in a source file what follows `#[cfg(test)]` and its `mod`, and in `web/` the folders `e2e`,
+  `tooling` and `src/test`, every `*.test.*` and `*.spec.*`, and the helpers of tests: a folder `testing`, and a
+  file `testing.*` or `*-testing.*`.
+- **Two lists** in `crates/xtask/src/ratchet/waits_kept.rs`, each with exact numbers and a reason. `ALLOWED` is
+  short: the passing of real time is what is tested there, or it is the one helper that looks again after a moment.
+  `OWED` is what has not been turned into a wait for the thing itself yet. A file may have what both say together,
+  and not one more or fewer: the [shared rules](#the-shared-rules-for-frozen-exceptions) hold for that sum. Unlike
+  the other lists, these two did not start empty.
+- **Updating:** a new wait fails with what to use instead ([How a test waits](testing.md#how-a-test-waits)). When
+  a wait goes, lower the number in the same commit, or take the entry out. `OWED` only gets shorter, and nothing is
+  added to `ALLOWED` to get a red gate through.
 
 ## `ci:parity`
 

@@ -8,6 +8,7 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { aNode } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
 import { aPage, P } from "@/test/workspace";
+import { settle } from "@/test/rest";
 import { UiProvider } from "@/ui";
 
 import { refusalOf, tidy } from "./other-names";
@@ -167,7 +168,7 @@ describe("the other names of a page", () => {
       expect(waiting[1]?.names).toEqual(["Three", "Four"]);
       waiting[1]?.answer();
       // The page itself still says four names: the server's answer is what counts.
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settle();
       expect(listed()).toEqual(["Three", "Four"]);
     });
 

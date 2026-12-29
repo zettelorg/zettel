@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use zettel_test_support::until;
 
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -177,9 +178,11 @@ async fn two_that_make_one_profile_do_not_mix_it() {
     let (first, late) = (Arc::clone(&home), line(&slow));
     let mut work = JoinSet::new();
     work.spawn(async move { first.run_with(&late, &token()).await });
-    while slow.seen().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    until("the slow server is asked", async || {
+        Ok(!slow.seen().is_empty())
+    })
+    .await
+    .unwrap();
     home.run_with(&line(&quick), &token()).await.printed();
     gate.add_permits(1);
     let ran = work.join_next().await.unwrap().unwrap();
@@ -199,9 +202,11 @@ async fn a_logout_leaves_a_newer_session() {
     let leaving = Arc::clone(&home);
     let mut work = JoinSet::new();
     work.spawn(async move { leaving.run("logout").await });
-    while server.seen().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    until("the server is asked", async || {
+        Ok(!server.seen().is_empty())
+    })
+    .await
+    .unwrap();
     home.run_with(&sign_in(&server, ""), "x").await.printed();
     gate.add_permits(1);
     let ran = work.join_next().await.unwrap().unwrap();

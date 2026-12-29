@@ -3,15 +3,14 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{PageId, SearchResponse, WorkspaceId};
 use zettel_db::{ClientInfo, Db, Scope, SecretHash, SessionSecret};
 use zettel_index::Index;
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Bodies, PageWorld, Tree, World, paragraph};
+use zettel_test_support::{TestDb, until_equal};
 
 use super::desk::{Desk, Open};
 use super::flow;
@@ -131,14 +130,9 @@ impl Stage {
     /// Waits until the index has every page, as far as its keeper knows.
     pub(super) async fn settle(&self) -> Result<()> {
         let desk = self.search().desk(self.workspace());
-        for _ in 0..600 {
-            if self.lacks().await? == 0 {
-                desk.whole().await.ok().context("it was closed")?;
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        anyhow::bail!("the index still lacks {}", self.lacks().await?)
+        until_equal("the index lacks no page", &0, async || self.lacks().await).await?;
+        desk.whole().await.ok().context("it was closed")?;
+        Ok(())
     }
 
     /// The index as the member gets it.

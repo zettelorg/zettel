@@ -18,7 +18,6 @@ pub mod shipped;
 mod site;
 mod stage;
 mod tap;
-mod until;
 mod wire;
 mod words;
 
@@ -32,6 +31,6 @@ pub use server::{Server, Settings};
 pub use site::Site;
 pub use stage::{Stage, rounds};
 pub use tap::{Asked, Came, Connection, Moment, Tap};
-pub use until::{until, until_found};
 pub use wire::{Fault, Wire};
 pub use words::{password, secret_in, typed};
+pub use zettel_test_support::{until, until_found};

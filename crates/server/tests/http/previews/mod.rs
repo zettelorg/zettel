@@ -22,8 +22,8 @@ use zettel_db::Db;
 use zettel_fetch::{Allowed, Fetcher, Rules, Schemes};
 use zettel_fetch_mock::{Internet, Reply};
 use zettel_server::{AppState, Config, LinkPreviews, run_previews};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
+use zettel_test_support::{TestDb, until_some};
 
 use crate::support::{Answer, App};
 
@@ -143,16 +143,13 @@ impl Stage {
 
     /// The preview of a link once the server is done with it.
     async fn done(&self, page: PageId, href: &str) -> Result<LinkPreview> {
-        for _ in 0..1500 {
+        until_some("the server is done with the link", async || {
             let previews = self.seen(&self.world.a.member, page).await?;
             let found = previews.into_iter().find(|it| it.href.as_str() == href);
             let found = found.context("nobody has asked")?;
-            if found.state != LinkPreviewState::Waiting {
-                return Ok(found);
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        anyhow::bail!("{href} waits for ever")
+            Ok((found.state != LinkPreviewState::Waiting).then_some(found))
+        })
+        .await
     }
 
     async fn fetch(&self, page: PageId, href: &str) -> Result<LinkPreview> {

@@ -1,9 +1,7 @@
 //! The server for a case that changes what is on a page.
 
-use std::time::Duration;
-
 use anyhow::Result;
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, until};
 
 use crate::support::App;
 
@@ -25,8 +23,9 @@ pub(super) async fn app_for(op: &str, db: &TestDb) -> Result<App> {
     db.run("DELETE FROM page_doc_unseen", &[]).await?;
     let app = App::with_rooms(db).await?;
     // Nor may the rest that a server finds undone when it starts.
-    while !(app.state()?.db().bodies_behind(None, 1).await?).is_empty() {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until("the server has settled what it found undone", async || {
+        Ok(app.state()?.db().bodies_behind(None, 1).await?.is_empty())
+    })
+    .await?;
     Ok(app)
 }

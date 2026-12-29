@@ -79,13 +79,11 @@ impl Slow {
 
     /// Waits until exactly `count` requests have reached the handler.
     async fn has(&self, count: usize) -> Result<()> {
-        let reached = async {
-            while self.entered.load(Ordering::SeqCst) < count {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        };
-        let limit = Duration::from_secs(5);
-        let reached = tokio::time::timeout(limit, reached).await;
+        let reached =
+            zettel_test_support::until("the requests have reached the handler", async || {
+                Ok(self.entered.load(Ordering::SeqCst) >= count)
+            })
+            .await;
         // Nobody else comes.
         tokio::time::sleep(Duration::from_millis(100)).await;
         let entered = self.entered.load(Ordering::SeqCst);

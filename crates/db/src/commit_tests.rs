@@ -7,17 +7,20 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use zettel_test_support::fixtures::PageWorld;
-use zettel_test_support::{Proxy, TestDb};
+use zettel_test_support::{Proxy, TestDb, until_found};
 
 use super::commit::LIMIT_BEFORE_COMMIT;
 use super::tests::{
-    A_MOMENT, PATIENCE, Trigger, mark, marked, next, on_commit, rename, scope, workspace_name,
-    world,
+    PATIENCE, Trigger, mark, marked, next, on_commit, rename, scope, workspace_name, world,
 };
 use super::*;
 use crate::Db;
 use crate::connect::connect;
 use crate::once::Unnamed;
+
+/// A session that Postgres has a `COMMIT` of, and no answer to it yet.
+const IN_A_COMMIT: &str = "SELECT pid::text FROM pg_stat_activity
+  WHERE datname = current_database() AND query = 'COMMIT' AND state = 'active'";
 
 /// Renames workspace A in a transaction whose commit stalls.
 async fn stalling_commit(test_db: &TestDb, db: &Db, owner: &Scope) -> Result<WorkspaceTx> {
@@ -86,7 +89,8 @@ async fn a_commit_whose_connection_breaks_resyncs_twice() -> Result<()> {
     let mut signals = db.signals();
     let mut commits = JoinSet::new();
     commits.spawn(tx.commit());
-    tokio::time::sleep(A_MOMENT).await;
+    // In the middle of the `COMMIT`, which the trigger holds up for longer than anybody waits.
+    until_found(&test_db, IN_A_COMMIT).await?;
     sqlx::query("SELECT pg_terminate_backend($1)")
         .bind(backend)
         .execute(test_db.pool())
@@ -225,13 +229,15 @@ async fn a_connection_that_goes_silent_resyncs_twice_and_is_closed() -> Result<(
     let db = Db::from_pool(connect(proxy.options(), 2).await?);
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let mut signals = db.signals();
-    on_commit(&test_db, Trigger::Slow).await?;
+    on_commit(&test_db, Trigger::Held).await?;
     let mut tx = db.write_in(&owner).await?;
     rename(&mut tx, "Landed").await?;
     let mut commits = JoinSet::new();
     commits.spawn(tx.commit());
-    tokio::time::sleep(A_MOMENT).await;
+    // In the middle of the `COMMIT`: Postgres has it, and has not answered.
+    test_db.until_at_door(1).await?;
     proxy.silence();
+    test_db.open_door().await?;
 
     let answer = commits.join_next().await.context("no task")??;
     assert!(

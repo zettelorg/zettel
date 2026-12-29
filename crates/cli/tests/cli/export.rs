@@ -4,7 +4,8 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::pin::pin;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use zettel_test_support::wait_until;
 
 use axum::body::Body;
 use axum::http::{StatusCode, header};
@@ -14,8 +15,6 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
-
-use zettel_test_support::shell::PATIENCE;
 
 use crate::support::{Fake, Home, ID, error, token};
 
@@ -253,14 +252,13 @@ fn waiting_at(address: &str) -> Home {
 /// Waits until the archive is being written, and says what it is called meanwhile.
 #[track_caller]
 fn part_in(home: &Home) -> String {
-    let until = Instant::now() + PATIENCE;
-    loop {
-        if let Some(part) = files(home).into_iter().find(|name| name.ends_with(".part")) {
-            return part;
-        }
-        assert!(Instant::now() < until, "nothing is being written");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let part = || files(home).into_iter().find(|name| name.ends_with(".part"));
+    wait_until(
+        "something is being written",
+        || part().is_some(),
+        || format!("{:?}", files(home)),
+    );
+    part().expect("it is gone again")
 }
 
 /// Whoever ends the program while the archive comes in, with Ctrl-C or otherwise, finds nothing of it.
