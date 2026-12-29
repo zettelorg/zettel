@@ -61,6 +61,11 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   however long it is, and fails if they never end. It does not follow a timer of some length: for that, fake the
   clock. In Rust, wait for what would have come after the thing, such as the end of the task that would have done it.
   Then break the code once and see the test fail: a look that comes too early is green for ever.
+- **For a place:** a browser test that presses the mouse on a handle first waits, by name, for whatever still moves
+  that handle, such as a block that has yet to say how high it is. Then it brings the pointer there with `hover()`,
+  which waits until the handle stands still and is what the pointer meets (`pull` and `dragBlock` in
+  `web/e2e/blocks-page.ts`). A place that was read a moment earlier is where the handle was. The browser tests ask for
+  less motion, and the app gives a transition no time at all then, so what has changed is measured as it stays.
 
 A test whose subject is real time, such as a pause that the operating system must see, keeps its wait. It is in
 `ALLOWED` in `crates/xtask/src/ratchet/waits_kept.rs` with what it buys. `OWED` in that file is what has not been turned
