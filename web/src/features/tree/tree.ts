@@ -40,8 +40,9 @@ export function useTree(): TreeState {
 }
 
 /**
- * Keeps `page` in the tree while the caller is on screen. The screen of a page needs it: a row of
- * a database is in the tree only as long as somebody shows it.
+ * Has the tree hold `page` and the pages above it. The screen of a page needs it: no reading of
+ * the tree brings a row of a database, so the tree asks for the one that is shown. It stays there
+ * when the caller is gone.
  */
 export function useInTree(page: PageId): void {
   const store = use(LiveTree)?.store ?? idle;

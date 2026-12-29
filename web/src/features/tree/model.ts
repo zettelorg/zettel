@@ -111,8 +111,8 @@ class Model implements Tree {
 
   /**
    * A database lists nothing below it. Its rows are pages, but it shows them itself, a part at a
-   * time, and the tree holds none of them but the one that is open: listed here, that one would
-   * stand alone below the database wherever pages are listed.
+   * time, and the tree holds only those that a screen showed: listed here, those few would stand
+   * below the database as if they were all, wherever pages are listed.
    */
   childrenOf(parent: TreeParent): readonly PageNode[] {
     if (parent.in === "page" && this.byId.get(parent.page_id)?.kind === "database") return none;
