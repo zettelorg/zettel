@@ -8,6 +8,7 @@ use zettel_api::{
 };
 use zettel_server::{Cpu, Lane};
 use zettel_test_support::trilium::{TriliumNote, everything, export, picture};
+use zettel_test_support::until_found;
 
 use super::support::Stage;
 
@@ -405,20 +406,26 @@ async fn an_import_survives_every_connection_that_breaks() -> Result<()> {
         .await?;
     let on_their_way = "SELECT least(count(*), 1)::text FROM blobs WHERE state = 'uploading'";
     // Nobody gets at the bytes until whoever reads there is cut off.
-    let break_the_reader = "DO $$ DECLARE reader INT; BEGIN
+    let hold = "DO $$ BEGIN
            LOCK TABLE blob_chunks IN ACCESS EXCLUSIVE MODE;
-           FOR moment IN 1..2000 LOOP
-             PERFORM pg_sleep(0.005), pg_stat_clear_snapshot();
-             SELECT pid INTO reader FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock'
-                AND query LIKE '%SELECT%FROM blob_chunks%';
-             EXIT WHEN reader IS NOT NULL;
-           END LOOP;
-           PERFORM pg_terminate_backend(reader);
+           PERFORM wait_at_door();
          END $$";
+    let cut = "SELECT pg_terminate_backend(pid)::text FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+                  AND query LIKE '%SELECT%FROM blob_chunks%'";
     for _ in 0..3 {
         stage.comes_to(on_their_way, 1).await?;
-        stage.test_db.run(break_the_reader, &[]).await?;
+        stage.test_db.shut_door().await?;
+        let holding = async {
+            stage.test_db.run(hold, &[]).await?;
+            anyhow::Ok(())
+        };
+        let cutting = async {
+            stage.test_db.until_at_door(1).await?;
+            until_found(&stage.test_db, cut).await?;
+            stage.test_db.open_door().await
+        };
+        tokio::try_join!(holding, cutting)?;
     }
     let done = stage.settled(member, import).await?;
     let ImportStatus::Done { outcome, .. } = &done else {

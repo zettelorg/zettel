@@ -38,6 +38,26 @@
     min-width: 0;
   }
 
+  /* A line that is one link, shown as something else. What shows it stands above the line, which is
+     to be seen while the caret is in it. Until that is drawn, and where it draws nothing of the link
+     itself, the line is the link, and what is said about it stands below. */
+  .ProseMirror > .blk[data-shows] {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .blk[data-shows] > .blk-text {
+    flex: none;
+  }
+
+  .blk[data-shows] > .blk-link:not(:has(> .blk-link-drawn)) {
+    order: 1;
+  }
+
+  .blk[data-shows][data-line-closed]:has(> .blk-link > .blk-link-drawn) > .blk-text {
+    display: none;
+  }
+
   /* What an empty block is for. A paragraph says it only where the caret is. */
   .blk[data-empty] > .blk-text::before {
     content: attr(data-placeholder);

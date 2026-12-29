@@ -94,7 +94,7 @@ async fn kill(test_db: &TestDb, tx: &mut WorkspaceTx) -> Result<()> {
 async fn a_commit_without_an_answer_is_done_when_somebody_asks_again() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let owner = owner(&db, &world, ChangeKey::generate()).await?;
-    on_commit(&test_db, Trigger::Stall).await?;
+    on_commit(&test_db, Trigger::Held).await?;
     let mut first = db.write_in(&owner).await?;
     rename(&mut first, "Stalled").await?;
     let answer = first.commit().await;
@@ -103,8 +103,13 @@ async fn a_commit_without_an_answer_is_done_when_somebody_asks_again() -> Result
         "{answer:?}"
     );
     // Its name is stored first, so it waits for that and not only for the workspace.
-    let again = another(&db).write_in(&owner).await.err();
-    let again = again.context("it was let in")?;
+    let asks = another(&db);
+    let (again, waited) = tokio::join!(asks.write_in(&owner), async {
+        test_db.until_waiting(1).await?;
+        test_db.open_door().await
+    });
+    waited?;
+    let again = again.err().context("it was let in")?;
     assert_eq!(code(&again), Some(ApiErrorCode::AlreadyDone), "{again:?}");
     assert_eq!(workspace_name(&db, world.a.id).await?, "Stalled");
     test_db.close().await

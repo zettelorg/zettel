@@ -24,6 +24,10 @@ use tokio::sync::broadcast::Receiver;
 use zettel_api::{ApiErrorCode, McpWrites, TokenReach, UserId, WorkspaceId};
 use zettel_db::{Committed, DbError, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{
+    AssistantWorld, BodyWorld, CommentWorld, DatabaseWorld, Fixture, ImportWorld, PageWorld,
+    TagWorld,
+};
 
 use crate::support::token_scope;
 
@@ -55,6 +59,20 @@ pub(crate) async fn log(db: &TestDb, workspace: WorkspaceId) -> Result<Vec<Strin
         )
         .await?;
     Ok(lines.into_iter().flatten().collect())
+}
+
+/// Pages with text, files, tags and comments, databases with rows, columns and views, an import, the assistant and
+/// a conversation with it: for a test that needs a row of the workspace in every table.
+pub(crate) async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
+    let pages = PageWorld::create(db, workspace).await?;
+    BodyWorld::create(db, workspace, &pages).await?;
+    TagWorld::create(db, workspace, &pages).await?;
+    CommentWorld::create(db, workspace, &pages).await?;
+    DatabaseWorld::create(db, workspace, &pages).await?;
+    ImportWorld::create(db, workspace, &pages).await?;
+    AssistantWorld::create(db, workspace).await?;
+    AssistantWorld::talk(db, workspace, &workspace.member, pages.child).await?;
+    Ok(pages)
 }
 
 /// Every table that has rows of workspaces, and those of this one, as text. The tables come from the

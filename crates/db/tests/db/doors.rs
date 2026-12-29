@@ -8,18 +8,21 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
-/// The files of this crate without their tests, by their path in `src/`.
-pub(crate) fn sources() -> Result<Vec<(String, String)>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut open = vec![root.clone()];
+/// The files of Rust below `root` without their tests, by their path below `named_from`. One is left out only
+/// if it is certainly a test: one more that is read is a test that fails, one fewer is a rule with a hole.
+fn sources_below(root: &Path, named_from: &Path) -> Result<Vec<(String, String)>> {
+    let mut open = vec![root.to_path_buf()];
     let mut found = Vec::new();
     while let Some(at) = open.pop() {
         for entry in fs::read_dir(&at)? {
             let path = entry?.path();
-            let name = path.strip_prefix(&root)?.to_string_lossy().into_owned();
+            let name = path
+                .strip_prefix(named_from)?
+                .to_string_lossy()
+                .into_owned();
             if path.is_dir() {
                 open.push(path);
-            } else if !name.ends_with("tests.rs") {
+            } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
                 let text = fs::read_to_string(&path).with_context(|| name.clone())?;
                 let code = text.split("\nmod tests {").next().unwrap_or_default();
                 let code = code
@@ -29,7 +32,31 @@ pub(crate) fn sources() -> Result<Vec<(String, String)>> {
             }
         }
     }
+    Ok(found)
+}
+
+/// The files of this crate without their tests, by their path in `src/`.
+pub(crate) fn sources() -> Result<Vec<(String, String)>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let found = sources_below(&root, &root)?;
     assert!(found.len() > 60, "too few files: {}", found.len());
+    Ok(found)
+}
+
+/// The same of every crate, by their path in `crates/`. The tests of a crate that are beside its `src/` are
+/// not among them.
+pub(crate) fn sources_of_all() -> Result<Vec<(String, String)>> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .context("a crate is in a folder")?;
+    let mut found = Vec::new();
+    for entry in fs::read_dir(crates)? {
+        let src = entry?.path().join("src");
+        if src.is_dir() {
+            found.extend(sources_below(&src, crates)?);
+        }
+    }
+    assert!(found.len() > 600, "too few files: {}", found.len());
     Ok(found)
 }
 
@@ -131,7 +158,13 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
     let found: BTreeSet<_> = found.map(|(name, _)| name).collect();
     assert_eq!(
         found,
-        set(["body/agree.rs", "files/upload.rs", "imports/upload.rs"])
+        set([
+            // Asking before each call to a provider, for a question whose beginning was the change.
+            "assistant/turns.rs",
+            "body/agree.rs",
+            "files/upload.rs",
+            "imports/upload.rs",
+        ])
     );
     Ok(())
 }
@@ -157,11 +190,18 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         }
     }
     let listed = set([
+        // The server ends a question that somebody asked: one statement that finds it running, and the second
+        // one finds it ended, whichever of the two it was. At its start it says the same of all that a server
+        // before it left running.
+        "assistant/turns.rs: end_ai_turn",
+        "assistant/turns.rs: fail_ai_turn",
+        "assistant/turns.rs: interrupt_ai_turns",
+        // What a call to a provider took beforehand is put right once, by a value that only that call has.
+        "assistant/usage.rs: settle_ai_usage",
         // The bytes of a file on its way, or of one that is gone. They count for nothing before
         // `finish_upload`, which is the change and has its name.
-        "files/dropped.rs: delete_dropped_chunks",
         "files/incoming.rs: give_up",
-        "files/pg_chunks.rs: delete",
+        "files/pg_chunks.rs: delete_part",
         "files/pg_chunks.rs: insert",
         // The server at its start, before anybody can ask it for something.
         "identity/setup.rs: replace_setup_token",
@@ -178,6 +218,8 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "imports/pages.rs: count_new_pages",
         "imports/record.rs: clear_import_record",
         "imports/upload.rs: end_interrupted_uploads",
+        // The server thins what people were told long ago. Nobody asks for it, and the second time finds less.
+        "inbox/thin.rs: thin_by",
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",
         "personal.rs: record_visit_once",

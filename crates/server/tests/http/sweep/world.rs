@@ -5,7 +5,10 @@ use std::ops::Deref;
 
 use anyhow::{Result, ensure};
 use axum::http::header;
-use zettel_api::{ApiTokenSecret, CommentId, ThreadId, VersionId};
+use zettel_api::{
+    AiConversationId, ApiTokenSecret, CommentId, NotificationId, NotificationKind, PageId,
+    ThreadId, VersionId,
+};
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
@@ -13,7 +16,8 @@ use zettel_test_support::fixtures::{
     ImportWorld, Imports, PageWorld, PublicWorld, TagWorld, paragraph, words,
 };
 
-use crate::support::Call;
+use crate::public::keep_address;
+use crate::support::{App, Call};
 
 /// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
 /// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags`, `databases`, `imports`,
@@ -41,6 +45,9 @@ pub(super) struct World {
     imports_of_b: ImportWorld,
     pub(super) assistant: AssistantWorld,
     assistant_of_b: AssistantWorld,
+    /// Of the member, with one question that was answered from `child`.
+    pub(super) conversation: AiConversationId,
+    conversation_of_b: AiConversationId,
     /// Beside `pages`, and by a link for everybody.
     pub(super) public: Public,
     public_of_b: Public,
@@ -49,6 +56,8 @@ pub(super) struct World {
     comments_of_b: CommentWorld,
     pub(super) talk: Talk,
     talk_of_b: Talk,
+    pub(super) told: Told,
+    told_of_b: Told,
 }
 
 /// A thread on `child`, where a program for the space may write: whoever owns both workspaces began it, and the
@@ -58,6 +67,55 @@ pub(super) struct Talk {
     pub(super) thread: ThreadId,
     /// By the owner of both workspaces, whom the tokens of the sweep belong to.
     pub(super) first: CommentId,
+    /// By the member.
+    answer: CommentId,
+}
+
+/// What whoever owns both workspaces was told, and has not read: of `shared` and of `restricted` first, which are
+/// not in the space `team`, and then of `child`, which is. Everybody else was told of that one too.
+#[derive(Debug, Clone)]
+pub(super) struct Told {
+    about: Vec<(PageId, NotificationId)>,
+}
+
+impl Told {
+    async fn create(
+        db: &TestDb,
+        (workspace, both): (&Fixture, &Actor),
+        pages: &PageWorld,
+        (said, talk): (&CommentWorld, &Talk),
+    ) -> Result<Self> {
+        let comments = Comments::new(db, workspace);
+        let member = &workspace.member;
+        let (shared, restricted, child) = (pages.shared, pages.restricted, pages.child);
+        let (thread, first) = comments
+            .thread(shared, member, &words("Is this the final list?"))
+            .await?;
+        let mut about = Vec::new();
+        for (kind, at) in [
+            (NotificationKind::PageComment, (shared, thread, first)),
+            (
+                NotificationKind::CommentMention,
+                (restricted, said.secret, said.secret_comment),
+            ),
+            (NotificationKind::Reply, (child, talk.thread, talk.answer)),
+        ] {
+            let told = comments.tell(at, both, kind, member).await?;
+            about.push((at.0, told));
+        }
+        let at = (child, talk.thread, talk.answer);
+        for other in [&workspace.owner, &workspace.admin, &workspace.guest] {
+            let kind = NotificationKind::CommentMention;
+            comments.tell(at, other, kind, member).await?;
+        }
+        Ok(Self { about })
+    }
+
+    /// The notification about a page, or one that there is not.
+    pub(super) fn of(&self, page: PageId) -> NotificationId {
+        let found = self.about.iter().find(|(about, _)| *about == page);
+        found.map_or_else(NotificationId::generate, |(_, told)| *told)
+    }
 }
 
 impl Talk {
@@ -73,10 +131,14 @@ impl Talk {
             .thread(child, both, &words("Is the budget final?"))
             .await?;
         let member = &workspace.member;
-        comments
+        let answer = comments
             .answer((child, thread), member, &words("Not before Friday."))
             .await?;
-        Ok(Self { thread, first })
+        Ok(Self {
+            thread,
+            first,
+            answer,
+        })
     }
 }
 
@@ -116,13 +178,43 @@ impl Deref for World {
 }
 
 impl World {
+    /// The member's link of the restricted page gets an address that the server keeps, in both workspaces, so
+    /// that the route which shows it again has one to show. The links of the open page keep theirs from the
+    /// fixture, of which nothing is kept.
+    async fn keep_an_address(&mut self, db: &TestDb) -> Result<()> {
+        let app = App::new(db);
+        let (a, b) = (self.people.a.clone(), self.people.b.clone());
+        for (workspace, page, public) in [
+            (&a, self.pages.restricted, &mut self.public),
+            (&b, self.pages_of_b.restricted, &mut self.public_of_b),
+        ] {
+            let link = (page, public.0.restricted_link);
+            let secret = keep_address(&app, workspace, &workspace.member, link).await?;
+            public.0.restricted_secret = secret;
+        }
+        Ok(())
+    }
+
     /// Fills an empty database. The owner of both workspaces has full access to everything in either,
     /// so when they are refused, it is because an id is from the other one.
     pub(super) async fn create(db: &TestDb) -> Result<Self> {
         let people = fixtures::World::create(db).await?;
         let pages = PageWorld::create(db, &people.a).await?;
         let pages_of_b = PageWorld::create(db, &people.b).await?;
-        let world = Self {
+        let assistant = AssistantWorld::create(db, &people.a).await?;
+        let assistant_of_b = AssistantWorld::create(db, &people.b).await?;
+        let (member, member_of_b) = (&people.a.member, &people.b.member);
+        let comments = CommentWorld::create(db, &people.a, &pages).await?;
+        let comments_of_b = CommentWorld::create(db, &people.b, &pages_of_b).await?;
+        let talk = Talk::create(db, &people.a, &pages, &people.both).await?;
+        let talk_of_b = Talk::create(db, &people.b, &pages_of_b, &people.both).await?;
+        let (in_a, in_b) = ((&people.a, &people.both), (&people.b, &people.both));
+        let mut world = Self {
+            conversation: AssistantWorld::talk(db, &people.a, member, pages.child).await?,
+            conversation_of_b: AssistantWorld::talk(db, &people.b, member_of_b, pages_of_b.child)
+                .await?,
+            told: Told::create(db, in_a, &pages, (&comments, &talk)).await?,
+            told_of_b: Told::create(db, in_b, &pages_of_b, (&comments_of_b, &talk_of_b)).await?,
             bodies: BodyWorld::create(db, &people.a, &pages).await?,
             bodies_of_b: BodyWorld::create(db, &people.b, &pages_of_b).await?,
             version: older_version(db, &people.a, &pages).await?,
@@ -133,14 +225,14 @@ impl World {
             databases_of_b: DatabaseWorld::create(db, &people.b, &pages_of_b).await?,
             imports: imports(db, &people.a, &pages).await?,
             imports_of_b: imports(db, &people.b, &pages_of_b).await?,
-            assistant: AssistantWorld::create(db, &people.a).await?,
-            assistant_of_b: AssistantWorld::create(db, &people.b).await?,
+            assistant,
+            assistant_of_b,
             public: Public(PublicWorld::create(db, &people.a, &pages).await?),
             public_of_b: Public(PublicWorld::create(db, &people.b, &pages_of_b).await?),
-            comments: CommentWorld::create(db, &people.a, &pages).await?,
-            comments_of_b: CommentWorld::create(db, &people.b, &pages_of_b).await?,
-            talk: Talk::create(db, &people.a, &pages, &people.both).await?,
-            talk_of_b: Talk::create(db, &people.b, &pages_of_b, &people.both).await?,
+            comments,
+            comments_of_b,
+            talk,
+            talk_of_b,
             pages,
             pages_of_b,
             people,
@@ -172,6 +264,7 @@ impl World {
             &[&both],
         )
         .await?;
+        world.keep_an_address(db).await?;
         Ok(world)
     }
 }
@@ -313,12 +406,16 @@ pub(super) fn swapped(world: &World) -> World {
         imports_of_b: world.imports,
         assistant: world.assistant_of_b,
         assistant_of_b: world.assistant,
+        conversation: world.conversation_of_b,
+        conversation_of_b: world.conversation,
         public: world.public_of_b.clone(),
         public_of_b: world.public.clone(),
         comments: world.comments_of_b,
         comments_of_b: world.comments,
         talk: world.talk_of_b,
         talk_of_b: world.talk,
+        told: world.told_of_b.clone(),
+        told_of_b: world.told.clone(),
     }
 }
 

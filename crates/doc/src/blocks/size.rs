@@ -33,6 +33,8 @@ fn of_content(content: &BlockContent) -> usize {
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
         | BlockContent::PageLink { .. } => 0,

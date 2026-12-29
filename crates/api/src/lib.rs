@@ -60,6 +60,8 @@ mod blocks;
 mod body;
 mod collab;
 mod comments;
+mod conversation;
+mod conversation_debug;
 mod database;
 mod editor;
 mod error;
@@ -69,6 +71,7 @@ mod files;
 mod href;
 mod ids;
 mod import;
+mod inbox;
 mod invite;
 mod limits;
 pub mod line;
@@ -85,6 +88,7 @@ mod rows;
 mod search;
 mod secret;
 mod sharing;
+mod signs;
 mod space;
 mod sso;
 mod tags;
@@ -137,6 +141,12 @@ pub use comments::{
     CommentQuote, CommentSaid, LinkedPage, NamedInComments, NewThread, SetThreadState, Thread,
     ThreadAnchor, ThreadList, ThreadState, ThreadStatus, ThreadTarget, ThreadWithComments,
 };
+pub use conversation::{
+    AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationTitle,
+    AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion, AiSource, AiTableCell,
+    AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState, NewAiConversation,
+    kept_of_answer,
+};
 pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};
@@ -145,16 +155,20 @@ pub use export::ExportFormat;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
-    AccessListId, AiConnectionId, ApiTokenId, AuditEntryId, CommentId, ConnectionId, FileId,
-    GroupId, ImportId, InviteId, LinkPreviewId, OptionId, PageId, PropertyId, PublicLinkId,
-    SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion,
-    WorkspaceId,
+    AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AuditEntryId, CommentId,
+    ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId, NotificationId, OptionId,
+    PageId, PropertyId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId,
+    VersionId, ViewId, ViewVersion, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
     ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportStatus,
     ImportWarning, ImportedNote, ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate,
     TypeCount, UnlinkedChoice, WarningCount, WarningTotal,
+};
+pub use inbox::{
+    Counted, Notification, NotificationAbout, NotificationKind, NotificationList,
+    NotificationState, NotifiedPage, ReadThrough, SetNotificationState, Unread, UnreadWorkspace,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
@@ -186,10 +200,11 @@ pub use property::{
     RelationOffers,
 };
 pub use public::{
-    CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicConsent, PublicContent,
-    PublicInline, PublicLink, PublicLinkPage, PublicLinkSettings, PublicLinksAllowed,
-    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
-    PublicTableCell, PublicTableRow, SetPublicLinks, WorkspacePublicLink, WorkspacePublicLinks,
+    CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
+    PublicInline, PublicLink, PublicLinkAddress, PublicLinkEnding, PublicLinkName, PublicLinkPage,
+    PublicLinkPreview, PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch, PublicMark,
+    PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow,
+    SetPublicLinks, ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
 };
 pub use rows::{
     ChangedRows, ChangedValue, CountRequest, DayRef, DaysTest, Direction, FilterPart, GroupCount,
@@ -341,8 +356,10 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     rows::export(&config)?;
     database::export(&config)?;
     comments::export(&config)?;
+    inbox::export(&config)?;
     import::export(&config)?;
     search::export(&config)?;
     ai::export(&config)?;
+    conversation::export(&config)?;
     event::export(&config)
 }

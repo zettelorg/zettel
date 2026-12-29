@@ -23,3 +23,22 @@ export function openForCaret(
   editor.on("transaction", look);
   return () => editor.off("transaction", look);
 }
+
+/**
+ * The same for a line that is shown as something else, which is to be seen only while the caret is
+ * in it: it closes again when the caret has gone elsewhere. Leaving the text for a menu closes
+ * nothing.
+ */
+export function openWhileCaretIn(
+  editor: Editor,
+  getPos: () => number | undefined,
+  isOpen: Store<boolean>,
+): () => void {
+  const look = () => {
+    const isIn = isCaretIn(editor, getPos());
+    if (!isIn) isOpen.set(false);
+    else if (editor.view.hasFocus()) isOpen.set(true);
+  };
+  editor.on("transaction", look);
+  return () => editor.off("transaction", look);
+}

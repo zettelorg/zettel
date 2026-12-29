@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::Rng;
-use zettel_api::{AiConnectionId, PageId, TagId};
+use zettel_api::{PageId, TagId};
 
-use super::assistant::{AiChange, Notes};
+use super::assistant::{AiChange, New, Notes};
 
 /// The writer's own name for a page or a tag: a number that is never used again.
 type Key = u32;
@@ -41,7 +41,8 @@ struct WrittenTag {
 pub(super) enum Made {
     Page(PageId),
     Tag(TagId),
-    Connection(AiConnectionId),
+    /// A connection to a provider, or a conversation.
+    Assistant(New),
 }
 
 /// Everything in the space of one writer, and the groups and tags they made.
@@ -54,6 +55,9 @@ pub(super) struct Book {
     groups: Vec<String>,
     /// The page of each, and its name.
     files: Vec<(Key, String)>,
+    /// The page of each thread of comments, what its comment says, and whether the person whom it mentions
+    /// could read the page then, and so was told.
+    comments: Vec<(Key, String, bool)>,
     assistant: Notes,
 }
 
@@ -85,6 +89,8 @@ pub(super) enum Change {
     Text(Key),
     /// A name for its oldest version.
     NameVersion(Key),
+    /// A new thread of comments on this page, which mentions the one who only reads the space.
+    Comment(Key),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -103,16 +109,16 @@ pub(super) fn line_of(title: &str) -> String {
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 43;
+    pub(super) const KINDS: u32 = 47;
     /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
     /// text of a page is stored by its room, which does so again until it knows how that went.
-    pub(super) const OF_ONE_COMMIT: u32 = 38;
+    pub(super) const OF_ONE_COMMIT: u32 = 42;
     /// From here they are about tags, and from there to that one about the assistant.
-    const OF_TAGS: u32 = 23;
-    const OF_THE_ASSISTANT: u32 = 32;
+    const OF_TAGS: u32 = 24;
+    const OF_THE_ASSISTANT: u32 = 33;
 
     /// After those below this, nothing more is stored. From the text of a page something is made some time later.
-    pub(super) const OVER_WITH_THE_ANSWER: u32 = 40;
+    pub(super) const OVER_WITH_THE_ANSWER: u32 = 44;
 
     /// `assistant` is what they have made of the assistant before they write anything.
     pub(super) fn of(name: &str, assistant: Notes) -> Self {
@@ -206,9 +212,10 @@ impl Book {
             19 => Change::MakeGroup,
             20 | 21 => Change::Publish(one_of(&|key, it| is_live(key, it) && !it.is_public)?),
             22 => Change::TakeBack(one_of(&|key, it| is_live(key, it) && it.is_public)?),
-            38 | 39 => Change::Upload(one_of(&is_live)?),
+            23 => Change::Comment(one_of(&is_live)?),
+            42 | 43 => Change::Upload(one_of(&is_live)?),
             // The server keeps the first version soon after the first text.
-            42 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
+            46 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
             _ => Change::Text(one_of(&is_live)?),
         })
     }
@@ -266,6 +273,18 @@ impl Book {
         self.is_public_at(self.pages[&page].above)
     }
 
+    /// Whether whoever reads the space reads the page: neither it nor a page above it is restricted.
+    fn is_open(&self, page: Key) -> bool {
+        let mut at = Some(page);
+        while let Some(page) = at.map(|key| &self.pages[&key]) {
+            if page.is_restricted {
+                return false;
+            }
+            at = page.above;
+        }
+        true
+    }
+
     /// The page and all that is below it, whatever has happened to it.
     fn below(&self, page: Key) -> BTreeSet<Key> {
         let mut all = BTreeSet::from([page]);
@@ -295,7 +314,7 @@ impl Book {
                 let page = Written {
                     id: match made {
                         Some(Made::Page(id)) => Some(id),
-                        Some(Made::Tag(_) | Made::Connection(_)) | None => None,
+                        Some(Made::Tag(_) | Made::Assistant(_)) | None => None,
                     },
                     above: below,
                     title,
@@ -333,13 +352,14 @@ impl Book {
                 let gone = self.below(page);
                 next.pages.retain(|key, _| !gone.contains(key));
                 next.files.retain(|(page, _)| !gone.contains(page));
+                next.comments.retain(|(page, ..)| !gone.contains(page));
             }
             Change::Duplicate(page) => next.copy(page, self.pages[&page].above, " (copy)"),
             Change::MakeGroup => next.groups.push(title),
             Change::Tag(change) => next.change_tags(change, title, made),
             Change::Assistant(change) => {
                 let made = match made {
-                    Some(Made::Connection(id)) => Some(id),
+                    Some(Made::Assistant(new)) => Some(new),
                     Some(Made::Page(_) | Made::Tag(_)) | None => None,
                 };
                 next.assistant.change(change, self.next, title, made);
@@ -347,6 +367,8 @@ impl Book {
             Change::Upload(page) => next.files.push((page, title)),
             Change::Text(page) => next.page(page).text.push(title),
             Change::NameVersion(page) => next.page(page).version = Some(title),
+            // Nobody here writes as many as an inbox keeps of one writer.
+            Change::Comment(page) => next.comments.push((page, title, self.is_open(page))),
         }
         next
     }
@@ -359,7 +381,7 @@ impl Book {
             TagChange::Make => {
                 let id = match made {
                     Some(Made::Tag(id)) => Some(id),
-                    Some(Made::Page(_) | Made::Connection(_)) | None => None,
+                    Some(Made::Page(_) | Made::Assistant(_)) | None => None,
                 };
                 self.tags.insert(key, WrittenTag { id, name });
             }
@@ -445,6 +467,11 @@ impl Book {
             let page = &self.pages[page].title;
             format!("file {name} on {page}, whole")
         });
+        let comments = self.comments.iter().map(|(page, says, is_told)| {
+            let (page, told) = (&self.pages[page].title, u8::from(*is_told));
+            format!("comment {says} on {page}, told {told}")
+        });
+        let files = files.chain(comments);
         let text = self.pages.values().flat_map(|page| {
             let lines = page.text.iter();
             lines.map(|line| format!("text {line} on {}", page.title))
@@ -479,6 +506,11 @@ pub(super) const PICTURE: &str = "
            WHEN b.size_bytes = (SELECT sum(octet_length(c.data)) FROM blob_chunks c WHERE c.blob_id = b.id)
            THEN ', whole' ELSE ', in part' END
       FROM files f JOIN pages p ON p.id = f.page_id JOIN blobs b ON b.id = f.blob_id
+     WHERE p.space_id = $1::uuid
+    UNION ALL
+    SELECT 'comment ' || (c.body -> 0 ->> 'text') || ' on ' || p.title || ', told '
+        || (SELECT count(*) FROM notifications n WHERE n.workspace_id = c.workspace_id AND n.comment_id = c.id)
+      FROM comments c JOIN pages p ON p.id = c.page_id
      WHERE p.space_id = $1::uuid
     UNION ALL
     -- A document has the words as they are, between other bytes.

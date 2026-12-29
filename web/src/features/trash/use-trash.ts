@@ -39,27 +39,27 @@ type Parts = InfiniteData<TrashPart, TrashCursor | null>;
  * the connection asks for everything of the workspace again then, the trash included.
  */
 function changesTrash(event: WorkspaceEvent, loaded: Parts | undefined): boolean {
-  switch (event.type) {
-    case "pages_removed":
-    case "tree_changed":
-    case "access_changed":
-      return true;
-    case "pages_changed": {
-      const inTrash = new Set(loaded?.pages.flatMap((part) => part.pages.map(({ id }) => id)));
-      return event.page_ids.some((id) => inTrash.has(id));
-    }
-    case "ready":
-    case "resync":
-    case "spaces_changed":
-    case "members_changed":
-    case "workspace_changed":
-    case "favorites_changed":
-    case "tags_changed":
-    case "values_changed":
-    case "properties_changed":
-      return false;
-  }
+  if (event.type !== "pages_changed") return WHATEVER_IS_LOADED[event.type];
+  const inTrash = new Set(loaded?.pages.flatMap((part) => part.pages.map(({ id }) => id)));
+  return event.page_ids.some((id) => inTrash.has(id));
 }
+
+/** Every announcement but the one that names pages which changed: that one is asked what is loaded. */
+const WHATEVER_IS_LOADED = {
+  pages_removed: true,
+  tree_changed: true,
+  access_changed: true,
+  ready: false,
+  resync: false,
+  spaces_changed: false,
+  members_changed: false,
+  workspace_changed: false,
+  favorites_changed: false,
+  tags_changed: false,
+  values_changed: false,
+  properties_changed: false,
+  inbox_changed: false,
+} as const satisfies Record<Exclude<WorkspaceEvent["type"], "pages_changed">, boolean>;
 
 /** Nothing comes before the first part of the trash. */
 const fromTheTop: TrashCursor | null = null;

@@ -46,16 +46,26 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   writer waits behind the first" is a fact and not a hope.
 - **In the middle of something:** the moment has a name. `TestDb::shut_door()` and a trigger that calls
   `wait_at_door()` hold a statement or a `COMMIT` exactly there, `until_at_door(1)` says that it has arrived, and
-  `open_door()` lets it go on. A journey has the gate of `journeys/imports/gate.rs`, and a browser test a route that
-  it holds until it opens it (`door()` in `web/e2e/support/search.ts`).
+  `open_door()` lets it go on. The door is a lock that only the test holds, so nobody looks again and again, and
+  whoever waits at it is not among those that `until_waiting` counts. A journey has the gate of
+  `journeys/imports/gate.rs`, and a browser test a route that it holds until it opens it (`door()` in
+  `web/e2e/support/search.ts`).
 - **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
   `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
+  In vitest `holdClock()` gives the test the clock of the page before the code under test starts to wait, and
+  `passes(ms)` puts it forward and lets what that sets off come to rest. That clock also goes by itself, so the rest
+  of the app is as ever. A rule that reads the time of an event gets events with a time that the test wrote.
 - **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
   `settle()`: it waits for code that is being fetched, and then lets the event loop turn until no request was made or
   answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
   however long it is, and fails if they never end. It does not follow a timer of some length: for that, fake the
   clock. In Rust, wait for what would have come after the thing, such as the end of the task that would have done it.
   Then break the code once and see the test fail: a look that comes too early is green for ever.
+- **For a place:** a browser test that presses the mouse on a handle first waits, by name, for whatever still moves
+  that handle, such as a block that has yet to say how high it is. Then it brings the pointer there with `hover()`,
+  which waits until the handle stands still and is what the pointer meets (`pull` and `dragBlock` in
+  `web/e2e/blocks-page.ts`). A place that was read a moment earlier is where the handle was. The browser tests ask for
+  less motion, and the app gives a transition no time at all then, so what has changed is measured as it stays.
 
 A test whose subject is real time, such as a pause that the operating system must see, keeps its wait. It is in
 `ALLOWED` in `crates/xtask/src/ratchet/waits_kept.rs` with what it buys. `OWED` in that file is what has not been turned
@@ -103,6 +113,11 @@ others of that kind as often:
 ZETTEL_E2E_ROUNDS=500 mise run test:rust:e2e
 ```
 
+Each round writes its number before it begins, so a journey that fails shows the round it was in, and
+`ZETTEL_E2E_ROUND=7` runs that one alone. A round does not kill the server after some time, but at a statement: the gate
+of `journeys/imports/gate.rs` holds the server at the statement that the round counts to, the test waits until it is
+there, and kills it there.
+
 **A small server.** `memory.rs` has a few accounts take all that they can while others write. Every run does that for some
 seconds. For longer, with up to 40 such accounts, and a server that the system kills when it takes more than 1 GiB:
 
@@ -143,6 +158,27 @@ is made, and goes on after it. The drill also has backups that are cut off, dama
 fails: each time what was good has to be left as it was. At the end a backup is compared with the database, every row of every table. The scripts of the Kubernetes examples run there too, on the same files. It takes
 a minute once the images are there. **Whoever changes a command in those two files looks for it in the drill as well.**
 
+## The desktop app
+
+`desktop/` has the same levels, in small:
+
+- **Unit** (`mise run test:desktop`): every rule about a page that the app does not trust, as a table: what the bridge takes, which address is
+  the server's, where a window may go, what a page may ask for, who sent a message, which files the app serves to itself.
+  `desktop/tooling/` shows each rule of eslint failing on an example, and compares what is packaged with what the app says of itself.
+- **The app, driven** (`mise run test:desktop:app`, `desktop/e2e/`): Playwright starts the app as it is built and plays a server
+  for it (`support/stand-in.ts`): the screen that chooses a server, the bridge for the page of that server and for nobody else, a link
+  to another place, a link to a file, a sign-in at a provider, a certificate that nobody trusts.
+- **The app on a server** (`mise run test:desktop:server`, `desktop/e2e/server/`): the same app against the container image, for what the
+  app and the server have agreed on and neither can try alone. A note is typed and saved in the window of quick capture, the window is
+  gone, and the note is a page of the server.
+- **The package** (`mise run build:desktop`, `desktop/scripts/smoke.ts`): nothing can drive a packaged app, because the switches
+  that would let a program do so are off in it. So the test installs the package, starts it, and looks from outside: the switches in
+  the program are what `fuses.ts` says, a stand-in server reports what its page saw, and a proxy writes down whom the app asked,
+  which is the server and nobody else.
+
+Whatever starts the app opens windows, shows an icon in the tray and takes a key. On Linux that happens in a container with a screen
+in memory, so it needs Docker and touches nothing of the desktop of whoever runs it. On macOS and Windows it runs in CI.
+
 ## Upgrades
 
 `crates/e2e/shipped/` has the checksum of every migration that has shipped, and for the schema of each release the data
@@ -150,7 +186,8 @@ of a small server. The tests in `upgrade.rs` fail when such a migration is edite
 each data file, and on a database as each migration leaves it, and its people find what they had: the text of a page
 and its history, a file, a tag, comments, a public link, an import, the preview of a link, the assistant with a key that
 still opens, somebody who came through a sign-in provider, a page that was recovered, and words that the old server was
-about to put back when it was killed.
+about to put back when it was killed. The public link is one from before addresses were kept: it opens its page, its
+row says that its address was shown once, and a test of its own gives it a new one, which is kept.
 
 **What a release owes this test.** Once a release is out, and before the next migration is merged:
 
@@ -171,8 +208,8 @@ landed since, run it in a checkout of the release's tag and bring `crates/e2e/sh
 **Where the data comes from.** `crates/e2e/src/bin/shipped-data/` starts the real server with the people and pages of
 the fixtures, and they use it through its routes as people do. So the rows are those that the server writes. A few
 things no route can do, and SQL does them, each with its reason beside it: damage on the disk (`text.rs`), and in
-`rest.rs` a session that lasts for years, a public link with a secret that the test knows, the bytes of a file that
-is gone, and an account that is halfway connected to a provider. The server is killed at the end, a moment after
+`rest.rs` a session that lasts for years, a public link with a secret that the test knows and so with no address
+that the server keeps (a second link of the page has one), the bytes of a file that is gone, and an account that is halfway connected to a provider. The server is killed at the end, a moment after
 somebody deleted words unseen, because only then are they still noted.
 
 - The words that the program writes and the test looks for are in `crates/e2e/src/shipped.rs`, the key that seals the

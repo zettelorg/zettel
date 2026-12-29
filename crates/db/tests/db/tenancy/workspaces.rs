@@ -3,13 +3,10 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, WorkspaceSignal};
-use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, CommentWorld, DatabaseWorld, ImportWorld, PageWorld, PublicWorld,
-    TagWorld,
-};
+use zettel_test_support::fixtures::PublicWorld;
 
-use super::isolation::{BY_A_RULE, TOLD};
-use super::{announced, tenant_rows};
+use super::isolation::{BY_A_RULE, tell_everywhere};
+use super::{announced, furnish, tenant_rows};
 use crate::support::{refused_as, scope, world};
 
 #[tokio::test]
@@ -64,19 +61,13 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
     let (test_db, world, db) = world().await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
+    let mut all = Vec::new();
     for workspace in [&world.a, &world.b] {
-        let pages = PageWorld::create(&test_db, workspace).await?;
-        BodyWorld::create(&test_db, workspace, &pages).await?;
-        TagWorld::create(&test_db, workspace, &pages).await?;
-        ImportWorld::create(&test_db, workspace, &pages).await?;
-        AssistantWorld::create(&test_db, workspace).await?;
+        let pages = furnish(&test_db, workspace).await?;
         PublicWorld::create(&test_db, workspace, &pages).await?;
-        CommentWorld::create(&test_db, workspace, &pages).await?;
-        DatabaseWorld::create(&test_db, workspace, &pages).await?;
+        all.push(pages);
     }
-    for told in TOLD {
-        test_db.run(told, &[]).await?;
-    }
+    tell_everywhere((&test_db, &db), &world, [&all[0], &all[1]]).await?;
     // A line in both logs, so that no table is empty.
     let name = WorkspaceName::try_from("Family".to_owned())?;
     db.rename_workspace(&owner, &name).await?;

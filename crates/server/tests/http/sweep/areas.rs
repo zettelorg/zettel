@@ -4,9 +4,9 @@ use anyhow::Result;
 
 use super::{
     cases_assistant, cases_bodies, cases_comments, cases_databases, cases_exports, cases_files,
-    cases_identity, cases_imports, cases_live, cases_many, cases_pages, cases_previews,
-    cases_properties, cases_public, cases_rows, cases_search, cases_spaces, cases_sso, cases_tags,
-    cases_tenancy, cases_versions, sweep,
+    cases_identity, cases_imports, cases_inbox, cases_live, cases_many, cases_pages,
+    cases_previews, cases_properties, cases_public, cases_rows, cases_search, cases_spaces,
+    cases_sso, cases_tags, cases_tenancy, cases_versions, sweep,
 };
 
 #[tokio::test]
@@ -87,6 +87,11 @@ async fn sweep_many() -> Result<()> {
 #[tokio::test]
 async fn sweep_comments() -> Result<()> {
     sweep(cases_comments::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_inbox() -> Result<()> {
+    sweep(cases_inbox::cases()).await
 }
 
 #[tokio::test]

@@ -336,20 +336,35 @@ async fn after_an_outage_everything_is_saved_within_seconds() -> Result<()> {
         tabs.push(rig.open(page, 1).await?);
     }
     rig.store.go_away(true);
-    for round in 0..30 {
+    // So long that the pauses between two tries have grown to the longest. If they went on to double, the next try
+    // would be most of a minute away.
+    for round in 0..70 {
         for tab in &mut tabs {
             tab.write(&round.to_string()).await?;
         }
         passes(Duration::from_secs(1)).await;
     }
+    // By now a page is tried every 5 s, and has been for the last ten times.
+    let first = rig.bodies[0].page_id();
+    let calls = rig.store.calls();
+    let tries: Vec<_> = calls.iter().filter(|call| call.pages == [first]).collect();
+    let pauses: Vec<_> = tries.windows(2).map(|two| two[1].at - two[0].at).collect();
+    let longest = Duration::from_secs(5)..ms(5005);
+    let last_ten = pauses.iter().rev().take(10);
+    assert_eq!(
+        last_ten.filter(|pause| longest.contains(*pause)).count(),
+        10,
+        "{pauses:?}"
+    );
     rig.store.decide(|_| Fate::Slow(ms(100)));
     rig.store.go_away(false);
-    // Each has waited alone, for up to 5 s before its next try. No page is to blame, so two go at a time.
+    // Each has waited alone, and its next try is no more than those 5 s away. No page is to blame, so two go at a
+    // time, which takes 5 s for all of them.
     let before = Instant::now();
     for (page, tab) in tabs.iter_mut().enumerate() {
         tab.saved().await?;
         assert_eq!(tab.closed, None);
-        assert_eq!(stored(&rig, page), 30);
+        assert_eq!(stored(&rig, page), 70);
     }
     assert!(
         before.elapsed() < Duration::from_secs(11),

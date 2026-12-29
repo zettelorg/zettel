@@ -7,9 +7,9 @@ use anyhow::Result;
 use super::promise::promises;
 use super::{
     cases_assistant, cases_bodies, cases_comments, cases_databases, cases_exports, cases_files,
-    cases_identity, cases_imports, cases_live, cases_many, cases_pages, cases_previews,
-    cases_properties, cases_public, cases_rows, cases_search, cases_spaces, cases_sso, cases_tags,
-    cases_tenancy, cases_versions,
+    cases_identity, cases_imports, cases_inbox, cases_live, cases_many, cases_pages,
+    cases_previews, cases_properties, cases_public, cases_rows, cases_search, cases_spaces,
+    cases_sso, cases_tags, cases_tenancy, cases_versions,
 };
 
 #[test]
@@ -33,6 +33,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_databases::cases(),
         cases_many::cases(),
         cases_comments::cases(),
+        cases_inbox::cases(),
         cases_assistant::cases(),
         cases_imports::cases(),
         cases_search::cases(),

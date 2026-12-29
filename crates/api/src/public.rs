@@ -11,14 +11,18 @@ use utoipa::ToSchema;
 use crate::body::decided;
 use crate::words::words;
 use crate::{
-    AccessLevel, BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel,
-    HtmlHeight, Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PublicLinkId,
-    SecretUrl, StoredFile, Timestamp, TodoState,
+    BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel, HtmlHeight,
+    Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PreviewDescription, PreviewHost,
+    PreviewTitle, PublicLinkId, SecretUrl, StoredFile, Timestamp, TodoState, WebLink,
 };
 
 /// Which pages a public link shows. Of the pages below only those that are shared like the page, or with more
 /// people. A restricted one is not shown, nor is anything below that.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+///
+/// They are in order: the later one shows more.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PublicReach {
     Page,
@@ -39,9 +43,19 @@ pub enum PublicConsent {
     Accept,
 }
 
+crate::newtypes::wire_name! {
+    /// What tells one public link of a page from the others, for the people who made them. A visitor never
+    /// sees it.
+    PublicLinkName, "name of a link", max = 100
+}
+
 /// What somebody decides about a public link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PublicLinkSettings {
+    /// `null`: it has no name, which has to be said.
+    #[serde(deserialize_with = "decided")]
+    #[schema(required = true)]
+    pub name: Option<PublicLinkName>,
     pub shows: PublicReach,
     /// When the link ends by itself. `null`: never, which has to be said.
     #[serde(deserialize_with = "decided")]
@@ -49,11 +63,28 @@ pub struct PublicLinkSettings {
     pub ends_at: Option<Timestamp>,
 }
 
-/// The public link of a page. Its address is shown only when it is made.
+impl PublicLinkSettings {
+    /// How many public links one page has at most.
+    pub const MAX_PER_PAGE: usize = 20;
+}
+
+/// Whether the address of a public link can be shown again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicLinkAddress {
+    /// The server keeps it, sealed. Whoever has full access to the page can ask for it.
+    Kept,
+    /// It was shown when it was made, and is kept nowhere: the link is from before addresses were kept, or
+    /// this server has no secret key to seal one with. A new address takes its place.
+    ShownOnce,
+}
+
+/// A public link of a page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PublicLink {
     pub id: PublicLinkId,
     pub settings: PublicLinkSettings,
+    pub address: PublicLinkAddress,
     /// `null` once that account is deleted.
     pub made_by: Option<Person>,
     pub made_at: Timestamp,
@@ -90,19 +121,40 @@ pub enum PublicAbove {
 
 /// How a page can be read without an account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct PagePublicLink {
+pub struct PagePublicLinks {
     pub allowed: PublicLinksAllowed,
-    /// The page's own link; `null` if it has none.
-    pub link: Option<PublicLink>,
-    /// The nearest first.
+    /// The page's own links, the newest first. There are 20 at most.
+    pub links: Vec<PublicLink>,
+    /// The pages above whose links show this page too, the nearest first, each once.
     pub above: Vec<PublicAbove>,
 }
 
-/// A public link and its address, which nobody can see again.
+/// A public link and its address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct CreatedPublicLink {
     pub link: PublicLink,
     pub address: SecretUrl,
+}
+
+/// The address of a public link, for whoever asks for it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShownAddress {
+    Address {
+        address: SecretUrl,
+    },
+    /// The server cannot show it: nothing is kept of it, or what is kept does not open with the secret key that
+    /// the server has now. The second can happen to a link that is listed as `kept`. A new address can be made.
+    ShownOnce,
+}
+
+/// Whether the reader may end a public link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicLinkEnding {
+    Allowed,
+    /// Only somebody with full access to its page ends a link, and an admin of the workspace is no exception.
+    TakesFullAccess,
 }
 
 /// The page that a public link was made for, as an admin sees it.
@@ -113,10 +165,9 @@ pub enum PublicLinkPage {
         page_id: PageId,
         title: PageTitle,
         icon: Option<Icon>,
-        /// What the caller may do with the page. Ending its link takes `full`, from an admin too.
-        level: AccessLevel,
+        ending: PublicLinkEnding,
     },
-    /// One that the reader may not open. Neither its id nor its title is sent.
+    /// One that the reader may not open. Neither its id nor its title is sent, and the link has no name here.
     HiddenPage,
 }
 
@@ -253,6 +304,15 @@ pub enum PublicContent {
         /// title and leads nowhere.
         page_id: Option<PageId>,
     },
+    /// A line that is one link to another site, as a card. Where the server has nothing to show on one, or
+    /// shows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor
+    /// gets no player.
+    LinkPreview {
+        href: WebLink,
+        /// What the server found behind the link when somebody who writes the page asked it to look. Nothing is
+        /// fetched because a visitor reads the page.
+        shown: PublicLinkPreview,
+    },
     Table {
         rows: Vec<PublicTableRow>,
     },
@@ -260,6 +320,17 @@ pub enum PublicContent {
     Unsupported {
         text: String,
     },
+}
+
+/// What a link leads to, as [`LinkPreviewContent`](crate::LinkPreviewContent) says it, without the time when it
+/// was fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PublicLinkPreview {
+    pub title: Option<PreviewTitle>,
+    pub description: Option<PreviewDescription>,
+    pub host: PreviewHost,
+    /// To download like one of `files`. It is not in that list.
+    pub picture: Option<FileId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -323,8 +394,9 @@ pub enum PublicMark {
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PublicLinkSettings::export_all(config)?;
-    PagePublicLink::export_all(config)?;
+    PagePublicLinks::export_all(config)?;
     CreatedPublicLink::export_all(config)?;
+    ShownAddress::export_all(config)?;
     WorkspacePublicLinks::export_all(config)?;
     SetPublicLinks::export_all(config)?;
     PublicPage::export_all(config)?;
@@ -338,13 +410,21 @@ mod tests {
 
     use super::*;
 
-    /// Whoever leaves the end date out has not said that the link is for ever.
+    /// Whoever leaves the end date out has not said that the link is for ever, nor does a link lose its name
+    /// because somebody forgot it.
     #[test]
     fn a_link_without_an_end_has_to_be_meant() {
         let read = |json| serde_json::from_value::<PublicLinkSettings>(json);
-        assert!(read(json!({ "shows": "page" })).is_err());
-        let for_ever = read(json!({ "shows": "page_and_below", "ends_at": null })).unwrap();
+        assert!(read(json!({ "name": null, "shows": "page" })).is_err());
+        assert!(read(json!({ "shows": "page", "ends_at": null })).is_err());
+        let for_ever = json!({ "name": null, "shows": "page_and_below", "ends_at": null });
+        let for_ever = read(for_ever).unwrap();
         assert_eq!(for_ever.shows, PublicReach::PageAndBelow);
-        assert_eq!(for_ever.ends_at, None);
+        assert_eq!((for_ever.name, for_ever.ends_at), (None, None));
+    }
+
+    #[test]
+    fn a_link_with_the_pages_below_shows_more() {
+        assert!(PublicReach::Page < PublicReach::PageAndBelow);
     }
 }

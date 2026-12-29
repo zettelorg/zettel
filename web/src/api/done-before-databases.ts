@@ -1,5 +1,5 @@
 import { asked, never, nothing, type Again, type Change } from "./done-before-kinds";
-import type { Ask } from "./in-parts";
+import type { Ask } from "./found-again";
 import type {
   Made,
   OptionId,

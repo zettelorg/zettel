@@ -254,6 +254,7 @@ fn line(deed: &Deed) -> String {
         }
         Deed::Comments { on, what, readers } => comments::comments(*what, *readers, &place(on)),
         Deed::Properties(deed) => properties::properties(deed),
+        Deed::Inbox(what) => comments::inbox(*what),
     }
 }
 

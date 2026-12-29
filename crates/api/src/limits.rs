@@ -4,8 +4,8 @@ use serde::Serialize;
 
 use crate::{
     BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET, Indent,
-    LinkHref, OtherName, PageEdit, PropertyName, RowFilter, RowsChange, SearchRequest, SearchText,
-    TagName, ValueEdit, ViewSetup,
+    LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings, RowFilter,
+    RowsChange, SearchRequest, SearchText, TagName, ValueEdit, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -78,6 +78,17 @@ pub struct WireLimits {
     pub view_sorts: usize,
     /// Values that are changed at once.
     pub row_changes: usize,
+    /// How many public links one page has at most.
+    pub public_links_per_page: usize,
+    pub public_link_name_chars: usize,
+    /// Characters of one answer of the assistant, as its model wrote it.
+    pub assistant_answer_chars: usize,
+    /// Questions with their answers in one part of a conversation,
+    pub assistant_part_turns: usize,
+    /// and what they weigh together at most, in characters: every answer as its model wrote it, and 700 for
+    /// each page that it rests on and each thing that was looked up for it. One question is always sent,
+    /// whatever it weighs.
+    pub assistant_part_chars: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -85,7 +96,7 @@ const MIB: usize = 1 << 20;
 /// The numbers of this version. The tests of `zettel-doc` compare those of the document with the
 /// limits of its engine.
 pub const WIRE_LIMITS: WireLimits = WireLimits {
-    doc_schema_version: 3,
+    doc_schema_version: 4,
     max_indent: Indent::MAX.get(),
     update_bytes: 8 * MIB,
     document_bytes: 16 * MIB,
@@ -120,6 +131,11 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     filter_tests: RowFilter::MAX_TESTS,
     view_sorts: ViewSetup::MAX_SORTS,
     row_changes: RowsChange::MAX_CHANGES,
+    public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
+    public_link_name_chars: PublicLinkName::MAX_CHARS,
+    assistant_answer_chars: 200_000,
+    assistant_part_turns: 20,
+    assistant_part_chars: 200_000,
 };
 
 #[cfg(test)]
@@ -129,7 +145,7 @@ mod tests {
     #[test]
     fn the_numbers_are_the_published_ones() {
         let json = serde_json::json!({
-            "doc_schema_version": 3,
+            "doc_schema_version": 4,
             "max_indent": 32,
             "update_bytes": 8_388_608,
             "document_bytes": 16_777_216,
@@ -164,6 +180,11 @@ mod tests {
             "filter_tests": 50,
             "view_sorts": 3,
             "row_changes": 100,
+            "public_links_per_page": 20,
+            "public_link_name_chars": 100,
+            "assistant_answer_chars": 200_000,
+            "assistant_part_turns": 20,
+            "assistant_part_chars": 200_000,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

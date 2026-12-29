@@ -1,13 +1,13 @@
 //! Changing a page into another version of itself.
 
 use zettel_api::{Block, BlockColor, BlockContent, HtmlHeight, Inline, Mark, TextKind, TodoState};
-use zettel_doc::blocks::{WriteError, check_new, read, replace};
+use zettel_doc::blocks::{WriteError, check_new, read, replace, write};
 use zettel_doc::engine::{
     AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
 };
 
 use crate::support::{
-    PAGE, USER, block, block_id, commented, make, marked, page, paragraph, text, text_block,
+    PAGE, USER, block, block_id, commented, link, make, marked, page, paragraph, text, text_block,
     through_a_document, tree, user_id, without_ids,
 };
 
@@ -93,12 +93,24 @@ fn a_changed_attribute_is_all_that_is_set() {
 /// Attributes that a kind does not use stay behind when it changes, and come into force again.
 #[test]
 fn a_new_kind_does_not_bring_old_attributes_back() {
-    let element = node("a", "a")
+    // The line is a link, which each kind can be made of, also the two that show one as something else.
+    let address = "https://example.org/a";
+    let line = vec![marked("a", &[link(address)])];
+    let written = write(&[block(
+        "a",
+        0,
+        BlockContent::Paragraph { text: line.clone() },
+    )])
+    .unwrap();
+    let [Node::Element(element)] = written.as_slice() else {
+        panic!("one block");
+    };
+    let element = element
+        .clone()
         .with_attribute("checked", true)
         .with_attribute("color", "rose")
         .with_attribute("level", 1)
         .with_attribute("start", 7);
-    let line = vec![text("a")];
     for kind in TextKind::ALL {
         let content = serde_json::json!({
             "type": kind.as_str(), "text": line, "level": "two", "state": "open", "start": null,
@@ -394,6 +406,61 @@ fn a_new_block_that_can_only_be_read_is_refused() {
 
     wanted[3].content = paragraph("fine");
     assert!(replace(&page.tree().unwrap(), &wanted).is_ok());
+}
+
+/// The page has such a block once. Whoever wants it twice wants a new one, wherever the second one is and
+/// whatever id it has. And whoever gives its id to another block wants a new one as well: the block of the page
+/// is the one with its id, or it goes.
+#[test]
+fn a_block_that_can_only_be_read_is_on_the_page_once() {
+    let canvas_node = || {
+        Element::new("canvas")
+            .with_attribute("id", "c")
+            .with_child(TextRun::new("x"))
+    };
+    let ends_with_it = page(vec![node("a", "a").into(), canvas_node().into()]);
+    let page = page(vec![canvas_node().into(), node("a", "a").into()]);
+    let there = read(&page.tree().unwrap());
+    let (canvas, line) = (&there[0], &there[1]);
+    let other = Block {
+        id: Some(block_id("d")),
+        ..canvas.clone()
+    };
+    let unnamed = Block {
+        id: None,
+        ..canvas.clone()
+    };
+    let renamed = Block {
+        id: canvas.id.clone(),
+        ..line.clone()
+    };
+    for (wanted, second) in [
+        (vec![canvas.clone(), line.clone(), canvas.clone()], 2),
+        (vec![canvas.clone(), line.clone(), other], 2),
+        (vec![unnamed.clone(), canvas.clone(), line.clone()], 0),
+        (vec![renamed.clone(), unnamed.clone()], 1),
+        (vec![renamed, canvas.clone()], 1),
+    ] {
+        let error = replace(&page.tree().unwrap(), &wanted).unwrap_err();
+        let name = "canvas".to_owned();
+        assert_eq!(
+            error,
+            WriteError::Unsupported {
+                block: second,
+                name
+            }
+        );
+        assert_eq!(check_new(&there, &wanted), Err(error), "{wanted:?}");
+    }
+    // A page that has it twice may keep both.
+    let twice = [canvas.clone(), canvas.clone()];
+    assert_eq!(check_new(&twice, &twice), Ok(()));
+    // Which of two that read the same is the new one, the two can say differently: both refuse.
+    let wanted = [unnamed.clone(), line.clone(), unnamed];
+    let is_refused = |answer: Result<(), WriteError>| matches!(answer, Err(WriteError::Unsupported { name, .. }) if name == "canvas");
+    let tree = ends_with_it.tree().unwrap();
+    assert!(is_refused(replace(&tree, &wanted).map(drop)));
+    assert!(is_refused(check_new(&read(&tree), &wanted)));
 }
 
 /// The engine makes no change next to such content but to replace everything.

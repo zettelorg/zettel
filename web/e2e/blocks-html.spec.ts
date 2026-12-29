@@ -10,6 +10,7 @@ import {
   openPage,
   openSame,
   pasteCopied,
+  pull,
   shown,
 } from "./blocks-page.ts";
 import { expectSaved } from "./coedit-page.ts";
@@ -69,15 +70,8 @@ test("it is as high as what it shows, as high as somebody drags it, and one undo
 }) => {
   await openHtml(page, `<style>body { margin: 0 }</style><div style="height: 200px"></div>`);
   await expect(height(page)).toHaveAttribute("aria-valuenow", "200");
-  const box = await height(page).boundingBox();
-  if (!box) throw new Error("The handle is not drawn");
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  await page.mouse.move(x, y);
-  await page.mouse.down();
   // Over the frame and back: the pointer stays with the handle.
-  await page.mouse.move(x, y - 100, { steps: 5 });
-  await page.mouse.move(x, y + 100, { steps: 5 });
-  await page.mouse.up();
+  await pull(page, height(page), { y: -100 }, { y: 200 });
   const dragged = Number(await height(page).getAttribute("aria-valuenow"));
   expect(Math.abs(dragged - 300)).toBeLessThan(15);
   await sourceOf(page).click();

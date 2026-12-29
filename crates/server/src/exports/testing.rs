@@ -6,7 +6,9 @@ use zettel_api::{
     Placement, Timestamp, WorkspaceId, WorkspaceName,
 };
 use zettel_doc::markdown::Names;
-use zettel_export::{Archive, Exported, Head, Leaf, PageContent, PageData, Plan, WorkspaceRecord};
+use zettel_export::{
+    Archive, Exported, Head, Leaf, PageContent, PageData, Plan, Threads, WorkspaceRecord,
+};
 
 /// Writes a page with these blocks, as an export does when its turn comes. What was made of it is in the archive.
 pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
@@ -58,6 +60,7 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
         files: Vec::new(),
         content: PageContent::Whole { blocks },
         names: Names::default(),
+        threads: Threads::None,
     };
     let mut archive = Archive::new(plan, head);
     let (place, _) = archive.plan().at(0).unwrap();

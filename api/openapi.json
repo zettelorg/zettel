@@ -519,6 +519,22 @@
         ],
         "type": "object"
       },
+      "AiBlock": {
+        "description": "One block of an answer. `Debug` shows its kind and how long it is, and none of its text.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/AiContent"
+          },
+          "indent": {
+            "$ref": "#/components/schemas/Indent"
+          }
+        },
+        "required": [
+          "indent",
+          "content"
+        ],
+        "type": "object"
+      },
       "AiCheck": {
         "description": "Whether a connection works. The server forgets it when it starts anew, and when the connection is changed.",
         "oneOf": [
@@ -742,6 +758,296 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "AiContent": {
+        "description": "What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among\nthese, whatever the model wrote. A link is its text with the address behind it as characters, a picture\nits description, and HTML its source as `code`. Show all of it as characters, and follow nothing in it.",
+        "oneOf": [
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "paragraph"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/HeadingLevel"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "heading"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "level",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "bulleted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "start": {
+                "description": "The number of this item. `null` goes on from the item before, or begins at 1.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "numbered"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/TodoState"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "todo"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "quote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "language": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CodeLanguage"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "code"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "divider"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "rows": {
+                "items": {
+                  "$ref": "#/components/schemas/AiTableRow"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "table"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "rows",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AiConversation": {
+        "description": "A conversation with the assistant, in the list of them.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AiConversationId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AiConversationTitle"
+          },
+          "used_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When its last question was asked, or when it was made if nothing was asked yet. The list has the latest\nfirst."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "used_at"
+        ],
+        "type": "object"
+      },
+      "AiConversationEdit": {
+        "description": "Another title for a conversation.",
+        "properties": {
+          "title": {
+            "$ref": "#/components/schemas/AiConversationTitle"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "AiConversationId": {
+        "description": "A conversation of one person with the assistant.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AiConversationTitle": {
+        "description": "What a conversation with the assistant is called in the list of them: a single line.",
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "AiConversationTurns": {
+        "description": "A conversation with a part of its questions and their answers, the oldest of them first: up to 20\n(`WIRE_LIMITS.assistant_part_turns`), and fewer when they are long (`WIRE_LIMITS.assistant_part_chars`).",
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/AiConversation"
+          },
+          "earlier": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiTurnId",
+                "description": "The first id of this part, to ask for the ones before it with; `null` when there are none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/AiTurn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversation",
+          "turns"
+        ],
+        "type": "object"
+      },
       "AiDestination": {
         "description": "Where the text goes: what a person agrees to.",
         "properties": {
@@ -780,6 +1086,72 @@
           "why"
         ],
         "type": "object"
+      },
+      "AiInline": {
+        "description": "A piece of a line of an answer. `Debug` shows how long it is, and none of its text.",
+        "oneOf": [
+          {
+            "description": "Characters to show. Nothing in them is followed: an address that the model wrote is here as its\ncharacters.",
+            "properties": {
+              "marks": {
+                "items": {
+                  "$ref": "#/components/schemas/AiMark"
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "marks",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "line_break"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The model says that what stands before this is from one of the turn's `sources`.",
+            "properties": {
+              "number": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "enum": [
+                  "cite"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "number",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "AiKey": {
         "description": "What proves to a provider who pays. It goes to the server once and never comes back.",
@@ -904,11 +1276,107 @@
         ],
         "type": "string"
       },
+      "AiLookup": {
+        "description": "Something that the model looked up. What it found is not here. `Debug` says what kind it is, and not the\nwords: they are a model's.",
+        "oneOf": [
+          {
+            "description": "It searched the pages. The words are the model's.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "search"
+                ],
+                "type": "string"
+              },
+              "words": {
+                "$ref": "#/components/schemas/SearchText"
+              }
+            },
+            "required": [
+              "words",
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It read a page.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page": {
+                "$ref": "#/components/schemas/AiPage"
+              }
+            },
+            "required": [
+              "page",
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "enum": [
+                  "spaces"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "enum": [
+                  "tags"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The pages that were edited last.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "recent"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AiMaker": {
         "description": "Who made a workspace, as far as it matters for a connection.",
         "enum": [
           "server_admin",
           "somebody_else"
+        ],
+        "type": "string"
+      },
+      "AiMark": {
+        "description": "The look of a piece of an answer.",
+        "enum": [
+          "bold",
+          "italic",
+          "strike",
+          "code"
         ],
         "type": "string"
       },
@@ -1114,6 +1582,58 @@
         ],
         "type": "object"
       },
+      "AiPage": {
+        "description": "A page as whoever reads the conversation may know it now. `Debug` does not show its title.",
+        "oneOf": [
+          {
+            "properties": {
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "kind": {
+                "enum": [
+                  "readable"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One that the reader cannot open any more, or that is in the trash or gone. Neither its id nor its title\nis sent.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "hidden"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AiPlace": {
         "description": "Whose machine answers, as far as the address tells.",
         "enum": [
@@ -1128,6 +1648,13 @@
           "claude",
           "compatible"
         ],
+        "type": "string"
+      },
+      "AiQuestion": {
+        "description": "What somebody asks the assistant: text of several lines. White space around it is removed.",
+        "format": "several-lines",
+        "maxLength": 8000,
+        "minLength": 1,
         "type": "string"
       },
       "AiReach": {
@@ -1233,6 +1760,30 @@
         ],
         "type": "object"
       },
+      "AiSource": {
+        "description": "A page that an answer rests on.",
+        "properties": {
+          "from_earlier": {
+            "description": "Whether the model was given nothing of the page for this answer: an earlier answer rests on it, and\nthis one was written with that one before it.",
+            "type": "boolean"
+          },
+          "number": {
+            "description": "What the answer calls it: see [`AiInline::Cite`]. The same page has the same number in all of a\nconversation.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page": {
+            "$ref": "#/components/schemas/AiPage"
+          }
+        },
+        "required": [
+          "number",
+          "page",
+          "from_earlier"
+        ],
+        "type": "object"
+      },
       "AiStanding": {
         "description": "The assistant of a workspace, for one of its members.",
         "oneOf": [
@@ -1278,6 +1829,46 @@
           }
         ]
       },
+      "AiTableCell": {
+        "properties": {
+          "columns": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CellKind"
+          },
+          "rows": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "text": {
+            "items": {
+              "$ref": "#/components/schemas/AiInline"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "columns",
+          "rows",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AiTableRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/AiTableCell"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "type": "object"
+      },
       "AiTools": {
         "description": "Whether a model can look things up, which it has to for a question about pages.",
         "enum": [
@@ -1300,6 +1891,224 @@
           "refused"
         ],
         "type": "string"
+      },
+      "AiTurn": {
+        "description": "One question and its answer. `Debug` shows how much there is of it, and none of its text: an answer says what\nis on pages.",
+        "properties": {
+          "answer": {
+            "description": "Empty while the question is `running`: it is stored when that ends. Also empty when the model said\nnothing, when the question was `interrupted`, or when its end could not be stored.",
+            "items": {
+              "$ref": "#/components/schemas/AiBlock"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AiTurnId"
+          },
+          "looked_up": {
+            "description": "What the model looked up, in its order.",
+            "items": {
+              "$ref": "#/components/schemas/AiLookup"
+            },
+            "type": "array"
+          },
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
+          },
+          "question": {
+            "$ref": "#/components/schemas/AiQuestion"
+          },
+          "sources": {
+            "description": "The pages that the answer rests on, by their numbers in this conversation.",
+            "items": {
+              "$ref": "#/components/schemas/AiSource"
+            },
+            "type": "array"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/AiTurnStanding"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AiTurnState"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "answer",
+          "state",
+          "standing",
+          "sources",
+          "looked_up",
+          "model",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "AiTurnFailure": {
+        "description": "Why a question got no answer, or only a part of one.",
+        "enum": [
+          "not_reached",
+          "key_refused",
+          "no_credit",
+          "busy",
+          "model_unknown",
+          "too_long",
+          "bad_answer",
+          "signed_out",
+          "switched_off",
+          "not_agreed",
+          "other"
+        ],
+        "type": "string"
+      },
+      "AiTurnId": {
+        "description": "One question to the assistant, with its answer.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AiTurnStanding": {
+        "description": "Whether a question still counts in its conversation.",
+        "enum": [
+          "kept",
+          "replaced"
+        ],
+        "type": "string"
+      },
+      "AiTurnState": {
+        "description": "How far a question has come.",
+        "oneOf": [
+          {
+            "description": "The model is still at it.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "done"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Whoever asked went away, and nothing more was asked of the model.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "stopped"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The answer was longer than a model may write at once, and ends where that was.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "cut_off"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The model would not answer.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "declined"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The person or the workspace has used as much as they may in a day.",
+            "properties": {
+              "resets_at": {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When they may ask again."
+              },
+              "state": {
+                "enum": [
+                  "over_limit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "resets_at",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/AiTurnFailure"
+              }
+            },
+            "required": [
+              "why",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The server stopped in the middle, or the question was `running` for longer than one may. Nothing of\nthe answer is left.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "interrupted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "AiWorkspace": {
         "description": "A workspace that a connection can be for.",
@@ -1605,6 +2414,7 @@
           "public_link_created",
           "public_link_changed",
           "public_link_renewed",
+          "public_link_address_shown",
           "public_link_ended",
           "public_links_turned_on",
           "public_links_turned_off",
@@ -2261,6 +3071,50 @@
             "type": "object"
           },
           {
+            "description": "A line that is one link to another site, shown as a card with what the server has fetched from its\naddress: the title, the description and a picture. The card is in the answer of `list_previews`, not here.\nThe text is the line as somebody wrote it, all of it under that one link: with anything else in it, the\nblock is a paragraph.",
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "link_preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A line that is one link to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link. The text is as for a link preview.",
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "embed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "rows": {
                 "items": {
@@ -2786,6 +3640,14 @@
         ],
         "type": "object"
       },
+      "Counted": {
+        "description": "Whether a count is the number itself.",
+        "enum": [
+          "exactly",
+          "more_than"
+        ],
+        "type": "string"
+      },
       "CreatedApiToken": {
         "description": "The only answer that ever holds the secret.",
         "properties": {
@@ -2818,7 +3680,7 @@
         "type": "object"
       },
       "CreatedPublicLink": {
-        "description": "A public link and its address, which nobody can see again.",
+        "description": "A public link and its address.",
         "properties": {
           "address": {
             "$ref": "#/components/schemas/SecretUrl"
@@ -6000,6 +6862,25 @@
             "type": "object"
           },
           {
+            "description": "With the assistant. Only whoever made it sees it.",
+            "properties": {
+              "conversation_id": {
+                "$ref": "#/components/schemas/AiConversationId"
+              },
+              "kind": {
+                "enum": [
+                  "ai_conversation"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "conversation_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "description": "Its address was in the answer, and nobody can see it again.",
             "properties": {
               "kind": {
@@ -6485,6 +7366,18 @@
           "anyone"
         ],
         "type": "string"
+      },
+      "NewAiConversation": {
+        "description": "A new conversation, with nothing asked in it yet.",
+        "properties": {
+          "title": {
+            "$ref": "#/components/schemas/AiConversationTitle"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
       },
       "NewApiToken": {
         "properties": {
@@ -7014,6 +7907,209 @@
             "type": "object"
           }
         ]
+      },
+      "Notification": {
+        "description": "One thing that the reader was told. The comment is as it is now: one that was changed shows its new\nwords, and one that was deleted has no notification any more.",
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/NotificationAbout"
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/NotificationId"
+          },
+          "page": {
+            "$ref": "#/components/schemas/NotifiedPage"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NotificationState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "at",
+          "page",
+          "about"
+        ],
+        "type": "object"
+      },
+      "NotificationAbout": {
+        "description": "What happened, with what it shows now.",
+        "oneOf": [
+          {
+            "description": "Somebody mentioned the reader in the text of the page. No notification of this kind is made yet: so\nfar only comments tell somebody.",
+            "properties": {
+              "by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Person",
+                    "description": "`null` for somebody who has left the workspace."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "page_mention"
+                ],
+                "type": "string"
+              },
+              "mention_id": {
+                "$ref": "#/components/schemas/BlockId",
+                "description": "The mention in the text."
+              }
+            },
+            "required": [
+              "mention_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A comment mentions the reader.",
+            "properties": {
+              "comment": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "kind": {
+                "enum": [
+                  "comment_mention"
+                ],
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            },
+            "required": [
+              "thread_id",
+              "comment",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Somebody answered in a thread that the reader wrote in.",
+            "properties": {
+              "comment": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "kind": {
+                "enum": [
+                  "reply"
+                ],
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            },
+            "required": [
+              "thread_id",
+              "comment",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Somebody started a thread on a page that the reader made.",
+            "properties": {
+              "comment": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "kind": {
+                "enum": [
+                  "page_comment"
+                ],
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            },
+            "required": [
+              "thread_id",
+              "comment",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "NotificationId": {
+        "description": "Something that one person was told in a workspace. Later ones have greater ids.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "NotificationList": {
+        "description": "Up to 50 notifications of the reader in a workspace, newest first.",
+        "properties": {
+          "named": {
+            "$ref": "#/components/schemas/NamedInComments",
+            "description": "Whoever the comments here mention, and the pages that they link to, as for a thread."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationId",
+                "description": "The last of `notifications` if older ones follow; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notifications": {
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "notifications",
+          "named"
+        ],
+        "type": "object"
+      },
+      "NotificationState": {
+        "description": "Whether its person has seen a notification.",
+        "enum": [
+          "unread",
+          "read"
+        ],
+        "type": "string"
+      },
+      "NotifiedPage": {
+        "description": "The page that a notification is about, as it is called now.",
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "page_id",
+          "title"
+        ],
+        "type": "object"
       },
       "NumberTest": {
         "oneOf": [
@@ -7921,11 +9017,11 @@
         ],
         "type": "object"
       },
-      "PagePublicLink": {
+      "PagePublicLinks": {
         "description": "How a page can be read without an account.",
         "properties": {
           "above": {
-            "description": "The nearest first.",
+            "description": "The pages above whose links show this page too, the nearest first, each once.",
             "items": {
               "$ref": "#/components/schemas/PublicAbove"
             },
@@ -7934,20 +9030,17 @@
           "allowed": {
             "$ref": "#/components/schemas/PublicLinksAllowed"
           },
-          "link": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PublicLink",
-                "description": "The page's own link; `null` if it has none."
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "links": {
+            "description": "The page's own links, the newest first. There are 20 at most.",
+            "items": {
+              "$ref": "#/components/schemas/PublicLink"
+            },
+            "type": "array"
           }
         },
         "required": [
           "allowed",
+          "links",
           "above"
         ],
         "type": "object"
@@ -9684,6 +10777,30 @@
             "type": "object"
           },
           {
+            "description": "A line that is one link to another site, as a card. Where the server has nothing to show on one, or\nshows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor\ngets no player.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "shown": {
+                "$ref": "#/components/schemas/PublicLinkPreview",
+                "description": "What the server found behind the link when somebody who writes the page asked it to look. Nothing is\nfetched because a visitor reads the page."
+              },
+              "type": {
+                "enum": [
+                  "link_preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "shown",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "rows": {
                 "items": {
@@ -9818,8 +10935,11 @@
         ]
       },
       "PublicLink": {
-        "description": "The public link of a page. Its address is shown only when it is made.",
+        "description": "A public link of a page.",
         "properties": {
+          "address": {
+            "$ref": "#/components/schemas/PublicLinkAddress"
+          },
           "id": {
             "$ref": "#/components/schemas/PublicLinkId"
           },
@@ -9864,15 +10984,39 @@
         "required": [
           "id",
           "settings",
+          "address",
           "made_at",
           "kept_by",
           "opened"
         ],
         "type": "object"
       },
+      "PublicLinkAddress": {
+        "description": "Whether the address of a public link can be shown again.",
+        "enum": [
+          "kept",
+          "shown_once"
+        ],
+        "type": "string"
+      },
+      "PublicLinkEnding": {
+        "description": "Whether the reader may end a public link.",
+        "enum": [
+          "allowed",
+          "takes_full_access"
+        ],
+        "type": "string"
+      },
       "PublicLinkId": {
         "description": "A public link (not its secret).",
         "format": "uuid",
+        "type": "string"
+      },
+      "PublicLinkName": {
+        "description": "What tells one public link of a page from the others, for the people who made them. A visitor never\nsees it.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "PublicLinkPage": {
@@ -9880,6 +11024,9 @@
         "oneOf": [
           {
             "properties": {
+              "ending": {
+                "$ref": "#/components/schemas/PublicLinkEnding"
+              },
               "icon": {
                 "oneOf": [
                   {
@@ -9896,10 +11043,6 @@
                 ],
                 "type": "string"
               },
-              "level": {
-                "$ref": "#/components/schemas/AccessLevel",
-                "description": "What the caller may do with the page. Ending its link takes `full`, from an admin too."
-              },
               "page_id": {
                 "$ref": "#/components/schemas/PageId"
               },
@@ -9910,13 +11053,13 @@
             "required": [
               "page_id",
               "title",
-              "level",
+              "ending",
               "kind"
             ],
             "type": "object"
           },
           {
-            "description": "One that the reader may not open. Neither its id nor its title is sent.",
+            "description": "One that the reader may not open. Neither its id nor its title is sent, and the link has no name here.",
             "properties": {
               "kind": {
                 "enum": [
@@ -9931,6 +11074,49 @@
             "type": "object"
           }
         ]
+      },
+      "PublicLinkPreview": {
+        "description": "What a link leads to, as [`LinkPreviewContent`](crate::LinkPreviewContent) says it, without the time when it\nwas fetched.",
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewDescription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "host": {
+            "$ref": "#/components/schemas/PreviewHost"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "To download like one of `files`. It is not in that list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
       },
       "PublicLinkSecret": {
         "description": "Lets whoever has it read one page and what its public link shows with it, and nothing else.",
@@ -9953,11 +11139,23 @@
               }
             ]
           },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicLinkName",
+                "description": "`null`: it has no name, which has to be said."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "shows": {
             "$ref": "#/components/schemas/PublicReach"
           }
         },
         "required": [
+          "name",
           "shows",
           "ends_at"
         ],
@@ -10255,7 +11453,7 @@
         "type": "object"
       },
       "PublicReach": {
-        "description": "Which pages a public link shows. Of the pages below only those that are shared like the page, or with more\npeople. A restricted one is not shown, nor is anything below that.",
+        "description": "Which pages a public link shows. Of the pages below only those that are shared like the page, or with more\npeople. A restricted one is not shown, nor is anything below that.\n\nThey are in order: the later one shows more.",
         "enum": [
           "page",
           "page_and_below"
@@ -10318,6 +11516,18 @@
         "required": [
           "typed",
           "words"
+        ],
+        "type": "object"
+      },
+      "ReadThrough": {
+        "description": "Up to which notification everything is read: that one, and every older one. What came after it stays as it\nis, so nothing that arrives in the meantime is marked unseen.",
+        "properties": {
+          "through": {
+            "$ref": "#/components/schemas/NotificationId"
+          }
+        },
+        "required": [
+          "through"
         ],
         "type": "object"
       },
@@ -11952,6 +13162,18 @@
         ],
         "type": "object"
       },
+      "SetNotificationState": {
+        "description": "The state that a notification is to have.",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/NotificationState"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "SetPublicLinks": {
         "description": "Whether a workspace has public links at all.",
         "properties": {
@@ -11999,6 +13221,44 @@
           "restricted"
         ],
         "type": "string"
+      },
+      "ShownAddress": {
+        "description": "The address of a public link, for whoever asks for it again.",
+        "oneOf": [
+          {
+            "properties": {
+              "address": {
+                "$ref": "#/components/schemas/SecretUrl"
+              },
+              "kind": {
+                "enum": [
+                  "address"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "address",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The server cannot show it: nothing is kept of it, or what is kept does not open with the secret key that\nthe server has now. The second can happen to a link that is listed as `kept`. A new address can be made.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "shown_once"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ShownColumn": {
         "description": "A column that a view shows. A view shows them in this order.",
@@ -13015,7 +14275,7 @@
         "type": "object"
       },
       "TextKind": {
-        "description": "The kinds of blocks that are a line of text.",
+        "description": "The kinds of blocks that are a line of text. The last two are a line that is one link, and are shown as\nsomething else than their text.",
         "enum": [
           "paragraph",
           "heading",
@@ -13024,7 +14284,9 @@
           "todo",
           "toggle",
           "quote",
-          "callout"
+          "callout",
+          "link_preview",
+          "embed"
         ],
         "type": "string"
       },
@@ -13841,6 +15103,40 @@
           "leave"
         ],
         "type": "string"
+      },
+      "Unread": {
+        "description": "How many notifications somebody has not read, of those about pages that they can open now: `exactly` a\nnumber from 0 to 99, or `more_than` 99. Nobody counts past 99.",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/Counted"
+          },
+          "unread": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "UnreadWorkspace": {
+        "description": "A workspace of the reader in which something is unread.",
+        "properties": {
+          "unread": {
+            "$ref": "#/components/schemas/Unread"
+          },
+          "workspace_id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "unread"
+        ],
+        "type": "object"
       },
       "UpdateMember": {
         "properties": {
@@ -14764,6 +16060,21 @@
               "type": {
                 "enum": [
                   "favorites_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What the reader was told in this workspace is different: ask for the count again, and for the list if it\nis open. It says nothing else, and no page. It is not sent when a page goes, comes back, or is closed or\nopened to the reader, which changes the count and the list as well: ask again on `pages_changed`,\n`pages_removed`, `tree_changed` and `access_changed` too.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "inbox_changed"
                 ],
                 "type": "string"
               }
@@ -17169,6 +18480,57 @@
         "x-token": "none"
       }
     },
+    "/api/me/unread": {
+      "get": {
+        "description": "It counts as the count of each workspace does: only what is about a page that the caller can open there\nnow. A workspace without anything unread is left out.",
+        "operationId": "list_unread_workspaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnreadWorkspace"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The workspaces with something unread"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the workspaces of the caller in which a notification is unread, each with how many.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      }
+    },
     "/api/ready": {
       "get": {
         "description": "503 while the database does not answer, so that a proxy sends requests\nelsewhere, or holds them back, until it does.",
@@ -18090,6 +19452,383 @@
           }
         },
         "summary": "Agrees that what the caller asks, and what the assistant reads for it, goes to the provider.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/assistant/conversations": {
+      "get": {
+        "description": "There are at most 500. Nobody else gets them, whatever they are in the workspace.",
+        "operationId": "list_assistant_conversations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiConversation"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The caller's conversations"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the caller's conversations with the assistant in this workspace, the one that was used last first.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "Nothing goes to a provider by this. `conflict`: the caller has 500 conversations here, which is the most.",
+        "operationId": "create_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAiConversation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiConversation"
+                }
+              }
+            },
+            "description": "The new conversation"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Begins a conversation with the assistant, in which nothing is asked yet.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "add",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": {
+      "delete": {
+        "description": "A question that is still being answered ends by that.",
+        "operationId": "delete_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The conversation is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes one of the caller's conversations, with all that was asked and answered in it.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "destroy",
+        "x-token": "none"
+      },
+      "get": {
+        "description": "An answer names the pages that it rests on by numbers. Each of them is as the caller may know it now: one that\nthey cannot open any more has neither an id nor a title.",
+        "operationId": "get_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "description": "The `earlier` of the part after this one, which is its first id; left out for the last questions",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AiTurnId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiConversationTurns"
+                }
+              }
+            },
+            "description": "The conversation"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets one of the caller's conversations with the last of its questions and their answers: up to 20, and fewer\nwhen they are long.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      },
+      "patch": {
+        "operationId": "rename_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiConversationEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiConversation"
+                }
+              }
+            },
+            "description": "The conversation"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives one of the caller's conversations another title.",
         "tags": [
           "assistant"
         ],
@@ -21284,6 +23023,324 @@
         "x-token": "admin"
       }
     },
+    "/api/workspaces/{workspace_id}/notifications": {
+      "get": {
+        "description": "Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and\nwhen somebody starts a thread on a page that they made. Each notification has its page as it is called now\nand its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing\nabout a page in the trash. `named` is as for a thread.",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the newest",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationId"
+            }
+          },
+          {
+            "description": "Only those in this state; all if left out",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationState"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationList"
+                }
+              }
+            },
+            "description": "One part of the inbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists what the caller was told in the workspace, newest first and 50 at a time.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/notifications/count": {
+      "get": {
+        "description": "It counts what the list would show, and never past 99: then `count` is `more_than`.",
+        "operationId": "get_notification_count",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            },
+            "description": "How many are unread"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets how many notifications the caller has not read in the workspace.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/notifications/read": {
+      "put": {
+        "description": "`through` is the newest one that the caller has seen. What came after it stays unread. One about a page\nthat was closed to the caller while they looked, and is open to them again by now, is older than that one\nand is set as read with the rest. `not_found`: `through` is not in the list of the caller.",
+        "operationId": "set_notifications_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadThrough"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            },
+            "description": "How many are unread now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Sets a notification of the caller and every older one as read, and answers how many are unread then.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/notifications/{notification_id}/state": {
+      "put": {
+        "description": "One that is not in the list of the caller is `not_found`: somebody else's, and one about a page that they\ncannot open now.",
+        "operationId": "set_notification_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNotificationState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            },
+            "description": "How many are unread now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Sets whether the caller has read one of their notifications, and answers how many are unread then.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "write"
+      }
+    },
     "/api/workspaces/{workspace_id}/orphans": {
       "get": {
         "description": "They have no title here, because an admin may not see what is in them. A space is also listed\nwhen it has no pages.",
@@ -23653,7 +25710,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/link-previews": {
       "get": {
-        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over.",
+        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over. Where previews are turned off on this server the list is empty, and no\npicture of one is given out.",
         "operationId": "list_previews",
         "parameters": [
           {
@@ -24263,10 +26320,10 @@
         "x-token": "write"
       }
     },
-    "/api/workspaces/{workspace_id}/pages/{page_id}/public-link": {
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links": {
       "delete": {
         "description": "It is done as well if there is none. Links of pages above may still show the page.",
-        "operationId": "revoke_public_link",
+        "operationId": "revoke_page_public_links",
         "parameters": [
           {
             "in": "path",
@@ -24326,7 +26383,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Ends the public link of a page, at once.",
+        "summary": "Ends every public link of a page, at once.",
         "tags": [
           "sharing"
         ],
@@ -24336,8 +26393,8 @@
         "x-token": "none"
       },
       "get": {
-        "description": "By its own public link, and by those of pages above it.",
-        "operationId": "get_public_link",
+        "description": "With them the pages above whose links show this page as well. There are 20 links at most, so this is all of\nthem. None of them comes with its address.",
+        "operationId": "list_page_public_links",
         "parameters": [
           {
             "in": "path",
@@ -24361,11 +26418,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagePublicLink"
+                  "$ref": "#/components/schemas/PagePublicLinks"
                 }
               }
             },
-            "description": "The link, if there is one"
+            "description": "The links of the page"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -24392,7 +26449,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gets how a page can be read without an account.",
+        "summary": "Lists the public links of a page, newest first.",
         "tags": [
           "sharing"
         ],
@@ -24401,7 +26458,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors\ncan change nothing. The link works for as long as the caller has full access to the page.\n`forbidden`: public links are turned off. `conflict`: the page has one. `page_trashed`: the page is in the\ntrash.",
+        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors\ncan change nothing. The link works for as long as the caller has full access to the page. A page has 20\nlinks at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the\npage is in the trash.",
         "operationId": "create_public_link",
         "parameters": [
           {
@@ -24449,7 +26506,7 @@
                 }
               }
             },
-            "description": "The link, and its address, shown only now"
+            "description": "The link, and its address"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -24490,9 +26547,90 @@
         "x-effect": "share",
         "x-level": "full",
         "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": {
+      "delete": {
+        "description": "It is done as well if the page has no such link. The other links of the page go on, and so do links of\npages above that show it.",
+        "operationId": "revoke_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page has no such link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends one public link of a page, at once.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
       },
       "put": {
-        "description": "The address stays. The caller keeps the link from now on: it works for as long as they have full access to\nthe page. `not_found` also for a page without a link.",
+        "description": "The address stays. The caller keeps the link from now on: it works for as long as they have full access to\nthe page. `not_found` also for a link that the page does not have.",
         "operationId": "change_public_link",
         "parameters": [
           {
@@ -24509,6 +26647,14 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
             }
           },
           {
@@ -24573,7 +26719,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes what a public link shows, and when it ends.",
+        "summary": "Changes the name of a public link, what it shows, and when it ends.",
         "tags": [
           "sharing"
         ],
@@ -24583,9 +26729,9 @@
         "x-token": "none"
       }
     },
-    "/api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": {
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address": {
       "post": {
-        "description": "The old address stops working. Everything else stays, and the caller keeps the link from now on.\n`not_found` also for a page without a link.",
+        "description": "The old address stops working at once. Everything else stays, and the caller keeps the link from now on.\n`not_found` also for a link that the page does not have.",
         "operationId": "renew_public_link",
         "parameters": [
           {
@@ -24602,6 +26748,14 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
             }
           },
           {
@@ -24623,7 +26777,7 @@
                 }
               }
             },
-            "description": "The link, and its address, shown only now"
+            "description": "The link, and its new address"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -24653,7 +26807,183 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gives a public link a new address, because the old one cannot be shown again.",
+        "summary": "Gives a public link a new address.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read": {
+      "post": {
+        "description": "For a person with full access to the page, at a browser, and for nobody else. Each time is written to the\nlog of the workspace. It is a POST, though it changes nothing else: an answer with a secret in it, and a line\nin the log that says who asked, are only for a page of this server, and no link on another site leads here.\n`shown_once`: the address cannot be shown again. Nothing is kept of it, because the link is older than that or\nthe server had no secret key, or what is kept does not open with the secret key that the server has now. A new\naddress can be had. `not_found` also for a link that the page does not have.\n`page_trashed`: the page is in the trash, where it has no link.",
+        "operationId": "read_public_link_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShownAddress"
+                }
+              }
+            },
+            "description": "The address, or that it cannot be shown again"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Reads the address of a public link again.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "read",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": {
+      "post": {
+        "description": "It works for as long as they have full access to the page, and no longer by the right of whoever kept it\nbefore. Nothing else about the link changes, and the request says nothing else: what the link shows and when\nit ends are what the server has, not what the caller last saw. `not_found` also for a link that the page does\nnot have.",
+        "operationId": "take_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLink"
+                }
+              }
+            },
+            "description": "The link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes a public link over, so that the caller keeps it from now on.",
         "tags": [
           "sharing"
         ],

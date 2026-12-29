@@ -231,6 +231,11 @@ docker compose up --detach --wait --build
 
 The old one runs on while the new one is made. After that Zettel is away for a few seconds. Open pages come back by themselves.
 
+Only one server changes a database: a new one waits until the old one has stopped, and so does `zettel migrate`. This line stops the old one first, so there is nothing for you to do.
+If you start a second server by hand, know of one case: an old server whose connection to Postgres broke at that very moment has lost its place without knowing it. It finds out
+within some seconds and stops. Until then it saves no text of a page any more, but another request that it still answers, such as a new tag, meets the tables of the new version: it
+can fail, or be stored as the old version would store it.
+
 ### Back to the version before
 
 ```sh
@@ -247,6 +252,12 @@ docker compose logs --tail 20 zettel
 
 In that case put the backup from step 1 back, as [backup.md](backup.md#put-a-backup-back) says. What was written since
 the update is not in it.
+
+**Back to 0.1.1 or 0.1.0 from a later version:** the later one keeps the text of a page in a newer form from the first time that somebody
+opens the page, whatever is on the page. A page that is made with its text is in that form from the start, opened or not: every copy of a
+page, and every page of an import. The older version cannot read that form. It shows each of those pages as damaged and changes nothing of
+their text. Nothing is lost, and nothing is wrong with them: update again, and the later version reads all of them as before. Do not recover
+such a page on the older version, which would put an older text in its place.
 
 ## Other settings
 

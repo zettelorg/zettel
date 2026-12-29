@@ -35,6 +35,14 @@ fn word(level: i16) -> String {
     word.to_owned()
 }
 
+/// Whether `caller` gets into `workspace` at all, with what they show.
+pub(super) fn is_in(truth: &Truth, workspace: Uuid, caller: &Caller) -> bool {
+    truth.role(workspace, caller.user).is_some()
+        && caller.only_with.is_none_or(|only| only == workspace)
+        && truth.is_signed_in(caller)
+        && truth.is_asked_for(workspace, caller)
+}
+
 /// The other side: nothing is missing from the lists that are supposed to have everything, and each thing
 /// is there with what the caller may do.
 pub(super) async fn complete(
@@ -43,11 +51,7 @@ pub(super) async fn complete(
     truth: &Truth,
     caller: &Caller,
 ) -> Result<()> {
-    let is_in = truth.role(workspace, caller.user).is_some()
-        && caller.only_with.is_none_or(|only| only == workspace)
-        && truth.is_signed_in(caller)
-        && truth.is_asked_for(workspace, caller);
-    if !is_in {
+    if !is_in(truth, workspace, caller) {
         return Ok(());
     }
     let list = async |rest: &str| -> Result<Value> {

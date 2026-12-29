@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-Zettel is a self-hosted, multi-user notes app: a Rust (axum) API with a React/Vite UI in `web/`.
+Zettel is a self-hosted, multi-user notes app: a Rust (axum) API with a React/Vite UI in `web/`, and an app for the
+desktop in `desktop/` that shows it.
 Tools and tasks all come from mise (`.mise/config.toml`).
 
 ## Definition of done
@@ -31,7 +32,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
   `docs/export.md` describes the format. A new kind of block gets its answer in `html_page.rs`:
-  `crates/export/tests/export/every_kind.rs` fails without one.
+  `crates/export/tests/export/every_kind.rs` fails without one. The threads of a page are in its file for Zettel alone, written one at a time
+  after it; a new kind of thread or comment gets its example in `tests/export/threads.rs`.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
@@ -48,7 +50,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page: whoever reads the page reads them, by `readable_threads!`), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
   `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
@@ -81,7 +83,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  be in the network of the server. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
+  (`Sealing`): the keys of those providers, and the addresses of public links. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
   until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
@@ -106,6 +109,20 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `web/` (`zettel-web`): React, TanStack Router and Query. In `web/src/`: `lib`, `ui` (primitives),
   `api`, `editor` (the text of a page), `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
   lint and compiler settings, `web/e2e/` holds the browser tests, `web/scripts/` the bundle check.
+- `desktop/` (`zettel-desktop`): the app for Linux, macOS and Windows, with Electron: a window for the server that a
+  person chose, and nothing of its own but the tray icon, the key for quick capture and the screen that chooses a
+  server (`src/picker/`). It is a package of its own, with its lockfile, and shares with `web/` only
+  `web/eslint.base.js`, `web/tsconfig.base.json` and the colours. `docs/desktop.md` says it for people. A page is an enemy
+  there. `src/main/windows.ts` makes every window, sealed; `ipc.ts` hears every message and asks `sender.ts` who sent
+  it; `navigation.ts` says where a window may go, `permissions.ts` what a page may ask for, `outside.ts` opens an
+  `ExternalLink` and nothing else, and `ask.ts` sends the app's one request of its own. eslint keeps each part of
+  Electron to its module (`eslint.config.js`), so a second way around one of them does not lint.
+  **The bridge is `ZettelDesktop` in `src/shared/bridge.ts`: four members, and never a fifth.** `web/` may use it and
+  must work without it: `web/src/lib/desktop.ts` declares it once more, and `tooling/bridge.test.ts` compares the two. A
+  page that is done closes its window (`window.close()`), and the app takes that window as gone. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. The
+  version of a build is `ZETTEL_VERSION`. Its icons are files of the one drawing (`web/scripts/icons/desktop.ts`).
+  Whatever starts the app opens windows and takes a key of the desktop it runs on: on Linux only in the container of
+  `scripts/run.ts`, and never on a desktop that somebody sits at.
 - `deploy/`: the Helm chart `helm/zettel` (values only: its templates are bjw-s' common library, in `charts/`) and
   `examples/`. A new variable of the server gets its line in the chart's `values.yaml`, too.
 - `api/openapi.json`, `web/src/api/generated/` and `web/src/editor/contract/generated/` (what the tests of the
@@ -113,30 +130,35 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 ## Tasks
 
-| Task                                                                    | Purpose                                        |
-| ----------------------------------------------------------------------- | ---------------------------------------------- |
-| `dev:db`, `dev:server`, `dev:ui`                                        | Postgres (Docker) / API (:8080) / Vite         |
-| `fmt`, `fmt:check`                                                      | cargo fmt + oxfmt                              |
-| `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                        |
-| `lint:helm`                                                             | the Helm chart and deploy/examples             |
-| `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift |
-| `check:docs`                                                            | rustdoc without warnings, doc examples         |
-| `check:bundle`                                                          | gzipped size caps of the built UI              |
-| `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
-| `test:rust:e2e`                                                         | only the journeys of `crates/e2e`              |
-| `test:leaks`                                                            | random requests by everybody, for long         |
-| `test:e2e`                                                              | Playwright against the container image         |
-| `test:restore`                                                          | a backup of a busy server, put back and tested |
-| `bench:ui`                                                              | how long a person waits in a large workspace   |
-| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
-| `ratchet:waits`                                                         | no test waits a fixed time (docs/testing.md)   |
-| `gen`                                                                   | regenerate OpenAPI + TS types                  |
-| `gen:icons`                                                             | every file of the icon, from its one drawing   |
-| `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
-| `build:find`                                                            | title search as WebAssembly, for `web/`        |
-| `pr:title`                                                              | PR title check                                 |
-| `ci`, `ci:parity`                                                       | the full gate / CI-list parity                 |
-| the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)       |
+| Task                                                                    | Purpose                                         |
+| ----------------------------------------------------------------------- | ----------------------------------------------- |
+| `dev:db`, `dev:server`, `dev:ui`                                        | Postgres (Docker) / API (:8080) / Vite          |
+| `fmt`, `fmt:check`                                                      | cargo fmt + oxfmt                               |
+| `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                         |
+| `lint:helm`                                                             | the Helm chart and deploy/examples              |
+| `lint:desktop`, `check:desktop`, `test:desktop`                         | the desktop app: eslint, tsc, vitest            |
+| `test:desktop:app`                                                      | the desktop app, started and driven             |
+| `test:desktop:server`                                                   | the desktop app on a server in the image        |
+| `test:desktop:release`                                                  | the script that lets a release be signed        |
+| `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift  |
+| `check:docs`                                                            | rustdoc without warnings, doc examples          |
+| `check:bundle`                                                          | gzipped size caps of the built UI               |
+| `test`, `test:rust`, `test:ui`                                          | nextest / vitest                                |
+| `test:rust:e2e`                                                         | only the journeys of `crates/e2e`               |
+| `test:leaks`                                                            | random requests by everybody, for long          |
+| `test:e2e`                                                              | Playwright against the container image          |
+| `test:restore`                                                          | a backup of a busy server, put back and tested  |
+| `bench:ui`                                                              | how long a person waits in a large workspace    |
+| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)           |
+| `ratchet:waits`                                                         | no test waits a fixed time (docs/testing.md)    |
+| `gen`                                                                   | regenerate OpenAPI + TS types                   |
+| `gen:icons`                                                             | every file of the icon, from its one drawing    |
+| `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image     |
+| `build:find`                                                            | title search as WebAssembly, for `web/`         |
+| `build:desktop`                                                         | the desktop packages, one installed and started |
+| `pr:title`                                                              | PR title check                                  |
+| `ci`, `ci:parity`                                                       | the full gate / CI-list parity                  |
+| the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)        |
 
 `mise install` also installs the git hooks (`.lefthook.toml`), which format what is committed. If your shell has only the shims of
 mise, run `mise x -- lefthook install` once.
@@ -146,6 +168,10 @@ mise, run `mise x -- lefthook install` once.
 - The server needs `DATABASE_URL` (Postgres) at startup and applies pending migrations then.
   `dev:server` defaults it to the `dev:db` container, and `ZETTEL_PUBLIC_URL` to the Vite address.
   `gen` never touches a database. A variable the server cannot read stops it at startup.
+- Only whoever holds the lock of the server changes the tables. The migrations are in
+  `crates/db/src/body/lock.rs`, and `ServerLock::migrate` is the one way to run them: the start of a
+  server and `zettel migrate` both get their `ServerLock` from `OwnSession::take`. So a lock that is held is
+  a server, or a `zettel migrate` at work. Which migrations a database has is asked in one place (`tables_of`).
 - SQL goes in `crates/db`, with a test in the one test binary `crates/db/tests/db/`. A test in a
   crate without `sqlx` uses `TestDb::run` and `TestDb::texts`.
 - `crates/db/tests/catalog.rs` checks the schema itself: a new table has to be listed there by kind,
@@ -194,11 +220,15 @@ mise, run `mise x -- lefthook install` once.
   names the tools of mise that it needs.
 - `test:rust`, `test:ui` and `test:e2e` are shared between jobs: `ZETTEL_SHARD=1/3` runs the second third. More or fewer jobs
   are more or fewer numbers in `matrix.part`.
+- The packages of the desktop app for a release are built by `desktop-release.yaml`, which the end of `ci.yaml` for `main` starts and which
+  is always the file of `main`. Its job for macOS has Apple's secrets: `scripts/ci/desktop-release.sh verify` decides before it
+  whether the commit is the one that made a release on `main`, with the gates of `main` passed, and nothing that a tag or a pull request
+  brings may run before that.
 - `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
 - No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.
-- A release is the merge of the pull request that release-please keeps (`release-please.yaml`, the one workflow with a secret, which is in the
-  environment `release`, for `main` alone). It writes `CHANGELOG.md` and `.release-please-manifest.json`: never edit either. The version and the sections come
+- A release is the merge of the pull request that release-please keeps (`release-please.yaml`, which has a secret in the environment `release`, as
+  `desktop-release.yaml` has Apple's in the environment `signing`: each for `main` alone, and no job names both). It writes `CHANGELOG.md` and `.release-please-manifest.json`: never edit either. The version and the sections come
   from the commit subjects on `main`, by `release-please-config.json`, which is also where `pr:title` reads its types.
 
 ## Writing in a workspace
@@ -259,7 +289,9 @@ one transaction that commits: a second one would be told that it is done.
    does, both ways, so take it off when you write the handler.
    The case sends every query parameter that the document has, ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
-   that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
+   that was there. The one thing that a `read` leaves behind is the line in the audit log which says that the address of a
+   public link was shown again (`is_note_of_a_reading` in `sweep/effects.rs`). An answer with a secret in it is that of a POST, never of a GET:
+   the rule for other sites holds every POST by itself, and a link that somebody follows asks for none. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
    It asks for its answer plain, as gzip and as brotli in turn, as a browser does, and unpacks it (`Packing` in
    `tests/http/support.rs`): an answer that is a stream of its own has to stand a compression that reads it.
@@ -299,7 +331,19 @@ ends for good as soon as nobody with full access answers for it: a transaction t
 (`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
 in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
 told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
-themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`).
+themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`), always: a page has
+several links, and nobody asks first what the others show, because one of them may be ending at that moment.
+
+**A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
+the address sealed, so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
+not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the column `address_sealed` is in
+`crates/db/src/public/address.rs`, and a sealed address leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`) and writes
+the audit line in the same transaction, and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
+seals one and opens one. `crates/db/tests/db/public/sealed.rs` and `crates/server/src/address_exits_tests.rs` read the sources and have the list of each
+file that names any of this: a new one is a decision. A list, an export, a search, a log line and an error have no address. What a link is to the person
+who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once), `ShownAddress`, `PublicLinkEnding`. The most links of one page is
+`PublicLinkSettings::MAX_PER_PAGE`, counted under the lock of the workspace, and what a page shows to anybody is the most that any of its links shows
+(`crates/db/src/public/shown.rs`).
 
 ## UI
 
@@ -308,9 +352,18 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
 - **What people write never runs in the app.** HTML goes to `editor/ui/shown/html/frame.ts`, which hands it to
-  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. The app may frame that
-  page and nothing else. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are their
-  source, as code. `docs/html-blocks.md` says it for people.
+  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. Of its own pages the app
+  frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
+  their source, as code. `docs/html-blocks.md` says it for people.
+- **A frame of another site** is made in one place, `editor/ui/shown/embed/EmbedBlock.tsx`, after a press of its reader, and
+  only at the address that `embedOf` makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
+  examples (`embeds.json`). No address of a frame is typed or stored, a press is kept nowhere, and where blocks are only
+  read there is the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
+  the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
+  server. A page shows one such frame at a time (`Players` in `embed/pressed.ts`), for as long as its block is on the page
+  (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
+  that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
+  three engines do with such a frame.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What
@@ -356,7 +409,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   `#[allow]` to silence a lint. Fix the code.
 - **As async as possible, never at the cost of correctness.** Before the answer: permission checks,
   validation, the transaction with its audit line, and ending sessions and sockets when access is taken
-  away. Everything else (indexing, notifications, clean-up) is tracked background work that can be
+  away. The rows of an inbox are written in the transaction of their comment too: the order of their ids and the
+  share of one writer count on its lock, and only `inbox_changed` follows the commit. Everything else (indexing,
+  clean-up) is tracked background work that can be
   repeated and has a stored marker, so a crash delays it and never loses it. Never block a runtime
   thread: hashing and parsing go to `spawn_blocking` behind a semaphore. Never hold a database
   connection while waiting for something else. Independent reads run together (`try_join!`), and one

@@ -12,6 +12,7 @@
 mod attacks;
 mod browser;
 mod events;
+mod found;
 mod oracle;
 mod programs;
 mod sockets;
@@ -32,7 +33,7 @@ use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunne
 
 use browser::Guard;
 use steps::{
-    Spot, Step, a_hostile_step, a_step, a_step_among_programs, a_step_of_a_dying_room,
+    Attack, Spot, Step, a_hostile_step, a_step, a_step_among_programs, a_step_of_a_dying_room,
     a_step_of_honest_people, a_step_of_those_who_undo,
 };
 use world::{Checked, World};
@@ -244,12 +245,24 @@ fn number_in(variable: &str) -> Option<u64> {
     Some(text.parse().expect("a number"))
 }
 
+/// How many cases a seed makes, and of how many steps each, if nobody says otherwise.
+const CASES: (u64, u64) = (256, 60);
+
 /// Runs many cases, and prints the seed and the shortest one if any fails.
 fn check(a_step: impl Strategy<Value = Step>, run: impl Fn(&mut World, &[Step]) -> Checked) {
     let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let seed = number_in("ZETTEL_ROOM_SEED").unwrap_or(u64::from(clock.subsec_nanos()));
-    let cases = number_in("ZETTEL_ROOM_CASES").unwrap_or(256);
-    let steps = number_in("ZETTEL_ROOM_STEPS").unwrap_or(60);
+    let cases = number_in("ZETTEL_ROOM_CASES").unwrap_or(CASES.0);
+    let steps = number_in("ZETTEL_ROOM_STEPS").unwrap_or(CASES.1);
+    check_cases(seed, (cases, steps), a_step, run);
+}
+
+fn check_cases(
+    seed: u64,
+    (cases, steps): (u64, u64),
+    a_step: impl Strategy<Value = Step>,
+    run: impl Fn(&mut World, &[Step]) -> Checked,
+) {
     let mut runner = TestRunner::new(Config {
         cases: cases.try_into().unwrap(),
         rng_seed: RngSeed::Fixed(seed),
@@ -341,14 +354,101 @@ fn nothing_is_lost_when_a_room_dies_in_a_save() {
 /// back after its author had deleted it.
 #[test]
 fn the_server_leaves_honest_pages_to_themselves() {
+    check(a_step_of_honest_people(), left_to_themselves);
+}
+
+/// The same when each page puts a text back as an editor does that has a mark in it: in two strings, of
+/// which the second one stands behind the first.
+#[test]
+fn the_server_leaves_honest_pages_to_themselves_that_put_text_back_with_marks() {
     check(a_step_of_honest_people(), |world, steps| {
-        world.many_clients = 1_000;
-        run(world, steps)?;
-        match world.counts.get("put back") {
-            None => Ok(()),
-            Some(_) => Err("the server has put back what a page was to put back".to_owned()),
+        for browser in &mut world.browsers {
+            browser.guard = Guard::Marks;
         }
+        left_to_themselves(world, steps)
     });
+}
+
+fn left_to_themselves(world: &mut World, steps: &[Step]) -> Checked {
+    world.many_clients = 1_000;
+    run(world, steps)?;
+    match world.counts.get("put back") {
+        None => Ok(()),
+        Some(_) => Err("the server has put back what a page was to put back".to_owned()),
+    }
+}
+
+/// The seeds with which the server did not leave them to themselves once, the first one first. A seed makes the
+/// same cases only as long as the steps of honest people are the same, so what one has found is a test with its
+/// steps as well, like the one below.
+const SEEDS_OF_HONEST_PEOPLE: [u64; 1] = [382_382_417];
+
+#[test]
+fn the_server_leaves_honest_pages_to_themselves_with_the_seeds_that_found_a_fault() {
+    for seed in SEEDS_OF_HONEST_PEOPLE {
+        check_cases(seed, CASES, a_step_of_honest_people(), left_to_themselves);
+    }
+}
+
+/// Somebody moves a block, so that its sentence is theirs in one piece, and types a letter in front of it. The
+/// block is deleted by somebody who names nothing of that. Before the page of the author has put both back,
+/// a third person deletes a word of the sentence, which that page cannot know: it puts back what it saw.
+#[test]
+fn a_page_puts_back_a_sentence_that_has_lost_a_word_since_and_the_server_adds_nothing() {
+    let start = Spot::Start;
+    let steps = [
+        // "w3;w2;w1;" in one block, and another block, so that there is something to move.
+        Step::Type {
+            who: 0,
+            at: 0,
+            spot: start,
+        },
+        Step::Type {
+            who: 0,
+            at: 0,
+            spot: start,
+        },
+        Step::Type {
+            who: 0,
+            at: 0,
+            spot: start,
+        },
+        Step::Add { who: 0, at: 1 },
+        Step::Sync { who: 0 },
+        Step::Down { who: 1, frames: 1 },
+        Step::Move {
+            who: 1,
+            from: 0,
+            to: 1,
+        },
+        Step::Letter {
+            who: 1,
+            at: 1,
+            spot: start,
+        },
+        Step::Sync { who: 1 },
+        // The third person sees that, and deletes "w2;". Nobody has heard of it when the block dies.
+        Step::Down { who: 3, frames: 2 },
+        Step::Erase {
+            who: 3,
+            at: 2,
+            rescued: false,
+        },
+        Step::Attack {
+            attack: Attack::Kill,
+            at: 1,
+        },
+        Step::Save,
+        // The author's page puts back "1w3;w2;w1;". The deleted word is stored before that arrives.
+        Step::Down { who: 1, frames: 1 },
+        Step::Sync { who: 3 },
+        Step::Sync { who: 1 },
+    ];
+    let mut world = World::new();
+    world.many_clients = 1_000;
+    run(&mut world, &steps).unwrap();
+    let trace = world.trace.join("\n");
+    assert_eq!(world.counts.get("put back"), None, "{trace}");
 }
 
 /// However few bytes somebody sends, the room says how much memory it needs because of them, and every

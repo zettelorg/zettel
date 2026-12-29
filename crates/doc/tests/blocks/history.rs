@@ -5,10 +5,11 @@ use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss};
 use zettel_doc::blocks::{Extent, bring_back, compare, count_letters, read, replace};
 use zettel_doc::engine::{DocEngine as _, Element};
 
-use crate::generate::{any_page, tidy};
+use crate::generate::any_page;
 use crate::support::{
     block, block_id, commented, make, marked, page, paragraph, text_block, without_ids,
 };
+use crate::tidy::tidy;
 
 fn lines(lines: &[(&str, &str)]) -> Vec<Block> {
     let blocks = lines.iter();

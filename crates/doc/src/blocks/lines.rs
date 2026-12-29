@@ -20,6 +20,8 @@ pub(crate) fn lines(content: &BlockContent) -> Vec<&[Inline]> {
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
         | BlockContent::Callout { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Code { .. }
         | BlockContent::Html { .. }
         | BlockContent::Divider
@@ -40,7 +42,9 @@ pub fn lines_mut(content: &mut BlockContent) -> Vec<&mut Vec<Inline>> {
         | BlockContent::Todo { text, .. }
         | BlockContent::Toggle { text }
         | BlockContent::Quote { text }
-        | BlockContent::Callout { text, .. } => vec![text],
+        | BlockContent::Callout { text, .. }
+        | BlockContent::LinkPreview { text }
+        | BlockContent::Embed { text } => vec![text],
         BlockContent::Table { rows } => {
             let cells = rows.iter_mut().flat_map(|row| &mut row.cells);
             cells.map(|cell| &mut cell.text).collect()

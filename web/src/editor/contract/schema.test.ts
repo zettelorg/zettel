@@ -2,6 +2,8 @@ import { getSchema } from "@tiptap/core";
 import { expect, it } from "vitest";
 
 import { TEXT_HOLDERS } from "../collab/textSlots";
+import { parseWebLink } from "@/api/href";
+
 import { parseHref } from "../schema/href";
 import { schemaExtensions } from "../schema/nodes";
 import { describeSchema } from "./describe";
@@ -24,7 +26,11 @@ it("the editor and the server allow the same addresses", () => {
   expect(cases.length).toBeGreaterThan(50);
   const ours = cases.map((entry: unknown) => {
     const address: unknown = Object.entries(entry ?? {}).find(([name]) => name === "address")?.[1];
-    return { address, allowed: parseHref(address) !== null };
+    return {
+      address,
+      allowed: parseHref(address) !== null,
+      web: parseWebLink(address) !== null,
+    };
   });
   expect(ours).toEqual(cases);
 });

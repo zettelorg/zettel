@@ -1,11 +1,12 @@
 //! An older version of a page, for the page to have it again.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 
 use zettel_api::{Block, BlockContent, BlockId, Inline, Mark, MarkdownLoss};
 
 use super::lines::lines_mut;
-use super::outline::{canonical, own_ids};
+use super::outline::canonical;
+use super::unknown::{Stays, Unknown};
 use super::write::{Threads, threads};
 
 /// Makes of an older version what can be written on the page that has the blocks `have`, and says what is lost.
@@ -42,39 +43,6 @@ pub fn bring_back(have: &[Block], older: Vec<Block>) -> (Vec<Block>, BTreeSet<Ma
     let blocks: Vec<Block> = older.into_iter().zip(stays).map(block).collect();
     // The text of an unknown block can have several lines.
     (canonical(&blocks), lost)
-}
-
-/// A block of the page that nobody can write, which a block of the older version is.
-#[derive(Clone, Copy)]
-struct Stays<'a> {
-    /// The id by which the page knows it: none, if an earlier block has the same one.
-    id: Option<&'a BlockId>,
-}
-
-/// The blocks of the page that nobody can write, by the id that is written on each, with what they read as.
-struct Unknown<'a>(HashMap<&'a BlockId, Vec<(&'a BlockContent, Stays<'a>)>>);
-
-impl<'a> Unknown<'a> {
-    fn on(have: &'a [Block]) -> Self {
-        let mut unknown: HashMap<_, Vec<_>> = HashMap::new();
-        for (block, id) in have.iter().zip(own_ids(have)) {
-            if let (Some(written), BlockContent::Unsupported { .. }) = (&block.id, &block.content) {
-                let same = unknown.entry(written).or_default();
-                same.push((&block.content, Stays { id }));
-            }
-        }
-        Self(unknown)
-    }
-
-    /// The block of the page that `block` is: one with its id that reads the same. Each is that for one block only,
-    /// since the page has it once.
-    fn take(&mut self, block: &Block) -> Option<Stays<'a>> {
-        let same = self.0.get_mut(block.id.as_ref()?)?;
-        let at = same
-            .iter()
-            .position(|(content, _)| *content == &block.content)?;
-        Some(same.remove(at).1)
-    }
 }
 
 /// What the page has now, for the blocks of the older version that are written anew.

@@ -176,6 +176,84 @@ async fn changes_reach_those_they_concern() -> Result<()> {
     rig.server.stop().await
 }
 
+/// Everything that a socket hears up to the change of `marked`, without that.
+async fn heard_before(client: &mut Client, marked: &WorkspaceEvent) -> Result<Vec<WorkspaceEvent>> {
+    let mut heard = Vec::new();
+    loop {
+        let Heard::Event(event) = client.next().await? else {
+            anyhow::bail!("the socket ended after {heard:?}");
+        };
+        if event == *marked {
+            return Ok(heard);
+        }
+        heard.push(event);
+    }
+}
+
+/// A comment changes the inbox of whoever it is for, and they hear that in every tab of that workspace.
+/// Nobody else hears of an inbox: not who wrote, not somebody who reads the page and is not meant, not the
+/// same person in their other workspace, and not their program for one space, which hears of the page alone.
+#[tokio::test]
+async fn an_inbox_that_changes_is_told_to_its_person_alone() -> Result<()> {
+    let rig = Rig::start().await?;
+    let World { a, b, both, .. } = &rig.world;
+    let root = rig.pages.root;
+    let mut member = rig.ready(&a.member).await?;
+    let mut other_tab = rig.ready(&a.member).await?;
+    let mut owner = rig.ready(&a.owner).await?;
+    let mut admin = rig.ready(&a.admin).await?;
+    let mut here = rig.ready(both).await?;
+    let cookie = both.cookie();
+    let headers = [
+        (header::COOKIE, cookie.as_str()),
+        (SEC_FETCH_SITE, "same-origin"),
+    ];
+    let there = socket::open(rig.address()?, b.id, &headers, ROOMY).await?;
+    let mut there = there.ok().context("it was refused")?;
+    assert_eq!(there.next().await?, Heard::Event(WorkspaceEvent::Ready));
+    let team = rig.pages.team.id;
+    let secret = a.space_token(&rig.server.db, &a.member, TokenScope::Read, team);
+    let bearer = format!("Bearer {}", secret.await?);
+    let program = rig.open(&[(header::AUTHORIZATION, &bearer)]).await?;
+    let mut program = program.ok().context("a program may listen")?;
+    assert_eq!(program.next().await?, Heard::Event(WorkspaceEvent::Ready));
+
+    let mention = |person: &Actor| json!({ "type": "mention", "id": null, "user_id": person.id.0 });
+    let text = json!([mention(&a.member), mention(both)]);
+    let new = json!({ "target": { "on": "page" }, "text": text });
+    let threads = format!("/pages/{}/threads", root.0);
+    rig.send_in(&a.owner, Method::POST, &threads, new).await?;
+    // What everybody in the first workspace hears next, and what is heard in the other one.
+    let title = json!({ "edit": "set_title", "title": "Later" });
+    let child = format!("/pages/{}", rig.pages.child.0);
+    rig.send_in(&a.owner, Method::PATCH, &child, title).await?;
+    let name = json!({ "name": "New name" });
+    let other = format!("/api/workspaces/{}", b.id.0);
+    rig.send(&b.owner, Method::PATCH, &other, name).await?;
+
+    let page = WorkspaceEvent::PagesChanged {
+        page_ids: vec![root],
+    };
+    let marked = WorkspaceEvent::PagesChanged {
+        page_ids: vec![rig.pages.child],
+    };
+    let told = [page.clone(), WorkspaceEvent::InboxChanged];
+    for client in [&mut member, &mut other_tab, &mut here] {
+        let mut heard = heard_before(client, &marked).await?;
+        heard.sort_by_key(|event| *event == WorkspaceEvent::InboxChanged);
+        assert_eq!(heard, told);
+    }
+    for client in [&mut owner, &mut admin, &mut program] {
+        assert_eq!(
+            heard_before(client, &marked).await?,
+            std::slice::from_ref(&page)
+        );
+    }
+    let elsewhere = heard_before(&mut there, &WorkspaceEvent::WorkspaceChanged).await?;
+    assert_eq!(elsewhere, []);
+    rig.server.stop().await
+}
+
 /// A page is public or not for whoever can open it, and so they are the ones who hear that this has changed.
 #[tokio::test]
 async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_else() -> Result<()>
@@ -190,10 +268,10 @@ async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_e
         page_ids.sort();
         Heard::Event(WorkspaceEvent::PagesChanged { page_ids })
     };
-    let forever = |shows: &str| json!({ "shows": shows, "ends_at": null });
+    let forever = |shows: &str| json!({ "name": null, "shows": shows, "ends_at": null });
 
     // Only the member can open this one. Whoever hears nothing of it hears the next thing first.
-    let link = format!("/pages/{}/public-link", pages.restricted.0);
+    let link = format!("/pages/{}/public-links", pages.restricted.0);
     for (method, body) in [
         (Method::POST, forever("page_and_below")),
         (Method::DELETE, Value::Null),
@@ -209,14 +287,26 @@ async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_e
     }
 
     // With the pages below it: each of them to whoever can open that one.
-    let link = format!("/pages/{}/public-link", pages.root.0);
+    let links = format!("/pages/{}/public-links", pages.root.0);
     let shown = [pages.root, pages.child, pages.extended];
-    for (method, body, heard) in [
-        (Method::POST, forever("page_and_below"), &shown[..]),
-        (Method::PUT, forever("page"), &shown[..]),
-        (Method::DELETE, Value::Null, &shown[..1]),
+    let made = forever("page_and_below");
+    rig.send_in(&a.owner, Method::POST, &links, made).await?;
+    let made = "SELECT id::text FROM public_links WHERE page_id = $1::uuid";
+    let root = pages.root.0.to_string();
+    let made = rig.server.db.texts(made, &[&root]).await?;
+    let made = made.into_iter().next().flatten().context("no link")?;
+    for client in [&mut member, &mut owner] {
+        assert_eq!(client.next().await?, changed(&shown));
+    }
+    // A second link that shows less is told for what it shows, although the first shows that already: nobody
+    // asks what the other links of a page show, because one of them may be ending at that moment.
+    let link = format!("{links}/{made}");
+    for (method, at, body, heard) in [
+        (Method::POST, &links, forever("page"), &shown[..1]),
+        (Method::PUT, &link, forever("page"), &shown[..]),
+        (Method::DELETE, &links, Value::Null, &shown[..1]),
     ] {
-        rig.send_in(&a.owner, method, &link, body).await?;
+        rig.send_in(&a.owner, method, at, body).await?;
         for client in [&mut member, &mut owner] {
             assert_eq!(client.next().await?, changed(heard));
         }

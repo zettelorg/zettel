@@ -53,7 +53,7 @@ If you have something that watches over your machine already, let it run this on
 The search index needs no backup. It is in a volume of its own, `search-index`, and Zettel makes whatever is missing there from the database.
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
-another place than the backup: whoever has both can read the keys of your providers.
+another place than the backup: whoever has both can read the keys of your providers, and gets the address of every public link, which opens its page.
 
 ## Try a backup out
 
@@ -149,16 +149,16 @@ docker compose run --rm zettel verify
 ```
 
 It reads every table, opens every page as the server does, and compares every file with the checksum from its upload. If the server keeps keys of providers of
-language models, it opens each with `ZETTEL_SECRET_KEY`, which the command above has from `.env` as the server does. It changes nothing, and people can go on
-working. 100,000 pages take about a minute.
+language models, it opens each with `ZETTEL_SECRET_KEY`, which the command above has from `.env` as the server does, and so it does with the address of each
+public link that is kept to be copied again. It changes nothing, and people can go on working. 100,000 pages take about a minute.
 
-| It ends with | which means                                                                       |
-| ------------ | --------------------------------------------------------------------------------- |
-| 0            | Everything is whole.                                                              |
-| 1            | Something is damaged. It names each table, page, file and connection.             |
-| 2            | It could not look, or nobody has ever used this database. The last line says why. |
+| It ends with | which means                                                                        |
+| ------------ | ---------------------------------------------------------------------------------- |
+| 0            | Everything is whole.                                                               |
+| 1            | Something is damaged. It names each table, page, file, connection and public link. |
+| 2            | It could not look, or nobody has ever used this database. The last line says why.  |
 
-With `--workspace family` at the end it names only the pages and files of the workspace with the address `family`.
+With `--workspace family` at the end it names only the pages, files and public links of the workspace with the address `family`.
 
 **If it says that a part of the disk cannot be read:** keep all backups. The nightly job deletes none as long as it is so. Put the newest one
 back that is whole, best on another disk. `backup.sh` makes no new one from such a database.
@@ -171,6 +171,12 @@ text [out of a backup](#look-into-it).
 another server. Set the secret key that the server had then, or enter the key of the provider again under **Server admin**, then **Assistant**. No page and
 no file is lost by it. The nightly job deletes no old backup until one of the two is done. Without any `ZETTEL_SECRET_KEY` the command only counts the keys and says
 that it has not looked at them, and ends with 0.
+
+**If it names a public link:** its address was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, or what is stored of it is damaged. The link
+still opens its page for everybody who has the address. Only copying the address again is over. Set the secret key that the server had when the link was made, or
+open the page that it names, then **Share**, and give the link a new address there, which ends the old one. Only somebody with full access to that page can do
+that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts these
+addresses, as it does with the keys.
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing altogether.
 

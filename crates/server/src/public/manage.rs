@@ -1,45 +1,56 @@
-//! The public link of a page, for whoever has full access to it. A person at a browser: a program that shares a
-//! page with everybody would be too much to agree to by one line.
+//! The public links of a page, for whoever has full access to it. A person at a browser: a program that shares a
+//! page with everybody would be too much to agree to by one line, and none is handed the address of a link.
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use serde::Deserialize;
 use time::OffsetDateTime;
 use zettel_api::{
-    AccessLevel, CreatedPublicLink, PageId, PagePublicLink, PublicLink, PublicLinkSecret,
-    PublicLinkSettings, SecretUrl, WorkspaceId,
+    AccessLevel, CreatedPublicLink, PageId, PagePublicLinks, PublicLink, PublicLinkId,
+    PublicLinkSecret, PublicLinkSettings, ShownAddress, WorkspaceId,
 };
-use zettel_db::SecretHash;
+use zettel_db::Scope;
+use zettel_db::public::{LinkPlace, LinksOfPage, NewAddress};
 
+use super::address::{Opened, address_of};
 use crate::app_error::AppError;
-use crate::auth::{FullMemberSession, Scoped, random_bytes};
+use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
-fn new_secret() -> Result<(PublicLinkSecret, SecretHash<PublicLinkSecret>), AppError> {
-    let secret = PublicLinkSecret::from_bytes(&random_bytes()?);
-    let hash = SecretHash::of(&secret);
-    Ok((secret, hash))
+/// `{page_id}` and `{link_id}` in the path, with the workspace left to `Scoped`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct LinkPath {
+    page_id: PageId,
+    link_id: PublicLinkId,
 }
 
-/// The link with its address, which this is the only time to see. The secret is in the path, where servers see it:
-/// a page that can be read without the UI, or listed by search engines one day, has to have an address of its own.
+/// A new address for a link of the workspace that `scope` is in.
+fn new_address(
+    state: &AppState,
+    scope: &Scope,
+    link: PublicLinkId,
+) -> Result<(PublicLinkSecret, NewAddress), AppError> {
+    let workspace = scope.workspace_id();
+    state.addresses().make(LinkPlace { workspace, link })
+}
+
 fn with_address(
     state: &AppState,
     link: PublicLink,
     secret: &PublicLinkSecret,
 ) -> CreatedPublicLink {
-    let path = format!("/shared/{}", secret.expose());
     CreatedPublicLink {
         link,
-        address: SecretUrl::new(state.config().public_url.link(&path)),
+        address: address_of(&state.config().public_url, secret),
     }
 }
 
 /// A link that has ended before it begins would only look like one.
-fn require_future(settings: PublicLinkSettings) -> Result<(), AppError> {
+fn require_future(settings: &PublicLinkSettings) -> Result<(), AppError> {
     let ends_at = settings.ends_at.map(OffsetDateTime::from);
     if ends_at.is_some_and(|at| at <= OffsetDateTime::now_utc()) {
         return Err(AppError::BadRequest {
@@ -50,12 +61,13 @@ fn require_future(settings: PublicLinkSettings) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Gets how a page can be read without an account.
+/// Lists the public links of a page, newest first.
 ///
-/// By its own public link, and by those of pages above it.
+/// With them the pages above whose links show this page as well. There are 20 links at most, so this is all of
+/// them. None of them comes with its address.
 #[utoipa::path(
     get,
-    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-link",
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links",
     tag = "sharing",
     extensions(
         ("x-audience" = json!("full_member")),
@@ -67,29 +79,29 @@ fn require_future(settings: PublicLinkSettings) -> Result<(), AppError> {
         ("page_id" = PageId, Path),
     ),
     responses(
-        (status = 200, description = "The link, if there is one", body = PagePublicLink),
+        (status = 200, description = "The links of the page", body = PagePublicLinks),
         Refusals,
     )
 )]
-pub(crate) async fn get_public_link(
+pub(crate) async fn list_page_public_links(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-) -> Result<Json<PagePublicLink>, AppError> {
+) -> Result<Json<PagePublicLinks>, AppError> {
     let db = state.db();
     let page = db.page_access(&scope, page_id, AccessLevel::Full).await?;
-    Ok(Json(db.page_public_link(&page).await?))
+    Ok(Json(db.page_public_links(&page).await?))
 }
 
 /// Makes a public link: an address by which anybody can read a page.
 ///
 /// With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors
-/// can change nothing. The link works for as long as the caller has full access to the page.
-/// `forbidden`: public links are turned off. `conflict`: the page has one. `page_trashed`: the page is in the
-/// trash.
+/// can change nothing. The link works for as long as the caller has full access to the page. A page has 20
+/// links at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the
+/// page is in the trash.
 #[utoipa::path(
     post,
-    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-link",
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links",
     tag = "sharing",
     extensions(
         ("x-audience" = json!("full_member")),
@@ -103,7 +115,7 @@ pub(crate) async fn get_public_link(
     ),
     request_body = PublicLinkSettings,
     responses(
-        (status = 201, description = "The link, and its address, shown only now", body = CreatedPublicLink),
+        (status = 201, description = "The link, and its address", body = CreatedPublicLink),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -114,57 +126,21 @@ pub(crate) async fn create_public_link(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(settings): Body<PublicLinkSettings>,
 ) -> Result<(StatusCode, Json<CreatedPublicLink>), AppError> {
-    require_future(settings)?;
+    require_future(&settings)?;
     let db = state.db();
     db.page_access(&scope, page_id, AccessLevel::Full).await?;
-    let (secret, hash) = new_secret()?;
-    let link = db.create_public_link(&scope, page_id, settings, &hash);
+    let (secret, address) = new_address(&state, &scope, PublicLinkId::generate())?;
+    let link = db.create_public_link(&scope, page_id, &settings, &address);
     let made = with_address(&state, link.await?, &secret);
     Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Changes what a public link shows, and when it ends.
-///
-/// The address stays. The caller keeps the link from now on: it works for as long as they have full access to
-/// the page. `not_found` also for a page without a link.
-#[utoipa::path(
-    put,
-    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-link",
-    tag = "sharing",
-    extensions(
-        ("x-audience" = json!("full_member")),
-        ("x-token" = json!("none")),
-        ("x-effect" = json!("share")),
-        ("x-level" = json!("full")),
-    ),
-    params(
-        ("workspace_id" = WorkspaceId, Path),
-        ("page_id" = PageId, Path),
-    ),
-    request_body = PublicLinkSettings,
-    responses(
-        (status = 200, description = "The link", body = PublicLink),
-        Refusals,
-        (status = 409, response = ApiError),
-    )
-)]
-pub(crate) async fn change_public_link(
-    State(state): State<AppState>,
-    Scoped(scope, _): Scoped<FullMemberSession>,
-    PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Body(settings): Body<PublicLinkSettings>,
-) -> Result<Json<PublicLink>, AppError> {
-    require_future(settings)?;
-    let link = state.db().change_public_link(&scope, page_id, settings);
-    Ok(Json(link.await?))
-}
-
-/// Ends the public link of a page, at once.
+/// Ends every public link of a page, at once.
 ///
 /// It is done as well if there is none. Links of pages above may still show the page.
 #[utoipa::path(
     delete,
-    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-link",
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links",
     tag = "sharing",
     extensions(
         ("x-audience" = json!("full_member")),
@@ -182,22 +158,23 @@ pub(crate) async fn change_public_link(
         (status = 409, response = ApiError),
     )
 )]
-pub(crate) async fn revoke_public_link(
+pub(crate) async fn revoke_page_public_links(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
-    state.db().revoke_public_link(&scope, page_id).await?;
+    let all = LinksOfPage::All;
+    state.db().revoke_public_links(&scope, page_id, all).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Gives a public link a new address, because the old one cannot be shown again.
+/// Changes the name of a public link, what it shows, and when it ends.
 ///
-/// The old address stops working. Everything else stays, and the caller keeps the link from now on.
-/// `not_found` also for a page without a link.
+/// The address stays. The caller keeps the link from now on: it works for as long as they have full access to
+/// the page. `not_found` also for a link that the page does not have.
 #[utoipa::path(
-    post,
-    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-link/address",
+    put,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}",
     tag = "sharing",
     extensions(
         ("x-audience" = json!("full_member")),
@@ -208,9 +185,175 @@ pub(crate) async fn revoke_public_link(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
+        ("link_id" = PublicLinkId, Path),
+    ),
+    request_body = PublicLinkSettings,
+    responses(
+        (status = 200, description = "The link", body = PublicLink),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn change_public_link(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
+    Body(settings): Body<PublicLinkSettings>,
+) -> Result<Json<PublicLink>, AppError> {
+    require_future(&settings)?;
+    let link = (page_id, link_id);
+    let link = state.db().change_public_link(&scope, link, &settings);
+    Ok(Json(link.await?))
+}
+
+/// Takes a public link over, so that the caller keeps it from now on.
+///
+/// It works for as long as they have full access to the page, and no longer by the right of whoever kept it
+/// before. Nothing else about the link changes, and the request says nothing else: what the link shows and when
+/// it ends are what the server has, not what the caller last saw. `not_found` also for a link that the page does
+/// not have.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("link_id" = PublicLinkId, Path),
     ),
     responses(
-        (status = 200, description = "The link, and its address, shown only now", body = CreatedPublicLink),
+        (status = 200, description = "The link", body = PublicLink),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn take_public_link(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
+) -> Result<Json<PublicLink>, AppError> {
+    let link = state.db().keep_public_link(&scope, (page_id, link_id));
+    Ok(Json(link.await?))
+}
+
+/// Ends one public link of a page, at once.
+///
+/// It is done as well if the page has no such link. The other links of the page go on, and so do links of
+/// pages above that show it.
+#[utoipa::path(
+    delete,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("link_id" = PublicLinkId, Path),
+    ),
+    responses(
+        (status = 204, description = "The page has no such link"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn revoke_public_link(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
+) -> Result<StatusCode, AppError> {
+    let one = LinksOfPage::One(link_id);
+    state.db().revoke_public_links(&scope, page_id, one).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Reads the address of a public link again.
+///
+/// For a person with full access to the page, at a browser, and for nobody else. Each time is written to the
+/// log of the workspace. It is a POST, though it changes nothing else: an answer with a secret in it, and a line
+/// in the log that says who asked, are only for a page of this server, and no link on another site leads here.
+/// `shown_once`: the address cannot be shown again. Nothing is kept of it, because the link is older than that or
+/// the server had no secret key, or what is kept does not open with the secret key that the server has now. A new
+/// address can be had. `not_found` also for a link that the page does not have.
+/// `page_trashed`: the page is in the trash, where it has no link.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("read")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("link_id" = PublicLinkId, Path),
+    ),
+    responses(
+        (status = 200, description = "The address, or that it cannot be shown again", body = ShownAddress),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn read_public_link_address(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
+) -> Result<Json<ShownAddress>, AppError> {
+    let stored = state
+        .db()
+        .show_public_link_address(&scope, page_id, link_id);
+    let stored = stored.await?;
+    Ok(Json(match state.addresses().open(&stored) {
+        Opened::Secret(secret) => ShownAddress::Address {
+            address: address_of(&state.config().public_url, &secret),
+        },
+        Opened::ShownOnce => ShownAddress::ShownOnce,
+        Opened::Damaged => {
+            let (workspace, link) = (stored.place.workspace.0, stored.place.link.0);
+            tracing::warn!(
+                %workspace, %link,
+                "the address of a public link does not open with the secret key of this server: `zettel verify` \
+                 names every one"
+            );
+            ShownAddress::ShownOnce
+        }
+    }))
+}
+
+/// Gives a public link a new address.
+///
+/// The old address stops working at once. Everything else stays, and the caller keeps the link from now on.
+/// `not_found` also for a link that the page does not have.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("link_id" = PublicLinkId, Path),
+    ),
+    responses(
+        (status = 200, description = "The link, and its new address", body = CreatedPublicLink),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -218,9 +361,9 @@ pub(crate) async fn revoke_public_link(
 pub(crate) async fn renew_public_link(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
-    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
 ) -> Result<Json<CreatedPublicLink>, AppError> {
-    let (secret, hash) = new_secret()?;
-    let link = state.db().renew_public_link(&scope, page_id, &hash).await?;
-    Ok(Json(with_address(&state, link, &secret)))
+    let (secret, address) = new_address(&state, &scope, link_id)?;
+    let link = state.db().renew_public_link(&scope, page_id, &address);
+    Ok(Json(with_address(&state, link.await?, &secret)))
 }

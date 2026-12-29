@@ -24,8 +24,8 @@ use std::fmt::Debug;
 use zettel_api::{ApiErrorCode, Made};
 
 pub use deed::{
-    Change, CommentDeed, Deed, Hidden, InGroup, Label, Mark, Named, NewComment, Opens, Place,
-    Readers, Returned, Shift, Tagged, Thing, VersionNaming, Who, Whose,
+    Change, CommentDeed, Deed, Hidden, InGroup, InboxDeed, Label, Mark, Named, NewComment, Opens,
+    Place, Readers, Returned, Shift, Tagged, Thing, VersionNaming, Who, Whose,
 };
 pub use deed_properties::{ColumnChange, Home, PropertyChange, PropertyDeed, ViewChange};
 pub(crate) use tell::{Doomed, Turn, hides_some_below};

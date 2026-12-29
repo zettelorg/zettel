@@ -1,5 +1,5 @@
-//! `x-effect`, by what happens. After `read` everything is as it was, and after `add` everything that was
-//! there is as it was. A route after which people can see or do more or less than before has the effect
+//! `x-effect`, by what happens. After `read` everything is as it was, but for what is written down about a
+//! reading ([`is_note_of_a_reading`]), and after `add` everything that was there is as it was. A route after which people can see or do more or less than before has the effect
 //! `share`, or `destroy`. Whoever asks a person before such a route is called goes by that word, and a
 //! name or a body does not always tell.
 
@@ -111,12 +111,19 @@ impl Access {
     }
 }
 
+/// Whether a new row is what a route that only reads may leave behind: the line in the log of a workspace which
+/// says that the address of a public link was shown again. That hands out a secret, so it is written down each
+/// time, and changes nothing that was there.
+fn is_note_of_a_reading(row: &str) -> bool {
+    row.starts_with("audit_log ") && row.contains("\"action\": \"public_link_address_shown\"")
+}
+
 /// Fails if something changed between `before` and `after` that `effect` does not say.
 pub(super) fn check(effect: Option<Effect>, before: &Rows, after: &Rows) -> Result<()> {
     let gone: Vec<_> = before.all.difference(&after.all).collect();
     let new: Vec<_> = after.all.difference(&before.all).collect();
     let is_kept = match effect {
-        Some(Effect::Read) => gone.is_empty() && new.is_empty(),
+        Some(Effect::Read) => gone.is_empty() && new.iter().all(|row| is_note_of_a_reading(row)),
         // A sum of what is there changes with it.
         Some(Effect::Add) => gone.iter().all(|row| row.starts_with("workspace_storage ")),
         Some(Effect::Change | Effect::Share | Effect::Destroy) | None => true,
@@ -215,4 +222,11 @@ fn a_route_that_does_more_than_read_or_add_is_found() {
         assert_eq!((fits(Effect::Read), fits(Effect::Add)), (reads, adds));
         assert!(fits(Effect::Change));
     }
+    // What is written down about a reading, and nothing else of the log.
+    let shown = r#"audit_log {"id": "1", "action": "public_link_address_shown", "detail": null}"#;
+    let other = r#"audit_log {"id": "1", "action": "public_link_renewed", "detail": "public_link_address_shown"}"#;
+    let reads = |rows: &[&str]| check(Some(Effect::Read), &before, &state(rows)).is_ok();
+    assert!(reads(&["a", "b", shown]));
+    assert!(!reads(&["a", "b", other]));
+    assert!(!reads(&["a", shown]));
 }

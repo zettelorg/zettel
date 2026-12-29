@@ -99,11 +99,15 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
   };
 }
 
-/** A public link that Ana made three days ago and answers for: it shows the pages below, has no end, and nobody opened it. */
+/**
+ * A public link that Ana made three days ago and answers for: it has no name, shows the pages
+ * below, has no end, nobody opened it, and the server keeps its address.
+ */
 export function aPublicLink(changes: Partial<PublicLink> = {}): PublicLink {
   return {
     id: testId("PublicLinkId", 1),
-    settings: { shows: "page_and_below", ends_at: null },
+    settings: { name: null, shows: "page_and_below", ends_at: null },
+    address: "kept",
     made_by: { user_id: ana, display_name: "Ana" },
     made_at: daysFromNow(-3),
     kept_by: { user_id: ana, display_name: "Ana" },

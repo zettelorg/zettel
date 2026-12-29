@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkBundle } from "./bundle-size.ts";
+import { checkBundle, withSteadyNames } from "./bundle-size.ts";
 
 const kB = (size: number) => Math.round(size * 1000);
 
@@ -77,7 +77,7 @@ describe("the initial load", () => {
   it("is the entry with its static imports and styles, a shared chunk counted once", () => {
     const { summary, problems } = check();
     expect(problems).toEqual([]);
-    expect(summary[0]).toBe("initial: 100.0 kB of 167 kB (4 files)");
+    expect(summary[0]).toBe("initial: 100.0 kB of 154 kB (4 files)");
   });
 
   it("does not hold a chunk behind import()", () => {
@@ -85,9 +85,9 @@ describe("the initial load", () => {
   });
 
   it("passes at its cap and fails one byte above", () => {
-    expect(check({ "assets/index.js": 107 }).problems).toEqual([]);
-    expect(check({ "assets/index.js": 107.001 }).problems).toEqual([
-      "initial: 167.1 kB is over 167 kB (assets/index.js 107.1, assets/react.js 30.0, assets/shared.js 20.0, assets/index.css 10.0)",
+    expect(check({ "assets/index.js": 94 }).problems).toEqual([]);
+    expect(check({ "assets/index.js": 94.001 }).problems).toEqual([
+      "initial: 154.1 kB is over 154 kB (assets/index.js 94.1, assets/react.js 30.0, assets/shared.js 20.0, assets/index.css 10.0)",
     ]);
   });
 });
@@ -112,7 +112,7 @@ describe("every other file", () => {
   it("may be larger when it is WebAssembly, which is no part of the initial load", () => {
     const { summary, problems } = check({ "assets/find.wasm": 150 });
     expect(problems).toEqual([]);
-    expect(summary).toContain("initial: 100.0 kB of 167 kB (4 files)");
+    expect(summary).toContain("initial: 100.0 kB of 154 kB (4 files)");
     expect(summary).toContain("assets/find.wasm: 150.0 kB of 150 kB");
     expect(check({ "assets/find.wasm": 150.001 }).problems).toEqual([
       "assets/find.wasm: 150.1 kB is over 150 kB",
@@ -220,5 +220,51 @@ describe("a build it cannot measure", () => {
     ],
   ])("throws for %s", (_what, chunks, message) => {
     expect(() => check({}, chunks)).toThrow(message);
+  });
+});
+
+describe("the names of other files in a file that is weighed", () => {
+  const built = new Set(["shell-AAAAAAAA.js", "dist-BBBBBBBB.js", "dist-CCCCCCCC.js", "a.css"]);
+  const naming = (shell: string, one: string, other: string, build = "0123456789abcdef") =>
+    `import"./dist-${one}.js";f(["assets/shell-${shell}.js","assets/dist-${other}.js","assets/dist-${one}.js"]);const b=\`${build}\``;
+  const steady = (text: string, build = "0123456789abcdef") => withSteadyNames(text, built, build);
+
+  it("are the same whatever the content of those files made of them", () => {
+    const before = steady(naming("AAAAAAAA", "BBBBBBBB", "CCCCCCCC"));
+    const others = new Set(["shell-_x-9Zq0L.js", "dist-Qw3-r_TY.js", "dist-00000000.js"]);
+    const after = withSteadyNames(
+      naming("_x-9Zq0L", "Qw3-r_TY", "00000000"),
+      others,
+      "0123456789abcdef",
+    );
+    expect(after).toBe(before);
+    expect(before).not.toContain("AAAAAAAA");
+  });
+
+  it("stay as long as they were, and two files stay two", () => {
+    const text = naming("AAAAAAAA", "BBBBBBBB", "CCCCCCCC");
+    const names = steady(text).match(/dist-[\w-]{8}\.js/g);
+    expect(steady(text)).toHaveLength(text.length);
+    expect(new Set(names).size).toBe(2);
+    // The same file has the same name wherever the text names it.
+    expect(names?.[0]).toBe(names?.[2]);
+  });
+
+  it("leave alone what only looks like the name of a file", () => {
+    const text = 'const key="some-property.js";import"./gone-DDDDDDDD.js";';
+    expect(steady(text)).toBe(text);
+  });
+
+  it("do not tell one build from the next by its id", () => {
+    const one = steady(
+      naming("AAAAAAAA", "BBBBBBBB", "CCCCCCCC", "aaaaaaaaaaaaaaaa"),
+      "aaaaaaaaaaaaaaaa",
+    );
+    const next = steady(
+      naming("AAAAAAAA", "BBBBBBBB", "CCCCCCCC", "bbbbbbbbbbbbbbbb"),
+      "bbbbbbbbbbbbbbbb",
+    );
+    expect(next).toBe(one);
+    expect(one).not.toContain("aaaaaaaaaaaaaaaa");
   });
 });

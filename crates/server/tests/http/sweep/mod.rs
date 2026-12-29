@@ -18,6 +18,7 @@ mod cases_exports;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
+mod cases_inbox;
 mod cases_live;
 mod cases_many;
 mod cases_pages;
@@ -41,6 +42,7 @@ mod listed;
 mod lost;
 mod makers;
 mod once;
+mod own;
 mod promise;
 mod rooms;
 mod tools;
@@ -92,7 +94,8 @@ struct Sweep<'a> {
     case: &'a Case,
     promise: &'a Promise,
     is_built: bool,
-    world: World,
+    /// On the heap: every check holds one while it waits.
+    world: Box<World>,
     db: TestDb,
     app: App,
 }
@@ -105,7 +108,7 @@ impl<'a> Sweep<'a> {
             promise,
             is_built: promise.is_built(),
             // The world is large, and so is what makes it: it is not carried in every test that waits here.
-            world: Box::pin(World::create(&db)).await?,
+            world: Box::new(Box::pin(World::create(&db)).await?),
             app: rooms::app_for(case.op, &db).await?,
             db,
         })
@@ -198,7 +201,8 @@ impl Sweep<'_> {
             makers::check(self).await?;
         }
         self.tokens_need_their_scope().await?;
-        if self.promise.effect() == Some(Effect::Read) {
+        own::check(self).await?;
+        if self.promise.effect() == Some(Effect::Read) && !own::is_own(self.case.op) {
             self.the_whole_audience_gets_in().await?;
         }
         let caller = self.caller().await?;

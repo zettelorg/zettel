@@ -10,7 +10,8 @@ use zettel_api::{
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{
-    Archive, Closing, Exported, Head, Leaf, PageContent, PageData, Plan, WorkspaceRecord,
+    Archive, Closing, Exported, Head, Leaf, PageContent, PageData, Plan, ThreadRecord, Threads,
+    WorkspaceRecord,
 };
 
 pub(crate) fn page_id(number: u128) -> PageId {
@@ -77,6 +78,10 @@ pub(crate) struct Sheet {
     pub(crate) gone: bool,
     /// Those of its files whose bytes are not there when their turn comes.
     pub(crate) lost: Vec<FileId>,
+    /// Its threads of comments, which are written one after the other.
+    pub(crate) threads: Vec<ThreadRecord>,
+    /// The people whom its comments mention, as the reader knows them.
+    pub(crate) mentioned: Vec<Person>,
 }
 
 impl Sheet {
@@ -93,6 +98,8 @@ impl Sheet {
             names: Names::default(),
             gone: false,
             lost: Vec::new(),
+            threads: Vec::new(),
+            mentioned: Vec::new(),
         }
     }
 
@@ -106,7 +113,7 @@ impl Sheet {
         }
     }
 
-    fn data(&self) -> PageData {
+    pub(crate) fn data(&self) -> PageData {
         let placement = match self.above {
             Some(parent_id) => Placement::Child { parent_id },
             None => Placement::Root,
@@ -146,8 +153,33 @@ impl Sheet {
             files: self.files.iter().map(file).collect(),
             content: self.content.clone(),
             names: self.names.clone(),
+            threads: if self.threads.is_empty() {
+                Threads::None
+            } else {
+                Threads::Follow
+            },
         }
     }
+}
+
+/// An open thread about the whole page, in which Ana says these words three times.
+pub(crate) fn thread(number: u128, words: &str) -> ThreadRecord {
+    let comment = |nth: u128| {
+        serde_json::json!({
+            "id": Uuid::from_u128(number * 10 + nth),
+            "by": { "kind": "person", "person": person(9, "Ana"), "through": null },
+            "said": { "kind": "text", "text": [{ "type": "text", "text": words, "marks": [] }] },
+            "created_at": at(),
+            "edited_at": null,
+        })
+    };
+    let thread = serde_json::json!({
+        "id": Uuid::from_u128(number),
+        "anchor": { "kind": "page" },
+        "status": { "state": "open" },
+        "comments": [comment(1), comment(2), comment(3)],
+    });
+    serde_json::from_value(thread).unwrap()
 }
 
 pub(crate) fn space(number: u128, name: &str) -> Space {
@@ -217,8 +249,8 @@ impl Setting {
     }
 }
 
-/// Makes the whole archive the way a server does: a page, its files in pieces, the next page, the end. `taken`
-/// gets every piece as it comes.
+/// Makes the whole archive the way a server does: a page, its threads one by one, its files in pieces, the next
+/// page, the end. `taken` gets every piece as it comes.
 pub(crate) fn drive(mut archive: Archive, sheets: &[Sheet], mut taken: impl FnMut(Vec<u8>)) {
     let mut taken = |archive: &mut Archive| {
         let pieces = std::iter::from_fn(|| Some(archive.take()).filter(|piece| !piece.is_empty()));
@@ -234,6 +266,15 @@ pub(crate) fn drive(mut archive: Archive, sheets: &[Sheet], mut taken: impl FnMu
         }
         let files = archive.page(place, sheet.data()).unwrap();
         taken(&mut archive);
+        if !sheet.threads.is_empty() {
+            archive.name(sheet.mentioned.clone());
+            for thread in &sheet.threads {
+                archive.thread(thread).unwrap();
+                taken(&mut archive);
+            }
+            archive.threads_end().unwrap();
+            taken(&mut archive);
+        }
         for file in files {
             if sheet.lost.contains(&file.file.id) {
                 archive.file_lost(place, &file);

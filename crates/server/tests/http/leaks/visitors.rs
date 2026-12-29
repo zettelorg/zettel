@@ -33,14 +33,48 @@ pub(super) struct PublicLink {
     pub(super) page: Uuid,
     shows: String,
     kept_by: Uuid,
+    /// Of the secret in its address, in hexadecimal digits.
+    pub(super) hash: String,
 }
 
-/// Gives every link a secret that can be known from its id: the server keeps only the hash of the one that it has
-/// given out.
+/// Gives every link a secret that can be known from its id, by replacing its hash: what the server has given out is
+/// not known here. An address that was sealed before does not match the new hash, so from then on the server says
+/// that it was shown once, until the link gets a new address.
 const KNOWN_SECRETS: &str = "UPDATE public_links
     SET secret_sha256 = sha256(convert_to(encode(sha256(convert_to(id::text, 'UTF8')), 'hex'), 'UTF8'))";
 const SECRETS: &str =
     "SELECT id || ' ' || encode(sha256(convert_to(id::text, 'UTF8')), 'hex') FROM public_links";
+
+/// Every preview gets a picture, which has the id of the preview, and every second page shows the link that all
+/// pages have a preview of as a card. Each of these does nothing the second time.
+const CARDS: [&str; 4] = [
+    "INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, sha256, media_type, charged_bytes)
+     SELECT workspace_id, id, 1, 'picture', 14, sha256(convert_to(id::text, 'UTF8')), 'image/gif', storage_charge(14)
+       FROM link_previews WHERE picture_id IS NULL AND fetched_at IS NOT NULL",
+    "INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
+     SELECT workspace_id, id, 0, convert_to('GIF89a picture', 'UTF8') FROM blobs WHERE state = 'picture'
+         ON CONFLICT DO NOTHING",
+    "UPDATE link_previews SET picture_id = id WHERE picture_id IS NULL AND fetched_at IS NOT NULL",
+    "UPDATE page_projection SET blocks = blocks || jsonb_build_array(jsonb_build_object('id', NULL, 'indent', 0,
+            'content', jsonb_build_object('type', 'link_preview', 'text', jsonb_build_array(jsonb_build_object(
+                'type', 'text', 'text', 'One of them', 'marks', jsonb_build_array(jsonb_build_object(
+                    'type', 'link', 'href', 'https://example.org/one')))))))
+      WHERE page_id IN (SELECT id FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) p
+                         WHERE number % 2 = 0)
+        AND NOT blocks @> jsonb_build_array(jsonb_build_object('content',
+            jsonb_build_object('type', 'link_preview')))",
+];
+const PREVIEWS: &str =
+    "SELECT concat_ws(' ', page_id, id, href, coalesce(title, '')) FROM link_previews
+                         WHERE picture_id = id";
+
+/// What was found behind a link of a page. Its picture has the same id.
+struct Preview {
+    page: Uuid,
+    id: Uuid,
+    href: String,
+    title: String,
+}
 
 /// How many links are asked with at the same time.
 const AT_ONCE: usize = 4;
@@ -50,6 +84,9 @@ const ELSEWHERE: usize = 3;
 
 /// The text of each page as it is settled.
 type Settled = BTreeMap<Uuid, String>;
+
+/// What is stored of the pages that a link can show: their text, and what the server found behind their links.
+type Stored<'a> = (&'a Settled, &'a [Preview]);
 
 /// Everything about one link.
 struct Visitor<'a> {
@@ -61,6 +98,7 @@ struct Visitor<'a> {
     pages: Vec<&'a Page>,
     /// Those that the link shows. None for one that has ended.
     shown: BTreeSet<Uuid>,
+    previews: &'a [Preview],
     known: Known,
     /// The answer for a page or a file that does not exist.
     nothing: Answer,
@@ -71,6 +109,21 @@ struct Visitor<'a> {
 pub(super) async fn everything(stage: &Stage, truth: &Truth) -> Result<usize> {
     let db = &stage.db;
     db.run(KNOWN_SECRETS, &[]).await?;
+    for sql in CARDS {
+        db.run(sql, &[]).await?;
+    }
+    let previews = db.texts(PREVIEWS, &[]).await?.into_iter().flatten();
+    let previews = previews.map(|line| {
+        let mut words = line.splitn(4, ' ');
+        let mut word = || words.next().context("a preview has four words");
+        Ok(Preview {
+            page: word()?.parse()?,
+            id: word()?.parse()?,
+            href: word()?.to_owned(),
+            title: word()?.to_owned(),
+        })
+    });
+    let previews: Vec<Preview> = previews.collect::<Result<_>>()?;
     let secrets = db.texts(SECRETS, &[]).await?.into_iter().flatten();
     let secrets = secrets.map(|line| {
         let (id, secret) = line.split_once(' ').context("no secret")?;
@@ -84,8 +137,9 @@ pub(super) async fn everything(stage: &Stage, truth: &Truth) -> Result<usize> {
         Ok((page.parse()?, text.to_owned()))
     });
     let settled: Settled = settled.collect::<Result<_>>()?;
+    let stored: Stored = (&settled, previews.as_slice());
     let asks = async |secret: &str, link: Option<&PublicLink>| -> Result<()> {
-        let visitor = Visitor::new(db, (secret, link), truth, &settled).await?;
+        let visitor = Visitor::new(db, (secret, link), truth, stored).await?;
         let asked = visitor.ask_for_everything().await;
         asked.with_context(|| format!("with the link {link:?}"))
     };
@@ -102,7 +156,7 @@ pub(super) async fn everything(stage: &Stage, truth: &Truth) -> Result<usize> {
     let mut commented = 0;
     for link in truth.public_links.iter().filter(|link| truth.is_good(link)) {
         let secret = secrets.get(&link.id).context("no secret")?;
-        let unmoved = hears_nothing_of_comments(stage, (truth, &settled), (secret, link)).await;
+        let unmoved = hears_nothing_of_comments(stage, (truth, stored), (secret, link)).await;
         let unmoved = unmoved.with_context(|| format!("with the link {link:?}"))?;
         commented += usize::from(unmoved);
     }
@@ -118,14 +172,14 @@ type Shown = (StatusCode, [Option<HeaderValue>; 2], Bytes);
 /// nobody who asks here.
 async fn hears_nothing_of_comments(
     stage: &Stage,
-    (truth, settled): (&Truth, &Settled),
+    (truth, stored): (&Truth, Stored<'_>),
     (secret, link): (&str, &PublicLink),
 ) -> Result<bool> {
     let at_a_browser = |it: &&Caller| it.user == link.kept_by && it.token().is_none();
     let Some(keeper) = stage.callers.iter().find(at_a_browser) else {
         return Ok(false);
     };
-    let visitor = || Visitor::new(&stage.db, (secret, Some(link)), truth, settled);
+    let visitor = || Visitor::new(&stage.db, (secret, Some(link)), truth, stored);
     let before = visitor().await?;
     let seen = before.all_that_is_shown().await?;
     let mut begun = 0;
@@ -212,7 +266,7 @@ impl<'a> Visitor<'a> {
         db: &TestDb,
         (secret, link): (&'a str, Option<&PublicLink>),
         truth: &'a Truth,
-        settled: &'a Settled,
+        (settled, previews): Stored<'a>,
     ) -> Result<Self> {
         let link = link.filter(|link| truth.is_good(link));
         let shows = |page: &&Page| link.is_some_and(|link| truth.shows(link, page));
@@ -227,6 +281,11 @@ impl<'a> Visitor<'a> {
             // None that the text refers to. But one that somebody has typed is a word like any other.
             for word in words(&serde_json::from_str(text).unwrap_or_default()) {
                 known.ids.extend(ids_in(&word));
+            }
+            // What was found behind a link that the text shows as a card, with its picture.
+            for card in previews.iter().filter(|it| is_card(it, page.id, text)) {
+                known.ids.insert(card.id);
+                known.marks.extend(marks(&card.title));
             }
             let files = truth.files.iter().filter(|file| is_in(file, page.id, text));
             for file in files {
@@ -249,6 +308,7 @@ impl<'a> Visitor<'a> {
             settled,
             pages,
             shown: shown.iter().map(|page| page.id).collect(),
+            previews,
             known,
         })
     }
@@ -351,6 +411,16 @@ impl<'a> Visitor<'a> {
                 }
             }
         }
+        // The picture of a preview, which is a file of no page: only where the text shows the card.
+        for card in self.previews {
+            for page in self.pages.iter().map(|page| page.id) {
+                let text = self.settled.get(&page).map_or("", String::as_str);
+                let is_there = self.shown.contains(&page) && is_card(card, page, text);
+                if page == card.page || page == some_page {
+                    self.ask(&at(page, card.id), &nothing, is_there).await?;
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -377,4 +447,23 @@ fn words(blocks: &Value) -> Vec<String> {
 /// Whether a file belongs to the page and is in its text.
 fn is_in(file: &File, page: Uuid, text: &str) -> bool {
     file.page == page && ids_in(text).contains(&file.id)
+}
+
+/// Whether a preview belongs to the page, and the settled text shows its link as a card.
+fn is_card(preview: &Preview, page: Uuid, text: &str) -> bool {
+    let blocks: Value = serde_json::from_str(text).unwrap_or_default();
+    // Such a block has a line that is its link, so the first piece of it says where it leads.
+    let shows = |block: &Value| {
+        let content = &block["content"];
+        let link = &content["text"][0]["marks"];
+        let leads_there = |mark: &Value| mark["href"] == preview.href.as_str();
+        content["type"] == "link_preview"
+            && link
+                .as_array()
+                .is_some_and(|marks| marks.iter().any(leads_there))
+    };
+    preview.page == page
+        && blocks
+            .as_array()
+            .is_some_and(|blocks| blocks.iter().any(shows))
 }

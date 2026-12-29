@@ -54,8 +54,13 @@ impl Typist {
         self.browser = Some(open.browser);
     }
 
+    /// The line that they type next: no other one has it.
+    pub(crate) fn next_line(&self, open: &PageClient) -> String {
+        format!("{} {}", open.browser.client.get(), self.typed.len())
+    }
+
     pub(crate) async fn type_one(&mut self, open: &mut PageClient) -> Result<()> {
-        let line = format!("{} {}", open.browser.client.get(), self.typed.len());
+        let line = self.next_line(open);
         open.browser.type_line(&line)?;
         self.typed.push(line);
         // An error is a connection that has just ended, which is heard of next.

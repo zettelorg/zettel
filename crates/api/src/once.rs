@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use crate::newtypes::wire_id;
 use crate::{
-    AiConnectionId, ApiTokenId, CommentId, FileId, GroupId, ImportId, InviteId, OptionId, PageId,
-    PropertyId, PublicLinkId, SpaceId, TagId, ThreadId, ViewId, WorkspaceId,
+    AiConnectionId, AiConversationId, ApiTokenId, CommentId, FileId, GroupId, ImportId, InviteId,
+    OptionId, PageId, PropertyId, PublicLinkId, SpaceId, TagId, ThreadId, ViewId, WorkspaceId,
 };
 
 /// The header with the [`ChangeKey`] of a request.
@@ -87,6 +87,8 @@ made! {
     /// Its secret was in the answer, and nobody can see it again.
     Token { token_id: ApiTokenId } = "token",
     AiConnection { connection_id: AiConnectionId } = "ai_connection",
+    /// With the assistant. Only whoever made it sees it.
+    AiConversation { conversation_id: AiConversationId } = "ai_conversation",
     /// Its address was in the answer, and nobody can see it again.
     PublicLink { public_link_id: PublicLinkId } = "public_link",
     /// Of comments, with its first one.
@@ -120,6 +122,7 @@ impl Made {
             | Self::Invite { .. }
             | Self::Token { .. }
             | Self::AiConnection { .. }
+            | Self::AiConversation { .. }
             | Self::PublicLink { .. }
             | Self::Thread { .. }
             | Self::Comment { .. }

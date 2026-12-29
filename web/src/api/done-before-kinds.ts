@@ -1,5 +1,5 @@
 import type { ApiError, Lost } from "./errors";
-import type { Ask } from "./in-parts";
+import type { Ask } from "./found-again";
 import type { RequestInput, RouteKey } from "./request";
 import type { ApiRoutes, Made } from "./types";
 

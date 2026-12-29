@@ -1,7 +1,4 @@
 import type { Node } from "@tiptap/pm/model";
-import { type ReactNode, useEffect } from "react";
-
-import { Button } from "@/ui";
 
 import { type BlockPart, type Portals, ReactBlockView } from "../blocks/portals";
 import { type BlockViewProps, control } from "../blocks/view";
@@ -10,11 +7,11 @@ import { canEdit } from "../steps";
 import { focusCode, selectAllCode } from "./caret";
 import type { CodeHeadProps } from "./CodeHead";
 import type { LazyFormat } from "../format/lazy";
-import type { Lazy } from "../lazy";
+import { Later } from "../Later";
 import { shownAs } from "../shown/kind";
 import { type LazyShown, sharedShown } from "../shown/lazy";
 import { openForCaret } from "../shown/source";
-import { createStore, type Store, useStore } from "../store";
+import { createStore, type Store } from "../store";
 
 /** How far an arrow key scrolls code from the stop in front of it. */
 const SCROLL_STEP = 40;
@@ -103,39 +100,6 @@ class CodeBlockView extends ReactBlockView {
     });
     return stop;
   }
-}
-
-interface LaterProps<Parts> {
-  lazy: Lazy<Parts>;
-  /** What is said when it could not be fetched. */
-  lost: string;
-  children: (parts: Parts) => ReactNode;
-}
-
-/**
- * The head of a code block, once what draws it has been fetched: it answers no key in the code.
- * Until then its room is kept, as high as the head will be, so that the code does not move when it
- * comes. If it could not be fetched, the room says so, with a way to try again.
- */
-function Later<Parts>({ lazy, lost, children }: LaterProps<Parts>) {
-  const fetched = useStore(lazy.state);
-  useEffect(() => lazy.want(), [lazy]);
-  if (fetched.is === "here") return children(fetched.parts);
-  return (
-    <div className="flex items-center gap-2 pt-1.5 pr-2 pl-2 font-sans text-xs text-ink-muted">
-      <div className="h-control" aria-hidden="true" />
-      {fetched.is === "failed" && (
-        <>
-          <span role="status" className="mr-auto">
-            {lost}
-          </span>
-          <Button size="sm" variant="ghost" onClick={lazy.demand}>
-            Try again
-          </Button>
-        </>
-      )}
-    </div>
-  );
 }
 
 /** Each comes with a file of its own: the language with the bar for marked text, a picture by itself. */

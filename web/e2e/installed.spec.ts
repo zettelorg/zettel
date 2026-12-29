@@ -84,6 +84,8 @@ test("it opens where it was left, and signing out leaves nothing of that", async
   await signIn(app, ana);
   await row(app, "Plan").click();
   await expect(app).toHaveURL(/\/p\/plan-[0-9a-f]{32}$/);
+  // The place is noted when its screen is there, which is after its address.
+  await expect(titleField(app)).toHaveValue("Plan");
 
   // The icon always opens the start.
   await app.goto("/");

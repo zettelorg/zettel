@@ -9,7 +9,7 @@ use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, UserId, WorkspaceId};
 
 use crate::codec::decode;
-use crate::{Db, DbError, Reach, Scope};
+use crate::{Authority, Db, DbError, Reach, Scope};
 
 /// The highest level that somebody with `$role` ever has: a guest never has full access.
 macro_rules! highest_level {
@@ -225,6 +225,21 @@ where
     T: for<'r> sqlx::FromRow<'r, PgRow>,
 {
     as_member(sql, workspace, person, ceiling).bind(reach_value(Reach::Workspace))
+}
+
+/// The same for the assistant of `person`, whoever asks: what it would be given for them at this moment, which
+/// is what they can read in the spaces that are open to it. Whoever decides what may go to a provider asks
+/// this way, and not as the person, who reads more.
+pub(crate) fn as_assistant_of<T>(
+    sql: &'static str,
+    workspace: WorkspaceId,
+    person: UserId,
+) -> QueryAs<'static, Postgres, T, PgArguments>
+where
+    T: for<'r> sqlx::FromRow<'r, PgRow>,
+{
+    let ceiling = Authority::Assistant.ceiling();
+    as_member(sql, workspace, person, ceiling).bind(reach_value(Reach::OpenToAssistant))
 }
 
 /// Without the reach, which each caller has to add.

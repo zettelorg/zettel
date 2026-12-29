@@ -4,12 +4,13 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testSlug, testTime } from "@/test/ids";
 import { aNode } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
+import { aPublicLink } from "@/test/sharing";
 import { aPage } from "@/test/workspace";
 
 import { ApiError, errorCode, errorMessage } from "./errors";
 import { AnswerLost, unknownOutcome, wasRefused } from "./outcome";
 import { request } from "./request";
-import type { Comment, CommentBody, CommentId, Thread } from "./types";
+import type { Comment, CommentBody, CommentId, Thread, Unread } from "./types";
 
 const W = "/api/workspaces/{workspace_id}";
 const workspace_id = testId("WorkspaceId", 1);
@@ -138,6 +139,42 @@ describe("a change that the server has made before", () => {
     }
   });
 
+  it("answers with a public link and its address again where the server keeps it, and says that it is lost where not", async () => {
+    const link_id = testId("PublicLinkId", 4);
+    const address = `https://notes.example.org/shared/${"ef".repeat(32)}`;
+    const made = { kind: "public_link", public_link_id: link_id } as const;
+    const kept = aPublicLink({ id: link_id });
+    let listed = [kept];
+    const LINKS = `${W}/pages/{page_id}/public-links` as const;
+    const api = mockApi({
+      [`POST ${LINKS}`]: () => apiFailure("already_done", { made }),
+      [`POST ${LINKS}/{link_id}/address`]: () => apiFailure("already_done"),
+      [`GET ${LINKS}`]: () => ({ allowed: "yes", links: listed, above: [] }),
+      [`POST ${LINKS}/{link_id}/address/read`]: () => ({ kind: "address", address }),
+    });
+    const path = { workspace_id, page_id };
+    const body = { name: null, shows: "page", ends_at: null } as const;
+    const make = () => request(`POST ${LINKS}`, { path, body });
+    const renew = () => request(`POST ${LINKS}/{link_id}/address`, { path: { ...path, link_id } });
+    expect(await make()).toEqual({ link: kept, address });
+    expect(await renew()).toEqual({ link: kept, address });
+    const READ = `POST ${LINKS}/{link_id}/address/read` as const;
+    expect(api.calls(READ)[0]?.path).toEqual({ ...path, link_id });
+
+    // A server without a secret key keeps none: it is not asked for one, and the address is lost.
+    listed = [aPublicLink({ id: link_id, address: "shown_once" })];
+    const words = async (sent: Promise<unknown>) => errorMessage(await failureOf(sent));
+    expect(await words(make())).toContain(
+      "The public link was made, but it got lost on the way to you, and it cannot be shown again.",
+    );
+    expect(await words(renew())).toContain("Make another one, which takes its place.");
+    expect(api.calls(READ)).toHaveLength(2);
+
+    // One that has ended since has nothing to say again.
+    listed = [];
+    expect(await words(renew())).toMatch(/^This was done, but the answer got lost/);
+  });
+
   it("answers with the thread or the comment that it made, out of the thread as it is now", async () => {
     const [thread_id, comment_id] = [testId("ThreadId", 2), testId("CommentId", 5)];
     const text: CommentBody = [{ type: "text", text: "Is the cabin booked?", marks: [] }];
@@ -184,6 +221,29 @@ describe("a change that the server has made before", () => {
     });
     expect(await resolved).toEqual(thread);
     expect(api.calls(`GET ${T}/{thread_id}`)).toHaveLength(4);
+  });
+
+  it("answers with how many notifications are unread now, after marking some as read", async () => {
+    const N = `${W}/notifications`;
+    const notification_id = testId("NotificationId", 3);
+    const unread: Unread = { count: "exactly", unread: 2 };
+    const api = mockApi({
+      [`PUT ${N}/read`]: () => apiFailure("already_done"),
+      [`PUT ${N}/{notification_id}/state`]: () => apiFailure("already_done"),
+      [`GET ${N}/count`]: () => unread,
+    });
+    const through = { through: notification_id };
+    const all = request(`PUT ${N}/read`, { path: { workspace_id }, body: through });
+    expect(await all).toEqual(unread);
+    const one = request(`PUT ${N}/{notification_id}/state`, {
+      path: { workspace_id, notification_id },
+      body: { state: "read" },
+    });
+    expect(await one).toEqual(unread);
+    expect(api.calls(`GET ${N}/count`).map((call) => call.path)).toEqual([
+      { workspace_id },
+      { workspace_id },
+    ]);
   });
 
   it("is an answer that never came when the server cannot say what is there now", async () => {

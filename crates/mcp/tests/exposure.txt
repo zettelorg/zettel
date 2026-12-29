@@ -31,6 +31,7 @@ end_other_sessions               Refused  change   no: RefusesTokens  -         
 end_session                      Refused  change   no: RefusesTokens  -              -              -
 get_sign_in_settings             Refused  read     no: RefusesTokens  -              -              -
 disconnect_provider              Refused  share    no: RefusesTokens  -              -              -
+list_unread_workspaces           Refused  read     no: RefusesTokens  -              -              -
 get_readiness                    NotAsked read     no: NeedsNoToken   -              -              -
 get_session                      NotAsked read     no: NeedsNoToken   -              -              -
 claim_instance                   NotAsked add      no: NeedsNoToken   -              -              -
@@ -46,6 +47,11 @@ delete_workspace                 Refused  destroy  no: RefusesTokens  -         
 get_assistant                    Refused  read     no: RefusesTokens  -              -              -
 confirm_assistant                Refused  change   no: RefusesTokens  -              -              -
 drop_assistant_agreement         Refused  destroy  no: RefusesTokens  -              -              -
+list_assistant_conversations     Refused  read     no: RefusesTokens  -              -              -
+create_assistant_conversation    Refused  add      no: RefusesTokens  -              -              -
+get_assistant_conversation       Refused  read     no: RefusesTokens  -              -              -
+rename_assistant_conversation    Refused  change   no: RefusesTokens  -              -              -
+delete_assistant_conversation    Refused  destroy  no: RefusesTokens  -              -              -
 get_assistant_settings           Refused  read     no: RefusesTokens  -              -              -
 set_assistant_settings           Refused  change   no: RefusesTokens  -              -              -
 list_audit                       Admin    read     listed             run_read_tool  listed         -
@@ -86,6 +92,10 @@ renew_invite_link                Refused  share    no: RefusesTokens  -         
 list_members                     Read     read     listed             run_read_tool  listed         -
 change_member_role               Admin    share    by name            listed         listed         -
 remove_member                    Refused  share    no: RefusesTokens  -              -              -
+list_notifications               Read     read     listed             run_read_tool  listed         in a space
+get_notification_count           Read     read     listed             run_read_tool  listed         in a space
+set_notifications_read           Write    change   listed             run_tool       listed         in a space
+set_notification_state           Write    change   listed             run_tool       listed         in a space
 list_orphans                     Refused  read     no: RefusesTokens  -              -              -
 take_over_orphan                 Refused  share    no: RefusesTokens  -              -              -
 list_pages                       Read     read     listed             run_read_tool  listed         in a space
@@ -122,11 +132,14 @@ write_page                       Write    change   core               listed    
 move_page                        Write    change   core               listed         listed         in a space
 list_page_properties             Read     read     no: NotBuilt       -              -              -
 change_page_property             Write    change   no: NotBuilt       -              -              -
-get_public_link                  Refused  read     no: RefusesTokens  -              -              -
-change_public_link               Refused  share    no: RefusesTokens  -              -              -
+list_page_public_links           Refused  read     no: RefusesTokens  -              -              -
 create_public_link               Refused  share    no: RefusesTokens  -              -              -
+revoke_page_public_links         Refused  share    no: RefusesTokens  -              -              -
+change_public_link               Refused  share    no: RefusesTokens  -              -              -
 revoke_public_link               Refused  share    no: RefusesTokens  -              -              -
 renew_public_link                Refused  share    no: RefusesTokens  -              -              -
+read_public_link_address         Refused  read     no: RefusesTokens  -              -              -
+take_public_link                 Refused  share    no: RefusesTokens  -              -              -
 get_page_recovery                Read     read     listed             run_read_tool  listed         in a space
 restore_page                     Write    change   listed             run_tool       listed         in a space
 open_page_socket                 Read     read     no: Socket         -              -              -

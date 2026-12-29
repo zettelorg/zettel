@@ -15,7 +15,7 @@ use zettel_db::{Committed, Db, PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree, World};
 
-use super::{Hash, is_no_page, log, publish, visitor};
+use super::{Hash, end_all, is_no_page, log, publish, visitor};
 use crate::support::{scope, session, world};
 
 /// The member keeps the link of the page that they alone can open, and of their diary. The owner keeps one that
@@ -118,7 +118,7 @@ impl Stage {
         let (db, owner, member) = (&self.db, &self.owner, &self.member);
         let (page, user) = (self.pages.restricted, self.member.user_id());
         match how {
-            "withdrawn" => db.revoke_public_link(member, page).await?,
+            "withdrawn" => end_all(db, member, page).await?,
             "in the trash" => {
                 db.trash_page(member, page).await?;
                 assert!(visitor(db, &self.restricted).await?.is_none(), "{how}");

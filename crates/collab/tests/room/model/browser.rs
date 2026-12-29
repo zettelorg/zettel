@@ -49,6 +49,9 @@ pub(crate) enum Link {
 pub(crate) enum Guard {
     /// It says what it puts back, and does.
     Works,
+    /// It does, with a mark on the second half of the text, as an editor puts back text of which a
+    /// part is bold. That is two strings, one behind the other.
+    Marks,
     /// It does nothing.
     Sleeps,
     /// It says so, and is gone before the text is sent.
@@ -359,7 +362,7 @@ impl Browser {
         match self.guard {
             Guard::SendsPart => text.truncate(text.len() / 2),
             Guard::Lies => text = "nothing of the kind".to_owned(),
-            Guard::Works | Guard::Sleeps | Guard::DiesAfterClaim => {}
+            Guard::Works | Guard::Marks | Guard::Sleeps | Guard::DiesAfterClaim => {}
         }
         if text.is_empty() {
             return;
@@ -367,13 +370,22 @@ impl Browser {
         let copy = blocks
             .iter()
             .position(|shown| Some(&shown.id) == lost.block.as_ref());
+        let (plain, bold) = text.split_at(text.len() / 2);
+        let halves = [(plain, false), (bold, true)];
+        let halves = &halves[usize::from(plain.is_empty())..];
         // These words were saved long ago. If they do not arrive, that is no excuse.
-        self.change(Vec::new(), |editor| match copy {
-            Some(index) => editor.type_in(index, true, &text),
-            None => editor.add_block(0, &name, &text),
+        let guard = self.guard;
+        self.change(Vec::new(), |editor| match (copy, guard) {
+            (Some(index), Guard::Marks) => editor.type_formatted(index, halves),
+            (None, Guard::Marks) => editor.add_formatted(0, &name, halves),
+            (Some(index), Guard::Works | Guard::Sleeps | Guard::DiesAfterClaim)
+            | (Some(index), Guard::SendsPart | Guard::Lies) => editor.type_in(index, true, &text),
+            (None, Guard::Works | Guard::Sleeps | Guard::DiesAfterClaim)
+            | (None, Guard::SendsPart | Guard::Lies) => editor.add_block(0, &name, &text),
         });
         if let Some(own) = self.buffer.last_mut() {
-            own.rescues = named_as(&lost.clocks);
+            // As an editor names it: each stretch that reads in one go by itself.
+            own.rescues = lost.clocks.clone();
         }
         self.rescued = Some(text);
     }
@@ -463,27 +475,6 @@ impl Browser {
             ..Effects::default()
         }
     }
-}
-
-/// A page can name what it puts back piece by piece, as it reads. Or it joins what was typed in one go,
-/// although something was typed into it since: then only newer letters are in between.
-fn named_as(clocks: &[Range<u64>]) -> Vec<Range<u64>> {
-    if clocks.iter().map(|range| range.end).max().unwrap_or(0) % 2 == 0 {
-        return clocks.to_vec();
-    }
-    // Each with the place of its last piece.
-    let mut joined: Vec<(Range<u64>, usize)> = Vec::new();
-    for (at, range) in clocks.iter().enumerate() {
-        let goes_on = |(before, last): &&mut (Range<u64>, usize)| {
-            let between = &clocks[*last + 1..at];
-            before.end == range.start && between.iter().all(|newer| newer.start >= range.end)
-        };
-        match joined.iter_mut().find(goes_on) {
-            Some(before) => *before = (before.0.start..range.end, at),
-            None => joined.push((range.clone(), at)),
-        }
-    }
-    joined.into_iter().map(|(range, _)| range).collect()
 }
 
 fn clocks_in(state_vector: &[u8]) -> BTreeMap<u64, u64> {

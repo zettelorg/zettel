@@ -1,6 +1,9 @@
 //! Every id on the wire.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use ts_rs::TS as _;
+use uuid::{NoContext, Timestamp, Uuid};
 
 use crate::newtypes::wire_id;
 
@@ -81,6 +84,16 @@ wire_id! {
 }
 
 wire_id! {
+    /// A conversation of one person with the assistant.
+    AiConversationId
+}
+
+wire_id! {
+    /// One question to the assistant, with its answer.
+    AiTurnId
+}
+
+wire_id! {
     /// An older version of a page.
     VersionId
 }
@@ -100,6 +113,32 @@ wire_id! {
     CommentId
 }
 
+/// The part of an id that says its millisecond, and one millisecond in it.
+const TIME: u128 = 0xFFFF_FFFF_FFFF << 80;
+const MILLISECOND: u128 = 1 << 80;
+
+impl CommentId {
+    /// The id of a comment that is written at `now` into a thread whose newest comment is `newest`: of that
+    /// moment, and greater than `newest` whatever the clock says. If the clock is not past that comment,
+    /// because it is behind or the two are of one millisecond, the id is of the millisecond after it.
+    ///
+    /// `None` only after a comment of the last millisecond that an id can say, in the year 10889.
+    #[must_use]
+    pub fn after(newest: Option<Self>, now: SystemTime) -> Option<Self> {
+        // A clock before 1970 says 1970.
+        let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let stamp = Timestamp::from_unix(NoContext, since.as_secs(), since.subsec_nanos());
+        let fresh = Uuid::new_v7(stamp);
+        let Some(Self(newest)) = newest else {
+            return Some(Self(fresh));
+        };
+        if fresh > newest {
+            return Some(Self(fresh));
+        }
+        let next = (newest.as_u128() & TIME).checked_add(MILLISECOND)?;
+        Some(Self(Uuid::from_u128(next | (fresh.as_u128() & !TIME))))
+    }
+}
 wire_id! {
     /// Something that pages can have a value of.
     PropertyId
@@ -127,6 +166,11 @@ wire_id! {
     ViewVersion
 }
 
+wire_id! {
+    /// Something that one person was told in a workspace. Later ones have greater ids.
+    NotificationId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;
@@ -145,9 +189,12 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     TagId::export_all(config)?;
     ImportId::export_all(config)?;
     AiConnectionId::export_all(config)?;
+    AiConversationId::export_all(config)?;
+    AiTurnId::export_all(config)?;
     PublicLinkId::export_all(config)?;
     ThreadId::export_all(config)?;
     CommentId::export_all(config)?;
+    NotificationId::export_all(config)?;
     TokenActivityId::export_all(config)?;
     PropertyId::export_all(config)?;
     OptionId::export_all(config)?;
@@ -155,3 +202,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     ViewVersion::export_all(config)?;
     VersionId::export_all(config)
 }
+
+#[cfg(test)]
+#[path = "ids_tests.rs"]
+mod tests;

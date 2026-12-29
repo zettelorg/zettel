@@ -1,6 +1,7 @@
 //! A network that fails on demand: it stands between two programs and passes on what they say.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -12,18 +13,94 @@ use tokio::task::JoinSet;
 use crate::port::free_address;
 
 /// What is wrong with the network.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
     None,
     /// Everything takes this much longer, in both directions.
     Slow(Duration),
     /// Nothing arrives any more, and nobody is told.
     Silent,
-    /// The next `COMMIT` that is sent to Postgres is lost, and the connection with it. Then all is well
-    /// again.
-    CommitLost,
-    /// The same after Postgres has done it: only its answer is lost.
-    CommitUnanswered,
+    /// That becomes of one `COMMIT` that is sent to Postgres: the next one of a transaction which has
+    /// said these words since this was set. Then all is well again.
+    ///
+    /// A server has more connections than the one of the change that a test makes: its workers store
+    /// things at any time. The words tell the transaction of the change from theirs.
+    Commit(Commit, Words),
+}
+
+/// What becomes of a `COMMIT`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Commit {
+    /// It is lost on the way, and the connection with it.
+    Lost,
+    /// Postgres does it, and only its answer is lost, with the connection.
+    Unanswered,
+}
+
+impl Commit {
+    /// For the transaction that says this: a title that it stores, a line that somebody has typed, the
+    /// id of whoever makes the change.
+    #[must_use]
+    pub fn of(self, said: impl AsRef<[u8]>) -> Fault {
+        Fault::Commit(self, Words(said.as_ref().into()))
+    }
+
+    /// For whoever is next, in a test in which everybody writes.
+    #[must_use]
+    pub fn of_anybody(self) -> Fault {
+        self.of(b"")
+    }
+}
+
+/// Bytes that a transaction sends. None: every transaction has said them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Words(Arc<[u8]>);
+
+/// What is wrong now, and whether the one `COMMIT` that it is for has come.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Now {
+    fault: Fault,
+    /// A connection is losing its `COMMIT`: no other one loses one for the same fault.
+    is_taken: bool,
+}
+
+/// What a connection has said in the transaction that it is in.
+#[derive(Debug, Default)]
+struct Heard {
+    /// The words of a fault, if they were among it.
+    said: Option<Words>,
+    /// The end of the last packet: words can be in two.
+    end: Vec<u8>,
+}
+
+fn has(said: &[u8], word: &[u8]) -> bool {
+    word.is_empty() || said.windows(word.len()).any(|window| window == word)
+}
+
+impl Heard {
+    /// Listens to a packet. What becomes of the `COMMIT` in it, if it has one that this fault is for:
+    /// that of a transaction which has said its words.
+    fn hears(&mut self, packet: &[u8], fault: &Fault) -> Option<Commit> {
+        if has(packet, b"BEGIN") {
+            *self = Self::default();
+        }
+        let is_commit = has(packet, b"COMMIT");
+        let mut theirs = None;
+        if let Fault::Commit(commit, words) = fault {
+            let all = [self.end.as_slice(), packet].concat();
+            if has(&all, &words.0) {
+                self.said = Some(words.clone());
+            }
+            let kept = all.len().saturating_sub(words.0.len().saturating_sub(1));
+            self.end = all.get(kept..).unwrap_or_default().to_vec();
+            let is_theirs = is_commit && self.said.as_ref() == Some(words);
+            theirs = is_theirs.then_some(*commit);
+        }
+        if is_commit || has(packet, b"ROLLBACK") {
+            *self = Self::default();
+        }
+        theirs
+    }
 }
 
 /// Passes on every connection to `target`. When it is dropped, all of them end.
@@ -31,7 +108,7 @@ pub enum Fault {
 pub struct Wire {
     address: SocketAddr,
     target: (String, u16),
-    fault: watch::Sender<Fault>,
+    now: watch::Sender<Now>,
     connections: JoinSet<()>,
 }
 
@@ -45,7 +122,7 @@ impl Wire {
         let mut wire = Self {
             address: free_address()?,
             target: (host.to_string(), port),
-            fault: watch::Sender::new(Fault::None),
+            now: watch::Sender::new(Now::with(Fault::None)),
             connections: JoinSet::new(),
         };
         wire.mend().await?;
@@ -59,7 +136,7 @@ impl Wire {
     }
 
     pub fn set(&self, fault: Fault) {
-        self.fault.send_replace(fault);
+        self.now.send_replace(Now::with(fault));
     }
 
     /// Waits until a fault that happens once has happened.
@@ -68,8 +145,8 @@ impl Wire {
     ///
     /// Fails if it does not.
     pub async fn has_failed(&self) -> Result<()> {
-        let mut fault = self.fault.subscribe();
-        let over = fault.wait_for(|fault| *fault == Fault::None);
+        let mut now = self.now.subscribe();
+        let over = now.wait_for(|now| now.fault == Fault::None);
         let over = tokio::time::timeout(Duration::from_secs(20), over).await;
         over.context("nothing was sent that could fail")??;
         Ok(())
@@ -87,9 +164,9 @@ impl Wire {
     /// Fails if somebody else listens at the address now.
     pub async fn mend(&mut self) -> Result<()> {
         self.set(Fault::None);
-        let (target, fault) = (self.target.clone(), self.fault.clone());
+        let (target, now) = (self.target.clone(), self.now.clone());
         self.connections = each_client(self.address, move |client| {
-            pass_on(client, target.clone(), fault.clone())
+            pass_on(client, target.clone(), now.clone())
         })
         .await?;
         Ok(())
@@ -130,23 +207,24 @@ enum Then {
 async fn pass_on(
     mut client: TcpStream,
     target: (String, u16),
-    fault: watch::Sender<Fault>,
+    now: watch::Sender<Now>,
 ) -> Result<()> {
     let mut server = TcpStream::connect(target).await?;
     for stream in [&client, &server] {
         stream.set_nodelay(true)?;
     }
     let (mut asked, mut answered) = (vec![0; 64 * 1024], vec![0; 64 * 1024]);
+    let mut heard = Heard::default();
     loop {
         let then = tokio::select! {
             count = client.read(&mut asked) => match count? {
                 0 => Then::Cut,
-                count => ask(&asked[..count], &mut server, &fault).await?,
+                count => ask(&asked[..count], &mut server, &now, &mut heard).await?,
             },
             count = server.read(&mut answered) => match count? {
                 0 => Then::Cut,
                 count => {
-                    delay(&fault).await?;
+                    delay(&now).await?;
                     client.write_all(&answered[..count]).await?;
                     Then::GoOn
                 }
@@ -158,37 +236,66 @@ async fn pass_on(
     }
 }
 
+impl Now {
+    fn with(fault: Fault) -> Self {
+        let is_taken = false;
+        Self { fault, is_taken }
+    }
+
+    /// What becomes of the `COMMIT` in this packet, if it is the one that the fault is for. Then it is for
+    /// no other.
+    fn takes(&mut self, packet: &[u8], heard: &mut Heard) -> Option<Commit> {
+        let commit = heard.hears(packet, &self.fault)?;
+        if self.is_taken {
+            return None;
+        }
+        self.is_taken = true;
+        Some(commit)
+    }
+}
+
 /// Passes on what the client says.
-async fn ask(said: &[u8], server: &mut TcpStream, fault: &watch::Sender<Fault>) -> Result<Then> {
-    delay(fault).await?;
-    let current = *fault.borrow();
-    let is_commit = said.windows(6).any(|word| word == b"COMMIT");
-    match current {
-        Fault::CommitLost if is_commit => {}
-        Fault::CommitUnanswered if is_commit => {
+async fn ask(
+    said: &[u8],
+    server: &mut TcpStream,
+    now: &watch::Sender<Now>,
+    heard: &mut Heard,
+) -> Result<Then> {
+    delay(now).await?;
+    let mut lost = None;
+    now.send_if_modified(|now| {
+        lost = now.takes(said, heard);
+        lost.is_some()
+    });
+    match lost {
+        None => {
+            server.write_all(said).await?;
+            return Ok(Then::GoOn);
+        }
+        Some(Commit::Lost) => {}
+        Some(Commit::Unanswered) => {
             server.write_all(said).await?;
             // Once there is an answer, it is done.
             server.readable().await?;
         }
-        Fault::None
-        | Fault::Slow(_)
-        | Fault::Silent
-        | Fault::CommitLost
-        | Fault::CommitUnanswered => {
-            server.write_all(said).await?;
-            return Ok(Then::GoOn);
-        }
     }
-    fault.send_replace(Fault::None);
+    // Unless a test has set the next fault by now.
+    now.send_if_modified(|now| {
+        let was_this = now.is_taken;
+        if was_this {
+            *now = Now::with(Fault::None);
+        }
+        was_this
+    });
     Ok(Then::Cut)
 }
 
-async fn delay(fault: &watch::Sender<Fault>) -> Result<()> {
-    let current = *fault.borrow();
-    if let Fault::Slow(how) = current {
+async fn delay(now: &watch::Sender<Now>) -> Result<()> {
+    let fault = now.borrow().fault.clone();
+    if let Fault::Slow(how) = fault {
         tokio::time::sleep(how).await;
     }
-    let mut fault = fault.subscribe();
-    fault.wait_for(|fault| *fault != Fault::Silent).await?;
+    let mut now = now.subscribe();
+    now.wait_for(|now| now.fault != Fault::Silent).await?;
     Ok(())
 }

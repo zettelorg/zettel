@@ -131,13 +131,14 @@ async fn run() -> anyhow::Result<ExitCode> {
             write_log(std::io::stderr)?;
             move_issuer(&old, &new).await?;
         }
-        // This one and the next ones say in their own words how it went, without a log.
+        // With a log, as the start of a server has: it waits for a server that is stopping, and says so.
         Command::Migrate => {
+            write_log(std::io::stderr)?;
             let url = Config::database_url_from_env()?;
-            let db = zettel_db::connect_and_migrate(url.expose()).await?;
-            db.close().await;
+            zettel_db::body::migrate(url.expose()).await?;
             writeln!(std::io::stdout(), "The database is up to date.")?;
         }
+        // These say in their own words how it went, without a log.
         Command::Verify(arguments) => return Ok(cli::verify::run(&arguments).await),
         Command::Health => cli::health::run().await?,
         Command::Say(text) => writeln!(std::io::stdout(), "{text}")?,
@@ -311,6 +312,14 @@ async fn start() -> anyhow::Result<Ready> {
     tracing::info!("database connected and migrated");
     settle_sso(&started.db, &config).await?;
     print_setup_link(&started.db, &config.public_url).await?;
+    // This is the only server on the database, so nobody is answering a question that is stored as running.
+    let interrupted = started.db.interrupt_ai_turns().await?;
+    if interrupted > 0 {
+        tracing::info!(
+            interrupted,
+            "questions to the assistant that the last server stopped in"
+        );
+    }
 
     let listener = serve::listen(addr).with_context(|| format!("binding {addr}"))?;
     // The address with its port, which is chosen now if the setting says 0.

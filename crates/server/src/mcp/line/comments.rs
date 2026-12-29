@@ -1,7 +1,8 @@
-//! What is done to the comments of a page, in words. What a comment says is not among them: whoever asks shows that.
+//! What is done to the comments of a page, and to what somebody was told of them, in words. What a comment says
+//! is not among them: whoever asks shows that.
 
 use zettel_api::ThreadState;
-use zettel_db::approval::{CommentDeed, NewComment, Readers, Whose};
+use zettel_db::approval::{CommentDeed, InboxDeed, NewComment, Readers, Whose};
 use zettel_tools::words;
 
 /// `Answer in a comment thread on a page. Comments are read by 5 people, 1 of them a guest, and 2 of them are
@@ -21,13 +22,27 @@ pub(super) fn comments(what: CommentDeed, readers: Readers, page: &str) -> Strin
     )
 }
 
+/// `Mark 3 of your notifications as read. Nobody else sees that.` It names no page and no comment: the person
+/// who agrees has seen them, and nobody else is to.
+pub(super) fn inbox(what: InboxDeed) -> String {
+    let marked = match what {
+        InboxDeed::MarkRead { count } if count.get() == 1 => {
+            "Mark 1 of your notifications as read".to_owned()
+        }
+        InboxDeed::MarkRead { count } => format!("Mark {count} of your notifications as read"),
+        InboxDeed::MarkUnread => "Mark 1 of your notifications as unread".to_owned(),
+        InboxDeed::Nothing => "Mark none of your notifications: they are as asked".to_owned(),
+    };
+    format!("{marked}. Nobody else sees that.")
+}
+
 fn done(what: CommentDeed) -> String {
     let done = match what {
         CommentDeed::Write { new, .. } => match new {
             NewComment::Thread => "Start a comment thread on a page",
             NewComment::Answer => "Answer in a comment thread on a page",
         },
-        CommentDeed::Change => "Change what your comment on a page says",
+        CommentDeed::Change { .. } => "Change what your comment on a page says",
         CommentDeed::SetThread(ThreadState::Resolved) => "Resolve a comment thread on a page",
         CommentDeed::SetThread(ThreadState::Open) => {
             "Open a resolved comment thread on a page again"
@@ -48,21 +63,25 @@ fn done(what: CommentDeed) -> String {
     done.to_owned()
 }
 
-/// `, and 2 of them are told of it`, for what is new.
+/// `, and 2 of them are told of it`, for what is new, and for a change that mentions somebody new.
 fn told(what: CommentDeed) -> String {
     match what {
         CommentDeed::Write { told: 0, .. } => ", and nobody is told of it".to_owned(),
         CommentDeed::Write { told: 1, .. } => ", and 1 of them is told of it".to_owned(),
         CommentDeed::Write { told, .. } => format!(", and {told} of them are told of it"),
-        CommentDeed::Change
+        CommentDeed::Change { told: 1 } => ", and 1 of them is told of it now".to_owned(),
+        CommentDeed::Change { told: 0 }
         | CommentDeed::SetThread(_)
         | CommentDeed::DeleteComment(_)
         | CommentDeed::DeleteThread { .. } => String::new(),
+        CommentDeed::Change { told } => format!(", and {told} of them are told of it now"),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+
     use super::*;
 
     const fn people(people: u32, guests: u32, is_public: bool) -> Readers {
@@ -70,6 +89,33 @@ mod tests {
             people,
             guests,
             is_public,
+        }
+    }
+
+    #[test]
+    fn marking_notifications_has_its_line_without_a_word_of_them() {
+        let three = NonZeroU32::MIN.saturating_add(2);
+        for (what, says) in [
+            (
+                InboxDeed::MarkRead {
+                    count: NonZeroU32::MIN,
+                },
+                "Mark 1 of your notifications as read. Nobody else sees that.",
+            ),
+            (
+                InboxDeed::MarkRead { count: three },
+                "Mark 3 of your notifications as read. Nobody else sees that.",
+            ),
+            (
+                InboxDeed::Nothing,
+                "Mark none of your notifications: they are as asked. Nobody else sees that.",
+            ),
+            (
+                InboxDeed::MarkUnread,
+                "Mark 1 of your notifications as unread. Nobody else sees that.",
+            ),
+        ] {
+            assert_eq!(inbox(what), says);
         }
     }
 
@@ -97,9 +143,21 @@ mod tests {
                  them are told of it. Visitors of its public link do not see comments. Page: Family / Plan",
             ),
             (
-                CommentDeed::Change,
+                CommentDeed::Change { told: 0 },
                 people(1, 0, false),
                 "Change what your comment on a page says. Comments are read by 1 person. Page: Family / Plan",
+            ),
+            (
+                CommentDeed::Change { told: 1 },
+                people(3, 0, false),
+                "Change what your comment on a page says. Comments are read by 3 people, and 1 of them is told of \
+                 it now. Page: Family / Plan",
+            ),
+            (
+                CommentDeed::Change { told: 2 },
+                people(3, 0, false),
+                "Change what your comment on a page says. Comments are read by 3 people, and 2 of them are told \
+                 of it now. Page: Family / Plan",
             ),
             (
                 CommentDeed::SetThread(ThreadState::Resolved),

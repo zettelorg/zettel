@@ -22,7 +22,8 @@ hit. You only ever find what you may open.
 ![A misspelled word finds a recipe by its text, and three words find a birthday](docs/images/finding.gif)
 
 **Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. A public link
-lets anybody read one page without an account, with the pages below it if you want, until you end it. Several
+lets anybody read one page without an account, with the pages below it if you want, until you end it. A page can have
+several, one for each reader, and you can end one without ending the others. Several
 workspaces on one server know nothing of each other.
 
 ![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)
@@ -34,14 +35,15 @@ workspaces on one server know nothing of each other.
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
 notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
-with an icon and a window of its own.
+with an icon and a window of its own. For Linux, macOS and Windows there is an [app](docs/desktop.md) as well, with a key that
+opens quick capture from anywhere.
 
 ## How far it is
 
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
 their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
-What is not there: bringing notes from other programs, databases, comments, an assistant of its own, and an app for the desktop. All of that is planned. Until
+What is not there: bringing notes from other programs, databases, comments, and an assistant of its own. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it
@@ -83,7 +85,9 @@ in [docs/install.md](docs/install.md) first.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
+- [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.
 - [docs/capture.md](docs/capture.md): quick capture, a small screen that saves a thought to your private space.
+- [docs/desktop.md](docs/desktop.md): the app for Linux, macOS and Windows, with quick capture from anywhere, and what it stores.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.
@@ -106,7 +110,7 @@ mise run ci                  # everything that has to pass before a change goes 
 - [CLAUDE.md](CLAUDE.md): where everything is, every task, and the rules for code. It is for people as much as for programs.
 - [docs/testing.md](docs/testing.md): what is tested where, and what the tests need.
 - [docs/ratchets.md](docs/ratchets.md): the limits for files and functions, which only ever get tighter.
-- [docs/ci.md](docs/ci.md): what runs for each change, and what is published.
+- [docs/ci.md](docs/ci.md): what runs for each change, what is published, and how the desktop app is signed.
 
 ## License
 

@@ -137,6 +137,11 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("comments", "add_comment", "add"),
     ("comments", "change_comment", "change"),
     ("comments", "delete_comment", "delete"),
+    ("notifications", "list_notifications", "list"),
+    ("notifications", "get_notification_count", "count"),
+    ("notifications", "set_notification_state", "set-state"),
+    ("notifications", "set_notifications_read", "set-read"),
+    ("me", "list_unread_workspaces", "list-unread-workspaces"),
 ];
 
 #[test]

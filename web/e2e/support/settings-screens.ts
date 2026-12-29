@@ -103,7 +103,7 @@ export const settingsScreens: readonly Screen[] = [
   {
     route: settings("links"),
     name: "ending one",
-    open: rowDialog("the link of “Plan”", "End link…", "alertdialog"),
+    open: rowDialog("the public link “Press” of “Plan”", "End link…", "alertdialog"),
   },
   {
     route: settings("links"),

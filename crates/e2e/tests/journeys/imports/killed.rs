@@ -1,6 +1,6 @@
 //! A server that is killed in the middle of an import, wherever that is.
 
-use std::time::Duration;
+use std::pin::pin;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{Import, ImportLeft, ImportProblem, ImportStatus};
@@ -209,12 +209,16 @@ async fn a_run_that_is_killed_again_and_again_makes_the_same_pages() -> Result<(
         let member = stage.member(&stage.world.a.member)?;
         let import = upload(&member, zip).await?;
         ready(&member, import).await?;
+        gate::install(&stage).await?;
         let root = start(&member, import, stage.pages.team.top()).await?;
         for round in rounds {
-            // Another moment each time.
-            let moment = 30 + u64::from(round.wrapping_mul(7919) % 300);
-            tokio::time::sleep(Duration::from_millis(moment)).await;
-            stage.server.kill().await?;
+            // Another statement each time, of the ones that this server gets to. After the last one of the import the
+            // server is killed while it does nothing.
+            close(&stage, "%", round.wrapping_mul(7919) % 23).await?;
+            let over = pin!(done(&member, import));
+            if let Some(over) = gate::kill_there_or_after(&mut stage, over).await? {
+                over?;
+            }
             next_server(&mut stage).await?;
         }
         done(&member, import).await?;
@@ -234,12 +238,19 @@ async fn a_server_that_is_told_to_stop_stops_in_the_middle_of_an_import() -> Res
     let import = upload(&member, zip).await?;
     ready(&member, import).await?;
     let root = start(&member, import, stage.pages.team.top()).await?;
+    // How many servers have taken the import up, if it is not over.
+    let taken = "SELECT tries::text FROM imports WHERE id = $1::uuid AND status = 'importing'";
     for _ in 0..3 {
+        let before = stage.db.texts(taken, &[&import.0.to_string()]).await?;
         stage.server.terminate()?;
         let ended = stage.server.ends().await?;
         ensure!(ended.success(), "{ended}");
         next_server(&mut stage).await?;
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        until("the next server is at the import", async || {
+            let now = stage.db.texts(taken, &[&import.0.to_string()]).await?;
+            Ok(now != before || now.is_empty())
+        })
+        .await?;
     }
     done(&member, import).await?;
     measure.compare(&stage, root).await?;

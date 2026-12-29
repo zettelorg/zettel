@@ -170,17 +170,24 @@ the same pin:
 - **pnpm:** `.mise/config.toml` `[tools].pnpm` = `web/package.json` `packageManager` =
   `web/package.json` `devEngines.packageManager.version` = `Dockerfile` `ARG PNPM_VERSION`. The
   same `devEngines` entry must also say `"onFail": "error"`, so `npm install` in `web/` fails.
-- **node:** `.mise/config.toml` `[tools].node` = `Dockerfile` `ARG NODE_VERSION`, and it must satisfy
-  the `>=` lower bound of `web/package.json` `engines.node`
+- **node:** `.mise/config.toml` `[tools].node` = `Dockerfile` `ARG NODE_VERSION` =
+  `desktop/e2e/Dockerfile` `ARG NODE_VERSION`, and it must satisfy the `>=` lower bound of
+  `web/package.json` `engines.node`
 - **playwright:** `web/package.json` `@playwright/test` = `web/e2e/Dockerfile`
-  `FROM mcr.microsoft.com/playwright:vX.Y.Z-noble`, the image with the browsers of that version
+  `FROM mcr.microsoft.com/playwright:vX.Y.Z-noble`, the image with the browsers of that version, =
+  the same line of `desktop/e2e/Dockerfile`, the image in which the desktop app is started
+- **digest:** every image that `desktop/e2e/Dockerfile` starts from has `@sha256:` and its digest after the tag. The
+  packages of a release for Linux are built in there, and a tag is a name that can be given to another image. The
+  digest moves by hand with the version: Docker goes by it and does not look at the tag beside it.
+- **desktop:** `desktop/package.json` is compared by `desktop/tooling/package.test.ts` and not here:
+  its pnpm, its node and every package that it shares with `web/package.json` are the same there
 - **postgres:** `POSTGRES_TAG` in `crates/test-support/src/container.rs` = the image of `dev:db` in
   `.mise/config.toml` = the one in `compose.yaml`. The scripts under `scripts/ci/` read the constant.
 - **panic:** no profile in `Cargo.toml` or `.cargo/config.toml` has `panic = "abort"`. The server catches
   panics of the document engine and of the stemmer.
 - **soak:** every `minimumReleaseAge` in `.renovaterc.json5` (`"3 days"`) matches
-  `web/pnpm-workspace.yaml` `minimumReleaseAge` (`4320` minutes). If the two disagree, Renovate
-  opens PRs that pnpm then refuses to install.
+  `web/pnpm-workspace.yaml` and `desktop/pnpm-workspace.yaml` `minimumReleaseAge` (`4320` minutes).
+  If they disagree, Renovate opens PRs that pnpm then refuses to install.
 
 **Updating:** change every copy in one commit. Renovate groups each tool's pins into a single PR
 ("rust toolchain", "node", "pnpm") for this reason. If a pin turns up in a new file, add it to
@@ -297,7 +304,7 @@ Only what fails a gate is listed. The gate is in brackets.
 - Hooks follow the rules of hooks, and JSX passes the strict accessibility rules (`lint:ui`).
 - Outside `src/api/client.ts`, UI code does not name `fetch`, `XMLHttpRequest`, `WebSocket`,
   `EventSource`, `WebTransport` or `sendBeacon`, as a global or as a property of any object, and no UI
-  code imports one of the HTTP client packages listed in `web/eslint.config.js` (`lint:ui`). This
+  code imports one of the HTTP client packages listed in `web/tooling/http-clients.js` (`lint:ui`). This
   stops the usual ways, not every way: a package that is not on the list, a computed property name or
   a URL in markup gets through.
 - `request` takes only the routes of the API, each with its own path, query, body and answer
@@ -305,7 +312,7 @@ Only what fails a gate is listed. The gate is in brackets.
 - `web/src/` is in layers, `lib` ← `ui`, `api` ← `features` ← `app`, and a feature imports another only
   through its `index.ts` (`lint:ui`).
 - Every error code has a behaviour in the UI, and no other code has one (`check:types`).
-- API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
+- API types come only from the generated files, through `src/api/types.ts`, which alone imports its parts (`lint:ui`, `test:ui`).
 - A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
   (`lint:ui`).
 - The code of each screen is fetched through `fetched` in `src/app/code.ts` (`lint:ui`), and a test

@@ -8,6 +8,7 @@ use anyhow::Context as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions as _, Connection as _, PgConnection, PgPool};
 
+use crate::door::Door;
 use crate::template::ddl;
 use crate::{ADMIN_URL_ENV, DbName, MIGRATOR, TEMPLATE_DB};
 
@@ -43,6 +44,7 @@ const DROP_LIMIT: Duration = Duration::from_secs(5);
 pub struct TestDb {
     pool: PgPool,
     name: DbName,
+    pub(crate) door: Door,
     /// `Some` until the database has been dropped.
     cleanup: Option<Cleanup>,
 }
@@ -149,6 +151,7 @@ impl TestDb {
             Ok(pool) => Ok(Self {
                 pool,
                 name,
+                door: Door::default(),
                 cleanup: Some(cleanup),
             }),
             Err(error) => Err(not_connected(error, cleanup.run().await)),

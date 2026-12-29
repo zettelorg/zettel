@@ -5,6 +5,7 @@ import type { SearchRequest, SearchResponse } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aNode } from "@/test/pages";
+import { holdClock, passes } from "@/test/rest";
 import { aHit, found, parts } from "@/test/search";
 import { addressOf, W } from "@/test/workspace";
 
@@ -129,10 +130,11 @@ describe("what the server finds in the text of pages", () => {
 
   it("asks nothing while an input method puts a word together", async () => {
     const { user, box, asked } = await searching(() => found([]));
+    holdClock();
     fireEvent.compositionStart(box);
     await user.keyboard("tang");
     // Longer than the moment after which a question is sent.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await passes(150);
     expect(asked).toEqual([]);
     fireEvent.compositionEnd(box);
     await waitFor(() => expect(asked.map(({ text }) => text)).toEqual(["tang"]));
@@ -294,12 +296,13 @@ describe("the filters under the box", () => {
         [`GET ${W}/pages`]: () => [],
       },
     });
+    holdClock();
     // At once: typed slowly enough, "ta" is searched as a word before it is a filter.
     await user.paste("tag:recipes zebra");
     await user.keyboard("{Enter}");
     expect(await screen.findByText("Loading the tags…")).toBeVisible();
     // Longer than the moment after which a question is sent.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await passes(150);
     expect(asked).toEqual([]);
     expect(router.state.location.pathname).toBe("/w/family");
     arrive([recipes]);

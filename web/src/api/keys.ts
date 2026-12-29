@@ -21,6 +21,8 @@ export const keys = {
   adminSso: ["admin", "sso"],
   adminAssistant: ["admin", "assistant"],
   signInMethods: ["sign-in-methods"],
+  /** What the server is and offers. It is the same for everybody. */
+  info: ["info"],
   accountSignIn: ["account-sign-in"],
   pendingConnection: ["pending-connection"],
   /** What an invite link shows. Its token is not part of the key: keys are stored and logged. */
@@ -44,9 +46,11 @@ export const keys = {
   versions: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "versions"] as const,
   versionChanges: (w: WorkspaceId, p: PageId, v: VersionId, compared: CompareWith) =>
     ["w", w, "page", p, "versions", v, compared] as const,
+  /** Below the page: what the server knows of where its links lead. */
+  linkPreviews: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "link-previews"] as const,
   access: (w: WorkspaceId, p: PageId) => ["w", w, "access", p] as const,
   pageInvites: (w: WorkspaceId, p: PageId) => ["w", w, "page-invites", p] as const,
-  /** The public link of a page, without its address: that is in no answer that is kept. */
+  /** The public links of a page, without their addresses: those are in no answer that is kept. */
   publicLink: (w: WorkspaceId, p: PageId) => ["w", w, "public-link", p] as const,
   /** Every public link of the workspace, for its admins. */
   publicLinks: (w: WorkspaceId) => ["w", w, "public-links"] as const,
@@ -84,5 +88,7 @@ export const keys = {
   trash: (w: WorkspaceId) => ["w", w, "trash"] as const,
   orphans: (w: WorkspaceId) => ["w", w, "orphans"] as const,
   favorites: (w: WorkspaceId) => ["w", w, "favorites"] as const,
+  /** What a person was told in a workspace: the list and the count of what is unread. */
+  inbox: (w: WorkspaceId) => ["w", w, "inbox"] as const,
   recent: (w: WorkspaceId) => ["w", w, "recent"] as const,
 } as const;

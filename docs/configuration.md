@@ -368,10 +368,10 @@ Caused by:
     1: Connection refused (os error 111)
 ```
 
-Another server still runs on this database:
+Another server still runs on this database, or [`zettel migrate`](#zettel-migrate) is at work in it, as it is for a while when a backup of an older version is put back:
 
 ```text
-Error: another Zettel server is running on this database. Stop it first: two servers would overwrite what people type
+Error: another Zettel server is running on this database, or `zettel migrate` is at work in it. Stop the server first, or wait for `zettel migrate` to end: two servers would overwrite what people type
 ```
 
 Below `connecting to DATABASE_URL` and `Caused by` there can also be:
@@ -701,14 +701,14 @@ Error: ZETTEL_MCP="no" must be on or off, or true or false
 ## What comes from other sites
 
 A link on a page can become a small preview. For that this server fetches the page behind the link, once, when somebody who may edit asks for it, and keeps a title, a description, the name of the server that answered and a
-picture. Whoever reads the page gets those from Zettel, and never meets the other site. A video or a map is different: the reader's own browser loads it from the other site, after a yes.
+picture. Whoever reads the page gets those from Zettel, and never meets the other site. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
 
 ### `ZETTEL_LINK_PREVIEWS`
 
 Whether this server fetches what links lead to.
 
 - **Default:** `on`, for addresses that begin with `https://`
-- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and those that there are can still be seen. With `with-http` pages without encryption are fetched too, and whoever is on
+- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and nobody is shown one that is stored or given its picture: not a member, not a program with a token, not a visitor of a public link. They are kept, and shown again with `on`. With `with-http` pages without encryption are fetched too, and whoever is on
   the way can change what comes.
 - **Example:** `ZETTEL_LINK_PREVIEWS=off`
 - **Depends on:** nothing. The server needs a way out to the internet. It uses no proxy, whatever `HTTPS_PROXY` says.
@@ -808,7 +808,7 @@ Error: ZETTEL_LINK_PREVIEWS_REFUSE: "nas.lan" is not a range such as 192.168.0.0
 
 Whether pages can show videos, maps and the like of YouTube, Vimeo, OpenStreetMap, Loom and Spotify.
 
-- **Default:** `on`. Nothing of these sites is loaded before a reader agrees to it, once for each site and browser.
+- **Default:** `on`. Nothing of these sites is loaded before a reader presses the block that shows it, each time anew. [embeds.md](embeds.md) says what a press tells the other site, and what holds a frame.
 - **Values:** `on` or `off`, or `true` or `false`. With `on` the server names to browsers the address of the player or map of each of these sites, and no other page of theirs. With `off` it tells them to show no page of another site inside of its own, and such a block is a link.
 - **Example:** `ZETTEL_EMBEDS=off`
 - **Depends on:** nothing
@@ -821,20 +821,29 @@ Error: ZETTEL_EMBEDS="no" must be on or off, or true or false
 ## The assistant
 
 Server admins connect a provider of language models in the browser, under **Server admin**, then **Assistant**. [assistant.md](assistant.md) says how, and
-what leaves your server then. Here is only what the server needs to keep the key of such a provider.
+what leaves your server then. Here is what the server needs to keep the key of such a provider. The same key keeps the addresses of
+[public links](#pages-for-everybody), so that they can be copied again.
 
 ### `ZETTEL_SECRET_KEY`
 
-What the server seals the keys of providers with before it stores them. It is not in the database, so a copy of the database, such as a backup, gives nobody
-these keys.
+What the server seals two things with before it stores them: the keys of providers, and the address of each public link. It is not in the database, so a copy of
+the database, such as a backup, gives nobody these keys, and opens no page by a link.
 
-- **Default:** none. The server keeps no keys then. A provider that asks for none, such as a model on your own machine, works without it.
+- **Default:** none. The server keeps no keys then, and the address of a public link is shown once, when it is made. A provider that asks for no key, such as a model on your own machine, works without it.
 - **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
 - **Example:** `ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7`
 - **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
 
 With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
-[`zettel verify`](#zettel-verify) reads this variable too, and names each connection whose key does not open with it.
+Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only copying is over. A link
+that was made under no key, or any link on a server without one, says in the share dialog that its address cannot be copied, and offers a new address, which ends the old one. One
+that was made under another key still has **Copy address**, and says the same only once somebody has tried it.
+[`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
+
+**Whoever has both the database and this key reads every page that has a public link**, as long as that link works, because the two together give its
+address. So keep them apart: the key in a secret of its own, never in a dump, and never beside the backups of the database. Without the key a dump has only the
+checksum, from which nobody gets an address. If a key may have got out together with a copy of the database, give each link a new address, or turn public
+links off for the workspace and on again, which ends all of its links for good.
 
 ```console
 ZETTEL_SECRET_KEY=hunter2
@@ -877,6 +886,13 @@ Whether a page can be shared with people who have no account, by a link that onl
 
 The admins of a workspace can turn them off for that workspace as well, which ends its links for good. How much people without an account can
 take, and how fast they have to take it, is in [limits.md](limits.md#pages-for-everybody).
+
+A page can have several links, [as many as this table says](#what-nobody-can-change), each with a name of its own, with what it shows (the page, or the page and those below it) and with the day on
+which it ends. So each reader, or each place where a link is written, can have one that is ended without the others. The share dialog of the page lists them,
+newest first, with when each was last opened. Only somebody with full access to the page, signed in in the browser, sees an address there: no admin of the
+workspace without that access, no API token, no AI client and not the assistant. With [`ZETTEL_SECRET_KEY`](#zettel_secret_key) an address can be copied
+again at any time, and each time is a line in the audit log of the workspace. Without it an address is shown once, when the link is made. The list of all links in
+the settings of a workspace has their names and pages, and never an address.
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
 `ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a
@@ -936,6 +952,7 @@ room a workspace has, are [settings in the database](#the-limits).
 | -------------------------------------------------------------------- | -------- |
 | Blocks on one page                                                   | 20,000   |
 | Files on one page                                                    | 2,000    |
+| Public links of one page                                             | 20       |
 | Connections at once, on the whole server                             | 800      |
 | Days until somebody who signed in with a password has to do so again | 180      |
 
@@ -1154,7 +1171,8 @@ If it says `nobody is connected under`, the old address is not written as it was
 ### `zettel verify`
 
 Opens every page and reads every file, and says what is damaged. With the [`ZETTEL_SECRET_KEY`](#zettel_secret_key) of the server it also tries to open the key of
-every connection to a provider of language models, and prints nothing of a key. It changes nothing, and people can go on working.
+every connection to a provider of language models and the address of every public link that is kept, and prints nothing of a key or an address. It changes
+nothing, and people can go on working.
 [backup.md](backup.md#is-everything-whole) says what to do with what it says.
 
 ```sh
@@ -1166,14 +1184,28 @@ It ends with 0 if all is well, with 1 if something is damaged, and with 2 if it 
 
 ### `zettel migrate`
 
-Brings the database up to date, as each start of the server does, and does not start one. It is for a backup of an older version, before `zettel verify` looks at it. Stop the
-server before you do this to its own database.
+Brings the database up to date, as each start of the server does, and does not start one. It is for a backup of an older version, before `zettel verify` looks at it. An update
+does not need it: the new version does the same when it starts.
 
 ```sh
 docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel migrate
 ```
 
-It says `The database is up to date.`
+It says `The database is up to date.` In a database that was up to date already it changes nothing at all, so a backup that you have brought there to look at is still the backup.
+
+It changes nothing in the database of a server that runs. A server holds a lock for as long as it runs. This command asks for the same lock before it does anything, and has it
+for as long as it works, so two of them do not work in one database at once either. It waits up to 30 seconds for a server that is stopping, or for another `zettel migrate` to
+end. If that one goes on, it ends with 1, the database is as it was, and it says:
+
+```text
+Error: a Zettel server is running on this database, or another `zettel migrate` is at work in it, and the tables must not change under either. Stop the server first, or wait for the other one to end. An update needs no more than that: the new version brings the database up to date when it starts
+```
+
+A database of a newer version of Zettel it leaves as it is, and says:
+
+```text
+Error: this database is of a newer version of Zettel than this program. Use the `zettel` of that version
+```
 
 ### `zettel health`
 

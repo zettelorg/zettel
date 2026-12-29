@@ -39,7 +39,7 @@ spec:
               refuse() { echo "Nothing was changed: $1" >&2; exit 1; }
               file=/backups/$BACKUP
               [ -r "$file" ] || refuse "there is no backup $BACKUP."
-              ! zettel_runs --dbname "$DATABASE_URL" || refuse "Zettel is running, or the database does not answer. Stop Zettel first."
+              ! zettel_runs --dbname "$DATABASE_URL" || refuse "Zettel is running, or another restore is at work, or the database does not answer. Stop Zettel first, or wait for the other restore."
               check_backup "$file" || refuse "$fault. Take another one."
               echo "$BACKUP is whole. It has $contents."
               # To know it again at the end.
@@ -129,7 +129,7 @@ spec:
               . /rules/backup-lib.sh
               in_db() { "$@"; }
               if zettel_runs --dbname "$DATABASE_URL"; then
-                echo "Nothing was changed: Zettel was started meanwhile, or the database does not answer." >&2
+                echo "Nothing was changed: Zettel was started meanwhile, or another restore is at work, or the database does not answer." >&2
                 exit 1
               fi
               old=zettel_before_$(date +%Y%m%d_%H%M%S)

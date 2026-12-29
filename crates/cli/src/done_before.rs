@@ -27,7 +27,7 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
                 },
             )
         }
-        // Its page has one link, and a new address takes the place of the one before.
+        // No program gets the address of a link, so there is nothing to take back from here.
         Some(Made::PublicLink { .. }) => ANOTHER_LINK.to_owned(),
         Some(
             it @ (Made::File { .. }
@@ -39,6 +39,7 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
             | Made::Group { .. }
             | Made::Workspace { .. }
             | Made::AiConnection { .. }
+            | Made::AiConversation { .. }
             | Made::Thread { .. }
             | Made::Comment { .. }
             | Made::Property { .. }
@@ -59,8 +60,8 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
     }
 }
 
-const ANOTHER_LINK: &str = "Nobody has seen the address of the link. In the browser, where the page is shared, a new \
-                            address takes its place";
+const ANOTHER_LINK: &str = "Nobody has seen the address of the link. In the browser, where the page is shared, copy \
+                            it from the list of its links, or give the link a new address";
 
 /// What it made has no id, or is gone, or the server could not say.
 fn unnamed(route: Option<(&Schemas, &Operation)>) -> &'static str {
@@ -123,12 +124,12 @@ mod tests {
                 Some(Made::PublicLink {
                     public_link_id: PublicLinkId::generate(),
                 }),
-                "In the browser, where the page is shared, a new address".to_owned(),
+                "In the browser, where the page is shared, copy it from the list".to_owned(),
             ),
             (
                 "renew_public_link",
                 None,
-                "In the browser, where the page is shared, a new address".to_owned(),
+                "In the browser, where the page is shared, copy it from the list".to_owned(),
             ),
             (
                 "duplicate_page",

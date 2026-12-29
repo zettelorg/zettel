@@ -24,6 +24,7 @@ import { Skeleton, VisuallyHidden } from "@/ui";
 import { usePageDirectory } from "./directory";
 import { Edited } from "./edited";
 import { PageHeader } from "./header";
+import { usePageLinks } from "./links";
 import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
 import { PageMenu } from "./page-menu";
@@ -150,6 +151,7 @@ function LivePage({ node, maker }: LivePageProps) {
   const menu = usePageMenu(node);
   const workspace = useWorkspace();
   const pages = usePageDirectory(node.id);
+  const links = usePageLinks(node.id);
   // The older versions are for whoever may edit the page. Nobody else is shown a way to them.
   const [history, setHistory] = useState(false);
   const openHistory = () => setHistory(true);
@@ -181,6 +183,7 @@ function LivePage({ node, maker }: LivePageProps) {
             page={node.id}
             level={node.level}
             pages={pages}
+            links={links}
             maker={maker}
           />
         </Suspense>

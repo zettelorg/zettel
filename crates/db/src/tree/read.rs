@@ -330,8 +330,18 @@ impl Db {
         scope: &Scope,
         ids: &PageIds,
     ) -> Result<Vec<PageNode>, DbError> {
+        let ids = ids.as_slice().iter().map(|page| page.0).collect();
+        self.live_pages(scope, ids).await
+    }
+
+    /// The same for as many ids as something in this crate has found. Nobody outside names more than
+    /// [`PageIds`] holds.
+    pub(crate) async fn live_pages(
+        &self,
+        scope: &Scope,
+        ids: Vec<Uuid>,
+    ) -> Result<Vec<PageNode>, DbError> {
         let sql = nodes!("", "", "trashed_at IS NULL AND id = ANY($5)");
-        let ids: Vec<Uuid> = ids.as_slice().iter().map(|page| page.0).collect();
         let rows = as_reader::<NodeRow>(sql, scope).bind(ids);
         seen_by(rows.fetch_all(&self.pool).await?, scope)
     }

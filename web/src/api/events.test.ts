@@ -20,6 +20,7 @@ function handlers() {
     members_changed: vi.fn(),
     workspace_changed: vi.fn(),
     favorites_changed: vi.fn(),
+    inbox_changed: vi.fn(),
     tags_changed: vi.fn(),
     values_changed: vi.fn(),
     properties_changed: vi.fn(),

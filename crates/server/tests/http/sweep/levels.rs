@@ -10,7 +10,9 @@ use std::io::{Cursor, Read as _};
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use serde_json::Value;
-use zettel_api::{AccessLevel, ApiErrorCode, PageId, SearchResponse, TreePage};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, NotificationList, PageId, SearchResponse, TreePage, Unread,
+};
 use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
 
@@ -69,12 +71,23 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
 }
 
 /// Whether the body of an answer is a list without anything in it: `[]`, a part of the tree, a search that
-/// found nothing, or an export without a page.
+/// found nothing, an inbox with nothing in it or with nothing unread, or an export without a page.
 pub(super) fn is_empty_list(body: &[u8]) -> bool {
     match serde_json::from_slice(body) {
         Ok(Value::Array(list)) => list.is_empty(),
         Ok(found) if found["hits"].is_array() => serde_json::from_value::<SearchResponse>(found)
             .is_ok_and(|it| it.hits.is_empty() && it.read_as.is_empty() && it.next.is_none()),
+        Ok(found) if found["notifications"].is_array() => {
+            // Nor a name: what the comments of an inbox name is of pages and people, too.
+            serde_json::from_value::<NotificationList>(found).is_ok_and(|it| {
+                let names_nothing = it.named.people.is_empty() && it.named.pages.is_empty();
+                it.notifications.is_empty() && names_nothing && it.next.is_none()
+            })
+        }
+        // A count of nothing: a number of what is hidden would tell that it is there.
+        Ok(found) if found["count"].is_string() => {
+            serde_json::from_value::<Unread>(found).is_ok_and(Unread::is_nothing)
+        }
         Ok(part) => serde_json::from_value::<TreePage>(part)
             .is_ok_and(|part| part.pages.is_empty() && part.next.is_none()),
         Err(_) => is_empty_export(body),
@@ -148,6 +161,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_databases::cases(),
         super::cases_many::cases(),
         super::cases_comments::cases(),
+        super::cases_inbox::cases(),
         super::cases_imports::cases(),
         super::cases_search::cases(),
         super::cases_previews::cases(),
@@ -175,6 +189,8 @@ fn what_depends_on_access_says_so() -> Result<()> {
         // in `leaks`.
         "GET /api/workspaces/{workspace_id}/properties",
         "POST /api/workspaces/{workspace_id}/properties",
+        // Of each workspace of the caller by itself, as far as they can open its pages there: `leaks` compares.
+        "GET /api/me/unread",
         // An import belongs to whoever made it, and admins see all.
         "GET /api/workspaces/{workspace_id}/imports",
         "POST /api/workspaces/{workspace_id}/imports",
@@ -191,6 +207,10 @@ fn what_depends_on_access_says_so() -> Result<()> {
     assert_eq!(without, expected);
     Ok(())
 }
+
+/// An inbox without a notification that names a page all the same, and one that names a person.
+const NAMES_A_PAGE: &str = r#"{"notifications":[],"next":null,"named":{"people":[],"pages":[{"page_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","title":"x"}]}}"#;
+const NAMES_SOMEBODY: &str = r#"{"notifications":[],"next":null,"named":{"people":[{"user_id":"0190b2f0-7c3a-7e4b-9a51-0242ac120001","display_name":"x"}],"pages":[]}}"#;
 
 #[test]
 fn an_empty_list_is_recognised() {
@@ -210,9 +230,24 @@ fn an_empty_list_is_recognised() {
             r#"{"hits":[],"read_as":[{"typed":"x","words":["y"]}],"index":{"index":"ready"},"next":null}"#,
             false,
         ),
+        (
+            r#"{"notifications":[],"next":null,"named":{"people":[],"pages":[]}}"#,
+            true,
+        ),
+        // It names a page, or somebody.
+        (NAMES_A_PAGE, false),
+        (NAMES_SOMEBODY, false),
+        (r#"{"count":"exactly","unread":0}"#, true),
+        (r#"{"count":"exactly","unread":1}"#, false),
+        (r#"{"count":"more_than","unread":99}"#, false),
         (r#"{"id":"x"}"#, false),
         ("", false),
     ] {
         assert_eq!(is_empty_list(body.as_bytes()), is_empty, "{body}");
+    }
+    // Both are inboxes as the API writes them, and not empty for their names alone.
+    for body in [NAMES_A_PAGE, NAMES_SOMEBODY] {
+        let read = serde_json::from_str::<NotificationList>(body);
+        assert!(read.is_ok_and(|it| it.notifications.is_empty()), "{body}");
     }
 }
