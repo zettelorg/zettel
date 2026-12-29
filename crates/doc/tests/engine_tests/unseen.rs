@@ -3,13 +3,14 @@
 use std::ops::Range;
 
 use zettel_doc::engine::{
-    AddedText, Applied, DocEngine, Edit, Element, NodePath, OctoEngine, Refusal, TextRun,
+    AddedText, Applied, DocEngine, Edit, Element, NodePath, OctoEngine, Refusal, Stands, TextRun,
     UnseenText,
 };
 
 use crate::crafted::{Bytes, HAS_LEFT, HAS_RIGHT, STRING, TEXT, TYPE, hex};
 use crate::documents::{
-    apply, block, changed, client, empty, everything, insert, is_unchanged, loaded, refusal,
+    added_text, apply, block, changed, client, empty, everything, insert, is_unchanged, loaded,
+    refusal,
 };
 use crate::fixtures::Fixture;
 use crate::peers::{Peer, merge};
@@ -127,7 +128,7 @@ fn text_that_somebody_deleted_is_not_unseen() {
 fn only_what_is_new_counts_as_added() {
     let page = AnaAndBob::new();
     let room = loaded(None, &page.log);
-    let added = |update: &[u8]| room.added_text(update, client(ANA));
+    let added = |update: &[u8]| added_text(&room, update, client(ANA));
     let late = added(page.fixture.one("late-first"));
     assert_eq!(late.len(), 1);
     assert_eq!(late[0].text, "late");
@@ -141,16 +142,20 @@ fn only_what_is_new_counts_as_added() {
     };
     let typed = text("abc").uints([1, 5, 1, 3, 1]).0;
     let added = |clock, text: &str| {
-        let text = text.to_owned();
-        vec![AddedText { clock, text }]
+        let (text, stands) = (text.to_owned(), Stands::Apart);
+        vec![AddedText {
+            clock,
+            text,
+            stands,
+        }]
     };
     let mut room = empty(1_000);
-    assert_eq!(room.added_text(&typed, client(5)), added(1, "abc"));
+    assert_eq!(added_text(&room, &typed, client(5)), added(1, "abc"));
     // Of nobody else.
-    assert_eq!(room.added_text(&typed, client(6)), []);
+    assert_eq!(added_text(&room, &typed, client(6)), []);
     let first = text("a").uint(0).0;
     let _ = apply(&mut room, &first);
-    assert_eq!(room.added_text(&typed, client(5)), added(2, "bc"));
+    assert_eq!(added_text(&room, &typed, client(5)), added(2, "bc"));
 }
 
 /// Several edits that Yjs has merged, in which Ana deletes some of what she typed. The clocks are the
@@ -162,15 +167,89 @@ fn what_an_update_adds_has_the_clocks_that_yjs_gives_it() {
     let update = fixture.one("rescued");
     let clocks = fixture.texts("clock").into_iter();
     let clocks = clocks.map(|clock| clock.parse::<u64>().unwrap());
+    // The second was typed into the first.
     let expected = clocks.zip(fixture.texts("letters")).map(|(clock, text)| {
-        let text = text.to_owned();
-        AddedText { clock, text }
+        let (text, stands) = (text.to_owned(), Stands::Apart);
+        AddedText {
+            clock,
+            text,
+            stands,
+        }
     });
     let expected: Vec<_> = expected.collect();
     assert_eq!(expected[0].text, "one 🔥 two");
-    assert_eq!(room.added_text(update, client(ANA)), expected);
+    assert_eq!(added_text(&room, update, client(ANA)), expected);
     let _ = apply(&mut room, update);
-    assert_eq!(room.added_text(update, client(ANA)), []);
+    assert_eq!(added_text(&room, update, client(ANA)), []);
+}
+
+/// Ana's page puts back a sentence with a bold word in it: three strings and the marks of the second. She
+/// types a letter directly behind it, one into its first word and a word in another block. What stands
+/// behind what is read from where Yjs says that each string was written, whether her browser sends
+/// its edits put together or writes out what its document has by now, which cuts the first string in two.
+#[test]
+fn what_was_written_in_one_go_is_told_from_what_was_typed_elsewhere() {
+    let fixture = Fixture::load("written");
+    let log: Vec<_> = fixture
+        .all("update")
+        .into_iter()
+        .map(<[u8]>::to_vec)
+        .collect();
+    let room = loaded(None, &log);
+    for name in ["put-together", "written-out"] {
+        let strings = fixture.texts(&format!("{name}-string"));
+        let expected = strings
+            .into_iter()
+            .map(|string| match string.split_once(':') {
+                Some(("behind", text)) => (text.to_owned(), Stands::Behind),
+                Some(("apart", text)) => (text.to_owned(), Stands::Apart),
+                Some(_) | None => panic!("{string}"),
+            });
+        let expected: Vec<_> = expected.collect();
+        let added = added_text(&room, fixture.one(name), client(12));
+        let added: Vec<_> = added
+            .into_iter()
+            .map(|part| (part.text, part.stands))
+            .collect();
+        assert_eq!(added, expected, "{name}");
+        assert_eq!(
+            expected
+                .iter()
+                .filter(|(_, stands)| *stands == Stands::Behind)
+                .count(),
+            3
+        );
+    }
+    // What the document has already was not written by this update: nothing stands behind it.
+    let mut room = room;
+    let _ = apply(&mut room, fixture.one("put-together"));
+    assert_eq!(
+        added_text(&room, fixture.one("written-out"), client(12)),
+        []
+    );
+}
+
+/// A text has few marks. A string behind more of them than any text has begins a writing of its own.
+#[test]
+fn a_string_behind_more_marks_than_a_text_has_stands_apart() {
+    let fixture = Fixture::load("written");
+    let log: Vec<_> = fixture
+        .all("update")
+        .into_iter()
+        .map(<[u8]>::to_vec)
+        .collect();
+    let mut room = loaded(None, &log);
+    let _ = apply(&mut room, fixture.one("put-together"));
+    for (name, stands) in [("few-marks", Stands::Behind), ("many-marks", Stands::Apart)] {
+        let added = added_text(&room, fixture.one(name), client(12));
+        let added: Vec<_> = added
+            .into_iter()
+            .map(|part| (part.text, part.stands))
+            .collect();
+        let expected = [("ab".to_owned(), Stands::Apart), ("cd".to_owned(), stands)];
+        assert_eq!(added, expected, "{name}");
+        let _ = apply(&mut room, fixture.one(name));
+    }
 }
 
 #[test]

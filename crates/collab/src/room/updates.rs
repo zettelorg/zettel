@@ -8,7 +8,8 @@ use zettel_doc::engine::{
 use super::io::{Allowance, Output, ReloadReason};
 use super::peers::Peer;
 use super::unseen::Taken;
-use super::{Body, LARGE_FRAME, Room};
+use super::work::Payer;
+use super::{Body, Room};
 use crate::batch::PeerId;
 use crate::close::CloseReason;
 use crate::frames::{FrameError, Rescue};
@@ -115,14 +116,14 @@ impl<E: DocEngine> Room<E> {
 
     /// Counts what a small update has made the server read. See [`Work`](super::work::Work).
     pub(super) fn charge(&mut self, account: UserId, bytes: usize) {
-        if bytes == 0 {
-            return;
-        }
-        let policy = &self.settings.policy;
-        self.work.add(account, bytes, self.now, policy);
-        if bytes > LARGE_FRAME {
-            self.out.push(Output::Repeated { account, bytes });
-        }
+        let mut payer = Payer {
+            account,
+            work: &mut self.work,
+            policy: &self.settings.policy,
+            now: self.now,
+            out: &mut self.out,
+        };
+        payer.charge(bytes);
     }
 
     fn apply(&mut self, id: PeerId, update: OriginalUpdate, rescue: Option<Rescue>) {
@@ -133,8 +134,18 @@ impl<E: DocEngine> Room<E> {
         let Body::Open(document) = &mut self.body else {
             return;
         };
+        // What stands on the page where the update writes is read for an update that puts a text back,
+        // and its account pays for each time before the page is read.
+        let payer = Payer {
+            account,
+            work: &mut self.work,
+            policy: &self.settings.policy,
+            now: self.now,
+            out: &mut self.out,
+        };
+        let mut pays = payer.for_looks(self.document_bytes);
         let is_rescue = rescue.is_some();
-        let added = is_rescue.then(|| document.added_text(&update, client));
+        let added = is_rescue.then(|| document.added_text(&update, client, &mut pays));
         let bytes = update.as_bytes().len();
         let applied = document.apply(&update, client);
         let taken = |cleanup: Option<Vec<u8>>| Taken {
