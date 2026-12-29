@@ -164,6 +164,8 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
             "body/agree.rs",
             "files/upload.rs",
             "imports/upload.rs",
+            // Whether there may be a page, before anybody reads the text that it is to have. It is never committed.
+            "tree/create.rs",
         ])
     );
     Ok(())

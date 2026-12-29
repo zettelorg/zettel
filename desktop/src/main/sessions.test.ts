@@ -156,6 +156,49 @@ describe("the session of a server", () => {
     expect(asked("openExternal", page)).toEqual([false]);
     // Exactly one answer, also for a request that cannot be read.
     expect(() => asked("media", null)).toThrow();
+  });
+
+  it("gives the whole screen in a window that shows its server, and in no other", () => {
+    const { place, window, contents } = world();
+    const page = { requestingUrl: `${ORIGIN}/w/family`, isMainFrame: true };
+    const frame = { requestingUrl: "https://player.example.com/", isMainFrame: false };
+    const asked = (from: unknown, details: unknown): unknown => {
+      const said: unknown[] = [];
+      call(place, "request", from, "fullscreen", (may: unknown) => said.push(may), details);
+      return said[0];
+    };
+    const checked = (from: unknown): unknown =>
+      call(place, "check", from, "fullscreen", ORIGIN, { isMainFrame: true });
+
+    for (const journey of ["home", "armed", "leaving"] as const) {
+      window.journey = journey;
+      expect([asked(contents, page), asked(contents, frame), checked(contents)]).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    }
+    // At a provider the title of the window says whose page it is, and a full screen has no title.
+    for (const journey of ["away", "nowhere"] as const) {
+      window.journey = journey;
+      const provider = { requestingUrl: "https://login.example.com/", isMainFrame: true };
+      expect([asked(contents, provider), asked(contents, frame), checked(contents)]).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    }
+    // Contents that are no window of ours, or none that the browser names: not known is no.
+    window.journey = "home";
+    expect([asked({ id: -1 }, page), asked(null, page), checked(null)]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("refuses what it cannot judge when it is only asked whether, too", () => {
+    const { place } = world();
     expect(call(place, "check", {}, "media", ORIGIN, { isMainFrame: true })).toBe(false);
     expect(call(place, "check", {}, "media", ORIGIN, null)).toBe(false);
   });

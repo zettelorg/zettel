@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# CI only (.github/workflows/desktop-release.yaml): the packages of the desktop app for a release.
+# CI only (.github/workflows/desktop-release.yaml and cli-release.yaml): what is built for a release and put
+# on it, which is the desktop app and the command line `ztl`. Both go through the same door.
 #
 #   desktop-release.sh verify        whether there is a release that may be built: prints what it found, and
 #                                    writes `tag` and `sha` for the jobs that build it, or nothing
-#   desktop-release.sh attach DIR    puts the packages in DIR on the release $TAG
+#   desktop-release.sh attach desktop DIR    puts the packages of the desktop app in DIR on the release $TAG
+#   desktop-release.sh attach ztl DIR        the same for the packages of `ztl`
 #
 # The job that signs for macOS has Apple's secrets. `verify` is what stands between them and whatever
 # somebody with write access can push: it runs from main, and lets through only the commit that the pull
@@ -35,8 +37,10 @@ has() {
   grep --fixed-strings --line-regexp --quiet -- "$2" <<<"$1"
 }
 
-# Where release-please writes the version of the last release, in the commit that makes the release.
+# Where release-please writes the version of the last release, in the commit that makes the release, and
+# the other file that it writes there (release-please-config.json).
 manifest=.release-please-manifest.json
+changelog=CHANGELOG.md
 no_version='^[[:space:]]*\{[[:space:]]*\}[[:space:]]*$'
 one_version='^[[:space:]]*\{[[:space:]]*"\."[[:space:]]*:[[:space:]]*"([^"\\[:space:]]*)"[[:space:]]*\}[[:space:]]*$'
 
@@ -66,15 +70,21 @@ said_at() {
 #
 #   1. It is on the line of main's own commits (the first parents). A commit that came to main inside a
 #      merged branch is in its history too, and main never was that commit.
-#   2. It is the commit that made this release: the manifest names the version there, and something else in
-#      the commit before. So no other commit can be built as this version, and none as a version of its own.
+#   2. It is a commit that made this release: the manifest names the version there, and something else in
+#      the commit before. So a commit that only follows a release is not built as it, and no commit as a
+#      version that it does not name. A manifest that goes back to a version, as with a revert, names it
+#      anew in that commit: only the tag says then which of the two is the release, and 6 what either can be.
 #   3. main was at this commit once, by GitHub's own record of what was pushed. A commit that came with a
 #      rebase is on the line of 1, and main never stood there.
 #   4. The gates have passed for main at this commit. The run of CI for the tag is not asked: for a tag
 #      GitHub takes the workflow from the tagged commit, which says what its author wants.
 #   5. The tag of the version is at this commit, and the release is there to put the packages on.
+#   6. It changes nothing but the manifest and the changelog, against the commit before it on main. Those
+#      are the two files that release-please writes. So what is built is the code of a commit that main
+#      was before, and no change of code comes in with a version, where nobody looks for one.
 verify() {
-  local tag=${TAG:-} tested=${TESTED_SHA:-} sha at said before line pushes runs
+  local tag=${TAG:-} tested=${TESTED_SHA:-} sha at said before parent line pushes runs changed name
+  local -a others=()
   if [[ -n "$tag" ]]; then
     is_version "$tag" ||
       refuse "\"${tag}\" is not the tag of a release, which is three numbers such as 1.2.3"
@@ -91,8 +101,11 @@ verify() {
   said=$(said_at "$sha") ||
     refuse "${manifest} at ${sha} is not what release-please writes: no version is read from it"
   before=""
+  # The first commit of all has no commit before it, and changes everything that it has.
+  parent=$(git hash-object -t tree /dev/null)
   if git rev-parse --verify --quiet "${sha}^1" >/dev/null; then
-    before=$(said_at "${sha}^1") ||
+    parent="${sha}^1"
+    before=$(said_at "$parent") ||
       refuse "${manifest} in the commit before ${sha} is not what release-please writes: no version is read from it"
   fi
 
@@ -114,6 +127,18 @@ verify() {
     refuse "at ${sha}, ${manifest} names \"${said}\" and not ${tag}: it is not the commit of the release ${tag}"
   [[ "$before" != "$tag" ]] ||
     refuse "the commit before ${sha} names ${tag} already: the release ${tag} was made earlier, and this commit is not it"
+
+  # One line for each file that differs. A file that was moved is two, the one that is gone and the one that
+  # is new, and git writes a name with a letter of its own in quotes, which is neither of the two names. A
+  # submodule is named like a file, also where the repository tells git to say nothing of it.
+  changed=$(git diff --name-only --no-renames --ignore-submodules=none "$parent" "$sha")
+  while IFS= read -r name; do
+    if [[ -n "$name" && "$name" != "$manifest" && "$name" != "$changelog" ]]; then
+      others+=("$name")
+    fi
+  done <<<"$changed"
+  [[ ${#others[@]} -eq 0 ]] ||
+    refuse "the commit ${sha} of ${tag} changes more than ${manifest} and ${changelog}: ${others[*]}. The commit of a release changes nothing else, and nothing is built or signed from this one"
 
   at=$(git rev-parse --verify --quiet "refs/tags/${tag}^{commit}") ||
     refuse "${sha} is the commit of the release ${tag}, and there is no tag ${tag}"
@@ -162,7 +187,7 @@ digest_on() {
   done <<<"$1"
 }
 
-# attach DIR: every file in DIR is a package of this release or the checksum of one, and each checksum is
+# attach OF DIR: every file in DIR is a package of OF for this release or the checksum of one, and each checksum is
 # one line, the SHA-256 of the package beside it and its name. Otherwise nothing is put anywhere.
 #
 # What the release has is what this run built, or the run fails: a package that is there with its checksum
@@ -170,14 +195,19 @@ digest_on() {
 # package of which the release has only one of the two gets both anew. So a run completes itself when it is
 # run again, and the packages of two builds are never side by side.
 attach() {
-  local dir=$1 tag=${TAG:-} path name rest sum built told there package checksum
-  local -a packages=() new=() again=() other=()
+  local of=$1 dir=$2 tag=${TAG:-} begins what path name rest sum built told there package checksum
+  local -a packages=() new=() again=() other=() strange=()
+  case "$of" in
+    desktop) begins=zettel-desktop- what="the desktop app" ;;
+    ztl) begins=ztl- what="ztl" ;;
+    *) refuse "\"${of}\" is nothing that is put on a release: desktop or ztl" ;;
+  esac
   is_version "$tag" ||
     refuse "\"${tag}\" is not the tag of a release, which is three numbers such as 1.2.3"
   shopt -s nullglob
   for path in "$dir"/*; do
     name=$(basename "$path")
-    rest=${name#"zettel-desktop-${tag}-"}
+    rest=${name#"${begins}${tag}-"}
     if [[ "$rest" == "$name" || ! "$rest" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
       refuse "${name} is not a package of ${tag}"
     fi
@@ -220,7 +250,7 @@ attach() {
     fi
   done
   if [[ ${#other[@]} -gt 0 ]]; then
-    refuse "the release ${tag} has other bytes than this run built of: ${other[*]}. Somebody put them there, or another run built them. Nothing was changed. If the packages of this run are the ones wanted, delete every package of the desktop app from the release, and run this once more."
+    refuse "the release ${tag} has other bytes than this run built of: ${other[*]}. Somebody put them there, or another run built them. Nothing was changed. If the packages of this run are the ones wanted, delete every package of ${what} from the release, and run this once more."
   fi
   # Without --clobber GitHub takes no file of a name that is there, whatever this has read above.
   if [[ ${#new[@]} -gt 0 ]]; then
@@ -229,14 +259,24 @@ attach() {
   if [[ ${#again[@]} -gt 0 ]]; then
     gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${again[@]}"
   fi
-  echo "the release ${tag} has the ${#packages[@]} packages of the desktop app that this run built, each with its checksum"
+  echo "the release ${tag} has the ${#packages[@]} packages of ${what} that this run built, each with its checksum"
+  # What else is there under the name of such a package. Nobody takes it away here: whoever
+  # can write to the repository can put a file on a release at any time, and this run has seen only now.
+  while read -r _ name; do
+    if [[ "$name" == "$begins"* && ! -f "$dir/$name" ]]; then
+      strange+=("$name")
+    fi
+  done <<<"$there"
+  if [[ ${#strange[@]} -gt 0 ]]; then
+    annotate warning "the release ${tag} also has ${strange[*]}, which this run did not build: no run of this workflow makes a file of that name for ${tag}. Somebody put it there. Look at it, and delete it from the release if it is not meant to be there."
+  fi
 }
 
 case "${1:-}" in
   verify) verify ;;
-  attach) attach "${2:?desktop-release.sh attach DIR}" ;;
+  attach) attach "${2:?desktop-release.sh attach desktop|ztl DIR}" "${3:?desktop-release.sh attach desktop|ztl DIR}" ;;
   *)
-    echo "usage: TESTED_SHA=<commit> desktop-release.sh verify | TAG=1.2.3 desktop-release.sh verify | attach DIR" >&2
+    echo "usage: TESTED_SHA=<commit> desktop-release.sh verify | TAG=1.2.3 desktop-release.sh verify | attach desktop|ztl DIR" >&2
     exit 2
     ;;
 esac

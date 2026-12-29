@@ -104,7 +104,7 @@ export interface Verdict {
   readonly then: Journey;
 }
 
-/** Who begins a navigation of the window: its own page, or a frame in that page. */
+/** Who does something in a window that is known to be one of the two: its own page, or a frame in that page. */
 export type Asker = "page" | "frame";
 
 /**
@@ -172,6 +172,15 @@ export function moved(journey: Journey): Journey {
   return journey === "armed" || journey === "leaving" ? "home" : journey;
 }
 
+/**
+ * The person pressed something in the window. A word of the server that its page has not used by then is
+ * for a sign-in that the person is no longer waiting for: the page asked, and did not go. A navigation that
+ * is on its way with the word is not ended by this.
+ */
+export function pressed(journey: Journey): Journey {
+  return journey === "armed" ? "home" : journey;
+}
+
 /** The window has stopped loading: a navigation that was leaving has ended without a page. */
 export function stopped(journey: Journey): Journey {
   return journey === "leaving" ? "home" : journey;
@@ -193,12 +202,27 @@ export function arrivedAt(address: string, server: ServerAddress, journey: Journ
   return journey === "nowhere" ? "lost" : "astray";
 }
 
+/** Whether the window shows a page of its server, and not another place or nothing yet. */
+export function showsServer(journey: Journey): boolean {
+  switch (journey) {
+    case "home":
+    case "armed":
+    case "leaving":
+      return true;
+    case "nowhere":
+    case "away":
+      return false;
+  }
+}
+
 /**
- * The title of a window that is at another place: whose page it is, in the letters that the address
- * really has, and never what that page calls itself. `null` on the server, where the page names itself.
+ * The title of a window that is at another place: that it is not the server, and then whose page it is, in
+ * the letters that the address really has. Never what that page calls itself. The warning comes first: a
+ * title is cut at its end, and a long host would take words behind it out of sight. `null` on the server,
+ * where the page names itself.
  */
 export function titleAt(journey: Journey, address: string): string | null {
   if (journey !== "away") return null;
   const host = URL.canParse(address) ? new URL(address).host : "";
-  return `${host === "" ? "Another place" : host} · not your Zettel server`;
+  return `Not your Zettel server · ${host === "" ? "another place" : host}`;
 }

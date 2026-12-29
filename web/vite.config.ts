@@ -82,6 +82,9 @@ export default defineConfig({
       "/sandbox": { target: apiTarget, changeOrigin: false },
     },
   },
+  // A worker is cut into files as the page is. The library that draws diagrams is in one, and of its
+  // many kinds a reader fetches the one that a diagram is of: as one file it would be all of them.
+  worker: { format: "es" },
   build: {
     outDir: "dist",
     emptyOutDir: true,

@@ -10,6 +10,7 @@ mod extract;
 pub(crate) mod fair;
 mod file_bytes;
 pub(crate) mod frames;
+mod handshake;
 mod haste;
 mod headers;
 mod keeping;
@@ -33,6 +34,7 @@ pub(crate) use extract::{
     After, Before, Body, Client, PathParams, Publishing, Query, is_json, parse,
 };
 pub(crate) use file_bytes::FileBytes;
+pub(crate) use handshake::{Handshake, Socket};
 pub(crate) use haste::Together;
 pub use haste::{Haste, Hurry, Taking};
 pub(crate) use keeping::keeping;
@@ -42,7 +44,7 @@ pub(crate) use origin::is_from_elsewhere;
 pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
 pub(crate) use stream_body::{Chunks, announced};
-pub(crate) use upgrade::{Pace, last_word, upgrade_required};
+pub(crate) use upgrade::{Pace, last_word, say_why, upgrade_required};
 pub(crate) use values::{check_values, weigh_request};
 pub(crate) use visits::{Network, Parts, Visit};
 

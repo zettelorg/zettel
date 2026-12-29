@@ -13,9 +13,12 @@ import { renderApp } from "@/test/render-app";
 import { emptySettings } from "@/test/settings";
 import { passwordOnly } from "@/test/sign-in";
 
+import { accountSignIn, linked, notLinked, signInMethod } from "./testing";
+
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
 const CONNECT = "/api/auth/connect";
+const LIST = "GET /api/me/sign-in";
 
 beforeEach(() => {
   vi.mocked(leaveFor).mockReset();
@@ -98,15 +101,36 @@ describe("answering yes", () => {
   });
 
   it("goes back to the security page after a connection, which lists it from then on", async () => {
-    const { user, router, queryClient } = open({ [`POST ${CONNECT}`]: () => null });
-    queryClient.setQueryData(keys.accountSignIn, "before the connection");
+    // The server lists the connection once it is made, and answers that question when the test says.
+    let connected = false;
+    const listed = deferred();
+    const { api, user, router, queryClient } = open({
+      [`POST ${CONNECT}`]: () => {
+        connected = true;
+        return null;
+      },
+      [LIST]: async () => {
+        await listed.promise;
+        return accountSignIn(connected ? linked() : notLinked);
+      },
+    });
+    // What the security page knew when the person left it for authentik.
+    queryClient.setQueryData(keys.accountSignIn, accountSignIn(notLinked));
 
     await question();
     await user.click(screen.getByRole("button", { name: "Connect" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/account/security"));
-    expect(queryClient.getQueryState(keys.accountSignIn)?.isInvalidated).toBe(true);
     expect(await screen.findByText("authentik is connected")).toBeInTheDocument();
+    // The old list is not taken for the new one: it is shown while the server is asked again.
+    expect(await signInMethod("authentik")).toHaveTextContent("Not connected.");
+    expect(queryClient.getQueryState(keys.accountSignIn)?.isInvalidated).toBe(true);
+    await waitFor(() => expect(api.calls(LIST)).toHaveLength(1));
+    listed.resolve();
+    await waitFor(async () =>
+      expect(await signInMethod("authentik")).toHaveTextContent("Connected"),
+    );
+    expect(await signInMethod("authentik")).toHaveTextContent("ana@example.org");
     expect(leaveFor).not.toHaveBeenCalled();
   });
 

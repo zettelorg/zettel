@@ -1,0 +1,54 @@
+/* The colours of the pieces of code, for whoever writes a page and whoever reads one. Each is a token
+   with a contrast of at least 4.5 to 1 on the sunken fill of a block of code in both themes; the
+   least is `--ok` in the light one, with 4.75. This file comes with what reads the code
+   (`tokenizer.ts`): without that there are no pieces to colour. */
+@layer components {
+  .tok-keyword {
+    color: var(--accent-text);
+  }
+
+  .tok-string {
+    color: var(--warn);
+  }
+
+  .tok-comment {
+    color: var(--ink-muted);
+    font-style: italic;
+  }
+
+  .tok-number {
+    color: var(--tag-rose-ink);
+  }
+
+  .tok-title {
+    color: var(--tag-blue-ink);
+  }
+
+  .tok-type {
+    color: var(--ok);
+  }
+
+  .tok-attr {
+    color: var(--tag-violet-ink);
+  }
+
+  .tok-meta {
+    color: var(--ink-muted);
+  }
+
+  .tok-added {
+    color: var(--ok);
+  }
+
+  .tok-removed {
+    color: var(--danger);
+  }
+
+  .tok-strong {
+    font-weight: 650;
+  }
+
+  .tok-emphasis {
+    font-style: italic;
+  }
+}

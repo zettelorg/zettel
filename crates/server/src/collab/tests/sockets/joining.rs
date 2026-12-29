@@ -365,12 +365,11 @@ async fn a_socket_that_does_not_speak_like_a_browser_is_closed() -> Result<()> {
     client.send(join).await?;
     assert_eq!(client.end().await?, Gone::Closed(4400));
     let mut client = rig.open(rig.pages.root, member, 1).await?;
-    // The server may stop reading before all of it is written.
-    let _ = client.send(vec![0; 9 << 20].into()).await;
-    assert!(matches!(
-        client.end().await?,
-        Gone::Closed(4413) | Gone::Lost
-    ));
+    // The server says no as soon as it knows the size, and goes on reading without keeping anything. So all of
+    // it can be written, and the reason is there after it: a connection that is closed on what still comes is
+    // reset, and the reason may be gone with it.
+    client.send(vec![0; 9 << 20].into()).await?;
+    assert_eq!(client.end().await?, Gone::Closed(4413));
     rig.stop().await
 }
 

@@ -4,14 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 
 use anyhow::Context as _;
-use zettel_api::{
-    Block, FileId, ImportWarning, ItemOrdinal, PageId, PageTitle, TagId, UnlinkedChoice,
-};
-use zettel_db::body::{FirstBody, NewBody, PageContent};
+use zettel_api::{FileId, ImportWarning, ItemOrdinal, PageId, PageTitle, TagId, UnlinkedChoice};
+use zettel_db::body::FirstBody;
 use zettel_db::imports::{ImportedFile, ImportedPage, PageOutcome, PageText, PendingNote};
-use zettel_doc::blocks::{held, links, read, seed, weigh};
-use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
-use zettel_doc::schema::engine_config;
+use zettel_doc::blocks::{held, links, weigh};
 use zettel_import::{Document, ImportError, Note};
 
 use super::blocks::{FileContent, Unfit, WantedFile, change_files, page};
@@ -21,6 +17,7 @@ use super::parts::{Part, parts};
 use super::session::{Session, Wishes};
 use super::tally::Tally;
 use super::whole::{Bounds, NoPages, Whole, around, chosen, space, surroundings, whole};
+use crate::content::first_document;
 
 /// How many notes become pages in one transaction, and with how many files, bytes, blocks and links to other pages. One
 /// that has more goes alone. While it is stored, others wait who make or move a page in the workspace.
@@ -176,7 +173,7 @@ fn draft<R: Read + Seek>(
     };
     for part in &mut parts {
         if part.body.is_none() {
-            part.body = Some(body(&part.blocks)?);
+            part.body = Some(first_document(&part.blocks)?);
         }
     }
     let before = pending.warnings.iter().copied();
@@ -296,7 +293,7 @@ fn text(
     if !lost.is_empty() {
         tally.add(ImportWarning::DamagedFile, lost.len());
         change_files(&mut part.blocks, &lost);
-        part.body = Some(body(&part.blocks)?);
+        part.body = Some(first_document(&part.blocks)?);
     }
     let mut files = Vec::with_capacity(part.files.len());
     for file in &part.files {
@@ -317,22 +314,6 @@ fn text(
         links: links(body.content.blocks()).pages.into_iter().collect(),
         body: FirstBody::new(body.snapshot, &body.content)?,
         files,
-    })
-}
-
-/// The first document of a page. It is read again, as whoever opens the page first will do: so a page that
-/// could not be opened is found here, and what search gets is what the document says.
-pub(super) fn body(blocks: &[Block]) -> anyhow::Result<NewBody> {
-    let snapshot = seed(blocks)?;
-    let stored = Stored {
-        snapshot: Some(snapshot.as_bytes()),
-        log: Vec::new(),
-    };
-    let document = OctoEngine::load(ClientId::random(), &stored, engine_config())
-        .context("a new page cannot be opened")?;
-    Ok(NewBody {
-        content: PageContent::new(read(&document.tree()?)),
-        snapshot,
     })
 }
 

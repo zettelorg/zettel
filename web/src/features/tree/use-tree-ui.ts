@@ -3,6 +3,8 @@ import { useCallback, useMemo, useState } from "react";
 import type { PageId, WorkspaceId } from "@/api/types";
 import { readStored, writeStored } from "@/lib/storage";
 
+import { nothing, type Selection } from "./selection";
+
 /** How many rows are remembered as opened or closed. Beyond that the oldest are forgotten. */
 const MOST_TOGGLED = 2000;
 
@@ -26,7 +28,7 @@ export interface Unfold {
 
 /**
  * What the person did to the tree that is not in the tree itself: which rows are open, where
- * focus is, which page is being renamed or moved. It is kept by a component that stays, because
+ * focus is, which pages are selected, which is being renamed or moved. It is kept by a component that stays, because
  * the sidebar does not: on a narrow screen it exists only while it is open. Which rows are open
  * is also kept in this browser, per workspace, until sign-out.
  */
@@ -35,7 +37,8 @@ export function useTreeUi(workspace: WorkspaceId) {
   const [toggled, setToggled] = useState(() => readToggled(name));
   const [focused, focus] = useState<string | null>(null);
   const [renaming, rename] = useState<string | null>(null);
-  const [moving, move] = useState<PageId | null>(null);
+  const [moving, move] = useState<readonly PageId[] | null>(null);
+  const [selection, select] = useState<Selection>(nothing);
   const [sharing, share] = useState<PageId | null>(null);
   const [taking, setTaking] = useState(0);
   /** Gives focus to the row `key`, wherever focus is now: after a dialog or a menu has closed. */
@@ -91,12 +94,14 @@ export function useTreeUi(workspace: WorkspaceId) {
       rename,
       moving,
       move,
+      selection,
+      select,
       sharing,
       share,
       taking,
       take,
     }),
-    [toggled, toggle, unfold, focused, renaming, moving, sharing, taking, take],
+    [toggled, toggle, unfold, focused, renaming, moving, selection, sharing, taking, take],
   );
 }
 

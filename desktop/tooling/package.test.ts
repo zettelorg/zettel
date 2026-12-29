@@ -5,7 +5,12 @@ import { describe, expect, it } from "vitest";
 import { FUSES } from "../scripts/fuses.ts";
 import { configuration, PACKAGES, packagesOf } from "../scripts/packaging.ts";
 import { SEALED, unsealed } from "../scripts/sealed.ts";
+import { Signer, SIGNER } from "../scripts/signing.ts";
 import { PROGRAM } from "../src/main/cli.ts";
+
+import { fromRepo } from "./repo.ts";
+
+const UNSIGNED = { kind: "unsigned" } as const;
 
 type Versions = Readonly<Record<string, string>>;
 
@@ -25,15 +30,15 @@ function versions(raw: unknown): Versions {
 }
 
 function manifestOf(path: string): Manifest {
-  const manifest: unknown = JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const manifest: unknown = JSON.parse(fromRepo(path));
   if (typeof manifest !== "object" || manifest === null || !("devDependencies" in manifest)) {
     throw new Error(`${path} is no package.json`);
   }
   return { ...manifest, devDependencies: versions(manifest.devDependencies) };
 }
 
-const desktop = manifestOf("../package.json");
-const web = manifestOf("../../web/package.json");
+const desktop = manifestOf("desktop/package.json");
+const web = manifestOf("web/package.json");
 
 describe("the package of the desktop app", () => {
   it("ships no package but Electron: whatever else it needs is for building it", () => {
@@ -82,13 +87,13 @@ describe("the package of the desktop app", () => {
 
   it("has a version that says nothing: a build is told its version", () => {
     expect(desktop["version"]).toBe("0.0.0");
-    expect(configuration("unsigned", "1.2.3").extraMetadata).toEqual({ version: "1.2.3" });
+    expect(configuration(UNSIGNED, "1.2.3").extraMetadata).toEqual({ version: "1.2.3" });
   });
 });
 
 describe("the packages", () => {
   it("are named as docs/desktop.md names them", () => {
-    const docs = readFileSync(new URL("../../docs/desktop.md", import.meta.url), "utf8");
+    const docs = fromRepo("docs/desktop.md");
     for (const system of ["linux", "darwin", "win32"] as const) {
       expect(PACKAGES[system].length).toBeGreaterThan(0);
       for (const name of packagesOf(system, "<version>")) {
@@ -109,7 +114,7 @@ describe("the packages", () => {
 });
 
 describe("what is packaged", () => {
-  const packaged = configuration("unsigned", "1.2.3");
+  const packaged = configuration(UNSIGNED, "1.2.3");
 
   it("is named on a desktop of Linux as the window says it is", () => {
     // The system finds the entry of a window by this name, and gives the shortcut to an app that it knows.
@@ -171,7 +176,7 @@ describe("what is packaged", () => {
     expect(packaged.mac?.extraResources).toEqual(licence);
     expect(packaged.mac?.extraFiles).toBeUndefined();
     expect(packaged.extraFiles).toBeUndefined();
-    expect(readFileSync(new URL("../../LICENSE", import.meta.url), "utf8")).toMatch(/^MIT License/);
+    expect(fromRepo("LICENSE")).toMatch(/^MIT License/);
     expect(desktop["license"]).toBe("MIT");
   });
 
@@ -207,21 +212,48 @@ describe("what is packaged", () => {
   });
 
   it("is signed for a Mac by what the build has", () => {
-    expect(configuration("unsigned", "1.2.3").mac).toMatchObject({
+    const as = Signer.named("Ana Example (ABCDE12345)");
+    expect(configuration(UNSIGNED, "1.2.3").mac).toMatchObject({
       identity: "-",
       notarize: false,
     });
-    expect(configuration("signed", "1.2.3").mac).toMatchObject({
-      hardenedRuntime: true,
-      notarize: false,
-    });
-    const notarized = configuration("notarized", "1.2.3").mac;
+    const signed = configuration({ kind: "signed", as }, "1.2.3").mac;
+    expect(signed).toMatchObject({ hardenedRuntime: true, notarize: false });
+    const notarized = configuration({ kind: "notarized", as }, "1.2.3").mac;
     expect(notarized).toMatchObject({ hardenedRuntime: true, notarize: true });
     // A certificate that signs nothing ends the build, and no app goes out unsigned in its name.
     expect(notarized).toMatchObject({ forceCodeSigning: true });
-    expect(configuration("signed", "1.2.3").mac).toMatchObject({ forceCodeSigning: true });
-    expect(configuration("unsigned", "1.2.3").mac).not.toHaveProperty("forceCodeSigning");
-    // With a certificate the identity is the one of the certificate, and not nobody.
-    expect(notarized).not.toHaveProperty("identity");
+    expect(signed).toMatchObject({ forceCodeSigning: true });
+    expect(configuration(UNSIGNED, "1.2.3").mac).not.toHaveProperty("forceCodeSigning");
+    // With a certificate the identity is the one that is named, and neither nobody nor whoever else has a
+    // certificate in the keychain: electron-builder finds none then, and the build ends.
+    expect(signed).toMatchObject({ identity: as.name });
+    expect(notarized).toMatchObject({ identity: as.name });
+  });
+});
+
+/** Whether a text says of the certificate what docs/desktop.md has to say for this signer. */
+function saysWhoSigns(docs: string, signer: Signer | null): boolean {
+  const none = docs.includes("**There is no such certificate yet**");
+  if (signer === null) return none;
+  return !none && docs.includes(`\`Authority=Developer ID Application: ${signer.name}\``);
+}
+
+describe("who signs the app for macOS", () => {
+  it("is who docs/desktop.md says that a signed app has to name", () => {
+    expect(saysWhoSigns(fromRepo("docs/desktop.md"), SIGNER)).toBe(true);
+  });
+
+  it("is told by that sentence and no other", () => {
+    const ana = Signer.named("Ana Example (ABCDE12345)");
+    const named = `It has to say \`Authority=Developer ID Application: ${ana.name}\` there.`;
+    expect(saysWhoSigns(named, ana)).toBe(true);
+    expect(saysWhoSigns(named, null)).toBe(false);
+    expect(saysWhoSigns(named, Signer.named("Somebody Else (ABCDE12345)"))).toBe(false);
+    expect(saysWhoSigns(named, Signer.named("Ana Example (ABCDE12346)"))).toBe(false);
+    const both = `${named} **There is no such certificate yet**.`;
+    expect(saysWhoSigns(both, ana)).toBe(false);
+    expect(saysWhoSigns(both, null)).toBe(true);
+    expect(saysWhoSigns("Nothing about it.", null)).toBe(false);
   });
 });

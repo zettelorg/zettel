@@ -4,7 +4,6 @@ mod admission;
 mod guest;
 mod incoming;
 mod pace;
-mod upgrade;
 mod wire;
 
 use std::convert::Infallible;
@@ -33,13 +32,12 @@ use super::watch::{Commits, Visitor, Watch};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, Caller, PageScoped};
 use crate::error::Refusals;
-use crate::http::{PathParams, upgrade_required};
+use crate::http::{Handshake, PathParams, Socket as PageSocket, upgrade_required};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 use admission::Admission;
 use guest::Guest;
 pub(super) use pace::PagePace;
-use upgrade::{Handshake, PageSocket};
 use wire::{Reader, Writer};
 
 /// Every commit since before it was looked at who calls. If anything ends their access after that, the
@@ -104,7 +102,7 @@ pub(crate) async fn open_page_socket(
     }
     let stopping = state.shutdown().clone();
     let Some(rooms) = state.collab().rooms.clone() else {
-        return Ok(handshake.answer(state.sockets(), |socket| {
+        return Ok(handshake.answer(state.sockets(), wire::limits(), |socket| {
             wire::close(socket, CloseReason::Restarting, stopping.cancelled_owned())
         }));
     };
@@ -115,10 +113,11 @@ pub(crate) async fn open_page_socket(
     let place = match rooms.admit(payer, page_id).await {
         Admission::Place(place) => place,
         Admission::Full(why, place) => {
-            return Ok(handshake.answer(state.sockets(), async move |socket| {
+            let full = async move |socket| {
                 wire::close(socket, why, stopping.cancelled_owned()).await;
                 drop(place);
-            }));
+            };
+            return Ok(handshake.answer(state.sockets(), wire::limits(), full));
         }
         Admission::Crowded => {
             return Err(AppError::RateLimited {
@@ -136,19 +135,21 @@ pub(crate) async fn open_page_socket(
         workspace: scope.workspace_id(),
         page: page_id,
     };
-    Ok(handshake.answer(state.sockets(), async move |socket| {
-        let peer = PeerId(rooms.registry.next_id());
-        let watch = rooms.watchers.add(peer.0, visitor, commits);
-        let visit = Visit {
-            rooms,
-            _place: place,
-            peer,
-            person,
-            body: access.body(),
-            watch,
-        };
-        visit.serve(socket, seat, stopping).await;
-    }))
+    Ok(
+        handshake.answer(state.sockets(), wire::limits(), async move |socket| {
+            let peer = PeerId(rooms.registry.next_id());
+            let watch = rooms.watchers.add(peer.0, visitor, commits);
+            let visit = Visit {
+                rooms,
+                _place: place,
+                peer,
+                person,
+                body: access.body(),
+                watch,
+            };
+            visit.serve(socket, seat, stopping).await;
+        }),
+    )
 }
 
 /// Why a socket ends.

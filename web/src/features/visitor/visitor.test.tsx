@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { apiFailure, mockApi } from "@/test/api-mock";
+import { FLOW, pictures } from "@/test/diagrams";
+import { frames, lastFrame, ready } from "@/test/frames";
 import { testId } from "@/test/ids";
 import { whenTestEnds } from "@/test/rest";
 
@@ -202,26 +204,30 @@ describe("a page of a public link", () => {
     expect(screen.getByText("This picture is not here")).toBeInTheDocument();
   });
 
-  it("shows an HTML block and a diagram as their source, and draws nothing of either", async () => {
+  // What its writer sees: `diagram.test.tsx` and `html.test.tsx` say the rest.
+  it("shows a diagram as its picture and an HTML block in its frame, neither as its source", async () => {
     const html = '<b id="made">bold</b><script>run()</script><a href="https://example.org">out</a>';
-    const diagram = "flowchart LR\n  A --> B";
     mockApi({
       [`GET ${S}`]: () =>
         shared({
           shows: "page",
           blocks: [
+            { indent: 0, content: { type: "code", language: "mermaid", text: FLOW } },
             { indent: 0, content: { type: "html", height: null, text: html } },
-            { indent: 0, content: { type: "code", language: "mermaid", text: diagram } },
           ],
         }),
     });
     const { container } = open(`/shared/${secret}`);
-    expect(await screen.findByText(html)).toBeInTheDocument();
-    const sources = [...container.querySelectorAll("pre code")].map((code) => code.textContent);
-    expect(sources).toEqual([html, diagram]);
-    // No frame, nothing that the source names, no picture, and no link out of the page.
-    expect(container.querySelector("iframe, #made, script")).toBeNull();
-    expect(container.querySelector("article")?.querySelector("img, svg, a")).toBeNull();
+    await waitFor(() => expect(pictures()).toHaveLength(1));
+    await waitFor(() => expect(frames()).toHaveLength(1));
+    expect(container.querySelector("pre")).toBeNull();
+    expect(container).not.toHaveTextContent("bold");
+    // The picture is an image, and the frame is the empty page of this server, which is handed the
+    // source. Nothing that either source names is an element of this page.
+    expect(pictures()[0]?.querySelector("img")?.src).toMatch(/^data:image\/svg\+xml;/);
+    expect(lastFrame()).toHaveAttribute("src", "/sandbox/still");
+    expect(ready(lastFrame())).toEqual([[{ html }, "*"]]);
+    expect(container.querySelector("article")?.querySelector("#made, script, a")).toBeNull();
   });
 
   it("shows a preview from what came with the page, a link without one as its line, and asks for nothing more", async () => {

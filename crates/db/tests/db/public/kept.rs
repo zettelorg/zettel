@@ -213,6 +213,7 @@ async fn a_page_keeps_its_link_wherever_it_goes() -> Result<()> {
         order: PageOrder::Last,
         title: "New".to_owned().try_into()?,
         icon: None,
+        markdown: None,
     };
     db.create_page(&owner, &new).await?;
     assert_eq!(titles_below(&db, &address).await?, ["Notes for Gus", "New"]);

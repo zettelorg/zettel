@@ -77,6 +77,7 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("pages", "move_page", "move"),
     ("pages", "restore_page", "restore"),
     ("pages", "trash_page", "trash"),
+    ("pages", "trash_several_pages", "trash-several"),
     ("pages", "record_page_visit", "record-visit"),
     ("pages", "list_recent_pages", "list-recent"),
     ("spaces", "list_spaces", "list"),

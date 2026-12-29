@@ -184,6 +184,8 @@ async fn a_socket_that_cannot_learn_what_changed_ends() -> Result<()> {
     rig.close().await
 }
 
+/// The last of them is longer than the server reads: most of it is still on its way when the server says no.
+/// A connection that is closed with something unread is reset, and a reset can overtake the reason.
 #[tokio::test]
 async fn a_client_has_nothing_to_say() -> Result<()> {
     let rig = Rig::new().await?;
@@ -192,9 +194,12 @@ async fn a_client_has_nothing_to_say() -> Result<()> {
         Message::binary(vec![1]),
         Message::text("x".repeat(100_000)),
     ] {
+        let bytes = said.len();
         let mut client = rig.ready(&rig.world.a.member).await?;
         client.stream.send(said).await?;
         client.ends_with(1008).await?;
+        let over = client.is_over().await;
+        over.with_context(|| format!("after {bytes} bytes"))?;
     }
     rig.close().await
 }

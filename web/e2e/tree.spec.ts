@@ -84,6 +84,43 @@ test("a page moved to the trash leaves the tree with what is below it", async ({
   expect(await rows(page)).toEqual(["General", "Notes", "Private"]);
 });
 
+test("she selects pages with Shift and Ctrl, drags them together, and puts them in the trash at once", async ({
+  page,
+  context,
+}) => {
+  await signIn(page, ana);
+  for (const title of ["Rice", "Soup", "Tea"]) await newPage(page, title);
+  const all = ["General", "Notes", "Private", "Rice", "Soup", "Tea"];
+  expect(await rows(page)).toEqual(all);
+  const selected = tree(page).getByRole("treeitem", { selected: true });
+
+  await row(page, "Rice").click();
+  await expect(row(page, "Rice")).toHaveAttribute("aria-current", "page");
+  await row(page, "Tea").click({ modifiers: ["Shift"] });
+  await expect(selected).toHaveCount(3);
+  await expectAccessible(page);
+  await row(page, "Rice").click({ modifiers: ["ControlOrMeta"] });
+  await expect(selected).toHaveCount(2);
+  // No page was opened, here or in another tab.
+  await expect(row(page, "Rice")).toHaveAttribute("aria-current", "page");
+  expect(context.pages()).toHaveLength(1);
+
+  await row(page, "Tea").dragTo(row(page, "Rice"));
+  for (const title of ["Soup", "Tea"]) {
+    await expect(row(page, title)).toHaveAttribute("aria-level", "3");
+    await expect(row(page, title)).not.toHaveAttribute("aria-busy", "true");
+  }
+  expect(await rows(page)).toEqual(all);
+
+  await menuOf(page, "Soup", "Move 2 pages to trash");
+  await expect.poll(() => rows(page)).toEqual(["General", "Notes", "Private", "Rice"]);
+  await page.reload();
+  await expect(row(page, "Rice")).toBeVisible();
+  expect(await rows(page)).toEqual(["General", "Notes", "Private", "Rice"]);
+  await menuOf(page, "Rice", "Move to trash");
+  await expect(row(page, "Rice")).toHaveCount(0);
+});
+
 test("the tree is in a drawer on a narrow screen, and fits it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, ana);

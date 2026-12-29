@@ -103,7 +103,7 @@ download_page_export             Read     read     no: Bytes          in a space
 set_favorite                     Refused  change   no: RefusesTokens  -
 remove_favorite                  Refused  change   no: RefusesTokens  -
 list_files                       Read     read     listed             in a space
-upload_file                      Write    add      no: Bytes          in a space
+upload_file                      Write    add      listed             in a space
 copy_files                       Write    add      listed             in a space
 download_file                    Read     read     no: Bytes          in a space
 list_guest_invites               Refused  read     no: RefusesTokens  -
@@ -171,6 +171,7 @@ list_tokens                      Refused  read     no: RefusesTokens  -
 create_token                     Refused  share    no: RefusesTokens  -
 revoke_token                     Refused  share    no: RefusesTokens  -
 list_trashed_pages               Read     read     listed             in a space
+trash_several_pages              Write    change   listed             in a space
 list_page_tree                   Read     read     core               in a space
 move_page_changing_access        Full     share    by name            -
 restore_page_changing_access     Full     share    by name            -

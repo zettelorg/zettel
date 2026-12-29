@@ -9,12 +9,14 @@ import {
   Plus,
   Trash2,
   UsersRound,
+  X,
 } from "lucide-react";
 
+import { hasTabs } from "@/lib/desktop";
 import { MenuItem, MenuSeparator } from "@/ui";
 
 import type { Step } from "./drop-target";
-import { canEdit } from "./names";
+import { canEdit, countedPages } from "./names";
 import { placeIn, type ItemRow, type PageRow } from "./rows";
 
 /** What the menu of a row can ask for. */
@@ -25,9 +27,13 @@ export interface MenuEvents {
   add: (row: ItemRow) => void;
   rename: (row: PageRow) => void;
   duplicate: (row: PageRow) => void;
-  moveTo: (row: PageRow) => void;
+  moveTo: (rows: readonly PageRow[]) => void;
   step: (row: PageRow, step: Step) => void;
   trash: (row: PageRow) => void;
+  /** `keys` are those of all rows that go, also of the selected ones below another one of them. */
+  trashAll: (rows: readonly PageRow[], keys: ReadonlySet<string>) => void;
+  /** Selects nothing any more. */
+  letGo: () => void;
 }
 
 /** Whether a row has a menu at all: a page always, a space when pages can be put into it. */
@@ -53,7 +59,7 @@ function PageItems({ row, on }: { row: PageRow; on: MenuEvents }) {
         Duplicate
       </MenuItem>
       <MenuSeparator />
-      <MenuItem icon={CornerUpRight} onClick={() => on.moveTo(row)}>
+      <MenuItem icon={CornerUpRight} onClick={() => on.moveTo([row])}>
         Move to…
       </MenuItem>
       <MenuItem
@@ -75,6 +81,32 @@ function PageItems({ row, on }: { row: PageRow; on: MenuEvents }) {
       <MenuSeparator />
       <MenuItem icon={Trash2} tone="danger" onClick={() => on.trash(row)}>
         Move to trash
+      </MenuItem>
+    </>
+  );
+}
+
+export interface SeveralMenuProps {
+  /** The keys of the rows that are selected. */
+  keys: ReadonlySet<string>;
+  /** The pages that go, with whatever is below them. */
+  rows: readonly PageRow[];
+  on: MenuEvents;
+}
+
+/** What can be done with all the pages that are selected, for the menu of any of them. */
+export function SeveralMenu({ keys, rows, on }: SeveralMenuProps) {
+  return (
+    <>
+      <MenuItem icon={CornerUpRight} onClick={() => on.moveTo(rows)}>
+        Move {countedPages(keys.size)} to…
+      </MenuItem>
+      <MenuItem icon={Trash2} tone="danger" onClick={() => on.trashAll(rows, keys)}>
+        Move {countedPages(keys.size)} to trash
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem icon={X} shortcut="Esc" aria-keyshortcuts="Escape" onClick={on.letGo}>
+        Clear selection
       </MenuItem>
     </>
   );
@@ -105,7 +137,7 @@ export function RowMenu({ row, on, sharing }: RowMenuProps) {
   return (
     <>
       <MenuItem icon={ExternalLink} onClick={() => on.openInTab(row)}>
-        Open in new tab
+        {hasTabs() ? "Open in new tab" : "Open"}
       </MenuItem>
       <MenuItem icon={Link2} onClick={() => on.copyLink(row)}>
         Copy link

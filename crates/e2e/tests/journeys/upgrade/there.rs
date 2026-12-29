@@ -365,6 +365,7 @@ impl<'a> There<'a> {
             filters: Vec::new(),
             sort: SearchSort::Best,
             after: None,
+            limit: None,
         };
         until("search finds the plan by a word of its text", async || {
             let search = self.member.call("search_pages", &[]).body(&request);

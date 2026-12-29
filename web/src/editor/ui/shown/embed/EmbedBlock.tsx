@@ -4,15 +4,25 @@ import { flushSync } from "react-dom";
 
 import { Button, Icon, MenuItem } from "@/ui";
 import { addressShown } from "@/ui/LinkCard";
+import { Note } from "@/ui/shown/Note";
 
 import { idOf } from "../../../flat/model";
-import { Note } from "../html/Asks";
 import { AsLine, Drawn, LinkHead } from "../link/LinkHead";
 import type { ShownLinkProps } from "../link/ShownLink";
 import { embedState, foundOf } from "../link/states";
 import { useFollowed } from "../link/useLinkNews";
 import type { Embed } from "./embedOf";
-import { ALLOWS, REFERRERS, sandboxOf, served, type Shape, SHAPES, tells, WHAT } from "./frame";
+import {
+  ALLOWS,
+  REFERRERS,
+  sandboxOf,
+  served,
+  type Served,
+  type Shape,
+  SHAPES,
+  tells,
+  WHAT,
+} from "./frame";
 import { type Guard, guard } from "./guard";
 import { usePlayer } from "./pressed";
 import { SITES } from "./sites";
@@ -26,8 +36,12 @@ const ICONS: Record<Shape, LucideIcon> = { video: Play, map: MapIcon, player: Mu
 /** What the reader of a block is told when its player was closed for them. */
 export const TOOK_KEYBOARD =
   "It was closed because it took the keyboard while you were elsewhere on the page.";
-/** Why a player opens nothing, and what does. */
-export const NO_TABS = "A player opens no tab on a server without https.";
+/** Why a player opens nothing, where it opens nothing. A link of ours stands beside it. */
+export const NO_TABS: Record<Served, string | null> = {
+  secure: null,
+  plain: "A player opens no tab on a server without https.",
+  app: "A player opens no tab in the desktop app.",
+};
 
 interface ShownProps {
   embed: Embed;
@@ -158,10 +172,11 @@ function Ask({ embed, part, why, onPress }: AskProps) {
  * safely. It opens in a tab that knows nothing of this one.
  */
 function OwnLink({ href }: { href: string }) {
-  if (served() === "secure") return null;
+  const why = NO_TABS[served()];
+  if (why === null) return null;
   return (
     <p className="blk-link-why">
-      {NO_TABS}{" "}
+      {why}{" "}
       <a href={href} target="_blank" rel="noopener noreferrer">
         Open the link
       </a>

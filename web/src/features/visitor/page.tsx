@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, FileText, Globe } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef } from "react";
 
 import { errorCode } from "@/api/errors";
 import type { PageId, PublicLinkSecret, PublicPage, PublicPageRef } from "@/api/types";
@@ -16,6 +16,14 @@ import { sourcesOf } from "./sources";
 
 /** The column of a page: as wide as a line of text reads well, as in the app. */
 const column = "mx-auto w-full max-w-[calc(var(--measure)+2*var(--page-gutter))] px-gutter";
+
+/**
+ * How far down the bar of this page reaches. The head of a block that shows something stays in
+ * sight while the page is scrolled, and stops below the bar.
+ */
+const belowBar: CSSProperties & { "--shown-head-top": string } = {
+  "--shown-head-top": "calc(var(--topbar-h) + var(--safe-top) + 1px)",
+};
 
 const nameOf = ({ title }: Pick<PublicPageRef, "title">): string => title || UNTITLED;
 
@@ -192,7 +200,7 @@ function Shown({ secret, shown, arrived }: ShownProps) {
   return (
     <>
       <Bar secret={secret} path={path} page={page} />
-      <main className={`${column} pt-6 pb-16 shell:pt-10`}>
+      <main className={`${column} pt-6 pb-16 shell:pt-10`} style={belowBar}>
         <Whose />
         <article>
           <header className="mb-6">

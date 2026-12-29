@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PICKER_PAGE } from "../shared/picker.ts";
 
 import { Inputs } from "./inputs.ts";
-import { pickerPage, serverPage, type Sender } from "./sender.ts";
+import { pickerPage, serverPage, windowPage, type Sender } from "./sender.ts";
 import { ServerAddress } from "./server.ts";
 import { NONE, remember } from "./store.ts";
 import type { ServerWindow, Shown } from "./windows.ts";
@@ -31,6 +31,7 @@ const inner = (address: string): Sender["frame"] => ({
   origin: originOf(address),
   top: false,
 });
+const SEALED = "https://notes.example.org/api/files/1";
 
 describe("the page of a server", () => {
   it("is the top frame of its window, at an address of that server and with its origin", () => {
@@ -78,6 +79,28 @@ describe("the page of a server", () => {
     ["a window of nobody", { window: null, frame: top("https://notes.example.org/") }],
   ])("is not %s", (_who, sender) => {
     expect(serverPage(sender)).toBeNull();
+  });
+});
+
+describe("the page of a window, whoever's it is", () => {
+  it.each<[string, Sender["frame"]]>([
+    ["the server's own page", top("https://notes.example.org/w/family")],
+    ["a provider's page, while the window is there", top("https://login.example.com/authorize")],
+    ["a document that the server keeps in an origin of its own", top(SEALED, "null")],
+    ["an empty page", top("about:blank")],
+  ])("is the top frame of a window of a server: %s", (_what, frame) => {
+    expect(windowPage({ window: main, frame })).toBe(main);
+    expect(windowPage({ window: capture, frame })).toBe(capture);
+  });
+
+  it.each<[string, Sender]>([
+    ["a frame of the server in the page", { window: main, frame: inner(SEALED) }],
+    ["a frame of another place", { window: main, frame: inner("https://example.com/") }],
+    ["a frame that is gone", { window: main, frame: null }],
+    ["the screen that chooses a server", { window: picker, frame: top(PICKER_PAGE) }],
+    ["a window of nobody", { window: null, frame: top("https://notes.example.org/") }],
+  ])("is not %s", (_who, sender) => {
+    expect(windowPage(sender)).toBeNull();
   });
 });
 

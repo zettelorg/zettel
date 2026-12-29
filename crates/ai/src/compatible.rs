@@ -22,7 +22,6 @@ const LIMITS: [&str; 2] = ["max_completion_tokens", "max_tokens"];
 
 #[derive(Debug)]
 pub(crate) struct Compatible {
-    address: Address,
     key: Option<ProviderKey>,
     network: Network,
 }
@@ -89,13 +88,12 @@ impl Compatible {
         }
         Ok(Self {
             network: Network::new(address)?,
-            address: address.clone(),
             key,
         })
     }
 
     pub(crate) async fn models(&self) -> Result<Vec<FoundModel>, Broken> {
-        let request = self.network.get(self.address.below("models"));
+        let request = self.network.get("models");
         let answer = self.send(request).await?;
         let list = read(answer, LIST).await?;
         let list: List = serde_json::from_slice(&list).map_err(|_error| Trouble::BadAnswer)?;
@@ -131,7 +129,7 @@ impl Compatible {
             let tool = json!({ "name": TOOL, "description": TOOL_ABOUT, "parameters": parameters });
             body["tools"] = json!([{ "type": "function", "function": tool }]);
         }
-        let request = self.network.post(self.address.below("chat/completions"));
+        let request = self.network.post("chat/completions");
         let request = request
             .header(header::ACCEPT, "text/event-stream")
             .json(&body);
@@ -168,7 +166,7 @@ impl Compatible {
         }
         let request = request.build().map_err(|_error| Trouble::BadAnswer)?;
         let sent = self.network.execute(request).await;
-        let answer = sent.map_err(|error| why(&error))?;
+        let answer = sent.map_err(|error| error.why())?;
         let status = answer.status().as_u16();
         if answer.status().is_success() {
             return Ok(answer);

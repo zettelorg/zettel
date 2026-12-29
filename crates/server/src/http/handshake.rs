@@ -1,8 +1,9 @@
-//! Turning a request into the WebSocket of a page.
+//! Turning a request into a WebSocket.
 //!
 //! axum's own `on_upgrade` gives a socket that writes a message in one piece. What it writes from keeps the
 //! size of the largest message there was, so after opening a page of 6 MB, each socket would take that much
-//! for as long as it is open. This one takes the same protocol and sends a large message in parts.
+//! for as long as it is open. This one takes the same protocol and sends a large message in parts. It also
+//! gives the connection itself, which is what ends it in order (`say_why`).
 
 use std::convert::Infallible;
 
@@ -18,12 +19,8 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_util::task::TaskTracker;
 
-/// The largest message from a browser: an update of 8 MiB, and what is before it.
-const LARGEST_MESSAGE: usize = (8 << 20) + (1 << 10);
-/// Each socket has this for reading, and there can be thousands.
-const READ_BUFFER: usize = 8 << 10;
-
-pub(super) type PageSocket = WebSocketStream<TokioIo<Upgraded>>;
+/// A WebSocket on the connection of its request.
+pub(crate) type Socket = WebSocketStream<TokioIo<Upgraded>>;
 
 /// What the request has for an upgrade. Whether it asks for one correctly, axum's extractor says.
 #[derive(Debug)]
@@ -44,11 +41,13 @@ impl<S: Sync> FromRequestParts<S> for Handshake {
 }
 
 impl Handshake {
-    /// The answer that opens the socket. `serve` gets it, in a task that a server which stops waits for.
-    pub(super) fn answer<F>(
+    /// The answer that opens the socket, which reads and writes as `limits` say. `serve` gets it, in a task that a
+    /// server which stops waits for.
+    pub(crate) fn answer<F>(
         self,
         tasks: &TaskTracker,
-        serve: impl FnOnce(PageSocket) -> F + Send + 'static,
+        limits: WebSocketConfig,
+        serve: impl FnOnce(Socket) -> F + Send + 'static,
     ) -> Response
     where
         F: Future<Output = ()> + Send + 'static,
@@ -58,7 +57,11 @@ impl Handshake {
             // Without it, nobody is there.
             let Some(upgrade) = upgrade else { return };
             match upgrade.await {
-                Ok(upgraded) => serve(open(upgraded).await).await,
+                Ok(upgraded) => {
+                    let stream = TokioIo::new(upgraded);
+                    let role = Role::Server;
+                    serve(WebSocketStream::from_raw_socket(stream, role, Some(limits)).await).await;
+                }
                 Err(error) => tracing::debug!(%error, "a client left before its socket was open"),
             }
         });
@@ -72,13 +75,4 @@ impl Handshake {
         headers.extend(accept.map(|accept| (header::SEC_WEBSOCKET_ACCEPT, accept)));
         response
     }
-}
-
-async fn open(upgraded: Upgraded) -> PageSocket {
-    let config = WebSocketConfig::default()
-        .read_buffer_size(READ_BUFFER)
-        .max_message_size(Some(LARGEST_MESSAGE))
-        .max_frame_size(Some(LARGEST_MESSAGE));
-    let stream = TokioIo::new(upgraded);
-    WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await
 }

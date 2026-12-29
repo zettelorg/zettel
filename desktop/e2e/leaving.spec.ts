@@ -38,10 +38,11 @@ test("another place opens in the system's browser, and the window stays", async 
     follow(page, "https://example.org/garden", "_blank"),
   );
   await goes("mailto:ana@example.org", () => follow(page, "mailto:ana@example.org"));
-  await goes("https://example.org/window", async () => {
+  // Something that is no link was pressed, and the page hands the address over for it.
+  await goes("https://example.org/handed-over", async () => {
     await tap(page);
     await page.evaluate(() => {
-      window.open("https://example.org/window");
+      window.zettelDesktop?.openExternal("https://example.org/handed-over");
     });
   });
   // The server itself sends the window to another place.
@@ -87,9 +88,9 @@ test("a new window at a page of the server is for nobody, and the server is not 
     window.open("/w/family");
   });
   await follow(page, "/w/family?tab=notes", "_blank");
-  // What a person pressed for these is still there for an address that may go.
+  // What a person pressed for these is still there for an address that the page hands over.
   await page.evaluate(() => {
-    window.open("https://example.org/after");
+    window.zettelDesktop?.openExternal("https://example.org/after");
   });
   await expect.poll(() => opened(app)).toEqual(["https://example.org/after"]);
   expect(server.asked.filter(({ path }) => path.startsWith("/w/"))).toEqual([]);

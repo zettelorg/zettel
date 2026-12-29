@@ -2,17 +2,17 @@
 
 use std::time::Duration;
 
-use axum::extract::ws::{Message, WebSocket};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval, timeout};
+use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 use zettel_api::WorkspaceEvent;
 
 use super::goodbye::Goodbye;
 use super::watch::Watcher;
-use crate::http::{Pace, last_word};
+use crate::http::{Pace, Socket, last_word, say_why};
 
 /// How many events may wait for a client that does not read. One more, and it is too slow.
 const WAITING: usize = 64;
@@ -22,26 +22,28 @@ const WAITING: usize = 64;
 /// Following the commits, writing and reading go on side by side: a client that does not read keeps
 /// neither itself from being signed out, nor anybody else from being told.
 pub(super) async fn serve(
-    socket: WebSocket,
+    mut socket: Socket,
     watcher: Watcher,
     pace: Pace,
     shutdown: &CancellationToken,
 ) {
-    let (mut sink, mut stream) = socket.split();
-    let (tell, told) = mpsc::channel(WAITING);
-    let goodbye = tokio::select! {
-        goodbye = watcher.run(tell, pace.check) => goodbye,
-        goodbye = write(&mut sink, told, pace.ping) => goodbye,
-        goodbye = read(&mut stream, pace.silence) => goodbye,
-        () = shutdown.cancelled() => Goodbye::ShuttingDown,
+    let goodbye = {
+        let (mut sink, mut stream) = (&mut socket).split();
+        let (tell, told) = mpsc::channel(WAITING);
+        tokio::select! {
+            goodbye = watcher.run(tell, pace.check) => goodbye,
+            goodbye = write(&mut sink, told, pace.ping) => goodbye,
+            goodbye = read(&mut stream, pace.silence) => goodbye,
+            () = shutdown.cancelled() => Goodbye::ShuttingDown,
+        }
     };
     tracing::debug!(?goodbye, "an event socket ends");
-    let said = close(sink, stream, goodbye);
+    let said = say_why(socket, goodbye.frame());
     last_word(said, goodbye.patience(), shutdown.cancelled()).await;
 }
 
 async fn write(
-    sink: &mut SplitSink<WebSocket, Message>,
+    sink: &mut SplitSink<&mut Socket, Message>,
     mut told: mpsc::Receiver<WorkspaceEvent>,
     ping: Duration,
 ) -> Goodbye {
@@ -65,32 +67,17 @@ async fn write(
 }
 
 /// Waits for something that ends the socket. A client only ever answers pings.
-async fn read(stream: &mut SplitStream<WebSocket>, silence: Duration) -> Goodbye {
+async fn read(stream: &mut SplitStream<&mut Socket>, silence: Duration) -> Goodbye {
     loop {
         match timeout(silence, stream.next()).await {
             Ok(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => {}
             // An error is a message that is too large or malformed, or a connection that is lost.
-            Ok(Some(Ok(Message::Text(_) | Message::Binary(_)) | Err(_))) => {
+            Ok(Some(Ok(Message::Text(_) | Message::Binary(_) | Message::Frame(_)) | Err(_))) => {
                 return Goodbye::Unexpected;
             }
             Ok(Some(Ok(Message::Close(_))) | None) | Err(_) => return Goodbye::Gone,
         }
     }
-}
-
-/// Says why, and waits for the answer: closing the connection while something from the client is unread
-/// would take the reason away before the client has read it.
-async fn close(
-    mut sink: SplitSink<WebSocket, Message>,
-    mut stream: SplitStream<WebSocket>,
-    goodbye: Goodbye,
-) {
-    if let Some(frame) = goodbye.frame()
-        && sink.send(Message::Close(Some(frame))).await.is_err()
-    {
-        return;
-    }
-    while let Some(Ok(_)) = stream.next().await {}
 }
 
 #[cfg(test)]

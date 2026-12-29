@@ -12,7 +12,10 @@ pub struct Failure(Map<String, Value>);
 /// What can only go wrong here, and has no code in the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolProblem {
-    /// The line that says what a change does is not the true one.
+    /// Somebody asks for the line that says what a change does. It is how every change begins, and nothing is wrong.
+    /// It is no success either, or a model would say that the change was made.
+    DestinationNeeded,
+    /// The line that was sent is not the true one, or not any more.
     DestinationChanged,
     /// What was cut is not the same any more.
     ChangedMeanwhile,
@@ -26,6 +29,7 @@ impl ToolProblem {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::DestinationNeeded => "destination_needed",
             Self::DestinationChanged => "destination_changed",
             Self::ChangedMeanwhile => "changed_meanwhile",
             Self::CallByName => "call_by_name",

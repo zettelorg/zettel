@@ -4,7 +4,7 @@ use anyhow::Result;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewSpace, Page,
     PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep, RestrictPage, SetGrant,
-    Space, TrashPart, WorkspaceEvent,
+    Space, TrashPages, TrashPart, WorkspaceEvent,
 };
 use zettel_e2e::{CallError, Member, Stage, refused, typed};
 
@@ -180,7 +180,12 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     // Only what is in the trash can be deleted, and then it is gone for its owner as well.
     let delete = || owner.call("delete_page", &[&soup]);
     assert_eq!(refused(delete().done().await)?, ApiErrorCode::Conflict);
-    owner.call("trash_page", &[&soup]).done().await?;
+    // The broth is in the soup, and goes along with it.
+    let both = TrashPages {
+        page_ids: vec![broth, soup],
+    };
+    let both = owner.call("trash_several_pages", &[]).body(&both);
+    both.done().await?;
     let heard = [&gone[..], &gone[..], &gone[..]];
     family.expect("trashed", heard, [rest, rest, &[]]).await?;
     // It leaves the trash of everybody who saw it there.

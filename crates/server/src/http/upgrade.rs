@@ -4,9 +4,13 @@ use std::time::Duration;
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
+use futures_util::StreamExt as _;
+use tokio::io::AsyncWriteExt as _;
 use tokio::time::sleep;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use zettel_api::ApiErrorCode;
 
+use super::handshake::Socket;
 use crate::ApiError;
 
 /// For a request without what a WebSocket is opened with.
@@ -59,6 +63,28 @@ pub(crate) async fn last_word(
         () = goodbye => {}
         () = sleep(patience) => {}
         () = hurry => {}
+    }
+}
+
+/// Says why the socket ends, if there is something to say, and ends the connection in order. Whoever calls
+/// limits the time for it ([`last_word`]).
+///
+/// A connection that is closed while something from the client is unread is reset, and a reset can reach the
+/// client before the reason does, or take away what it has not read yet. So this waits for the answer of
+/// the client. After a message that was refused there is none: nothing behind it is read as a WebSocket any
+/// more, and the rest of it may still be on its way. So the server then says that it is done writing, and
+/// reads whatever comes, without keeping it, until the client is done as well.
+pub(crate) async fn say_why(mut socket: Socket, why: Option<CloseFrame>) {
+    if let Some(why) = why
+        && socket.close(Some(why)).await.is_err()
+    {
+        return;
+    }
+    while let Some(Ok(_)) = socket.next().await {}
+    let connection = socket.get_mut();
+    if connection.shutdown().await.is_ok() {
+        // An error is a client that is gone.
+        let _ = tokio::io::copy(connection, &mut tokio::io::sink()).await;
     }
 }
 

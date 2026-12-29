@@ -5,7 +5,9 @@ export const troubles: Record<AiTrouble, string> = {
   not_reached:
     "Nothing answered at this address, or not in time. Look at the address, and whether the server can reach it: in a container, localhost is the container itself.",
   address_not_allowed:
-    "The name in the address leads to a place where no provider can be, such as the inner address of a cloud.",
+    "The name in the address leads to a place where no provider can be: where a cloud gives out the credentials of a machine, or an address that stands for no machine.",
+  leads_outside:
+    "The address is one of this server's own network, but its name leads to an address that is not. If the provider is outside, enter its address with https. In a network with IPv6 alone, the machine needs an address of IPv6.",
   key_refused: "The provider refused the key, or asks for one and got none.",
   no_credit: "The account at the provider has nothing left. Add credit there.",
   busy: "The provider has too much to do right now. Try again in a few minutes.",

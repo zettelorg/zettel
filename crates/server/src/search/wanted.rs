@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use time::{Date, Duration, OffsetDateTime, Time};
 use zettel_api::{
-    DateRange, PageId, SearchCursor, SearchFilter, SearchPlace, SearchRank, SearchRequest,
-    SearchSort, Typing as Sent,
+    DateRange, PageId, SearchCursor, SearchFilter, SearchLimit, SearchPlace, SearchRank,
+    SearchRequest, SearchSort, Typing as Sent,
 };
 use zettel_db::search::PageFilters;
 use zettel_find::Typing;
@@ -24,6 +24,8 @@ pub(super) struct Wanted {
     /// The time, in whole seconds. For a later part it is when the first one was asked for.
     pub(super) now: OffsetDateTime,
     pub(super) filters: PageFilters,
+    /// How many results the answer has at most.
+    pub(super) limit: usize,
     look_in: LookIn,
 }
 
@@ -68,6 +70,7 @@ impl Wanted {
             after,
             now,
             filters: PageFilters::default(),
+            limit: request.limit.unwrap_or(SearchLimit::MAX).get().into(),
             look_in: LookIn::Everything,
         };
         for filter in request.filters {

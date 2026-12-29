@@ -19,7 +19,7 @@ use url::Url;
 
 use crate::answer::{Answer, MOST_TOKENS, Question, TOOL, TOOL_ABOUT};
 use crate::endpoint::FoundModel;
-use crate::network::{Network, why};
+use crate::network::Network;
 use crate::{Address, Broken, ProviderKey, Trouble};
 
 /// The largest event of a stream, in bytes. The SDK allows 64 MiB, and several answers come at the same time.
@@ -70,7 +70,7 @@ impl HttpClient for Straight {
         let request = request.map_err(|_error| TransportError::other("the request is none"))?;
         *lock(&self.lost) = None;
         let answer = self.network.execute(request).await.map_err(|error| {
-            *lock(&self.lost) = Some(why(&error));
+            *lock(&self.lost) = Some(error.why());
             TransportError::connect(error)
         })?;
         let lost = Arc::clone(&self.lost);

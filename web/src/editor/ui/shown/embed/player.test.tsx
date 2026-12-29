@@ -2,6 +2,8 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { hasTabs } from "@/lib/desktop";
+
 import { EMBED_KINDS } from "./sites";
 import { caretAt, closePagesAfterEach, press } from "../../testing";
 import {
@@ -15,10 +17,19 @@ import {
   VIDEO,
 } from "../link/testing";
 import { NO_TABS, TOOK_KEYBOARD } from "./EmbedBlock";
-import { sandboxOf } from "./frame";
+import { sandboxOf, type Served } from "./frame";
+
+// The desktop app is around the page when a test says so: only `lib/desktop.ts` knows how it is asked.
+vi.mock(import("@/lib/desktop"), async (real) => {
+  const desktop = await real();
+  return { ...desktop, hasTabs: vi.fn(desktop.hasTabs) };
+});
 
 closePagesAfterEach();
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(hasTabs).mockReturnValue(true);
+});
 
 const frames = () => [...document.querySelectorAll("iframe")];
 /** The button of ours over the frame. It has no name for anybody while it is hidden. */
@@ -29,8 +40,10 @@ const shield = () => {
 };
 
 /** A page with a video that its reader has asked for. */
-async function shown(served: "secure" | "plain" = "secure") {
-  vi.stubGlobal("isSecureContext", served === "secure");
+async function shown(served: Served = "secure") {
+  // The desktop app shows a server that it reached safely like any other.
+  vi.stubGlobal("isSecureContext", served !== "plain");
+  vi.mocked(hasTabs).mockReturnValue(served !== "app");
   const page = openLinks(linkLine("e", "embed", VIDEO), fakeLinks().links);
   await userEvent.click(screen.getByRole("button", { name: "Show the video" }));
   const [frame] = frames();
@@ -182,31 +195,41 @@ describe("what the frame of a player may do", () => {
     }
   });
 
-  it("is to open no tab at all where it was not: nothing would keep such a tab from this one", () => {
-    for (const site of EMBED_KINDS) {
-      expect(sandboxOf(site, "plain").split(" ").toSorted()).toEqual([
-        "allow-same-origin",
-        "allow-scripts",
-      ]);
-    }
-  });
+  it.each(["plain", "app"] as const)(
+    "is to open no tab at all where a tab would be held to nothing, or where there is none: %s",
+    (served) => {
+      for (const site of EMBED_KINDS) {
+        expect(sandboxOf(site, served).split(" ").toSorted()).toEqual([
+          "allow-same-origin",
+          "allow-scripts",
+        ]);
+      }
+    },
+  );
 
   it("is what the frame of the block has where the app was served safely, and the player opens its own tabs", async () => {
     const { frame } = await shown("secure");
     expect(frame).toHaveAttribute("sandbox", sandboxOf("vimeo", "secure"));
-    expect(screen.queryByText(NO_TABS, { exact: false })).not.toBeInTheDocument();
+    expect(screen.queryByText(/opens no tab/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open the link" })).not.toBeInTheDocument();
   });
 
-  it("is less where it was not, and the block has a link of ours to the address", async () => {
-    const { frame } = await shown("plain");
-    expect(frame).toHaveAttribute("sandbox", sandboxOf("vimeo", "plain"));
-    expect(screen.getByText(NO_TABS, { exact: false })).toBeVisible();
-    const link = screen.getByRole("link", { name: "Open the link" });
-    expect(link).toHaveAttribute("href", VIDEO);
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  });
+  it.each([
+    ["plain", "A player opens no tab on a server without https."],
+    ["app", "A player opens no tab in the desktop app."],
+  ] as const)(
+    "is less otherwise, and the block has a link of ours to the address: %s",
+    async (served, why) => {
+      expect(NO_TABS[served]).toBe(why);
+      const { frame } = await shown(served);
+      expect(frame).toHaveAttribute("sandbox", sandboxOf("vimeo", served));
+      expect(screen.getByText(why, { exact: false })).toBeVisible();
+      const link = screen.getByRole("link", { name: "Open the link" });
+      expect(link).toHaveAttribute("href", VIDEO);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    },
+  );
 });
 
 describe("the picture in the room of a player before the press", () => {

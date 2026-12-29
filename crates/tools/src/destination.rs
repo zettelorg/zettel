@@ -9,7 +9,7 @@ use zettel_ops::Method;
 
 use crate::api::Api;
 use crate::failure::Failure;
-use crate::input::Call;
+use crate::input::{Call, Sent};
 use crate::words::{self, Mark};
 
 /// How many pages of a path the line names, the nearest ones. The server names as many.
@@ -66,7 +66,7 @@ async fn get<T: DeserializeOwned>(path: String, api: &Api<'_>) -> Result<T, Fail
     api.get(Call {
         method: Method::Get,
         uri: format!("/api/workspaces/{workspace}/{path}"),
-        body: None,
+        body: Sent::Nothing,
         page: None,
         approval: None,
     })

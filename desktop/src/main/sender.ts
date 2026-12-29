@@ -25,13 +25,24 @@ export function toldOf(frame: Frame): Told {
 }
 
 /**
+ * The window of a server whose page sent this, whoever's page it is at the moment, or `null` for a frame in
+ * that page and for the screen that chooses a server. It is asked for what is true of the page of a window
+ * as such: that a person pressed something on it.
+ */
+export function windowPage({ window, frame }: Sender): ServerWindow | null {
+  if (frame === null || window === null || window.kind === "picker") return null;
+  return frame.top ? window : null;
+}
+
+/**
  * The window of a server whose own page sent this, or `null` for anybody else: a frame in the page, a
  * document that the server keeps in an origin of its own, a page of another place that the window shows
  * for a sign-in, and the screen that chooses a server.
  */
-export function serverPage({ window, frame }: Sender): ServerWindow | null {
-  if (frame === null || window === null || window.kind === "picker") return null;
-  return isOwnPage(frame, window.server.address.origin) ? window : null;
+export function serverPage(sender: Sender): ServerWindow | null {
+  const window = windowPage(sender);
+  if (window === null || sender.frame === null) return null;
+  return isOwnPage(sender.frame, window.server.address.origin) ? window : null;
 }
 
 /** Whether the screen that chooses a server sent this: its window, its own file, and no frame in it. */

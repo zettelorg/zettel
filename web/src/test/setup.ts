@@ -13,9 +13,15 @@ import { allFetched } from "../lib/fetched-code";
 import { installServer, startServer, stopServer, takeUnmockedCalls } from "./api-mock";
 import { installDom, resetDom } from "./dom";
 import { askNothingMore, clearTimers, restTimers, runEndings, watchTimers } from "./rest";
+import { takeRouteErrors } from "./route-errors";
 import { mockSockets } from "./socket-mock";
 
 installDom();
+
+// A test has no workers. The diagrams of every test are drawn by the worker's own code, in the
+// thread of the test, and so is the code of a text that is only read.
+vi.mock("../ui/shown/diagram/spawn", () => import("./drawer"));
+vi.mock("../ui/shown/code/spawn", () => import("./code-reader"));
 
 // How long `findBy…` and `waitFor` wait. They end as soon as what they wait for is there, so a generous
 // limit costs passing tests nothing. A screen's code is fetched when it is first shown, so the first
@@ -62,6 +68,9 @@ afterEach(async () => {
   delete document.documentElement.dataset["theme"];
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  // The code under test may have swallowed the error, so it is raised here once more.
-  expect(takeUnmockedCalls(), "requests without a handler in mockApi()").toEqual([]);
+  // The code under test may have swallowed the error, so it is raised here once more. Both are taken
+  // before either is looked at: what stays would be found by the next test.
+  const [unmocked, thrown] = [takeUnmockedCalls(), takeRouteErrors()];
+  expect(unmocked, "requests without a handler in mockApi()").toEqual([]);
+  expect(thrown, "what a screen threw and its route caught, which no test took").toEqual([]);
 });

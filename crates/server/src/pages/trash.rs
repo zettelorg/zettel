@@ -4,7 +4,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{Page, PageId, PublicConsent, RestorePage, TrashCursor, TrashPart, WorkspaceId};
+use zettel_api::{
+    Page, PageId, PublicConsent, RestorePage, TrashCursor, TrashPages, TrashPart, WorkspaceId,
+};
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
@@ -78,6 +80,38 @@ pub(crate) async fn trash_page(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
     state.db().trash_page(&scope, page_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Puts several pages and everything below them in the trash, all of them or none.
+///
+/// One that is below another one of them goes along with that, and comes back with it. If one of them cannot
+/// go, none does, with the answer that `trash_page` gives for that one. `page_trashed`: one is there already.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/trash",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(("workspace_id" = WorkspaceId, Path)),
+    request_body = TrashPages,
+    responses(
+        (status = 204, description = "The pages are in the trash"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn trash_several_pages(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Body(pages): Body<TrashPages>,
+) -> Result<StatusCode, AppError> {
+    state.db().trash_pages(&scope, &pages).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

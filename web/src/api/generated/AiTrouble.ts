@@ -3,4 +3,4 @@
 /**
  * Why a provider did not do what it was asked for.
  */
-export type AiTrouble = "not_reached" | "address_not_allowed" | "key_refused" | "no_credit" | "busy" | "model_unknown" | "bad_answer" | "refused";
+export type AiTrouble = "not_reached" | "address_not_allowed" | "leads_outside" | "key_refused" | "no_credit" | "busy" | "model_unknown" | "bad_answer" | "refused";

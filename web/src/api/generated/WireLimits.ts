@@ -30,5 +30,6 @@ export type WireLimits = {
   search_text_chars: 500;
   tag_name_chars: 100;
   thread_comments: 100;
+  trash_pages: 100;
   update_bytes: 8388608;
 };
