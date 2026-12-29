@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import { parseText } from "@/api/boundary";
@@ -100,6 +100,15 @@ export function renderAt(
 /** Ana's ways in: a password, and authentik in whatever state `link` says. */
 export function accountSignIn(link: LinkState, password: PasswordState = "set"): AccountSignIn {
   return { password, providers: [{ provider: "oidc", name: "authentik", link }] };
+}
+
+/** The provider as the server lists it for somebody who has not connected it. */
+export const notLinked: LinkState = { state: "not_linked" };
+
+/** One of the ways into an account as the security page lists it, by its name. */
+export async function signInMethod(name: string) {
+  const list = await screen.findByRole("region", { name: "Sign-in methods" });
+  return within(list).getByRole("listitem", { name });
 }
 
 /** A connection as the server lists it. Nobody has signed in through it yet. */

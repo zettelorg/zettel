@@ -8,8 +8,14 @@ use zettel_e2e::Stage;
 const INSTALL: [&str; 3] = [
     "CREATE TABLE gate (place TEXT, passes INT)",
     "CREATE SEQUENCE gate_hits MINVALUE 0 START 0",
-    // The numbers of a sequence stay when the transaction is undone.
+    // The numbers of a sequence stay when the transaction is undone. A trigger that says `changes` has the rows
+    // of its statement as `changed`, and a statement without any is nobody here.
     "CREATE FUNCTION wait_at_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+       IF TG_ARGV[0] = 'changes' THEN
+         IF NOT EXISTS (SELECT 1 FROM changed) THEN
+           RETURN NULL;
+         END IF;
+       END IF;
        IF EXISTS (SELECT 1 FROM gate WHERE TG_TABLE_NAME || ' ' || TG_OP LIKE place)
           AND nextval('gate_hits') >= (SELECT passes FROM gate) THEN
          PERFORM wait_at_door();
@@ -26,7 +32,12 @@ const TRIGGERS: [&str; 7] = [
     "CREATE TRIGGER gate AFTER INSERT ON page_doc FOR EACH STATEMENT EXECUTE FUNCTION wait_at_gate()",
     "CREATE TRIGGER gate AFTER INSERT OR UPDATE OR DELETE ON import_items FOR EACH STATEMENT
        EXECUTE FUNCTION wait_at_gate()",
-    "CREATE TRIGGER gate AFTER UPDATE ON imports FOR EACH STATEMENT EXECUTE FUNCTION wait_at_gate()",
+    // A server that looks for work says `UPDATE imports` as well, whenever it likes and mostly for nothing: after
+    // its last step, every few seconds, and when it starts. Counted, such a look would take the place of the
+    // statement that a test means, and the one held up would be another, such as the end of an upload that the
+    // test waits for.
+    "CREATE TRIGGER gate AFTER UPDATE ON imports REFERENCING NEW TABLE AS changed FOR EACH STATEMENT
+       EXECUTE FUNCTION wait_at_gate('changes')",
 ];
 
 /// Every table, for a test whose moment is a number of statements, whatever they are.
@@ -36,7 +47,7 @@ const EVERYWHERE: &str = "DO $$ DECLARE name text; BEGIN
                         EXECUTE FUNCTION wait_at_gate()', name);
     END LOOP; END $$";
 
-/// The gate at the tables of an import.
+/// The gate at the tables of an import. At `imports` only a statement that changes a row comes to it.
 pub(crate) async fn install(stage: &Stage) -> Result<()> {
     stage.db.install_door().await?;
     for sql in INSTALL.into_iter().chain(TRIGGERS) {
