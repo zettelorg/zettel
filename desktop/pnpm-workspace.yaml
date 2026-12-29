@@ -3,7 +3,7 @@
 minimumReleaseAge: 4320
 
 # No package runs a script of its own when it is installed. Electron's would fetch the program itself: the
-# tasks that start or package the app fetch it (scripts/electron.ts), with the checksums that the package
+# tasks that start or package the app fetch it (scripts/electron.ts, scripts/packaging.ts), with the checksums that the package
 # of npm brings along, so that a job which only reads the code does not download it.
 allowBuilds:
   electron: false

@@ -30,6 +30,7 @@ fn good() -> Pins {
         desktop_node: vec!["24.19.0".into()],
         desktop_playwright: vec!["1.60.0".into()],
         desktop_min_age: "4320".into(),
+        desktop_by_name_alone: Vec::new(),
     }
 }
 
@@ -119,6 +120,28 @@ fn playwright_images_cases() {
         vec!["1.60.0", "1.61.0", "1.62.0", "latest"]
     );
     assert!(playwright_images("FROM node:24\n").is_empty());
+}
+
+#[test]
+fn images_by_name_alone_cases() {
+    let digest = "a".repeat(64);
+    let text = format!(
+        "# FROM node:1\nFROM node:24-slim@sha256:{digest} AS node\nFROM node AS second\n\
+         from --platform=linux/amd64 ghcr.io/example/tool:1.2.3 as tool\nFROM scratch AS empty\n\
+         FROM tool\nFROM node:24@sha256:abc\nFROM node:24@sha256:{}\n\
+         FROM example.org:5000/a/b@sha256:{digest}\nFROM node:${{NODE_VERSION}}-slim\n",
+        "A".repeat(64)
+    );
+    assert_eq!(
+        images_by_name_alone(&text),
+        vec![
+            "ghcr.io/example/tool:1.2.3".to_owned(),
+            "node:24@sha256:abc".to_owned(),
+            format!("node:24@sha256:{}", "A".repeat(64)),
+            "node:${NODE_VERSION}-slim".to_owned(),
+        ]
+    );
+    assert!(images_by_name_alone("RUN echo FROM node:24\n").is_empty());
 }
 
 #[test]
@@ -322,6 +345,9 @@ fn every_mismatch_is_reported() {
         ("soak", |p| p.pnpm_min_age = "three days".into()),
         ("soak", |p| p.desktop_min_age = "1440".into()),
         ("soak", |p| p.desktop_min_age = "3 days".into()),
+        ("digest", |p| {
+            p.desktop_by_name_alone.push("node:24-slim".into());
+        }),
     ];
     for (want, mutate) in cases {
         let mut pins = good();

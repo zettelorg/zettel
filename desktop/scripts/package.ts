@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
 
 import { configuration, packagesOf } from "./packaging.ts";
-import { noticeFor, signingFrom, type Signing } from "./signing.ts";
+import { incomplete, levelOf, noticeFor, signingFrom, type Asked } from "./signing.ts";
 import { DESKTOP, system, version } from "./steps.ts";
 
 const PACKAGES = /\.(?:AppImage|deb|dmg|exe)$/;
@@ -34,7 +34,18 @@ async function writeChecksum(path: string): Promise<void> {
   process.stdout.write(`${sum}  ${basename(path)}\n`);
 }
 
-const signing: Signing = process.platform === "darwin" ? signingFrom(process.env) : "unsigned";
+const asked: Asked =
+  process.platform === "darwin" ? signingFrom(process.env) : { kind: "unsigned" };
+// Some of the secrets and not the others: nothing is built, so that no release goes out as less than it
+// was meant to be while its run looks well.
+if (asked.kind === "incomplete") {
+  const words = incomplete(asked.missing);
+  // GitHub shows a line of this form on the page of the run.
+  if (process.env["GITHUB_ACTIONS"] === "true")
+    process.stdout.write(`::error title=macOS::${words}\n`);
+  throw new Error(words);
+}
+const signing = asked.kind;
 // In a pull request electron-builder signs nothing unless it is told to, not even as nobody (`-`), and the
 // app that is tried there would not be the one that a release without a certificate has. No secret is used
 // for that signature.
@@ -65,6 +76,7 @@ for (const path of packages) {
 }
 if (process.platform === "darwin") {
   // GitHub shows a line of this form on the page of the run.
-  const mark = process.env["GITHUB_ACTIONS"] === "true" ? "::notice title=macOS::" : "notice: ";
+  const level = levelOf(signing);
+  const mark = process.env["GITHUB_ACTIONS"] === "true" ? `::${level} title=macOS::` : `${level}: `;
   process.stdout.write(`${mark}${noticeFor(signing)}\n`);
 }

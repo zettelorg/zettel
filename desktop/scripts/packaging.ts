@@ -6,6 +6,7 @@ import type { Configuration } from "electron-builder";
 
 import { APP_ID, CAPTURE, PROGRAM } from "../src/main/cli.ts";
 
+import { electronChecksums } from "./checksums.ts";
 import { FUSES } from "./fuses.ts";
 import type { Signing } from "./signing.ts";
 
@@ -56,6 +57,9 @@ export function configuration(signing: Signing, version: string): Configuration 
     extraMetadata: { version },
     asar: true,
     electronFuses: FUSES,
+    // electron-builder fetches the program of Electron for every processor that it packs for. Without these
+    // it would compare each archive with a list of checksums from the place that the archive came from.
+    electronDownload: { checksums: electronChecksums() },
     // The app does not update itself, so nothing is written for an updater.
     publish: null,
     npmRebuild: false,

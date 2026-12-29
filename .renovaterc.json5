@@ -9,6 +9,7 @@
   //   2. automerge policy (broad)
   //   3. toolchains, editor and stemmer (narrow; they override automerge back to manual)
   //   4. manager-specific fixes (narrowest)
+  //   5. what runs beside the certificate of the desktop app (last: nothing of it merges itself)
   // Put a new broad rule above the groups, or it will silently undo them.
   //
   // Validate with `mise run lint:renovate` (a CI gate).
@@ -284,6 +285,32 @@
       matchDepNames: ["aqua:nextest-rs/nextest/cargo-nextest"],
       overridePackageName: "nextest-rs/nextest",
       extractVersion: "^cargo-nextest-(?<version>.+)$",
+    },
+
+    // ── 5. What runs beside the certificate ──────────────────────────────────────────────────
+    // LAST, so that it wins over every rule above for the one key that it sets.
+    {
+      // The packages of desktop/ and the actions of desktop-release.yaml run in the job that signs the
+      // desktop app, on the machine that holds the certificate: the tool that packages and signs with all
+      // that it brings along, the compiler of the app, the installer of the tools. No update of any of them
+      // merges itself: not a patch, not a digest, not the monthly refresh of desktop/pnpm-lock.yaml. An
+      // update of an action that another workflow uses as well is one pull request for all of them, and a
+      // pull request merges itself only if every part of it may, so it waits for a person too.
+      description: "The desktop app and the workflow that signs it: always reviewed by a human",
+      matchFileNames: [
+        "desktop/**",
+        ".github/workflows/desktop-release.yaml",
+        ".github/actions/setup/**",
+      ],
+      automerge: false,
+    },
+    {
+      // Renovate refreshes every lock file in one branch. With a branch of its own for desktop/, the refresh
+      // of web/ and of the crates merges itself as before, and the one of desktop/ is what waits.
+      description: "The refresh of desktop/pnpm-lock.yaml: a pull request of its own",
+      matchFileNames: ["desktop/**"],
+      matchUpdateTypes: ["lockFileMaintenance"],
+      additionalBranchPrefix: "desktop-",
     },
   ],
 

@@ -17,6 +17,8 @@
 //! - playwright: `web/package.json` `devDependencies["@playwright/test"]` ⇔ `web/e2e/Dockerfile`
 //!   `FROM mcr.microsoft.com/playwright:v…` (the image holds the browsers of one Playwright version,
 //!   and another version does not find them) ⇔ the same line of `desktop/e2e/Dockerfile`
+//! - digest: every image that `desktop/e2e/Dockerfile` starts from is named with its digest. The packages
+//!   of a release for Linux are built in there, and a tag is a name that can be given to another image.
 //! - `desktop/package.json` is not read here: `desktop/tooling/package.test.ts` compares its pnpm, its
 //!   node and every package that it shares with `web/package.json`, Playwright among them
 //! - postgres: `crates/test-support/src/container.rs` `POSTGRES_TAG` (tests and the scripts of CI) ⇔
@@ -36,9 +38,9 @@ use anyhow::{Result, anyhow, bail};
 use super::pin_parsers::{
     CARGO, CARGO_CONFIG, COMPOSE, DevEngine, MISE, MISE_LOCK, PACKAGE_JSON, PLAYWRIGHT,
     PLAYWRIGHT_IMAGE, TEST_CONTAINER, TOOLCHAIN, aborting_profiles, cargo_rust_version,
-    docker_args, duration_minutes, locked_rust, lower_bound, mise_tool, package_json,
-    parse_version, playwright_images, pnpm_from_package_manager, postgres_images, postgres_tag,
-    renovate_ages, toolchain_channel, yaml_top_scalar,
+    docker_args, duration_minutes, images_by_name_alone, locked_rust, lower_bound, mise_tool,
+    package_json, parse_version, playwright_images, pnpm_from_package_manager, postgres_images,
+    postgres_tag, renovate_ages, toolchain_channel, yaml_top_scalar,
 };
 use crate::repo;
 use crate::report::{Report, Section};
@@ -77,6 +79,8 @@ pub(crate) struct Pins {
     pub(crate) desktop_node: Vec<String>,
     pub(crate) desktop_playwright: Vec<String>,
     pub(crate) desktop_min_age: String,
+    /// The images that the Dockerfile of the desktop app starts from without a digest.
+    pub(crate) desktop_by_name_alone: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -319,6 +323,19 @@ fn soak_section(pins: &Pins) -> Section {
     )
 }
 
+fn digest_section(pins: &Pins) -> Section {
+    let images = pins.desktop_by_name_alone.iter();
+    Section::new(
+        "image(s) without a digest",
+        images
+            .map(|image| format!("{DESKTOP_DOCKERFILE} FROM {image}"))
+            .collect(),
+        "Write `@sha256:…` after the tag (`docker buildx imagetools inspect <image>:<tag>` prints it): \
+         the packages of a release for Linux are built in this image, and a tag alone is whatever \
+         its owner gives that name tomorrow.",
+    )
+}
+
 /// Decides the outcome. Pure.
 pub(crate) fn evaluate(pins: &Pins) -> Report {
     let mut report = Report::new(
@@ -342,6 +359,7 @@ pub(crate) fn evaluate(pins: &Pins) -> Report {
     report.push(panic_section(pins));
     report.push(npm_guard_section(pins));
     report.push(soak_section(pins));
+    report.push(digest_section(pins));
     report
 }
 
@@ -425,6 +443,7 @@ fn collect(root: &Path) -> Result<Pins> {
             "desktop/e2e/Dockerfile `FROM mcr.microsoft.com/playwright:v...`",
         )?,
         desktop_min_age: min_age(root, DESKTOP_WORKSPACE)?,
+        desktop_by_name_alone: images_by_name_alone(&desktop),
     })
 }
 

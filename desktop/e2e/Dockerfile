@@ -8,15 +8,25 @@
 #   --target app        the app as it is built, and the tests of desktop/e2e that drive it
 #   --target packaged   the packages for Linux, and the `.deb` installed
 
+#
+# The packages of a release for Linux are built in here. So both images are named by their digest, which is
+# the image itself: a tag is a name that its owner can give to another image tomorrow. Docker goes by the
+# digest and does not look at the tag beside it, so when a version moves, its digest moves with it, by hand
+# (`docker buildx imagetools inspect <image>:<tag>` prints it, the one of the list for all processors).
+# `cargo xtask ratchet pins` fails for an image without one.
+
 # renovate: datasource=docker depName=node
 ARG NODE_VERSION=24.21.0
 
-FROM node:${NODE_VERSION}-trixie-slim AS node
+FROM node:${NODE_VERSION}-trixie-slim@sha256:173f125896c3b47ddf056734c7ea789d04595a6a08769a8f78e0df642781fb66 AS node
+ARG NODE_VERSION
+# The digest is of the version that is named: a new version with the old digest ends here.
+RUN test "$(node --version)" = "v${NODE_VERSION}"
 
 # The image has what Chromium needs on Linux, and a display server in memory. Playwright itself drives
 # Electron, and brings no browser for that: the tag and `@playwright/test` in desktop/package.json move
 # together (`cargo xtask ratchet pins`).
-FROM mcr.microsoft.com/playwright:v1.66.1-noble AS app
+FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199 AS app
 # The Node that mise pins, in the place of the one that the image has.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 # `ar` and `xz` pack a `.deb`, and `xwininfo` tells the titles of the windows on the screen. The lists of
@@ -26,10 +36,24 @@ RUN apt-get update && \
     apt-get install --yes --no-install-recommends binutils x11-utils xz-utils
 WORKDIR /repo/desktop
 COPY desktop/package.json desktop/pnpm-lock.yaml desktop/pnpm-workspace.yaml ./
-# The pnpm that package.json names, so that there is no copy of its version here.
-RUN npm install --global --ignore-scripts --no-fund --no-audit \
-      "$(node --print 'require("./package.json").packageManager')" && \
+# The pnpm that package.json names, so that there is no copy of its version here, and only as the archive
+# that this line knows: npm takes whatever its registry gives it under a version. `npm pack` fetches the
+# archive and says what it is, and a new version of pnpm needs its own line here
+# (`npm view pnpm@<version> dist.integrity`).
+ARG PNPM_INTEGRITY=sha512-wYum2HmT09Fky16JSPMrLAbuhUSH4GzY2GeBNC+z5btGNDZwNHEehoArqpw3vqkGzhkprQjXCITJfYAd8TOJpg==
+# npm does nothing in this folder, as package.json wants it, so it fetches the archive in another.
+RUN manager="$(node --print 'require("./package.json").packageManager')" && \
+    fetched="$(cd /tmp && npm pack --json "${manager}" | \
+      node --print 'const [archive] = JSON.parse(require("node:fs").readFileSync(0, "utf8")); `${archive.integrity} /tmp/${archive.filename}`')" && \
+    test "${fetched%% *}" = "${PNPM_INTEGRITY}" && \
+    npm install --global --ignore-scripts --no-fund --no-audit "${fetched#* }" && \
+    rm "${fetched#* }" && \
     pnpm install --frozen-lockfile
+# The digest is of the tag that is named. The image has the browsers of one version of Playwright, each in a
+# folder of its own, and the package that was just installed says which folder it looks for: with the
+# digest of another version there is none, and nothing is printed for a Playwright that does not answer.
+RUN test -d "$(pnpm exec playwright install --dry-run chromium | \
+      sed --quiet 's/^ *Install location: *//p' | head --lines 1)"
 # The program of Electron. Where the system lets nobody but root make the namespaces of Chromium's
 # sandbox, the helper that belongs to root makes them: the app never runs without its sandbox.
 COPY desktop/scripts/electron.ts scripts/electron.ts

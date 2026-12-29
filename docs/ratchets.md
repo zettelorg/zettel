@@ -176,6 +176,9 @@ the same pin:
 - **playwright:** `web/package.json` `@playwright/test` = `web/e2e/Dockerfile`
   `FROM mcr.microsoft.com/playwright:vX.Y.Z-noble`, the image with the browsers of that version, =
   the same line of `desktop/e2e/Dockerfile`, the image in which the desktop app is started
+- **digest:** every image that `desktop/e2e/Dockerfile` starts from has `@sha256:` and its digest after the tag. The
+  packages of a release for Linux are built in there, and a tag is a name that can be given to another image. The
+  digest moves by hand with the version: Docker goes by it and does not look at the tag beside it.
 - **desktop:** `desktop/package.json` is compared by `desktop/tooling/package.test.ts` and not here:
   its pnpm, its node and every package that it shares with `web/package.json` are the same there
 - **postgres:** `POSTGRES_TAG` in `crates/test-support/src/container.rs` = the image of `dev:db` in
