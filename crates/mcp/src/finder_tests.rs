@@ -230,10 +230,10 @@ async fn refusal(with: &str, tool: &str, (tools, shown): (&Tools, Shown)) -> Opt
 #[derive(Debug, PartialEq, Eq)]
 enum Run {
     /// Neither runs it.
-    ByNeither,
+    Neither,
     /// `run_tool` gets as far as the tool itself, which may want other arguments than these. The other refuses.
-    ByTheOneThatChanges,
-    ByBoth,
+    TheOneThatChanges,
+    Both,
 }
 
 async fn run_in_the_usual_list(tools: &Tools, name: &str) -> Run {
@@ -242,9 +242,9 @@ async fn run_in_the_usual_list(tools: &Tools, name: &str) -> Run {
     let reads = refusal("run_read_tool", name, core).await != by_name;
     let changes = refusal("run_tool", name, core).await != by_name;
     match (reads, changes) {
-        (false, false) => Run::ByNeither,
-        (false, true) => Run::ByTheOneThatChanges,
-        (true, true) => Run::ByBoth,
+        (false, false) => Run::Neither,
+        (false, true) => Run::TheOneThatChanges,
+        (true, true) => Run::Both,
         (true, false) => panic!("{name} is run by the one that only reads, and not by the other"),
     }
 }
@@ -259,17 +259,17 @@ async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
         for tool in tools.all() {
             let is_grave = tool.reached() == Reached::ByName;
             let rule = match tool.effect() {
-                Effect::Share | Effect::Destroy => Run::ByNeither,
+                Effect::Share | Effect::Destroy => Run::Neither,
                 Effect::Add | Effect::Change if is_grave && is_listed(tool, Shown::Core) => {
-                    Run::ByNeither
+                    Run::Neither
                 }
-                Effect::Add | Effect::Change => Run::ByTheOneThatChanges,
-                Effect::Read => Run::ByBoth,
+                Effect::Add | Effect::Change => Run::TheOneThatChanges,
+                Effect::Read => Run::Both,
             };
             let run = run_in_the_usual_list(&tools, tool.name()).await;
             assert_eq!(run, rule, "{}", tool.name());
-            grave += usize::from(is_grave && run == Run::ByNeither);
-            found += usize::from(is_grave && run != Run::ByNeither);
+            grave += usize::from(is_grave && run == Run::Neither);
+            found += usize::from(is_grave && run != Run::Neither);
         }
         assert!(grave > 10, "{grave}");
         assert_eq!(found, expected, "one more of these is a decision");

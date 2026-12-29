@@ -9,9 +9,13 @@ use zettel_test_support::fixtures::{DatabaseWorld, Databases, PageWorld, Stored,
 use crate::support::world;
 
 /// Fails unless the statement was refused by this constraint.
-fn refused_by<T: std::fmt::Debug>(result: Result<T>, constraint: &str) {
-    let refused = format!("{:#}", result.unwrap_err());
-    assert!(refused.contains(constraint), "{refused}");
+fn refused_by<T: std::fmt::Debug>(result: Result<T>, constraint: &str) -> Result<()> {
+    let refused = match result {
+        Ok(stored) => anyhow::bail!("{constraint} let it in: {stored:?}"),
+        Err(refused) => format!("{refused:#}"),
+    };
+    anyhow::ensure!(refused.contains(constraint), "{refused}");
+    Ok(())
 }
 
 /// What one query counts.
@@ -33,7 +37,7 @@ async fn a_column_is_a_property_of_its_database_or_of_the_workspace() -> Result<
     let make = Databases::new(&db, &world.a);
     // `genre` is at home in `reading`, so `tasks` does not get it,
     let other = make.column(made.tasks, made.genre).await;
-    refused_by(other, "database_columns_home_check");
+    refused_by(other, "database_columns_home_check")?;
     // whatever the row says of its home: the workspace, or a database which is not the one of the property.
     let column =
         "INSERT INTO database_columns (workspace_id, database_id, property_id, home, position)
@@ -48,7 +52,7 @@ async fn a_column_is_a_property_of_its_database_or_of_the_workspace() -> Result<
         let property = text(property.0);
         let lied = [&workspace, &tasks, &property, home].map(String::as_str);
         let lied = db.run(column, &lied).await;
-        refused_by(lied, "database_columns_property_fkey");
+        refused_by(lied, "database_columns_property_fkey")?;
     }
     // A property of the workspace is a column of every database that takes it, and one of a database of its own.
     make.column(made.ledger, made.priority).await?;
@@ -70,7 +74,7 @@ async fn a_property_is_at_home_in_a_database_that_is_there() -> Result<()> {
     Databases::new(&db, &world.b).database(there.child).await?;
     for home in [pages.child, PageId::generate(), there.child] {
         let stray = make.property(Some(home), "Stray", "text").await;
-        refused_by(stray, "properties_home_fkey");
+        refused_by(stray, "properties_home_fkey")?;
     }
 
     // A page that was moved out of `ledger` has a value of its column, as its row has.
@@ -121,12 +125,12 @@ async fn a_day_is_one_that_the_api_can_say() -> Result<()> {
     let make = Databases::new(&db, &world.a);
     for day in ["infinity", "-infinity", "0002-01-01 BC", "10000-01-01"] {
         let odd = make.value(made.payroll, made.due, Stored::Day(day)).await;
-        refused_by(odd, "property_values_day_check");
+        refused_by(odd, "property_values_day_check")?;
     }
     for (first, last) in [("2026-05-01", "infinity"), ("-infinity", "2026-05-01")] {
         let odd = Stored::Span(first, last);
         let odd = make.value(made.payroll, made.due, odd).await;
-        refused_by(odd, "property_values_day_check");
+        refused_by(odd, "property_values_day_check")?;
     }
     // The first and the last that there are. Postgres calls the year 0 the year 1 before Christ.
     let widest = Stored::Span("0001-01-01 BC", "9999-12-31");
@@ -148,7 +152,7 @@ async fn the_setup_of_a_view_is_an_object() -> Result<()> {
     let (workspace, tasks) = (world.a.id.0.to_string(), made.tasks.0.to_string());
     for setup in ["null", "[]", "\"table\"", "7", "true"] {
         let odd = db.run(view, &[&workspace, &tasks, setup]).await;
-        refused_by(odd, "database_views_setup_check");
+        refused_by(odd, "database_views_setup_check")?;
     }
     db.run(view, &[&workspace, &tasks, "{}"]).await?;
     db.close().await
