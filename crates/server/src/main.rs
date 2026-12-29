@@ -312,6 +312,14 @@ async fn start() -> anyhow::Result<Ready> {
     tracing::info!("database connected and migrated");
     settle_sso(&started.db, &config).await?;
     print_setup_link(&started.db, &config.public_url).await?;
+    // This is the only server on the database, so nobody is answering a question that is stored as running.
+    let interrupted = started.db.interrupt_ai_turns().await?;
+    if interrupted > 0 {
+        tracing::info!(
+            interrupted,
+            "questions to the assistant that the last server stopped in"
+        );
+    }
 
     let listener = serve::listen(addr).with_context(|| format!("binding {addr}"))?;
     // The address with its port, which is chosen now if the setting says 0.

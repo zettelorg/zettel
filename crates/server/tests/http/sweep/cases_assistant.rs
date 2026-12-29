@@ -5,10 +5,17 @@ use serde_json::{Value, json};
 use zettel_test_support::fixtures::AssistantWorld;
 
 use super::world::{Caller, World};
-use super::{Case, in_workspace, no_body, no_params, no_query};
+use super::{Case, before_the_end, in_workspace, no_body, no_params, no_query};
 
 fn connection(w: &World) -> Vec<(&'static str, String)> {
     vec![("connection_id", w.assistant.connection.0.to_string())]
+}
+
+fn conversation(w: &World) -> Vec<(&'static str, String)> {
+    vec![
+        ("workspace_id", w.a.id.0.to_string()),
+        ("conversation_id", w.conversation.0.to_string()),
+    ]
 }
 
 fn input(_: &World) -> Value {
@@ -121,6 +128,46 @@ pub(super) fn cases() -> Vec<Case> {
             body: |_| json!({ "assistant": "open" }),
             caller: Caller::Owner,
             success: StatusCode::OK,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/assistant/conversations",
+            path: in_workspace,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/assistant/conversations",
+            path: in_workspace,
+            query: no_query,
+            body: |_| json!({ "title": "What is due this week" }),
+            caller: Caller::Member,
+            success: StatusCode::CREATED,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",
+            path: conversation,
+            query: before_the_end,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "PATCH /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",
+            path: conversation,
+            query: no_query,
+            body: |_| json!({ "title": "Rent and the rest" }),
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "DELETE /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",
+            path: conversation,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::NO_CONTENT,
         },
     ]
 }
