@@ -59,20 +59,35 @@ pub enum Shut {
 ///
 /// It is not a [`Reachable`](crate::Reachable), and nothing makes one of it: this door opens this machine and the
 /// network of the server on any port, which is what the door for strangers keeps shut. So whatever connects for a
-/// stranger cannot be given what was opened for a provider. The first of these two examples compiles, so nothing
-/// but the type can be what is wrong with the second.
+/// stranger cannot be given what was opened for a provider.
+///
+/// The first of these examples compiles. Each of the others is the first with one line more, so nothing but that
+/// line can be what is wrong with it: what the door gives is not a list of `Reachable`, and none of it becomes one.
 ///
 /// ```
-/// # use zettel_reach::{AtProvider, Provider};
+/// # use zettel_reach::{AtProvider, Provider, Reachable};
+/// # fn connect_for_a_stranger(_: Reachable) {}
 /// let door = Provider::read(&"http://box.lan:5432/".parse().unwrap()).unwrap();
 /// let open: Vec<AtProvider> = door.admit(&["10.0.0.5".parse().unwrap()]).unwrap();
 /// assert_eq!(open[0].address(), "10.0.0.5:5432".parse().unwrap());
 /// ```
 ///
-/// ```compile_fail,E0308
-/// # use zettel_reach::{Provider, Reachable};
+/// ```compile_fail
+/// # use zettel_reach::{AtProvider, Provider, Reachable};
+/// # fn connect_for_a_stranger(_: Reachable) {}
 /// let door = Provider::read(&"http://box.lan:5432/".parse().unwrap()).unwrap();
-/// let open: Vec<Reachable> = door.admit(&["10.0.0.5".parse().unwrap()]).unwrap();
+/// let open: Vec<AtProvider> = door.admit(&["10.0.0.5".parse().unwrap()]).unwrap();
+/// assert_eq!(open[0].address(), "10.0.0.5:5432".parse().unwrap());
+/// let open: Vec<Reachable> = open;
+/// ```
+///
+/// ```compile_fail
+/// # use zettel_reach::{AtProvider, Provider, Reachable};
+/// # fn connect_for_a_stranger(_: Reachable) {}
+/// let door = Provider::read(&"http://box.lan:5432/".parse().unwrap()).unwrap();
+/// let open: Vec<AtProvider> = door.admit(&["10.0.0.5".parse().unwrap()]).unwrap();
+/// assert_eq!(open[0].address(), "10.0.0.5:5432".parse().unwrap());
+/// connect_for_a_stranger(open[0].into());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AtProvider(SocketAddr);

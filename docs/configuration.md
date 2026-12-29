@@ -730,7 +730,7 @@ What this server may fetch although it is not public, for links to services in y
 - **Values:** a list with commas. Each entry is one of these:
   - an address or a range of them: `192.168.1.5`, `192.168.0.0/16`, `fd00::/8`. Whatever name leads there is fetched. A range has no bits of a machine in it: `10.0.0.0/8`, never `10.1.2.3/8`.
   - a name of two parts or more: `home.example` is that name and all below it, and `*.home.example` only those below it. There is no star in the middle and none alone.
-  - a star before an ending that no name of the internet has: `*.lan`, `*.internal`, `*.local`, `*.home`, `*.corp`, `*.intranet`, `*.localdomain`, `*.test`. Not `*.com`: every name with a public ending would then open your network. One word, such
+  - a star before an ending that no name of the internet has: `*.lan`, `*.internal`, `*.local`, `*.home`, `*.corp`, `*.intranet`, `*.localdomain`, `*.test`. Not `*.com`: every name with a public ending would then open your network. Not `*.arpa` either, of which only `*.home.arpa` is for a network of its own. One word, such
     as `nas` or `lan`, is no entry.
   - `every-address`, in small letters: all addresses.
   - any of these with a port behind it: `192.168.1.5:8123`, `*.lan:8096`, `[fd00::5]:8123` for IPv6. An address of IPv6 whose end could be a port, such as `fd00::5:8123`, is written with brackets: `[fd00::5:8123]` is the one address.
@@ -765,6 +765,13 @@ What stays closed until an entry says otherwise:
 ```console
 ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,http://nas.lan
 Error: ZETTEL_LINK_PREVIEWS_ALLOW: "http://nas.lan" is not an address such as 192.168.1.5, a range such as 192.168.0.0/16, a name such as home.example or *.lan, or the word every-address, each of them with or without a port behind it such as :8123
+```
+
+A star before an ending that names of the internet have. `.arpa` is one: whoever holds a range of addresses answers for its names below `in-addr.arpa` and `ip6.arpa`. Write `*.home.arpa`:
+
+```console
+ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,*.arpa
+Error: ZETTEL_LINK_PREVIEWS_ALLOW: "*.arpa" would open the server's network to every name with that ending. A star stands before a name of two parts or more, such as *.home.example, or before an ending that no name of the internet has, such as *.lan
 ```
 
 A range with the address of one machine in it would open more than it seems to say:

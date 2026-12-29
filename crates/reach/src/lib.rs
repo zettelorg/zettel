@@ -315,9 +315,10 @@ pub fn are_neighbours(one: IpAddr, other: IpAddr) -> bool {
     }
 }
 
-/// How names end that cannot be names of the internet: nobody is given one of these endings, so only a network of
-/// its own knows such a name, or nobody does. Of `.arpa` only `home.arpa` is one: the rest of it is looked up on the
-/// internet, and whoever holds a range of addresses answers for the names of that range below `in-addr.arpa`.
+/// How names end that are no names of the internet, so that only a network of its own knows such a name, or nobody
+/// does. Most of these endings are kept from ever being given to anybody. `lan`, `intranet` and `localdomain` are
+/// not: nobody has given them out. Of `.arpa` only `home.arpa` is one: the rest of it is looked up on the internet,
+/// and whoever holds a range of addresses answers for the names of that range below `in-addr.arpa`.
 const LOCAL_NAMES: [&str; 14] = [
     "alt",
     "corp",

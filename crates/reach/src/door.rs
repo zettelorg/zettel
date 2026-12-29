@@ -141,10 +141,15 @@ pub enum Whereabouts {
 
 /// An address that this server may connect to for a stranger. Only [`Rules::admit`] makes one, after it has looked at
 /// it. Nothing else does: not the door for providers, whose [`AtProvider`](crate::AtProvider) is another type, and
-/// nobody outside of this file.
+/// nobody outside of this file. The first of these two examples compiles, so nothing but who may call it can be what
+/// is wrong with the second.
 ///
-/// ```compile_fail,E0624
-/// let _ = zettel_reach::Reachable::looked_at("127.0.0.1:5432".parse().unwrap());
+/// ```
+/// let _ = zettel_reach::Reachable::address;
+/// ```
+///
+/// ```compile_fail
+/// let _ = zettel_reach::Reachable::looked_at;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Reachable(SocketAddr);

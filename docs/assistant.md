@@ -43,9 +43,10 @@ cannot reach themselves. For the same reason the admins of a workspace see where
 
 An address without `https` is taken for your own network only. Anywhere else people on the way could read the key and the text.
 
-Your own network is this machine, a private address, a name of one word such as `ollama`, or a name with an ending that no name of the internet can have: `.lan`,
-`.home`, `.home.arpa`, `.internal`, `.intranet`, `.local`, `.localdomain`, `.localhost`, `.corp`, `.test`, `.example`, `.invalid`, `.alt` and `.onion`. Such a name
-has to lead to machines of your own network, every time the server connects. A number that you enter is that number and no other.
+Your own network is this machine, a private address, a name of one word such as `ollama`, or a name with an ending that no name of the internet has. Most of these
+endings are kept from ever being given out: `.home`, `.home.arpa`, `.internal`, `.local`, `.localhost`, `.corp`, `.test`, `.example`, `.invalid`, `.alt` and `.onion`.
+`.lan`, `.intranet` and `.localdomain` are not kept like that: nobody has given them out so far. Such a name has to lead to this machine or to a private address, every time the server
+connects, or it is refused. A number that you enter is that number and no other.
 
 No address and no name leads to where a cloud gives out the credentials of a machine, or to an address that stands for no machine, such as `0.0.0.0`.
 
