@@ -266,11 +266,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "holds the line 250 ms into a word, closes the socket 100 ms later and mends the line after 250 ms more: the proxy could count frames",
     },
     Frozen {
-        key: "web/e2e/public-links-html.spec.ts",
-        value: 1,
-        reason: "300 ms after a frame was drawn, to see that the script of a block did nothing on a public page",
-    },
-    Frozen {
         key: "web/e2e/search-rules.spec.ts",
         value: 1,
         reason: "0.6 s past what the server tells every page after two changes: nothing on the screen shows that an event was heard",

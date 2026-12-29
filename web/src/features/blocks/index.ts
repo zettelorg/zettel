@@ -9,6 +9,7 @@ export { DRAWN_AT_ONCE, MoreBelow, useDrawn, type MoreBelowProps } from "./drawn
 export { NOT_SHARED, UNREADABLE, UNTITLED } from "./inline";
 export { ALONE, looksOf, type Frame, type Look } from "./looks";
 export { ScrollStop } from "./scroll-stop";
+export type { First } from "./shown";
 export {
   noSources,
   type BlockSources,

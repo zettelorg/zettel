@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { useTheme } from "@/ui";
+import { useTheme } from "../../theme";
 
 import { draw, type Drawing } from "./draw";
-import { type Mistake, mistakeOf } from "./library";
+import type { Mistake } from "./mistake";
 
 interface Drawn {
   /** The last one that could be drawn. */
@@ -18,20 +18,17 @@ export function useDrawing(source: string) {
   const [run, setRun] = useState(0);
   const isEmpty = source.trim() === "";
   useEffect(() => {
-    if (isEmpty) return;
+    if (isEmpty) return undefined;
     let isOver = false;
-    const keep = async () => {
-      try {
-        const drawing = await draw(source, theme);
-        if (!isOver) setDrawn({ drawing, mistake: null });
-      } catch (error) {
-        const mistake = await mistakeOf(error);
-        if (!isOver) setDrawn(({ drawing }) => ({ drawing, mistake }));
-      }
-    };
-    void keep();
+    const { drawn, drop } = draw(source, theme);
+    void drawn.then((got) => {
+      if (isOver) return;
+      if (got.is === "drawn") setDrawn({ drawing: got.drawing, mistake: null });
+      else setDrawn(({ drawing }) => ({ drawing, mistake: got.mistake }));
+    });
     return () => {
       isOver = true;
+      drop();
     };
   }, [source, theme, run, isEmpty]);
   const shown: Drawn = isEmpty ? { drawing: null, mistake: null } : drawn;

@@ -2,11 +2,11 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { HAS_SCRIPTS, LOST, MOST_BY_ITSELF, WAY_IN } from "@/ui/shown/html";
+
 import { caretAt, closePagesAfterEach, openPair, press, shown, typeText } from "../../testing";
 import { comes, frames, html, isSourceShown, lastFrame, openShown, ready, says } from "../testing";
-import { HAS_SCRIPTS } from "./Asks";
-import { LOST, QUIET, WAY_IN } from "./HtmlBlock";
-import { MOST_BY_ITSELF } from "./useHeight";
+import { QUIET } from "./HtmlBlock";
 
 closePagesAfterEach();
 
