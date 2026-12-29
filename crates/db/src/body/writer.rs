@@ -10,7 +10,7 @@ use zettel_collab::WriterEpoch;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::lock::{Asks, PATIENCE, Patience, ServerLock, Waiting};
-use crate::connect::{connect_one, connect_pools, read_url};
+use crate::connect::{NEWER, Tables, connect_one, connect_pools, read_url};
 use crate::error::is_locked;
 use crate::{Db, DbError};
 
@@ -118,8 +118,13 @@ pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow
     let waiting = Waiting::connect(database_url, &options).await?;
     let db = connect_pools(options).await?;
     let began = Instant::now();
-    let other = &mut *db.body_pool.acquire().await?;
-    let mut lock = waiting.take(other, began, patience, Asks::Server).await?;
+    // The connection of the pool goes back at the end of this block: before the wait for the lock, and before
+    // the migrations.
+    let own = {
+        let mut other = db.body_pool.acquire().await?;
+        waiting.own_session(&mut other).await?
+    };
+    let mut lock = own.take(began, patience, Asks::Server).await?;
     let writer = take_over(&mut lock, began, patience).await?;
     Ok(Started { db, lock, writer })
 }
@@ -129,13 +134,13 @@ pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow
 /// It asks for the lock as [`start`] does, and as patiently, so it changes nothing beside a server that runs.
 /// Where a migration is to apply, it does to the database what a start does, in the same order: a server that
 /// has lost its lock without knowing it can save no text once the tables have changed. Where none is, it changes
-/// no row at all, so that a backup which is brought here to be looked at stays what it was. Then it lets go of
-/// the lock.
+/// no row at all, so that a backup which is brought here to be looked at stays what it was. Tables of a newer
+/// version it leaves alone. Then it lets go of the lock.
 ///
 /// # Errors
 ///
-/// Fails as [`start`] does. A server that runs on this database is one of the reasons, and then nothing is
-/// changed.
+/// Fails as [`start`] does. A server that runs on this database is one of the reasons, or another `zettel migrate`
+/// that is at work in it, and then nothing is changed.
 pub async fn migrate(database_url: &str) -> anyhow::Result<()> {
     migrate_with(database_url, PATIENCE).await
 }
@@ -145,14 +150,17 @@ pub(super) async fn migrate_with(database_url: &str, patience: Patience) -> anyh
     let waiting = Waiting::connect(database_url, &options).await?;
     let mut other = connect_one(options).await?;
     let began = Instant::now();
-    let taken = waiting.take(&mut other, began, patience, Asks::Migration);
-    let mut lock = taken.await?;
+    let own = waiting.own_session(&mut other).await?;
     other.close().await.context("closing a connection")?;
-    if lock.is_behind().await? {
-        take_over(&mut lock, began, patience).await?;
-    } else {
-        // Nothing is applied. It still says so if these tables are of another version.
-        lock.migrate().await?;
+    let mut lock = own.take(began, patience, Asks::Migration).await?;
+    match lock.tables().await? {
+        // Only here a table changes, and only after whoever wrote before is shut out.
+        Tables::None | Tables::Older => {
+            take_over(&mut lock, began, patience).await?;
+        }
+        // Nothing is to apply, and nothing is written. The migrator has the last word on that.
+        Tables::These => lock.migrate().await?,
+        Tables::Newer => bail!(NEWER),
     }
     lock.release().await
 }

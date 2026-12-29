@@ -316,6 +316,9 @@ async fn beside_a_server_migrate_changes_nothing_and_says_what_to_do() -> Result
     let reference = include_str!("../../../../docs/configuration.md");
     let printed = format!("Error: {refused}\n");
     assert!(reference.contains(&printed), "{refused}");
+    // So is how long it waits, which is the number that it waits.
+    let waits = format!("up to {} seconds", PATIENCE.limit.as_secs());
+    assert!(reference.contains(&waits), "{waits}");
     assert_eq!(tables_and_writer(&test_db).await?, before);
 
     server.stop().await?;
@@ -363,14 +366,23 @@ async fn a_server_of_the_version_before(test_db: &TestDb) -> Result<Started> {
     let waiting = Waiting::connect(&url, &options).await?;
     let db = connect_pools(options).await?;
     let began = Instant::now();
-    let other = &mut *db.body_pool.acquire().await?;
-    let mut lock = waiting.take(other, began, SHORT, Asks::Server).await?;
+    let own = {
+        let mut other = db.body_pool.acquire().await?;
+        waiting.own_session(&mut other).await?
+    };
+    let mut lock = own.take(began, SHORT, Asks::Server).await?;
     let writer = new_epoch(lock.conn(), began, SHORT).await?;
     Ok(Started { db, lock, writer })
 }
 
 /// A server can have lost its lock without knowing it. `zettel migrate` shuts it out before the tables change,
 /// as a server that starts does, and it hears so when it asks.
+///
+/// The old server asks for its right to write in `server_writer` while the newest migration has run and waits
+/// to be stored. So this needs a newest migration that leaves `server_writer` alone: one that alters it holds
+/// that table, and the old server is told that the database is busy and never that it is shut out. When such a
+/// migration comes, leave this database one migration earlier (`of_the_version_before`), or wait for the old
+/// server to be shut out only after the migrations are stored.
 #[tokio::test]
 async fn migrate_shuts_out_a_server_that_has_lost_its_lock_before_the_tables_change() -> Result<()>
 {
@@ -427,16 +439,22 @@ async fn migrate_changes_no_row_of_a_database_that_is_up_to_date() -> Result<()>
     test_db.close().await
 }
 
-/// Tables of a later version are not these, and it says so as a start does, also where it has nothing to apply.
+/// Tables of a later version are not these. It leaves all of them as they are, also where one of its own
+/// migrations is missing among them, and says what `zettel verify` says of such a database.
 #[tokio::test]
-async fn migrate_refuses_tables_of_a_later_version() -> Result<()> {
-    let test_db = TestDb::new().await?;
+async fn migrate_leaves_tables_of_a_later_version_alone() -> Result<()> {
+    let (test_db, _) = of_the_version_before().await?;
     let later =
         "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
                  VALUES (99991231000000, 'from the future', TRUE, '', 0)";
     test_db.run(later, &[]).await?;
+    let before = tables_and_writer(&test_db).await?;
     let refused = migrate_with(&test_db.url(), SHORT).await.err();
     let refused = format!("{:#}", refused.context("it took them for its own")?);
-    assert!(refused.contains("99991231000000"), "{refused}");
+    assert!(refused.contains("newer version of Zettel"), "{refused}");
+    let reference = include_str!("../../../../docs/configuration.md");
+    let printed = format!("Error: {refused}\n");
+    assert!(reference.contains(&printed), "{refused}");
+    assert_eq!(tables_and_writer(&test_db).await?, before);
     test_db.close().await
 }

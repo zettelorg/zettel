@@ -1,10 +1,11 @@
 //! The lock of the server, and what only its holder does: changing the tables.
 //!
 //! One server runs on a database, and it holds this lock for as long as it runs. `zettel migrate` asks for the
-//! same lock in the same way, so nobody changes the tables under a server that runs.
+//! same lock in the same way and holds it while it works, so nobody changes the tables under a server that runs.
+//! A lock that is held is therefore a server, or a `zettel migrate`.
 //!
 //! The migrations are in this module, and nothing outside it can run them. The one way to them is
-//! [`ServerLock::migrate`], and the one way to a [`ServerLock`] is [`Waiting::take`], which gives it once the
+//! [`ServerLock::migrate`], and the one way to a [`ServerLock`] is [`OwnSession::take`], which gives it once the
 //! lock is held.
 
 use std::fmt;
@@ -19,7 +20,7 @@ use tokio::time::Instant;
 use super::sessions::require_sessions;
 use super::writer::{Writer, stored_epoch};
 use crate::DbError;
-use crate::connect::{SIGN_OF_LIFE, connect_first, refuse_old_server};
+use crate::connect::{SIGN_OF_LIFE, Tables, connect_first, refuse_old_server, tables_of};
 
 /// "ZETTEL". The key is per database.
 const LOCK: i64 = 99_253_814_052_172;
@@ -61,7 +62,7 @@ const VANISHED: [(&str, u32); 4] = [
     ("tcp_user_timeout", 20_000),
 ];
 
-/// Who asks for the lock. Each is told in its own words what to do when a server keeps it.
+/// Who asks for the lock. Each is told in its own words what to do when somebody keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Asks {
     /// A server that starts.
@@ -71,16 +72,20 @@ pub(super) enum Asks {
 }
 
 impl Asks {
+    /// Whoever keeps the lock is a server, or a `zettel migrate` that has a long migration to apply, as the one
+    /// of a restore has. Nobody can tell which, so the words are right for both.
     fn refusal(self) -> &'static str {
         match self {
             Self::Server => {
-                "another Zettel server is running on this database. Stop it first: two servers would overwrite \
-                 what people type"
+                "another Zettel server is running on this database, or `zettel migrate` is at work in it. Stop \
+                 the server first, or wait for `zettel migrate` to end: two servers would overwrite what people \
+                 type"
             }
             Self::Migration => {
-                "a Zettel server is running on this database, and its tables must not change under it. Stop it \
-                 first. An update needs no more than that: the new version brings the database up to date when \
-                 it starts"
+                "a Zettel server is running on this database, or another `zettel migrate` is at work in it, and \
+                 the tables must not change under either. Stop the server first, or wait for the other one to \
+                 end. An update needs no more than that: the new version brings the database up to date when it \
+                 starts"
             }
         }
     }
@@ -103,39 +108,55 @@ impl Waiting {
         Ok(Self { conn, options })
     }
 
-    /// Waits for the lock until `patience` is over, counted from `began`, and says every now and then what for.
+    /// Makes sure that a lock which this connection takes is its own. Behind a pooler that gives each transaction
+    /// to another session it would be nobody's, so that is refused before anybody asks for it.
     ///
-    /// `other` is a second connection of the same program. Behind a pooler that gives each transaction to another
-    /// session the lock would be nobody's, so that is refused first.
+    /// `other` is a second connection of the same program, and is needed for this alone: whoever lent it has it
+    /// back before the lock is waited for.
     ///
     /// # Errors
     ///
-    /// Fails if a connection is not a session of its own, if Postgres is too old, and if a server has the lock
-    /// and keeps it: in the words of whoever `asks`.
-    pub(super) async fn take(
+    /// Fails if a connection is not a session of its own, and if Postgres is too old.
+    pub(super) async fn own_session(
         mut self,
         other: &mut PgConnection,
+    ) -> anyhow::Result<OwnSession> {
+        require_sessions(&mut self.conn, other).await?;
+        refuse_old_server(&mut self.conn).await?;
+        Ok(OwnSession(self))
+    }
+}
+
+/// A [`Waiting`] that is known to be a session of its own. Only it can ask for the lock.
+pub(super) struct OwnSession(Waiting);
+
+impl OwnSession {
+    /// Waits for the lock until `patience` is over, counted from `began`, and says every now and then what for.
+    ///
+    /// # Errors
+    ///
+    /// Fails if somebody else has the lock and keeps it: in the words of whoever `asks`.
+    pub(super) async fn take(
+        self,
         began: Instant,
         patience: Patience,
         asks: Asks,
     ) -> anyhow::Result<ServerLock> {
-        require_sessions(&mut self.conn, other).await?;
-        refuse_old_server(&mut self.conn).await?;
+        let Waiting { mut conn, options } = self.0;
         let mut said = began;
-        while !try_lock(&mut self.conn).await? {
+        while !try_lock(&mut conn).await? {
             if began.elapsed() >= patience.limit {
                 bail!(asks.refusal());
             }
             if said.elapsed() >= patience.say {
                 said = Instant::now();
-                tracing::warn!("waiting for another server on this database to stop");
+                tracing::warn!(
+                    "waiting for another server on this database to stop, or for `zettel migrate` to end"
+                );
             }
             tokio::time::sleep(patience.ask).await;
         }
-        Ok(ServerLock {
-            conn: self.conn,
-            options: self.options,
-        })
+        Ok(ServerLock { conn, options })
     }
 }
 
@@ -177,22 +198,14 @@ impl ServerLock {
         &mut self.conn
     }
 
-    /// Whether a migration of this version is not applied yet, so that [`ServerLock::migrate`] would change a
-    /// table. Nobody else applies one while this session has the lock, so the answer stays true that long.
+    /// Which version the tables are of, so whether [`ServerLock::migrate`] would change one. Nobody else applies
+    /// a migration while this session has the lock, so the answer stays true that long.
     ///
     /// # Errors
     ///
     /// Fails if Postgres does not answer.
-    pub(super) async fn is_behind(&mut self) -> anyhow::Result<bool> {
-        let has_any = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL");
-        let has_any: bool = has_any.fetch_one(&mut self.conn).await?;
-        if !has_any {
-            return Ok(true);
-        }
-        let applied = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success");
-        let applied: Vec<i64> = applied.fetch_all(&mut self.conn).await?;
-        let known = known_migrations();
-        Ok(known.iter().any(|(one, _)| !applied.contains(one)))
+    pub(super) async fn tables(&mut self) -> anyhow::Result<Tables> {
+        tables_of(&mut self.conn).await
     }
 
     /// Applies every pending migration, on the connection that holds the lock.

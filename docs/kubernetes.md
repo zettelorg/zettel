@@ -245,7 +245,7 @@ sed -e "s|ZETTEL_DATE|2026-12-26-031500|" -e "s|ZETTEL_IMAGE|$(kubectl get deplo
   kubectl delete job zettel-restore-2026-12-26-031500
 ```
 
-At the end it says which backup is in its place. If two of these run at once, the one that is done last changes nothing and says so. Only then start Zettel again:
+At the end it says which backup is in its place. If two of these run at once, one of them changes nothing and says so: the one that is done last, or the one that finds the other at work. Only then start Zettel again:
 
 ```sh
 kubectl scale deployment zettel --replicas 1
@@ -293,18 +293,18 @@ kubectl describe pod --selector app.kubernetes.io/name=zettel
 kubectl logs deployment/zettel --tail 20
 ```
 
-| It says                                                          | which means                                                                                             |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `ZETTEL_PUBLIC_URL is missing` (Helm)                            | The address is not in your values.                                                                      |
-| `ErrImagePull`, `ImagePullBackOff`                               | The image is not public yet: [step 1](#1-whether-you-need-an-account). Or there is no way to `ghcr.io`. |
-| `CreateContainerConfigError`, `secret "zettel-db-app" not found` | There is no Secret with the address of the database.                                                    |
-| `DATABASE_URL does not lead to Postgres itself`                  | There is a pooler in between that shares sessions.                                                      |
-| `ZETTEL_PUBLIC_URL must be set`                                  | The same, without the chart.                                                                            |
-| `asks for TLS`                                                   | The address of the database has `sslmode=require` or more. Zettel cannot do that yet.                   |
-| `nothing answers at`                                             | Postgres does not run there, or a NetworkPolicy is in between.                                          |
-| `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                       |
-| `another Zettel server is running on this database`              | Another one is still there. After the loss of a machine it can take a moment until Postgres notices.    |
-| `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                                  |
+| It says                                                          | which means                                                                                                                                        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ZETTEL_PUBLIC_URL is missing` (Helm)                            | The address is not in your values.                                                                                                                 |
+| `ErrImagePull`, `ImagePullBackOff`                               | The image is not public yet: [step 1](#1-whether-you-need-an-account). Or there is no way to `ghcr.io`.                                            |
+| `CreateContainerConfigError`, `secret "zettel-db-app" not found` | There is no Secret with the address of the database.                                                                                               |
+| `DATABASE_URL does not lead to Postgres itself`                  | There is a pooler in between that shares sessions.                                                                                                 |
+| `ZETTEL_PUBLIC_URL must be set`                                  | The same, without the chart.                                                                                                                       |
+| `asks for TLS`                                                   | The address of the database has `sslmode=require` or more. Zettel cannot do that yet.                                                              |
+| `nothing answers at`                                             | Postgres does not run there, or a NetworkPolicy is in between.                                                                                     |
+| `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                                                                  |
+| `another Zettel server is running on this database`              | Another one is still there, or a restore is bringing a backup up to date. After the loss of a machine it can take a moment until Postgres notices. |
+| `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                                                                             |
 
 ## Remove it
 

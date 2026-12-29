@@ -51,7 +51,7 @@ async fn whoever_migrates_beside_a_server_is_told_and_changes_nothing() -> Resul
     let reference = include_str!("../../../../docs/configuration.md");
     assert!(reference.contains(said.context("no reason")?), "{log}");
     assert!(
-        log.contains("Stop it first") && !log.contains("up to date."),
+        log.contains("Stop the server first") && !log.contains("up to date."),
         "{log}"
     );
     assert_eq!(stage.db.texts(TABLES_AND_WRITER, &[]).await?, before);
