@@ -157,6 +157,10 @@ mise, run `mise x -- lefthook install` once.
 - The server needs `DATABASE_URL` (Postgres) at startup and applies pending migrations then.
   `dev:server` defaults it to the `dev:db` container, and `ZETTEL_PUBLIC_URL` to the Vite address.
   `gen` never touches a database. A variable the server cannot read stops it at startup.
+- Only whoever holds the lock of the server changes the tables. The migrations are in
+  `crates/db/src/body/lock.rs`, and `ServerLock::migrate` is the one way to run them: the start of a
+  server and `zettel migrate` both get their `ServerLock` from `OwnSession::take`. So a lock that is held is
+  a server, or a `zettel migrate` at work. Which migrations a database has is asked in one place (`tables_of`).
 - SQL goes in `crates/db`, with a test in the one test binary `crates/db/tests/db/`. A test in a
   crate without `sqlx` uses `TestDb::run` and `TestDb::texts`.
 - `crates/db/tests/catalog.rs` checks the schema itself: a new table has to be listed there by kind,

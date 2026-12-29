@@ -64,8 +64,9 @@ check_backup() {
   return 1
 }
 
-# zettel_runs PSQL-ARG...: whether a server uses this database. It holds a lock for as long as it runs. Also true if
-# nobody can say.
+# zettel_runs PSQL-ARG...: whether a server uses this database, or `zettel migrate` is at work in it. Both hold the same
+# lock: a server for as long as it runs, the other one while it brings the tables up to date, as a restore has it do.
+# Also true if nobody can say.
 zettel_runs() {
   # The number is that of `ServerLock` in crates/db.
   locks=$(in_db psql "$@" --tuples-only --no-align --command "SELECT count(*) FROM pg_locks
