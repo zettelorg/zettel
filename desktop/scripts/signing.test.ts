@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import {
   askedOn,
   CERTIFICATE,
+  emptyOnes,
   isRefused,
   isRelease,
   levelOf,
@@ -204,4 +205,27 @@ it("reads the names that electron-builder reads", () => {
     "APPLE_API_ISSUER",
   ]);
   expect(Object.keys(SECRETS)).toEqual([...CERTIFICATE, ...NOTARY]);
+});
+
+const names = Object.keys(SECRETS);
+const allEmpty = Object.fromEntries(names.map((name) => [name, ""]));
+
+it("names every secret that is there and empty, which the builder would read as set", () => {
+  expect(emptyOnes(allEmpty).sort()).toEqual([...names].sort());
+});
+
+it("names no secret that is set, and none that is not there", () => {
+  expect(emptyOnes({ ...certificate, ...notary })).toEqual([]);
+  expect(emptyOnes({})).toEqual([]);
+  expect(emptyOnes({ ...certificate, APPLE_API_KEY: "" })).toEqual(["APPLE_API_KEY"]);
+});
+
+it("leaves the builder what was decided about: without the empty ones, unsigned is nothing at all", () => {
+  expect(signingFrom(allEmpty, { signer: null, release: true })).toEqual({ kind: "unsigned" });
+  const seen = Object.fromEntries(
+    Object.entries(allEmpty).filter(
+      ([name]) => !emptyOnes(allEmpty).some((empty) => empty === name),
+    ),
+  );
+  expect(seen).toEqual({});
 });

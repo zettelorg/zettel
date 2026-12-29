@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
 
 import { configuration, packagesOf } from "./packaging.ts";
-import { askedOn, isRefused, levelOf, noticeFor, refusal } from "./signing.ts";
+import { askedOn, emptyOnes, isRefused, levelOf, noticeFor, refusal } from "./signing.ts";
 import { DESKTOP, system, version } from "./steps.ts";
 
 const PACKAGES = /\.(?:AppImage|deb|dmg|exe)$/;
@@ -43,6 +43,10 @@ if (isRefused(asked)) {
   if (process.env["GITHUB_ACTIONS"] === "true")
     process.stdout.write(`::error title=macOS::${words}\n`);
   throw new Error(words);
+}
+// A secret that is not set comes as an empty value, which electron-builder would read as set.
+for (const name of emptyOnes(process.env)) {
+  Reflect.deleteProperty(process.env, name);
 }
 const signing = asked.kind;
 // In a pull request electron-builder signs nothing unless it is told to, not even as nobody (`-`), and the

@@ -115,6 +115,17 @@ function without(env: Environment, names: readonly Name[]): Asked {
   return { kind: "incomplete", missing };
 }
 
+/**
+ * The names of electron-builder that are there and empty. A workflow gives a secret that is not set as an
+ * empty value, and that is no secret here (`share`). electron-builder reads a name that is there as set,
+ * however empty: an empty `CSC_LINK` is to it the path of a certificate, which is the folder it runs in,
+ * and the build ends. So whoever builds takes these names away first (`package.ts`), and the builder sees
+ * what was decided about.
+ */
+export function emptyOnes(env: Environment): Name[] {
+  return [...CERTIFICATE, ...NOTARY].filter((name) => env[name] === "");
+}
+
 /** With no secret at all: unsigned, but for the release of an app that somebody signs. */
 function unsigned({ signer, release }: Wanted): Asked {
   return signer !== null && release
