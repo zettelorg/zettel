@@ -155,6 +155,10 @@ async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() 
     );
     assert_eq!(*signals.try_recv()?, Committed::Resync);
     assert!(workspace_name(&db, id).await.is_err(), "it landed already");
+    assert!(
+        signals.try_recv().is_err(),
+        "it resynced again before it landed"
+    );
     test_db.open_door().await?;
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(workspace_name(&db, id).await?, "Work");
@@ -196,6 +200,10 @@ async fn a_stalled_commit_without_the_lock_resyncs_again_only_when_it_lands() ->
         found.fetch_one(&db.pool).await
     };
     assert!(!is_stored().await?, "it landed already");
+    assert!(
+        signals.try_recv().is_err(),
+        "it resynced again before it landed"
+    );
     test_db.open_door().await?;
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert!(is_stored().await?);
