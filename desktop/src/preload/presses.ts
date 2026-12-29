@@ -59,8 +59,8 @@ export function pressedOn(event: Pressing): Pressed | null {
 }
 
 /**
- * Whether an event says that the browser took a press back from the page: a finger that scrolls, a link
- * that is dragged. The link under that press is not followed.
+ * Whether an event says that the browser took a press back from the page, as for a finger that scrolls.
+ * The link under that press is not followed.
  */
 export function takenBackOn(event: Pressing): boolean {
   return event.isTrusted && isTakenBack(event.type, event.pointerType);

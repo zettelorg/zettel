@@ -74,7 +74,7 @@ export class Inputs {
   }
 
   /**
-   * The page says that the browser took its press back, to scroll or to drag: no click comes of it. The
+   * The page says that the browser took its press back, as for a finger that scrolls: no click comes of it. The
    * press stays the page's, and the link that it was on is nobody's to follow. This takes a link away and
    * gives nothing, so the page is believed without a second witness.
    */

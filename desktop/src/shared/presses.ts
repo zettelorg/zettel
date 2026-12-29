@@ -48,8 +48,8 @@ export function isSeen(type: string): boolean {
 
 /**
  * What the page hears when a press that it heard in one of these ways is taken back: the browser takes a
- * pointer for itself after it went down, to scroll, to zoom or to drag what is under it, and no click
- * comes of that press. A key is not taken back.
+ * pointer for itself after it went down, as for a finger that scrolls the page, and no click comes of
+ * that press. A key is not taken back.
  *
  * The link that the pointer went down on is then nobody's to follow, and the page says so
  * (`main/inputs.ts`, `tookBack`). Of this the page is the one witness: its word alone is taken, since all
