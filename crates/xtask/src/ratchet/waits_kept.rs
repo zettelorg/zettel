@@ -16,24 +16,9 @@ pub(super) const ALLOWED: &[Frozen] = &[Frozen {
 /// wait is, and after the colon what could stand in for it.
 pub(super) const OWED: &[Frozen] = &[
     Frozen {
-        key: "crates/cli/tests/cli/export.rs",
-        value: 1,
-        reason: "looks every 10 ms for the new file beside a program that runs: `until` in a select with the program",
-    },
-    Frozen {
-        key: "crates/cli/tests/cli/mcp.rs",
-        value: 1,
-        reason: "100 ms to see that nothing more is printed: wait for the program to end and read all of its output",
-    },
-    Frozen {
         key: "crates/cli/tests/cli/places.rs",
         value: 1,
-        reason: "1.5 s to see that a second ztl still waits for the lock of the file: nothing says that it waits",
-    },
-    Frozen {
-        key: "crates/cli/tests/cli/support.rs",
-        value: 1,
-        reason: "looks every 5 ms whether the program in the terminal has ended, with a deadline: `wait_until`",
+        reason: "1.5 s to see that a second ztl still waits for the lock of the file: it says that it waits, but nothing says that it still does afterwards",
     },
     Frozen {
         key: "crates/db/tests/db/body/full_disk.rs",
@@ -49,11 +34,6 @@ pub(super) const OWED: &[Frozen] = &[
         key: "crates/db/tests/db/body/storm/work.rs",
         value: 1,
         reason: "a reader of the storm holds what it read for a pause from the case",
-    },
-    Frozen {
-        key: "crates/db/tests/db/tenancy/activity.rs",
-        value: 1,
-        reason: "300 ms to see that nothing more is counted: close the handle that counts, and look then",
     },
     Frozen {
         key: "crates/e2e/src/wire.rs",
@@ -113,7 +93,7 @@ pub(super) const OWED: &[Frozen] = &[
     Frozen {
         key: "crates/e2e/tests/journeys/writing/writer.rs",
         value: 2,
-        reason: "asks for the versions again after 50 ms while there are none, and up to 6 ms from the round before what happens to the server",
+        reason: "asks for the versions again after 50 ms while there are none, with the typed error of a call that `until` does not keep, and up to 6 ms from the round before what happens to the server",
     },
     Frozen {
         key: "crates/fetch-mock/src/lib.rs",
@@ -123,12 +103,7 @@ pub(super) const OWED: &[Frozen] = &[
     Frozen {
         key: "crates/index/src/damage_tests.rs",
         value: 2,
-        reason: "a disk on which every step of joining files takes 20 ms, and 200 ms to see that no step follows: the fake disk can count its steps and hold one",
-    },
-    Frozen {
-        key: "crates/mcp/src/serve_tests.rs",
-        value: 2,
-        reason: "a handler that takes 200 ms, and 300 ms to see that it did not go on: a handler that the test holds, and its end",
+        reason: "a disk on which every step of joining files takes 20 ms, and 200 ms to see that no step follows: nothing outside tantivy says that files are still being joined, and a step that is held would hold the drop that waits for it",
     },
     Frozen {
         key: "crates/oidc-mock/src/endpoints.rs",
@@ -144,11 +119,6 @@ pub(super) const OWED: &[Frozen] = &[
         key: "crates/oidc/src/http_tests.rs",
         value: 1,
         reason: "a pipe that gives the certificates after 2 s of real time, on a thread: a channel that the test answers on",
-    },
-    Frozen {
-        key: "crates/server/src/cleanup.rs",
-        value: 1,
-        reason: "half of the first pause of the cleaner, to see that nothing is removed before it: a stopped clock, if the database were not asked meanwhile",
     },
     Frozen {
         key: "crates/server/src/collab/tests/sockets/greedy.rs",
@@ -174,21 +144,6 @@ pub(super) const OWED: &[Frozen] = &[
         key: "crates/server/tests/http/http_rules/once.rs",
         value: 2,
         reason: "0.8 s and 1.2 s between a request and the end of what keeps its page from being saved or opened: the request waits there without a lock, and nothing outside the server says that it has come so far",
-    },
-    Frozen {
-        key: "crates/server/tests/http/search/mod.rs",
-        value: 1,
-        reason: "looks every 25 ms with a deadline of its own, which is longer than `patience` on this machine: `until`, once that is seen to be enough",
-    },
-    Frozen {
-        key: "crates/test-support/src/container.rs",
-        value: 1,
-        reason: "the watcher of the container looks now and then whether nextest has ended: it could wait for the process",
-    },
-    Frozen {
-        key: "crates/test-support/src/own_postgres.rs",
-        value: 1,
-        reason: "connects again every 50 ms until Postgres is back, with a deadline of its own: `until`",
     },
     Frozen {
         key: "web/e2e/blocks-html-walls.ts",

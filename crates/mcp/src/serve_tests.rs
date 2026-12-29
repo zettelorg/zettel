@@ -6,6 +6,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::get;
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 use tower::ServiceExt as _;
 use zettel_api::TokenScope;
 
@@ -349,33 +350,56 @@ async fn a_request_that_is_too_large_is_refused() {
     }
 }
 
+/// Says that a call is over, whether it has answered or was dropped.
+struct Over(Arc<Semaphore>);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.add_permits(1);
+    }
+}
+
 /// `rmcp` runs a call in a task of its own, which goes on for nobody.
 #[tokio::test]
 async fn a_client_that_leaves_stops_its_call() {
     for era in ERAS {
-        let (began, wrote) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let wrote = Arc::new(AtomicU32::new(0));
+        // A call says that it began, waits at the door, writes, and says that it is over.
+        let [began, door, over] = [0; 3].map(|permits| Arc::new(Semaphore::new(permits)));
         let slow = {
-            let (began, wrote) = (began.clone(), wrote.clone());
+            let (wrote, began) = (wrote.clone(), began.clone());
+            let (door, over) = (door.clone(), over.clone());
             move || {
-                let (began, wrote) = (began.clone(), wrote.clone());
+                let (wrote, began) = (wrote.clone(), began.clone());
+                let (door, over) = (door.clone(), over.clone());
                 async move {
-                    began.fetch_add(1, SeqCst);
-                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    began.add_permits(1);
+                    let _over = Over(over);
+                    door.acquire().await.unwrap().forget();
                     wrote.fetch_add(1, SeqCst);
                     json!([])
                 }
             }
         };
         let app = endpoint(api(slow), caller(TokenScope::Read));
-        let left = tokio::time::timeout(
-            Duration::from_millis(50),
-            app.clone().oneshot(call(era, "list_groups")),
-        );
-        assert!(left.await.is_err(), "it did not wait");
-        assert_eq!(began.load(SeqCst), 1);
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        let patience = Duration::from_secs(30);
+        let leaves = async {
+            let mut asking = Box::pin(app.clone().oneshot(call(era, "list_groups")));
+            tokio::select! {
+                answer = &mut asking => panic!("it did not wait: {:?}", answer.map(|answer| answer.status())),
+                began = began.acquire() => began.unwrap().forget(),
+            }
+        };
+        tokio::time::timeout(patience, leaves).await.unwrap();
+        // Nobody waits for the answer now, so the call ends where it is.
+        let ended = tokio::time::timeout(patience, over.acquire()).await;
+        ended
+            .unwrap_or_else(|_| panic!("{era:?}: it went on"))
+            .unwrap()
+            .forget();
         assert_eq!(wrote.load(SeqCst), 0, "{era:?}: it went on");
         // Whoever stays gets the answer.
+        door.add_permits(1);
         assert_eq!(
             result(&app, call(era, "list_groups")).await["isError"],
             false
