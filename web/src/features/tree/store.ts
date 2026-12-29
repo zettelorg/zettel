@@ -2,13 +2,13 @@ import { PATIENCE } from "@/lib/patience";
 import type { PageId, PageNode, Space } from "@/api/types";
 
 import { readTree, type TreeSource } from "./load";
-import { allOf, asError, isWorthAnotherTry, type Loading } from "./reading";
+import { allOf, asError, isWorthAnotherTry, readOver, type Loading } from "./reading";
 import { buildTree, patchTree, type Tree } from "./model";
 import { Held } from "./held";
 import { applyPending, type PendingOp } from "./pending";
 import { SpacesKept } from "./spaces-kept";
 import { Tickets, type Ticket } from "./sync";
-import { Wanted } from "./wanted";
+import { Wanted, withoutRows } from "./wanted";
 import {
   loading,
   type Retry,
@@ -84,9 +84,9 @@ export class TreeStore {
     };
   }
 
-  /** What the server said, without the pending changes. */
+  /** What the server said of the tree, without the pending changes and the rows that are held. */
   snapshot(): TreeSnapshot {
-    return { pages: [...this.#base.byId.values()], complete: this.#complete };
+    return { pages: withoutRows(this.#base), complete: this.#complete };
   }
 
   /** Shows a tree and spaces that were saved earlier, until the server has answered. */
@@ -177,18 +177,13 @@ export class TreeStore {
   }
 
   /**
-   * A screen shows this page, so the tree holds it and the pages above it until the result is
-   * called, also a row of a database, which no reading of the tree brings. They are asked for.
+   * A screen shows this page, so the tree holds it and the pages above it, also a row of a
+   * database, which no reading of the tree brings. They are asked for, and stay when the result
+   * is called: only what is gone for the reader leaves the tree.
    */
   want(id: PageId): () => void {
     this.#ask(this.#wanted.add(id, this.#base));
-    return () => {
-      const rows = this.#wanted.drop(id, this.#base);
-      if (rows.length === 0) return;
-      this.#base = patchTree(this.#base, [], rows);
-      this.#hooks.saved();
-      this.#changed();
-    };
+    return () => this.#wanted.drop(id);
   }
 
   /** Asks for pages that a screen needs and that no reading of the tree brings. */
@@ -359,13 +354,8 @@ export class TreeStore {
    * was heard of while the parts were read stays as it is known now.
    */
   #swap(loading: Loading, pages: readonly PageNode[], complete: boolean): void {
-    const byId = new Map(pages.map((page) => [page.id, page]));
-    for (const id of loading.ticket.stale) {
-      const known = this.#base.byId.get(id);
-      if (known === undefined) byId.delete(id);
-      else byId.set(id, known);
-    }
-    // A row that is open is in no reading of the tree: it stays, and is asked for again.
+    const byId = readOver(this.#base.byId, pages, loading.ticket.stale);
+    // A row that the tree holds is in no reading of the tree: it stays, and is asked for again.
     const rows = this.#wanted.keep(byId, this.#base);
     const gone = [...this.#base.byId.keys()].filter((id) => !byId.has(id));
     const come = this.#loaded ? [...byId.keys()].filter((id) => !this.#base.byId.has(id)) : [];

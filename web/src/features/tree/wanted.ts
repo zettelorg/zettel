@@ -8,8 +8,12 @@ type NodeOf = (id: PageId) => PageNode | undefined;
 /**
  * The pages that a screen shows now and that the tree has to hold for it. The server leaves the
  * rows of a database out of the tree, because there may be a hundred thousand, so the tree asks
- * for the one that is open by itself and keeps no other. It does the same for a row above an open
- * page: a page below a row comes with the tree, and what says where it is has that row in it.
+ * for the one that is open by itself. It does the same for a row above an open page: a page
+ * below a row comes with the tree, and what says where it is has that row in it.
+ *
+ * A row that came this way stays in the tree when its screen closes, and is kept as any page is.
+ * Whatever leaves the tree is gone for the reader, which a row that was closed is not: lists of
+ * favourites and of answers that are kept drop what is gone.
  */
 export class Wanted {
   /** How many screens want each page. */
@@ -23,23 +27,16 @@ export class Wanted {
     return this.missing(tree);
   }
 
-  /**
-   * One screen wants it no longer. Gives the rows that the tree held for that screen alone, which
-   * leave the tree now.
-   */
-  drop(id: PageId, tree: Tree): PageId[] {
+  /** One screen wants it no longer. */
+  drop(id: PageId): void {
     const left = (this.#pages.get(id) ?? 1) - 1;
     if (left > 0) {
       this.#pages.set(id, left);
-      return [];
+      return;
     }
-    const nodeOf: NodeOf = (page) => tree.byId.get(page);
-    const mine = upFrom(id, nodeOf);
     this.#pages.delete(id);
     // Whoever wants it next asks for what did not come.
     this.#asked.clear();
-    const held = this.#held(nodeOf);
-    return mine.filter((page) => !held.has(page) && isRowIn(tree, page));
   }
 
   /** What `tree` lacks of the wanted pages and of the pages above them, and was not asked for yet. */
@@ -51,12 +48,13 @@ export class Wanted {
   }
 
   /**
-   * What a reading of the whole tree did not bring of the pages that are held, which is every row
-   * among them. Those that `tree` has are put into `read`, so that they stay, and all are to be
-   * asked for.
+   * What a reading of the whole tree did not bring of the pages that are wanted and of the rows
+   * that `tree` holds. Those that `tree` has are put into `read`, so that they stay, and all are
+   * to be asked for: the answer says which of them are gone.
    */
   keep(read: Map<PageId, PageNode>, tree: Tree): PageId[] {
     const held = this.#held((id) => read.get(id) ?? tree.byId.get(id));
+    for (const id of tree.byId.keys()) if (isRowIn(tree, id)) held.add(id);
     const rows = [...held].filter((id) => !read.has(id));
     this.#asked.clear();
     for (const id of rows) {
@@ -68,14 +66,16 @@ export class Wanted {
   }
 
   /**
-   * Of the pages an answer brought, those that belong in `tree`: every page but a row that is not
-   * held for a screen. An event names a row like any page, and the tree would fill with them.
+   * Of the pages an answer brought, those that belong in `tree`: every page but a row that the
+   * tree does not have and no screen wants. An event names a row like any page, and the tree
+   * would fill with them. A page of the tree that is a row now, moved into a database, stays.
    */
   sift(pages: readonly PageNode[], tree: Tree): readonly PageNode[] {
     const brought = new Map(pages.map((page) => [page.id, page]));
     const nodeOf: NodeOf = (id) => brought.get(id) ?? tree.byId.get(id);
     const held = this.#held(nodeOf);
-    return pages.filter((page) => held.has(page.id) || !isRow(page, (id) => nodeOf(id)?.kind));
+    const stays = ({ id }: PageNode) => tree.byId.has(id) || held.has(id);
+    return pages.filter((page) => stays(page) || !isRow(page, (id) => nodeOf(id)?.kind));
   }
 
   /** The wanted pages and every page above one of them, as far as `nodeOf` says what is above. */
@@ -108,4 +108,12 @@ function isRow(page: PageNode, kindOf: (id: PageId) => PageNode["kind"] | undefi
 function isRowIn(tree: Tree, id: PageId): boolean {
   const page = tree.byId.get(id);
   return page !== undefined && isRow(page, (parent) => tree.byId.get(parent)?.kind);
+}
+
+/**
+ * The pages of `tree` as a reading of the tree gives them: without the rows. They are what is
+ * saved for the next visit, which asks for the row that it shows.
+ */
+export function withoutRows(tree: Tree): PageNode[] {
+  return [...tree.byId.values()].filter((page) => !isRowIn(tree, page.id));
 }

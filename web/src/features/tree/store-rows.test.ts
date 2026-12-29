@@ -85,19 +85,47 @@ describe("the rows of a database", () => {
     expect(hooks.gone).toHaveBeenCalledWith([page(5)]);
   });
 
-  it("the one that was open leaves the tree, and nothing of it is forgotten", async () => {
-    const { store, pages, hooks, views } = await loadedWith(database);
+  // What leaves the tree is gone for the reader, and a row that was closed is not: its place among
+  // the favourites and the recent pages stays.
+  it("the one that was open stays when its screen closes, until it is gone for the reader", async () => {
+    const { store, parts, pages, hooks } = await loadedWith(database);
     const unwant = store.want(page(5));
-    const second = store.want(page(5));
     await pages[0]?.answer([row(5)]);
-
     unwant();
     expect(store.view().tree.byId.has(page(5))).toBe(true);
-    views.length = 0;
-    second();
+
+    store.changed([page(5)]);
+    await pages[1]?.answer([row(5, "Renamed")]);
+    expect(store.view().tree.byId.get(page(5))?.title).toBe("Renamed");
+
+    // A reading of the tree does not bring it: it is asked for, and stays.
+    store.reload();
+    await parts[1]?.answer(aPart([database]));
+    expect(pages[2]?.question).toEqual([page(5)]);
+    await pages[2]?.answer([row(5, "Renamed")]);
+    expect(store.view().tree.byId.has(page(5))).toBe(true);
+    expect(hooks.gone).not.toHaveBeenCalled();
+
+    store.changed([page(5)]);
+    await pages[3]?.answer([]);
     expect(store.view().tree.byId.has(page(5))).toBe(false);
-    expect(views).toHaveLength(1);
-    // The row is still there for the reader: its place among the recent pages stays.
+    expect(hooks.gone).toHaveBeenCalledWith([page(5)]);
+  });
+
+  it("is not saved with the tree: the next visit asks for the one that it shows", async () => {
+    const { store, pages } = await loadedWith(database, aChild(7, 5));
+    store.want(page(7));
+    await pages[0]?.answer([row(5)]);
+    expect(store.snapshot().pages.map(({ id }) => id)).toEqual([page(1), page(7)]);
+  });
+
+  it("a page that is moved into a database stays as its row, and nothing of it is forgotten", async () => {
+    const { store, pages, hooks } = await loadedWith(database, aNode(2));
+    store.changed([page(2)]);
+    await pages[0]?.answer([aChild(2, 1)]);
+    const { tree } = store.view();
+    expect(tree.ancestors(page(2))).toEqual([database]);
+    expect(tree.childrenOf(inPage(1))).toEqual([]);
     expect(hooks.gone).not.toHaveBeenCalled();
   });
 
@@ -121,27 +149,14 @@ describe("the rows of a database", () => {
     expect(store.view().tree.ancestors(page(7))).toEqual([database, row(5)]);
     expect(pages).toHaveLength(1);
 
-    // An event about the row keeps it, and a reading of the tree asks for it again.
+    // An event about the row keeps it.
     store.changed([page(5)]);
     await pages[1]?.answer([row(5, "Renamed")]);
     expect(store.view().tree.byId.get(page(5))?.title).toBe("Renamed");
 
     unwant();
-    const { tree } = store.view();
-    expect(tree.byId.has(page(5))).toBe(false);
-    expect(tree.byId.has(page(7))).toBe(true);
+    expect(store.view().tree.ancestors(page(7))).toHaveLength(2);
     expect(hooks.gone).not.toHaveBeenCalled();
-  });
-
-  it("a row is held as long as one screen shows it or a page below it", async () => {
-    const { store, pages } = await loadedWith(database, aChild(7, 5));
-    const page7 = store.want(page(7));
-    const row5 = store.want(page(5));
-    await pages[0]?.answer([row(5)]);
-    row5();
-    expect(store.view().tree.byId.has(page(5))).toBe(true);
-    page7();
-    expect(store.view().tree.byId.has(page(5))).toBe(false);
   });
 
   it("a row that is open brings the row above its database", async () => {
