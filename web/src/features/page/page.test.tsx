@@ -6,7 +6,18 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { holdClock, passes, pause } from "@/test/rest";
 
-import { addressOf, edited, editing, open, P, plan, roadmap, serve, titleField } from "./testing";
+import {
+  addressOf,
+  edited,
+  editing,
+  open,
+  P,
+  plan,
+  roadmap,
+  serve,
+  titleField,
+  W,
+} from "./testing";
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 
@@ -99,6 +110,33 @@ describe("typing a title", () => {
     for (let turn = 0; turn < 20 && served.titles().length === 0; turn += 1) await pause(0);
     expect(served.titles()).toEqual(["Plan B"]);
     expect(field).toHaveValue("Plan B");
+  });
+
+  it("keeps a space that is typed before the tree has heard of the title before it", async () => {
+    const served = serve();
+    const asked = deferred();
+    served.api.mock({
+      [`PATCH ${P}`]: ({ body }) => {
+        const next = edited(served.now(plan), body);
+        served.change(next);
+        // The workspace's own connection is faster than the answer: the tree asks for the page.
+        served.say({ type: "pages_changed", page_ids: [next.node.id] });
+        return next;
+      },
+      [`GET ${W}/pages`]: async () => {
+        await asked.promise;
+        return [served.now(plan).node];
+      },
+    });
+    const { user } = await open(addressOf(plan.node), served);
+    const field = await titleField();
+    await user.type(field, " B");
+    // Once for the event, and once more for the answer, which may be older: the title is saved.
+    await waitFor(() => expect(served.api.calls(`GET ${W}/pages`)).toHaveLength(2));
+    await user.type(field, " ");
+    asked.resolve();
+    expect(await screen.findByRole("treeitem", { name: "Plan B" })).toBeInTheDocument();
+    expect(field).toHaveValue("Plan B ");
   });
 
   it("sends nothing while an input method composes, and sends when it is done", async () => {
