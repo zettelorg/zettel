@@ -236,16 +236,20 @@ async fn a_client_that_answers_no_ping_is_gone() -> Result<()> {
     let mut asleep = rig.ready(&rig.world.a.member).await?;
     let mut awake = rig.ready(&rig.world.a.owner).await?;
     assert_eq!(rig.sockets(), 2);
-    // Reading is what answers the pings, and only one of them does it, until the server has one socket left.
-    let given_up =
+    // Reading is what answers the pings, and only one of them does it, until the server has one socket left. Only
+    // then is the other one read, and all that it is told is that the connection is gone. That takes the second
+    // which the server gives it, and the one that answers goes on answering meanwhile.
+    let lost = async {
         zettel_test_support::until("the one that says nothing is given up", async || {
             Ok(rig.sockets() == 1)
-        });
+        })
+        .await?;
+        asleep.next().await
+    };
     tokio::select! {
         heard = awake.next() => anyhow::bail!("the one that answers was told {heard:?}"),
-        given_up = given_up => given_up?,
+        lost = lost => assert_eq!(lost?, Heard::Lost),
     }
-    assert_eq!(asleep.next().await?, Heard::Lost);
     rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
     awake.hears(WorkspaceEvent::WorkspaceChanged).await?;
     rig.close().await
