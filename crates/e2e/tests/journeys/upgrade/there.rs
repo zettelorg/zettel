@@ -7,12 +7,12 @@ use std::pin::Pin;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    AiAgreement, AiKeyState, AiOverview, AiStanding, Block, BlockContent, CommentSaid, FileList,
-    Import, ImportStatus, Inline, KeptVersion, LinkPreviewList, LinkPreviewState, LoginRequest,
-    MarkdownBody, Me, PageBody, PageId, PageList, PreviewTitle, PublicBlock, PublicContent,
-    PublicInline, PublicPage, SearchRequest, SearchResponse, SearchSort, SessionKind, Tag,
-    ThreadList, ThreadWithComments, Typing, VersionList, VersionMarkdown, VersionName,
-    WorkspaceRole,
+    AiAgreement, AiKeyState, AiOverview, AiStanding, Block, BlockContent, Comment, CommentInput,
+    CommentSaid, FileList, Import, ImportStatus, Inline, KeptVersion, LinkPreviewList,
+    LinkPreviewState, LoginRequest, MarkdownBody, Me, NotificationAbout, NotificationList,
+    PageBody, PageId, PageList, PreviewTitle, PublicBlock, PublicContent, PublicInline, PublicPage,
+    SearchRequest, SearchResponse, SearchSort, SessionKind, Tag, ThreadList, ThreadWithComments,
+    Typing, Unread, VersionList, VersionMarkdown, VersionName, WorkspaceRole,
 };
 use zettel_e2e::{Member, Person, Server, Site, shipped, typed, until};
 use zettel_test_support::TestDb;
@@ -97,12 +97,13 @@ impl<'a> There<'a> {
     /// Every check with what it is about and the first data file that has it: an older file is not asked, since
     /// it never gets those rows. All the others run, so that one run says everything that is gone.
     pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
-        let checks: [(Shipped, &str, Check<'_>); 15] = [
+        let checks: [(Shipped, &str, Check<'_>); 16] = [
             (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
             (Shipped::V0_1, "its history", Box::pin(self.history())),
             (Shipped::V0_1, "its file", Box::pin(self.file())),
             (Shipped::V0_1, "its tag", Box::pin(self.tag())),
             (Shipped::V0_1, "the comments", Box::pin(self.comments())),
+            (Shipped::V0_1, "an empty inbox", Box::pin(self.inbox())),
             (
                 Shipped::V0_1,
                 "the public link",
@@ -228,6 +229,58 @@ impl<'a> There<'a> {
             [question, answer].map(|line| line.try_into().map(|text| CommentSaid::Text { text }));
         let [question, answer] = expected;
         ensure!(said == [&question?, &answer?], "{said:?}");
+        Ok(())
+    }
+
+    /// **Nobody is told of a comment from before the upgrade.** A notification is made when a comment is written
+    /// or changed, and no migration makes one: whoever wrote in the thread of the older server, and whoever
+    /// made its page, has an inbox with nothing in it.
+    async fn inbox(&self) -> Result<()> {
+        for (who, name) in [
+            (&self.owner, "the owner"),
+            (&self.member, "the member"),
+            (&self.guest, "the guest"),
+        ] {
+            let told: NotificationList = who.call("list_notifications", &[]).get().await?;
+            ensure!(told.notifications.is_empty(), "{name}: {told:?}");
+            let count = who.call("get_notification_count", &[]);
+            let unread: Unread = count.get().await?;
+            ensure!(unread.is_nothing(), "{name} counts {unread:?}");
+        }
+        Ok(())
+    }
+
+    /// The owner answers in the thread that the older server stored. The member, who asked there, and the
+    /// guest, who answered, are told of an answer: who wrote before it is read from the comments of then.
+    pub(super) async fn answered(&self) -> Result<()> {
+        self.inbox().await?;
+        let page = self.page("Notes for Gus")?;
+        let threads: ThreadList = self.owner.call("list_threads", &[&page]).get().await?;
+        let [thread] = &threads.threads[..] else {
+            anyhow::bail!("{threads:?}");
+        };
+        let answer = CommentInput {
+            text: words("Then we sail.").try_into()?,
+        };
+        let add = self.owner.call("add_comment", &[&page, &thread.id]);
+        let written: Comment = add.body(&answer).get().await?;
+        for (who, name) in [(&self.member, "the member"), (&self.guest, "the guest")] {
+            let told: NotificationList = who.call("list_notifications", &[]).get().await?;
+            let [one] = &told.notifications[..] else {
+                anyhow::bail!("{name}: {told:?}");
+            };
+            let NotificationAbout::Reply { thread_id, comment } = &one.about else {
+                anyhow::bail!("{name}: {one:?}");
+            };
+            let is_the_answer = (*thread_id, comment.id) == (thread.id, written.id);
+            ensure!(is_the_answer && one.page.page_id == page, "{name}: {one:?}");
+            let count = who.call("get_notification_count", &[]);
+            let unread: Unread = count.get().await?;
+            ensure!(unread == Unread::counted(1), "{name} counts {unread:?}");
+        }
+        let told = self.owner.call("list_notifications", &[]);
+        let told: NotificationList = told.get().await?;
+        ensure!(told.notifications.is_empty(), "the owner: {told:?}");
         Ok(())
     }
 

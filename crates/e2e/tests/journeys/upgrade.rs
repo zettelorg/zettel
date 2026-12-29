@@ -196,6 +196,20 @@ async fn data_of_every_shipped_version_is_still_there_after_an_upgrade() -> Resu
     Ok(())
 }
 
+/// The inbox on a database of a server that told nobody of anything. Nobody is told of what was said before the
+/// upgrade, and the first answer after it tells whoever wrote in the thread then.
+#[tokio::test]
+async fn an_answer_in_a_thread_from_before_the_upgrade_tells_who_wrote_in_it() -> Result<()> {
+    let small = Shipped::V0_1;
+    let db = TestDb::left_at(Some(small.last())).await?;
+    db.load(small.data()).await?;
+    let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
+    let server = settings.start().await?;
+    There::new(&server, &db).await?.answered().await?;
+    server.stop().await?;
+    db.close().await
+}
+
 /// Whichever migration was the last one, also when an upgrade was interrupted between two.
 #[tokio::test]
 async fn a_server_goes_on_from_every_migration() -> Result<()> {
