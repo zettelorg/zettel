@@ -56,18 +56,50 @@ function Check({ done }: { done: boolean }) {
   );
 }
 
+/**
+ * A toggle that a reader can fold, with the blocks below it. It is the reader's own, as it is each
+ * person's own in the editor: nothing is stored, and every toggle begins open.
+ */
+export interface Fold {
+  isOpen: boolean;
+  /** The id of the element that holds what is below. */
+  below: string;
+  turn: () => void;
+}
+
+/**
+ * The mark of a toggle. With something to fold it is a button, named as the one in the editor.
+ * Without, as where two versions are compared and a change must not be folded away, it is a mark.
+ */
+function Twist({ fold }: { fold: Fold | undefined }) {
+  if (fold === undefined) {
+    return (
+      <span aria-hidden="true" className="rb-twist">
+        <Icon icon={ChevronDown} />
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="rb-twist"
+      aria-label="Show what is below"
+      aria-expanded={fold.isOpen}
+      aria-controls={fold.below}
+      onClick={fold.turn}
+    >
+      <Icon icon={ChevronDown} />
+    </button>
+  );
+}
+
 /** What stands in front of the text of a block, for the kinds that have something there. */
-function mark(content: TextContent): ReactNode {
+function mark(content: TextContent, fold: Fold | undefined): ReactNode {
   switch (content.type) {
     case "todo":
       return <Check done={content.state === "done"} />;
-    // Always open: what is below a toggle is part of what the page said.
     case "toggle":
-      return (
-        <span aria-hidden="true" className="rb-twist">
-          <Icon icon={ChevronDown} />
-        </span>
-      );
+      return <Twist fold={fold} />;
     case "callout":
       return (
         <span aria-hidden="true" className="rb-icon">
@@ -102,16 +134,17 @@ interface TextRowProps {
   indent: number;
   look: Look;
   sources: BlockSources;
+  fold: Fold | undefined;
 }
 
-function TextRow({ content, indent, look, sources }: TextRowProps) {
+function TextRow({ content, indent, look, sources, fold }: TextRowProps) {
   const level = content.type === "heading" ? LEVELS[content.level] : null;
   // Below the title of the page, which is the first heading of whatever shows the blocks.
   const heading = level !== null && { role: "heading", "aria-level": level + 1 };
   return (
     // The side a block begins on follows its own first letter.
     <div {...rowProps(indent, look)} {...kindProps(content, indent, look)} dir="auto">
-      {mark(content)}
+      {mark(content, fold)}
       <div className="rb-text" {...heading}>
         <InlineText text={content.text} sources={sources} />
       </div>
@@ -150,13 +183,15 @@ export interface BlockViewProps {
    * says that it is different in them (`"source"`).
    */
   first?: First;
+  /** For a toggle with blocks below it that the reader can fold. Without it, it is always open. */
+  fold?: Fold | undefined;
 }
 
 /**
  * One block of a page, to read. It has no editor behind it and needs none of its code: it is drawn
  * from the block as the server gives it.
  */
-export function BlockView({ block, look, sources, first = "shown" }: BlockViewProps) {
+export function BlockView({ block, look, sources, first = "shown", fold }: BlockViewProps) {
   const { content, indent } = block;
   // Code, HTML and a block that is not known have their text as it was typed, without marks.
   const isTyped =
@@ -168,5 +203,5 @@ export function BlockView({ block, look, sources, first = "shown" }: BlockViewPr
       </div>
     );
   }
-  return <TextRow content={content} indent={indent} look={look} sources={sources} />;
+  return <TextRow content={content} indent={indent} look={look} sources={sources} fold={fold} />;
 }
