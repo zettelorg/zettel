@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.2.0](https://github.com/zettelorg/zettel/compare/0.1.1...0.2.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* several public links for one page, each with an address that can be copied again ([#47](https://github.com/zettelorg/zettel/issues/47))
+
+### Features
+
+* a desktop app for Linux, macOS and Windows ([#46](https://github.com/zettelorg/zettel/issues/46)) ([eefeb4d](https://github.com/zettelorg/zettel/commit/eefeb4d2f187da0e271ae0ce31141ef663cf3a3a))
+* a link is shown as a card of its page, or as the player of its site ([#25](https://github.com/zettelorg/zettel/issues/25)) ([d86212a](https://github.com/zettelorg/zettel/commit/d86212aeaad635786213c7150b75d55d5c242a24))
+* conversations with the assistant, kept for their person alone ([#23](https://github.com/zettelorg/zettel/issues/23)) ([0564b3c](https://github.com/zettelorg/zettel/commit/0564b3c98a32f1ed277b6aeedc0173362a5ba554))
+* people are told of comments and have an inbox, and an export has the threads of its pages ([#24](https://github.com/zettelorg/zettel/issues/24)) ([b413d1e](https://github.com/zettelorg/zettel/commit/b413d1e899fa92c590af572617b1cde880ca0220))
+* quick capture at /capture, a note saved to the private space ([#42](https://github.com/zettelorg/zettel/issues/42)) ([4022b1f](https://github.com/zettelorg/zettel/commit/4022b1f9be9324146b76b96c3fc576f6a5db9a3b))
+* several public links for one page, each with an address that can be copied again ([#47](https://github.com/zettelorg/zettel/issues/47)) ([b2b833d](https://github.com/zettelorg/zettel/commit/b2b833d142e023844c41820473f0c96c8d6bcb8b))
+* **ui:** show diagrams and HTML blocks on public links and in older versions ([#49](https://github.com/zettelorg/zettel/issues/49)) ([cafdd43](https://github.com/zettelorg/zettel/commit/cafdd4339b9f7c3c2bfcbade5089a9c779f8c522))
+
+
+### Bug Fixes
+
+* a clean-up of deleted files beside another, as after a restart, does not end in a deadlock ([#63](https://github.com/zettelorg/zettel/issues/63)) ([4fb87e6](https://github.com/zettelorg/zettel/commit/4fb87e67c67b5ba59018eef09bb9ce3d3dba98b7))
+* a player that took the keyboard gives it back to the text, and a block that comes back has its button again ([#51](https://github.com/zettelorg/zettel/issues/51)) ([ecf5a89](https://github.com/zettelorg/zettel/commit/ecf5a899ef8d1d97cc761ed752d97cbb8f2339cb))
+* a provider of language models is never where a cloud gives out credentials, by one list ([#64](https://github.com/zettelorg/zettel/issues/64)) ([a50182a](https://github.com/zettelorg/zettel/commit/a50182a647f2b985f71e9f5abcac1e598b4785af))
+* a restore just after a stop is not told that Zettel runs ([#54](https://github.com/zettelorg/zettel/issues/54)) ([8586ff9](https://github.com/zettelorg/zettel/commit/8586ff9df28874ee955ce737331ae9ffbd910050))
+* a text is put back only where one writing has all of its letters ([#27](https://github.com/zettelorg/zettel/issues/27)) ([bd9ce47](https://github.com/zettelorg/zettel/commit/bd9ce47aaab40258b2715d34bc40f44f1af20555))
+* in the desktop app a press belongs to the page that was pressed, and no frame can spend it ([#56](https://github.com/zettelorg/zettel/issues/56)) ([25f4a69](https://github.com/zettelorg/zettel/commit/25f4a6966c05794afb610aac486839003849bae7))
+* **server:** a socket that refuses a message ends its connection in order ([#65](https://github.com/zettelorg/zettel/issues/65)) ([4d700c4](https://github.com/zettelorg/zettel/commit/4d700c47b3ab7c4c45dbf0ba5ba498e36abfde0d))
+* the bytes of deleted files all go, also when two clean-ups meet ([#48](https://github.com/zettelorg/zettel/issues/48)) ([fca783f](https://github.com/zettelorg/zettel/commit/fca783f6ae66763bed22b326961c30a8e9004dd8))
+* the check before a change counts blocks that can only be read ([#41](https://github.com/zettelorg/zettel/issues/41)) ([0d4f9ca](https://github.com/zettelorg/zettel/commit/0d4f9ca247a92be4950f2a8318bc07f7df116815))
+* where somebody asks for less motion, what changes is there at once ([#55](https://github.com/zettelorg/zettel/issues/55)) ([b46fb61](https://github.com/zettelorg/zettel/commit/b46fb615c43f73f477c4c4f55f7b84c316ab3f94))
+* zettel migrate takes the lock of the server, and changes nothing beside one that runs ([#53](https://github.com/zettelorg/zettel/issues/53)) ([77dc1f3](https://github.com/zettelorg/zettel/commit/77dc1f3bcdb2bb8a4e871b2451aad8c53f6170b1))
+
+
+### Performance Improvements
+
+* **ui:** the first screen does not wait for the toasts ([#58](https://github.com/zettelorg/zettel/issues/58)) ([f279333](https://github.com/zettelorg/zettel/commit/f279333033fe58fc548f526f591de09875fcb550))
+
+
+### Tests
+
+* a journey loses the commit of the change that it makes, and of no other ([#52](https://github.com/zettelorg/zettel/issues/52)) ([56c9fcf](https://github.com/zettelorg/zettel/commit/56c9fcf4aec1938f5e7313ad4fccaf3368ee4ffb))
+* four tests wait for what they mean, and a screen that crashed fails its test ([#59](https://github.com/zettelorg/zettel/issues/59)) ([486aa04](https://github.com/zettelorg/zettel/commit/486aa0401d34f1cf38820d0b8b8c89020c12231c))
+* keep the migrations and the data of 0.1.1 for upgrades ([#43](https://github.com/zettelorg/zettel/issues/43)) ([2ca0c39](https://github.com/zettelorg/zettel/commit/2ca0c392b889f2f41f296d219a49e6064de3b2e6))
+* the test of the toasts no longer times out in WebKit ([#60](https://github.com/zettelorg/zettel/issues/60)) ([bfeac7a](https://github.com/zettelorg/zettel/commit/bfeac7a93b74f013aef948faf6a45dc2050de2d6))
+* wait at a door or on a held clock, not for a time ([#50](https://github.com/zettelorg/zettel/issues/50)) ([3466e5a](https://github.com/zettelorg/zettel/commit/3466e5ae4957716297d3e102d6382b5a1a24d08c))
+* wait for the thing itself, not for an amount of time ([#45](https://github.com/zettelorg/zettel/issues/45)) ([2a4f9d6](https://github.com/zettelorg/zettel/commit/2a4f9d6e1ec32f695cc784dad10d710d395c7ac8))
+
 ## [0.1.1](https://github.com/zettelorg/zettel/compare/0.1.0...0.1.1) (2026-12-28)
 
 
