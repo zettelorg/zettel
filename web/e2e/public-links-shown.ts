@@ -1,6 +1,14 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
-import { FRAME, goInto, openWith, result, STILL, type Written } from "./blocks-html-page.ts";
+import {
+  FRAME,
+  goInto,
+  heardWithoutLocks,
+  openWith,
+  result,
+  STILL,
+  type Written,
+} from "./blocks-html-page.ts";
 import { P, path, visitor, write } from "./public-links-page.ts";
 import { call, ORIGIN, pathOf, read, whoAmI } from "./support/app.ts";
 import { pageIdOf } from "./support/pages.ts";
@@ -9,9 +17,16 @@ import { Sink } from "./support/sink.ts";
 /**
  * What the tests of blocks that show something share, for a page that somebody without an account
  * reads by a public link: such a reader sees what the writer sees, by the same code, and nothing of a
- * source runs or connects for them either. Every engine holds an HTML block in its own way, so those
- * tests are run in each: `public-links-html.spec.ts`, `…-firefox` and `…-webkit`.
+ * source runs or connects for them either. Every engine holds an HTML block in its own way, and has
+ * its own workers for what draws a diagram, so those tests are run in each:
+ * `public-links-html.spec.ts`, `…-firefox` and `…-webkit`.
  */
+
+/** A diagram with this source, as Markdown. */
+export const fence = (source: string): string => `\`\`\`mermaid\n${source}\n\`\`\``;
+
+/** A diagram that was drawn: its picture, which a press shows large. */
+export const picture = (page: Page) => page.getByRole("button", { name: /Show it large/ });
 
 /** Gives the page that the member has open a public link, and answers with its address. */
 async function share(page: Page): Promise<string> {
@@ -164,9 +179,60 @@ function shownAndHeld(): void {
       expect(elsewhere(answered)).toEqual([]);
       expect(ofTheApi(asked)).toEqual(["/api/shared/{secret}"]);
       expect(sockets).toEqual([]);
+      await heardWithoutLocks(theirs, sink, "/held/picture");
     } finally {
       sink.close();
     }
+  });
+}
+
+/** One small diagram of each kind that is drawn somewhere in the tests, the first with a name. */
+const KINDS = [
+  "flowchart LR\nA[Start] --> B[Done]\naccTitle: The way",
+  'pie title Pets\n"Dogs" : 386\n"Cats" : 85',
+  "sequenceDiagram\nAna->>Ben: Hello\nBen-->>Ana: Hi",
+  "journey\ntitle A day\nsection Morning\nWake: 3: Me\nWork: 5: Me, Cat",
+  "kanban\n  Todo\n    [Write]\n  Done\n    [Read]",
+];
+
+/** A few thousand characters that the library is busy with for minutes. */
+const ENDLESS = `venn-beta\n${Array.from({ length: 300 }, (_, set) => `set S${set}`).join("\n")}`;
+
+const TOO_SLOW = "This diagram takes too long to draw.";
+
+function neverBusy(): void {
+  test("a diagram that takes too long to draw leaves the page to its reader, and is its source in the end", async ({
+    page,
+    browser,
+  }) => {
+    const [first = "", ...others] = KINDS;
+    const { page: theirs } = await visitMarkdown(
+      page,
+      browser,
+      [first, ENDLESS, ...others].map(fence).join("\n\n"),
+    );
+    const text = theirs.getByRole("main");
+    const words = text.getByText(TOO_SLOW);
+    await expect(picture(theirs)).toHaveCount(1);
+    // The second one is being drawn now, and the page does what its reader asks all the while.
+    await picture(theirs).click();
+    const dialog = theirs.getByRole("dialog", { name: "The way" });
+    await expect(dialog.getByRole("img", { name: "The way" })).toBeVisible();
+    await theirs.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    // It was still at it: neither ended, nor has a diagram after it had its turn.
+    await expect(words).toHaveCount(0);
+    await expect(picture(theirs)).toHaveCount(1);
+
+    // Then it is ended, and is its source with the reason. There is nothing to try.
+    await expect(words).toBeVisible({ timeout: 40_000 });
+    await expect(text.locator("pre code")).toHaveText(ENDLESS);
+    await expect(theirs.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    // The others waited their turn, and each kind is drawn by what this engine gives a worker.
+    await expect(picture(theirs)).toHaveCount(KINDS.length);
+    const wide = `Array.from(document.querySelectorAll("main img"), (image) => image.naturalWidth > 100)`;
+    await expect.poll(() => theirs.evaluate(wide)).toEqual(KINDS.map(() => true));
+    await expect(words).toHaveCount(1);
   });
 }
 
@@ -287,6 +353,7 @@ function signedIn(): void {
 /** Declares all of them for the engine of the file that calls this. */
 export function framed(): void {
   shownAndHeld();
+  neverBusy();
   signedIn();
   keyboard();
   sight();

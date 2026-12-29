@@ -1,14 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { afterTheSameRoad, elsewhere, ofTheApi, visitMarkdown } from "./public-links-shown.ts";
+import {
+  afterTheSameRoad,
+  elsewhere,
+  fence,
+  ofTheApi,
+  picture,
+  visitMarkdown,
+} from "./public-links-shown.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { Sink } from "./support/sink.ts";
 
-const fence = (source: string): string => `\`\`\`mermaid\n${source}\n\`\`\``;
-
 const FLOW = "flowchart LR\nA[Start] --> B[Done]";
-
-const picture = (page: Page) => page.getByRole("button", { name: /Show it large/ });
 
 /** The text of the picture, which is an image: its address holds it. */
 const drawn = async (page: Page): Promise<string> =>
@@ -137,6 +140,34 @@ test("a public page without such a block never asks for what shows one", async (
   // A request of the test's own, after the page was drawn: what the page asked for by itself came before.
   expect(await theirs.evaluate("fetch(location.href).then((answer) => answer.status)")).toBe(200);
   expect(asked.filter((url) => SHOWS.test(url))).toEqual([]);
+});
+
+test("a visitor reads code in the colours of the editor, and folds a toggle", async ({
+  page,
+  browser,
+}) => {
+  const markdown = [
+    "```js\nlet a = 1\n```",
+    "<details><summary>More</summary>\n\nBelow it\n\n</details>",
+    "After it",
+  ].join("\n\n");
+  const { page: theirs } = await visitMarkdown(page, browser, markdown);
+  const text = theirs.getByRole("main");
+  // The words of the language are pieces of their kind, and the code is what was typed.
+  const code = text.locator("pre code");
+  await expect(code.locator(".tok-keyword")).toHaveText("let");
+  await expect(code).toHaveText("let a = 1");
+  // A toggle begins open. A press folds what is below it, and nothing else.
+  const twist = text.getByRole("button", { name: "Show what is below" });
+  await expect(twist).toHaveAttribute("aria-expanded", "true");
+  await expect(text.getByText("Below it")).toBeVisible();
+  await twist.click();
+  await expect(twist).toHaveAttribute("aria-expanded", "false");
+  await expect(text.getByText("Below it")).toBeHidden();
+  await expect(text.getByText("After it")).toBeVisible();
+  await expectAccessible(theirs);
+  await twist.press("Enter");
+  await expect(text.getByText("Below it")).toBeVisible();
 });
 
 test("where what draws a diagram cannot be fetched, the visitor has its source and can try again", async ({
