@@ -48,6 +48,8 @@ mod replace;
 #[cfg(test)]
 mod shown_links;
 #[cfg(test)]
+mod shown_links_lines;
+#[cfg(test)]
 mod shown_links_markdown;
 #[cfg(test)]
 mod support;
