@@ -117,7 +117,8 @@ cookies and everything that its pages have stored.
 
 ## Quick capture
 
-Quick capture is a small window that stays on top, for a note that you write down without going to the app. It opens
+Quick capture is a small window that stays on top, for a note that you write down without going to the app. It shows
+the screen `/capture` of your server, and [capture.md](capture.md) says what that screen does with a note. It opens
 
 - with **Alt+Shift+N** on Linux and Windows, and **Control+Option+N** on macOS, from any program,
 - from the menu of the tray icon,
@@ -127,6 +128,13 @@ A program cannot always take a key for itself. Another program may have it, and 
 decides, and does not say what it decided. So the screen that chooses a server tells you whether the key was taken,
 and names the command that works either way. Give that command a key of your choice in the settings of your desktop
 if the built-in one does not work.
+
+The window closes when the note is saved, and with Escape or "Close". What you had typed and not saved is kept, and
+is there the next time. The next note gets a new window.
+
+The screen closes whatever window shows it. Nothing in the app leads to `/capture` in the large window, but a link on
+a page of your server can. Then it is the large window that closes: the app stays in the tray, and opening it again
+shows your server from its start.
 
 The keys cannot be changed in the app yet.
 
@@ -146,7 +154,8 @@ things more than a browser tab has, and nothing else:
 
 - its own version,
 - a notification of the system, which opens a page of the same server when you press it,
-- the count on the icon,
+- the count on the icon, where the system has one (the dock of macOS, some launchers of Linux), and in the text
+  that the tray icon shows under the pointer, which is the only place for it on Windows,
 - opening an address of `http`, `https` or `mailto` in the browser or mail program of your system.
 
 Only the page of the chosen server itself gets these. A frame inside a page does not, and neither does a page of any
@@ -198,9 +207,10 @@ app leaves this folder. Delete it to remove everything, which also signs you out
 ## For whoever works on it
 
 The app is in `desktop/`, a package of its own. `mise run test:desktop` runs its unit tests,
-`mise run test:desktop:app` starts it and drives it against a stand-in server, and `mise run build:desktop` builds the
-packages for your system into `desktop/release/`, installs one and starts it once. On Linux the last two run in a
-container with a screen that nobody sees, and need Docker. On macOS and Windows there is no such container, so they
+`mise run test:desktop:app` starts it and drives it against a stand-in server, `mise run test:desktop:server` against
+a real one in the container image, and `mise run build:desktop` builds the packages for your system into
+`desktop/release/`, installs one and starts it once. On Linux the last three run in a container with a screen that
+nobody sees, and need Docker. On macOS and Windows there is no such container, so they
 open windows, show an icon in the tray and take the key for quick capture on the desktop they run on. They do that in
 CI, and on your own machine only if you say so: `node scripts/run.ts app --here` in `desktop/`.
 

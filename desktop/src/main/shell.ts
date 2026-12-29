@@ -3,7 +3,9 @@
  * person or a page asks for leads to.
  *
  * There is one main window. It shows the chosen server, or the screen that chooses one, never both. Closing
- * it hides it, because the app stays in the tray for quick capture: "Quit" ends it.
+ * it hides it, because the app stays in the tray for quick capture: "Quit" ends it. A page that closes its
+ * own window (`window.close()`, as quick capture does when it is done) is not asked: that window is gone,
+ * and the app makes a new one the next time it is shown.
  */
 import { join } from "node:path";
 
@@ -217,12 +219,25 @@ export class Shell implements ForPages, Asks {
       event.preventDefault();
       next.window.hide();
     });
+    next.window.on(
+      "closed",
+      safely("a window that went", () => {
+        // Its page closed it, which nothing here can hold back.
+        if (this.#quitting || this.#main?.window !== next.window) return;
+        this.#main = null;
+        this.#left(next);
+      }),
+    );
     if (before === null) return;
-    if (before.kind === "server") {
-      dropNotices(before.server);
-      this.setUnread(before, 0);
-    }
+    this.#left(before);
     before.window.destroy();
+  }
+
+  /** What the pages of a window asked for goes with the window. */
+  #left(main: Main): void {
+    if (main.kind !== "server") return;
+    dropNotices(main.server);
+    this.setUnread(main, 0);
   }
 
   #refresh(): void {

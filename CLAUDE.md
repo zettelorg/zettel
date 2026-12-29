@@ -104,7 +104,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `ExternalLink` and nothing else, and `ask.ts` sends the app's one request of its own. eslint keeps each part of
   Electron to its module (`eslint.config.js`), so a second way around one of them does not lint.
   **The bridge is `ZettelDesktop` in `src/shared/bridge.ts`: four members, and never a fifth.** `web/` may use it and
-  must work without it. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. The
+  must work without it: `web/src/lib/desktop.ts` declares it once more, and `tooling/bridge.test.ts` compares the two. A
+  page that is done closes its window (`window.close()`), and the app takes that window as gone. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. The
   version of a build is `ZETTEL_VERSION`. Its icons are files of the one drawing (`web/scripts/icons/desktop.ts`).
   Whatever starts the app opens windows and takes a key of the desktop it runs on: on Linux only in the container of
   `scripts/run.ts`, and never on a desktop that somebody sits at.
@@ -123,6 +124,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `lint:helm`                                                             | the Helm chart and deploy/examples              |
 | `lint:desktop`, `check:desktop`, `test:desktop`                         | the desktop app: eslint, tsc, vitest            |
 | `test:desktop:app`                                                      | the desktop app, started and driven             |
+| `test:desktop:server`                                                   | the desktop app on a server in the image        |
 | `test:desktop:release`                                                  | the script that lets a release be signed        |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift  |
 | `check:docs`                                                            | rustdoc without warnings, doc examples          |

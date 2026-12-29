@@ -3,6 +3,8 @@
  *
  *   node scripts/run.ts app       the app as it is built, driven by the tests of `e2e/`
  *   node scripts/run.ts package   the packages for this system, and the app as one of them installs it
+ *   node scripts/run.ts server    the app as it is built, against a real server (`e2e/server/`), which
+ *                                 `mise run test:desktop:server` starts beside it
  *
  * Whatever this starts opens windows, asks the system for a shortcut and shows an icon in the tray. So on
  * Linux all of it happens in a container, with a screen of its own that nobody sees (`e2e/Dockerfile`): the
@@ -17,14 +19,16 @@ import { join } from "node:path";
 import { withoutSecrets } from "./signing.ts";
 import { DESKTOP, must, ROOT, run, script, system, version } from "./steps.ts";
 
-const WHAT = ["app", "package"] as const;
+const WHAT = ["app", "package", "server"] as const;
 type What = (typeof WHAT)[number];
+/** What this script runs in a container that it starts itself. */
+type Contained = Exclude<What, "server">;
 
 /** The stage of `e2e/Dockerfile` for each, and the name of its image on this machine. */
 const IMAGES = {
   app: { target: "app", name: "zettel-desktop:test" },
   package: { target: "packaged", name: "zettel-desktop:packaged" },
-} as const satisfies Record<What, { target: string; name: string }>;
+} as const satisfies Record<Contained, { target: string; name: string }>;
 
 /** Where the `.deb` puts the program, in the image that has it installed. */
 const INSTALLED_ON_LINUX = "/opt/Zettel/zettel-desktop";
@@ -46,11 +50,12 @@ function onScreen(program: string, given: readonly string[]): Promise<string> {
   });
 }
 
-async function driveApp(): Promise<void> {
+/** Builds the app and drives it with the tests of one folder. */
+async function drive(config: string): Promise<void> {
   await script("electron");
   await script("build");
   const playwright = join(DESKTOP, "node_modules/@playwright/test/cli.js");
-  await onScreen(process.execPath, [playwright, "test", "--config", "e2e/playwright.config.ts"]);
+  await onScreen(process.execPath, [playwright, "test", "--config", config]);
 }
 
 /** The one package of this kind in `release/`. */
@@ -105,13 +110,14 @@ async function tryPackage(): Promise<void> {
   }
 }
 
-const HERE = { app: driveApp, package: tryPackage } as const satisfies Record<
-  What,
-  () => Promise<void>
->;
+const HERE = {
+  app: () => drive("e2e/playwright.config.ts"),
+  package: tryPackage,
+  server: () => drive("e2e/server/playwright.config.ts"),
+} as const satisfies Record<What, () => Promise<void>>;
 
 /** Builds the image, and runs this script in a container of it. */
-async function inContainer(what: What): Promise<void> {
+async function inContainer(what: Contained): Promise<void> {
   const { target, name } = IMAGES[what];
   const file = join(DESKTOP, "e2e/Dockerfile");
   const built = ["--build-arg", `ZETTEL_VERSION=${version()}`];
@@ -157,6 +163,8 @@ const here = where === "--here" || (process.platform !== "linux" && process.env[
 if (here) {
   await HERE[what]();
   process.stdout.write(`${what}: as it has to be\n`);
+} else if (what === "server") {
+  throw new Error("this needs a server beside it: mise run test:desktop:server starts both");
 } else if (process.platform === "linux") {
   await inContainer(what);
 } else {

@@ -15,23 +15,24 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 
 ## Jobs
 
-| Job        | What it runs                                                                                                                               | Without caches | With them    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------- | ------------ |
-| `lint`     | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny, the script of a desktop release                                       | 1:00           | 0:40         |
-| `clippy`   | `lint:rust`                                                                                                                                | 2:10           | 1:00         |
-| `docs`     | `check:gen` and `check:docs`                                                                                                               | 4:20           | 1:00         |
-| `web`      | formatting, eslint, tsc, the UI build and its size, the Renovate file                                                                      | 2:10           | 1:40         |
-| `web-test` | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45   | 2:45 to 3:00 |
-| `build`    | compiles the Rust tests once                                                                                                               | 10:10          | 2:10         |
-| `test`     | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                                                             | 3:30 to 7:00   | the same     |
-| `desktop`  | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | DESKTOP_TIMES  | the same     |
-| `image`    | builds the container image and tries it                                                                                                    | 7:00 to 10:00  | 6:00         |
-| `browser`  | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30   | the same     |
-| `operate`  | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20           | the same     |
-| `ci`       | fails unless every job above succeeded: the one required status check                                                                      | 0:05           | the same     |
-| `publish`  | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry                                                   | —              | —            |
-| `layers`   | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it                                            | 10:00          | 6:30         |
-|            | **Until `ci` is there**                                                                                                                    | **17:00**      | **11:00**    |
+| Job              | What it runs                                                                                                                               | Without caches       | With them    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | ------------ |
+| `lint`           | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny, the script of a desktop release                                       | 1:00                 | 0:40         |
+| `clippy`         | `lint:rust`                                                                                                                                | 2:10                 | 1:00         |
+| `docs`           | `check:gen` and `check:docs`                                                                                                               | 4:20                 | 1:00         |
+| `web`            | formatting, eslint, tsc, the UI build and its size, the Renovate file                                                                      | 2:10                 | 1:40         |
+| `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45         | 2:45 to 3:00 |
+| `build`          | compiles the Rust tests once                                                                                                               | 10:10                | 2:10         |
+| `test`           | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                                                             | 3:30 to 7:00         | the same     |
+| `desktop`        | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | DESKTOP_TIMES        | the same     |
+| `image`          | builds the container image and tries it                                                                                                    | 7:00 to 10:00        | 6:00         |
+| `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30         | the same     |
+| `operate`        | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20                 | the same     |
+| `desktop-server` | after `image`: `test:desktop:server`, the desktop app against that image                                                                   | DESKTOP_SERVER_TIMES | the same     |
+| `ci`             | fails unless every job above succeeded: the one required status check                                                                      | 0:05                 | the same     |
+| `publish`        | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry                                                   | —                    | —            |
+| `layers`         | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it                                            | 10:00                | 6:30         |
+|                  | **Until `ci` is there**                                                                                                                    | **17:00**            | **11:00**    |
 
 The times are minutes and seconds from December 2026, and GitHub's machines are not all equally fast. "With them" is a commit that changes one
 file of the server. The image for `main` is always built without them ([Trust](#trust)).
@@ -70,8 +71,8 @@ registry:
 
 **The image that is published is the one that was tested**, byte for byte:
 
-1. `image` builds it once, from nothing, and hands it on as a file with its digest. `browser` and `operate` run what is in there, and refuse
-   anything with another digest.
+1. `image` builds it once, from nothing, and hands it on as a file with its digest. `browser`, `operate` and `desktop-server` run what is in
+   there, and refuse anything with another digest.
 2. `publish` starts when every other job has succeeded. `publish:image` pushes that same file, under the digest, and gives it its names. It
    builds nothing.
 3. `publish:chart` makes sure that the registry has this image under this name, and only then packages the chart. The digest is in the

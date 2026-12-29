@@ -272,6 +272,13 @@ depends = ["desktop:install"]
 dir = "desktop"
 run = "pnpm test:app"
 
+[tasks."test:desktop:server"]
+description = "Drive the desktop app against the container image: a note written in quick capture of a real server (CI gate). Needs Docker"
+# The stand-in of `test:desktop:app` only says what a page of the server would do. This is the page itself,
+# in the window that the app opens for it, in a container on a screen that nobody sees.
+depends = ["build:image"]
+run = "bash scripts/ci/desktop-server.sh"
+
 [tasks.test]
 description = "All tests: Rust, UI, the desktop app's own and the ratchets' unit tests"
 depends = ["test:rust", "test:ui", "test:desktop", "ratchet:test"]
@@ -529,6 +536,7 @@ depends = [
   "build:desktop",
   "build:image",
   "test:e2e",
+  "test:desktop:server",
   "test:restore",
   "test:publish",
 ]

@@ -2,7 +2,16 @@ import { expect, test } from "@playwright/test";
 
 import { keysFor, keysShown } from "../src/main/keys.ts";
 
-import { addresses, choose, dataWith, picker, run, windowAt, World } from "./support/app.ts";
+import {
+  addresses,
+  choose,
+  dataWith,
+  follow,
+  picker,
+  run,
+  windowAt,
+  World,
+} from "./support/app.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -64,6 +73,26 @@ test("closing the window hides it, and a second start shows it again", async () 
   await expect.poll(visible).toEqual([false]);
   expect((await run(data, [])).code).toBe(0);
   await expect.poll(visible).toEqual([true]);
+});
+
+test("quick capture in the main window takes that window with it, and the app opens a new one", async () => {
+  const server = await world.server();
+  const data = await dataWith([server.origin]);
+  const app = await world.start(data);
+  const main = await windowAt(app, `${server.origin}/`);
+  // Nothing of the app leads there, but a link of the server can.
+  await follow(main, `${server.origin}/capture`);
+  const capture = await windowAt(app, `${server.origin}/capture`);
+  expect(app.windows()).toHaveLength(1);
+
+  // The page says that it is done, as it does in the small window, and knows nothing of windows.
+  await capture.getByRole("button", { name: "Done" }).click();
+  await expect.poll(() => addresses(app)).toEqual([]);
+
+  // The app is still there, and a second start shows the server from its beginning.
+  expect((await run(data, [])).code).toBe(0);
+  await windowAt(app, `${server.origin}/`);
+  await expect.poll(() => addresses(app)).toEqual([`${server.origin}/`]);
 });
 
 test("the app says whether the shortcut for quick capture is taken", async () => {
