@@ -91,6 +91,7 @@ async fn problems(pool: &PgPool) -> Result<Vec<String>> {
     problems.extend(primary_key_without_workspace(pool).await?);
     problems.extend(reference_without_workspace(pool).await?);
     problems.extend(index_starting_with_workspace(pool).await?);
+    problems.extend(found_by_key::key_without_index(pool).await?);
     Ok(problems)
 }
 
@@ -231,6 +232,14 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
         (
             "CREATE INDEX pages_by_title ON pages (workspace_id, title)",
             "pages_by_title: starts with workspace_id, see the pages migration",
+        ),
+        (
+            "DROP INDEX properties_home",
+            "properties: no index finds the rows of properties_home_fkey",
+        ),
+        (
+            "CREATE INDEX spaces_owner ON spaces (owner_id) WHERE owner_id IS NOT NULL",
+            "spaces.spaces_owner_fkey: an index finds its rows now, so take it off the list",
         ),
     ] {
         let db = TestDb::new().await?;
@@ -428,3 +437,6 @@ async fn every_key_is_known_or_only_a_bug_can_violate_it() -> Result<()> {
 
 #[path = "catalog/access.rs"]
 mod access;
+
+#[path = "catalog/found_by_key.rs"]
+mod found_by_key;

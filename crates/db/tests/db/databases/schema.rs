@@ -157,3 +157,22 @@ async fn the_setup_of_a_view_is_an_object() -> Result<()> {
     db.run(view, &[&workspace, &tasks, "{}"]).await?;
     db.close().await
 }
+
+/// The nil UUID says "of the workspace" where a column names the home of its property. A database with that id
+/// would have properties that every other database takes as columns, so there is none, whatever page there is.
+#[tokio::test]
+async fn no_database_has_the_id_that_stands_for_the_workspace() -> Result<()> {
+    let (db, world, _) = world().await?;
+    let pages = PageWorld::create(&db, &world.a).await?;
+    // No route makes a page with this id. A statement can, beside another page.
+    let page = "INSERT INTO pages (workspace_id, id, space_id, position, access_list_id, title)
+                SELECT workspace_id, $2::uuid, space_id, 'zz', access_list_id, 'Nil'
+                  FROM pages WHERE workspace_id = $1::uuid AND id = $3::uuid";
+    let database = "INSERT INTO databases (workspace_id, page_id) VALUES ($1::uuid, $2::uuid)";
+    let (workspace, nil) = (world.a.id.0.to_string(), Uuid::nil().to_string());
+    let beside = pages.child.0.to_string();
+    assert_eq!(db.run(page, &[&workspace, &nil, &beside]).await?, 1);
+    let made = db.run(database, &[&workspace, &nil]).await;
+    refused_by(made, "databases_page_check")?;
+    db.close().await
+}

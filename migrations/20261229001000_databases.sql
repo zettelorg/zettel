@@ -10,6 +10,8 @@ CREATE TABLE databases (
     workspace_id UUID NOT NULL,
     page_id UUID NOT NULL,
     PRIMARY KEY (workspace_id, page_id),
+    -- The nil UUID stands for the workspace where a property says its home (`properties.home`), so no database has it.
+    CONSTRAINT databases_page_check CHECK (page_id <> '00000000-0000-0000-0000-000000000000'),
     CONSTRAINT databases_page_fkey FOREIGN KEY (workspace_id, page_id) REFERENCES pages ON DELETE CASCADE
 );
 
@@ -58,6 +60,9 @@ ALTER TABLE properties
     ADD CONSTRAINT properties_points_fkey FOREIGN KEY (workspace_id, points_at) REFERENCES databases ON DELETE SET NULL (points_at);
 DROP INDEX properties_name_key;
 CREATE UNIQUE INDEX properties_name_key ON properties (database_id, lower(name), workspace_id) NULLS NOT DISTINCT WHERE deleted_at IS NULL;
+-- For `properties_home_fkey`: the key above is for the properties that are not deleted, so a database that goes would
+-- read all properties of the server to find its own.
+CREATE INDEX properties_home ON properties (database_id) WHERE database_id IS NOT NULL;
 CREATE INDEX properties_points ON properties (points_at) WHERE points_at IS NOT NULL;
 CREATE INDEX properties_deleted ON properties (deleted_at) WHERE deleted_at IS NOT NULL;
 
