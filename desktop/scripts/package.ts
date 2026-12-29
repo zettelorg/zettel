@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
 
 import { configuration, packagesOf } from "./packaging.ts";
-import { askedOn, emptyOnes, isRefused, levelOf, noticeFor, refusal } from "./signing.ts";
+import { askedOn, dropEmpty, isRefused, levelOf, noticeFor, refusal } from "./signing.ts";
 import { DESKTOP, system, version } from "./steps.ts";
 
 const PACKAGES = /\.(?:AppImage|deb|dmg|exe)$/;
@@ -45,9 +45,7 @@ if (isRefused(asked)) {
   throw new Error(words);
 }
 // A secret that is not set comes as an empty value, which electron-builder would read as set.
-for (const name of emptyOnes(process.env)) {
-  Reflect.deleteProperty(process.env, name);
-}
+dropEmpty(process.env);
 const signing = asked.kind;
 // In a pull request electron-builder signs nothing unless it is told to, not even as nobody (`-`), and the
 // app that is tried there would not be the one that a release without a certificate has. No secret is used

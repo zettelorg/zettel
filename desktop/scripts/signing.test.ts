@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import {
   askedOn,
   CERTIFICATE,
-  emptyOnes,
+  dropEmpty,
   isRefused,
   isRelease,
   levelOf,
@@ -207,25 +207,24 @@ it("reads the names that electron-builder reads", () => {
   expect(Object.keys(SECRETS)).toEqual([...CERTIFICATE, ...NOTARY]);
 });
 
-const names = Object.keys(SECRETS);
-const allEmpty = Object.fromEntries(names.map((name) => [name, ""]));
-
-it("names every secret that is there and empty, which the builder would read as set", () => {
-  expect(emptyOnes(allEmpty).sort()).toEqual([...names].sort());
+it("takes every name that is there and empty away, which the builder would read as set", () => {
+  const env = { ...nothing };
+  dropEmpty(env);
+  expect(env).toEqual({});
 });
 
-it("names no secret that is set, and none that is not there", () => {
-  expect(emptyOnes({ ...certificate, ...notary })).toEqual([]);
-  expect(emptyOnes({})).toEqual([]);
-  expect(emptyOnes({ ...certificate, APPLE_API_KEY: "" })).toEqual(["APPLE_API_KEY"]);
+it("leaves the builder what was decided about: the empty names are gone, and nothing else", () => {
+  const env = { ...nothing, ...certificate, PATH: "/usr/bin", EMPTY_OF_SOMEBODY_ELSE: "" };
+  dropEmpty(env);
+  expect(env).toEqual({ ...certificate, PATH: "/usr/bin", EMPTY_OF_SOMEBODY_ELSE: "" });
+  expect(Object.keys(env)).not.toContain("APPLE_API_KEY");
 });
 
-it("leaves the builder what was decided about: without the empty ones, unsigned is nothing at all", () => {
-  expect(signingFrom(allEmpty, { signer: null, release: true })).toEqual({ kind: "unsigned" });
-  const seen = Object.fromEntries(
-    Object.entries(allEmpty).filter(
-      ([name]) => !emptyOnes(allEmpty).some((empty) => empty === name),
-    ),
-  );
-  expect(seen).toEqual({});
+it("takes nothing from an environment whose secrets are set, or are not there", () => {
+  const set = { ...certificate, ...notary };
+  dropEmpty(set);
+  expect(set).toEqual({ ...certificate, ...notary });
+  const bare = { PATH: "/usr/bin" };
+  dropEmpty(bare);
+  expect(bare).toEqual({ PATH: "/usr/bin" });
 });
