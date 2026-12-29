@@ -6,7 +6,7 @@ use zettel_api::{
     ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, TokenActivityPage, TokenScope,
     WorkspaceEvent,
 };
-use zettel_e2e::{Assistant, Fault, Member, Settings, Speaks, Stage, Told, Wire, shell, until};
+use zettel_e2e::{Assistant, Commit, Member, Settings, Speaks, Stage, Told, Wire, shell, until};
 use zettel_test_support::TestDb;
 
 use crate::desk::{ALL, BOTH, Desk, Way, with_a_yes};
@@ -311,11 +311,12 @@ async fn a_commit_that_got_lost_is_told_as_unknown() -> Result<()> {
     let page = stage.pages.child;
     for (number, way) in ALL.into_iter().enumerate() {
         let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
-        for (fault, is_stored) in [(Fault::CommitLost, false), (Fault::CommitUnanswered, true)] {
-            let new = format!("{fault:?} {number}");
+        for (commit, is_stored) in [(Commit::Lost, false), (Commit::Unanswered, true)] {
+            let new = format!("{commit:?} {number}");
             let order = with_a_yes(&desk, "change_page", rename(page, &new)).await?;
             let before = title(&stage, page).await?;
-            postgres.set(fault);
+            // Of the transaction that stores the title, and of no other that happens to end now.
+            postgres.set(commit.of(&new));
             let told = desk.call("change_page", order).await?;
             assert_eq!(told.code(), "outcome_unknown", "{way:?}: {told:?}");
             let expected = if is_stored { new } else { before };
