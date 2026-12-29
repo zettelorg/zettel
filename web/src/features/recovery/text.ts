@@ -43,9 +43,12 @@ export type LineContent = Extract<BlockContent, { text: Inline[] }>;
 function lineOf(content: LineContent, number: number, names: Names): string {
   const text = lineText(content.text, names);
   switch (content.type) {
+    // A link that is shown as a preview or a player is the line that it is.
     case "paragraph":
     case "toggle":
     case "callout":
+    case "link_preview":
+    case "embed":
       return text;
     case "heading":
       return `${hashes[content.level]} ${text}`;

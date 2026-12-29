@@ -32,7 +32,8 @@ const COME_BACK: Duration = Duration::from_secs(10);
 ///
 /// The title and the description of each are words of other sites. `host` is whose server answered, as this server
 /// found it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and
-/// `pages_changed` tells when that is over.
+/// `pages_changed` tells when that is over. Where previews are turned off on this server the list is empty, and no
+/// picture of one is given out.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/link-previews",

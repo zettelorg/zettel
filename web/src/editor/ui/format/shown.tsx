@@ -6,6 +6,7 @@ import { rangeOf } from "../kept";
 import { useStore } from "../store";
 import { useCanEdit } from "../useCanEdit";
 import { useEditorValue } from "../useEditorValue";
+import type { LinkShows } from "../shown/link/links";
 import type { LazyFormat } from "./lazy";
 import { backToText } from "./marks";
 import { type FormatState, formattingOf, type LinkEdit, markedText } from "./range";
@@ -104,16 +105,17 @@ function FieldRoom({ editor, state, link }: Omit<ShownProps, "lazy"> & { link: L
 
 /**
  * The bar under a link and the field for its address, once what draws them has been fetched. A
- * field that is asked for before that has its room, and opens in it.
+ * field that is asked for before that has its room, and opens in it. With `links`, the bar also
+ * offers to show a link that is alone on its line as a preview or a player.
  */
-export function Links({ editor, state, lazy }: ShownProps) {
+export function Links({ editor, state, lazy, links }: ShownProps & { links: LinkShows | null }) {
   const fetched = useStore(lazy.state);
   const editing = useStore(state.editing);
   if (fetched.is === "here") {
     const { LinkEditor, TooltipProvider } = fetched.parts;
     return (
       <TooltipProvider>
-        <LinkEditor editor={editor} state={state} />
+        <LinkEditor editor={editor} state={state} links={links} />
       </TooltipProvider>
     );
   }

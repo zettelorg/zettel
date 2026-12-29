@@ -9,6 +9,7 @@ export type { BlockUiOptions } from "./parts";
 export type { PageDirectory, PageEntry } from "./pages/directory";
 export type { FileStore } from "./files/store";
 export type { Uploads } from "./files/uploads";
+export type { Asked, LinkShows, Offers, Try } from "./shown/link/links";
 /**
  * The uploads of a document: they go on when its page is left, so whoever keeps documents open has
  * to keep one that still has some, and to ask before the tab closes. `passFilesOn` is for whoever

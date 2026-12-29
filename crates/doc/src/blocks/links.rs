@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use zettel_api::{Block, BlockContent, FileId, Inline, LinkTarget, Mark, PageId, UserId, WebLink};
 
 use super::lines::lines;
+use super::one_link::{OneLink, ShownAs};
 
 /// The pages, files, people and other sites that a page names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub struct Links {
     /// Each address as it is written. A preview is kept for as long as its link is among these, so a new kind of
     /// block that has an address of its own adds it here.
     pub web: BTreeSet<WebLink>,
+    /// Those of `web` that a block shows as a preview of where they lead.
+    pub previews: BTreeSet<WebLink>,
 }
 
 /// Everything that `blocks` refer to: through blocks of their own, inside a line, and in links on
@@ -34,6 +37,9 @@ impl Links {
         for line in lines(content) {
             self.add_line(line);
         }
+        if let Some((ShownAs::Preview, link)) = OneLink::shown(content) {
+            self.previews.insert(link.href().clone());
+        }
         match content {
             BlockContent::Image { file_id, .. } | BlockContent::File { file_id, .. } => {
                 self.files.extend(file_id);
@@ -41,7 +47,9 @@ impl Links {
             BlockContent::PageLink { page_id } => {
                 self.pages.insert(*page_id);
             }
-            BlockContent::Paragraph { .. }
+            BlockContent::LinkPreview { .. }
+            | BlockContent::Embed { .. }
+            | BlockContent::Paragraph { .. }
             | BlockContent::Heading { .. }
             | BlockContent::Bulleted { .. }
             | BlockContent::Numbered { .. }

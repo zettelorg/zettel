@@ -3,6 +3,7 @@
 mod asking;
 mod storing;
 mod turns;
+mod visitors;
 
 use std::convert::Infallible;
 
@@ -10,7 +11,9 @@ use anyhow::{Context as _, Result};
 use bytes::Bytes;
 use futures_util::stream;
 use sha2::{Digest as _, Sha256};
-use zettel_api::{AccessLevel, LinkHref, LinkPreview, PageId, PreviewHost, PreviewTitle, WebLink};
+use zettel_api::{
+    AccessLevel, FileId, LinkHref, LinkPreview, PageId, PreviewHost, PreviewTitle, WebLink,
+};
 use zettel_db::files::{Incoming, Sha256Hash, Stored};
 use zettel_db::previews::{
     AskedPreview, BusyWith, FoundPreview, LedTo, PreviewCost, PreviewJob, PreviewOutcome,
@@ -36,6 +39,11 @@ const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\nand so on";
 
 fn href(address: &str) -> WebLink {
     LinkHref::parse(address).unwrap().web().unwrap()
+}
+
+fn picture_of(preview: &LinkPreview) -> FileId {
+    let shown = preview.shown.as_ref().and_then(|shown| shown.picture);
+    shown.unwrap()
 }
 
 impl Stage {

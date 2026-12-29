@@ -43,31 +43,46 @@ export function BlockPortals({ portals }: { portals: Portals }) {
   );
 }
 
+/** A place in a block where React draws, for as long as it is there. */
+export interface Mounted {
+  /** Not text: ProseMirror leaves it alone, and so does the caret. */
+  element: HTMLElement;
+  /** Draws it again, with the block as it is now. */
+  set: (props: BlockPartProps) => void;
+  remove: () => void;
+}
+
+/** Makes such a place. Whoever asks puts its element into the block. */
+export function mountPart(portals: Portals, Part: BlockPart, props: BlockPartProps): Mounted {
+  const element = document.createElement("div");
+  element.className = "blk-part";
+  element.contentEditable = "false";
+  element.dataset["blockControl"] = "";
+  const portal: Portal = { key: portals.next++, element, Part, props: createStore(props) };
+  portals.list.set([...portals.list.get(), portal]);
+  return {
+    element,
+    set: (next) => portal.props.set(next),
+    remove: () => {
+      portals.list.set(portals.list.get().filter((one) => one !== portal));
+      element.remove();
+    },
+  };
+}
+
 /**
  * A block whose inside is drawn by React: a picture with its progress, a file, the head of a code
  * block. The element of the block stays plain DOM; `mount` is where React draws.
  */
 export class ReactBlockView extends BlockView {
-  /** Not text: ProseMirror leaves it alone, and so does the caret. */
   protected readonly mount: HTMLElement;
-  private readonly portals: Portals;
-  private readonly portal: Portal;
+  private readonly part: Mounted;
 
   constructor(props: BlockViewProps, portals: Portals, Part: BlockPart) {
     super(props);
-    this.portals = portals;
-    this.mount = document.createElement("div");
-    this.mount.className = "blk-part";
-    this.mount.contentEditable = "false";
-    this.mount.dataset["blockControl"] = "";
+    this.part = mountPart(portals, Part, this.partProps());
+    this.mount = this.part.element;
     this.dom.append(this.mount);
-    this.portal = {
-      key: portals.next++,
-      element: this.mount,
-      Part,
-      props: createStore(this.partProps()),
-    };
-    portals.list.set([...portals.list.get(), this.portal]);
   }
 
   private partProps(): BlockPartProps {
@@ -79,10 +94,10 @@ export class ReactBlockView extends BlockView {
   }
 
   protected override changed(_before: Node): void {
-    this.portal.props.set(this.partProps());
+    this.part.set(this.partProps());
   }
 
   destroy(): void {
-    this.portals.list.set(this.portals.list.get().filter((portal) => portal !== this.portal));
+    this.part.remove();
   }
 }

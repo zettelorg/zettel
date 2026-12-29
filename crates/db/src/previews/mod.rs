@@ -7,16 +7,20 @@
 //!
 //! A picture is stored like a file and counts for the workspace, but only previews have it.
 //!
-//! A preview is there for as long as its link is in the text of its page: `life.rs`.
+//! A preview is there for as long as its link is in the text of its page: `life.rs`. Whether it is shown to
+//! anybody is the server's to say: `stored.rs`.
 
 mod ask;
 mod finish;
 pub(crate) mod life;
 mod read;
+mod stored;
 mod usage;
 mod work;
 
 pub use ask::{AskedPreview, MOST_ON_A_PAGE};
 pub use finish::{FoundPreview, LedTo, PreviewCost, PreviewOutcome};
 pub use life::UNLINKED_MINUTES;
+pub(crate) use read::PreviewRow;
+pub use stored::StoredPreviews;
 pub use work::{BusyWith, MOST_TRIES, PreviewJob};

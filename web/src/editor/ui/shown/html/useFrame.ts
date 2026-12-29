@@ -11,12 +11,14 @@ interface Drawn {
 
 interface Shown {
   html: string;
+  /** The reader lets the keyboard in: called before the frame has it. */
+  onEnter: () => void;
   /** The reader has gone out by the key for that. */
   onLeave: () => void;
 }
 
 /** Shows the source of a block in `room`, and again when it changes or somebody asks for it. */
-export function useFrame(room: RefObject<HTMLElement | null>, { html, onLeave }: Shown) {
+export function useFrame(room: RefObject<HTMLElement | null>, { html, onEnter, onLeave }: Shown) {
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [isLost, setLost] = useState(false);
   const [isIn, setIn] = useState(false);
@@ -62,6 +64,7 @@ export function useFrame(room: RefObject<HTMLElement | null>, { html, onLeave }:
     isLost,
     isIn,
     enter: () => {
+      onEnter();
       frames.current?.enter();
       setIn(true);
     },

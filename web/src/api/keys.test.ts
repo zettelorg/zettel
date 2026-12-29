@@ -11,10 +11,10 @@ it("puts every key of a workspace below that workspace's own", () => {
   const i = testId("ImportId", 5);
   const { workspace, spaceAccess, spaceAudience, ...inWorkspaces } = keys;
   const { page, access, pageInvites, pageFiles, backlinks, recovery, ...withLinks } = inWorkspaces;
-  const { publicLink, ...ofPages } = withLinks;
+  const { publicLink, linkPreviews, ...ofPages } = withLinks;
   const { pageText, versions, versionChanges, ...rest } = ofPages;
   const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminAssistant, ...forAll } = rest;
-  const { session, devices, invitePreview, ...others } = forAll;
+  const { session, info, devices, invitePreview, ...others } = forAll;
   const { signInMethods, accountSignIn, pendingConnection, ...inOne } = others;
   const { pageTags, taggedPages, import: anImport, importItems, ...ofWorkspace } = inOne;
   const below = [
@@ -24,6 +24,7 @@ it("puts every key of a workspace below that workspace's own", () => {
     ...[page, access, pageInvites, pageFiles, backlinks, recovery, pageTags, publicLink].map(
       (key) => key(w, p),
     ),
+    linkPreviews(w, p),
     ...[pageText, versions].map((key) => key(w, p)),
     versionChanges(w, p, testId("VersionId", 6), "before"),
     versionChanges(w, p, testId("VersionId", 6), "now"),
@@ -37,7 +38,10 @@ it("puts every key of a workspace below that workspace's own", () => {
   expect(pageTags(w, p).slice(0, 3)).toEqual(keys.tags(w));
 
   const admin = [adminUsers, adminWorkspaces, adminAudit, adminSso, adminAssistant];
-  const signIn = [session, devices, signInMethods, accountSignIn, pendingConnection, invitePreview];
+  const signIn = [
+    ...[session, info, devices, signInMethods],
+    ...[accountSignIn, pendingConnection, invitePreview],
+  ];
   const all = [...signIn, ...admin, workspace(w), ...below];
   expect(new Set(all.map((key) => JSON.stringify(key))).size).toBe(all.length);
 });
