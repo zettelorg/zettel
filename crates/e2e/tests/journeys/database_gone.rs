@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{ApiErrorCode, Health, HealthStatus, TokenScope, WorkspaceEvent};
-use zettel_e2e::{Fault, Person, Rounds, Settings, Stage, Wire, refused, rounds, until};
+use zettel_e2e::{Commit, Fault, Person, Rounds, Settings, Stage, Wire, refused, rounds, until};
 use zettel_test_support::TestDb;
 
 use crate::writing::{Fate, Writer, everybody_writes};
@@ -74,12 +74,12 @@ async fn without_postgres_everything_is_refused_and_then_goes_on() -> Result<()>
 async fn whether_a_lost_commit_was_stored_is_not_claimed_to_be_known() -> Result<()> {
     let (stage, wire) = stage().await?;
     let (owner, top) = (stage.member(&stage.world.a.owner)?, stage.pages.team.top());
-    for (fault, title, is_kept) in [
-        (Fault::CommitLost, "Lost on the way", false),
-        (Fault::CommitUnanswered, "Stored", true),
+    for (commit, title, is_kept) in [
+        (Commit::Lost, "Lost on the way", false),
+        (Commit::Unanswered, "Stored", true),
     ] {
         let mut socket = owner.listen().await?;
-        wire.set(fault);
+        wire.set(commit.of(title));
         let written = refused(owner.write_page(top, title).await);
         assert_eq!(written?, ApiErrorCode::OutcomeUnknown, "{title}");
         // Everybody looks again, because there may be something new.
@@ -132,11 +132,11 @@ async fn every_kind_of_change_is_stored_as_a_whole_or_not_at_all() -> Result<()>
     let mut writers = Writer::several(&stage).await?;
     // The first one's changes are made by an AI assistant, and those of the second at a browser.
     for writer in &mut writers[..2] {
-        for (fault, expected) in [
-            (Fault::CommitLost, Fate::Undone),
-            (Fault::CommitUnanswered, Fate::Stored),
+        for (commit, expected) in [
+            (Commit::Lost, Fate::Undone),
+            (Commit::Unanswered, Fate::Stored),
         ] {
-            let lose = || wire.set(fault);
+            let lose = |theirs: &[u8]| wire.set(commit.of(theirs));
             let fates = writer.lose_every_answer(&stage.db, lose).await?;
             ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
         }
@@ -198,11 +198,11 @@ async fn loses_postgres(rounds: Rounds) -> Result<()> {
                     ensure!(!ended.is_empty(), "there was no connection");
                 }
                 2 => {
-                    wire.set(Fault::CommitLost);
+                    wire.set(Commit::Lost.of_anybody());
                     wire.has_failed().await?;
                 }
                 _ => {
-                    wire.set(Fault::CommitUnanswered);
+                    wire.set(Commit::Unanswered.of_anybody());
                     wire.has_failed().await?;
                 }
             }

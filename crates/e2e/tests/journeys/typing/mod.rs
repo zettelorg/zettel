@@ -12,7 +12,7 @@ use anyhow::{Context as _, Result, ensure};
 use futures_util::future::try_join_all;
 use tokio::sync::watch;
 use zettel_api::{PageId, PageServerMessage, StorageState};
-use zettel_e2e::{Fault, Settings, Stage, Wire, free_address, rounds, until};
+use zettel_e2e::{Commit, Settings, Stage, Wire, free_address, rounds, until};
 use zettel_test_support::page_client::{Address, Gone};
 use zettel_test_support::{Browser, OwnPostgres, PageClient, TestDb};
 
@@ -255,14 +255,17 @@ async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Res
 async fn a_commit_without_an_answer_stores_each_line_once() -> Result<()> {
     let (stage, wire) = stage_with_wire().await?;
     let mut typists = typists(&stage, 0)?;
-    for fault in [
-        Fault::CommitLost,
-        Fault::CommitUnanswered,
-        Fault::CommitLost,
-        Fault::CommitUnanswered,
+    for commit in [
+        Commit::Lost,
+        Commit::Unanswered,
+        Commit::Lost,
+        Commit::Unanswered,
     ] {
         let mut open = come(&mut typists).await?;
-        wire.set(fault);
+        // Of the room that stores what the first of them types now.
+        let first = typists.first().zip(open.first());
+        let line = first.map(|(typist, open)| typist.next_line(open));
+        wire.set(commit.of(line.context("nobody types")?));
         for (typist, open) in typists.iter_mut().zip(&mut open) {
             typist.type_one(open).await?;
         }

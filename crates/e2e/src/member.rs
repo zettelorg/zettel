@@ -34,6 +34,11 @@ impl Member {
         &self.person
     }
 
+    /// See [`Person::name_changes`].
+    pub fn name_changes(&mut self) {
+        self.person.name_changes();
+    }
+
     #[must_use]
     pub fn workspace(&self) -> WorkspaceId {
         self.workspace
