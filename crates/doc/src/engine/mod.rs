@@ -77,6 +77,7 @@ mod graves;
 mod late;
 pub mod lib0;
 mod limits;
+mod looks;
 mod mark;
 mod nodes;
 mod octo;
@@ -106,6 +107,7 @@ pub use error::{
 };
 pub use lib0::{MAX_SAFE_INTEGER, WireError};
 pub use limits::{Limits, MessageLimits};
+pub use looks::Pays;
 pub use mark::{Mark, MarkName, MarkValue, Marks};
 pub use octo::OctoEngine;
 pub use protocol::{Message, MessageError, MessagePart};
@@ -183,7 +185,11 @@ pub trait DocEngine: Sized + Send {
     ///
     /// Ask before applying the update. One that only repeats what is known adds nothing, and neither
     /// does one that is not valid. The answer is never longer than the update.
-    fn added_text(&self, update: &[u8], client: ClientId) -> Vec<AddedText>;
+    ///
+    /// Where a string does not follow the one before it, the document is read to see what stands
+    /// between the two: a few times at most for one update, and up to the whole page each time.
+    /// `pays` is asked before each of these, and what it does not pay for is not read: see [`Pays`].
+    fn added_text(&self, update: &[u8], client: ClientId, pays: &mut dyn Pays) -> Vec<AddedText>;
 
     /// How many client ids have ever written in the document.
     fn clients(&self) -> usize;

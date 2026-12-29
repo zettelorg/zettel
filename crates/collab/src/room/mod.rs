@@ -54,6 +54,7 @@ use put_backs::PutBacks;
 use settling::Settling;
 use start_over::StartingOver;
 use unchanged::Unchanged;
+pub(crate) use work::ForLooks;
 use work::Work;
 
 /// An input over this size, or a document over that one, can keep a thread busy for more than a

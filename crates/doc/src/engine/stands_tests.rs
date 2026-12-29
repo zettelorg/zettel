@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use super::{Between, MOST_LOOKS, Page, Stands, added_text};
 use crate::engine::client::ClientId;
 use crate::engine::clocks::Clocks;
+use crate::engine::looks::{Look, Pays};
 use crate::engine::update::{Holds, Id, Place, Section, Step, UpdateScan};
 
 const ANA: u64 = 7;
@@ -24,9 +25,29 @@ impl Asked {
 }
 
 impl Page for Asked {
-    fn shows(&self, first: Id, last: Id) -> Between {
+    fn shows(&self, first: Id, last: Id, _: Look) -> Between {
         self.about.borrow_mut().push((first, last));
         self.says
+    }
+}
+
+/// Somebody who pays for so many looks, and counts how often they were asked to.
+struct Payer {
+    has: usize,
+    asked: usize,
+}
+
+impl Payer {
+    fn with(has: usize) -> Self {
+        Self { has, asked: 0 }
+    }
+}
+
+impl Pays for Payer {
+    fn look(&mut self) -> Option<()> {
+        self.asked += 1;
+        self.has = self.has.checked_sub(1)?;
+        Some(())
     }
 }
 
@@ -61,6 +82,16 @@ fn from(start: u64, steps: Vec<Step<'static>>) -> Section<'static> {
 
 /// How the strings of Ana stand, of whom the document has everything before the clock `known`.
 fn stands(known: u64, sections: Vec<Section<'static>>, page: &Asked) -> Vec<(String, Stands)> {
+    stands_for(known, sections, page, &mut Payer::with(usize::MAX))
+}
+
+/// The same, when this one pays for the looks.
+fn stands_for(
+    known: u64,
+    sections: Vec<Section<'static>>,
+    page: &Asked,
+    payer: &mut Payer,
+) -> Vec<(String, Stands)> {
     let mut clocks = Clocks::default();
     clocks.raise(ANA, known);
     let structs = sections.iter().map(|section| section.steps.len()).sum();
@@ -69,7 +100,7 @@ fn stands(known: u64, sections: Vec<Section<'static>>, page: &Asked) -> Vec<(Str
         deleted: Vec::new(),
         structs,
     };
-    let added = added_text(&update, &clocks, ClientId::new(ANA).unwrap(), page);
+    let added = added_text(&update, &clocks, ClientId::new(ANA).unwrap(), page, payer);
     added
         .into_iter()
         .map(|part| (part.text, part.stands))
@@ -278,4 +309,63 @@ fn the_document_is_asked_a_few_times_for_an_update() {
     assert_eq!(found.first().map(|(_, stands)| *stands), Some(APART));
     assert_eq!(found.last().map(|(_, stands)| *stands), Some(APART));
     assert_eq!(page.about.borrow().len(), MOST_LOOKS);
+}
+
+/// So many strings, each behind something that was there and in front of something that was there.
+fn strings_at_places(many: u64) -> Vec<Section<'static>> {
+    let strings = (0..many).map(|at| {
+        let left = at.checked_sub(1).and_then(|before| id(BOB, before));
+        text("a", left, id(BOB, at))
+    });
+    vec![from(10, strings.collect())]
+}
+
+/// A look reads as much as the page is long. Whoever pays is asked before each one, and the document
+/// is asked nothing that was not paid for: those strings begin texts of their own.
+#[test]
+fn the_document_is_asked_only_what_is_paid_for() {
+    let page = Asked::saying(Between::NoLetter);
+    let mut payer = Payer::with(3);
+    let found = stands_for(10, strings_at_places(10), &page, &mut payer);
+    let stands: Vec<_> = found.iter().map(|(_, stands)| *stands).collect();
+    let mut expected = vec![APART, BEHIND, BEHIND, BEHIND];
+    expected.resize(10, APART);
+    assert_eq!(stands, expected);
+    assert_eq!(page.about.borrow().len(), 3);
+    // The first string is behind nothing, and each of the others asks.
+    assert_eq!(payer.asked, 9);
+
+    let page = Asked::saying(Between::NoLetter);
+    let mut payer = Payer::with(0);
+    let found = stands_for(10, strings_at_places(10), &page, &mut payer);
+    assert!(found.iter().all(|(_, stands)| *stands == APART));
+    assert_eq!(page.about.borrow().len(), 0);
+}
+
+/// Nobody pays for a look that is not taken: not for one more than an update gets, and not where the
+/// update says itself what is between two strings.
+#[test]
+fn only_a_look_at_the_document_is_paid_for() {
+    let page = Asked::saying(Between::NoLetter);
+    let mut payer = Payer::with(usize::MAX);
+    stands_for(
+        10,
+        strings_at_places(MOST_LOOKS as u64 + 9),
+        &page,
+        &mut payer,
+    );
+    assert_eq!(payer.asked, MOST_LOOKS);
+    assert_eq!(page.about.borrow().len(), MOST_LOOKS);
+
+    let mut payer = Payer::with(usize::MAX);
+    let steps = vec![
+        text("ab", None, id(BOB, 5)),
+        mark(id(ANA, 11)),
+        text("cd", id(ANA, 12), None),
+        // The string before it has nothing on its right.
+        text("ef", id(BOB, 7), None),
+    ];
+    let found = stands_for(10, vec![from(10, steps)], &page, &mut payer);
+    assert_eq!(found, are(&[("ab", APART), ("cd", BEHIND), ("ef", APART)]));
+    assert_eq!(payer.asked, 0);
 }

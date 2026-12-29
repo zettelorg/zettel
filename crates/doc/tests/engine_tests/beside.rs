@@ -2,8 +2,8 @@
 
 use zettel_doc::engine::{DocEngine, OctoEngine, Stands};
 
-use crate::crafted::{Bytes, HAS_LEFT, HAS_RIGHT, STRING};
-use crate::documents::{client, loaded};
+use crate::crafted::{Bytes, ELEMENT, HAS_LEFT, HAS_RIGHT, STRING, TEXT, TYPE};
+use crate::documents::{Payer, added_text, client, loaded};
 use crate::fixtures::Fixture;
 
 const MOVER: u64 = 100;
@@ -40,7 +40,7 @@ fn cases() -> Vec<(String, Case)> {
 }
 
 fn strings(page: &OctoEngine, update: &[u8], by: u64) -> Vec<(String, Stands)> {
-    let added = page.added_text(update, client(by));
+    let added = added_text(page, update, client(by));
     added
         .into_iter()
         .map(|part| (part.text, part.stands))
@@ -117,4 +117,55 @@ fn only_what_the_document_shows_as_no_letter_is_not_in_between() {
     assert_eq!(stand((999, 0), (999, 0)), Stands::Apart);
     // The same mark where the block was: that block is gone, and nothing is read in it.
     assert_eq!(stand((1, 7), (1, 7)), Stands::Apart);
+}
+
+/// A block whose text is so many letters, each written by itself in front of the one before: an item
+/// each, as after an hour of typing.
+fn long_text(letters: u64) -> OctoEngine {
+    let mut page = Bytes::default().uints([1, letters + 2, 1, 0]);
+    page = page.item(TYPE).in_root().uint(ELEMENT).text("textBlock");
+    page = page.item(TYPE).in_item(1, 0).uint(TEXT);
+    page = page.item(STRING).in_item(1, 1).text("a");
+    for letter in 1..letters {
+        page = page
+            .item(HAS_RIGHT | STRING)
+            .uints([1, letter + 1])
+            .text("a");
+    }
+    loaded(None, &[page.uint(0).0])
+}
+
+/// Somebody new writes so many strings of one letter, each between the last two letters of that text.
+fn between_its_last_letters(strings: u64) -> Vec<u8> {
+    let mut update = Bytes::default().uints([1, strings, 300, 0]);
+    for _ in 0..strings {
+        update = update.item(HAS_LEFT | HAS_RIGHT | STRING);
+        update = update.uints([1, 3, 1, 2]).text("b");
+    }
+    update.uint(0).0
+}
+
+/// To say what stands between two strings, the text is read from its beginning: 33 letters of an update
+/// cost 32 times a long text. Somebody is asked to pay before each of these, and what is not paid for is
+/// not asked of the document.
+#[test]
+fn every_look_at_a_long_text_is_paid_for_first() {
+    let page = long_text(2_000);
+    let behind = |strings: u64, payer: &mut Payer| {
+        let update = between_its_last_letters(strings);
+        let added = page.added_text(&update, client(300), payer);
+        assert_eq!(added.len() as u64, strings);
+        let behind = |part: &&zettel_doc::engine::AddedText| part.stands == Stands::Behind;
+        added.iter().filter(behind).count()
+    };
+    let mut payer = Payer::with(usize::MAX);
+    assert_eq!((behind(1, &mut payer), payer.asked), (0, 0));
+    assert_eq!((behind(9, &mut payer), payer.asked), (8, 8));
+    let mut payer = Payer::with(usize::MAX);
+    assert_eq!((behind(2_000, &mut payer), payer.asked), (32, 32));
+    // Whoever has paid for five gets five.
+    let mut payer = Payer::with(5);
+    assert_eq!((behind(9, &mut payer), payer.asked), (5, 8));
+    let mut payer = Payer::with(0);
+    assert_eq!((behind(9, &mut payer), payer.asked), (0, 8));
 }

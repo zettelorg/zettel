@@ -36,7 +36,7 @@ use super::tree::Revision;
 use super::unseen::{AddedText, Erased, UnseenText, added_text};
 use super::update::{ROOT, UpdateScan, scan};
 use super::written::Written;
-use super::{Applied, ClientId, Config, DocEngine, Edit, Tree};
+use super::{Applied, ClientId, Config, DocEngine, Edit, Pays, Tree};
 
 /// Steps of work for each allowed struct when an update is put in place, y-octo's own ratio. It
 /// ends crafted updates in which every struct conflicts with every other.
@@ -178,10 +178,10 @@ impl DocEngine for OctoEngine {
         Ok(applied?)
     }
 
-    fn added_text(&self, update: &[u8], client: ClientId) -> Vec<AddedText> {
+    fn added_text(&self, update: &[u8], client: ClientId, pays: &mut dyn Pays) -> Vec<AddedText> {
         let found = scan(update, self.config.limits.update_structs);
         let page = unseen::Before(&self.doc);
-        let added = found.map(|found| added_text(&found, &self.clocks, client, &page));
+        let added = found.map(|found| added_text(&found, &self.clocks, client, &page, pays));
         added.unwrap_or_default()
     }
 

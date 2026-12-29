@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use super::client::ClientId;
 use super::clocks::Clocks;
+use super::looks::{Look, Looks, Pays};
 use super::ranges::{Ranges, contains, of, union, within, without};
 use super::update::{Holds, Id, Place, Section, UpdateScan};
 
@@ -199,11 +200,12 @@ impl From<Between> for Stands {
 pub(super) trait Page {
     /// What it has in a text from `first` to `last`, both of which it had before:
     /// [`Between::NoLetter`] when it reads no letter from the one to the other, and
-    /// [`Between::Something`] for anything else. To find that out, the text is read up to there.
+    /// [`Between::Something`] for anything else. To find that out, the text is read up to there, and
+    /// that is the look which is paid for.
     ///
     /// It does not say which of the two comes first. A browser names them in their order. A page that
     /// names them the other way round has written its own letters where it says, and no one else's.
-    fn shows(&self, first: Id, last: Id) -> Between;
+    fn shows(&self, first: Id, last: Id, look: Look) -> Between;
 }
 
 /// Letters that an update adds, and the clocks that they have from now on.
@@ -220,13 +222,21 @@ pub struct AddedText {
 const MOST_MARKS: usize = 32;
 
 /// How often the document is asked what stands in it, for one update: each time a text is read up to a
-/// place. What a page puts back at once meets few marks that were there. A string behind more of them
-/// begins a text of its own.
+/// place, and whoever sent the update pays for it first ([`Pays`]).
+///
+/// Not only a string beside a mark takes one of them. Every string and every mark does that has
+/// something else on its left than the letters before it and their marks, when those letters have
+/// something on their right: the two can be anywhere on the page. After the last look, and after one
+/// that is not paid for, each such string begins a text of its own. So an update that writes at more
+/// places than this, and then puts a text back beside a mark, has that text taken for another: it is on
+/// the page twice in the end, once from its page and once from the server, and never missing.
 const MOST_LOOKS: usize = 32;
 
 /// The letters that an update has written last, and what can be behind them without being in between.
 struct Written<'a, P> {
     page: &'a P,
+    /// What the document may still be asked.
+    looks: Looks<'a>,
     /// Whose update it is.
     client: u64,
     /// The clock of the last letter.
@@ -235,8 +245,6 @@ struct Written<'a, P> {
     right: Option<Id>,
     /// The marks behind it, each behind that letter or behind another of them.
     marks: Vec<u64>,
-    /// How often the document may still be asked.
-    looks: usize,
 }
 
 impl<P: Page> Written<'_, P> {
@@ -254,11 +262,14 @@ impl<P: Page> Written<'_, P> {
             return Between::OwnMarks;
         }
         // Anything else was there before, or the two are nowhere near each other.
-        let Some(first) = self.right.filter(|_| self.looks > 0) else {
+        let Some(first) = self.right else {
             return Between::Something;
         };
-        self.looks -= 1;
-        self.page.shows(first, left)
+        // Only then is somebody asked to pay.
+        let Some(look) = self.looks.take() else {
+            return Between::Something;
+        };
+        self.page.shows(first, left, look)
     }
 
     fn mark(&mut self, clock: u64, left: Option<Id>) {
@@ -278,23 +289,24 @@ impl<P: Page> Written<'_, P> {
 }
 
 /// The letters of this client that an update brings and a document does not have, in the order of
-/// their clocks. `page` is that document.
+/// their clocks. `page` is that document, which is read only as often as `pays` has paid for.
 pub(super) fn added_text(
     update: &UpdateScan<'_>,
     clocks: &Clocks,
     client: ClientId,
     page: &impl Page,
+    pays: &mut dyn Pays,
 ) -> Vec<AddedText> {
     let client = client.get();
     let known = clocks.of(client);
     let mut added = Vec::new();
     let mut written = Written {
         page,
+        looks: Looks::new(MOST_LOOKS, pays),
         client,
         end: None,
         right: None,
         marks: Vec::new(),
-        looks: MOST_LOOKS,
     };
     let theirs = update.sections.iter().filter(|part| part.client == client);
     for (id, step) in theirs.flat_map(Section::steps) {

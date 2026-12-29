@@ -12,7 +12,7 @@ use zettel_doc::engine::{
 
 use crate::note::Note;
 use crate::put_back::{self, Placed, Withdrawal};
-use crate::room::EditRefused;
+use crate::room::{EditRefused, ForLooks};
 use crate::update::{Difference, OriginalUpdate, StateVector, StoredUpdate, trimmed};
 
 /// The body of a page as the database has it.
@@ -114,9 +114,15 @@ impl<E: DocEngine> Document<E> {
         self.change().apply_update(update.as_bytes(), writer)
     }
 
-    /// The letters that an update of this client adds. Asked before it is applied.
-    pub(crate) fn added_text(&self, update: &OriginalUpdate, client: ClientId) -> Vec<AddedText> {
-        self.engine.added_text(update.as_bytes(), client)
+    /// The letters that an update of this client adds. Asked before it is applied. The document is read
+    /// for it, which an account pays for: there is no other way to ask.
+    pub(crate) fn added_text(
+        &self,
+        update: &OriginalUpdate,
+        client: ClientId,
+        pays: &mut ForLooks<'_>,
+    ) -> Vec<AddedText> {
+        self.engine.added_text(update.as_bytes(), client, pays)
     }
 
     pub(crate) fn state_vector(&self) -> Result<StateVector, Fault> {

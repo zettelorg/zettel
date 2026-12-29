@@ -13,6 +13,7 @@ use super::read::{id_of, own_id};
 use crate::engine::anchor::{Anchor, AnchorTarget, Side};
 use crate::engine::client::ClientId;
 use crate::engine::graves::{Grave, Graves};
+use crate::engine::looks::Look;
 use crate::engine::nodes::{NodeKind, Nodes, Parent};
 use crate::engine::ranges::{Ranges, has, of, within, without};
 use crate::engine::unseen::{Between, Characters, Page, UnseenText};
@@ -22,7 +23,7 @@ use crate::engine::update::{ID, Id, utf16_len};
 pub(super) struct Before<'a>(pub(super) &'a Doc);
 
 impl Page for Before<'_> {
-    fn shows(&self, first: Id, last: Id) -> Between {
+    fn shows(&self, first: Id, last: Id, _: Look) -> Between {
         // In which text a side of something is, and how many letters that text shows up to there.
         // `None` for what the document does not have, or has in nothing that is left.
         let place = |thing: Id, side| {

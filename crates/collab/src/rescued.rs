@@ -71,11 +71,13 @@ mod numbers;
 mod places;
 
 /// How many steps a claim has: about so many letters are compared before the rest of it counts as not
-/// arrived. A page that puts back what it saw needs about three for each letter that it writes: a
-/// million for a pasted log of five thousand lines. It needs more when its texts are not all there as
-/// the neighbours that they were, and have to be told apart one by one: then texts of very few different
-/// words, of which many begin alike, can use the steps up, and are on the page twice. A crafted claim
-/// could keep the server busy for seconds without them.
+/// arrived. A page that puts back what it saw needs about three for each letter that it writes when
+/// little of the text repeats. Text that repeats takes more: a million for a pasted log of five thousand
+/// lines, and about two hundred thousand for eight short sentences that are written with two letters. It
+/// takes more again when the texts are not all there as the neighbours that they were, and have to be
+/// told apart one by one: then texts of very few different words, of which many begin alike, can use the
+/// steps up, and are on the page twice. A crafted claim could keep the server busy for seconds without
+/// them.
 const MOST_STEPS: usize = 1 << 24;
 
 /// How many places are weighed against each other at once. Those behind them come in their turn.
