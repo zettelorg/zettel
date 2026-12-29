@@ -39,6 +39,7 @@ async fn words_find_the_tool_that_does_it() {
         ("delete a page forever", "delete_page"),
         ("what was changed and by whom", "list_audit"),
         ("how many people read this", "get_page_audience"),
+        ("upload a file or image to a page", "upload_file"),
     ] {
         let found = found(query, &caller).await;
         assert!(found.len() <= FOUND);

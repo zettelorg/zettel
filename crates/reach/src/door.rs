@@ -117,6 +117,11 @@ impl Target {
         self.scheme
     }
 
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     fn name(&self) -> Option<&str> {
         match &self.host {
             Host::Domain(name) => Some(name),
@@ -134,11 +139,27 @@ pub enum Whereabouts {
     Ask(String),
 }
 
-/// An address that this server may connect to. Only [`Rules::admit`] makes one, after it has looked at it.
+/// An address that this server may connect to for a stranger. Only [`Rules::admit`] makes one, after it has looked at
+/// it. Nothing else does: not the door for providers, whose [`AtProvider`](crate::AtProvider) is another type, and
+/// nobody outside of this file. The first of these two examples compiles, so nothing but who may call it can be what
+/// is wrong with the second.
+///
+/// ```
+/// let _ = zettel_reach::Reachable::address;
+/// ```
+///
+/// ```compile_fail
+/// let _ = zettel_reach::Reachable::looked_at;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Reachable(SocketAddr);
 
 impl Reachable {
+    /// For [`Rules::admit`] alone.
+    fn looked_at(to: SocketAddr) -> Self {
+        Self(to)
+    }
+
     #[must_use]
     pub fn address(self) -> SocketAddr {
         self.0
@@ -223,7 +244,7 @@ impl Rules {
             return Ok(Vec::new());
         };
         self.check(target, verdict, trail)?;
-        Ok(found.into_iter().map(Reachable).collect())
+        Ok(found.into_iter().map(Reachable::looked_at).collect())
     }
 
     /// What may be done at `to`, which is unwrapped. An address of IPv6 that holds one of IPv4, as a network takes

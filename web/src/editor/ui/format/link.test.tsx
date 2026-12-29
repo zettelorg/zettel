@@ -2,6 +2,8 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { desktopApp, hasTabs, type ZettelDesktop } from "@/lib/desktop";
+
 import {
   caretAt,
   closePagesAfterEach,
@@ -15,10 +17,22 @@ import {
 } from "../testing";
 import { scroll, stopFrames, textAt } from "./testing";
 
+// The desktop app is around the page when a test says so: only `lib/desktop.ts` knows how it is asked.
+vi.mock(import("@/lib/desktop"), async (real) => {
+  const desktop = await real();
+  return {
+    ...desktop,
+    desktopApp: vi.fn(desktop.desktopApp),
+    hasTabs: vi.fn(desktop.hasTabs),
+  };
+});
+
 closePagesAfterEach();
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.mocked(hasTabs).mockReturnValue(true);
+  vi.mocked(desktopApp).mockReturnValue(null);
 });
 
 /** The marks on the text of the first block, piece by piece: `["plain", "bold:marked"]`. */
@@ -107,6 +121,27 @@ describe("a link", () => {
     await userEvent.clear(await field());
     await userEvent.keyboard("{Enter}");
     expect(pieces(page)).toEqual(["see docs"]);
+  });
+
+  it("is opened by the browser of the system in the desktop app, which the address is handed to", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const outside = vi.fn<ZettelDesktop["openExternal"]>();
+    vi.mocked(hasTabs).mockReturnValue(false);
+    vi.mocked(desktopApp).mockReturnValue({
+      version: "0.1.0",
+      notify: vi.fn(),
+      setUnread: vi.fn(),
+      openExternal: outside,
+    });
+    const page = marked(["see docs"], [0, 4], [0, 8]);
+    act(() => {
+      page.editor.commands.setMark("link", { href: "https://example.org/" });
+    });
+    caretAt(page, [0, 5]);
+    await userEvent.click(screen.getByRole("button", { name: "Open link" }));
+    // The app opens an address for a press on the page, and a new window for none.
+    expect(outside.mock.calls).toEqual([["https://example.org/"]]);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("is removed by its button, and leaves the key to others when nothing is marked", async () => {

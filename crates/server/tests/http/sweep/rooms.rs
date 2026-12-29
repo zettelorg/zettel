@@ -7,7 +7,8 @@ use crate::support::App;
 
 /// All others are tried on a server without the right to write the text of pages, which does nothing by
 /// itself.
-const CHANGE_TEXT: [&str; 5] = [
+const CHANGE_TEXT: [&str; 6] = [
+    "POST /api/workspaces/{workspace_id}/pages",
     "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body",
     "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
     "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover",

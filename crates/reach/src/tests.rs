@@ -271,6 +271,13 @@ fn names_of_a_network_of_its_own_are_known() {
         "example.org",
         "a.b.example.org.",
         "xn--bcher-kva.example.com",
+        // Looked up on the internet: whoever holds the range answers for it.
+        "1.0.0.127.in-addr.arpa",
+        "1.0.0.0.ip6.arpa.",
+        "box.arpa",
+        "nothome.arpa",
+        "home.arpa.example.org",
+        "lan.example.org",
     ] {
         assert!(may_be_public(name), "{name}");
     }
@@ -287,7 +294,10 @@ fn names_of_a_network_of_its_own_are_known() {
         "zettel.svc.cluster.local",
         "nas.lan",
         "nas.home.arpa",
-        "1.0.0.127.in-addr.arpa",
+        "home.arpa",
+        "NAS.Home.Arpa.",
+        "arpa",
+        "lan",
         "x.onion",
     ] {
         assert!(!may_be_public(name), "{name:?}");

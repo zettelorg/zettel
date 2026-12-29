@@ -6,7 +6,7 @@ Adds a comment to a thread of a page. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -23,7 +23,6 @@ Adds a comment to a thread of a page. `find_tools` with this name has the rest.
   "required": [
     "page_id",
     "thread_id",
-    "destination",
     "text"
   ],
   "type": "object"
@@ -38,7 +37,7 @@ Puts a member of the workspace in a group, which gives them everything that is s
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -50,8 +49,7 @@ Puts a member of the workspace in a group, which gives them everything that is s
   },
   "required": [
     "group_id",
-    "user_id",
-    "consequence"
+    "user_id"
   ],
   "type": "object"
 }
@@ -67,7 +65,7 @@ Changes what a comment says, for whoever wrote it. `find_tools` with this name h
       "type": "string"
     },
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -85,7 +83,6 @@ Changes what a comment says, for whoever wrote it. `find_tools` with this name h
     "page_id",
     "thread_id",
     "comment_id",
-    "destination",
     "text"
   ],
   "type": "object"
@@ -100,7 +97,7 @@ Changes a member's role; an `admin` manages people, groups, spaces and settings.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "role": {
@@ -119,7 +116,6 @@ Changes a member's role; an `admin` manages people, groups, spaces and settings.
   },
   "required": [
     "user_id",
-    "consequence",
     "role"
   ],
   "type": "object"
@@ -137,7 +133,7 @@ Changes the title, the icon or the other names of a page. `find_tools` with this
       "type": "object"
     },
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -146,7 +142,6 @@ Changes the title, the icon or the other names of a page. `find_tools` with this
   },
   "required": [
     "page_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -165,7 +160,7 @@ Renames a space, changes its icon, or moves it among the others. `find_tools` wi
       "type": "object"
     },
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "space_id": {
@@ -174,7 +169,6 @@ Renames a space, changes its icon, or moves it among the others. `find_tools` wi
   },
   "required": [
     "space_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -192,7 +186,7 @@ Gives a tag another name or colour, on every page that has it. `find_tools` with
       "type": "object"
     },
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "tag_id": {
@@ -201,7 +195,6 @@ Gives a tag another name or colour, on every page that has it. `find_tools` with
   },
   "required": [
     "tag_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -215,7 +208,7 @@ Copies files of another page to this one. `find_tools` with this name has the re
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "file_ids": {
@@ -236,7 +229,6 @@ Copies files of another page to this one. `find_tools` with this name has the re
   },
   "required": [
     "page_id",
-    "destination",
     "file_ids",
     "from_page_id"
   ],
@@ -252,7 +244,7 @@ Creates an empty group. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -263,7 +255,6 @@ Creates an empty group. `find_tools` with this name has the rest.
     }
   },
   "required": [
-    "destination",
     "name"
   ],
   "type": "object"
@@ -278,7 +269,7 @@ Makes a team space, to which the caller has full access.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "everyone": {
@@ -306,7 +297,6 @@ Makes a team space, to which the caller has full access.
     }
   },
   "required": [
-    "consequence",
     "name"
   ],
   "type": "object"
@@ -332,7 +322,7 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
       "type": "string"
     },
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -343,7 +333,6 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
     }
   },
   "required": [
-    "destination",
     "name"
   ],
   "type": "object"
@@ -357,7 +346,7 @@ Starts a comment thread about a page, with its first comment. `find_tools` with 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -389,7 +378,6 @@ Starts a comment thread about a page, with its first comment. `find_tools` with 
   },
   "required": [
     "page_id",
-    "destination",
     "target",
     "text"
   ],
@@ -408,7 +396,7 @@ Deletes a comment: one's own, or anybody's with full access to the page. `find_t
       "type": "string"
     },
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -421,8 +409,7 @@ Deletes a comment: one's own, or anybody's with full access to the page. `find_t
   "required": [
     "page_id",
     "thread_id",
-    "comment_id",
-    "consequence"
+    "comment_id"
   ],
   "type": "object"
 }
@@ -436,7 +423,7 @@ Deletes a group, and with it the access it gave. `find_tools` with this name has
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -444,8 +431,7 @@ Deletes a group, and with it the access it gave. `find_tools` with this name has
     }
   },
   "required": [
-    "group_id",
-    "consequence"
+    "group_id"
   ],
   "type": "object"
 }
@@ -459,7 +445,7 @@ Deletes a page in the trash for good, with the pages below it. `find_tools` with
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -467,8 +453,7 @@ Deletes a page in the trash for good, with the pages below it. `find_tools` with
     }
   },
   "required": [
-    "page_id",
-    "consequence"
+    "page_id"
   ],
   "type": "object"
 }
@@ -482,7 +467,7 @@ Deletes an empty space. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "space_id": {
@@ -490,8 +475,7 @@ Deletes an empty space. `find_tools` with this name has the rest.
     }
   },
   "required": [
-    "space_id",
-    "consequence"
+    "space_id"
   ],
   "type": "object"
 }
@@ -505,7 +489,7 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "tag_id": {
@@ -513,8 +497,7 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
     }
   },
   "required": [
-    "tag_id",
-    "consequence"
+    "tag_id"
   ],
   "type": "object"
 }
@@ -528,7 +511,7 @@ Deletes a comment thread with everything that was said in it, whoever said it. `
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -540,8 +523,7 @@ Deletes a comment thread with everything that was said in it, whoever said it. `
   },
   "required": [
     "page_id",
-    "thread_id",
-    "consequence"
+    "thread_id"
   ],
   "type": "object"
 }
@@ -554,7 +536,7 @@ Copies a page with its text and files next to the original, with or without the 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -571,7 +553,6 @@ Copies a page with its text and files next to the original, with or without the 
   },
   "required": [
     "page_id",
-    "destination",
     "subpages"
   ],
   "type": "object"
@@ -803,7 +784,7 @@ Removes a page's own access list, so that whoever can open what is above it can 
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -811,8 +792,7 @@ Removes a page's own access list, so that whoever can open what is above it can 
     }
   },
   "required": [
-    "page_id",
-    "consequence"
+    "page_id"
   ],
   "type": "object"
 }
@@ -1198,11 +1178,11 @@ Moves a page, and everything below it, to another place. `find_tools` with this 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "order": {
-      "description": "Where a page goes among its siblings. `find_tools` has its fields.",
+      "description": "Left out, it goes to the end.\nWhere a page goes among its siblings. `find_tools` has its fields.",
       "type": "object"
     },
     "page_id": {
@@ -1215,8 +1195,6 @@ Moves a page, and everything below it, to another place. `find_tools` with this 
   },
   "required": [
     "page_id",
-    "destination",
-    "order",
     "parent"
   ],
   "type": "object"
@@ -1233,11 +1211,11 @@ It is like `move_page`, but it agrees that other people can see the page afterwa
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "order": {
-      "description": "Where a page goes among its siblings. `find_tools` has its fields.",
+      "description": "Left out, it goes to the end.\nWhere a page goes among its siblings. `find_tools` has its fields.",
       "type": "object"
     },
     "page_id": {
@@ -1250,8 +1228,6 @@ It is like `move_page`, but it agrees that other people can see the page afterwa
   },
   "required": [
     "page_id",
-    "consequence",
-    "order",
     "parent"
   ],
   "type": "object"
@@ -1287,13 +1263,11 @@ Makes the search index of the workspace anew, in the background. `find_tools` wi
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     }
   },
-  "required": [
-    "destination"
-  ],
+  "required": [],
   "type": "object"
 }
 
@@ -1306,7 +1280,7 @@ Takes someone out of a group, so that they lose everything that is shared only w
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -1318,8 +1292,7 @@ Takes someone out of a group, so that they lose everything that is shared only w
   },
   "required": [
     "group_id",
-    "user_id",
-    "consequence"
+    "user_id"
   ],
   "type": "object"
 }
@@ -1333,7 +1306,7 @@ Renames a group. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -1348,7 +1321,6 @@ Renames a group. `find_tools` with this name has the rest.
   },
   "required": [
     "group_id",
-    "destination",
     "name"
   ],
   "type": "object"
@@ -1362,7 +1334,7 @@ Gives an older version of a page a name, or takes the name away. `find_tools` wi
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -1388,7 +1360,6 @@ Gives an older version of a page a name, or takes the name away. `find_tools` wi
   "required": [
     "page_id",
     "version_id",
-    "destination",
     "name"
   ],
   "type": "object"
@@ -1405,7 +1376,7 @@ Its address stays the same.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -1416,7 +1387,6 @@ Its address stays the same.
     }
   },
   "required": [
-    "destination",
     "name"
   ],
   "type": "object"
@@ -1434,7 +1404,7 @@ Takes a page out of the trash, with the pages that went there together with it. 
       "type": "object"
     },
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1443,7 +1413,6 @@ Takes a page out of the trash, with the pages that went there together with it. 
   },
   "required": [
     "page_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -1464,7 +1433,7 @@ It is like `restore_page`, but it agrees that other people can see the page afte
       "type": "object"
     },
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1473,7 +1442,6 @@ It is like `restore_page`, but it agrees that other people can see the page afte
   },
   "required": [
     "page_id",
-    "consequence",
     "body"
   ],
   "type": "object"
@@ -1487,7 +1455,7 @@ Puts the text of a page back as an older version has it. `find_tools` with this 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1499,8 +1467,7 @@ Puts the text of a page back as an older version has it. `find_tools` with this 
   },
   "required": [
     "page_id",
-    "version_id",
-    "destination"
+    "version_id"
   ],
   "type": "object"
 }
@@ -1516,7 +1483,7 @@ Gives a page an access list that stands alone, so that access to what is above i
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "keep": {
@@ -1533,7 +1500,6 @@ Gives a page an access list that stands alone, so that access to what is above i
   },
   "required": [
     "page_id",
-    "consequence",
     "keep"
   ],
   "type": "object"
@@ -1547,7 +1513,7 @@ Sets whether the caller has read one of their notifications, and answers how man
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "notification_id": {
@@ -1564,7 +1530,6 @@ Sets whether the caller has read one of their notifications, and answers how man
   },
   "required": [
     "notification_id",
-    "destination",
     "state"
   ],
   "type": "object"
@@ -1578,7 +1543,7 @@ Sets a notification of the caller and every older one as read, and answers how m
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "through": {
@@ -1588,7 +1553,6 @@ Sets a notification of the caller and every older one as read, and answers how m
     }
   },
   "required": [
-    "destination",
     "through"
   ],
   "type": "object"
@@ -1607,7 +1571,7 @@ Shares a page with someone, changes their level, or stops sharing it with them. 
       "type": "object"
     },
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "grantee": {
@@ -1620,7 +1584,6 @@ Shares a page with someone, changes their level, or stops sharing it with them. 
   },
   "required": [
     "page_id",
-    "consequence",
     "change",
     "grantee"
   ],
@@ -1640,7 +1603,7 @@ Gives someone access to a space, changes their level, or takes it away. `find_to
       "type": "object"
     },
     "consequence": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "grantee": {
@@ -1653,7 +1616,6 @@ Gives someone access to a space, changes their level, or takes it away. `find_to
   },
   "required": [
     "space_id",
-    "consequence",
     "change",
     "grantee"
   ],
@@ -1668,7 +1630,7 @@ Sets the state of a comment thread: resolved, or open again. `find_tools` with t
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1689,7 +1651,6 @@ Sets the state of a comment thread: resolved, or open again. `find_tools` with t
   "required": [
     "page_id",
     "thread_id",
-    "destination",
     "state"
   ],
   "type": "object"
@@ -1703,7 +1664,7 @@ Puts a tag on a page. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1715,8 +1676,34 @@ Puts a tag on a page. `find_tools` with this name has the rest.
   },
   "required": [
     "page_id",
-    "tag_id",
-    "destination"
+    "tag_id"
+  ],
+  "type": "object"
+}
+
+=== trash_several_pages
+Puts several pages and everything below them in the trash, all of them or none. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "Omit to get it.",
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "1 to 100. One that is below another one of them goes along with that, and comes back with it.",
+      "items": {
+        "description": "A page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_ids"
   ],
   "type": "object"
 }
@@ -1729,7 +1716,7 @@ Takes a tag off a page. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1741,8 +1728,42 @@ Takes a tag off a page. `find_tools` with this name has the rest.
   },
   "required": [
     "page_id",
-    "tag_id",
-    "destination"
+    "tag_id"
+  ],
+  "type": "object"
+}
+
+=== upload_file
+Uploads a file to a page. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "content": {
+      "description": "The file as base64, up to 700 KiB of it",
+      "maxLength": 955736,
+      "type": "string"
+    },
+    "destination": {
+      "description": "Omit to get it.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What the file is called",
+      "format": "file-name",
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "name",
+    "content"
   ],
   "type": "object"
 }
@@ -1759,7 +1780,7 @@ Writes blocks at the end of a page, or in place of all that is there. `find_tool
       "type": "object"
     },
     "destination": {
-      "description": "The server's line: `?` asks for it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1768,7 +1789,6 @@ Writes blocks at the end of a page, or in place of all that is there. `find_tool
   },
   "required": [
     "page_id",
-    "destination",
     "body"
   ],
   "type": "object"

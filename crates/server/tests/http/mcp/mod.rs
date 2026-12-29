@@ -7,6 +7,7 @@ mod endpoint;
 mod found;
 mod lines;
 mod once;
+mod one_call;
 mod readers;
 mod tag_lines;
 mod text_lines;
@@ -135,7 +136,9 @@ impl Assistant {
         let call = async |arguments: Value| self.call_through(runner, tool, arguments).await;
         let first = call(arguments.clone()).await?;
         match &first {
-            Told::Refused(error) if first.code() == "destination_changed" => {
+            Told::Refused(error)
+                if ["destination_needed", "destination_changed"].contains(&first.code()) =>
+            {
                 let argument = error["field"].as_str().context("no field")?;
                 arguments[argument] = error[argument].clone();
                 call(arguments).await

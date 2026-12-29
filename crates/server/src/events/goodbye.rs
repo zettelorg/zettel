@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use axum::extract::ws::{CloseFrame, Utf8Bytes};
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 use crate::auth::CredentialEnd;
 
@@ -46,7 +46,7 @@ impl Goodbye {
     pub(super) fn frame(self) -> Option<CloseFrame> {
         let (code, reason) = match self {
             Self::Gone => return None,
-            Self::ShuttingDown => (1001, "the server stops"),
+            Self::ShuttingDown => (1001_u16, "the server stops"),
             Self::Unexpected => (1008, "nothing was expected from you"),
             Self::Failed => (1011, "try again later"),
             Self::Renewed => (1012, "connect again"),
@@ -56,8 +56,8 @@ impl Goodbye {
             Self::WorkspaceDeleted => (4404, "the workspace is gone"),
         };
         Some(CloseFrame {
-            code,
-            reason: Utf8Bytes::from_static(reason),
+            code: code.into(),
+            reason: reason.into(),
         })
     }
 

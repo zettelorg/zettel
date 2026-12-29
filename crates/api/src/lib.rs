@@ -185,9 +185,9 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    AccessChangeConsent, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovePage,
-    NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor,
-    TrashCursorError, TrashPart, TrashedPage,
+    AccessChangeConsent, CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError,
+    MovePage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy,
+    TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{
@@ -215,9 +215,9 @@ pub use rows::{
 };
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,
-    SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchPlace,
-    SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort, SearchText,
-    TextPart, Typing,
+    SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchLimit,
+    SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
+    SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, SecretUrl, SetupToken,

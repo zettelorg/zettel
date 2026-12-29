@@ -191,7 +191,10 @@ fn body(name: &str, arguments: Value) -> Value {
         panic!("an object");
     };
     let call = tools.find(name).unwrap().call(arguments, Uuid::nil());
-    call.unwrap().body.unwrap().into()
+    match call.unwrap().body {
+        Sent::Json(body) => body.into(),
+        other @ (Sent::Nothing | Sent::File(_)) => panic!("{other:?}"),
+    }
 }
 
 #[test]

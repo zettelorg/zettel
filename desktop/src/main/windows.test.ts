@@ -19,7 +19,11 @@ import {
 interface Stood {
   at: string;
   title: string;
+  /** Whether it fills the screen, as a person may have it. */
+  full: boolean;
   named: ((event: { preventDefault: () => void }) => void) | null;
+  /** What hears that the window has begun to fill the screen. */
+  filled: (() => void) | null;
 }
 
 /** What every window was made with, and what was asked of its contents. */
@@ -45,7 +49,7 @@ vi.mock("electron", () => ({
       getURL: () => string;
     };
 
-    readonly #stood: Stood = { at: "", title: "", named: null };
+    readonly #stood: Stood = { at: "", title: "", full: false, named: null, filled: null };
 
     constructor(options: object) {
       const id = made.options.push(options);
@@ -60,12 +64,21 @@ vi.mock("electron", () => ({
       };
     }
 
-    on(event: string, then: Stood["named"]): void {
+    on(event: string, then: NonNullable<Stood["named"]> & NonNullable<Stood["filled"]>): void {
       if (event === "page-title-updated") this.#stood.named = then;
+      if (event === "enter-full-screen") this.#stood.filled = then;
     }
 
     setTitle(title: string): void {
       this.#stood.title = title;
+    }
+
+    isFullScreen(): boolean {
+      return this.#stood.full;
+    }
+
+    setFullScreen(full: boolean): void {
+      this.#stood.full = full;
     }
   },
   // A session is only handed on to the window, so anything stands for one here.
@@ -200,16 +213,44 @@ describe("the title of a window", () => {
     window.at = "https://login.example.com/authorize?x=1";
     what.journey = "away";
     sayWhere(webContents);
-    expect(window.title).toBe("login.example.com · not your Zettel server");
+    expect(window.title).toBe("Not your Zettel server · login.example.com");
     // Whatever the page calls itself there, and however often.
     names(window, "Zettel · notes.example.org");
     names(window, "Sign in to Zettel");
-    expect(window.title).toBe("login.example.com · not your Zettel server");
+    expect(window.title).toBe("Not your Zettel server · login.example.com");
 
     window.at = "https://notes.example.org/";
     what.journey = "home";
     names(window, "Zettel");
     expect(window.title).toBe("Zettel");
+  });
+
+  it("is not hidden by a window that fills the screen: such a window stops doing so there", () => {
+    const { webContents } = openServer(seat());
+    const [window, what] = [stood(webContents), whatIs(webContents)];
+    if (what === null || what.kind === "picker") throw new Error("no window of a server");
+
+    window.at = "https://notes.example.org/w/family";
+    what.journey = "home";
+    window.full = true;
+    sayWhere(webContents);
+    expect(window.full).toBe(true);
+
+    window.at = "https://login.example.com/authorize";
+    what.journey = "away";
+    sayWhere(webContents);
+    expect(window.full).toBe(false);
+
+    // A person asks for it there, with the menu or a key of the system.
+    window.full = true;
+    window.filled?.();
+    expect(window.full).toBe(false);
+    // At the server it is theirs to have.
+    window.at = "https://notes.example.org/";
+    what.journey = "home";
+    window.full = true;
+    window.filled?.();
+    expect(window.full).toBe(true);
   });
 
   it("is the screen's own where a server is chosen", () => {

@@ -330,12 +330,46 @@ jobs:
       - run: mise run test:publish
       - run: mise run test:restore
 
+  # Says whether the jobs of the desktop app have something to test: always for main, for a release and for a
+  # run by hand, and for a pull request if it changes one of the files that they read (desktop/scripts/tested.ts
+  # has the list). `paths` of GitHub cannot say it: they are for a whole workflow, and the required check of a
+  # workflow that did not run never comes. It needs the commit with its parents, and nothing is installed.
+  changes:
+    name: What a pull request changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.desktop.outputs.desktop }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: node
+      - id: desktop
+        run: mise run ci:desktop:changed
+      # A "no" is the word of the files that make it, and about a pull request that changes one of them it is
+      # the word of that change about itself. So git is asked once more, by nothing of the repository, for
+      # what makes the answer: the script and what is beside it, this workflow and its action, and every file
+      # of mise (`DECIDES` in desktop/scripts/tested.ts). If one of them differs this job fails, the jobs of
+      # the desktop app are skipped for no excuse, and `ci` fails. `ci:parity` holds every line of this job.
+      - name: Refuse a no for a change to what decides it
+        if: steps.desktop.outputs.desktop == 'no'
+        run: git diff --quiet HEAD^1 HEAD -- desktop/scripts .github/workflows/ci.yaml .github/actions/setup 'mise*' '.mise*' '.config/mise*' '.tool-versions*'
+
   # The app of the desktop, on each system that it is for. On Linux the app runs in a container, on a screen
   # that exists in memory only; the runners of macOS and Windows have a screen of their own, which is nobody's.
   # The packages of a pull request are kept for a few days, for whoever wants to try one: nothing is signed here,
-  # and a release builds its own (desktop-release.yaml).
+  # and a release builds its own (desktop-release.yaml). A pull request that changes nothing of what these jobs
+  # read leaves them out (`changes`), and the `ci` job takes that for passed, and nothing else.
   desktop:
     name: Desktop app (${{ matrix.system }})
+    needs: changes
+    if: needs.changes.outputs.desktop == 'yes'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -419,6 +453,23 @@ jobs:
           path: desktop/test-results
           retention-days: 7
 
+  # `ztl` as a release packs it (cli-release.yaml), on Linux only: a Mac for every pull request would be one more
+  # to wait for.
+  cli:
+    name: Command line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust
+      - run: mise run build:cli
+
   # The single required status check. `if: always()` so it reports (red) even when a dependency
   # failed or was cancelled: GitHub takes a required check that was skipped for one that has passed.
   ci:
@@ -431,11 +482,13 @@ jobs:
       - test
       - web
       - web-test
+      - changes
       - desktop
       - image
       - browser
       - operate
       - desktop-server
+      - cli
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -449,15 +502,21 @@ jobs:
           TEST: ${{ needs.test.result }}
           WEB: ${{ needs.web.result }}
           WEB_TEST: ${{ needs.web-test.result }}
-          DESKTOP: ${{ needs.desktop.result }}
+          CHANGES: ${{ needs.changes.result }}
+          # Left out is passed for a pull request of which `changes` has said that there is nothing to test, and
+          # only then: whatever is merged is tested whole.
+          DESKTOP: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.desktop == 'no' && needs.desktop.result == 'skipped' && 'success' || needs.desktop.result }}
+          DESKTOP_ASKED: ${{ needs.changes.outputs.desktop }}
           IMAGE: ${{ needs.image.result }}
           BROWSER: ${{ needs.browser.result }}
           OPERATE: ${{ needs.operate.result }}
           DESKTOP_SERVER: ${{ needs.desktop-server.result }}
+          CLI: ${{ needs.cli.result }}
         run: |
-          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST desktop=$DESKTOP image=$IMAGE browser=$BROWSER operate=$OPERATE desktop-server=$DESKTOP_SERVER"
+          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST changes=$CHANGES desktop=$DESKTOP image=$IMAGE browser=$BROWSER operate=$OPERATE desktop-server=$DESKTOP_SERVER cli=$CLI"
           echo "$all"
-          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$DESKTOP" "$IMAGE" "$BROWSER" "$OPERATE" "$DESKTOP_SERVER"; do
+          echo "whether the desktop app had something to test: $DESKTOP_ASKED"
+          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$CHANGES" "$DESKTOP" "$IMAGE" "$BROWSER" "$OPERATE" "$DESKTOP_SERVER" "$CLI"; do
             if [ "$result" != "success" ]; then
               echo "::error::a CI job did not succeed ($all)"
               exit 1

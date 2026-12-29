@@ -250,10 +250,27 @@ the same pin:
   check red.
 - **The form of a step:** a task is run as `run: mise run <task>` with nothing after it, because
   `mise run x || true` or a script around it can lose the failure. A step has no `if:`, unless
-  it only moves files (`actions/cache/save`, `actions/upload-artifact`), and nothing sets `shell:`.
+  it only moves files (`actions/cache/save`, `actions/upload-artifact`) or is the second look of `changes` (below), and
+  nothing sets `shell:`.
 - **Shared gates:** where several jobs share the tests of a gate, `ZETTEL_SHARD` is
   `${{ strategy.job-index }}/${{ strategy.job-total }}` and nothing else, so that no number written by hand leaves
   tests out.
+- **A job that is left out:** a job with a gate has no `if:` of its own, because `ci` fails for every commit that such a
+  job does not run for. The one exception has one form (`crates/xtask/src/ci_left_out.rs`): the job `changes` says in an
+  output named as the job whether there is something for it to test, the job needs `changes` and has the condition
+  `needs.changes.outputs.<job> == 'yes'`, and `ci` needs `changes` too and takes the job for passed only if the run is for
+  a pull request, `changes` has succeeded, has said `no`, and the job was skipped. Any other text for that is no check of
+  the job at all. So a job that should have run and did not fails `ci`, like one that failed, and on `main` every job that
+  did not run does. [ci.md](ci.md#jobs) says which jobs these are.
+- **The job that leaves jobs out** (`changes`) is held whole, to the letter (`crates/xtask/src/ci_decider.rs`), because
+  the tests of what it runs are in the jobs that it can turn off. It has the keys `name`, `runs-on`, `timeout-minutes`,
+  `outputs` and `steps` and no other, so no `env`. Its outputs are what the step of each job said, under the name of the
+  job. Its steps are the checkout with two commits, the set-up, and for each job two more: `run: mise run ci:<job>:changed`
+  under the id of the job, and a step with `if: steps.<job>.outputs.<job> == 'no'` that asks git whether the pull request
+  changes what makes the answer, and fails if it does. Only the version of the checkout is free. The task itself, in
+  `.mise/config.toml`, is a description, `dir` and `run` with the two values that `ASKED` names, and nothing else. A job
+  that may be left out and is not in `ASKED` fails. That second step is the one step beside those that move files which
+  may have an `if:`, by its command to the letter.
 - **Publishing:** a job with one of `PUBLISH_TASKS` needs `ci`, has the condition for `main` and releases, and
   runs no gate. No other job has a permission to write.
 - **Misplaced workflows:** a file in `.github/workflows/` that is not `*.yaml` fails, because `lint:workflows` would

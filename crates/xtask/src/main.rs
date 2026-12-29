@@ -13,7 +13,9 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+mod ci_decider;
 mod ci_jobs;
+mod ci_left_out;
 mod ci_parity;
 mod ci_publish;
 mod ci_steps;

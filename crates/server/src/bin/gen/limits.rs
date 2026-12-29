@@ -39,6 +39,9 @@ mod tests {
             file.contains("\n  id_alphabet: \"-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz\";\n"),
             "{file}"
         );
-        assert_eq!(file.matches(';').count(), 41, "{file}");
+        // One line for each, and the end of the type.
+        let limits = serde_json::to_value(WIRE_LIMITS).unwrap();
+        let all = limits.as_object().unwrap().len();
+        assert_eq!(file.matches(';').count(), all + 1, "{file}");
     }
 }

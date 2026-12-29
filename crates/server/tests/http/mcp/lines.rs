@@ -39,7 +39,7 @@ impl Scene {
 pub(super) async fn line(assistant: &Assistant, tool: &str, arguments: Value) -> Result<String> {
     let told = assistant.call(tool, arguments).await?;
     match (told.code().to_owned(), told) {
-        (code, Told::Refused(error)) if code == "destination_changed" => {
+        (code, Told::Refused(error)) if code == "destination_needed" => {
             let argument = error["field"].as_str().context("no field")?;
             Ok(error[argument].as_str().context("no line")?.to_owned())
         }

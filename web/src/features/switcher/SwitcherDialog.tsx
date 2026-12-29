@@ -6,6 +6,7 @@ import { useWorkspace } from "@/app/session";
 import type { Named } from "@/features/search";
 import { copyPageLink, pagePath, pageRef } from "@/features/tree";
 import { modKey } from "@/lib/platform";
+import { openTab } from "@/lib/windows";
 import { Kbd, Palette } from "@/ui";
 
 import { readText } from "./actions";
@@ -81,9 +82,14 @@ export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDi
     close();
     if (row.kind === "action") row.action.run();
     else if (page === null) return;
-    else if (target === "new_tab") window.open(pagePath(slug, page), "_blank", "noopener");
     else {
-      void router.navigate({ to: "/w/$slug/p/$pageRef", params: { slug, pageRef: pageRef(page) } });
+      const here = () =>
+        void router.navigate({
+          to: "/w/$slug/p/$pageRef",
+          params: { slug, pageRef: pageRef(page) },
+        });
+      if (target === "new_tab") openTab(pagePath(slug, page), here);
+      else here();
     }
   };
   // The model says which row Enter opens, and when: an Enter may wait for its answer.

@@ -14,6 +14,10 @@ use crate::files::slow::Slow;
 /// How many notes become pages in one transaction.
 const BATCH: usize = 25;
 
+/// What a server does to `imports` that looks for work and finds none. It does so between any two statements of
+/// anybody else: after its last step, every few seconds, and when it starts.
+const LOOK: &str = "UPDATE imports SET tries = tries WHERE FALSE";
+
 #[tokio::test]
 async fn an_upload_that_the_server_did_not_survive_can_be_done_again() -> Result<()> {
     let mut stage = Stage::new().await?;
@@ -63,7 +67,7 @@ async fn an_analysis_that_is_killed_anywhere_comes_to_the_same_report() -> Resul
     ready(&owner, undisturbed).await?;
     gate::install(&stage).await?;
     // Of the changes to `imports`, the first says that the archive is there, and after that each server says that it has
-    // the import, once for each step.
+    // the import, once for each step. A server also looks for work when it likes, which changes nothing.
     let places = [
         ("imports UPDATE", 1),
         // 500 at a time.
@@ -83,7 +87,10 @@ async fn an_analysis_that_is_killed_anywhere_comes_to_the_same_report() -> Resul
     for (place, passes) in places {
         close(&stage, place, passes).await?;
         match import {
-            None => import = Some(upload(&member, zip.clone()).await?),
+            None => {
+                stage.db.run(LOOK, &[]).await?;
+                import = Some(upload(&member, zip.clone()).await?);
+            }
             Some(_) => next_server(&mut stage).await?,
         }
         kill_there(&mut stage)

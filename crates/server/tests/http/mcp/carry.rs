@@ -198,6 +198,8 @@ impl Scene {
             "group_id" => vec![json!(self.world.a.group)],
             "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
+            // What it does is not up to the program: `insist` says what is true.
+            "destination" | "consequence" => Vec::new(),
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
             "to" if schema["oneOf"].is_array() => vec![json!({ "to": "last" })],
@@ -317,7 +319,7 @@ async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<
     let Told::Refused(refusal) = &told else {
         anyhow::bail!("nobody was told: {told:?}");
     };
-    assert_eq!(told.code(), "destination_changed");
+    assert_eq!(told.code(), "destination_needed");
     let line = refusal["destination"].as_str().unwrap_or_default();
     assert_eq!(
         line,

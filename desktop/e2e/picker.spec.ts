@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import {
   choose,
@@ -11,11 +11,14 @@ import {
   opened,
   picker,
   remembered,
+  run,
   showing,
+  told,
   visible,
   windowAt,
   World,
 } from "./support/app.ts";
+import { pressAway } from "./support/person.ts";
 import { VERSION, WORDS } from "./support/stand-in.ts";
 import { untrusted } from "./support/untrusted.ts";
 
@@ -49,7 +52,7 @@ test("the first start asks for a server, checks it and remembers it", async () =
   expect(asked).toEqual([{ method: "GET", path: "/api/info", cookie: null, body: "" }]);
   expect(await remembered(data)).toEqual([]);
 
-  await screen.getByRole("button", { name: "Use this server" }).click();
+  await pressAway(app, screen.getByRole("button", { name: "Use this server" }));
   const page = await windowAt(app, server.origin);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /");
   expect(await remembered(data)).toEqual([server.origin]);
@@ -80,18 +83,21 @@ test("a server of plain http is taken with a warning that says what it means", a
   await expect(screen.locator("#plain")).toContainText(
     "anybody on the way can read it and change it",
   );
-  await screen.getByRole("button", { name: "Use this server" }).click();
+  await pressAway(app, screen.getByRole("button", { name: "Use this server" }));
   await windowAt(app, server.named(NAME));
 });
 
 test("an address that is no Zettel is not taken, and each kind says why", async () => {
   const [other, elsewhere] = [await world.server("other"), await world.server("elsewhere")];
   const closed = await world.server();
-  await closed.close();
   const secret = await world.server("zettel", untrusted());
   const data = await dataWith([]);
   const app = await world.start(data);
   const screen = await picker(app);
+  // The address at which nobody answers is the one of a server that ends only now. Whatever listens in
+  // this test has its port by now: the other servers, and the two doors that the tool of the test has the
+  // app open for itself. One that ended before them could leave its port to one of them.
+  await closed.close();
 
   const refusals = [
     ["", "Type the address of your server."],
@@ -150,7 +156,7 @@ test("the remembered servers are listed, opened and forgotten", async () => {
     new RegExp(`^${first.origin}Open`),
     new RegExp(`^${second.origin}chosenOpen`),
   ]);
-  await screen.getByRole("listitem").first().getByRole("button", { name: "Open" }).click();
+  await pressAway(app, screen.getByRole("listitem").first().getByRole("button", { name: "Open" }));
   await windowAt(app, first.origin);
 
   await choose(app, "Choose a server…");
@@ -233,3 +239,46 @@ test("the screen that chooses a server is loaded once more when it did not load"
   await picker(app);
   await expect(screen.getByRole("heading", { level: 1 })).toHaveText("Choose your server");
 });
+
+/** The ways in which somebody asks for the screen again. */
+const ASKS: Record<string, (app: ElectronApplication, data: string) => Promise<void>> = {
+  "“Choose a server…”": (app) => choose(app, "Choose a server…"),
+  "a second start": async (_app, data) => {
+    expect((await run(data, [])).code).toBe(0);
+  },
+};
+
+for (const [how, ask] of Object.entries(ASKS)) {
+  test(`a screen that did not load after all says so, and ${how} loads it`, async () => {
+    const data = await dataWith([]);
+    const app = await world.start(data);
+    const screen = await picker(app);
+    await expect.poll(() => loading(app)).toEqual([false]);
+    // Every request for a page of the app's own is refused: the load fails, and so does each one that
+    // the app tries by itself after it.
+    await app.evaluate(({ BrowserWindow, session }) => {
+      session.fromPartition("picker").webRequest.onBeforeRequest((_details, answer) => {
+        answer({ cancel: true });
+      });
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.reload();
+    });
+    // The person is told once, with the way on, and the app has stopped loading.
+    await expect
+      .poll(() => told(app))
+      .toEqual([
+        "Zettel could not show the screen that chooses a server. “Choose a server…” in the menu of Zettel, or of its icon in the tray, tries again. (ERR_BLOCKED_BY_CLIENT)",
+      ]);
+    await expect.poll(() => loading(app)).toEqual([false]);
+    expect(screen.url()).toMatch(/^chrome-error:/);
+
+    // Nothing stands in the way any more, and the window is still the one that shows nothing.
+    await app.evaluate(({ session }) => {
+      session.fromPartition("picker").webRequest.onBeforeRequest(null);
+    });
+    await ask(app, data);
+    await picker(app);
+    await expect(screen.getByRole("heading", { level: 1 })).toHaveText("Choose your server");
+    expect(app.windows()).toHaveLength(1);
+    expect(await told(app)).toHaveLength(1);
+  });
+}

@@ -38,7 +38,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
   has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
-  connects to such an address takes a `Reachable` and nothing else. An address of IPv4 that is written as one of IPv6
+  connects to such an address takes a `Reachable` and nothing else. The address of a provider of language models, which an admin of the server enters, has a door of
+  its own there, by the same tables and `MANY`: `Provider::read` judges a number, `Provider::admit` what a name leads to, and what it gives is an `AtProvider`, which is no `Reachable` and which `zettel-ai` alone connects to. An address of IPv4 that is written as one of IPv6
   is judged as the one it is (`unwrapped`). The list of an admin (`Allowed`) is read once, and one wrong entry is no
   list.
 - `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
@@ -71,7 +72,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   where the usual list leaves it out (`FOUND_WITH_FULL_ACCESS`). The tests there go over the routes as they are and as they
   will be once every one is built.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
-  it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
+  it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
   (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
@@ -115,14 +116,23 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `web/eslint.base.js`, `web/tsconfig.base.json` and the colours. `docs/desktop.md` says it for people. A page is an enemy
   there. `src/main/windows.ts` makes every window, sealed; `ipc.ts` hears every message and asks `sender.ts` who sent
   it; `navigation.ts` says where a window may go, `permissions.ts` what a page may ask for, `outside.ts` opens an
-  `ExternalLink` and nothing else, and `ask.ts` sends the app's one request of its own. eslint keeps each part of
+  `ExternalLink` and nothing else, and only for a press on the page of the window itself: the script before the page says
+  that it was pressed (`src/preload/presses.ts`), `inputs.ts` believes it for a press that the main process saw, and a
+  frame gets nothing. What each of the two gets of a press, and what takes a press back so that its link is nobody's
+  (`pointercancel`), is one table, `src/shared/presses.ts`: a new way to press is a row there, and a driven way in
+  `e2e/presses.spec.ts`. `ask.ts` sends the app's one request of its own. eslint keeps each part of
   Electron to its module (`eslint.config.js`), so a second way around one of them does not lint.
   **The bridge is `ZettelDesktop` in `src/shared/bridge.ts`: four members, and never a fifth.** `web/` may use it and
   must work without it: `web/src/lib/desktop.ts` declares it once more, and `tooling/bridge.test.ts` compares the two. A
-  page that is done closes its window (`window.close()`), and the app takes that window as gone. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. The
+  page that is done closes its window (`window.close()`), and the app takes that window as gone. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. Who signs the app
+  for macOS is `SIGNER` in `scripts/signing.ts`, a `Signer` or null: a build signs as that name or not at all, and with a name
+  no release is built unsigned. The
   version of a build is `ZETTEL_VERSION`. Its icons are files of the one drawing (`web/scripts/icons/desktop.ts`).
   Whatever starts the app opens windows and takes a key of the desktop it runs on: on Linux only in the container of
-  `scripts/run.ts`, and never on a desktop that somebody sits at.
+  `scripts/run.ts`, and never on a desktop that somebody sits at. A driven test presses what takes its own window away
+  with `pressAway` (`e2e/support/person.ts`), which waits for the window to be gone, and has a frame send its window to
+  another address with `sendWindow`, which lets the frame answer first: the click of the test tool waits for a page that
+  is gone by then, and a frame of another site is gone as soon as the window moves.
 - `deploy/`: the Helm chart `helm/zettel` (values only: its templates are bjw-s' common library, in `charts/`) and
   `examples/`. A new variable of the server gets its line in the chart's `values.yaml`, too.
 - `api/openapi.json`, `web/src/api/generated/` and `web/src/editor/contract/generated/` (what the tests of the
@@ -140,6 +150,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `test:desktop:app`                                                      | the desktop app, started and driven             |
 | `test:desktop:server`                                                   | the desktop app on a server in the image        |
 | `test:desktop:release`                                                  | the script that lets a release be signed        |
+| `build:cli`                                                             | the packages of `ztl`, one started              |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift  |
 | `check:docs`                                                            | rustdoc without warnings, doc examples          |
 | `check:bundle`                                                          | gzipped size caps of the built UI               |
@@ -200,7 +211,8 @@ mise, run `mise x -- lefthook install` once.
   `zettel` and `ztl` as processes: from the setup link to a full workspace, stopping, SIGKILL in the middle
   of writes, Postgres gone, a broken network, upgrades, settings, single sign-on, an AI assistant. Begin with
   `Stage::new()`, call routes by operation id with `member.call("trash_page", &[&page])`, wait with
-  `until(…)`, and end with `stage.end()`.
+  `until(…)`, and end with `stage.end()`. At the gate of `journeys/imports/gate.rs`, a statement on `imports`
+  that changes no row is not counted: a server looks for work with such a statement whenever it likes.
 - A feature with a new way in, or with something new that is stored, adds its journey. Whatever is stored
   also becomes a `Change` of `Writer` (`journeys/writing/`), so that it is written while the server is
   killed. A new setting, in the environment or in `instance_settings`, needs its section in
@@ -218,12 +230,23 @@ mise, run `mise x -- lefthook install` once.
 - A new gate is a mise task, a step in `ci.yaml` and an entry in `[tasks.ci].depends`. A step that only
   prepares something for a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`). A job
   names the tools of mise that it needs.
+- A job with a gate has no `if:` but the one form of `crates/xtask/src/ci_left_out.rs`: the job `changes` (`ci:desktop:changed`)
+  says whether a pull request into `main` changes something that the jobs of the desktop app read, and `ci` takes a job for
+  passed that it left out for a pull request, and no other that was skipped: on `main` every one that did not run fails.
+  `ci:parity` holds the job `changes` and its task line for line (`crates/xtask/src/ci_decider.rs`, where a job that may be
+  left out gets its entry in `ASKED`): after a "no" its second step asks git whether the pull request changes what makes
+  the answer, and fails if it does. What the jobs read is the one list `TESTED` in `desktop/scripts/tested.ts`, with every
+  file of mise by how its path begins (`OF_MISE`), and what makes the answer is `DECIDES` beside it. A test in
+  `desktop/tooling/` reads a file outside the package through `tooling/repo.ts`, which gives none that is not on the list.
 - `test:rust`, `test:ui` and `test:e2e` are shared between jobs: `ZETTEL_SHARD=1/3` runs the second third. More or fewer jobs
   are more or fewer numbers in `matrix.part`.
 - The packages of the desktop app for a release are built by `desktop-release.yaml`, which the end of `ci.yaml` for `main` starts and which
   is always the file of `main`. Its job for macOS has Apple's secrets: `scripts/ci/desktop-release.sh verify` decides before it
-  whether the commit is the one that made a release on `main`, with the gates of `main` passed, and nothing that a tag or a pull request
+  whether the commit is the one that made a release on `main`, with the gates of `main` passed, and changes nothing but the manifest
+  and `CHANGELOG.md`, and nothing that a tag or a pull request
   brings may run before that.
+- The packages of `ztl` for a release are built by `cli-release.yaml`, which starts in the same way, asks the same `verify` and has no secret.
+  `ztl` is for Linux (built with musl, so that one file runs everywhere) and macOS; CI builds it on Linux alone.
 - `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
 - No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.
@@ -383,11 +406,14 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
 - **The quick note** (`features/capture`, `/capture`) is shown without the shell, and loads nothing of the editor or of another feature:
   eslint refuses the import, and `web/scripts/bundle-size.ts` has its cap. Only `lib/desktop.ts` names what the desktop app puts into the
-  window (`zettelDesktop`).
+  window (`zettelDesktop`). Whatever opens a page in a tab of its own, or a link, asks `lib/windows.ts` (`openTab`, `openLink`):
+  the app has no tabs (`hasTabs`), and a player has no popups there.
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request
-  without a handler fails the test. `apiFailure("slug_taken")`, `testId("PageId", 3)`, `mockSockets()`.
+  without a handler fails the test. `apiFailure("slug_taken")`, `testId("PageId", 3)`, `mockSockets()`. The app's
+  router for a test comes from `renderApp` or `appRouterAt` (`web/src/test/render-app.tsx`): what a route catches
+  fails the test (`test/route-errors.ts`) unless the test takes it with `takeRouteErrors()`.
 - **Browser tests:** `web/e2e/<name>.spec.ts`; each file gets a server and an empty database of its own.
   `claim`, `signIn`, `newPerson` in `support/app.ts`, `expectAccessible` in `support/axe.ts`. After
   `build:image`, `bash scripts/ci/e2e.sh <name>` runs one file. A skipped test fails the run.

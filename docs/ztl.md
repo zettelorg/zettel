@@ -5,7 +5,32 @@
 
 ## 1. Install
 
-With [mise](https://mise.jdx.dev), in a copy of this repository:
+Every [release](https://github.com/zettelorg/zettel/releases/latest) after 0.2.0 has `ztl` among its files:
+
+| System | Package                             | For                                 |
+| ------ | ----------------------------------- | ----------------------------------- |
+| Linux  | `ztl-<version>-linux-x86_64.tar.gz` | any Linux                           |
+| Linux  | `ztl-<version>-linux-arm64.tar.gz`  | the same, on a 64-bit ARM processor |
+| macOS  | `ztl-<version>-mac-arm64.tar.gz`    | a Mac with a processor of Apple     |
+| macOS  | `ztl-<version>-mac-x64.tar.gz`      | a Mac with a processor of Intel     |
+
+Download the one for your computer, and put the program where your shell finds it:
+
+```sh
+mkdir -p ~/.local/bin
+tar -xzf ztl-*.tar.gz -C ~/.local/bin ztl
+```
+
+Beside each package is a file with the same name and `.sha256` at its end. `sha256sum --check ztl-*.sha256` on Linux, and
+`shasum --algorithm 256 --check ztl-*.sha256` on macOS, shows that the download is whole.
+
+- **On macOS** the program is not signed. If the system refuses to start it, and you trust the release, allow it once:
+  `xattr -d com.apple.quarantine ~/.local/bin/ztl`.
+- **On Linux** it needs nothing of the system, so it asks the DNS for names and no other service. If your server has a name that only
+  mDNS knows, such as `notes.local`, use its address, write it into `/etc/hosts`, or build `ztl` yourself as below.
+- **On Windows** there is no `ztl`. The one for Linux runs in WSL.
+
+To build it yourself, with [mise](https://mise.jdx.dev), in a copy of this repository:
 
 ```sh
 mise trust && mise install

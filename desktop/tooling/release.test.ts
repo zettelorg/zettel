@@ -2,29 +2,17 @@
  * What the workflow of a release and the settings of Renovate have to say, so that nothing but a release
  * of main is built beside Apple's secrets, and nothing that runs there changes without a person.
  */
-import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 import { describe, expect, it } from "vitest";
 
 import { SECRETS } from "../scripts/signing.ts";
 
-/** A file of the repository, with the ends of line that it has in the repository on every system. */
-const read = (path: string): string =>
-  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+import { fromRepo as read, job } from "./repo.ts";
 
 const RELEASE = ".github/workflows/desktop-release.yaml";
+const PLEASE = ".github/workflows/release-please.yaml";
 const workflow = read(RELEASE);
-
-/** The text of one job: from its name, two spaces in, to the next line that is as far in. */
-function job(text: string, name: string): string {
-  const lines = text.split("\n");
-  const from = lines.indexOf(`  ${name}:`);
-  if (from === -1) throw new Error(`no job ${name}`);
-  const rest = lines.slice(from + 1);
-  const end = rest.findIndex((line) => /^ {0,2}[^\s#]/.test(line));
-  return rest.slice(0, end === -1 ? rest.length : end).join("\n");
-}
 
 /** Every `${{ … }}` of a text, without the braces. */
 function expressions(text: string): string[] {
@@ -63,7 +51,7 @@ describe("the workflow of a release", () => {
   it("takes them from an environment of their own, in which nothing is deployed", () => {
     expect(mac).toMatch(/^ {4}environment:\n {6}name: signing\n {6}deployment: false$/m);
     // The key of the app that makes releases is in another one, and the two never meet in a job.
-    const releasePlease = read(".github/workflows/release-please.yaml");
+    const releasePlease = read(PLEASE);
     expect(releasePlease).toMatch(/^ {6}name: release$/m);
     expect(releasePlease).not.toMatch(/^\s+name: signing$/m);
     for (const secret of Object.values(SECRETS)) {
@@ -104,11 +92,7 @@ describe("the workflow of a release", () => {
 
   it("names every action by its hash, or as the one of this repository", () => {
     // Both workflows with a secret, and the action of this repository that the jobs begin with.
-    const files = [
-      RELEASE,
-      ".github/workflows/release-please.yaml",
-      ".github/actions/setup/action.yml",
-    ];
+    const files = [RELEASE, PLEASE, ".github/actions/setup/action.yml"];
     for (const file of files) {
       const used = [...read(file).matchAll(/^\s+(?:- )?uses: (\S+)/gm)].map(([, action]) => action);
       expect(used.length, file).toBeGreaterThan(1);
@@ -144,12 +128,16 @@ describe("Renovate", () => {
   );
   const rule = rules[guard];
 
-  it("merges nothing by itself that is under desktop/ or that the workflow of a release uses", () => {
-    const local = [...workflow.matchAll(/uses: \$\/(\.github\/actions\/[\w-]+)/g)].map(
-      ([, folder]) => `${folder ?? ""}/**`,
-    );
+  it("merges nothing by itself that is under desktop/ or that a workflow with a secret uses", () => {
+    // Every workflow that names a secret, which are these two, and the actions of this repository in them.
+    const secret = [RELEASE, PLEASE];
+    for (const file of secret) expect(read(file), file).toMatch(/\$\{\{ secrets\./);
+    expect(read(".github/workflows/ci.yaml")).not.toMatch(/\$\{\{ secrets\./);
+    const local = secret
+      .flatMap((file) => [...read(file).matchAll(/uses: \$\/(\.github\/actions\/[\w-]+)/g)])
+      .map(([, folder]) => `${folder ?? ""}/**`);
     expect(local.length).toBeGreaterThan(0);
-    expect(rule?.["matchFileNames"]).toEqual(["desktop/**", RELEASE, ...new Set(local)]);
+    expect(rule?.["matchFileNames"]).toEqual(["desktop/**", ...secret, ...new Set(local)]);
     // Nothing narrows it: any kind of update, of any package, by any manager.
     expect(Object.keys(rule ?? {}).sort()).toEqual(["automerge", "description", "matchFileNames"]);
   });

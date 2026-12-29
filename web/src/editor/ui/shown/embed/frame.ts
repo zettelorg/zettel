@@ -1,9 +1,14 @@
+import { hasTabs } from "@/lib/desktop";
+
 import { type EmbedKind, type Referrer, SITES } from "./sites";
 
-/** How the reader got the app: over https, or on the machine itself, or not. */
-export type Served = "secure" | "plain";
+/** How the reader got the app: in the desktop app, or in a browser over https or on the machine itself, or not. */
+export type Served = "app" | "secure" | "plain";
 
-export const served = (): Served => (window.isSecureContext ? "secure" : "plain");
+export function served(): Served {
+  if (!hasTabs()) return "app";
+  return window.isSecureContext ? "secure" : "plain";
+}
 
 /** A player runs its scripts with its own origin, which is never ours. */
 const PLAYS = ["allow-scripts", "allow-same-origin"] as const;
@@ -23,6 +28,9 @@ const TABS: Record<Served, readonly string[]> = {
   // Nothing keeps a tab from this one here: the browser heeds `Cross-Origin-Opener-Policy` only on a
   // page that it got safely. So a player opens none, and the block has a link of ours.
   plain: [],
+  // The desktop app has no tabs, and lets out only the link that was pressed on the page itself:
+  // what a player asks for would do nothing. So a player opens none here either.
+  app: [],
 };
 
 /**

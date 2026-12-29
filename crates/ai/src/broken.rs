@@ -10,8 +10,11 @@ const WORDS: usize = 300;
 pub enum Trouble {
     /// Nothing answers there, or not in time.
     NotReached,
-    /// The name leads to an address that no provider may have: see `network.rs`.
+    /// The name leads to where no provider can be: where clouds give out credentials, or where nobody is.
     AddressNotAllowed,
+    /// The address was entered as one of the network of the server, and its name leads to an address that is not
+    /// of that network. See `network.rs`.
+    LeadsOutside,
     KeyRefused,
     /// The account at the provider has nothing left.
     NoCredit,

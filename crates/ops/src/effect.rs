@@ -128,6 +128,7 @@ pub enum Reason {
     NeedsNoToken,
     Socket,
     Redirect,
+    /// It answers with a file.
     Bytes,
     /// Its answer goes on for as long as somebody listens. A tool answers once.
     Events,
@@ -146,9 +147,12 @@ impl Exposure {
             (TokenNeed::Refused, _, _) => Some(Reason::RefusesTokens),
             (_, _, Answer::Socket) => Some(Reason::Socket),
             (_, _, Answer::Redirect) => Some(Reason::Redirect),
-            (_, Body::Bytes, _) | (_, _, Answer::Bytes(_)) => Some(Reason::Bytes),
+            (_, _, Answer::Bytes(_)) => Some(Reason::Bytes),
             (_, _, Answer::Events(_)) => Some(Reason::Events),
-            (_, Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => None,
+            // A file that is sent can be written as text, as long as it is small.
+            (_, Body::None | Body::Json(_) | Body::Bytes, Answer::Nothing | Answer::Json(_)) => {
+                None
+            }
         };
         // Before every other reason: whatever else it is, it does nothing yet.
         let off = if is_built {

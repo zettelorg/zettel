@@ -9,7 +9,8 @@
   //   2. automerge policy (broad)
   //   3. toolchains, editor and stemmer (narrow; they override automerge back to manual)
   //   4. manager-specific fixes (narrowest)
-  //   5. what runs beside the certificate of the desktop app (last: nothing of it merges itself)
+  //   5. what runs beside a secret: the certificate of the desktop app, the key of the app that makes
+  //      releases (last: nothing of it merges itself)
   // Put a new broad rule above the groups, or it will silently undo them.
   //
   // Validate with `mise run lint:renovate` (a CI gate).
@@ -287,7 +288,7 @@
       extractVersion: "^cargo-nextest-(?<version>.+)$",
     },
 
-    // ── 5. What runs beside the certificate ──────────────────────────────────────────────────
+    // ── 5. What runs beside a secret ─────────────────────────────────────────────────────────
     // LAST, so that it wins over every rule above for the one key that it sets.
     {
       // The packages of desktop/ and the actions of desktop-release.yaml run in the job that signs the
@@ -296,10 +297,14 @@
       // merges itself: not a patch, not a digest, not the monthly refresh of desktop/pnpm-lock.yaml. An
       // update of an action that another workflow uses as well is one pull request for all of them, and a
       // pull request merges itself only if every part of it may, so it waits for a person too.
-      description: "The desktop app and the workflow that signs it: always reviewed by a human",
+      //
+      // The two actions of release-please.yaml are the same for the other secret: they run with the key of
+      // the app that makes releases, which can write to main's pull request of a release and make any tag.
+      description: "The desktop app and the workflows that have a secret: always reviewed by a human",
       matchFileNames: [
         "desktop/**",
         ".github/workflows/desktop-release.yaml",
+        ".github/workflows/release-please.yaml",
         ".github/actions/setup/**",
       ],
       automerge: false,

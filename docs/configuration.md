@@ -730,7 +730,7 @@ What this server may fetch although it is not public, for links to services in y
 - **Values:** a list with commas. Each entry is one of these:
   - an address or a range of them: `192.168.1.5`, `192.168.0.0/16`, `fd00::/8`. Whatever name leads there is fetched. A range has no bits of a machine in it: `10.0.0.0/8`, never `10.1.2.3/8`.
   - a name of two parts or more: `home.example` is that name and all below it, and `*.home.example` only those below it. There is no star in the middle and none alone.
-  - a star before an ending that no name of the internet has: `*.lan`, `*.internal`, `*.local`, `*.home`, `*.corp`, `*.intranet`, `*.localdomain`, `*.test`. Not `*.com`: every name with a public ending would then open your network. One word, such
+  - a star before an ending that no name of the internet has: `*.lan`, `*.internal`, `*.local`, `*.home`, `*.corp`, `*.intranet`, `*.localdomain`, `*.test`. Not `*.com`: every name with a public ending would then open your network. Not `*.arpa` either, of which only `*.home.arpa` is for a network of its own. One word, such
     as `nas` or `lan`, is no entry.
   - `every-address`, in small letters: all addresses.
   - any of these with a port behind it: `192.168.1.5:8123`, `*.lan:8096`, `[fd00::5]:8123` for IPv6. An address of IPv6 whose end could be a port, such as `fd00::5:8123`, is written with brackets: `[fd00::5:8123]` is the one address.
@@ -759,12 +759,19 @@ What stays closed until an entry says otherwise:
 - **This machine,** with the port of Zettel itself and whatever else listens on it: `127.0.0.1`, `::1`, `0.0.0.0` and the addresses that the server has itself. A range around it does not open it, nor does `every-address`, nor a name
   that leads there. Only an entry that is exactly that address does, such as `127.0.0.1:8096`. A range with nothing else in it, such as `127.0.0.0/8` or `169.254.0.0/16`, would open nothing, and is no entry.
 - **The addresses where clouds give out the credentials of a machine,** in the same way: all of `169.254.0.0/16` and `fe80::/10`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, all of `fd00:ec2::/32`, `fd00:42::42` and `fd20:ce::254`, and each
-  of them written inside an address of IPv6. If your network reaches IPv4 through a prefix of its own that is not `64:ff9b::/96` or `64:ff9b:1::/48`, put that prefix into `ZETTEL_LINK_PREVIEWS_REFUSE`.
+  of them written inside an address of IPv6. If your network reaches IPv4 through a prefix of its own that is not `64:ff9b::/96` or `64:ff9b:1::/48`, put that prefix into `ZETTEL_LINK_PREVIEWS_REFUSE`. That keeps links away from it. The address of a provider of language models is not judged by this list or that one: [the assistant](assistant.md#connect-a-provider) says what holds for it.
 - The database is not known to this list by its address. Its port is closed like every other, unless an entry names it.
 
 ```console
 ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,http://nas.lan
 Error: ZETTEL_LINK_PREVIEWS_ALLOW: "http://nas.lan" is not an address such as 192.168.1.5, a range such as 192.168.0.0/16, a name such as home.example or *.lan, or the word every-address, each of them with or without a port behind it such as :8123
+```
+
+A star before an ending that names of the internet have. `.arpa` is one: whoever holds a range of addresses answers for its names below `in-addr.arpa` and `ip6.arpa`. Write `*.home.arpa`:
+
+```console
+ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,*.arpa
+Error: ZETTEL_LINK_PREVIEWS_ALLOW: "*.arpa" would open the server's network to every name with that ending. A star stands before a name of two parts or more, such as *.home.example, or before an ending that no name of the internet has, such as *.lan
 ```
 
 A range with the address of one machine in it would open more than it seems to say:
@@ -1054,7 +1061,7 @@ These do not belong to Zettel. The parts that it is made of read them, and some 
 | `PGUSER`         | The user, in the same way                                                                                                             |
 | `PGDATABASE`     | The database, in the same way                                                                                                         |
 | `PGSSLMODE`      | With `require`, `verify-ca` or `verify-full` Zettel does not start: it cannot speak TLS with Postgres                                 |
-| `SSL_CERT_FILE`  | A file with the certificate authorities that the sign-in provider may have its certificate from. It takes the place of the usual ones |
+| `SSL_CERT_FILE`  | A file with the certificate authorities for the sign-in provider and for the providers of language models, in place of the usual ones |
 | `SSL_CERT_DIR`   | Folders with such files                                                                                                               |
 | `HTTPS_PROXY`    | A proxy on the way out, to the sign-in provider. Zettel calls nobody else                                                             |
 | `NO_PROXY`       | The names that need no such proxy                                                                                                     |

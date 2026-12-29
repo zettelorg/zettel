@@ -17,13 +17,18 @@ pub enum ParentRef {
 }
 
 /// Where a page goes among its siblings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "to", rename_all = "snake_case")]
 pub enum PageOrder {
     First,
+    #[default]
     Last,
-    Before { page_id: PageId },
-    After { page_id: PageId },
+    Before {
+        page_id: PageId,
+    },
+    After {
+        page_id: PageId,
+    },
 }
 
 /// Where a page is, as far as the reader may know.

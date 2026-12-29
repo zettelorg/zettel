@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 use zettel_api::{SpaceId, TokenScope};
 use zettel_ops::{Exposure, Operation};
@@ -78,9 +80,15 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
         arguments.insert(name.to_owned(), value);
     }
     let mut body = (case.body)(world);
+    // Of a route that takes bytes, these are the bytes.
+    if let Some(bytes) = body.as_str() {
+        arguments.insert("content".to_owned(), STANDARD.encode(bytes).into());
+    }
     if let Some(body) = body.as_object_mut() {
         // The tool answers this itself.
         body.remove("access_change");
+        // No program is still typing.
+        body.remove("typing");
         // A body whose fields are no arguments is one argument as a whole. A field can be called `body` too.
         let is_whole = body.keys().any(|field| properties[field].is_null());
         if is_whole {
@@ -390,7 +398,7 @@ async fn only_says_what_it_would_do(
     for _ in 0..2 {
         let told = asked().await?;
         ensure!(
-            told.code() == "destination_changed",
+            told.code() == "destination_needed",
             "nobody is asked: {told:?}"
         );
         let Told::Refused(error) = told else {

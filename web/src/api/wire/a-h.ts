@@ -109,6 +109,7 @@ export type { CopiedFile } from "../generated/CopiedFile";
 export type { CopyFiles } from "../generated/CopyFiles";
 export type { CopyableLink } from "../generated/CopyableLink";
 export type { CreatedApiToken } from "../generated/CreatedApiToken";
+export type { CreatedPage } from "../generated/CreatedPage";
 export type { CreatedInvite } from "../generated/CreatedInvite";
 export type { CurrentToken } from "../generated/CurrentToken";
 export type { DateRange } from "../generated/DateRange";

@@ -282,7 +282,8 @@ pub enum Deed {
         only_below: Readers,
     },
     Trash {
-        page: Thing,
+        /// At least one. None of them is below another one.
+        pages: Vec<Thing>,
         /// Of any of these pages, also of one below that they were given by itself.
         readers: Readers,
     },

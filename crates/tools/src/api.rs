@@ -14,7 +14,7 @@ use zettel_ops::Method;
 
 use crate::Caller;
 use crate::failure::Failure;
-use crate::input::Call;
+use crate::input::{Call, Sent};
 use crate::reply::Reply;
 
 /// The most that an answer may have, in bytes. Nothing the API sends as JSON comes near it.
@@ -89,10 +89,14 @@ impl Api<'_> {
             request = request.extension(approval);
         }
         match call.body {
-            None => request.body(Body::empty()),
-            Some(body) => request
+            Sent::Nothing => request.body(Body::empty()),
+            Sent::Json(body) => request
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Value::Object(body).to_string().into()),
+            Sent::File(file) => request
+                .header(header::CONTENT_TYPE, "application/octet-stream")
+                .header(header::CONTENT_LENGTH, file.len())
+                .body(file.into()),
         }
     }
 }

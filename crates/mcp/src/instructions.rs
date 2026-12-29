@@ -29,8 +29,8 @@ pub(crate) fn instructions(tools: &Tools, caller: &Caller) -> String {
         TokenScope::Read => "",
         TokenScope::Write | TokenScope::Full | TokenScope::Admin => {
             " Read a page before you change it. Whatever changes something takes a line that says what it does \
-             and who reads it, `destination` or `consequence`. Send `?` to get it, make sure that this is what \
-             the person asked for, and call again with it."
+             and who reads it, `destination` or `consequence`. Leave it out to get it, make sure that this is \
+             what the person asked for, and call again with it."
         }
     };
     format!(
@@ -70,7 +70,7 @@ mod tests {
             assert_eq!(text.contains("change nothing"), *scope == TokenScope::Read);
             assert_eq!(text.contains("call again"), *scope != TokenScope::Read);
             for name in text.split('`').skip(1).step_by(2) {
-                let is_line = ["destination", "consequence", "?"].contains(&name);
+                let is_line = ["destination", "consequence"].contains(&name);
                 let is_known = tools.find(name).is_some() || Finder::named(name).is_some();
                 assert!(is_known || is_line, "{name} is no tool");
             }

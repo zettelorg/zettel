@@ -250,3 +250,31 @@ async fn a_word_far_down_in_a_long_page_is_shown() -> Result<()> {
     assert_eq!(titles(&answer), ["Novel"]);
     library.close().await
 }
+
+/// Whoever wants fewer gets the first ones, and the rest afterwards.
+#[tokio::test]
+async fn a_search_answers_with_as_many_pages_as_are_wanted() -> Result<()> {
+    let library = Library::new().await?;
+    let place = zettel_api::ParentRef::Page {
+        page_id: library.pages.root,
+    };
+    for title in ["Kohlrabi one", "Kohlrabi two", "Kohlrabi three"] {
+        library.page(place, title, &[]).await?;
+    }
+    let member = library.member();
+    let all = query("kohlrabi");
+    let found = library.until(member, &all, |it| it.hits.len() == 3).await?;
+    for by in ["best", "edited_newest"] {
+        let all = with(all.clone(), &json!({ "sort": by }));
+        let whole = library.titles(member, &all).await?;
+        let first = with(all, &json!({ "limit": 2 }));
+        let part = library.search(member, &first).await?;
+        assert_eq!(titles(&part), whole[..2], "{by}");
+        let rest = with(first, &json!({ "after": part.next }));
+        let rest = library.search(member, &rest).await?;
+        assert_eq!(titles(&rest), whole[2..], "{by}");
+        assert_eq!(rest.next, None);
+    }
+    assert_eq!(found.next, None);
+    library.close().await
+}
