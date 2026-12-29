@@ -1,7 +1,9 @@
 //! Threads and comments on pages, written with SQL alone.
 
 use sqlx::PgPool;
-use zettel_api::{CommentId, Inline, PageId, ThreadId, WorkspaceId};
+use zettel_api::{
+    CommentId, Inline, NotificationId, NotificationKind, PageId, ThreadId, WorkspaceId,
+};
 
 use super::pages::PageWorld;
 use super::people::Actor;
@@ -83,6 +85,36 @@ impl<'a> Comments<'a> {
         .execute(self.pool)
         .await?;
         Ok(comment)
+    }
+
+    /// Tells `whom` of a comment that `by` wrote, with SQL alone: nobody asks here whether they can open the
+    /// page, and so they may have been told of one that they cannot.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `whom` is no member, or was told of this comment before.
+    pub async fn tell(
+        &self,
+        (page, thread, comment): (PageId, ThreadId, CommentId),
+        whom: &Actor,
+        kind: NotificationKind,
+        by: &Actor,
+    ) -> anyhow::Result<NotificationId> {
+        let id = sqlx::query_scalar(
+            "INSERT INTO notifications
+                    (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id)
+             VALUES ($1, uuidv7(), $2, $3, $4, $5, $6, $7) RETURNING id",
+        )
+        .bind(self.workspace.0)
+        .bind(whom.id.0)
+        .bind(kind.as_str())
+        .bind(page.0)
+        .bind(thread.0)
+        .bind(comment.0)
+        .bind(by.id.0)
+        .fetch_one(self.pool)
+        .await?;
+        Ok(NotificationId(id))
     }
 
     /// `by` resolves a thread.

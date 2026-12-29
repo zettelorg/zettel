@@ -68,6 +68,7 @@ mod files;
 mod href;
 mod ids;
 mod import;
+mod inbox;
 mod invite;
 mod limits;
 pub mod line;
@@ -140,14 +141,18 @@ pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, File
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
     AccessListId, AiConnectionId, ApiTokenId, AuditEntryId, CommentId, ConnectionId, FileId,
-    GroupId, ImportId, InviteId, LinkPreviewId, PageId, PublicLinkId, SessionId, SpaceId, TagId,
-    ThreadId, TokenActivityId, UserId, VersionId, WorkspaceId,
+    GroupId, ImportId, InviteId, LinkPreviewId, NotificationId, PageId, PublicLinkId, SessionId,
+    SpaceId, TagId, ThreadId, TokenActivityId, UserId, VersionId, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
     ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportStatus,
     ImportWarning, ImportedNote, ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate,
     TypeCount, UnlinkedChoice, WarningCount, WarningTotal,
+};
+pub use inbox::{
+    Counted, Notification, NotificationAbout, NotificationKind, NotificationList,
+    NotificationState, NotifiedPage, ReadThrough, SetNotificationState, Unread, UnreadWorkspace,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
@@ -310,6 +315,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     files::export(&config)?;
     tags::export(&config)?;
     comments::export(&config)?;
+    inbox::export(&config)?;
     import::export(&config)?;
     search::export(&config)?;
     ai::export(&config)?;

@@ -32,7 +32,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
   `docs/export.md` describes the format. A new kind of block gets its answer in `html_page.rs`:
-  `crates/export/tests/export/every_kind.rs` fails without one.
+  `crates/export/tests/export/every_kind.rs` fails without one. The threads of a page are in its file for Zettel alone, written one at a time
+  after it; a new kind of thread or comment gets its example in `tests/export/threads.rs`.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
@@ -49,7 +50,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page: whoever reads the page reads them, by `readable_threads!`), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
@@ -302,7 +303,7 @@ one transaction that commits: a second one would be told that it is done.
    which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
-7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
+7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
@@ -394,7 +395,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `#[allow]` to silence a lint. Fix the code.
 - **As async as possible, never at the cost of correctness.** Before the answer: permission checks,
   validation, the transaction with its audit line, and ending sessions and sockets when access is taken
-  away. Everything else (indexing, notifications, clean-up) is tracked background work that can be
+  away. The rows of an inbox are written in the transaction of their comment too: the order of their ids and the
+  share of one writer count on its lock, and only `inbox_changed` follows the commit. Everything else (indexing,
+  clean-up) is tracked background work that can be
   repeated and has a stored marker, so a crash delays it and never loses it. Never block a runtime
   thread: hashing and parsing go to `spawn_blocking` behind a semaphore. Never hold a database
   connection while waiting for something else. Independent reads run together (`try_join!`), and one
@@ -411,8 +414,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails
   if the OpenAPI schemas and the ts-rs exports differ in either direction; a type no route mentions
   goes in `components(schemas(..))` in `crates/server/src/openapi.rs`. The UI imports wire types only from
-  `web/src/api/types.ts` (eslint forbids importing `generated/` elsewhere; `types.test.ts` fails if
-  a generated type is missing from it) and never declares API JSON shapes itself. Branch on
+  `web/src/api/types.ts` (eslint forbids importing `generated/` or one of its parts in `wire/` elsewhere;
+  `types.test.ts` fails if a generated type is missing from them) and never declares API JSON shapes itself. Branch on
   generated unions exhaustively (`Record<HealthStatus, …>`, `satisfies Record<ApiErrorCode, …>`) so
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing
   its output, and keep `i64`/`u64` off the wire (they become `bigint`).

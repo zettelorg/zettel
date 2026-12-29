@@ -368,6 +368,7 @@ impl Reader {
             }
             WorkspaceEvent::Ready
             | WorkspaceEvent::FavoritesChanged
+            | WorkspaceEvent::InboxChanged
             | WorkspaceEvent::SpacesChanged
             | WorkspaceEvent::MembersChanged
             | WorkspaceEvent::TagsChanged

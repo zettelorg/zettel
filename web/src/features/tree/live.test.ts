@@ -142,6 +142,23 @@ describe("the pages of a workspace, live", () => {
     expect(client.getQueryState(keys.page(workspace, page(1)))?.isInvalidated).toBe(false);
   });
 
+  it.each([
+    { type: "inbox_changed" },
+    { type: "pages_changed", page_ids: [page(2)] },
+    { type: "pages_removed", page_ids: [page(2)] },
+    { type: "tree_changed" },
+    { type: "access_changed" },
+  ])("marks the inbox as out of date on $type, and nothing of the people", async (event) => {
+    server(() => aPart([aNode(1), aNode(2)]), { [`GET ${W}/pages`]: () => [aNode(2)] });
+    await say({ type: "ready" });
+    client.setQueryData(keys.inbox(workspace), "what somebody was told");
+    client.setQueryData(keys.members(workspace), []);
+    await say(event);
+    // A notification is shown with its page, and only of a page that its person can open.
+    expect(client.getQueryState(keys.inbox(workspace))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(keys.members(workspace))?.isInvalidated).toBe(false);
+  });
+
   it("asks for the favourites and the recent pages again when a page appears, once for a burst", async () => {
     const api = server(() => aPart([aNode(1)]), {
       [`GET ${W}/pages`]: () => [aNode(1), aNode(2), aNode(3)],
