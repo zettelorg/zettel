@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { shown } from "./blocks-page.ts";
+import { pull, shown } from "./blocks-page.ts";
 import type { Row } from "./blocks-row.ts";
 
 /** What a person does to an HTML block, as rows for `ROWS`. */
@@ -23,13 +23,10 @@ export const HTML_ROWS = {
     late: "drawn later",
     act: async (page) => {
       const slider = page.getByRole("slider", { name: "Height" });
-      const handle = await slider.boundingBox();
-      if (!handle) throw new Error("The handle is not drawn");
-      const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x, y + 90, { steps: 4 });
-      await page.mouse.up();
+      // A new block is higher than this source until it has said how high it is, and its handle
+      // goes up when it does: it is as low as a block can be.
+      await expect(slider).toHaveAttribute("aria-valuenow", "40");
+      await pull(page, slider, { y: 90 });
     },
     then: async (page) => {
       expect(await shown(page)).toEqual(["codeBlock:<b>a</b>X"]);

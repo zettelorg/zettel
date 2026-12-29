@@ -9,6 +9,7 @@ import {
   markBack,
   menu,
   paste,
+  pull,
   refuseUploads,
   shown,
 } from "./blocks-page.ts";
@@ -205,13 +206,7 @@ export const ROWS: Record<StepName, Row> = {
     act: async (page) => {
       await withPicture(page);
       await picture(page).getByRole("img").hover();
-      const handle = await picture(page).getByRole("slider", { name: "Width" }).boundingBox();
-      if (!handle) throw new Error("The handle is not drawn");
-      const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x + 60, y, { steps: 4 });
-      await page.mouse.up();
+      await pull(page, picture(page).getByRole("slider", { name: "Width" }), { x: 60 });
     },
     then: async (page) => {
       expect(await shown(page)).toEqual(["one", "image:", "X"]);

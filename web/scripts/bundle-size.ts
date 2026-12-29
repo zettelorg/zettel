@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
+
 /** Caps in bytes, compressed as `check-bundle.ts` says, a kB being 1000. They only go down. */
-const INITIAL_CAP = 165_000;
+const INITIAL_CAP = 154_000;
 const CHUNK_CAP = 60_000;
 /** By the name of the chunk in the manifest. Only a chunk that no first page needs belongs here. */
 const LARGER_CHUNKS = new Map([["editor", 215_000]]);
@@ -19,6 +21,42 @@ const WITHOUT_THE_SHELL = new Map([
   ["src/features/visitor/app.tsx", 15_000],
   ["src/features/capture/index.ts", 16_000],
 ]);
+
+/** A name that a build gives a file: what it is, eight letters for its content, and its kind. */
+const HASHED_NAME = /[\w.-]+-[\w-]{8}\.[a-z0-9]+/g;
+
+/** Eight letters as the build makes them, the same for the same `seed`. */
+const letters = (seed: string) => createHash("sha256").update(seed).digest("base64url").slice(0, 8);
+
+/** What `withSteadyNames` puts in the place of the id of a build. */
+const STEADY_BUILD = createHash("sha256").update("build").digest("hex");
+
+/**
+ * The text of a built file as it is weighed: without what changes when another file does.
+ *
+ * A file names the files that it loads, and the first one names a hundred of them, to fetch them
+ * early. Each name has eight letters that are made of the content of its file, so a change anywhere
+ * gives some file another name, and letters of that kind compress now better and now worse. The
+ * first load weighed up to 30 bytes more or less for a change that added nothing to it. Here every
+ * such name gets letters that depend only on its place among the names in the text.
+ *
+ * `files` are the names of all that was built, without their folders. `build` is the id of the
+ * build (`build-id.ts`), which is another text after every change, too.
+ */
+export function withSteadyNames(text: string, files: ReadonlySet<string>, build: string): string {
+  const steady = new Map<string, string>();
+  const named = text.replace(HASHED_NAME, (name) => {
+    if (!files.has(name)) return name;
+    const kind = name.lastIndexOf(".");
+    const now =
+      steady.get(name) ??
+      `${name.slice(0, kind - 8)}${letters(String(steady.size))}${name.slice(kind)}`;
+    steady.set(name, now);
+    return now;
+  });
+  // An empty id is in no text, and `replaceAll` would find it between any two letters.
+  return build === "" ? named : named.replaceAll(build, STEADY_BUILD.slice(0, build.length));
+}
 
 export interface Verdict {
   /** What was measured: the first load, then every other file, the largest first. */
