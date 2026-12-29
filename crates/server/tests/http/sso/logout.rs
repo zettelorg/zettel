@@ -50,8 +50,11 @@ impl<'a> HeldToken<'a> {
 
     /// Does this while the server waits for the token, and lets the answer go after it.
     async fn during<T>(self, what: impl Future<Output = Result<T>>) -> Result<T> {
-        self.is_asked_for().await?;
-        let done = what.await;
+        let done = match self.is_asked_for().await {
+            Ok(()) => what.await,
+            Err(never_asked) => Err(never_asked),
+        };
+        // Also when it never asked: whoever asks later is not kept until the server gives up.
         self.rig.provider.let_go();
         done
     }

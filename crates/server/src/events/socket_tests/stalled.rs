@@ -71,15 +71,13 @@ async fn a_new_password_is_no_sign_out_however_it_is_noticed() -> Result<()> {
     rig.hooks.upgraded.acquire_many(2).await?.forget();
     let renewed = renew(&rig).await?;
     // For the open one, the announcement comes only after it has looked for its session: the look is held at
-    // the door, and let through.
+    // the door, and let through. It gives its turn back when it has the answer, and not when the database
+    // has it.
     let looked = async {
         rig.announce(vec![ACCESS_CHANGED]);
         rig.until_locks("sessions", "false", 1).await?;
         rig.release().await?;
-        zettel_test_support::until("the look is over", async || {
-            Ok(rig.locks("sessions", "false").await? == 0)
-        })
-        .await
+        zettel_test_support::until("it has its answer", async || Ok(rig.asking() == 0)).await
     };
     rig.while_locked("sessions", looked).await?;
     rig.announce_all(renewed);

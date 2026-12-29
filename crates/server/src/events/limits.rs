@@ -72,6 +72,13 @@ mod tests {
         pub(in crate::events) fn asking(&self) -> usize {
             self.loads.turns_taken()
         }
+
+        /// How many of the `open` sockets, all of `workspace`, have their turn to ask or wait for one. A
+        /// socket keeps its line for as long as it lives and takes another for each turn: a test that counts
+        /// here sees nobody in line while nobody asks.
+        pub(in crate::events) fn in_line(&self, workspace: WorkspaceId, open: usize) -> usize {
+            self.loads.line(workspace).others() - open
+        }
     }
 
     #[test]

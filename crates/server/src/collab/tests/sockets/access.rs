@@ -15,7 +15,7 @@ use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 use super::{Rig, ms, patient};
 use crate::collab::Setup;
 use crate::collab::socket::PagePace;
-use crate::collab::tests::store::Fate;
+use crate::collab::tests::store::{At, Door, Fate};
 use crate::http::Pace;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect};
@@ -212,12 +212,12 @@ async fn whoever_is_removed_while_the_page_loads_gets_nothing() -> Result<()> {
     let mut ana = rig.open(page, &a.owner, 2).await?;
     ana.write("secret").await?;
     ana.saved().await?;
-    rig.store.hold_reads(true);
+    rig.store.door(At::Reads, Door::Shut);
     let mut ben = PageClient::join(rig.at(page), &a.member, Browser::new(1)?).await?;
     ben.listen(ms(50)).await?;
     let (method, rest, body) = remove_member(&rig);
     rig.send(&a.owner, method, &rest, body).await?;
-    rig.store.hold_reads(false);
+    rig.store.door(At::Reads, Door::Open);
     assert_eq!(ben.end().await?, FORBIDDEN);
     assert_eq!(ben.browser.point, None, "he got something");
     rig.stop().await

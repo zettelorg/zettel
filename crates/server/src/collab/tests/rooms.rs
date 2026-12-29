@@ -16,7 +16,7 @@ use zettel_test_support::{Browser, passes};
 
 use super::limits::refusal;
 use super::rig::{Rig, ms, point_of, stored};
-use super::store::Fate;
+use super::store::{At, Door, Fate};
 
 fn opened(rig: &Rig, page: usize) -> usize {
     rig.store
@@ -26,11 +26,11 @@ fn opened(rig: &Rig, page: usize) -> usize {
 #[tokio::test]
 async fn fifty_people_at_once_load_a_page_once() -> Result<()> {
     let rig = Rig::new(1).await?;
-    rig.store.hold_reads(true);
+    rig.store.door(At::Reads, Door::Shut);
     let coming = (1..=50).map(|client| rig.open(0, client));
     let (tabs, ()) = tokio::join!(join_all(coming), async {
         passes(ms(100)).await;
-        rig.store.hold_reads(false);
+        rig.store.door(At::Reads, Door::Open);
     });
     let mut tabs = tabs.into_iter().collect::<Result<Vec<_>>>()?;
     assert_eq!(opened(&rig, 0), 1);
@@ -336,7 +336,7 @@ async fn a_server_that_cannot_save_stops_all_the_same_and_confirms_nothing() -> 
     ana.write("only here").await?;
     ana.listen(ms(10)).await?;
     // One that is still being opened.
-    rig.store.hold_reads(true);
+    rig.store.door(At::Reads, Door::Shut);
     let opening = rig.rooms().seat(rig.bodies[1], None).unwrap();
     let before = tokio::time::Instant::now();
     rig.collab.stop().await;
@@ -346,7 +346,7 @@ async fn a_server_that_cannot_save_stops_all_the_same_and_confirms_nothing() -> 
     assert_eq!((ana.browser.unsettled(), stored(&rig, 0)), (1, 0));
     assert_eq!(opening.opened().await, Err(CloseReason::Stopping));
     // The next server gets it from the browser.
-    rig.store.hold_reads(false);
+    rig.store.door(At::Reads, Door::Open);
     rig.store.decide(|_| Fate::Stored);
     let next = rig.next_server();
     let mut ana = next.join(0, ana.account, ana.browser).await?;
@@ -392,7 +392,7 @@ async fn most_readers<T>(rig: &Rig, work: impl Future<Output = T>) -> (T, usize)
     let mut most = 0;
     let watching = async {
         loop {
-            most = most.max(rig.store.readers());
+            most = most.max(rig.store.there(At::Reads));
             passes(ms(1)).await;
         }
     };

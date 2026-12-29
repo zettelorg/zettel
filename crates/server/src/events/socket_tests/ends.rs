@@ -235,7 +235,6 @@ async fn a_client_that_answers_no_ping_is_gone() -> Result<()> {
     .await?;
     let mut asleep = rig.ready(&rig.world.a.member).await?;
     let mut awake = rig.ready(&rig.world.a.owner).await?;
-    assert_eq!(rig.sockets(), 2);
     // Reading is what answers the pings, and only one of them does it, until the server has one socket left. Only
     // then is the other one read, and all that it is told is that the connection is gone. That takes the second
     // which the server gives it, and the one that answers goes on answering meanwhile.

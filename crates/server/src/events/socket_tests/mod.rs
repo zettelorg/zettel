@@ -224,6 +224,12 @@ impl Rig {
         self.state.event_sockets().limits.asking()
     }
 
+    /// How many sockets have their turn to ask the database or wait for one, where all are of workspace A.
+    fn in_line(&self) -> usize {
+        let limits = &self.state.event_sockets().limits;
+        limits.in_line(self.world.a.id, self.sockets())
+    }
+
     /// Nobody in workspace A gets to ask the database until this is dropped.
     async fn busy(&self) -> Result<Vec<Turn>> {
         let mut turns = Vec::new();

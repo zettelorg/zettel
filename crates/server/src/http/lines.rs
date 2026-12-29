@@ -78,9 +78,10 @@ mod tests {
     const A_MOMENT: Duration = Duration::from_millis(50);
 
     impl Line {
-        /// How many of this key have a turn or wait for one, this handle not counted. Each of them holds the
-        /// semaphore of the key until it gives its turn back, which is also what keeps the key alive.
-        pub(crate) fn in_line(&self) -> usize {
+        /// How many other lines of this key there are. Whoever has a turn or waits for one has one, and so
+        /// has whoever only keeps a `Line` for later. So it says how many are in line only to a test that
+        /// knows how many are kept, or that sees none while nobody asks.
+        pub(crate) fn others(&self) -> usize {
             Arc::strong_count(&self.own) - 1
         }
     }
@@ -113,6 +114,23 @@ mod tests {
         drop(busy);
         let _line = lines.line("cleo");
         assert_eq!(lines.by_key.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_line_that_is_only_kept_is_counted_like_one_that_waits() {
+        let lines = Lines::new(Places {
+            in_all: 1,
+            for_each: 1,
+        });
+        let looks = lines.line("ana");
+        assert_eq!(looks.others(), 0);
+        let kept = lines.line("ana");
+        let turn = kept.clone().turn().await.unwrap();
+        let mut waits = Box::pin(lines.line("ana").turn());
+        assert!(futures_util::poll!(&mut waits).is_pending());
+        assert_eq!((looks.others(), lines.line("ben").others()), (3, 0));
+        drop((turn, waits));
+        assert_eq!(looks.others(), 1);
     }
 
     #[tokio::test]

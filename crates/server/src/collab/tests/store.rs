@@ -79,17 +79,55 @@ pub(in crate::collab) struct FakeStore {
     loses_restarts: Arc<AtomicBool>,
     /// Whether what takes the place of a log is not stored.
     keeps_logs: Arc<AtomicBool>,
-    /// Whether a part of the log that was read may arrive.
-    logs: Arc<watch::Sender<bool>>,
-    /// How many parts of the log were read and have not arrived.
-    logs_on_their_way: Arc<AtomicUsize>,
-    /// Reading waits while this is held back.
-    reads: Arc<watch::Sender<bool>>,
+    reads: Passage,
+    logs: Passage,
     takes: Arc<Mutex<Duration>>,
     /// Whether saves that are held may go on.
     goes_on: Arc<watch::Sender<bool>>,
-    /// How many read something at the moment.
-    readers: Arc<AtomicUsize>,
+}
+
+/// Where in the store a test can hold back whoever comes, and count them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::collab) enum At {
+    /// Before anything is read. Who is counted here reads at the moment, and has a connection for it.
+    Reads,
+    /// After a part of the log was read, before it arrives. Who is counted here has it on its way.
+    Logs,
+}
+
+/// Whether those who come get through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::collab) enum Door {
+    Open,
+    Shut,
+}
+
+/// One such place. Clones share it.
+#[derive(Clone)]
+struct Passage {
+    door: Arc<watch::Sender<Door>>,
+    there: Arc<AtomicUsize>,
+}
+
+impl Passage {
+    fn new() -> Self {
+        Self {
+            door: Arc::new(watch::Sender::new(Door::Open)),
+            there: Arc::default(),
+        }
+    }
+
+    /// Waits while the door is shut. The caller is counted from now until it drops what it gets.
+    async fn pass(&self) -> Counted<'_> {
+        let counted = Counted::among(&self.there);
+        // An error would mean that the store is gone.
+        let _ = self
+            .door
+            .subscribe()
+            .wait_for(|door| *door == Door::Open)
+            .await;
+        counted
+    }
 }
 
 /// Counts one more, until this is dropped.
@@ -129,12 +167,10 @@ impl FakeStore {
             is_away: Arc::new(watch::Sender::new(false)),
             loses_restarts: Arc::default(),
             keeps_logs: Arc::default(),
-            logs: Arc::new(watch::Sender::new(true)),
-            logs_on_their_way: Arc::default(),
-            reads: Arc::new(watch::Sender::new(true)),
+            reads: Passage::new(),
+            logs: Passage::new(),
             takes: Arc::default(),
             goes_on: Arc::new(watch::Sender::new(false)),
-            readers: Arc::default(),
         }
     }
 
@@ -168,18 +204,21 @@ impl FakeStore {
         self.keeps_logs.store(true, Ordering::Relaxed);
     }
 
-    /// A part of the log that is read from now on does not arrive before this is taken back.
-    pub(in crate::collab) fn hold_logs(&self, is_held: bool) {
-        self.logs.send_replace(!is_held);
+    fn passage(&self, at: At) -> &Passage {
+        match at {
+            At::Reads => &self.reads,
+            At::Logs => &self.logs,
+        }
     }
 
-    /// How many parts of the log were read and are held.
-    pub(in crate::collab) fn logs_on_their_way(&self) -> usize {
-        self.logs_on_their_way.load(Ordering::Relaxed)
+    /// Whoever comes there from now on waits while the door is shut, and so does whoever waits there already.
+    pub(in crate::collab) fn door(&self, at: At, door: Door) {
+        self.passage(at).door.send_replace(door);
     }
 
-    pub(in crate::collab) fn hold_reads(&self, is_held: bool) {
-        self.reads.send_replace(!is_held);
+    /// How many are there at the moment, held or not.
+    pub(in crate::collab) fn there(&self, at: At) -> usize {
+        self.passage(at).there.load(Ordering::Relaxed)
     }
 
     /// Everything but saving takes so long from now on, on the clock of the test, which the test has stopped.
@@ -190,11 +229,6 @@ impl FakeStore {
     /// Everything that was held is stored now.
     pub(in crate::collab) fn let_go(&self) {
         self.goes_on.send_replace(true);
-    }
-
-    /// How many connections reading takes at the moment.
-    pub(in crate::collab) fn readers(&self) -> usize {
-        self.readers.load(Ordering::Relaxed)
     }
 
     pub(in crate::collab) fn calls(&self) -> Vec<Call> {
@@ -232,9 +266,7 @@ impl FakeStore {
         body: BodyRef,
         look: impl FnOnce(&mut Page) -> T,
     ) -> Result<T, DbError> {
-        let _reading = Counted::among(&self.readers);
-        // An error would mean that the store is gone.
-        let _ = self.reads.subscribe().wait_for(|may| *may).await;
+        let _reading = self.reads.pass().await;
         let takes = *self.takes.lock().unwrap();
         if !takes.is_zero() {
             passes(takes).await;
@@ -395,9 +427,7 @@ impl BodyStore for FakeStore {
         };
         Box::pin(async move {
             let found = self.read(body, look).await;
-            let _on_its_way = Counted::among(&self.logs_on_their_way);
-            // An error would mean that the store is gone.
-            let _ = self.logs.subscribe().wait_for(|may| *may).await;
+            let _on_its_way = self.logs.pass().await;
             found
         })
     }
