@@ -61,7 +61,7 @@ export async function tell(assistant: Assistant, name: string, input: object): P
  */
 export async function insist(assistant: Assistant, name: string, input: object): Promise<Told> {
   const first = await tell(assistant, name, input);
-  if (first.code !== "destination_changed") return first;
+  if (first.code !== "destination_needed") return first;
   const field = read(first.answer, "field");
   return tell(assistant, name, { ...input, [field]: read(first.answer, field) });
 }

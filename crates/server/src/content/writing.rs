@@ -310,7 +310,7 @@ fn has_changed_nothing<T>(changed: &Result<Option<T>, AppError>) -> bool {
 }
 
 /// What the room would refuse in any case, before a version is kept for it.
-fn check_replacement(have: &[Block], wanted: &[Block]) -> Result<(), AppError> {
+pub(super) fn check_replacement(have: &[Block], wanted: &[Block]) -> Result<(), AppError> {
     let fits = check_blocks(have.len(), wanted.len());
     fits.map_err(|why| refused(why, Reached::Nothing))?;
     check_new(have, wanted).map_err(|error| unwritable(&error))

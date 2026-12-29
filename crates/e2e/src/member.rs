@@ -118,6 +118,7 @@ impl Member {
             order: PageOrder::Last,
             title: title.to_owned().try_into().context("a title")?,
             icon: None,
+            markdown: None,
         };
         let page: Page = self.call("create_page", &[]).body(&page).get().await?;
         Ok(page.node.id)

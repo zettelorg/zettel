@@ -2920,6 +2920,7 @@
                 ]
               },
               "text": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -2951,6 +2952,7 @@
               },
               "text": {
                 "description": "The source.",
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -2983,6 +2985,7 @@
           {
             "properties": {
               "alt": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "file_id": {
@@ -3033,6 +3036,7 @@
                 ]
               },
               "name": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -3136,9 +3140,11 @@
             "description": "Something this version does not know. It can be read, not written.",
             "properties": {
               "name": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "text": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -3511,6 +3517,43 @@
         "required": [
           "invite",
           "link"
+        ],
+        "type": "object"
+      },
+      "CreatedPage": {
+        "description": "A page that was made just now.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lost": {
+            "description": "What the `markdown` said and a page cannot hold. Only there if the page was made with some.",
+            "items": {
+              "$ref": "#/components/schemas/MarkdownLoss"
+            },
+            "type": "array"
+          },
+          "node": {
+            "$ref": "#/components/schemas/PageNode"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageState"
+          }
+        },
+        "required": [
+          "node",
+          "state",
+          "created_at"
         ],
         "type": "object"
       },
@@ -5127,6 +5170,7 @@
                 "type": "array"
               },
               "text": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -6638,7 +6682,8 @@
             "$ref": "#/components/schemas/AccessChangeConsent"
           },
           "order": {
-            "$ref": "#/components/schemas/PageOrder"
+            "$ref": "#/components/schemas/PageOrder",
+            "description": "Left out, it goes to the end."
           },
           "parent": {
             "$ref": "#/components/schemas/ParentRef"
@@ -6646,7 +6691,6 @@
         },
         "required": [
           "parent",
-          "order",
           "access_change"
         ],
         "type": "object"
@@ -6789,8 +6833,14 @@
               }
             ]
           },
+          "markdown": {
+            "description": "The text of the page, as Markdown. Left out, the page is empty.",
+            "maxLength": 8388608,
+            "type": "string"
+          },
           "order": {
-            "$ref": "#/components/schemas/PageOrder"
+            "$ref": "#/components/schemas/PageOrder",
+            "description": "Left out, it goes to the end."
           },
           "parent": {
             "$ref": "#/components/schemas/ParentRef"
@@ -6801,7 +6851,6 @@
         },
         "required": [
           "parent",
-          "order",
           "title"
         ],
         "type": "object"
@@ -9833,6 +9882,13 @@
         ],
         "type": "object"
       },
+      "SearchLimit": {
+        "description": "How many pages a search gives at most.",
+        "format": "int32",
+        "maximum": 20,
+        "minimum": 1,
+        "type": "integer"
+      },
       "SearchReason": {
         "description": "Why a page is in the results.",
         "oneOf": [
@@ -9903,6 +9959,10 @@
             },
             "type": "array"
           },
+          "limit": {
+            "$ref": "#/components/schemas/SearchLimit",
+            "description": "Left out, it is 20."
+          },
           "sort": {
             "$ref": "#/components/schemas/SearchSort",
             "description": "Left out, it is `best`."
@@ -9921,7 +9981,7 @@
         "type": "object"
       },
       "SearchResponse": {
-        "description": "Up to 20 pages. There is no total: it would count pages that the reader cannot see.",
+        "description": "Up to 20 pages, or as many as were asked for. There is no total: it would count pages that the reader cannot see.",
         "properties": {
           "hits": {
             "items": {
@@ -11039,10 +11099,12 @@
         "description": "A piece of the Markdown of a page, and what to put in its place.",
         "properties": {
           "new": {
+            "maxLength": 8388608,
             "type": "string"
           },
           "old": {
             "description": "It has to occur exactly once in the page.",
+            "maxLength": 8388608,
             "type": "string"
           }
         },
@@ -12355,6 +12417,7 @@
             "description": "Adds it at the end.",
             "properties": {
               "markdown": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "mode": {
@@ -12384,6 +12447,7 @@
                 ]
               },
               "markdown": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "mode": {
@@ -18355,7 +18419,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "It takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the\ntrash. `bad_request`: `before` or `after` names no page in that place that the caller can see.",
+        "description": "It takes `edit` on the page or the space it goes in. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash. `bad_request`:\n`before` or `after` names no page in that place that the caller can see. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
         "operationId": "create_page",
         "parameters": [
           {
@@ -18391,7 +18455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/CreatedPage"
                 }
               }
             },
@@ -23682,7 +23746,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Searches the titles and the text of the pages that the caller can see, 20 at a time.",
+        "summary": "Searches the titles and the text of the pages that the caller can see, up to 20 at a time.",
         "tags": [
           "pages"
         ],

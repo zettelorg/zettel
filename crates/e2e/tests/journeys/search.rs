@@ -27,6 +27,7 @@ async fn search(who: &Member, text: &str) -> Result<SearchResponse> {
         filters: Vec::new(),
         sort: SearchSort::Best,
         after: None,
+        limit: None,
     };
     Ok(who.call("search_pages", &[]).body(&request).get().await?)
 }

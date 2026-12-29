@@ -106,11 +106,13 @@ async fn a_change_takes_the_line_that_is_true() {
             json!(""),
             json!(format!("{LINE} ")),
         ] {
-            let failure = call(wrong).await.unwrap_err();
-            assert_eq!(
-                (failure.code(), failure.field()),
-                ("destination_changed", Some(argument))
-            );
+            let failure = call(wrong.clone()).await.unwrap_err();
+            // Whoever asks for the line, or does not know of it, has done nothing wrong.
+            let code = match wrong.as_str() {
+                None | Some("?") => "destination_needed",
+                Some(_) => "destination_changed",
+            };
+            assert_eq!((failure.code(), failure.field()), (code, Some(argument)));
             assert_eq!(failure.into_body()[argument], LINE, "the answer has it");
         }
         for wrong in [json!([LINE]), json!("x".repeat(1001))] {
@@ -127,13 +129,112 @@ async fn a_change_takes_the_line_that_is_true() {
     }
 }
 
+/// A text without a limit in the document is taken for an id or the like, and refused when it is long. So the text of
+/// a page has to say how long it may be, or no program can write one.
+#[test]
+fn every_text_that_somebody_writes_says_how_long_it_may_be() {
+    fn look(schema: &Value, at: &str, found: &mut Vec<String>) {
+        let is_short = |name: &str| {
+            let own = ["destination", "consequence"].contains(&name);
+            own || name.ends_with("_id") || name.ends_with("_ids")
+        };
+        let has_end = ["maxLength", "enum", "format"]
+            .iter()
+            .any(|key| !schema[*key].is_null());
+        let name = at.rsplit(['/', ' ']).next().unwrap_or_default();
+        if schema["type"] == "string" && !has_end && !is_short(name) {
+            found.push(at.to_owned());
+        }
+        for (name, field) in schema["properties"].as_object().into_iter().flatten() {
+            look(field, &format!("{at}/{name}"), found);
+        }
+        for (name, def) in schema["$defs"].as_object().into_iter().flatten() {
+            look(def, &format!("{at}/{name}"), found);
+        }
+        for variant in schema["oneOf"].as_array().into_iter().flatten() {
+            look(variant, at, found);
+        }
+        if schema["items"].is_object() {
+            look(&schema["items"], at, found);
+        }
+    }
+    let mut found = Vec::new();
+    for tool in tools().all() {
+        look(
+            &Value::Object(tool.schema().as_ref().clone()),
+            tool.name(),
+            &mut found,
+        );
+    }
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_long_text_goes_through() {
+    let id = "00000000-0000-7000-8000-000000000001";
+    let caller = caller(TokenScope::Write);
+    let long = "x".repeat(300_000);
+    let body = json!({ "mode": "append", "markdown": long });
+    let place = json!({ "in": "space", "space_id": id });
+    for (name, arguments) in [
+        (
+            "write_page",
+            json!({ "page_id": id, "body": body, "destination": LINE }),
+        ),
+        (
+            "create_page",
+            json!({ "parent": place, "order": { "to": "last" }, "title": "x", "markdown": long, "destination": LINE }),
+        ),
+    ] {
+        let fake = FakeApi::default();
+        run(&tools(), (name, arguments), &caller, &fake)
+            .await
+            .unwrap();
+        assert_eq!(fake.got()[0].body["markdown"], json!(long), "{name}");
+    }
+}
+
+/// The route gets the file itself, with its length, as from everybody else.
+#[tokio::test]
+async fn a_file_is_written_as_base64_and_sent_as_it_is() {
+    let id = "00000000-0000-7000-8000-000000000001";
+    let caller = caller(TokenScope::Write);
+    let call = async |content: Value| {
+        let fake = FakeApi::default();
+        let arguments =
+            json!({ "page_id": id, "name": "a b.json", "content": content, "destination": LINE });
+        let told = run(&tools(), ("upload_file", arguments), &caller, &fake).await;
+        told.map(|_| fake.got().pop().unwrap())
+    };
+    // `{"a":1}`
+    let got = call(json!("eyJhIjoxfQ==")).await.unwrap();
+    let workspace = caller.workspace_id.0;
+    let route = format!("POST /api/workspaces/{workspace}/pages/{id}/files?name=a+b.json");
+    assert_eq!((got.route, got.body), (route, json!({ "a": 1 })));
+    assert_eq!(got.headers["content-type"], "application/octet-stream");
+    assert_eq!(got.headers["content-length"], "7");
+    for wrong in [json!("{\"a\":1}"), json!(null), json!("A".repeat(960_000))] {
+        let failure = call(wrong).await.unwrap_err();
+        assert_eq!(
+            (failure.code(), failure.field()),
+            ("bad_request", Some("content"))
+        );
+    }
+}
+
 /// Every tool that is not only for reading has one, so nobody has to remember it for a new route.
 #[test]
 fn whatever_changes_something_asks_for_a_line() {
     for tool in tools().all() {
         let schema = tool.schema();
         let required = schema["required"].as_array().unwrap();
-        let asks = |name: &str| required.contains(&name.into());
+        // It can be left out: that is how a program gets it.
+        assert!(
+            !["destination", "consequence"]
+                .iter()
+                .any(|line| required.contains(&json!(line)))
+        );
+        let asks = |name: &str| schema["properties"][name].is_object();
         let expected = match tool.effect {
             Effect::Read => (false, false),
             Effect::Add | Effect::Change => (true, false),

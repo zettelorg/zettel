@@ -3,6 +3,7 @@
 mod backlinks;
 mod blocks;
 mod copies;
+mod first;
 mod incoming;
 mod markdown;
 mod memory;
@@ -20,6 +21,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 pub(crate) use copies::duplicate;
+pub(crate) use first::{create, first_document};
 pub(crate) use incoming::name_text;
 pub(crate) use memory::{Claim, ContentTurns, claim_for_visitor};
 pub(crate) use names::NameBook;

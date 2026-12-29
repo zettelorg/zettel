@@ -9,6 +9,7 @@ use super::announce::announce_new;
 use super::order::position_in;
 use super::read::read_page;
 use crate::access::list_in;
+use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::edited_by_caller;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
@@ -52,18 +53,42 @@ pub(super) async fn insert(
 }
 
 impl Db {
-    /// Makes a page.
+    /// Makes a page without any text.
     ///
     /// # Errors
     ///
     /// As for `WorkspaceTx::container`, where the caller needs `edit`, and
     /// `bad_request` if the order names no page there that they can see. Otherwise fails if a query
-    /// fails.
+    /// fails, or if there is a text: see [`Db::create_page_with`].
     pub async fn create_page(&self, scope: &Scope, new: &NewPage) -> Result<Page, DbError> {
-        retry(|| self.create_page_once(scope, new)).await
+        retry(|| self.create_page_once(scope, new, None)).await
     }
 
-    async fn create_page_once(&self, scope: &Scope, new: &NewPage) -> Result<Page, DbError> {
+    /// Makes a page together with its first text, which `body` was made of `new.markdown`: both are stored, or
+    /// neither is.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::create_page`]. Fails if `writer` is not the newest.
+    pub async fn create_page_with(
+        &self,
+        scope: &Scope,
+        new: &NewPage,
+        (writer, body): (&Writer, &FirstBody),
+    ) -> Result<Page, DbError> {
+        retry(|| self.create_page_once(scope, new, Some((writer, body)))).await
+    }
+
+    async fn create_page_once(
+        &self,
+        scope: &Scope,
+        new: &NewPage,
+        text: Option<(&Writer, &FirstBody)>,
+    ) -> Result<Page, DbError> {
+        if new.markdown.is_some() != text.is_some() {
+            let error = anyhow::anyhow!("a new page would not have the text that was sent for it");
+            return Err(DbError::Internal(error));
+        }
         let mut tx = self.write_in(scope).await?;
         let place = tx.container(new.parent, AccessLevel::Edit).await?;
         let id = PageId::generate();
@@ -74,6 +99,9 @@ impl Db {
             icon: new.icon.as_ref(),
         };
         let list = insert(&mut tx, &place, draft).await?;
+        if let Some((writer, body)) = text {
+            seed_bodies(&mut tx, writer, &[(id, body)]).await?;
+        }
         announce_new(&mut tx, [(id, list)]);
         tx.tell_made(Made::Page { page_id: id });
         tx.tell_writing(place.space_id(), place.parent_id()).await?;

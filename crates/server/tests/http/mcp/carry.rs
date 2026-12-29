@@ -311,7 +311,7 @@ async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<
     let Told::Refused(refusal) = &told else {
         anyhow::bail!("nobody was told: {told:?}");
     };
-    assert_eq!(told.code(), "destination_changed");
+    assert_eq!(told.code(), "destination_needed");
     let line = refusal["destination"].as_str().unwrap_or_default();
     assert_eq!(
         line,
