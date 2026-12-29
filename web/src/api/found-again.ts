@@ -4,14 +4,11 @@ import type {
   ApiRoutes,
   Comment,
   CommentId,
-  FileId,
-  FileList,
   LinkPreview,
   LinkPreviewId,
   LinkPreviewList,
   PageId,
   PublicLinkId,
-  StoredFile,
   ThreadId,
   ThreadWithComments,
   WorkspaceId,
@@ -19,7 +16,9 @@ import type {
 
 /**
  * What a change made or changed, found again on its page: for the answer to a change that the
- * server has made already (`done-before.ts`). Each of these reads how things are now.
+ * server has made already (`done-before.ts`). Each of these reads how things are now. Only that
+ * module imports this one, so that both arrive as one file, when the server first says so: what an
+ * upload looks for is in `upload.ts`.
  */
 
 /** Asks the server, as `request` does. */
@@ -93,25 +92,6 @@ export async function comment(
     const found = part?.comments.find(({ id }) => id === comment_id);
     if (found !== undefined) return found;
     after = part?.next ?? null;
-  } while (after !== null);
-  return undefined;
-}
-
-/** A file on a page, in the list of all that are there: there is no other place that tells of it. */
-export async function fileOnPage(
-  ask: Ask,
-  path: { workspace_id: WorkspaceId; page_id: PageId },
-  file_id: FileId,
-): Promise<StoredFile | undefined> {
-  let after: FileId | null = null;
-  do {
-    const part: FileList = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/files", {
-      path,
-      query: { after },
-    });
-    const found = part.files.find(({ id }) => id === file_id);
-    if (found !== undefined) return found;
-    after = part.next;
   } while (after !== null);
   return undefined;
 }

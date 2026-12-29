@@ -103,7 +103,7 @@ export function LinkRow({ link, state, onAsk }: LinkRowProps) {
   return (
     <li className="flex min-w-0 flex-wrap items-start gap-x-2.5 gap-y-1.5 py-2">
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
-        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium text-ink">
+        <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-medium text-ink">
           <bdi className="min-w-0 truncate">
             {name ?? <span className="text-ink-muted">No name</span>}
           </bdi>

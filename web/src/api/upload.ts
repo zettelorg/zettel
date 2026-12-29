@@ -2,10 +2,9 @@ import { createTurns } from "@/lib/turns";
 
 import { createUpload, type UploadWatch } from "./client";
 import { ApiError, DoneBefore } from "./errors";
-import { fileOnPage } from "./found-again";
 import { limits } from "./limits";
 import { request } from "./request";
-import type { ApiRoutes, Import, PageId, StoredFile, WorkspaceId } from "./types";
+import type { ApiRoutes, FileId, FileList, Import, PageId, StoredFile, WorkspaceId } from "./types";
 
 /** The routes that take the bytes of a file. `request` is not made for them. */
 type FileRoutes = {
@@ -24,6 +23,24 @@ export type { UploadWatch };
 /** The name as the server takes it: no longer than a file name may be, cut between characters. */
 export const uploadName = (name: string): string =>
   Array.from(name).slice(0, limits.file_name_chars).join("");
+
+/** A file on a page, in the list of all that are there: there is no other place that tells of it. */
+async function fileOnPage(
+  path: { workspace_id: WorkspaceId; page_id: PageId },
+  file_id: FileId,
+): Promise<StoredFile | undefined> {
+  let after: FileId | null = null;
+  do {
+    const part: FileList = await request(
+      "GET /api/workspaces/{workspace_id}/pages/{page_id}/files",
+      { path, query: { after } },
+    );
+    const found = part.files.find(({ id }) => id === file_id);
+    if (found !== undefined) return found;
+    after = part.next;
+  } while (after !== null);
+  return undefined;
+}
 
 /**
  * Stores a file on a page, after those that came before it, and tells `on.progress` how many bytes have gone. It throws an `ApiError`
@@ -50,8 +67,7 @@ export function uploadFile(
       if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
       // The file is there, and only the answer got lost: see `done-before.ts`.
       const made = error.body?.made;
-      const stored =
-        made?.kind === "file" ? await fileOnPage(request, input.path, made.file_id) : null;
+      const stored = made?.kind === "file" ? await fileOnPage(input.path, made.file_id) : null;
       if (stored) return stored;
       throw new DoneBefore(error, "news");
     }
