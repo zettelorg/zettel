@@ -83,13 +83,21 @@ pub(crate) fn needs_of<'a>(lines: impl Iterator<Item = &'a str>) -> Option<BTree
     (!block.is_empty()).then_some(block)
 }
 
+/// In which of the two forms the `ci` job reads a result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// `needs.<job>.result`, as it is.
+    AsItIs,
+    /// With the excuse of a job that was rightly left out (`ci_left_out`).
+    Excused,
+}
+
 /// How the `ci` job reads the result of a job into a variable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ResultOf<'a> {
     variable: &'a str,
     job: &'a str,
-    /// Whether it is read with the excuse of a job that was rightly left out.
-    left_out: bool,
+    reading: Reading,
 }
 
 fn is_job_id(text: &str) -> bool {
@@ -108,7 +116,7 @@ fn result_variable(line: &str) -> Option<ResultOf<'_>> {
         return Some(ResultOf {
             variable,
             job,
-            left_out: true,
+            reading: Reading::Excused,
         });
     }
     let job = expression
@@ -118,7 +126,7 @@ fn result_variable(line: &str) -> Option<ResultOf<'_>> {
     Some(ResultOf {
         variable,
         job,
-        left_out: false,
+        reading: Reading::AsItIs,
     })
 }
 
@@ -176,13 +184,13 @@ fn checked_results(body: &[&str]) -> (BTreeSet<String>, BTreeSet<String>) {
         .filter_map(|line| result_variable(line))
         .filter(|read| enforced.contains(read.variable))
         .collect();
-    let jobs = |left_out: bool| {
-        read.iter()
-            .filter(|read| left_out <= read.left_out)
-            .map(|read| read.job.to_owned())
-            .collect()
-    };
-    (jobs(false), jobs(true))
+    let checked = read.iter().map(|read| read.job.to_owned()).collect();
+    let left_out = read
+        .iter()
+        .filter(|read| read.reading == Reading::Excused)
+        .map(|read| read.job.to_owned())
+        .collect();
+    (checked, left_out)
 }
 
 /// Splits the workflow's `jobs:` mapping into `(id, lines)` per job.

@@ -42,9 +42,19 @@ function macSigning(build: Build): NonNullable<Configuration["mac"]> {
     // electron-builder only warns, and a release would get an app that nobody signed. And it signs with a
     // certificate of this name only: with another one in the keychain it finds none.
     case "signed":
-      return { identity: build.as, forceCodeSigning: true, hardenedRuntime: true, notarize: false };
+      return {
+        identity: build.as.name,
+        forceCodeSigning: true,
+        hardenedRuntime: true,
+        notarize: false,
+      };
     case "notarized":
-      return { identity: build.as, forceCodeSigning: true, hardenedRuntime: true, notarize: true };
+      return {
+        identity: build.as.name,
+        forceCodeSigning: true,
+        hardenedRuntime: true,
+        notarize: true,
+      };
   }
 }
 

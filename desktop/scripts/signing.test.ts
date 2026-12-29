@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
 import {
-  A_SIGNER,
   askedOn,
   CERTIFICATE,
   isRefused,
@@ -11,6 +10,7 @@ import {
   noticeFor,
   refusal,
   SECRETS,
+  Signer,
   SIGNER,
   signingFrom,
   type Wanted,
@@ -33,7 +33,7 @@ const nothing = {
 };
 
 /** Who signs, invented, and the four things that a build can be for. */
-const ANA = "Ana Example (ABCDE12345)";
+const ANA = Signer.named("Ana Example (ABCDE12345)");
 const nobody = { signer: null, release: false } as const;
 const somebody = { signer: ANA, release: false } as const;
 const released = { signer: ANA, release: true } as const;
@@ -67,7 +67,9 @@ it("builds no release unsigned once somebody signs, and anything else that has n
     expect(signingFrom(env, somebody)).toEqual({ kind: "unsigned" });
   }
   const words = refusal({ kind: "unsigned release", as: ANA });
-  expect(words).toContain(`the app is signed as ${ANA}, and none of Apple's secrets is set`);
+  expect(words).toContain(
+    "the app is signed as Ana Example (ABCDE12345), and none of Apple's secrets is set",
+  );
   expect(words).toContain("SIGNER in desktop/scripts/signing.ts");
 });
 
@@ -83,7 +85,8 @@ it("signs as nobody who is not named", () => {
 });
 
 it("names nobody yet, or a certificate as the keychain shows it", () => {
-  expect(SIGNER ?? ANA).toMatch(A_SIGNER);
+  expect(SIGNER ?? ANA).toBeInstanceOf(Signer);
+  expect(Signer.read("Ana Example (ABCDE12345)")?.name).toBe("Ana Example (ABCDE12345)");
   for (const wrong of [
     "Developer ID Application: Ana Example (ABCDE12345)",
     "Ana Example",
@@ -94,7 +97,10 @@ it("names nobody yet, or a certificate as the keychain shows it", () => {
     "-",
     "",
   ]) {
-    expect(wrong, wrong).not.toMatch(A_SIGNER);
+    expect(Signer.read(wrong), wrong).toBeNull();
+    expect(() => Signer.named(wrong), wrong).toThrow(
+      "is not the name of a Developer ID certificate",
+    );
   }
 });
 

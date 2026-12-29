@@ -4,21 +4,45 @@
  * is. A build with some of them is one, and so is the release of an app that has been signed before.
  */
 
+/** A name as the keychain shows it behind "Developer ID Application: ": whose it is, and the team of ten. */
+const A_SIGNER = /^[^:()]+ \([0-9A-Z]{10}\)$/;
+
 /**
- * Who signs the app for macOS: the name of the Developer ID certificate without its kind in front, with the
- * team in brackets, such as "Example Person (ABCDE12345)". It is null as long as there is no certificate.
- * It is no secret: every signed app shows it, and docs/desktop.md names it (`tooling/package.test.ts`
- * compares the two).
+ * One who signs: the name of a Developer ID certificate without its kind in front, with the team in
+ * brackets, such as "Example Person (ABCDE12345)". There is none of another form: only `read` makes one,
+ * so a build is never told to sign as something that no certificate is called.
+ */
+export class Signer {
+  readonly name: string;
+
+  private constructor(name: string) {
+    this.name = name;
+  }
+
+  /** The signer of this name, or null for what is no such name. */
+  static read(name: string): Signer | null {
+    return A_SIGNER.test(name) ? new Signer(name) : null;
+  }
+
+  /** The same for a name that is written in the code: a wrong one ends whatever program has it. */
+  static named(name: string): Signer {
+    const signer = Signer.read(name);
+    if (signer === null) throw new Error(`"${name}" is not the name of a Developer ID certificate`);
+    return signer;
+  }
+}
+
+/**
+ * Who signs the app for macOS, `Signer.named("…")`, or null as long as there is no certificate. It is no
+ * secret: every signed app shows it, and docs/desktop.md names it (`tooling/package.test.ts` compares the
+ * two).
  *
  * It is also how a build knows that the app has been signed before, without a secret of its own. A build
  * signs as the one who is named here or not at all (`signingFrom`, and `identity` in `packaging.ts`), so no
  * release is signed before main has this line. From then on every commit of main has it, and the release of
  * a version that finds none of the secrets fails, as when the environment that holds them was renamed.
  */
-export const SIGNER: string | null = null;
-
-/** A name as the keychain shows it behind "Developer ID Application: ": whose it is, and the team of ten. */
-export const A_SIGNER = /^[^:()]+ \([0-9A-Z]{10}\)$/;
+export const SIGNER: Signer | null = null;
 
 /**
  * The names that electron-builder reads, and beside each the secret of the workflow of a release that fills
@@ -53,7 +77,7 @@ export type Signing =
 /** A build that can be made: one of the three, and for the two that sign, as whom. */
 export type Build =
   | { readonly kind: "unsigned" }
-  | { readonly kind: "signed" | "notarized"; readonly as: string };
+  | { readonly kind: "signed" | "notarized"; readonly as: Signer };
 
 /** Nothing that can be built, and why. */
 export type Refused =
@@ -62,7 +86,7 @@ export type Refused =
   /** A certificate is set, and nobody is named who signs. */
   | { readonly kind: "unnamed" }
   /** The release of an app that is signed as somebody, and no secret is set to sign it with. */
-  | { readonly kind: "unsigned release"; readonly as: string };
+  | { readonly kind: "unsigned release"; readonly as: Signer };
 
 /** What the environment asks for. */
 export type Asked = Build | Refused;
@@ -70,7 +94,7 @@ export type Asked = Build | Refused;
 /** What a build is for, beside its environment. */
 export interface Wanted {
   /** Who signs, as main names them: `SIGNER`. */
-  readonly signer: string | null;
+  readonly signer: Signer | null;
   /** Whether this is the build of a release, which is one that has the version of a release. */
   readonly release: boolean;
 }
@@ -143,7 +167,7 @@ export function askedOn(
   platform: string,
   env: Environment,
   version: string,
-  signer: string | null = SIGNER,
+  signer: Signer | null = SIGNER,
 ): Asked {
   if (platform !== "darwin") return { kind: "unsigned" };
   return signingFrom(env, { signer, release: isRelease(version) });
@@ -157,7 +181,7 @@ export function refusal(refused: Refused): string {
     case "unnamed":
       return "The app for macOS is not signed: the certificate is set, and nobody is named who signs. A build signs as the one that SIGNER names in desktop/scripts/signing.ts, or not at all: put the name of the certificate there first (docs/ci.md).";
     case "unsigned release":
-      return `This release of the app for macOS is not built: the app is signed as ${refused.as}, and none of Apple's secrets is set. Look at the environment "signing" and its five secrets (docs/ci.md). Only a commit that takes the name out of SIGNER in desktop/scripts/signing.ts makes the app one that nobody signs again.`;
+      return `This release of the app for macOS is not built: the app is signed as ${refused.as.name}, and none of Apple's secrets is set. Look at the environment "signing" and its five secrets (docs/ci.md). Only a commit that takes the name out of SIGNER in desktop/scripts/signing.ts makes the app one that nobody signs again.`;
   }
 }
 

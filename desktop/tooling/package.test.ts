@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { FUSES } from "../scripts/fuses.ts";
 import { configuration, PACKAGES, packagesOf } from "../scripts/packaging.ts";
 import { SEALED, unsealed } from "../scripts/sealed.ts";
-import { A_SIGNER, SIGNER } from "../scripts/signing.ts";
+import { Signer, SIGNER } from "../scripts/signing.ts";
 import { PROGRAM } from "../src/main/cli.ts";
 
 import { fromRepo } from "./repo.ts";
@@ -212,7 +212,7 @@ describe("what is packaged", () => {
   });
 
   it("is signed for a Mac by what the build has", () => {
-    const as = "Ana Example (ABCDE12345)";
+    const as = Signer.named("Ana Example (ABCDE12345)");
     expect(configuration(UNSIGNED, "1.2.3").mac).toMatchObject({
       identity: "-",
       notarize: false,
@@ -227,20 +227,16 @@ describe("what is packaged", () => {
     expect(configuration(UNSIGNED, "1.2.3").mac).not.toHaveProperty("forceCodeSigning");
     // With a certificate the identity is the one that is named, and neither nobody nor whoever else has a
     // certificate in the keychain: electron-builder finds none then, and the build ends.
-    expect(signed).toMatchObject({ identity: as });
-    expect(notarized).toMatchObject({ identity: as });
+    expect(signed).toMatchObject({ identity: as.name });
+    expect(notarized).toMatchObject({ identity: as.name });
   });
 });
 
 /** Whether a text says of the certificate what docs/desktop.md has to say for this signer. */
-function saysWhoSigns(docs: string, signer: string | null): boolean {
+function saysWhoSigns(docs: string, signer: Signer | null): boolean {
   const none = docs.includes("**There is no such certificate yet**");
   if (signer === null) return none;
-  return (
-    !none &&
-    A_SIGNER.test(signer) &&
-    docs.includes(`\`Authority=Developer ID Application: ${signer}\``)
-  );
+  return !none && docs.includes(`\`Authority=Developer ID Application: ${signer.name}\``);
 }
 
 describe("who signs the app for macOS", () => {
@@ -249,12 +245,12 @@ describe("who signs the app for macOS", () => {
   });
 
   it("is told by that sentence and no other", () => {
-    const ana = "Ana Example (ABCDE12345)";
-    const named = `It has to say \`Authority=Developer ID Application: ${ana}\` there.`;
+    const ana = Signer.named("Ana Example (ABCDE12345)");
+    const named = `It has to say \`Authority=Developer ID Application: ${ana.name}\` there.`;
     expect(saysWhoSigns(named, ana)).toBe(true);
     expect(saysWhoSigns(named, null)).toBe(false);
-    expect(saysWhoSigns(named, "Somebody Else (ABCDE12345)")).toBe(false);
-    expect(saysWhoSigns(named, "Ana Example")).toBe(false);
+    expect(saysWhoSigns(named, Signer.named("Somebody Else (ABCDE12345)"))).toBe(false);
+    expect(saysWhoSigns(named, Signer.named("Ana Example (ABCDE12346)"))).toBe(false);
     const both = `${named} **There is no such certificate yet**.`;
     expect(saysWhoSigns(both, ana)).toBe(false);
     expect(saysWhoSigns(both, null)).toBe(true);
