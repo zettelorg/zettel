@@ -1,7 +1,6 @@
+import { pagePath } from "@/api/page-ref";
 import type { PageNode } from "@/api/types";
 import { showToast } from "@/ui";
-
-import { pagePath } from "./page-ref";
 
 /**
  * Puts the whole address of a page on the clipboard, and says whether that worked: a browser can

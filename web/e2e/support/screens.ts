@@ -66,6 +66,16 @@ export const screens: readonly Screen[] = [
   { route: "/connect", who: "nobody" },
   { route: "/no-workspace", who: "without a workspace" },
 
+  // ── The quick note, which is shown without the app around it ────────────────────────────────────
+  { route: "/capture" },
+  {
+    route: "/capture",
+    name: "for a guest, who has no private space",
+    who: "guest",
+    open: (page) => Promise.resolve(page.getByText(/^You are a guest in Family/)),
+  },
+  { route: "/capture", name: "without a workspace", who: "without a workspace" },
+
   // ── By a public link, without an account ────────────────────────────────────────────────────────
   { ...visiting, route: "/shared/$secret", address: ({ shared }) => shared },
   {
