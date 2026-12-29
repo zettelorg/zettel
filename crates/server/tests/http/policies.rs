@@ -71,6 +71,7 @@ async fn no_answer_has_two_policies_or_one_part_of_it_twice() -> Result<()> {
             (Method::POST, "/api/mcp".to_owned(), None),
             (Method::GET, "/api/mcp".to_owned(), None),
         ];
+        let mut of_the_ui = Vec::new();
         for (method, uri, who) in asked {
             let call = app.call(method.clone(), &uri);
             let call = match who {
@@ -80,7 +81,19 @@ async fn no_answer_has_two_policies_or_one_part_of_it_twice() -> Result<()> {
             let answer = call.undescribed().await?;
             let parts = policy(&answer).with_context(|| format!("{method} {uri}"))?;
             ensure!(!parts.is_empty(), "{method} {uri} says nothing");
+            if uri == "/" || uri.starts_with("/assets/") {
+                of_the_ui.push(parts);
+            }
         }
+        // A worker of the UI has no policy but the one that its own file comes with, so what is under
+        // `/assets` says what a page says. The browser tests ask for the real files of the workers.
+        let [page, file] = of_the_ui.as_slice() else {
+            anyhow::bail!("{} answers of the UI", of_the_ui.len());
+        };
+        ensure!(
+            page == file,
+            "a file of the UI says {file:?}, a page {page:?}"
+        );
     }
     db.close().await
 }

@@ -3,6 +3,8 @@ import { expect, type FrameLocator, type Page } from "@playwright/test";
 import { openPage, paste } from "./blocks-page.ts";
 import { call, workspaceId } from "./support/app.ts";
 import { pageIdOf } from "./support/pages.ts";
+import type { Sink } from "./support/sink.ts";
+import { slowProxy } from "./support/slow-proxy.ts";
 
 /** What the browser tests of HTML blocks share. */
 
@@ -75,6 +77,24 @@ export async function putBlocks(page: Page, written: readonly Written[]): Promis
 }
 
 export const line = (page: Page, index: number) => page.locator(".blk-text").nth(index);
+
+/**
+ * The page that is open, once more at a server whose empty page has lost the headers that lock it:
+ * now the other server hears `heard` of the block. So it is those headers that kept it silent in
+ * this engine, and a test that says "it heard nothing" fails when they are gone.
+ */
+export async function heardWithoutLocks(page: Page, sink: Sink, heard: string): Promise<void> {
+  const weak = await slowProxy();
+  weak.unlock("/sandbox/still");
+  const other = await page.context().newPage();
+  try {
+    await other.goto(`${weak.origin}${new URL(page.url()).pathname}`);
+    await expect.poll(() => sink.heard).toContain(heard);
+  } finally {
+    await other.close();
+    await weak.close();
+  }
+}
 
 /** A new page with these blocks. */
 export async function openWith(page: Page, written: readonly Written[]): Promise<void> {

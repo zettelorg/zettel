@@ -19,6 +19,9 @@ import { ORIGIN } from "./app.ts";
  *
  * It can also break: the connection of a request that `cut` names ends once the server has done what it
  * asks for, and nothing of the answer arrives.
+ *
+ * And it can be the server with a page that has lost the headers which say what that page may do
+ * (`unlock`): what a test says those headers hold is seen to happen without them, in the same browser.
  */
 export interface SlowProxy {
   /** Where a browser finds the server through this proxy. */
@@ -32,6 +35,8 @@ export interface SlowProxy {
   letGo: () => void;
   /** Breaks the connection of the next request that changes something, to an address that ends with `path`. */
   cut: (path: string) => void;
+  /** From now on a page whose address begins with `path` comes without the headers that lock it. */
+  unlock: (path: string) => void;
   /** How often such a request has come so far. */
   times: (path: string) => number;
   /** How many answers are being held right now. */
@@ -135,6 +140,34 @@ class Breaks {
   }
 }
 
+/** The headers by which the server says what a page of its own may do, load and reach. */
+const LOCKS = ["content-security-policy", "connection-allowlist", "permissions-policy"];
+
+/** Which pages come without those headers. */
+class Unlocked {
+  readonly #paths: string[] = [];
+
+  unlock = (path: string): void => {
+    this.#paths.push(path);
+  };
+
+  /** The headers of an answer as a browser at `own` gets them. */
+  headersOf(
+    { url = "" }: IncomingMessage,
+    headers: IncomingHttpHeaders,
+    own: string,
+  ): IncomingHttpHeaders {
+    if (this.#paths.some((path) => url.startsWith(path))) {
+      return Object.fromEntries(Object.entries(headers).filter(([name]) => !LOCKS.includes(name)));
+    }
+    // The policy of a page names the server by its address, as for the one page that it may frame.
+    // For a page that is read here, that address is this one.
+    const policy = headers["content-security-policy"];
+    if (typeof policy !== "string") return headers;
+    return { ...headers, "content-security-policy": policy.replaceAll(ORIGIN, own) };
+  }
+}
+
 /**
  * Passes the server's answer on to the browser: at once, or when the test lets it go if it `waits`,
  * unless the browser has gone by then.
@@ -144,9 +177,10 @@ function passOn(
   response: ServerResponse,
   waits: boolean,
   held: Held,
+  headers: IncomingHttpHeaders,
 ): void {
   const pass = () => {
-    response.writeHead(answer.statusCode ?? 502, answer.headers);
+    response.writeHead(answer.statusCode ?? 502, headers);
     answer.pipe(response);
   };
   if (!waits) {
@@ -195,6 +229,7 @@ export async function slowProxy(): Promise<SlowProxy> {
   const rules = new Rules();
   const held = new Held();
   const breaks = new Breaks();
+  const unlocked = new Unlocked();
   let origin = "";
   /** Every connection, to end them all: one that became a socket of a workspace ends no other way. */
   const open = new Set<Socket>();
@@ -216,7 +251,14 @@ export async function slowProxy(): Promise<SlowProxy> {
       },
       (answer) => {
         if (isCut) request.socket.destroy();
-        else passOn(answer, response, waits, held);
+        else
+          passOn(
+            answer,
+            response,
+            waits,
+            held,
+            unlocked.headersOf(request, answer.headers, origin),
+          );
       },
     );
     sent.on("error", () => response.destroy());
@@ -239,6 +281,7 @@ export async function slowProxy(): Promise<SlowProxy> {
       held.letGo();
     },
     cut: breaks.cut,
+    unlock: unlocked.unlock,
     times: breaks.times,
     holding: held.count,
     quiet: held.quiet,

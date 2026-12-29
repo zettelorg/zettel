@@ -2,11 +2,12 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { LANGUAGES, languageOf } from "@/ui/shown/code/languages";
+import { tokenize } from "@/ui/shown/code/tokenizer";
+import { kindOf, type Tokenize } from "@/ui/shown/code/tokens";
+
 import { caretAt, press, shown, typeText, type OpenPage } from "../testing";
-import { LANGUAGES, languageOf } from "./languages";
 import { closeCodePagesAfterEach, openCodePage, openCodePair } from "./testing";
-import { tokenize } from "./tokenizer";
-import { kindOf, type Tokenize } from "./tokens";
 
 closeCodePagesAfterEach();
 

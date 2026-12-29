@@ -4,13 +4,10 @@ import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/p
 import { AttrStep } from "@tiptap/pm/transform";
 import { Decoration, type DecorationAttrs, DecorationSet } from "@tiptap/pm/view";
 
-import { languageOf } from "./languages";
-import type { Token, TokenKind, Tokenize } from "./tokens";
+import { readBy, tokenClass } from "@/ui/shown/code/read";
+import type { Token, TokenKind, Tokenize } from "@/ui/shown/code/tokens";
 
 import "./code.css";
-
-/** Longer code than this is shown plain: reading it again at every key would be felt. */
-export const LONGEST_HIGHLIGHTED = 20_000;
 
 interface Highlighted {
   decorations: DecorationSet;
@@ -29,7 +26,7 @@ const classes = new Map<TokenKind, DecorationAttrs>();
 function classOf(kind: TokenKind): DecorationAttrs {
   const known = classes.get(kind);
   if (known) return known;
-  const made = { class: `tok-${kind}` };
+  const made = { class: tokenClass(kind) };
   classes.set(kind, made);
   return made;
 }
@@ -42,8 +39,9 @@ interface CodeBlock {
 
 const isCode = (node: Node): boolean => node.type.name === "codeBlock";
 
-const isReadable = (node: Node): boolean =>
-  languageOf(node.attrs["language"]) !== null && node.content.size <= LONGEST_HIGHLIGHTED;
+const grammarOf = (node: Node) => readBy(node.attrs["language"], node.content.size);
+
+const isReadable = (node: Node): boolean => grammarOf(node) !== null;
 
 /** The code blocks of the page that reach into the stretch. They are never inside another block. */
 function codeBlocksIn(doc: Node, from: number, to: number): CodeBlock[] {
@@ -80,11 +78,11 @@ class Reader {
   private readonly read = new WeakMap<Node, readonly Token[]>();
 
   tokensOf(node: Node): readonly Token[] {
-    const language = languageOf(node.attrs["language"]);
-    if (!this.tokenize || !language || node.content.size > LONGEST_HIGHLIGHTED) return [];
+    const grammar = grammarOf(node);
+    if (!this.tokenize || grammar === null) return [];
     const known = this.read.get(node);
     if (known) return known;
-    const tokens = this.tokenize(language.grammar, node.textContent);
+    const tokens = this.tokenize(grammar, node.textContent);
     this.read.set(node, tokens);
     return tokens;
   }
@@ -135,7 +133,7 @@ export interface CodeHighlightOptions {
  */
 export const CodeHighlight = Extension.create<CodeHighlightOptions>({
   name: "codeHighlight",
-  addOptions: () => ({ load: async () => (await import("./tokenizer")).tokenize }),
+  addOptions: () => ({ load: async () => (await import("@/ui/shown/code/tokenizer")).tokenize }),
   addProseMirrorPlugins() {
     const { editor } = this;
     const { load } = this.options;

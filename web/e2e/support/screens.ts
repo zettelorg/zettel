@@ -101,6 +101,13 @@ export const screens: readonly Screen[] = [
   {
     ...visiting,
     route: "/shared/$secret/$pageId",
+    name: "a diagram made large",
+    address: ({ sharedBelow }) => sharedBelow,
+    open: dialogOf(/Show it large\.$/),
+  },
+  {
+    ...visiting,
+    route: "/shared/$secret/$pageId",
     name: "a page that the link does not show",
     address: ({ notShared }) => notShared,
   },

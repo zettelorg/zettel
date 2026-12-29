@@ -1,9 +1,10 @@
 //! The text of a page as a visitor gets it.
 //!
 //! Every kind of block, mark and piece of a line is decided about here by itself, so a new one is no text for
-//! visitors until somebody has thought about it. What names something that the link does not show loses its id.
-//! The words themselves stay as they were written, and a line is in as many pieces as if what was left out had
-//! never been there.
+//! visitors until somebody has thought about it. A visitor is to see a page as its writer sees it, so a kind that
+//! is less than that for a visitor says why at its arm. What names something that the link does not show loses
+//! its id. The words themselves stay as they were written, and a line is in as many pieces as if what was left
+//! out had never been there.
 
 use std::collections::{BTreeMap, BTreeSet};
 

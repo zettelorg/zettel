@@ -39,6 +39,49 @@ export async function timeOf(page: Page, { event, act, holds }: Wait): Promise<n
   return Number(await page.evaluate("window.timed"));
 }
 
+/**
+ * Run in the page, as text. From now on the page knows the longest time in which its thread did
+ * nothing that was asked of it: a timer that is due every 10 ms says how late it was. `heldSince()`
+ * answers with that time since it was asked last.
+ */
+const HOLDS = `
+  (() => {
+    let held = 0;
+    let last = performance.now();
+    setInterval(() => {
+      const now = performance.now();
+      held = Math.max(held, now - last);
+      last = now;
+    }, 10);
+    window.heldSince = () => {
+      const most = held;
+      held = 0;
+      return most;
+    };
+  })();
+  undefined;
+`;
+
+/** Asked after two frames, so that what the page drew last is counted. */
+const HELD = `
+  new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => resolve(window.heldSince()))));
+  })
+`;
+
+/** Begins to watch how long the thread of the page is held. It ends when the page is left. */
+export async function watchHolds(page: Page): Promise<void> {
+  await page.evaluate(HOLDS);
+}
+
+/** The longest time for which the thread of the page was held since this was asked last, in milliseconds. */
+export async function longestHold(page: Page): Promise<number> {
+  return Number(await page.evaluate(HELD));
+}
+
+/** How long the thread of a page may be held, in milliseconds, while it shows what somebody else wrote. */
+export const HELD_AT_MOST = 1_000;
+
 /** How many times each thing is done. */
 export const RUNS = 20;
 
