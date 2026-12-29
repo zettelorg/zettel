@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import {
   askedOn,
   CERTIFICATE,
+  dropEmpty,
   isRefused,
   isRelease,
   levelOf,
@@ -204,4 +205,26 @@ it("reads the names that electron-builder reads", () => {
     "APPLE_API_ISSUER",
   ]);
   expect(Object.keys(SECRETS)).toEqual([...CERTIFICATE, ...NOTARY]);
+});
+
+it("takes every name that is there and empty away, which the builder would read as set", () => {
+  const env = { ...nothing };
+  dropEmpty(env);
+  expect(env).toEqual({});
+});
+
+it("leaves the builder what was decided about: the empty names are gone, and nothing else", () => {
+  const env = { ...nothing, ...certificate, PATH: "/usr/bin", EMPTY_OF_SOMEBODY_ELSE: "" };
+  dropEmpty(env);
+  expect(env).toEqual({ ...certificate, PATH: "/usr/bin", EMPTY_OF_SOMEBODY_ELSE: "" });
+  expect(Object.keys(env)).not.toContain("APPLE_API_KEY");
+});
+
+it("takes nothing from an environment whose secrets are set, or are not there", () => {
+  const set = { ...certificate, ...notary };
+  dropEmpty(set);
+  expect(set).toEqual({ ...certificate, ...notary });
+  const bare = { PATH: "/usr/bin" };
+  dropEmpty(bare);
+  expect(bare).toEqual({ PATH: "/usr/bin" });
 });
