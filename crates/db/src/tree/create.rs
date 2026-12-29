@@ -1,7 +1,7 @@
 //! Making pages.
 
 use zettel_api::{
-    AccessLevel, AccessListId, Icon, Made, NewPage, Page, PageId, PageTitle, Position,
+    AccessLevel, AccessListId, Icon, Made, NewPage, Page, PageId, PageTitle, ParentRef, Position,
 };
 
 use super::Container;
@@ -62,6 +62,18 @@ impl Db {
     /// fails, or if there is a text: see [`Db::create_page_with`].
     pub async fn create_page(&self, scope: &Scope, new: &NewPage) -> Result<Page, DbError> {
         retry(|| self.create_page_once(scope, new, None)).await
+    }
+
+    /// Whether the caller may make a page there now. It is asked again when the page is made: this is for whoever has
+    /// work to do before that, which nobody should be able to cause who may not.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::create_page`].
+    pub async fn may_create_in(&self, scope: &Scope, parent: ParentRef) -> Result<(), DbError> {
+        // Nothing is changed, so there is nothing to commit.
+        let mut tx = self.write_in(&scope.beforehand()).await?;
+        tx.container(parent, AccessLevel::Edit).await.map(drop)
     }
 
     /// Makes a page together with its first text, which `body` was made of `new.markdown`: both are stored, or

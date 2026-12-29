@@ -198,6 +198,8 @@ impl Scene {
             "group_id" => vec![json!(self.world.a.group)],
             "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
+            // What it does is not up to the program: `insist` says what is true.
+            "destination" | "consequence" => Vec::new(),
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
             _ => self.values(schema),

@@ -28,6 +28,7 @@ pub(crate) async fn create(
         let page = db.create_page(scope, &new).await?;
         return Ok(CreatedPage::new(page, None));
     };
+    db.may_create_in(scope, new.parent).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
     let writer = writer.ok_or_else(cannot_write)?;
     let Parsed { blocks, lost } = parsed(state, scope, markdown).await?;
