@@ -7,9 +7,9 @@ use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval, timeout};
-use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_util::sync::CancellationToken;
 use zettel_collab::CloseReason;
@@ -18,21 +18,32 @@ use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::guest::Part;
 use super::pace::CURSORS;
-use super::upgrade::PageSocket;
-use super::{End, Table};
+use super::{End, PageSocket, Table};
 use crate::collab::outbox::{Mail, Outgoing, Signs};
 use crate::collab::room::ToRoom;
 use crate::collab::{Rooms, now};
 use crate::http::buckets::Buckets;
-use crate::http::last_word;
+use crate::http::{last_word, say_why};
 
 /// A large message goes in parts of this size.
 const PART: usize = 64 << 10;
 /// How long a client has to read what was sent before, and to answer the last word.
 const GOODBYE: Duration = Duration::from_secs(5);
+/// The largest message from a browser: an update of 8 MiB, and what is before it.
+const LARGEST_MESSAGE: usize = (8 << 20) + (1 << 10);
+/// Each socket has this for reading, and there can be thousands.
+const READ_BUFFER: usize = 8 << 10;
 
 type Sink<'a> = SplitSink<&'a mut PageSocket, Message>;
 type Stream<'a> = SplitStream<&'a mut PageSocket>;
+
+/// How much the socket of a page reads at once, and in all for one message.
+pub(super) fn limits() -> WebSocketConfig {
+    WebSocketConfig::default()
+        .read_buffer_size(READ_BUFFER)
+        .max_message_size(Some(LARGEST_MESSAGE))
+        .max_frame_size(Some(LARGEST_MESSAGE))
+}
 
 /// The frame that says who joins with what.
 pub(super) async fn first_frame(stream: &mut Stream<'_>, rooms: &Rooms) -> Result<Join, End> {
@@ -256,23 +267,17 @@ impl<'t, 's> Writer<'t, 's> {
     }
 }
 
-/// Says why, and waits for the answer: closing the connection while something from the client is unread
-/// would take the reason away before the client has read it. `stopping` is ready when the server stops.
+/// Says why, and ends the connection in order. `stopping` is ready when the server stops.
 pub(super) async fn close(
-    mut socket: PageSocket,
+    socket: PageSocket,
     why: CloseReason,
     stopping: impl Future<Output = ()>,
 ) {
-    let goodbye = async {
-        let frame = CloseFrame {
-            code: why.code().into(),
-            reason: reason(why).into(),
-        };
-        if socket.close(Some(frame)).await.is_ok() {
-            while let Some(Ok(_)) = socket.next().await {}
-        }
+    let frame = CloseFrame {
+        code: why.code().into(),
+        reason: reason(why).into(),
     };
-    last_word(goodbye, GOODBYE, stopping).await;
+    last_word(say_why(socket, Some(frame)), GOODBYE, stopping).await;
 }
 
 /// For whoever reads it in the tools of a browser. The code is what counts.
