@@ -176,6 +176,9 @@ pub(super) fn tell(
     // What every member who is no guest knows without reading a page: who is here, and the names of tags and of
     // the properties of the workspace.
     let is_told_as_member = !is_confined && after.scope.require(WorkspaceRole::Member).is_ok();
+    // Whom this socket tells what is one person's alone. A program for one space is told nothing of what is
+    // outside of it, and so none of that.
+    let person = (!is_confined).then(|| before.scope.user_id());
     let signals = backlog.commits.iter().filter_map(|commit| match &**commit {
         Committed::Workspace { signals, .. } => Some(signals),
         Committed::Account(_) | Committed::Resync => None,
@@ -198,13 +201,10 @@ pub(super) fn tell(
             }
             WorkspaceSignal::MembersChanged => others.members |= is_told_as_member,
             WorkspaceSignal::WorkspaceChanged => others.workspace |= !is_confined,
-            WorkspaceSignal::FavoritesChanged(user) => {
-                others.favorites |= *user == before.scope.user_id() && !is_confined;
-            }
-            // Only to those whom it names, and each of them could read the page when it was written. A
-            // program for one space is told nothing of what is outside of it, and so not this.
+            WorkspaceSignal::FavoritesChanged(user) => others.favorites |= person == Some(*user),
+            // Only to those whom it names, and each of them could read the page when it was written.
             WorkspaceSignal::InboxChanged(people) => {
-                others.inbox |= people.contains(&before.scope.user_id()) && !is_confined;
+                others.inbox |= person.is_some_and(|person| people.contains(&person));
             }
             WorkspaceSignal::TagsChanged(lists) => {
                 // Whoever has lost a page with it since is told that access changed, and fetches the tags too.
