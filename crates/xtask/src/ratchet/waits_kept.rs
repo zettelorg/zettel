@@ -126,6 +126,11 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "0.5 s until whoever reads too slowly waits for memory, and 7 s that are longer than others would wait, which is 5 s on the clock of the server: the rooms could count who waits for memory, and take their clock from the test",
     },
     Frozen {
+        key: "crates/server/src/collab/tests/sockets/slow.rs",
+        value: 1,
+        reason: "a store that refuses for 2 s of real time, in which a server that read on would take all that he sends and close him: nothing outside a socket says that it is not read, so only a reader that a test can poll once would name the moment",
+    },
+    Frozen {
         key: "crates/server/src/serve_tests.rs",
         value: 8,
         reason: "a server on a real socket with clients that are silent, slow or do not read, for longer than its limits: the limits are short for the test, and the time is real",

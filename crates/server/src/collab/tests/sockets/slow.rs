@@ -7,7 +7,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{Rig, ms};
-use crate::collab::memory::{Owner, Payer, Purpose};
+use crate::collab::memory::{Payer, Purpose};
 use crate::collab::tests::store::Fate;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, connect};
@@ -63,18 +63,11 @@ async fn whoever_is_ahead_of_the_saves_is_slowed_down_and_not_closed() -> Result
     };
     let hearing = async { while !matches!(stream.next().await, None | Some(Err(_))) {} };
     let relief = async {
-        // So much of his waits to be saved that nothing more of him is read.
-        let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
-        let ahead = zettel_collab::Policy::default().share_bytes_read;
-        zettel_test_support::until("he is far ahead of the saves", async || {
-            Ok(rooms.pools.moving.taken(Owner::Account(a.member.id)) >= ahead)
-        })
-        .await?;
+        tokio::time::sleep(ms(2_000)).await;
         rig.store.decide(|_| Fate::Stored);
-        anyhow::Ok(())
     };
     let still_open = tokio::select! {
-        sent = async { tokio::try_join!(sending, relief) } => sent.map(|_| true)?,
+        sent = async { tokio::join!(sending, relief).0 } => sent.is_ok(),
         () = hearing => false,
     };
     assert!(still_open, "he was closed");
