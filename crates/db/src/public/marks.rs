@@ -4,6 +4,14 @@
 //! link on it or above it, and by where it is. Whatever changes that says so with the signal for pages that are to be
 //! read again ([`PageSet::Changed`] with the list that they keep), one for each access list. So it goes to whoever can
 //! read the page, which is whoever is told that it is public, and names it to nobody else.
+//!
+//! A page may have several links, and each has a keeper of its own. **Whoever makes a link, changes what one shows
+//! or ends one tells the readers of what that link shows or showed, always**, and never asks first what the other
+//! links of the page show. Not everybody who ends a link holds the lock of the workspace (the end of an account does not),
+//! so what one transaction reads of another link may be on its way out, or in, at that very moment: two that each
+//! decide from such a reading can both be silent, and leave a page public that looks private. An announcement too
+//! many only makes somebody read a page again. So there is no function here that says whether a mark has changed.
+//! `tests/db/public/beside.rs` has the races.
 
 use std::collections::BTreeMap;
 
@@ -13,6 +21,15 @@ use zettel_api::{AccessListId, PageId, PublicReach, WorkspaceId};
 
 use crate::write::WorkspaceTx;
 use crate::{DbError, PageSet, WorkspaceSignal};
+
+/// What a link shows, by whether the pages below its page are among it.
+pub(super) fn reach_with(has_below: bool) -> PublicReach {
+    if has_below {
+        PublicReach::PageAndBelow
+    } else {
+        PublicReach::Page
+    }
+}
 
 /// What to announce when a link on each of these pages comes, goes, or shows more or less than before: the page
 /// itself, and with [`PublicReach::PageAndBelow`] the pages below it down to those that are restricted. Pages in the

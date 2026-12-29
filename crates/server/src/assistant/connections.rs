@@ -13,7 +13,7 @@ use zettel_db::assistant::{NewKey, SealedKey, StoredConnection, WantedConnection
 
 use super::Assistant;
 use super::checks::{self, Wanted};
-use super::vault::Purpose;
+use super::vault::{self, Purpose};
 use crate::app_error::AppError;
 use crate::auth::AsInstanceAdmin;
 use crate::error::Refusals;
@@ -269,7 +269,7 @@ impl Ready {
                     provider: input.provider,
                     origin: origin.as_str(),
                 };
-                SealedChange::Sealed(vault.seal(key, purpose).map_err(AppError::Internal)?)
+                SealedChange::Sealed(vault::seal(vault, key, purpose).map_err(AppError::Internal)?)
             }
         };
         Ok(Self {
@@ -335,7 +335,7 @@ fn key_of(assistant: &Assistant, stored: &StoredConnection) -> Key {
         return Key::None;
     };
     let vault = assistant.vault.as_ref();
-    match vault.and_then(|vault| vault.open(sealed, stored.into())) {
+    match vault.and_then(|vault| vault::open(vault, sealed, stored.into())) {
         Some(key) => Key::Open(key),
         None => Key::Closed,
     }

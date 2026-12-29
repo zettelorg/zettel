@@ -101,6 +101,7 @@ fn secret_of(action: AuditAction) -> Secret {
         A::PublicLinkCreated
         | A::PublicLinkChanged
         | A::PublicLinkRenewed
+        | A::PublicLinkAddressShown
         | A::PageVersionRestored
         | A::CommentRemoved
         | A::ThreadRemoved => Secret::Page,

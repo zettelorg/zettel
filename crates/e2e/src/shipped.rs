@@ -26,6 +26,11 @@ pub fn link() -> PublicLinkSecret {
     PublicLinkSecret::from_bytes(b"the link to the plan, for anyone")
 }
 
+/// The name of a second link to the plan, which a page can have since it has several. That one has no name, and
+/// nothing is kept of its address. Of this one the server keeps the address, sealed with [`SECRET_KEY`], and shows it
+/// again to the owner who made it. No data file up to 0.1.1 has it.
+pub const KEPT_LINK: &str = "For the neighbours";
+
 /// What the member typed on the page `Plan`, before the owner replaced it. The version with these lines has the name
 /// [`VERSION`].
 pub const FIRST_PLAN: [&str; 2] = [

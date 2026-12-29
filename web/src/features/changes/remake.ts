@@ -47,3 +47,7 @@ export const inviteId = (made: Made) => (made.kind === "invite" ? made.invite_id
 
 /** For what makes an API token. */
 export const tokenId = (made: Made) => (made.kind === "token" ? made.token_id : null);
+
+/** For what makes a public link. */
+export const publicLinkId = (made: Made) =>
+  made.kind === "public_link" ? made.public_link_id : null;

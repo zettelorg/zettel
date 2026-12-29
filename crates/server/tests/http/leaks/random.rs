@@ -173,6 +173,7 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     stage.add_programs(pages.team.id).await?;
     let open = [pages.team.id, pages.private.id, pages.empty.id];
     stage.let_the_assistant_read(&open).await?;
+    super::links::keep_addresses(&stage).await?;
     super::mark(&stage).await?;
     stage.open_rooms().await?;
     let mut steps = Steps {
@@ -220,6 +221,8 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
         if number % 40 == 39 || number + 1 == count {
             let read = read_all(&stage, steps.workspace, &mut truth, &mut tally).await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
+            let asked = super::links::everybody_asks(&stage, steps.workspace, &truth).await;
+            asked.with_context(|| format!("world {seed}, addresses after step {number}"))?;
             let read = super::visitors::everything(&stage, &truth).await;
             read.with_context(|| format!("world {seed}, visitors after step {number}"))?;
             // Whoever keeps a link has said something about its pages there.

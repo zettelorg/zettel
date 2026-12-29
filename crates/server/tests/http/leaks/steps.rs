@@ -45,7 +45,7 @@ impl Steps {
         format!("{word}-{}.", self.named)
     }
 
-    fn step(
+    pub(super) fn step(
         &self,
         what: &'static str,
         method: Method,
@@ -414,18 +414,7 @@ impl Steps {
                 let caller = self.caller(callers, |it| {
                     it.token().is_none() && truth.on_page(it, page) == FULL
                 });
-                let shows = self
-                    .chance
-                    .word(&["page_and_below", "page_and_below", "page"]);
-                let body = json!({ "shows": shows, "ends_at": null });
-                let rest = at("/public-link");
-                // Whoever changes it keeps it from then on.
-                let has_one = truth.public_links.iter().any(|link| link.page == page.id);
-                let (what, method) = match has_one {
-                    true => ("change a link", Method::PUT),
-                    false => ("publish", Method::POST),
-                };
-                let step = self.step(what, method, &rest, body, Gain::Nobody);
+                let step = self.on_links(truth, page);
                 return Some((caller, step));
             }
             6 => self.step(

@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::{
     BlockId, CommentBody, CommentQuote, FileName, ID_ALPHABET, Indent, LinkHref, OtherName,
-    PageEdit, SearchRequest, SearchText, TagName,
+    PageEdit, PublicLinkName, PublicLinkSettings, SearchRequest, SearchText, TagName,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -60,6 +60,9 @@ pub struct WireLimits {
     pub page_threads: usize,
     /// Characters of the words that a thread is about, as it quotes them.
     pub quote_chars: usize,
+    /// How many public links one page has at most.
+    pub public_links_per_page: usize,
+    pub public_link_name_chars: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -92,6 +95,8 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     thread_comments: 100,
     page_threads: 2_000,
     quote_chars: CommentQuote::MAX_CHARS,
+    public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
+    public_link_name_chars: PublicLinkName::MAX_CHARS,
 };
 
 #[cfg(test)]
@@ -126,6 +131,8 @@ mod tests {
             "thread_comments": 100,
             "page_threads": 2_000,
             "quote_chars": 200,
+            "public_links_per_page": 20,
+            "public_link_name_chars": 100,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }
