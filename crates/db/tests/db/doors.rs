@@ -158,7 +158,13 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
     let found: BTreeSet<_> = found.map(|(name, _)| name).collect();
     assert_eq!(
         found,
-        set(["body/agree.rs", "files/upload.rs", "imports/upload.rs"])
+        set([
+            // Asking before each call to a provider, for a question whose beginning was the change.
+            "assistant/turns.rs",
+            "body/agree.rs",
+            "files/upload.rs",
+            "imports/upload.rs",
+        ])
     );
     Ok(())
 }
@@ -184,6 +190,14 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         }
     }
     let listed = set([
+        // The server ends a question that somebody asked: one statement that finds it running, and the second
+        // one finds it ended, whichever of the two it was. At its start it says the same of all that a server
+        // before it left running.
+        "assistant/turns.rs: end_ai_turn",
+        "assistant/turns.rs: fail_ai_turn",
+        "assistant/turns.rs: interrupt_ai_turns",
+        // What a call to a provider took beforehand is put right once, by a value that only that call has.
+        "assistant/usage.rs: settle_ai_usage",
         // The bytes of a file on its way, or of one that is gone. They count for nothing before
         // `finish_upload`, which is the change and has its name.
         "files/incoming.rs: give_up",

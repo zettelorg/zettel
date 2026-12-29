@@ -63,6 +63,14 @@ pub struct WireLimits {
     /// How many public links one page has at most.
     pub public_links_per_page: usize,
     pub public_link_name_chars: usize,
+    /// Characters of one answer of the assistant, as its model wrote it.
+    pub assistant_answer_chars: usize,
+    /// Questions with their answers in one part of a conversation,
+    pub assistant_part_turns: usize,
+    /// and what they weigh together at most, in characters: every answer as its model wrote it, and 700 for
+    /// each page that it rests on and each thing that was looked up for it. One question is always sent,
+    /// whatever it weighs.
+    pub assistant_part_chars: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -97,6 +105,9 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     quote_chars: CommentQuote::MAX_CHARS,
     public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
     public_link_name_chars: PublicLinkName::MAX_CHARS,
+    assistant_answer_chars: 200_000,
+    assistant_part_turns: 20,
+    assistant_part_chars: 200_000,
 };
 
 #[cfg(test)]
@@ -133,6 +144,9 @@ mod tests {
             "quote_chars": 200,
             "public_links_per_page": 20,
             "public_link_name_chars": 100,
+            "assistant_answer_chars": 200_000,
+            "assistant_part_turns": 20,
+            "assistant_part_chars": 200_000,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

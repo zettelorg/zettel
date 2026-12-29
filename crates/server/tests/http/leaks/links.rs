@@ -14,9 +14,9 @@ use zettel_api::{PublicLinkSecret, ShownAddress};
 use zettel_db::SecretHash;
 use zettel_ops::Operation;
 
-use super::known::Known;
+use super::known::{Known, has_secret};
 use super::people::{Caller, Stage};
-use super::reads::{has_secret, names_only};
+use super::reads::names_only;
 use super::steps::{Gain, Step, Steps};
 use super::truth::{FULL, Page, Truth};
 use super::visitors::PublicLink;
