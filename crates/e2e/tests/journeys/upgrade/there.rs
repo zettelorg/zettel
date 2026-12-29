@@ -10,8 +10,9 @@ use zettel_api::{
     AiAgreement, AiKeyState, AiOverview, AiStanding, Block, BlockContent, Comment, CommentInput,
     CommentSaid, FileList, Import, ImportStatus, Inline, KeptVersion, LinkPreviewList,
     LinkPreviewState, LoginRequest, MarkdownBody, Me, NotificationAbout, NotificationList,
-    PageBody, PageId, PageList, PreviewTitle, PublicBlock, PublicContent, PublicInline, PublicPage,
-    SearchRequest, SearchResponse, SearchSort, SessionKind, Tag, ThreadList, ThreadWithComments,
+    PageBody, PageId, PageList, PagePublicLinks, PreviewTitle, PublicBlock, PublicContent,
+    PublicInline, PublicLink, PublicLinkAddress, PublicPage, PublicReach, SearchRequest,
+    SearchResponse, SearchSort, SessionKind, ShownAddress, Tag, ThreadList, ThreadWithComments,
     Typing, Unread, VersionList, VersionMarkdown, VersionName, WorkspaceRole,
 };
 use zettel_e2e::{Member, Person, Server, Site, shipped, typed, until};
@@ -284,8 +285,32 @@ impl<'a> There<'a> {
         Ok(())
     }
 
+    /// Whoever made the link finds it in the list of its page, opened once by then: the one without a name. Nothing
+    /// is kept of its address, so this server has none to show again, and says so in the list and when it is asked
+    /// for one.
+    async fn listed_link(&self) -> Result<()> {
+        let plan = self.page("Plan")?;
+        let list = self.owner.call("list_page_public_links", &[&plan]);
+        let listed: PagePublicLinks = list.get().await?;
+        let unnamed = |link: &&PublicLink| link.settings.name.is_none();
+        let mut unnamed = listed.links.iter().filter(unnamed);
+        let (Some(link), None) = (unnamed.next(), unnamed.next()) else {
+            anyhow::bail!("{listed:?}");
+        };
+        ensure!(link.settings.shows == PublicReach::PageAndBelow, "{link:?}");
+        ensure!(link.opened > 0 && link.last_opened_at.is_some(), "{link:?}");
+        ensure!(link.address == PublicLinkAddress::ShownOnce, "{link:?}");
+        let read = self
+            .owner
+            .call("read_public_link_address", &[&plan, &link.id]);
+        let read: ShownAddress = read.get().await?;
+        ensure!(matches!(read, ShownAddress::ShownOnce), "it showed one");
+        Ok(())
+    }
+
     /// Somebody without an account opens the link that they were sent.
     async fn public_link(&self) -> Result<()> {
+        self.listed_link().await?;
         let visitor = Person::stranger(self.server.url())?;
         let open = visitor.call("open_public_link", &[&shipped::link()]);
         let page: PublicPage = open.get().await?;

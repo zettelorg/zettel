@@ -35,8 +35,8 @@ const linkEnds: Record<string, string> = {
 function linkEnded({ actor, page, detail }: Told): string {
   const why = linkEnds[detail];
   return why === undefined
-    ? `${actor} ended the public link of ${page}.`
-    : `The public link of ${page} ended: ${why}.`;
+    ? `${actor} ended a public link of ${page}.`
+    : `A public link of ${page} ended: ${why}.`;
 }
 
 function pageOf({ subject, subject_name }: AuditEntry): string {
@@ -156,9 +156,10 @@ export const sentences = {
     `${actor} took over pages that nobody could manage any more. Reason given: ${detail}`,
   public_link_created: ({ actor, page }) =>
     `${actor} made a public link: anybody who has it can read ${page}.`,
-  public_link_changed: ({ actor, page }) => `${actor} changed the public link of ${page}.`,
-  public_link_renewed: ({ actor, page }) =>
-    `${actor} gave the public link of ${page} a new address.`,
+  public_link_changed: ({ actor, page }) => `${actor} changed a public link of ${page}.`,
+  public_link_renewed: ({ actor, page }) => `${actor} gave a public link of ${page} a new address.`,
+  public_link_address_shown: ({ actor, page }) =>
+    `${actor} had the address of a public link of ${page} shown again.`,
   public_link_ended: linkEnded,
   public_links_turned_on: ({ actor }) => `${actor} turned public links on.`,
   public_links_turned_off: ({ actor }) =>

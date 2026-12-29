@@ -15,7 +15,8 @@ use zettel_test_support::fixtures::{
     Imports, PageWorld, PublicWorld, TagWorld, paragraph, words,
 };
 
-use crate::support::Call;
+use crate::public::keep_address;
+use crate::support::{App, Call};
 
 /// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
 /// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags`, `imports`, `comments` and
@@ -170,6 +171,23 @@ impl Deref for World {
 }
 
 impl World {
+    /// The member's link of the restricted page gets an address that the server keeps, in both workspaces, so
+    /// that the route which shows it again has one to show. The links of the open page keep theirs from the
+    /// fixture, of which nothing is kept.
+    async fn keep_an_address(&mut self, db: &TestDb) -> Result<()> {
+        let app = App::new(db);
+        let (a, b) = (self.people.a.clone(), self.people.b.clone());
+        for (workspace, page, public) in [
+            (&a, self.pages.restricted, &mut self.public),
+            (&b, self.pages_of_b.restricted, &mut self.public_of_b),
+        ] {
+            let link = (page, public.0.restricted_link);
+            let secret = keep_address(&app, workspace, &workspace.member, link).await?;
+            public.0.restricted_secret = secret;
+        }
+        Ok(())
+    }
+
     /// Fills an empty database. The owner of both workspaces has full access to everything in either,
     /// so when they are refused, it is because an id is from the other one.
     pub(super) async fn create(db: &TestDb) -> Result<Self> {
@@ -181,7 +199,7 @@ impl World {
         let talk = Talk::create(db, &people.a, &pages, &people.both).await?;
         let talk_of_b = Talk::create(db, &people.b, &pages_of_b, &people.both).await?;
         let (in_a, in_b) = ((&people.a, &people.both), (&people.b, &people.both));
-        let world = Self {
+        let mut world = Self {
             told: Told::create(db, in_a, &pages, (&comments, &talk)).await?,
             told_of_b: Told::create(db, in_b, &pages_of_b, (&comments_of_b, &talk_of_b)).await?,
             bodies: BodyWorld::create(db, &people.a, &pages).await?,
@@ -231,6 +249,7 @@ impl World {
             &[&both],
         )
         .await?;
+        world.keep_an_address(db).await?;
         Ok(world)
     }
 }

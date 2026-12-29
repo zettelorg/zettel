@@ -44,10 +44,10 @@ pub mod sso;
 mod state;
 mod tags;
 mod tenancy;
+mod vault;
 pub mod verify;
 
 pub use activity::keep_token_reads;
-pub use assistant::SecretKey;
 pub use collab::Collab;
 pub use config::{Config, Embeds, Mcp, PublicLinks, PublicUrl};
 pub use cpu::{Cpu, CpuPanic, Lane};
@@ -65,3 +65,4 @@ pub use redacted::Redacted;
 pub use router::router;
 pub use search::Search;
 pub use state::AppState;
+pub use vault::SecretKey;

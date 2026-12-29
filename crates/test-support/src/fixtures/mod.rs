@@ -20,6 +20,6 @@ pub use imports::{ImportWorld, Imports};
 pub use pages::{PageWorld, TestSpace, Tree};
 pub use people::{Actor, PASSWORD};
 pub use provider::ISSUER;
-pub use public::{PublicLinks, PublicWorld};
+pub use public::{PublicLinks, PublicWorld, Published};
 pub use tags::{TagWorld, Tags};
 pub use world::{Fixture, World};

@@ -45,18 +45,29 @@ function PageOf({ row: { page } }: { row: WorkspacePublicLink }) {
  * and ending a link takes full access to it, from an admin too.
  */
 const canEnd = ({ page }: WorkspacePublicLink): boolean =>
-  page.kind === "page" && page.level === "full";
+  page.kind === "page" && page.ending === "allowed";
+
+/**
+ * What the link is called among those of its page. The server tells that of no link whose page
+ * the reader cannot open, so nothing is said of a name there, not even that there is none.
+ */
+function NameOf({ row: { page, link } }: { row: WorkspacePublicLink }) {
+  if (page.kind === "hidden_page") return null;
+  const { name } = link.settings;
+  return <>{name === null ? "No name" : <bdi>“{name}”</bdi>} · </>;
+}
 
 const columns: Column<WorkspacePublicLink>[] = [
   {
     id: "page",
-    header: "Page",
+    header: "Page and link",
     cell: (row) => (
       <>
         <RowTitle
           title={<PageOf row={row} />}
           detail={
             <>
+              <NameOf row={row} />
               {reaches[row.link.settings.shows]} · kept by{" "}
               <bdi>{row.link.kept_by.display_name}</bdi>
             </>
@@ -65,7 +76,7 @@ const columns: Column<WorkspacePublicLink>[] = [
         {/* Below the detail and not in it: that is cut after two lines, and this has to be read. */}
         {!canEnd(row) && (
           <span className="block text-xs text-pretty text-ink-muted">
-            Somebody with full access to the page can end it.
+            Somebody with full access to the page can end this link.
           </span>
         )}
       </>
@@ -181,7 +192,7 @@ function Links() {
   return (
     <SettingsPage
       title="Public links"
-      description={`The pages of ${workspace.name} that anybody can read who has the address of their link, without an account. An address is shown once, to whoever makes the link: nobody can look it up here.`}
+      description={`The pages of ${workspace.name} that anybody can read who has the address of their link, without an account. A page can have several, each with a name. No address is shown here: somebody with full access to a page copies it in the share dialog of that page.`}
     >
       {allowed !== null && (
         <div className="mb-8">
@@ -199,7 +210,7 @@ function Links() {
           const link = named(row);
           return (
             link !== null && (
-              <RowMenu subject={`the link of ${link.called}`}>
+              <RowMenu subject={link.called}>
                 <MenuItem tone="danger" onClick={() => setEnding(link)}>
                   End link…
                 </MenuItem>
@@ -218,8 +229,8 @@ function Links() {
       {ending !== null && (
         <Confirm
           tone="danger"
-          title={`End the public link of ${ending.called}?`}
-          description="Its address stops working at once, for everybody who has it. This cannot be undone: an ended link never works again, and a new link has a new address."
+          title={`End ${ending.called}?`}
+          description="Its address stops working at once, for everybody who has it. If the page has other links, they go on working. This cannot be undone: an ended link never works again, and a new link has a new address."
           confirmLabel="End link"
           change={end}
           input={ending}
@@ -237,7 +248,7 @@ export function PublicLinksPage() {
       page="links"
       title="Public links"
       what="its public links"
-      next="Somebody with full access to a page sees the link of that page in its share dialog."
+      next="Somebody with full access to a page sees the links of that page in its share dialog."
     >
       <Links />
     </Only>

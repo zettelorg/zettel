@@ -259,13 +259,14 @@ impl Writer {
             Change::Inherit(page) => agreed(call("inherit_page_access", page)).done().await?,
             Change::Publish(page) => {
                 let settings = PublicLinkSettings {
+                    name: None,
                     shows: PublicReach::PageAndBelow,
                     ends_at: None,
                 };
                 let publish = call("create_public_link", page).body(&settings);
                 publish.get::<CreatedPublicLink>().await?;
             }
-            Change::TakeBack(page) => call("revoke_public_link", page).done().await?,
+            Change::TakeBack(page) => call("revoke_page_public_links", page).done().await?,
             Change::Trash(page) => call("trash_page", page).done().await?,
             Change::Restore(page) => {
                 let restore = call("restore_page", page).body(&RestorePage::Original);

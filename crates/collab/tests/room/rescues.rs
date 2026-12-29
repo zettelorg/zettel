@@ -3,10 +3,11 @@
 use std::ops::Range;
 
 use zettel_api::AccessLevel;
-use zettel_collab::{Input, SaveResult};
+use zettel_collab::frames::ClientFrame;
+use zettel_collab::{Input, OriginalUpdate, SaveResult};
 
 use crate::support::client;
-use crate::support::rig::Rig;
+use crate::support::rig::{Rig, Tab};
 use crate::unseen::{SECOND, apart, in_the_end, one, page, send_merged, texts, unseen, with_note};
 
 #[test]
@@ -262,8 +263,10 @@ fn text_that_its_author_has_typed_in_the_middle_of_is_a_rescue() {
     let typed = ana.editor.type_at(0, 8, " big");
     rig.read(&mut ana);
     let back = ana.editor.type_in(1, true, " UN bigSEEN");
-    // Joined or not, what she names is all of it.
-    let named = [clocks, one(start..start + 4)].concat();
+    // She names what stands in front of the new word, the word, and what stands behind it.
+    let unseen = clocks[0].clone();
+    let cut = unseen.start + 3;
+    let named = vec![unseen.start..cut, start..start + 4, cut..unseen.end];
     rig.rescue(&ana, named);
     send_merged(&mut rig, &ana, vec![typed, back]);
     assert_eq!(in_the_end(&mut rig), ["second", "first UN bigSEEN"]);
@@ -386,7 +389,8 @@ fn what_was_typed_at_both_ends_of_a_dead_block_is_put_back_once() {
 }
 
 /// Ana types one letter into her sentence before she hears that it is gone. Her page puts back what she
-/// sees, names the sentence and the letter, and nothing comes a second time.
+/// sees, names what stands in front of the letter, the letter and what stands behind it, and nothing comes
+/// a second time.
 #[test]
 fn a_letter_typed_into_a_lost_sentence_is_put_back_with_it() {
     // " UNSEEN" has an "E" twice, and she types a third.
@@ -400,7 +404,10 @@ fn a_letter_typed_into_a_lost_sentence_is_put_back_with_it() {
         let letter = ana.editor.clocks()[&1];
         let typed = ana.editor.type_at(0, 5 + offset, "E");
         let again = ana.editor.add_block(1, "again", copy);
-        rig.rescue(&ana, vec![sentence, letter..letter + 1]);
+        let cut = sentence.start + offset;
+        let named = [sentence.start..cut, letter..letter + 1, cut..sentence.end];
+        let named = named.into_iter().filter(|range| !range.is_empty());
+        rig.rescue(&ana, named.collect());
         send_merged(&mut rig, &ana, vec![typed, again]);
         rig.save_all();
         assert!(rig.db.notes.is_empty(), "{copy}: {:?}", rig.db.notes);
@@ -408,4 +415,28 @@ fn a_letter_typed_into_a_lost_sentence_is_put_back_with_it() {
         all.sort_unstable();
         assert_eq!(all, [copy, "first", "second"]);
     }
+}
+
+/// A page says that its next update puts a text back. All that the update adds is read for that, whatever
+/// else is on the page, so the server takes the room off its thread for it: for that update of that
+/// page, and for none after it.
+#[test]
+fn an_update_that_is_said_to_put_a_text_back_takes_long() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let bob = rig.join(2, 2);
+    let update = ana.editor.add_block(0, "a", "first");
+    rig.send(&ana, update);
+    let frame = |tab: &Tab, update: &[u8]| Input::Frame {
+        peer: tab.peer,
+        frame: ClientFrame::Update(OriginalUpdate::new(update.to_vec().into())).encode(),
+    };
+    let typed = ana.editor.type_in(0, true, "x");
+    assert!(!rig.room.is_costly(&frame(&ana, &typed)));
+    rig.rescue(&ana, vec![0..5, 7..9]);
+    assert!(rig.room.is_costly(&frame(&ana, &typed)));
+    assert!(!rig.room.is_costly(&frame(&bob, &typed)), "another page");
+    rig.send(&ana, typed);
+    let next = ana.editor.type_in(0, true, "y");
+    assert!(!rig.room.is_costly(&frame(&ana, &next)), "the one after");
 }

@@ -1601,6 +1601,7 @@
           "public_link_created",
           "public_link_changed",
           "public_link_renewed",
+          "public_link_address_shown",
           "public_link_ended",
           "public_links_turned_on",
           "public_links_turned_off",
@@ -2704,7 +2705,7 @@
         "type": "object"
       },
       "CreatedPublicLink": {
-        "description": "A public link and its address, which nobody can see again.",
+        "description": "A public link and its address.",
         "properties": {
           "address": {
             "$ref": "#/components/schemas/SecretUrl"
@@ -6731,11 +6732,11 @@
           }
         ]
       },
-      "PagePublicLink": {
+      "PagePublicLinks": {
         "description": "How a page can be read without an account.",
         "properties": {
           "above": {
-            "description": "The nearest first.",
+            "description": "The pages above whose links show this page too, the nearest first, each once.",
             "items": {
               "$ref": "#/components/schemas/PublicAbove"
             },
@@ -6744,20 +6745,17 @@
           "allowed": {
             "$ref": "#/components/schemas/PublicLinksAllowed"
           },
-          "link": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PublicLink",
-                "description": "The page's own link; `null` if it has none."
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "links": {
+            "description": "The page's own links, the newest first. There are 20 at most.",
+            "items": {
+              "$ref": "#/components/schemas/PublicLink"
+            },
+            "type": "array"
           }
         },
         "required": [
           "allowed",
+          "links",
           "above"
         ],
         "type": "object"
@@ -7898,8 +7896,11 @@
         ]
       },
       "PublicLink": {
-        "description": "The public link of a page. Its address is shown only when it is made.",
+        "description": "A public link of a page.",
         "properties": {
+          "address": {
+            "$ref": "#/components/schemas/PublicLinkAddress"
+          },
           "id": {
             "$ref": "#/components/schemas/PublicLinkId"
           },
@@ -7944,15 +7945,39 @@
         "required": [
           "id",
           "settings",
+          "address",
           "made_at",
           "kept_by",
           "opened"
         ],
         "type": "object"
       },
+      "PublicLinkAddress": {
+        "description": "Whether the address of a public link can be shown again.",
+        "enum": [
+          "kept",
+          "shown_once"
+        ],
+        "type": "string"
+      },
+      "PublicLinkEnding": {
+        "description": "Whether the reader may end a public link.",
+        "enum": [
+          "allowed",
+          "takes_full_access"
+        ],
+        "type": "string"
+      },
       "PublicLinkId": {
         "description": "A public link (not its secret).",
         "format": "uuid",
+        "type": "string"
+      },
+      "PublicLinkName": {
+        "description": "What tells one public link of a page from the others, for the people who made them. A visitor never\nsees it.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "PublicLinkPage": {
@@ -7960,6 +7985,9 @@
         "oneOf": [
           {
             "properties": {
+              "ending": {
+                "$ref": "#/components/schemas/PublicLinkEnding"
+              },
               "icon": {
                 "oneOf": [
                   {
@@ -7976,10 +8004,6 @@
                 ],
                 "type": "string"
               },
-              "level": {
-                "$ref": "#/components/schemas/AccessLevel",
-                "description": "What the caller may do with the page. Ending its link takes `full`, from an admin too."
-              },
               "page_id": {
                 "$ref": "#/components/schemas/PageId"
               },
@@ -7990,13 +8014,13 @@
             "required": [
               "page_id",
               "title",
-              "level",
+              "ending",
               "kind"
             ],
             "type": "object"
           },
           {
-            "description": "One that the reader may not open. Neither its id nor its title is sent.",
+            "description": "One that the reader may not open. Neither its id nor its title is sent, and the link has no name here.",
             "properties": {
               "kind": {
                 "enum": [
@@ -8076,11 +8100,23 @@
               }
             ]
           },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicLinkName",
+                "description": "`null`: it has no name, which has to be said."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "shows": {
             "$ref": "#/components/schemas/PublicReach"
           }
         },
         "required": [
+          "name",
           "shows",
           "ends_at"
         ],
@@ -8378,7 +8414,7 @@
         "type": "object"
       },
       "PublicReach": {
-        "description": "Which pages a public link shows. Of the pages below only those that are shared like the page, or with more\npeople. A restricted one is not shown, nor is anything below that.",
+        "description": "Which pages a public link shows. Of the pages below only those that are shared like the page, or with more\npeople. A restricted one is not shown, nor is anything below that.\n\nThey are in order: the later one shows more.",
         "enum": [
           "page",
           "page_and_below"
@@ -9315,6 +9351,44 @@
           "restricted"
         ],
         "type": "string"
+      },
+      "ShownAddress": {
+        "description": "The address of a public link, for whoever asks for it again.",
+        "oneOf": [
+          {
+            "properties": {
+              "address": {
+                "$ref": "#/components/schemas/SecretUrl"
+              },
+              "kind": {
+                "enum": [
+                  "address"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "address",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The server cannot show it: nothing is kept of it, or what is kept does not open with the secret key that\nthe server has now. The second can happen to a link that is listed as `kept`. A new address can be made.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "shown_once"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "SignInMethods": {
         "description": "What the sign-in page offers.",
@@ -19562,10 +19636,10 @@
         "x-token": "write"
       }
     },
-    "/api/workspaces/{workspace_id}/pages/{page_id}/public-link": {
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links": {
       "delete": {
         "description": "It is done as well if there is none. Links of pages above may still show the page.",
-        "operationId": "revoke_public_link",
+        "operationId": "revoke_page_public_links",
         "parameters": [
           {
             "in": "path",
@@ -19625,7 +19699,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Ends the public link of a page, at once.",
+        "summary": "Ends every public link of a page, at once.",
         "tags": [
           "sharing"
         ],
@@ -19635,8 +19709,8 @@
         "x-token": "none"
       },
       "get": {
-        "description": "By its own public link, and by those of pages above it.",
-        "operationId": "get_public_link",
+        "description": "With them the pages above whose links show this page as well. There are 20 links at most, so this is all of\nthem. None of them comes with its address.",
+        "operationId": "list_page_public_links",
         "parameters": [
           {
             "in": "path",
@@ -19660,11 +19734,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagePublicLink"
+                  "$ref": "#/components/schemas/PagePublicLinks"
                 }
               }
             },
-            "description": "The link, if there is one"
+            "description": "The links of the page"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -19691,7 +19765,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gets how a page can be read without an account.",
+        "summary": "Lists the public links of a page, newest first.",
         "tags": [
           "sharing"
         ],
@@ -19700,7 +19774,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors\ncan change nothing. The link works for as long as the caller has full access to the page.\n`forbidden`: public links are turned off. `conflict`: the page has one. `page_trashed`: the page is in the\ntrash.",
+        "description": "With `page_and_below` also the pages below it, but for restricted ones and what is below those. Visitors\ncan change nothing. The link works for as long as the caller has full access to the page. A page has 20\nlinks at most. `forbidden`: public links are turned off. `conflict`: the page has 20. `page_trashed`: the\npage is in the trash.",
         "operationId": "create_public_link",
         "parameters": [
           {
@@ -19748,7 +19822,7 @@
                 }
               }
             },
-            "description": "The link, and its address, shown only now"
+            "description": "The link, and its address"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -19789,9 +19863,90 @@
         "x-effect": "share",
         "x-level": "full",
         "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": {
+      "delete": {
+        "description": "It is done as well if the page has no such link. The other links of the page go on, and so do links of\npages above that show it.",
+        "operationId": "revoke_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page has no such link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends one public link of a page, at once.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
       },
       "put": {
-        "description": "The address stays. The caller keeps the link from now on: it works for as long as they have full access to\nthe page. `not_found` also for a page without a link.",
+        "description": "The address stays. The caller keeps the link from now on: it works for as long as they have full access to\nthe page. `not_found` also for a link that the page does not have.",
         "operationId": "change_public_link",
         "parameters": [
           {
@@ -19808,6 +19963,14 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
             }
           },
           {
@@ -19872,7 +20035,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes what a public link shows, and when it ends.",
+        "summary": "Changes the name of a public link, what it shows, and when it ends.",
         "tags": [
           "sharing"
         ],
@@ -19882,9 +20045,9 @@
         "x-token": "none"
       }
     },
-    "/api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": {
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address": {
       "post": {
-        "description": "The old address stops working. Everything else stays, and the caller keeps the link from now on.\n`not_found` also for a page without a link.",
+        "description": "The old address stops working at once. Everything else stays, and the caller keeps the link from now on.\n`not_found` also for a link that the page does not have.",
         "operationId": "renew_public_link",
         "parameters": [
           {
@@ -19901,6 +20064,14 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
             }
           },
           {
@@ -19922,7 +20093,7 @@
                 }
               }
             },
-            "description": "The link, and its address, shown only now"
+            "description": "The link, and its new address"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -19952,7 +20123,183 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gives a public link a new address, because the old one cannot be shown again.",
+        "summary": "Gives a public link a new address.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read": {
+      "post": {
+        "description": "For a person with full access to the page, at a browser, and for nobody else. Each time is written to the\nlog of the workspace. It is a POST, though it changes nothing else: an answer with a secret in it, and a line\nin the log that says who asked, are only for a page of this server, and no link on another site leads here.\n`shown_once`: the address cannot be shown again. Nothing is kept of it, because the link is older than that or\nthe server had no secret key, or what is kept does not open with the secret key that the server has now. A new\naddress can be had. `not_found` also for a link that the page does not have.\n`page_trashed`: the page is in the trash, where it has no link.",
+        "operationId": "read_public_link_address",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShownAddress"
+                }
+              }
+            },
+            "description": "The address, or that it cannot be shown again"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Reads the address of a public link again.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "read",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": {
+      "post": {
+        "description": "It works for as long as they have full access to the page, and no longer by the right of whoever kept it\nbefore. Nothing else about the link changes, and the request says nothing else: what the link shows and when\nit ends are what the server has, not what the caller last saw. `not_found` also for a link that the page does\nnot have.",
+        "operationId": "take_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLink"
+                }
+              }
+            },
+            "description": "The link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes a public link over, so that the caller keeps it from now on.",
         "tags": [
           "sharing"
         ],

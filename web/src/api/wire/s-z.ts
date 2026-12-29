@@ -26,6 +26,7 @@ export type { SetFavorite } from "../generated/SetFavorite";
 export type { SetGrant } from "../generated/SetGrant";
 export type { SetupToken } from "../generated/SetupToken";
 export type { SharingMode } from "../generated/SharingMode";
+export type { ShownAddress } from "../generated/ShownAddress";
 export type { SignInMethods } from "../generated/SignInMethods";
 export type { Space } from "../generated/Space";
 export type { SpaceAssistant } from "../generated/SpaceAssistant";

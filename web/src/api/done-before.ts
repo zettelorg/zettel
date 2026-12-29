@@ -1,5 +1,5 @@
 import { ApiError, DoneBefore, type Lost } from "./errors";
-import { comment, linkPreview, thread, type Ask } from "./in-parts";
+import { comment, linkPreview, linksOf, linkWithAddress, thread, type Ask } from "./found-again";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
@@ -60,6 +60,7 @@ const idOf = {
     made?.kind === "ai_connection" ? made.connection_id : undefined,
   thread: (made: Made | null) => (made?.kind === "thread" ? made.thread_id : undefined),
   comment: (made: Made | null) => (made?.kind === "comment" ? made.comment_id : undefined),
+  link: (made: Made | null) => (made?.kind === "public_link" ? made.public_link_id : undefined),
 };
 
 async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
@@ -160,7 +161,8 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-link": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
@@ -236,9 +238,19 @@ const answers: { [Route in Change]: Again<Route> } = {
     input: { path, body },
   }) => linkPreview(ask, path, body.href),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
-  // Its page has one, and a new address takes the place of the one that got lost.
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link": link,
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": link,
+  // The server shows the address again if it keeps it. If not, the one that got lost is gone:
+  // the link is taken back, or a new address takes its place.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links": ({ ask, input, made }) =>
+    linkWithAddress(ask, input.path, idOf.link(made), "secret"),
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address": ({
+    ask,
+    input: { path },
+  }) => linkWithAddress(ask, path, path.link_id, "link"),
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read": never,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": async ({
+    ask,
+    input: { path },
+  }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads": async ({ ask, input, made }) =>
     (await thread(ask, input.path, idOf.thread(made)))?.thread,
@@ -277,13 +289,10 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": never,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-link": async ({ ask, input }) => {
-    const { path } = input;
-    const now = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/public-link", {
-      path,
-    });
-    return now.link ?? undefined;
-  },
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": async ({
+    ask,
+    input: { path },
+  }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": ({
     ask,

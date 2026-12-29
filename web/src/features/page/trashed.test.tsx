@@ -81,7 +81,7 @@ describe("a page in the trash", () => {
         served.change(plan);
         return plan;
       },
-      [`GET ${P}/public-link`]: () => ({ allowed: "yes", link: aPublicLink(), above: [] }),
+      [`GET ${P}/public-links`]: () => ({ allowed: "yes", links: [aPublicLink()], above: [] }),
     });
     await user.click(screen.getByRole("button", { name: "Restore" }));
     const question = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });

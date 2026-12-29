@@ -5,13 +5,21 @@ use std::fmt::Write as _;
 use zettel_db::body::Damage;
 use zettel_db::comments::{CommentDamage, DamagedComment};
 use zettel_db::files::{BlobDamage, FilePlace};
-use zettel_server::verify::{Disk, Keys, News, Verified};
+use zettel_server::verify::{Disk, News, Sealed, Verified};
 
 /// What to do about a key that does not open. Nothing of the key is said, and not what the connection is called.
 pub(super) const KEYS_DO_NOT_OPEN: &str = "A key that does not open was sealed with another ZETTEL_SECRET_KEY than \
                                            the one that is set here, or it is not what was stored.\nSet the secret \
                                            key that the server had when the key was entered, or enter the key \
                                            again under Server admin, Assistant. No page and no file is lost by it.\n";
+
+/// What to do about the address of a public link that does not open. The link is not lost.
+pub(super) const ADDRESSES_DO_NOT_OPEN: &str = "An address that does not open was sealed with another \
+                                                ZETTEL_SECRET_KEY than the one that is set here, or it is not \
+                                                what was stored.\nThe link still works for whoever has its \
+                                                address, and the address cannot be copied again. Set the secret \
+                                                key that the server had when the link was made, or make a new \
+                                                address for the link under Share on its page.\n";
 
 /// What to do then. The first instinct is to make a backup quickly, which would take the place of a good one.
 pub(super) const DISK_FAILS: &str = "A part of the disk cannot be read. Keep all backups that you have, and let no \
@@ -47,6 +55,12 @@ pub(super) fn line(news: &News) -> String {
             format!(
                 "Connection {} to a provider of language models: its key does not open.",
                 connection.0
+            )
+        }
+        News::DamagedAddress { link, page } => {
+            format!(
+                "Public link {} of page {}: its address does not open.",
+                link.0, page.0
             )
         }
         News::DamagedComment(damaged) => comment(damaged),
@@ -135,7 +149,8 @@ pub(super) fn summary(found: &Verified) -> String {
             grouped(found.uploads)
         );
     }
-    text.push_str(&keys(found.keys));
+    text.push_str(&sealed(found.keys, &KEYS));
+    text.push_str(&sealed(found.addresses, &ADDRESSES));
     match found.disk {
         Disk::Sound => {}
         Disk::Failing => text.push_str(DISK_FAILS),
@@ -143,20 +158,40 @@ pub(super) fn summary(found: &Verified) -> String {
     text
 }
 
-/// Nothing for a server that has no key of any provider.
-fn keys(found: Keys) -> String {
+/// What is sealed with the secret key of the server, and what a server without that key does with it.
+struct SealedWords {
+    what: &'static str,
+    without_key: &'static str,
+    advice: &'static str,
+}
+
+const KEYS: SealedWords = SealedWords {
+    what: "Keys of connections to providers",
+    without_key: "A server without it opens none of them.",
+    advice: KEYS_DO_NOT_OPEN,
+};
+
+const ADDRESSES: SealedWords = SealedWords {
+    what: "Addresses of public links that are kept",
+    without_key: "A server without it shows none of them again, and the links work.",
+    advice: ADDRESSES_DO_NOT_OPEN,
+};
+
+/// Nothing for a server that has none of them.
+fn sealed(found: Sealed, words: &SealedWords) -> String {
+    let what = words.what;
     match found {
-        Keys::None => String::new(),
-        Keys::NotLookedAt { stored } => format!(
-            "Keys of connections to providers: {}. They are not looked at, because ZETTEL_SECRET_KEY is not set \
-             here. A server without it opens none of them.\n",
-            grouped(stored)
+        Sealed::None => String::new(),
+        Sealed::NotLookedAt { stored } => format!(
+            "{what}: {}. They are not looked at, because ZETTEL_SECRET_KEY is not set here. {}\n",
+            grouped(stored),
+            words.without_key
         ),
-        Keys::Looked { stored, damaged } => {
+        Sealed::Looked { stored, damaged } => {
             let judged = judged(damaged, "All of them open.", "Do not open");
-            let advice = if damaged == 0 { "" } else { KEYS_DO_NOT_OPEN };
+            let advice = if damaged == 0 { "" } else { words.advice };
             let stored = grouped(stored);
-            format!("Keys of connections to providers: {stored}. {judged}\n{advice}")
+            format!("{what}: {stored}. {judged}\n{advice}")
         }
     }
 }
@@ -215,7 +250,8 @@ mod tests {
         comments: 0,
         damaged_comments: 0,
         damaged_notifications: 0,
-        keys: Keys::None,
+        keys: Sealed::None,
+        addresses: Sealed::None,
     };
 
     #[test]
@@ -325,7 +361,7 @@ mod tests {
     #[test]
     fn keys_that_do_not_open_are_damage_and_keys_that_nobody_tried_are_not() {
         let with = |keys| Verified { keys, ..FOUND };
-        let whole = with(Keys::Looked {
+        let whole = with(Sealed::Looked {
             stored: 2,
             damaged: 0,
         });
@@ -333,7 +369,7 @@ mod tests {
         assert!(
             summary(&whole).ends_with("\nKeys of connections to providers: 2. All of them open.\n")
         );
-        let damaged = with(Keys::Looked {
+        let damaged = with(Sealed::Looked {
             stored: 2,
             damaged: 1,
         });
@@ -344,7 +380,7 @@ mod tests {
             said.contains(counted) && said.ends_with(KEYS_DO_NOT_OPEN),
             "{said}"
         );
-        let untried = with(Keys::NotLookedAt { stored: 2 });
+        let untried = with(Sealed::NotLookedAt { stored: 2 });
         assert!(untried.is_whole());
         let said = summary(&untried);
         assert!(said.contains("They are not looked at, because ZETTEL_SECRET_KEY is not set here"));

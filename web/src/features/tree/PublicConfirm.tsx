@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { errorCode, errorMessage } from "@/api/errors";
 import { unknownOutcome } from "@/api/outcome";
-import { pageQuery, publicLinkQuery } from "@/api/page";
-import type { PageId, PagePublicLink } from "@/api/types";
+import { pageQuery, publicLinksQuery } from "@/api/page";
+import type { PageId, PagePublicLinks } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { AlertDialog } from "@/ui";
 
@@ -68,8 +68,8 @@ export const unlessAskedToPublish = (sending: Promise<unknown>): Promise<unknown
  * Whether the link of a place itself shows what is put below it. One for the page alone does
  * not: then it is a link further up that does, though the place has one too.
  */
-const showsBelow = (asked: PagePublicLink | undefined): boolean =>
-  asked?.link?.settings.shows === "page_and_below";
+const showsBelow = (asked: PagePublicLinks | undefined): boolean =>
+  asked?.links.some(({ settings }) => settings.shows === "page_and_below") === true;
 
 /**
  * The page whose link will show what comes below a page, as it reads in a sentence: `“Plan”`.
@@ -78,7 +78,7 @@ const showsBelow = (asked: PagePublicLink | undefined): boolean =>
  * the server lists only such links above, the nearest first. Whoever may not ask about the links
  * of that place is told no name, and neither is anybody about a page they cannot open.
  */
-export function linkedFrom(asked: PagePublicLink | undefined, own: string | undefined): string {
+export function linkedFrom(asked: PagePublicLinks | undefined, own: string | undefined): string {
   if (asked === undefined) return SOME_PAGE;
   const [above] = asked.above;
   const title = showsBelow(asked) ? own : above?.kind === "page" ? above.title : undefined;
@@ -143,7 +143,7 @@ function Question({ action, named, from, onConfirm, onClose }: QuestionProps & {
  */
 function Below({ below, ...question }: QuestionProps & { below: PageId }) {
   const { id } = useWorkspace();
-  const link = useQuery({ ...publicLinkQuery(id, below), ...quiet, ...now });
+  const link = useQuery({ ...publicLinksQuery(id, below), ...quiet, ...now });
   const asked = link.isError ? undefined : link.data;
   // The title of that page is needed only if the link that shows what is below it is its own.
   const isOwn = link.isFetchedAfterMount && showsBelow(asked);

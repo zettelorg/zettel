@@ -54,6 +54,7 @@ use put_backs::PutBacks;
 use settling::Settling;
 use start_over::StartingOver;
 use unchanged::Unchanged;
+pub(crate) use work::ForLooks;
 use work::Work;
 
 /// An input over this size, or a document over that one, can keep a thread busy for more than a
@@ -194,8 +195,12 @@ impl<E: DocEngine> Room<E> {
         match input {
             // Where somebody is on the page has nothing to do with what is on it.
             Input::Frame { frame, .. } if is_cursor(frame) => false,
-            Input::Frame { frame, .. } => {
-                is_large || has_notes || frame.len() > LARGE_FRAME || self.can_delete_much(frame)
+            Input::Frame { peer, frame } => {
+                // Its page has said that this puts a text back: that is looked for in all that it adds.
+                let live = self.peers.get(*peer).and_then(Peer::live);
+                let is_claimed = live.is_some_and(|live| live.rescue.is_some());
+                let is_much = frame.len() > LARGE_FRAME || self.can_delete_much(frame);
+                is_large || has_notes || is_claimed || is_much
             }
             Input::Reloaded { .. } => true,
             Input::Reserve(_) | Input::Enter(_) | Input::Edit { .. } => is_large,

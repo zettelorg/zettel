@@ -77,7 +77,7 @@ describe("the initial load", () => {
   it("is the entry with its static imports and styles, a shared chunk counted once", () => {
     const { summary, problems } = check();
     expect(problems).toEqual([]);
-    expect(summary[0]).toBe("initial: 100.0 kB of 167 kB (4 files)");
+    expect(summary[0]).toBe("initial: 100.0 kB of 165 kB (4 files)");
   });
 
   it("does not hold a chunk behind import()", () => {
@@ -85,9 +85,9 @@ describe("the initial load", () => {
   });
 
   it("passes at its cap and fails one byte above", () => {
-    expect(check({ "assets/index.js": 107 }).problems).toEqual([]);
-    expect(check({ "assets/index.js": 107.001 }).problems).toEqual([
-      "initial: 167.1 kB is over 167 kB (assets/index.js 107.1, assets/react.js 30.0, assets/shared.js 20.0, assets/index.css 10.0)",
+    expect(check({ "assets/index.js": 105 }).problems).toEqual([]);
+    expect(check({ "assets/index.js": 105.001 }).problems).toEqual([
+      "initial: 165.1 kB is over 165 kB (assets/index.js 105.1, assets/react.js 30.0, assets/shared.js 20.0, assets/index.css 10.0)",
     ]);
   });
 });
@@ -112,7 +112,7 @@ describe("every other file", () => {
   it("may be larger when it is WebAssembly, which is no part of the initial load", () => {
     const { summary, problems } = check({ "assets/find.wasm": 150 });
     expect(problems).toEqual([]);
-    expect(summary).toContain("initial: 100.0 kB of 167 kB (4 files)");
+    expect(summary).toContain("initial: 100.0 kB of 165 kB (4 files)");
     expect(summary).toContain("assets/find.wasm: 150.0 kB of 150 kB");
     expect(check({ "assets/find.wasm": 150.001 }).problems).toEqual([
       "assets/find.wasm: 150.1 kB is over 150 kB",
