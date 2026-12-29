@@ -8,7 +8,7 @@ use zettel_api::{
     TokenReads, TokenScope, TokenVia,
 };
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
-use zettel_test_support::{Seen, TestDb, until_seen, until_some};
+use zettel_test_support::{Seen, TestDb, until_found, until_seen, until_some};
 
 use super::{Assistant, trusted};
 use crate::support::App;
@@ -354,11 +354,14 @@ async fn what_cannot_be_written_down_does_not_happen() -> Result<()> {
     scene.db.close().await
 }
 
+/// Nobody but the one who asks does anything in the database.
+const AT_REST: &str = "SELECT 'yes' WHERE NOT EXISTS (
+                         SELECT 1 FROM pg_stat_activity
+                          WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle')";
+
 /// Calls `trash_page` while every change in a workspace has to wait, leaves once it is waiting, and comes back
-/// when the server has done whatever it still does about it.
-async fn leave_half_way(scene: &Scene, token: &str, page: Value) -> Result<()> {
-    let app = App::apart(&scene.db).await?;
-    let assistant = Assistant::new(&app, token);
+/// when whatever it has left behind in the database is over.
+async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Result<()> {
     let hold = "DO $$ BEGIN PERFORM 1 FROM workspaces FOR UPDATE; PERFORM wait_at_door(); END $$";
     scene.db.shut_door().await?;
     let holding = async {
@@ -375,8 +378,8 @@ async fn leave_half_way(scene: &Scene, token: &str, page: Value) -> Result<()> {
         scene.db.open_door().await
     };
     tokio::try_join!(holding, leaves)?;
-    drop(assistant);
-    app.settled().await;
+    // What waited for the lock has it now, and goes on or gives up.
+    until_found(&scene.db, AT_REST).await?;
     let trashed = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NOT NULL";
     let child = scene.pages.child.0.to_string();
     let trashed = scene.db.texts(trashed, &[&child]).await?;
@@ -390,9 +393,10 @@ async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
     let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let assistant = Assistant::new(&scene.app, &token);
     // Not a question, whether it is the right line or not.
     let page = json!({ "page_id": scene.pages.child, "destination": "To the trash" });
-    leave_half_way(&scene, &token, page).await?;
+    leave_half_way(&scene, &assistant, page).await?;
     let [line] = scene
         .activity(member)
         .await?
@@ -412,8 +416,9 @@ async fn a_question_that_nobody_waited_for_is_not_listed() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
     let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let assistant = Assistant::new(&scene.app, &token);
     let page = json!({ "page_id": scene.pages.child });
-    leave_half_way(&scene, &token, page).await?;
+    leave_half_way(&scene, &assistant, page).await?;
     assert!(scene.activity(member).await?.is_empty());
     scene.db.close().await
 }
