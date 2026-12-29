@@ -22,6 +22,10 @@ so that nothing with a script of its own is beside what you type ([embeds.md](em
 Somebody who reads a page by a public link, without an account, sees a block as you see it: what it shows, in the same box with the word
 "HTML" over it. A diagram is its picture there, too. Nobody can change a block there, or look at its source.
 
+A diagram is drawn by the browser of whoever reads it, beside the page and never in it, so the page answers while a diagram is drawn. A
+source can be written so that drawing it takes minutes. Such a diagram is given up after a few seconds: the reader sees its source and the
+line "This diagram takes too long to draw.", and the diagrams after it are drawn as usual. That is the same in the editor.
+
 An older version of a page shows both in the same way. Where it is compared with another version, a block or a diagram that is not the same in
 both is its source, before and after, so that you see what changed in it. A button under each shows what it shows.
 

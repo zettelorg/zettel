@@ -294,7 +294,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
 - **What people write never runs in the app.** HTML goes to `ui/shown/html/frame.ts`, which hands it to
-  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. Of its own pages the app
+  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`, and is made in a worker
+  (`ui/shown/diagram/worker.ts`), the only place where the library that draws runs: a source can keep it busy for minutes,
+  and `drawer.ts` ends a worker that takes too long. Of its own pages the app
   frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
   shown by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
 - **A frame of another site** is made in one place, `editor/ui/shown/embed/EmbedBlock.tsx`, after a press of its reader, and
