@@ -6,6 +6,7 @@ use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenScope};
 use zettel_db::{Intent, NewReads};
+use zettel_test_support::{Seen, until_seen};
 
 use crate::support::{refused_as, scope, token_scope, world};
 
@@ -51,16 +52,21 @@ async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
            FROM token_activity ORDER BY operation, outcome";
     let counted = async |lines: usize, attempts: i64| -> Result<Vec<Option<String>>> {
         let total = "SELECT sum(attempts)::text FROM token_activity";
-        for _ in 0..200 {
+        until_seen("the attempts are counted", async || {
             // First the sum: once it is right, no more is counted, and the lines stay as they are.
             let sum = test_db.texts(total, &[]).await?;
             let found = test_db.texts(COUNTED, &[]).await?;
-            if found.len() == lines && sum == [Some(attempts.to_string())] {
-                return Ok(found);
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        anyhow::bail!("never {lines} lines with {attempts} attempts")
+            Ok(
+                if found.len() == lines && sum == [Some(attempts.to_string())] {
+                    Seen::Yes(found)
+                } else {
+                    Seen::NotYet(format!(
+                        "{sum:?} in {found:?}, and not {attempts} in {lines} lines"
+                    ))
+                },
+            )
+        })
+        .await
     };
 
     for _ in 0..3 {

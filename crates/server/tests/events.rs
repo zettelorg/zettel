@@ -3,6 +3,7 @@
 
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
+use zettel_test_support::until;
 
 use anyhow::{Context as _, Result};
 use axum::http::{HeaderName, StatusCode, header};
@@ -292,13 +293,10 @@ async fn one_account_has_40_sockets_and_gets_a_place_back() -> Result<()> {
     assert_eq!(refused, Some(StatusCode::TOO_MANY_REQUESTS));
     rig.ready(&rig.world.a.owner).await?;
     open.pop();
-    let again = async {
-        while rig.open(&headers).await?.is_err() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        anyhow::Ok(())
-    };
-    tokio::time::timeout(Duration::from_secs(10), again).await??;
+    let again = until("there is a place again", async || {
+        Ok(rig.open(&headers).await?.is_ok())
+    });
+    again.await?;
     rig.server.stop().await
 }
 

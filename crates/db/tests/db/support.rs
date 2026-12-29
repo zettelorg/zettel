@@ -1,7 +1,5 @@
 //! What most tests here start with.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{
@@ -14,8 +12,8 @@ use zettel_db::{
     Channel, ClientInfo, Db, DbError, Principal, Refusal, Scope, SecretHash, SessionPrincipal,
     SessionSecret,
 };
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, ISSUER, World};
+use zettel_test_support::{TestDb, until};
 
 /// Two workspaces, and the handle under test.
 pub(crate) async fn world() -> Result<(TestDb, World, Db)> {
@@ -115,13 +113,7 @@ pub(crate) fn joins(rules: &[GroupRule]) -> GroupRules<'_> {
 
 /// Waits until `done` says yes, for what is written after an answer.
 pub(crate) async fn eventually(done: impl AsyncFn() -> Result<bool>) -> Result<()> {
-    for _ in 0..200 {
-        if done().await? {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    anyhow::bail!("it did not happen within 5 seconds")
+    until("what is written after an answer is there", done).await
 }
 
 /// Runs a statement about one person, which has to change one row.

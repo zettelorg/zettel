@@ -150,7 +150,7 @@ mod tests {
     use zettel_test_support::fixtures::PageWorld;
 
     use super::*;
-    use crate::write::tests::{A_MOMENT, code, scope, world};
+    use crate::write::tests::{code, scope, world};
 
     /// The older request arrives while the newer one is being stored, and waits. What it compares with is the
     /// title after that, and not the one that was there when it arrived.
@@ -176,7 +176,7 @@ mod tests {
             let edit = change("Fi", "Budget")?;
             async move { db.edit_page(&member, page, &edit).await }
         });
-        tokio::time::sleep(A_MOMENT).await;
+        test_db.until_waiting(1).await?;
         assert!(older.try_join_next().is_none(), "it did not wait");
         newer.commit().await?;
         let refused = older.join_next().await.context("no task")??;

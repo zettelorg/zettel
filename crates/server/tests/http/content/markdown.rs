@@ -10,6 +10,7 @@ use zettel_api::{
 use zettel_doc::blocks::comment_mark;
 use zettel_doc::engine::{Attributes, Element, MarkName, Node, TextRun};
 use zettel_test_support::fixtures::{Bodies, Tree};
+use zettel_test_support::until_equal;
 
 use super::support::{Stage, append, exchange, refused, replace, version_of};
 
@@ -274,12 +275,11 @@ async fn a_program_reads_and_writes_as_far_as_its_token_goes() -> Result<()> {
     // So is that the other one was refused.
     let outcomes = "SELECT outcome FROM token_activity WHERE operation = 'write_page'
                      AND subject_id = $1::uuid ORDER BY outcome";
-    for _ in 0..200 {
-        let outcomes = stage.db.texts(outcomes, &[&page.0.to_string()]).await?;
-        if outcomes == ["done", "forbidden"].map(|outcome| Some(outcome.to_owned())) {
-            return stage.close().await;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    anyhow::bail!("it is not written down")
+    let written = ["done", "forbidden"].map(|outcome| Some(outcome.to_owned()));
+    let id = page.0.to_string();
+    until_equal("it is written down", &written.to_vec(), async || {
+        stage.db.texts(outcomes, &[&id]).await
+    })
+    .await?;
+    stage.close().await
 }

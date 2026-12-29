@@ -9,6 +9,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testTime } from "@/test/ids";
 import { W } from "@/test/workspace";
+import { settle } from "@/test/rest";
 
 import {
   budget,
@@ -185,7 +186,7 @@ describe("recovering a page", () => {
     const asked = api.calls(RECOVERY).length;
     say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() => expect(api.calls(RECOVERY).length).toBeGreaterThan(asked));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(view).toHaveTextContent("Recovering the page…");
     expect(view).not.toHaveTextContent(/somebody has recovered/);
     expect(screen.getByRole("dialog")).toBeVisible();

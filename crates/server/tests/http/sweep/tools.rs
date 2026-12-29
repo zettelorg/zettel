@@ -7,14 +7,13 @@
 //! changes something is called with every token that is not enough for it, and has to leave its line.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
 use zettel_api::{SpaceId, TokenScope};
 use zettel_ops::{Exposure, Operation};
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, until_equal};
 
 use super::world::{Credential, World, swapped, tenant_rows};
 use super::{Case, Promise, Sweep, promises};
@@ -403,20 +402,15 @@ async fn has_activity(db: &TestDb, token: &str, expected: &[String]) -> Result<(
     let lines = "SELECT operation || ' ' || coalesce(outcome, 'open') || ' ' || attempts FROM token_activity
                   WHERE token_id = (SELECT id FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea))
                   ORDER BY id";
-    let mut found = Vec::new();
-    for _ in 0..100 {
-        found = db
-            .texts(lines, &[token])
-            .await?
-            .into_iter()
-            .flatten()
-            .collect();
-        if found == expected {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    anyhow::bail!("the activity is {found:?}")
+    until_equal(
+        "the activity is written down",
+        &expected.to_vec(),
+        async || {
+            let found = db.texts(lines, &[token]).await?;
+            Ok(found.into_iter().flatten().collect::<Vec<_>>())
+        },
+    )
+    .await
 }
 
 /// Waits until the owner of `token` reads that it tried `tool` so often and was refused for this reason, and
@@ -427,15 +421,10 @@ async fn was_tried(db: &TestDb, token: &str, tool: &str, code: &str, times: u32)
                     WHERE token_id = (SELECT id FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea))
                     GROUP BY operation, outcome";
     let expected = [Some(format!("{tool} {code} {times}"))];
-    let mut found = Vec::new();
-    for _ in 0..100 {
-        found = db.texts(counted, &[token]).await?;
-        if found == expected {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    anyhow::bail!("the activity is {found:?}, and not {expected:?}")
+    until_equal("the activity is counted", &expected.to_vec(), async || {
+        db.texts(counted, &[token]).await
+    })
+    .await
 }
 
 /// All but what is remembered of every attempt.

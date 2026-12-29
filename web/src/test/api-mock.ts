@@ -71,6 +71,8 @@ type Server = Map<string, MockedRoute>;
 let server: Server | null = null;
 /** How many requests were made at all, for telling when none is made any more. */
 let asked = 0;
+/** How many of them have ended, with an answer or without one. */
+let answered = 0;
 /** Lets go of every request that is waiting for a handler's answer. */
 const waiting = new Set<() => void>();
 
@@ -129,6 +131,11 @@ export function stopServer(): void {
 /** How many requests were made so far, answered or not. */
 export function requestsSoFar(): number {
   return asked;
+}
+
+/** How many of them have their answer, or were refused. */
+export function answersSoFar(): number {
+  return answered;
 }
 
 function toPattern(route: string): RegExp {
@@ -204,9 +211,17 @@ function testName(): string {
 }
 
 async function answer(address: string, init: RequestInit = {}): Promise<Response> {
+  asked += 1;
+  try {
+    return await find(address, init);
+  } finally {
+    answered += 1;
+  }
+}
+
+async function find(address: string, init: RequestInit): Promise<Response> {
   const url = new URL(address, window.location.href);
   const request = `${init.method ?? "GET"} ${url.pathname}`;
-  asked += 1;
   if (server === null) throw new TestEnded(request);
   for (const mocked of server.values()) {
     const match = mocked.pattern.exec(request);

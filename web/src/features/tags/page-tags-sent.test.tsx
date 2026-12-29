@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { addressOf, openApp, W } from "@/test/workspace";
+import { settle } from "@/test/rest";
 
 import {
   chipNames,
@@ -62,7 +63,7 @@ describe("changes to the tags of a page that are on their way", () => {
     await user.click(await field());
     await user.keyboard("idea{Enter}hom{Enter}");
     await waitFor(() => expect(api.calls(`PUT ${P}/tags/{tag_id}`)).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     // The second waits for the answer to the first.
     expect(api.calls(`PUT ${P}/tags/{tag_id}`)).toHaveLength(1);
     first.resolve();
@@ -90,7 +91,7 @@ describe("changes to the tags of a page that are on their way", () => {
     pause();
     await user.click(within(tags).getByRole("button", { name: "Remove the tag Work" }));
     await waitFor(() => expect(api.calls(`DELETE ${P}/tags/{tag_id}`)).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(api.calls(`DELETE ${P}/tags/{tag_id}`)).toHaveLength(1);
     first.resolve();
     await waitFor(() => expect(api.calls(`DELETE ${P}/tags/{tag_id}`)).toHaveLength(2));
@@ -117,7 +118,7 @@ describe("changes to the tags of a page that are on their way", () => {
     // than the second, and would take it off the screen.
     first.resolve();
     await waitFor(() => expect(api.calls(`PUT ${P}/tags/{tag_id}`)).toHaveLength(2));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(asked()).toBe(before);
     second.resolve();
     await waitFor(() => expect(asked()).toBeGreaterThan(before));
@@ -138,7 +139,7 @@ describe("changes to the tags of a page that are on their way", () => {
     await user.keyboard("hom{Enter}");
     await waitFor(() => expect(api.calls(`PUT ${P}/tags/{tag_id}`)).toHaveLength(1));
     // One tag is not all of them: the answer about the rest is waited for, and the new one stays.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(chips(tags)).toEqual(["Home"]);
     known.resolve();
     await waitFor(() => expect(chips(tags)).toEqual(["Home", "Work"]));
@@ -174,7 +175,7 @@ describe("changes to the tags of a page that are on their way", () => {
     first.resolve();
     await waitFor(() => expect(api.calls(`PUT ${P}/tags/{tag_id}`)).toHaveLength(2));
     stale.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(chips(tags)).toEqual(["Ideas", "Home"]);
     second.resolve();
   });
