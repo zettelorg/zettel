@@ -113,7 +113,7 @@ async fn a_change_takes_the_line_that_is_true() {
             );
             assert_eq!(failure.into_body()[argument], LINE, "the answer has it");
         }
-        for wrong in [json!([LINE]), json!("x".repeat(1001))] {
+        for wrong in [json!([LINE]), json!("x".repeat(100_001))] {
             let failure = call(wrong).await.unwrap_err();
             assert_eq!(
                 (failure.code(), failure.field()),

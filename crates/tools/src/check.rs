@@ -6,11 +6,15 @@
 
 use serde_json::{Map, Value};
 
+use crate::approval::LINES;
 use crate::failure::Failure;
 
-/// The longest text where the definition names no limit, in characters: ids, cursors, and the line that says
-/// what a call does. The server's own lines are shorter.
+/// The longest text where the definition names no limit, in characters: ids and cursors.
 const TEXT: usize = 1000;
+
+/// The longest line that says what a call does. It can name a hundred pages, each with where it is. Whatever else is
+/// written there does not do: the server compares it with its own.
+const LINE: usize = 100_000;
 
 /// The longest list.
 const ITEMS: usize = 200;
@@ -32,6 +36,14 @@ enum Path<'a> {
 }
 
 impl Path<'_> {
+    /// Whether it is the argument that says what the call does.
+    fn is_line(&self) -> bool {
+        match self {
+            Self::In(Self::Root, name) => LINES.contains(name),
+            Self::Root | Self::In(..) => false,
+        }
+    }
+
     fn text(&self) -> String {
         match self {
             Self::Root => String::new(),
@@ -79,7 +91,8 @@ impl Checking<'_> {
         match value {
             Value::String(text) => {
                 let most = schema["maxLength"].as_u64();
-                let most = most.map_or(TEXT, |most| usize::try_from(most).unwrap_or(TEXT));
+                let usual = if path.is_line() { LINE } else { TEXT };
+                let most = most.map_or(usual, |most| usize::try_from(most).unwrap_or(usual));
                 if text.chars().nth(most).is_some() {
                     return Err(path.refuse(&format!("has at most {most} characters")));
                 }
@@ -185,6 +198,34 @@ mod tests {
     fn field_of(schema: &Value, value: &Value) -> Result<(), String> {
         let checked = check(schema.as_object().unwrap(), value);
         checked.map_err(|failure| failure.field().unwrap_or_default().to_owned())
+    }
+
+    /// Whoever puts many pages in the trash has to say where each of them is.
+    #[test]
+    fn only_the_line_about_a_call_may_be_long_without_a_limit_in_the_definition() {
+        let text = json!({ "type": "string" });
+        let inside = json!({ "type": "object", "properties": { "destination": text } });
+        let schema = json!({ "type": "object", "properties": {
+            "destination": text, "consequence": text, "title": text, "body": inside,
+        } });
+        for line in LINES {
+            assert_eq!(
+                field_of(&schema, &json!({ line: "x".repeat(LINE) })),
+                Ok(())
+            );
+            let longer = json!({ line: "x".repeat(LINE + 1) });
+            assert_eq!(field_of(&schema, &longer), Err(line.to_owned()));
+        }
+        let long = "x".repeat(TEXT + 1);
+        for (value, field) in [
+            (json!({ "title": long }), "title"),
+            (
+                json!({ "body": { "destination": long } }),
+                "body.destination",
+            ),
+        ] {
+            assert_eq!(field_of(&schema, &value), Err(field.to_owned()));
+        }
     }
 
     #[test]
