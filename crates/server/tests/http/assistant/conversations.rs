@@ -163,9 +163,10 @@ async fn an_answer_is_read_as_text_with_the_pages_that_it_rests_on() -> Result<(
                                         connection_id, origin, agreed_at, model, ended_at)
                   SELECT t.workspace_id, uuidv7(), t.conversation_id, 'Shorter', 'The third [[s1]].', 'done',
                          t.connection_id, t.origin, t.agreed_at, t.model, now()
-                    FROM ai_turns t RETURNING workspace_id, id
-                ) INSERT INTO ai_sources (workspace_id, turn_id, page_id, number, from_before)
-                  SELECT next.workspace_id, next.id, s.page_id, s.number, TRUE FROM next, ai_sources s";
+                    FROM ai_turns t RETURNING workspace_id, conversation_id, id
+                ) INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number, from_before)
+                  SELECT next.workspace_id, next.conversation_id, next.id, s.page_id, s.number, TRUE
+                    FROM next, ai_sources s";
     assert_eq!(stage.db.run(next, &[]).await?, 1);
     let read = stage.read("").await?;
     let shorter = &read["turns"][1];
@@ -384,9 +385,11 @@ async fn a_part_of_a_conversation_is_no_longer_than_it_may_weigh() -> Result<()>
                                          connection_id, origin, agreed_at, model, ended_at)
                    SELECT t.workspace_id, uuidv7(), t.conversation_id, 'Everything', 'Here.', 'done',
                           t.connection_id, t.origin, t.agreed_at, t.model, now()
-                     FROM ai_turns t WHERE t.question = 'Question 2' RETURNING workspace_id, id
-                 ) INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
-                   SELECT heavy.workspace_id, heavy.id, uuidv7(), n FROM heavy, generate_series(1, 300) n";
+                     FROM ai_turns t WHERE t.question = 'Question 2'
+                   RETURNING workspace_id, conversation_id, id
+                 ) INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number)
+                   SELECT heavy.workspace_id, heavy.conversation_id, heavy.id, uuidv7(), n
+                     FROM heavy, generate_series(1, 300) n";
     assert_eq!(stage.db.run(heavy, &[]).await?, 300);
     let last = stage.read("").await?;
     let (first, _, earlier) = ends(&last)?;
@@ -421,8 +424,11 @@ async fn the_largest_part_of_a_conversation_is_as_large_as_it_is_said_to_be() ->
                  ), read AS (
                    INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, page_id)
                    SELECT many.workspace_id, t.id, many.n, 'page', many.id FROM many, ai_turns t WHERE many.n <= 200
-                 ) INSERT INTO ai_sources (workspace_id, turn_id, page_id, number, from_before)
-                   SELECT many.workspace_id, t.id, many.id, many.n, many.n > 300 FROM many, ai_turns t";
+                 ) INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number,
+                                           from_before, numbered)
+                   SELECT many.workspace_id, t.conversation_id, t.id, many.id, many.n, many.n > 300,
+                          many.n <= 300
+                     FROM many, ai_turns t";
     assert_eq!(stage.db.run(named, &[]).await?, 600);
     // The longest title and the longest icon, of characters that take four bytes each.
     let long = "UPDATE pages SET title = repeat('𝄞', 500), icon = repeat('𝄞', 16)

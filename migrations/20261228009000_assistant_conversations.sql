@@ -54,9 +54,11 @@ CREATE TABLE ai_turns (
     CONSTRAINT ai_turns_standing_check CHECK (standing IN ('kept', 'replaced')),
     CONSTRAINT ai_turns_tokens_check CHECK (input_tokens >= 0 AND cached_tokens >= 0 AND output_tokens >= 0),
     CONSTRAINT ai_turns_conversation_fkey FOREIGN KEY (workspace_id, conversation_id)
-        REFERENCES ai_conversations ON DELETE CASCADE
+        REFERENCES ai_conversations ON DELETE CASCADE,
+    -- The turns of a conversation in their order, and what a row of `ai_sources` names its turn by: with its
+    -- conversation, so that it cannot say another one.
+    CONSTRAINT ai_turns_conversation_key UNIQUE (workspace_id, conversation_id, id)
 );
-CREATE INDEX ai_turns_conversation ON ai_turns (conversation_id, id);
 -- One question at a time in a conversation.
 CREATE UNIQUE INDEX ai_turns_one_running ON ai_turns (conversation_id) WHERE state = 'running';
 
@@ -66,15 +68,24 @@ CREATE UNIQUE INDEX ai_turns_one_running ON ai_turns (conversation_id) WHERE sta
 -- one is gone for good, and is not sent again then.
 CREATE TABLE ai_sources (
     workspace_id UUID NOT NULL,
+    conversation_id UUID NOT NULL,
     turn_id UUID NOT NULL,
     page_id UUID NOT NULL,
     number INTEGER NOT NULL,
     -- The model was given nothing of the page in this turn: an earlier answer that went along rests on it.
     from_before BOOLEAN NOT NULL DEFAULT FALSE,
+    -- The page got its number in this turn, in which the model was first given something of it.
+    numbered BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (workspace_id, turn_id, page_id),
     CONSTRAINT ai_sources_number_check CHECK (number > 0),
-    CONSTRAINT ai_sources_turn_fkey FOREIGN KEY (workspace_id, turn_id) REFERENCES ai_turns ON DELETE CASCADE
+    CONSTRAINT ai_sources_numbered_check CHECK (NOT (numbered AND from_before)),
+    CONSTRAINT ai_sources_turn_fkey FOREIGN KEY (workspace_id, conversation_id, turn_id)
+        REFERENCES ai_turns (workspace_id, conversation_id, id) ON DELETE CASCADE
 );
+-- The numbers of a conversation: one row for a page, however many turns rest on it. The next question reads
+-- these and no others while it holds the lock of the workspace.
+CREATE UNIQUE INDEX ai_sources_numbers ON ai_sources (workspace_id, conversation_id, page_id)
+    INCLUDE (number) WHERE numbered;
 
 -- What the model looked up in a turn, in its order: the words of a search, the page it read. Never what it found.
 CREATE TABLE ai_lookups (

@@ -40,6 +40,17 @@ use crate::codec::decode;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Scope};
 
+/// The number of each page of a conversation: `$1` is the workspace and `$2` the conversation. A page gets its
+/// number in the turn in which the model is first given something of it, and the turns after it that rest on
+/// it say the same number again. A question asks this under the lock of the workspace, so it reads one row
+/// for a page, however many turns there were.
+macro_rules! numbers {
+    () => {
+        "SELECT page_id, number FROM ai_sources
+          WHERE workspace_id = $1 AND conversation_id = $2 AND numbered"
+    };
+}
+
 /// How many pages the model may be given something of in one turn, and how many things it may look up. Whatever
 /// runs a turn stops far below both: this is what a row can have at most.
 const MOST_GIVEN: usize = 300;
@@ -94,6 +105,8 @@ pub struct RunningTurn {
     numbers: BTreeMap<PageId, u32>,
     /// The number that the next page gets.
     next_number: u32,
+    /// The first number that this turn gives. A page with a smaller one had it before.
+    first_here: u32,
     /// The pages of which the model was given something in this turn, in that order.
     given: Vec<PageId>,
     looked_up: Vec<Lookup>,
@@ -144,13 +157,16 @@ impl RunningTurn {
         given.find(|page| self.numbers.get(page) == Some(&number))
     }
 
-    /// The pages of [`RunningTurn::given`] and their numbers, as two lists of the same length.
-    pub(super) fn sources(&self) -> (Vec<Uuid>, Vec<i32>) {
+    /// The pages of [`RunningTurn::given`], their numbers, and whether each got its number in this turn, as
+    /// three lists of the same length.
+    pub(super) fn sources(&self) -> (Vec<Uuid>, Vec<i32>, Vec<bool>) {
         let sources = self.given.iter().filter_map(|page| {
-            let number = self.numbers.get(page)?;
-            Some((page.0, i32::try_from(*number).unwrap_or(i32::MAX)))
+            let number = *self.numbers.get(page)?;
+            let stored = i32::try_from(number).unwrap_or(i32::MAX);
+            Some(((page.0, stored), number >= self.first_here))
         });
-        sources.unzip()
+        let ((pages, numbers), numbered) = sources.unzip();
+        (pages, numbers, numbered)
     }
 
     /// Notes what the model looked up. More than a turn may have are left out.
@@ -335,17 +351,11 @@ impl Db {
         .bind(used.choice.model.as_str())
         .execute(tx.conn())
         .await?;
-        let numbers: Vec<(Uuid, i32)> = sqlx::query_as(
-            // A page gets its number in the turn in which the model is first given something of it. The
-            // turns after it that rest on it say the same number again.
-            "SELECT DISTINCT s.page_id, s.number FROM ai_sources s
-               JOIN ai_turns t ON t.workspace_id = s.workspace_id AND t.id = s.turn_id
-              WHERE s.workspace_id = $1 AND t.conversation_id = $2",
-        )
-        .bind(workspace.0)
-        .bind(asked.conversation.0)
-        .fetch_all(tx.conn())
-        .await?;
+        let numbers: Vec<(Uuid, i32)> = sqlx::query_as(numbers!())
+            .bind(workspace.0)
+            .bind(asked.conversation.0)
+            .fetch_all(tx.conn())
+            .await?;
         let numbers = numbers.into_iter();
         let numbers = numbers.map(|(page, number)| Ok((PageId(page), decode(number)?)));
         let numbers: BTreeMap<PageId, u32> = numbers.collect::<Result<_, DbError>>()?;
@@ -358,6 +368,7 @@ impl Db {
             agreed_at,
             numbers,
             next_number: last.saturating_add(1),
+            first_here: last.saturating_add(1),
             given: Vec::new(),
             looked_up: Vec::new(),
         };
@@ -383,7 +394,7 @@ impl Db {
         used: Tokens,
     ) -> Result<Ended, DbError> {
         let (state, why, resets_at) = end.columns();
-        let (pages, numbers) = turn.sources();
+        let (pages, numbers, numbered) = turn.sources();
         let kinds: Vec<&str> = turn.looked_up.iter().map(Lookup::kind).collect();
         let words: Vec<Option<&str>> = turn.looked_up.iter().map(Lookup::words).collect();
         let read: Vec<Option<Uuid>> = turn.looked_up.iter().map(Lookup::page).collect();
@@ -393,11 +404,11 @@ impl Db {
                   SET state = $3, failure = $4, resets_at = $5, answer = $6, input_tokens = $7,
                       cached_tokens = $8, output_tokens = $9, ended_at = now()
                 WHERE workspace_id = $1 AND id = $2 AND state = 'running'
-               RETURNING id
+               RETURNING id, conversation_id
              ), sources AS (
-               INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
-               SELECT $1, ended.id, given.page_id, given.number
-                 FROM ended, unnest($10::uuid[], $11::int[]) AS given(page_id, number)
+               INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number, numbered)
+               SELECT $1, ended.conversation_id, ended.id, given.page_id, given.number, given.numbered
+                 FROM ended, unnest($10::uuid[], $11::int[], $15::bool[]) AS given(page_id, number, numbered)
                ON CONFLICT (workspace_id, turn_id, page_id) DO UPDATE SET from_before = FALSE
              ), lookups AS (
                INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, words, page_id)
@@ -420,6 +431,7 @@ impl Db {
         .bind(kinds)
         .bind(words)
         .bind(read)
+        .bind(numbered)
         .fetch_optional(&self.pool)
         .await?;
         Ok(match ended {
@@ -502,3 +514,7 @@ async fn interrupt_the_lost(
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "turns_tests.rs"]
+mod tests;

@@ -125,8 +125,8 @@ impl AssistantWorld {
                       'On the **third** [[s1]].', 'done', w.connection_id, $6, now(), w.model, now()
                  FROM ai_workspaces w WHERE w.workspace_id = $1::uuid
              ), source AS (
-               INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
-               VALUES ($1::uuid, $4::uuid, $5::uuid, 1)
+               INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number, numbered)
+               VALUES ($1::uuid, $2::uuid, $4::uuid, $5::uuid, 1, TRUE)
              ), lookups AS (
                INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, words, page_id)
                VALUES ($1::uuid, $4::uuid, 1, 'search', 'rent due', NULL),

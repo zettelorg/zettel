@@ -136,21 +136,23 @@ async fn sources_of(
 /// Stores which pages the model was given something of in the turn so far. The call that follows is the first
 /// that can carry something of them to the provider.
 async fn record(tx: &mut WorkspaceTx, turn: &RunningTurn) -> Result<(), DbError> {
-    let (pages, numbers) = turn.sources();
+    let (pages, numbers, numbered) = turn.sources();
     if pages.is_empty() {
         return Ok(());
     }
     // A page that the turn had from an earlier answer is one that the model was given now.
     sqlx::query(
-        "INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
-         SELECT $1, $2, given.page_id, given.number
-           FROM unnest($3::uuid[], $4::int[]) AS given(page_id, number)
+        "INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number, numbered)
+         SELECT $1, $2, $3, given.page_id, given.number, given.numbered
+           FROM unnest($4::uuid[], $5::int[], $6::bool[]) AS given(page_id, number, numbered)
          ON CONFLICT (workspace_id, turn_id, page_id) DO UPDATE SET from_before = FALSE",
     )
     .bind(turn.scope.workspace_id().0)
+    .bind(turn.conversation.0)
     .bind(turn.id.0)
     .bind(pages)
     .bind(numbers)
+    .bind(numbered)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -169,12 +171,13 @@ async fn rest_on(
     let (ids, numbers): (Vec<Uuid>, Vec<i32>) =
         pages.iter().map(|(page, number)| (*page, *number)).unzip();
     sqlx::query(
-        "INSERT INTO ai_sources (workspace_id, turn_id, page_id, number, from_before)
-         SELECT $1, $2, before.page_id, before.number, TRUE
-           FROM unnest($3::uuid[], $4::int[]) AS before(page_id, number)
+        "INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number, from_before)
+         SELECT $1, $2, $3, before.page_id, before.number, TRUE
+           FROM unnest($4::uuid[], $5::int[]) AS before(page_id, number)
          ON CONFLICT (workspace_id, turn_id, page_id) DO NOTHING",
     )
     .bind(turn.scope.workspace_id().0)
+    .bind(turn.conversation.0)
     .bind(turn.id.0)
     .bind(ids)
     .bind(numbers)

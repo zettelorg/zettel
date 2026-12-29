@@ -82,10 +82,11 @@ const TALKS: &str = "WITH talks AS (
            c.origin, now(), w.model, now()
       FROM talks t JOIN ai_workspaces w ON w.workspace_id = t.workspace_id
       JOIN ai_connections c ON c.id = w.connection_id
-    RETURNING workspace_id, id
+    RETURNING workspace_id, conversation_id, id
 ), sources AS (
-    INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
-    SELECT t.workspace_id, t.id, p.id, row_number() OVER (PARTITION BY t.id ORDER BY p.id)
+    INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number, numbered)
+    SELECT t.workspace_id, t.conversation_id, t.id, p.id,
+           row_number() OVER (PARTITION BY t.id ORDER BY p.id), TRUE
       FROM turns t CROSS JOIN pages p
 ) INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, page_id)
   SELECT t.workspace_id, t.id, row_number() OVER (PARTITION BY t.id ORDER BY p.id), 'page', p.id

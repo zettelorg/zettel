@@ -6,8 +6,9 @@
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, what is on a page, which is stored by statements that find the page first, or
 /// the one question that the assistant is answering (`ai_turns_one_running`), which is looked for under the
-/// workspace's lock before another one begins.
-pub(super) const ONLY_A_BUG: [&str; 118] = [
+/// workspace's lock before another one begins, or the one number of a page in a conversation
+/// (`ai_sources_numbers`), which a question gives only to a page that it found none for under that lock.
+pub(super) const ONLY_A_BUG: [&str; 120] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -25,8 +26,10 @@ pub(super) const ONLY_A_BUG: [&str; 118] = [
     "ai_conversations.ai_conversations_member_fkey",
     "ai_lookups.ai_lookups_turn_fkey",
     "ai_models.ai_models_connection_id_fkey",
+    "ai_sources.ai_sources_numbers",
     "ai_sources.ai_sources_turn_fkey",
     "ai_turns.ai_turns_conversation_fkey",
+    "ai_turns.ai_turns_conversation_key",
     "ai_turns.ai_turns_one_running",
     "ai_usage.ai_usage_user_fkey",
     "ai_usage.ai_usage_workspace_fkey",

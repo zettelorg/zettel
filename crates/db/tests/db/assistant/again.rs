@@ -372,6 +372,14 @@ async fn a_page_from_an_earlier_answer_that_is_read_again_keeps_its_number() -> 
     );
     assert_eq!(rests_on(&t).await?, ["1", "1 2", "1 2*"]);
     assert_eq!(t.turns().await?[2].from_before, [child]);
+    // A page has its number from one row, that of the turn in which the model was first given it. The next
+    // question reads those rows and no others.
+    let numbered = "SELECT string_agg(s.number::text, ' ' ORDER BY s.number)
+                      FROM ai_turns q JOIN ai_sources s ON s.workspace_id = q.workspace_id AND s.turn_id = q.id
+                     WHERE q.conversation_id = $1::uuid AND s.numbered GROUP BY q.id ORDER BY q.id";
+    let conversation = t.conversation.0.to_string();
+    let numbered = t.test_db.texts(numbered, &[&conversation]).await?;
+    assert_eq!(numbered, [Some("1".to_owned()), Some("2".to_owned())]);
     // A page that is gone is not named any more, also not as what an answer rested on.
     t.db.trash_page(&t.owner, child).await?;
     let may = t.go_ahead(&next, 100).await?;
