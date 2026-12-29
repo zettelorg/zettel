@@ -69,10 +69,12 @@ const sendOnce: typeof send = async (route, input, signal, options) => {
     return await send(route, input, signal, options);
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
-    const again = doneBefore().then(({ answerAgain }) => answerAgain(ask, route, input, error));
-    const answer = await again.catch(
-      // The change is there, and nobody can say now what it looks like: the server does not tell
-      // it, or the code that asks did not arrive.
+    const code = await doneBefore().catch(() => null);
+    // The code did not arrive. The server has said that the change is done, and what it made: a
+    // secret that nobody has seen is taken back by that, so its words are not replaced by fewer.
+    if (code === null) throw error;
+    const answer = await code.answerAgain(ask, route, input, error).catch(
+      // The change is there, and nobody can say now what it looks like.
       (why: unknown) => new AnswerLost(why),
     );
     if (answer instanceof ApiError) throw answer;

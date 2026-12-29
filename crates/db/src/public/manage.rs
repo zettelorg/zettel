@@ -231,7 +231,7 @@ impl Db {
         let link = address.link();
         one_of(&good_links(&mut tx, page, self.addresses).await?, link)?;
         address::replace(&mut tx, page, address).await?;
-        tx.audit(&WorkspaceAudit::PublicLinkRenewed { page })
+        tx.audit(&WorkspaceAudit::PublicLinkRenewed { page, link })
             .await?;
         let renewed = one_of(&links_of(&mut tx, page, self.addresses).await?, link)?.clone();
         tx.commit().await?;

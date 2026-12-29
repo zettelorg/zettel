@@ -49,7 +49,7 @@ pub(super) fn lists<const N: usize>(
 }
 
 /// The pages that `who` sees marked as public.
-pub(super) async fn marked(db: &Db, who: &Scope) -> Result<BTreeSet<PageId>> {
+async fn marked(db: &Db, who: &Scope) -> Result<BTreeSet<PageId>> {
     let tree = db.tree_page(who, None).await?;
     anyhow::ensure!(tree.next.is_none(), "more pages than one part has");
     let marked = tree.pages.into_iter().filter(|page| page.is_public);

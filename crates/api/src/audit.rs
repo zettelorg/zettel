@@ -96,9 +96,11 @@ pub enum AuditAction {
     /// to whoever can open it, and to whoever did it.
     PublicLinkCreated,
     PublicLinkChanged,
-    /// It has another address now, and the one before leads nowhere.
+    /// It has another address now, and the one before leads nowhere. The detail is the id of that link: a page
+    /// has several.
     PublicLinkRenewed,
-    /// Somebody with full access to the page had the server show the address of a link again.
+    /// Somebody with full access to the page had the server show the address of a link again. The detail is the
+    /// id of that link, too.
     PublicLinkAddressShown,
     /// Somebody ended it, or it ended by itself. The detail says why.
     PublicLinkEnded,

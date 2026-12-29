@@ -230,7 +230,7 @@ function Links() {
         <Confirm
           tone="danger"
           title={`End ${ending.called}?`}
-          description="Its address stops working at once, for everybody who has it. The other links of the page go on working. This cannot be undone: an ended link never works again, and a new link has a new address."
+          description="Its address stops working at once, for everybody who has it. If the page has other links, they go on working. This cannot be undone: an ended link never works again, and a new link has a new address."
           confirmLabel="End link"
           change={end}
           input={ending}

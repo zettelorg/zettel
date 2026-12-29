@@ -835,8 +835,9 @@ the database, such as a backup, gives nobody these keys, and opens no page by a 
 - **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
 
 With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
-Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only copying is over: a link
-that was made under another key, or under none, says in the share dialog that its address cannot be copied, and offers a new address, which ends the old one.
+Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only copying is over. A link
+that was made under no key, or any link on a server without one, says in the share dialog that its address cannot be copied, and offers a new address, which ends the old one. One
+that was made under another key still has **Copy address**, and says the same only once somebody has tried it.
 [`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
 
 **Whoever has both the database and this key reads every page that has a public link**, as long as that link works, because the two together give its

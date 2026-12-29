@@ -52,7 +52,13 @@ fn a_sealed_address_leaves_by_two_functions() -> Result<()> {
         .skip(1)
         .filter(|text| {
             let end = text.find('{').unwrap_or(text.len());
-            text[..end].contains("StoredAddress") || text[..end].contains("InspectedAddresses")
+            let sealed = [
+                "StoredAddress",
+                "InspectedAddresses",
+                "KeptAddress",
+                "SealedAddress",
+            ];
+            sealed.iter().any(|sealed| text[..end].contains(sealed))
         })
         .map(|text| text.split('(').next().unwrap_or_default())
         .collect();

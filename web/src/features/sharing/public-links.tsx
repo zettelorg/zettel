@@ -217,16 +217,16 @@ function List({ heading, named, links, state, current, asking, onAsk }: ListProp
           </div>
         </>
       )}
-      {current && (
-        <Questions
-          named={named}
-          links={links}
-          asking={asking}
-          state={state}
-          home={newLink}
-          onClose={() => onAsk(nothing)}
-        />
-      )}
+      {/* Not taken away while the list is out of date: a form would lose what was typed, and a
+          question whose answer is on its way would never close, and be asked again later. */}
+      <Questions
+        named={named}
+        links={links}
+        asking={asking}
+        state={state}
+        home={newLink}
+        onClose={() => onAsk(nothing)}
+      />
     </>
   );
 }

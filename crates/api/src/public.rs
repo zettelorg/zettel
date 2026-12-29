@@ -143,7 +143,8 @@ pub enum ShownAddress {
     Address {
         address: SecretUrl,
     },
-    /// The server cannot show it: see [`PublicLinkAddress::ShownOnce`]. A new address can be made.
+    /// The server cannot show it: nothing is kept of it, or what is kept does not open with the secret key that
+    /// the server has now. The second can happen to a link that is listed as `kept`. A new address can be made.
     ShownOnce,
 }
 

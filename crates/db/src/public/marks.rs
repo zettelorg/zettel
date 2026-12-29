@@ -52,11 +52,17 @@ pub(super) async fn shown_less(
         return Ok(Vec::new());
     }
     let pages: Vec<Uuid> = before.keys().map(|page| page.0).collect();
+    // Not everybody who ends a link holds the lock of the workspace (`end_links_of`), so two can take the last
+    // two links of a page away at the same moment, and neither sees the other's go. A link that somebody else is
+    // taking away does not count here, and one that counts stays until this is committed: whoever takes it away
+    // next sees what is true by then. Otherwise neither of the two would tell anybody.
     let left: Vec<(Uuid, bool)> = sqlx::query_as(concat!(
-        "SELECT l.page_id, bool_or(l.shows = 'page_and_below') FROM public_links l
-          WHERE l.workspace_id = $1 AND l.page_id = ANY($2) AND ",
+        "SELECT still.page_id, bool_or(still.shows = 'page_and_below') FROM (
+           SELECT l.page_id, l.shows FROM public_links l
+            WHERE l.workspace_id = $1 AND l.page_id = ANY($2) AND ",
         not_over!("l"),
-        " GROUP BY l.page_id"
+        " FOR KEY SHARE SKIP LOCKED) still
+          GROUP BY still.page_id"
     ))
     .bind(workspace.0)
     .bind(pages)

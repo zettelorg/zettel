@@ -205,6 +205,11 @@ async fn an_address_is_kept_for_its_people_by_a_server_with_a_key_and_by_no_othe
     ensure!(child == ApiErrorCode::NotFound, "{child:?}");
     let child = visitor.call("get_public_page", &[&second, &pages.child]);
     child.get::<PublicPage>().await?;
+    // This server made both and was asked with both. The one after it never hears of the second.
+    let log = server.log();
+    for told in [&first, &second] {
+        ensure!(!log.contains(told.expose()), "a secret is in the log");
+    }
 
     // The address that the list gives is the one that opens the page, also after a restart.
     server.stop().await?;

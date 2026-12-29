@@ -23,7 +23,7 @@ hit. You only ever find what you may open.
 
 **Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. A public link
 lets anybody read one page without an account, with the pages below it if you want, until you end it. A page can have
-several, one for each reader, and each is ended by itself. Several
+several, one for each reader, and you can end one without ending the others. Several
 workspaces on one server know nothing of each other.
 
 ![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)

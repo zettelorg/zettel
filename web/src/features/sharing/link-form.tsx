@@ -63,7 +63,10 @@ export function LinkForm({
   const [day, setDay] = useState(settings.ends_at === null ? "" : dayOf(settings.ends_at));
   const [left, setLeft] = useState(false);
   const first = today();
-  const ends_at = endOf(day);
+  // A day that was not changed stays the very moment that it was: whoever picked it may have been in
+  // another time zone, and a new name must not make the link last longer.
+  const ends_at =
+    settings.ends_at !== null && day === dayOf(settings.ends_at) ? settings.ends_at : endOf(day);
   // A year is typed digit by digit, and is long over until the last one.
   const over = day !== "" && day < first;
   const problem = problemIn(

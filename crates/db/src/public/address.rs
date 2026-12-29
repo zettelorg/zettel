@@ -270,6 +270,9 @@ impl Db {
         page: PageId,
         link: PublicLinkId,
     ) -> Result<StoredAddress, DbError> {
+        // A link that has ended goes for good first, in a transaction of its own: asking for its address is
+        // refused, and what a refused transaction took away would come back with it.
+        self.end_dead_links_of(scope.workspace_id()).await;
         retry(|| self.show_public_link_address_once(scope, page, link)).await
     }
 
@@ -283,7 +286,7 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         tx.live_page(page, MANAGING).await?;
         require_on(&mut tx).await?;
-        // One that nobody answers for any more is gone before its address is looked for.
+        // One that has ended since then is not found here either.
         good_links(&mut tx, page, self.addresses).await?;
         let row: Option<StoredRow> = sqlx::query_as(
             "SELECT workspace_id, id, page_id, secret_sha256, address_sealed FROM public_links
@@ -298,7 +301,7 @@ impl Db {
         let is_sealed = matches!(address.kept, KeptAddress::Sealed(_));
         let shown = match self.addresses.of(is_sealed) {
             PublicLinkAddress::Kept => {
-                tx.audit(&WorkspaceAudit::PublicLinkAddressShown { page })
+                tx.audit(&WorkspaceAudit::PublicLinkAddressShown { page, link })
                     .await?;
                 address
             }

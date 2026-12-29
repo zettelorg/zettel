@@ -209,7 +209,7 @@ describe("ending a link from the list", () => {
     renderApp(path);
     const dialog = await menu(user);
     expect(dialog).toHaveTextContent(
-      "Its address stops working at once, for everybody who has it. The other links of the page go on working. This cannot be undone: an ended link never works again, and a new link has a new address.",
+      "Its address stops working at once, for everybody who has it. If the page has other links, they go on working. This cannot be undone: an ended link never works again, and a new link has a new address.",
     );
     // Still listed behind the question: nothing is shown as gone before it is.
     expect(screen.getByRole("row", { name: /^Plan/, hidden: true })).toBeInTheDocument();
@@ -229,18 +229,17 @@ describe("ending a link from the list", () => {
     ]);
   });
 
-  it("names an untitled page as this page", async () => {
+  it("names an untitled page as this page, and a link without a name as that", async () => {
     const { user } = serve(listed([budget]));
     renderApp(path);
     await user.click(
       within(await row(/^Untitled/)).getByRole("button", {
-        name: "Actions for the public link of this page",
+        name: "Actions for the public link without a name of this page",
       }),
     );
     await user.click(await screen.findByRole("menuitem", { name: "End link…" }));
-    expect(
-      await screen.findByRole("alertdialog", { name: "End the public link of this page?" }),
-    ).toBeInTheDocument();
+    const name = "End the public link without a name of this page?";
+    expect(await screen.findByRole("alertdialog", { name })).toBeInTheDocument();
   });
 
   it("says who can end it when the reader has no full access to the page, and keeps the row", async () => {
@@ -249,9 +248,21 @@ describe("ending a link from the list", () => {
     const dialog = await menu(user);
     await user.click(within(dialog).getByRole("button", { name: "End link" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Nothing ended the public link “Press” of “Plan”: its address still works. Only somebody with full access to that page can end a link of it. Turning public links off ends all of them.",
+      "You did not end the public link “Press” of “Plan”. Only somebody with full access to that page can end a link of it. Turning public links off ends all of them.",
     );
     expect(screen.getByRole("row", { name: /^Plan/, hidden: true })).toBeInTheDocument();
+  });
+
+  it("does not say that the address works when the page went to the trash meanwhile", async () => {
+    const { user } = serve(listed([plan]), { [END]: () => apiFailure("page_trashed") });
+    renderApp(path);
+    const dialog = await menu(user);
+    await user.click(within(dialog).getByRole("button", { name: "End link" }));
+    const said = await within(dialog).findByRole("alert");
+    expect(said).toHaveTextContent(
+      "You did not end the public link “Press” of “Plan”. That page is in the trash, and its links have ended with that.",
+    );
+    expect(said).not.toHaveTextContent("still works");
   });
 
   it("changes nothing after Cancel", async () => {

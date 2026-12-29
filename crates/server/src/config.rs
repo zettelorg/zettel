@@ -46,7 +46,8 @@ pub struct Config {
     pub embeds: Embeds,
     /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
     pub public_links: PublicLinks,
-    /// What keys of providers are sealed with (`ZETTEL_SECRET_KEY`). Without it the server keeps none.
+    /// What keys of providers and the addresses of public links are sealed with (`ZETTEL_SECRET_KEY`). Without it
+    /// the server keeps neither.
     pub secret_key: Option<SecretKey>,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.

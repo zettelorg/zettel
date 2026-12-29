@@ -58,7 +58,10 @@ export interface NamedLink {
 export function calledOf({ page, link }: WorkspacePublicLink): string {
   const of = page.kind === "page" && page.title !== "" ? `“${page.title}”` : "this page";
   const { name } = link.settings;
-  return name === null ? `the public link of ${of}` : `the public link “${name}” of ${of}`;
+  // A page can have several, so one without a name is called that: not "the" link of its page.
+  return name === null
+    ? `the public link without a name of ${of}`
+    : `the public link “${name}” of ${of}`;
 }
 
 const endRefusals = refusals(
@@ -92,7 +95,8 @@ export function useEndLink() {
         path: { workspace_id: id, page_id, link_id },
       }),
     row: (link) => link.id,
-    notDone: (link) => `Nothing ended ${link.called}: its address still works.`,
+    // Whether its address works is not known from a refusal: the link of a page in the trash is over.
+    notDone: (link) => `You did not end ${link.called}.`,
     known: () => endRefusals,
     settled: useAfter(),
   });

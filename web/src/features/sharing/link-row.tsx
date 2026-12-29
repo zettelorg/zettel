@@ -127,7 +127,7 @@ export function LinkRow({ link, state, onAsk }: LinkRowProps) {
             Copy address
           </Button>
         ) : (
-          <Button size="sm" onClick={renew}>
+          <Button size="sm" aria-label={`New address… for ${subject}`} onClick={renew}>
             New address…
           </Button>
         )}

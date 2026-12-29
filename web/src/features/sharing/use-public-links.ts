@@ -130,13 +130,15 @@ export function usePublicLinks(page_id: PageId, { show }: PublicLinksOptions) {
       setUnshown((was) => new Set([...was].filter((one) => one !== link.id)));
     },
     lists,
-    notDone: () => "No new address was made: the old one still works.",
+    // Not "the old one still works": a refusal can be that the link has ended.
+    notDone: () => "No new address was made.",
     known,
   });
   const end = useSureChange({
     send: (link: PublicLink) => request(`DELETE ${L}`, { path: { ...path, link_id: link.id } }),
     lists,
-    notDone: (link) => `Nothing ended ${called(link)}: its address still works.`,
+    // Whether its address works is not known from a refusal: a page in the trash has no link.
+    notDone: (link) => `You did not end ${called(link)}.`,
     known,
     // Gone already is what was wanted.
     wanted: ["not_found"],

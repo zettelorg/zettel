@@ -160,8 +160,10 @@ pub(super) async fn log_ends(
 /// it must not wait for one that is busy. Call it when the account is locked and its sessions are gone, so that nobody
 /// can make another link in its name.
 ///
-/// Which pages a link showed is read without that lock too. It decides nothing: a page that is put below at this
-/// moment is announced by whoever puts it there.
+/// Which pages a link showed is read without that lock too. That decides nothing: a page that is put below at this
+/// moment is announced by whoever puts it there. Whether another link of the page goes on showing it does decide
+/// whether anybody is told, and somebody else may be ending that one at this moment: [`shown_less`] reads it so
+/// that one of the two tells.
 pub(crate) async fn end_links_of(
     tx: &mut WriteTx,
     user: UserId,

@@ -245,9 +245,8 @@ test("5. the list in the settings offers an admin no ending that the server woul
   await expect(theirs.getByRole("button")).toHaveCount(0);
   // A page of their own is theirs to end.
   const own = dans.getByRole("row", { name: /^Recipes/ });
-  await expect(
-    own.getByRole("button", { name: "Actions for the public link of “Recipes”" }),
-  ).toBeVisible();
+  const actions = "Actions for the public link without a name of “Recipes”";
+  await expect(own.getByRole("button", { name: actions })).toBeVisible();
   await expect(own).not.toContainText("Somebody with full access");
   await expectFits(dans);
   await expectAccessible(dans);

@@ -13,8 +13,8 @@ use uuid::Uuid;
 use zettel_api::{
     AccessListId, AiAddress, AiConnectionId, AiConnectionName, AiModelName, ApiTokenId,
     AuditAction, AuditEntryId, GroupFill, GroupId, GroupName, GroupRule, InviteId, InviteRole,
-    PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope,
-    TokenVia, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    PageId, PublicLinkId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason,
+    TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 use zettel_collab::Through;
 
@@ -185,12 +185,17 @@ pub enum WorkspaceAudit<'a> {
         page: PageId,
         settings: &'a PublicLinkSettings,
     },
+    /// A link got a new address, which whoever asked for it has now. The line says which link, as the one after
+    /// it does.
     PublicLinkRenewed {
         page: PageId,
+        link: PublicLinkId,
     },
-    /// Somebody had the address of a link shown again.
+    /// Somebody had the address of a link shown again. A page has several links, and this hands out the secret
+    /// of one: the line says which, by its id, which gives nothing away. The name of a link is in no line.
     PublicLinkAddressShown {
         page: PageId,
+        link: PublicLinkId,
     },
     PublicLinkEnded {
         page: PageId,
@@ -463,8 +468,12 @@ impl WorkspaceAudit<'_> {
             Self::PublicLinkChanged { page, settings } => {
                 detailed(A::PublicLinkChanged, page.0, &described(settings))
             }
-            Self::PublicLinkRenewed { page } => plain(A::PublicLinkRenewed, page.0),
-            Self::PublicLinkAddressShown { page } => plain(A::PublicLinkAddressShown, page.0),
+            Self::PublicLinkRenewed { page, link } => {
+                detailed(A::PublicLinkRenewed, page.0, &link.0.to_string())
+            }
+            Self::PublicLinkAddressShown { page, link } => {
+                detailed(A::PublicLinkAddressShown, page.0, &link.0.to_string())
+            }
             Self::PublicLinkEnded { page, why } => {
                 detailed(A::PublicLinkEnded, page.0, why.as_str())
             }

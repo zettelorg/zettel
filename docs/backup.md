@@ -158,7 +158,7 @@ public link that is kept to be copied again. It changes nothing, and people can 
 | 1            | Something is damaged. It names each table, page, file, connection and public link. |
 | 2            | It could not look, or nobody has ever used this database. The last line says why.  |
 
-With `--workspace family` at the end it names only the pages and files of the workspace with the address `family`.
+With `--workspace family` at the end it names only the pages, files and public links of the workspace with the address `family`.
 
 **If it says that a part of the disk cannot be read:** keep all backups. The nightly job deletes none as long as it is so. Put the newest one
 back that is whole, best on another disk. `backup.sh` makes no new one from such a database.

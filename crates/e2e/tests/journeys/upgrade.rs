@@ -317,8 +317,10 @@ async fn a_link_of_an_older_server_gets_an_address_that_is_kept() -> Result<()> 
     let db = TestDb::left_at(Some(small.last())).await?;
     db.load(small.data()).await?;
     // It is the schema of then: a page has one link, and no second one.
-    let refused = db.run(SECOND_LINK, &[]).await;
-    ensure!(refused.is_err(), "the page of an older server took two");
+    let refused = db.run(SECOND_LINK, &[]).await.err();
+    let refused = refused.context("the page of an older server took two")?;
+    let refused = format!("{refused:#}");
+    ensure!(refused.contains("public_links_page_key"), "{refused}");
 
     let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
     let server = settings.start().await?;

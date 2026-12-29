@@ -375,12 +375,11 @@ test("4. the admins see every link in the settings, and a link that is ended is 
 
   // An admin ends it from the list, and then turns public links off for the workspace.
   await page.goto("/w/family/settings/links");
-  await page.getByRole("button", { name: "Actions for the public link of “Plan”" }).click();
+  const unnamed = "the public link without a name of “Plan”";
+  await page.getByRole("button", { name: `Actions for ${unnamed}` }).click();
   await page.getByRole("menuitem", { name: "End link…" }).click();
-  await page
-    .getByRole("alertdialog", { name: "End the public link of “Plan”?" })
-    .getByRole("button", { name: "End link" })
-    .click();
+  const sure = page.getByRole("alertdialog", { name: `End ${unnamed}?` });
+  await sure.getByRole("button", { name: "End link" }).click();
   await expect(page.getByText("No public links")).toBeVisible();
   await visit.page.goto(second);
   await expect(title(visit.page, GONE)).toBeVisible();

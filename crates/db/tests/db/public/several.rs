@@ -302,7 +302,9 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     assert_eq!(shown.kept, sealed(7));
     assert_eq!((shown.place.link, shown.page), (link.id, page));
     assert_eq!(&shown.hash.as_bytes(), &first.hash().as_bytes());
-    assert_eq!(lines().await?, ["member-a public_link_address_shown"]);
+    // The line says which of the links of the page it was.
+    let line = format!("member-a public_link_address_shown {}", link.id.0);
+    assert_eq!(lines().await?, [line]);
     // Of one that has none, nothing is handed out, and nothing is written down.
     let shown = db.show_public_link_address(&member, page, once.id).await?;
     assert_eq!(shown.kept, KeptAddress::ShownOnce);
@@ -312,6 +314,9 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     let (second, _) = address_with(&member, link.id, sealed(8));
     let renewed = db.renew_public_link(&member, page, &second).await?;
     assert_eq!(renewed.address, PublicLinkAddress::Kept);
+    // That hands out a secret too, and its line names the link in the same way.
+    let told = format!("member-a public_link_renewed {}", link.id.0);
+    assert!(log(&stage.test_db).await?.contains(&told));
     let shown = db.show_public_link_address(&member, page, link.id).await?;
     assert_eq!(shown.kept, sealed(8));
     assert_eq!(&shown.hash.as_bytes(), &second.hash().as_bytes());
@@ -389,5 +394,55 @@ async fn a_page_above_with_several_links_is_named_once() -> Result<()> {
     let tree = db.tree_page(owner, None).await?.pages;
     let marked = tree.iter().filter(|page| page.id == pages.child);
     assert_eq!(marked.filter(|page| page.is_public).count(), 1);
+    stage.close().await
+}
+
+/// The last two links of a page go at the same moment, one of them by somebody who holds no lock of the workspace,
+/// as when an account is locked. Neither of the two sees that the other's link is gone. So whoever ends a link
+/// while the last other one is on its way out says that the page is public no more: a word too many is a page
+/// read again for nothing, and none at all leaves the mark on a page that no link shows.
+#[tokio::test]
+async fn the_end_of_a_link_is_told_while_the_last_other_one_is_on_its_way_out() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
+    let (mine, _) = publish_as(db, owner, pages.root, &ALONE).await?;
+    let (theirs, _) = publish_as(db, owner, pages.root, &ALONE).await?;
+    let mut signals = db.signals();
+
+    let mut other = stage.test_db.pool().begin().await?;
+    let gone = sqlx::query("DELETE FROM public_links WHERE id = $1::uuid")
+        .bind(theirs.id.0.to_string())
+        .execute(&mut *other)
+        .await?;
+    assert_eq!(gone.rows_affected(), 1);
+    end(db, owner, pages.root, &mine).await?;
+    other.commit().await?;
+
+    let only_the_page = lists([(pages.team.list, &[pages.root])]);
+    assert_eq!(told(&mut signals), only_the_page);
+    assert!(!is_public(db, owner, pages.root).await?);
+    stage.close().await
+}
+
+/// A link whose day has passed is taken away for good when somebody asks for its address, and not only refused:
+/// what a refused transaction did is undone with it, so the link goes in one of its own before.
+#[tokio::test]
+async fn a_link_that_is_over_goes_when_its_address_is_asked_for() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
+    let (link, _) = publish_as(db, owner, pages.root, &ALONE).await?;
+    let page = pages.root.0.to_string();
+    let past =
+        "UPDATE public_links SET ends_at = now() - interval '1 second' WHERE page_id = $1::uuid";
+    assert_eq!(stage.test_db.run(past, &[&page]).await?, 1);
+    let before = log(&stage.test_db).await?.len();
+
+    let shown = db
+        .show_public_link_address(owner, pages.root, link.id)
+        .await;
+    assert_eq!(refused_as(shown), Some(ApiErrorCode::NotFound));
+    assert_eq!(stage.test_db.texts(ROWS, &[&page]).await?.len(), 0);
+    let lines = log(&stage.test_db).await?.split_off(before);
+    assert_eq!(lines, ["- public_link_ended expired"]);
     stage.close().await
 }

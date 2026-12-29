@@ -3,16 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { keys } from "@/api/keys";
-import type { PagePublicLinks, PublicLink } from "@/api/types";
-import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { apiFailure } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
 import { aPublicLink } from "@/test/sharing";
 
 import { today } from "./end-day";
+import { ADDRESS, asked, fresh, L, open, plain, press, SECRET } from "./links-testing";
 import { ShareButton } from "./ShareButton";
 import {
   aPage,
-  ben,
   inherited,
   P,
   page_id,
@@ -21,49 +20,8 @@ import {
   workspace_id,
 } from "./testing";
 
-const SECRET = "ab".repeat(32);
-const ADDRESS = `https://notes.example.org/shared/${SECRET}`;
-const L = `${P}/public-links/{link_id}`;
-const fresh = { name: null, shows: "page_and_below", ends_at: null } as const;
-
-/** The link "Press", which Ben keeps: it shows the page alone, ends in five days, and was opened. */
-const press = aPublicLink({
-  id: testId("PublicLinkId", 2),
-  settings: { name: "Press", shows: "page", ends_at: daysFromNow(5) },
-  kept_by: { user_id: ben, display_name: "Ben" },
-  opened: 3,
-  last_opened_at: daysFromNow(-1),
-});
-const plain = aPublicLink();
-
-const asked = (links: PublicLink[] = [], changes: Partial<PagePublicLinks> = {}) => ({
-  allowed: "yes" as const,
-  links,
-  above: [],
-  ...changes,
-});
-
-/** The share dialog of "Plan" for Ana, who has full access, with what the server says of its links. */
-async function open(
-  links: () => PagePublicLinks | ReturnType<typeof apiFailure>,
-  more: MockHandlers = {},
-) {
-  const user = userEvent.setup();
-  const { api } = serveSharing(inherited, { [`GET ${P}/public-links`]: links, ...more }, aPage());
-  const { queryClient } = renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);
-  await user.click(await screen.findByRole("button", { name: "Share" }));
-  const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
-  const part = await within(dialog).findByRole("region", { name: "Public links" });
-  const row = async (name: string) =>
-    (await within(part).findAllByRole("listitem")).find((item) =>
-      item.textContent.startsWith(name),
-    ) ?? Promise.reject(new Error(`no link ${name}`));
-  const act = async (subject: string, action: string) => {
-    await user.click(within(part).getByRole("button", { name: `Actions for ${subject}` }));
-    await user.click(await screen.findByRole("menuitem", { name: action }));
-  };
-  return { user, api, part, row, act, queryClient };
-}
+/** How the button of a row is called that gives a link without a name a new address. */
+const RENEW = "New address… for the link without a name";
 
 describe("the public links of a page, for somebody with full access", () => {
   it("lists them as the server does, each with what it shows, until when and how it was used", async () => {
@@ -198,7 +156,7 @@ describe("the public links of a page, for somebody with full access", () => {
       "Its address was shown once, when the link was made, and this server has not kept it. So it cannot be copied here.",
     );
     expect(within(item).queryByRole("button", { name: /Copy address/ })).not.toBeInTheDocument();
-    await user.click(within(item).getByRole("button", { name: "New address…" }));
+    await user.click(within(item).getByRole("button", { name: RENEW }));
     const question = await screen.findByRole("alertdialog", {
       name: "Make a new address for the link without a name?",
     });
@@ -220,7 +178,7 @@ describe("the public links of a page, for somebody with full access", () => {
     await waitFor(() =>
       expect(item).toHaveTextContent("This server could not read the address that it keeps"),
     );
-    expect(within(item).getByRole("button", { name: "New address…" })).toBeVisible();
+    expect(within(item).getByRole("button", { name: RENEW })).toBeVisible();
     expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
   });
 

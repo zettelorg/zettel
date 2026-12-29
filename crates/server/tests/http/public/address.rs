@@ -123,7 +123,12 @@ async fn an_address_is_shown_again_to_a_person_with_full_access_and_to_nobody_el
     let line = line.context("no line")?;
     let actor = line.actor.as_ref().map(|person| person.user_id);
     assert_eq!(actor, Some(a.member.id));
-    assert_eq!((&line.subject, &line.detail), (&None, &None));
+    // The admin cannot open the page, so the line does not name it. It says which link it was, by its id.
+    let which = link.1.0.to_string();
+    assert_eq!(
+        (&line.subject, line.detail.as_deref()),
+        (&None, Some(which.as_str()))
+    );
     // An address of a link that the page does not have.
     let other = links(a, link.0, Some((of_owner.1, READ)));
     let none = send(app, &a.member, Method::POST, &other, Value::Null).await?;

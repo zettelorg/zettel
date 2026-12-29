@@ -37,8 +37,9 @@ pub(super) struct PublicLink {
     pub(super) hash: String,
 }
 
-/// Gives every link a secret that can be known from its id: the server keeps only the hash of the one that it has
-/// given out.
+/// Gives every link a secret that can be known from its id, by replacing its hash: what the server has given out is
+/// not known here. An address that was sealed before does not match the new hash, so from then on the server says
+/// that it was shown once, until the link gets a new address.
 const KNOWN_SECRETS: &str = "UPDATE public_links
     SET secret_sha256 = sha256(convert_to(encode(sha256(convert_to(id::text, 'UTF8')), 'hex'), 'UTF8'))";
 const SECRETS: &str =
