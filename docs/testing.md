@@ -105,6 +105,11 @@ others of that kind as often:
 ZETTEL_E2E_ROUNDS=500 mise run test:rust:e2e
 ```
 
+Each round writes its number before it begins, so a journey that fails shows the round it was in, and
+`ZETTEL_E2E_ROUND=7` runs that one alone. A round does not kill the server after some time, but at a statement: the gate
+of `journeys/imports/gate.rs` holds the server at the statement that the round counts to, the test waits until it is
+there, and kills it there.
+
 **A small server.** `memory.rs` has a few accounts take all that they can while others write. Every run does that for some
 seconds. For longer, with up to 40 such accounts, and a server that the system kills when it takes more than 1 GiB:
 

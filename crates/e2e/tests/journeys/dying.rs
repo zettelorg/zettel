@@ -3,7 +3,7 @@
 //! `ZETTEL_E2E_ROUNDS` says how many times, for a long run by hand. Each round writes something else.
 
 use anyhow::{Context as _, Result};
-use zettel_e2e::{Stage, rounds};
+use zettel_e2e::{Rounds, Stage, rounds};
 
 use crate::writing::{Fate, Writer, everybody_writes};
 
@@ -15,7 +15,7 @@ async fn nothing_that_was_answered_is_lost_and_nothing_is_half_done() -> Result<
     Ok(())
 }
 
-async fn is_killed(rounds: Vec<u32>) -> Result<()> {
+async fn is_killed(rounds: Rounds) -> Result<()> {
     let mut stage = Stage::new().await?;
     let mut writers = Writer::several(&stage).await?;
     let mut fates = Vec::new();

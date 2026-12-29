@@ -62,13 +62,8 @@ pub(super) const OWED: &[Frozen] = &[
     },
     Frozen {
         key: "crates/e2e/tests/journeys/content/breaking.rs",
-        value: 2,
-        reason: "the pace of a program between its tries, and a kill of the server at a moment from the round: the round gives the length of the sleep, and not the moment",
-    },
-    Frozen {
-        key: "crates/e2e/tests/journeys/content/history.rs",
         value: 1,
-        reason: "kills the server 0 to 20 ms into a restore: the gate of the imports, on the statement of the restore, would name the moment",
+        reason: "the pace of a program between its tries, three times what a write takes on this machine, so that whoever has to read the page first gets a turn",
     },
     Frozen {
         key: "crates/e2e/tests/journeys/content/mod.rs",
@@ -101,11 +96,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "how long the line to Postgres is cut, 200 and 300 ms: wait for the server to say that the database is away",
     },
     Frozen {
-        key: "crates/e2e/tests/journeys/imports/killed.rs",
-        value: 2,
-        reason: "kills the server at a moment from the round, and 60 ms of import before the next SIGTERM: the gate names such moments",
-    },
-    Frozen {
         key: "crates/e2e/tests/journeys/imports/people.rs",
         value: 1,
         reason: "200 ms so that whoever deletes between two pages waits for the step under way: they wait for their turn inside the server, which no test sees from outside",
@@ -116,19 +106,9 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "tabs that are held unread for 6 s, the pace of people at a small server, and a new try 200 ms after a refusal",
     },
     Frozen {
-        key: "crates/e2e/tests/journeys/previews.rs",
-        value: 1,
-        reason: "kills the server 0 to 54 ms after a paste, by the round: a gate on the row of the preview would name the moment",
-    },
-    Frozen {
         key: "crates/e2e/tests/journeys/typing/measure.rs",
         value: 1,
         reason: "a measurement, and no gate: the pace of somebody who types",
-    },
-    Frozen {
-        key: "crates/e2e/tests/journeys/typing/mod.rs",
-        value: 2,
-        reason: "kills the server or Postgres 200 to 600 ms into typing, by the round: the round gives the length of the sleep, and not the moment",
     },
     Frozen {
         key: "crates/e2e/tests/journeys/writing/writer.rs",

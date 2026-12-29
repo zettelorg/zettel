@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result, ensure};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use zettel_api::{PageId, UpdateWorkspace, WorkspaceEvent, WorkspaceSummary};
-use zettel_e2e::{Settings, Stage, rounds, typed, until};
+use zettel_e2e::{Rounds, Settings, Stage, rounds, typed, until};
 use zettel_test_support::TestDb;
 
 use crate::writing::{Fate, Writer, everybody_writes};
@@ -105,7 +105,7 @@ async fn in_the_middle_of_much_work_everything_that_is_stored_is_answered() -> R
     Ok(())
 }
 
-async fn is_stopped(rounds: Vec<u32>) -> Result<()> {
+async fn is_stopped(rounds: Rounds) -> Result<()> {
     let mut stage = Stage::new().await?;
     let mut writers = Writer::several(&stage).await?;
     for round in rounds {

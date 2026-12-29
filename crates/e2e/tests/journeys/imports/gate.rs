@@ -1,4 +1,6 @@
-//! Holds the server up in the middle of an import, at the statement that a test is about.
+//! Holds the server up in the middle of something, at the statement that a test is about.
+
+use std::future::Future;
 
 use anyhow::Result;
 use zettel_e2e::Stage;
@@ -8,7 +10,7 @@ const INSTALL: [&str; 3] = [
     "CREATE SEQUENCE gate_hits MINVALUE 0 START 0",
     // The numbers of a sequence stay when the transaction is undone.
     "CREATE FUNCTION wait_at_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-       IF EXISTS (SELECT 1 FROM gate WHERE place = TG_TABLE_NAME || ' ' || TG_OP)
+       IF EXISTS (SELECT 1 FROM gate WHERE TG_TABLE_NAME || ' ' || TG_OP LIKE place)
           AND nextval('gate_hits') >= (SELECT passes FROM gate) THEN
          PERFORM wait_at_door();
        END IF;
@@ -27,7 +29,15 @@ const TRIGGERS: [&str; 7] = [
     "CREATE TRIGGER gate AFTER UPDATE ON imports FOR EACH STATEMENT EXECUTE FUNCTION wait_at_gate()",
 ];
 
-pub(super) async fn install(stage: &Stage) -> Result<()> {
+/// Every table, for a test whose moment is a number of statements, whatever they are.
+const EVERYWHERE: &str = "DO $$ DECLARE name text; BEGIN
+    FOR name IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'gate' LOOP
+      EXECUTE format('CREATE TRIGGER gate AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH STATEMENT
+                        EXECUTE FUNCTION wait_at_gate()', name);
+    END LOOP; END $$";
+
+/// The gate at the tables of an import.
+pub(crate) async fn install(stage: &Stage) -> Result<()> {
     stage.db.install_door().await?;
     for sql in INSTALL.into_iter().chain(TRIGGERS) {
         stage.db.run(sql, &[]).await?;
@@ -35,8 +45,18 @@ pub(super) async fn install(stage: &Stage) -> Result<()> {
     Ok(())
 }
 
-/// From now on, whoever changes `place`, such as `pages INSERT`, is held up, after so many who are not.
-pub(super) async fn close(stage: &Stage, place: &str, passes: u32) -> Result<()> {
+/// The gate at every table.
+pub(crate) async fn install_everywhere(stage: &Stage) -> Result<()> {
+    stage.db.install_door().await?;
+    for sql in INSTALL.into_iter().chain([EVERYWHERE]) {
+        stage.db.run(sql, &[]).await?;
+    }
+    Ok(())
+}
+
+/// From now on, whoever changes `place`, such as `pages INSERT`, is held up, after so many who are not. `%` is any
+/// place, as in `LIKE`.
+pub(crate) async fn close(stage: &Stage, place: &str, passes: u32) -> Result<()> {
     open(stage).await?;
     stage
         .db
@@ -48,19 +68,23 @@ pub(super) async fn close(stage: &Stage, place: &str, passes: u32) -> Result<()>
     Ok(())
 }
 
-pub(super) async fn open(stage: &Stage) -> Result<()> {
+pub(crate) async fn open(stage: &Stage) -> Result<()> {
     stage.db.run("DELETE FROM gate", &[]).await?;
     stage.db.open_door().await
 }
 
 /// Waits until the server is held up.
-pub(super) async fn is_reached(stage: &Stage) -> Result<()> {
+pub(crate) async fn is_reached(stage: &Stage) -> Result<()> {
     stage.db.until_at_door(1).await
 }
 
 /// Waits until the server is held up, and kills it there. The next one finds the gate open.
-pub(super) async fn kill_there(stage: &mut Stage) -> Result<()> {
+pub(crate) async fn kill_there(stage: &mut Stage) -> Result<()> {
     is_reached(stage).await?;
+    kill(stage).await
+}
+
+async fn kill(stage: &mut Stage) -> Result<()> {
     stage.server.kill().await?;
     // Postgres would go on with the statement, and notice only when it has something to say.
     let end = "SELECT pg_terminate_backend(pid, 10000)::text FROM pg_stat_activity
@@ -70,7 +94,21 @@ pub(super) async fn kill_there(stage: &mut Stage) -> Result<()> {
     open(stage).await
 }
 
-pub(super) async fn next_server(stage: &mut Stage) -> Result<()> {
+/// Kills the server where it is held up. If `first` is over before anybody is held up, the server is killed then,
+/// wherever it is, and this says what came of `first`.
+pub(crate) async fn kill_there_or_after<T>(
+    stage: &mut Stage,
+    first: impl Future<Output = T> + Unpin,
+) -> Result<Option<T>> {
+    let came = tokio::select! {
+        reached = is_reached(stage) => reached.map(|()| None)?,
+        came = first => Some(came),
+    };
+    kill(stage).await?;
+    Ok(came)
+}
+
+pub(crate) async fn next_server(stage: &mut Stage) -> Result<()> {
     stage.server = stage.server.settings().clone().start().await?;
     Ok(())
 }
