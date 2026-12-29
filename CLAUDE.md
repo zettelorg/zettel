@@ -293,10 +293,10 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   through `./`, and another feature only as `@/features/<name>`. Of the app, a feature may import only
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
-- **What people write never runs in the app.** HTML goes to `editor/ui/shown/html/frame.ts`, which hands it to
+- **What people write never runs in the app.** HTML goes to `ui/shown/html/frame.ts`, which hands it to
   the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. The app may frame that
-  page and nothing else. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are their
-  source, as code. `docs/html-blocks.md` says it for people.
+  page and nothing else. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are shown
+  by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What

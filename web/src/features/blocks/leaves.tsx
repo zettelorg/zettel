@@ -10,7 +10,7 @@ import type { BlockSources, ReadCell, ReadContent } from "./sources";
 
 type Of<Type extends ReadContent["type"]> = Extract<ReadContent, { type: Type }>;
 
-interface LeafProps<Type extends ReadContent["type"]> {
+export interface LeafProps<Type extends ReadContent["type"]> {
   content: Of<Type>;
   sources: BlockSources;
 }

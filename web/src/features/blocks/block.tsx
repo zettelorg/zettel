@@ -5,8 +5,9 @@ import type { HeadingLevel, TextKind } from "@/api/types";
 import { Icon } from "@/ui";
 
 import { InlineText } from "./inline";
-import { CodeLeaf, FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
+import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import type { Look } from "./looks";
+import { CodeOrDiagram, ShownHtml } from "./shown";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
 type TextContent = Extract<ReadContent, { type: TextKind }>;
@@ -121,15 +122,9 @@ function TextRow({ content, indent, look, sources }: TextRowProps) {
 function leaf(content: LeafContent, sources: BlockSources): ReactNode {
   switch (content.type) {
     case "code":
-      return <CodeLeaf content={content} sources={sources} />;
+      return <CodeOrDiagram content={content} sources={sources} />;
     case "html":
-      // Its source. Nothing of it is drawn here.
-      return (
-        <CodeLeaf
-          content={{ type: "code", language: "html", text: content.text }}
-          sources={sources}
-        />
-      );
+      return <ShownHtml content={content} sources={sources} />;
     case "divider":
       return <hr className="rb-divider" />;
     case "image":

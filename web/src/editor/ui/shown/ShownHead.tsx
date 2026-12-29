@@ -1,7 +1,8 @@
 import { type LucideIcon, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button, Icon, IconButton, Menu } from "@/ui";
+import { Button, IconButton, Menu } from "@/ui";
+import { Head } from "@/ui/shown/Head";
 
 import { indexAt } from "../../flat/model";
 import { CopyCode } from "../code/CopyCode";
@@ -75,18 +76,11 @@ interface ShownHeadProps {
   children: ReactNode;
 }
 
-/** What stands above what a block shows. */
+/** What stands above what a block shows, with what somebody can do with it in the editor. */
 export function ShownHead({ part, icon, label, status, children }: ShownHeadProps) {
   const isOpen = useStore(part.isOpen);
   return (
-    <div className="blk-shown-head">
-      <span className="mr-auto flex min-w-0 items-center gap-1.5 text-xs">
-        <Icon icon={icon} size="sm" />
-        <span className="shrink-0">{label}</span>
-        <span role="status" className="truncate">
-          {status}
-        </span>
-      </span>
+    <Head icon={icon} label={label} status={status}>
       {isOpen && (
         <CopyCode editor={part.editor} code={part.node.textContent} onSelect={part.onSelect} />
       )}
@@ -94,6 +88,6 @@ export function ShownHead({ part, icon, label, status, children }: ShownHeadProp
       <Menu align="end" trigger={<IconButton icon={Ellipsis} label={`${label} actions`} />}>
         {children}
       </Menu>
-    </div>
+    </Head>
   );
 }

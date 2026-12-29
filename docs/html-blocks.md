@@ -18,8 +18,24 @@ block only after you have pressed the button that lies over it, and Escape leads
 
 ## On a public page
 
-Somebody who reads a page by a public link, without an account, sees the source of a block as code. Nothing of it is drawn for them. A diagram
-is its source there, too.
+Somebody who reads a page by a public link, without an account, sees a block as you see it: what it shows, in the same box with the word
+"HTML" over it. A diagram is its picture there, too. An older version of a page shows both in the same way. Nobody can change a block there, or
+look at its source.
+
+The same rules hold for such a reader, whether they have an account on this server or not, and whether they are signed in or not:
+
+- Nothing in the block runs.
+- It cannot read or change the page around it, and it cannot tell who reads it. It gets neither the session of a reader who is signed in nor
+  anything that the browser keeps for this server.
+- It asks the network for nothing: no picture or font of another site, and none of this server.
+- A link in it leads nowhere, and a form in it is sent to nobody. No press in it takes the reader to another page.
+- The keys go into it only after the reader has pressed the button that lies over it, and Escape leads back.
+
+One thing is true on a public page as everywhere, and matters more there. Inside its box a block can look like anything, also like a form of this
+site that asks for a password, and on a public page that is the box of a stranger under the address of your server. What a reader types into
+such a form stays in the box and is gone with the page: the form cannot be sent, nothing in the block can read what was typed, and nothing can
+carry it out. What the form can do is ask in words, for a password to be sent somewhere else, or for a number to be called. Over every public
+page stands that somebody shared it and that they wrote it, not this site, and over the box stands "HTML".
 
 ## Never type a password into one
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { useTheme } from "@/ui";
+import { useTheme } from "../../theme";
 
 import { draw, type Drawing } from "./draw";
 import { type Mistake, mistakeOf } from "./library";

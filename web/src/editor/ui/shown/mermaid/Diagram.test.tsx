@@ -2,13 +2,11 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { draw, inert, mistakeOf } from "@/ui/shown/diagram";
 import { setThemePreference } from "@/ui/theme";
 
 import { caretAt, closePagesAfterEach, typeText } from "../../testing";
 import { isSourceShown, mermaid, openShown } from "../testing";
-import { draw } from "./draw";
-import { inert } from "./inert";
-import { mistakeOf } from "./library";
 
 closePagesAfterEach();
 

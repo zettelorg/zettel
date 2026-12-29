@@ -1,7 +1,6 @@
-import { Button } from "@/ui";
+import { Button } from "../Button";
 
-/** Said where a source has scripts. Nobody can change that here. */
-export const HAS_SCRIPTS = "This block has scripts. They do not run.";
+import "./shown.css";
 
 interface NoteProps {
   children: string;

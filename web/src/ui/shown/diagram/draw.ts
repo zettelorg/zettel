@@ -1,4 +1,4 @@
-import type { ResolvedTheme } from "@/ui";
+import type { ResolvedTheme } from "../../theme";
 
 import { inert } from "./inert";
 import { load } from "./library";

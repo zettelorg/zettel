@@ -1,0 +1,91 @@
+/* HTML. A source that says nothing of colours stands on white, in both themes. One that says it can
+   be dark has the ground of the page then: the browser gives white to a frame only where the two
+   differ. */
+@layer components {
+  .blk-html-stage {
+    position: relative;
+    margin-inline: 0.375rem;
+  }
+
+  /* Never as high as the window: the page around it stays in sight, and it scrolls in itself. */
+  .blk-html-room {
+    position: relative;
+    max-block-size: 70vh;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
+  }
+
+  .blk-html-frame {
+    position: absolute;
+    inset: 0;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    border: 0;
+  }
+
+  /* A new frame is drawn behind the one that is shown. */
+  .blk-html-frame:not(:last-child) {
+    z-index: 1;
+  }
+
+  /* The pointer has to stay with whatever is dragged, and would be lost to the frame. */
+  .blk-html-stage[data-dragged] .blk-html-frame {
+    pointer-events: none;
+  }
+
+  /* The way in. */
+  .blk-html-enter {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-items: end center;
+    inline-size: 100%;
+    padding: 0.5rem;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: pointer;
+  }
+
+  .blk-html-enter > span {
+    padding: 0.125rem 0.625rem;
+    border-radius: 1rem;
+    background: var(--ink);
+    color: var(--canvas);
+    font-family: var(--font-ui);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--easing);
+  }
+
+  .blk-html-enter:hover > span,
+  .blk-html-enter:focus-visible > span {
+    opacity: 1;
+  }
+
+  .blk-html-enter:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: -2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .blk-html-enter > span {
+      transition: none;
+    }
+  }
+
+  @media print {
+    .blk-html-room {
+      block-size: var(--whole) !important;
+      max-block-size: none;
+    }
+
+    .blk-html-enter {
+      display: none;
+    }
+  }
+}
