@@ -14,7 +14,10 @@ export type Why =
   | { is: "changed"; isShown: boolean; shows: string; turn: () => void }
   /** What shows it was not fetched. It may come the next time. */
   | { is: "lost"; again: () => void }
-  /** Its source has a mistake in it. Nobody can change that here, so there is nothing to try. */
+  /**
+   * Its source cannot be drawn as it is: it has a mistake in it, or it takes too long. Nobody can
+   * change that here, so there is nothing to try.
+   */
   | { is: "mistaken" };
 
 /** The one button of such a block, if its reason has one. */

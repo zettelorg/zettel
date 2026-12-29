@@ -7,6 +7,6 @@
  */
 export { addressOf, draw, type Drawing } from "./draw";
 export { inert } from "./inert";
-export { mistakeOf, type Mistake } from "./library";
+export { type Mistake, TOO_SLOW } from "./mistake";
 export { Picture } from "./Picture";
 export { useDrawing } from "./useDrawing";

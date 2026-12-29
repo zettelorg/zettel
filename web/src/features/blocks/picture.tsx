@@ -1,4 +1,4 @@
-import { Picture, useDrawing } from "@/ui/shown/diagram";
+import { Picture, TOO_SLOW, useDrawing } from "@/ui/shown/diagram";
 
 import { Coloured } from "./coloured";
 import type { LeafProps } from "./leaves";
@@ -31,6 +31,11 @@ export function Drawn({ content, sources }: LeafProps<"code">) {
     case "source":
       return (
         <Unshown content={content} sources={sources} why={{ is: "mistaken" }} words={MISTAKEN} />
+      );
+    // It was ended once, and is not drawn again.
+    case "slow":
+      return (
+        <Unshown content={content} sources={sources} why={{ is: "mistaken" }} words={TOO_SLOW} />
       );
     // Only what could not be fetched can be tried again.
     case "lost":

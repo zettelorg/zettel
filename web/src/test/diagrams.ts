@@ -1,10 +1,27 @@
 import { screen, within } from "@testing-library/react";
 
+import { draw, type Drawing } from "@/ui/shown/diagram/draw";
+import type { Mistake } from "@/ui/shown/diagram/mistake";
+
 import { whenTestEnds } from "./rest";
 
 /** What the tests of diagrams share, wherever one is only read. */
 
 export const FLOW = "flowchart LR\nA[Start] --> B[Done]";
+
+/** The picture of a source, drawn as the app draws it. Throws when there is none. */
+export async function drawingOf(source: string): Promise<Drawing> {
+  const got = await draw(source, "light").drawn;
+  if (got.is !== "drawn") throw new Error(`No picture: ${JSON.stringify(got.mistake)}`);
+  return got.drawing;
+}
+
+/** Why a source has no picture. Throws when it has one. */
+export async function mistakeIn(source: string): Promise<Mistake> {
+  const got = await draw(source, "light").drawn;
+  if (got.is === "drawn") throw new Error("There is a picture");
+  return got.mistake;
+}
 
 /** The buttons that show a diagram large: one for each picture in the text. */
 export const pictures = (place: HTMLElement = document.body): HTMLElement[] =>

@@ -37,11 +37,35 @@ describe("what a diagram is shown as", () => {
     ]);
   });
 
-  // `svg` is what a drawing has its picture in. Whoever reads that could make elements of it.
+  // `svg` is what a drawing has its picture in. Whoever reads that could make elements of it. The
+  // worker takes it from the library and hands it to the page (`protocol.ts` says in what shape),
+  // the page makes it inert and an address, and the editor copies it.
   it("is read as its parts by what draws it and by what copies it in the editor, and by nothing else", () => {
     expect(naming(/[.{]\s*svg\b/)).toEqual([
       "editor/ui/shown/mermaid/copy.ts",
+      "ui/shown/diagram/answer.ts",
       "ui/shown/diagram/draw.ts",
+      "ui/shown/diagram/protocol.ts",
+    ]);
+  });
+});
+
+describe("what draws a diagram", () => {
+  // No source of a diagram can keep the page's thread: some keep the library busy for minutes. That
+  // holds because the library is in a worker and nowhere else. One file has the library, only the
+  // worker's own file takes that one, and one place starts the worker.
+  it("has the library in one file, which only the worker takes, and one place starts the worker", () => {
+    expect(naming(/from "mermaid"|import\("mermaid"\)/)).toEqual(["ui/shown/diagram/answer.ts"]);
+    const diagram = all.filter((path) => path.startsWith("ui/shown/diagram/"));
+    const elsewhere = all.filter((path) => !path.startsWith("ui/shown/diagram/"));
+    expect(naming(/["(]\.\/answer"/, diagram)).toEqual(["ui/shown/diagram/worker.ts"]);
+    // A test has no workers: its stand-in runs the worker's code in the thread of the test.
+    expect(naming(/diagram\/answer"/, elsewhere)).toEqual(["test/drawer.ts"]);
+    expect(naming(/\.\/worker(\.ts)?"/, diagram)).toEqual(["ui/shown/diagram/spawn.ts"]);
+    expect(naming(/diagram\/worker/, elsewhere)).toEqual([]);
+    expect(naming(/new Worker\(/)).toEqual([
+      "lib/title-index/index.ts",
+      "ui/shown/diagram/spawn.ts",
     ]);
   });
 });

@@ -13,14 +13,18 @@ import { noSources, type ReadBlock } from "./sources";
 // Counted here, and not drawn: what a drawing costs is not what this test is about.
 vi.mock(import("@/ui/shown/diagram/draw"), async (original) => ({
   ...(await original()),
-  draw: vi.fn(() =>
-    Promise.resolve({
-      svg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
-      width: 10,
-      height: 10,
-      name: "Diagram",
+  draw: vi.fn(() => ({
+    drawn: Promise.resolve({
+      is: "drawn" as const,
+      drawing: {
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+        width: 10,
+        height: 10,
+        name: "Diagram",
+      },
     }),
-  ),
+    drop: () => undefined,
+  })),
 }));
 
 /** A long text of which every other block is a diagram, and the others are HTML. */

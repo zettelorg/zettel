@@ -1,7 +1,7 @@
 import { Code, FileCode, Image as ImageIcon, Workflow } from "lucide-react";
 
 import { Button, MenuItem } from "@/ui";
-import { type Mistake, Picture, useDrawing } from "@/ui/shown/diagram";
+import { type Mistake, Picture, TOO_SLOW, useDrawing } from "@/ui/shown/diagram";
 
 import { useCanEdit } from "../../useCanEdit";
 import type { ShownProps } from "../Shown";
@@ -14,10 +14,11 @@ export const QUIET = 300;
 
 /** What is wrong, in words, while the last picture stays. */
 function MistakeNote({ mistake, again }: { mistake: Mistake; again: () => void }) {
-  if (mistake.is === "source") {
+  // Whoever changes the source has it drawn anew. As it is, one that took too long is not.
+  if (mistake.is !== "lost") {
     return (
       <p role="status" className="blk-shown-note blk-diagram-mistake">
-        {mistake.words}
+        {mistake.is === "slow" ? TOO_SLOW : mistake.words}
       </p>
     );
   }

@@ -1,7 +1,10 @@
 import type { ResolvedTheme } from "../../theme";
 
+import { Drawer } from "./drawer";
 import { inert } from "./inert";
-import { load } from "./library";
+import type { Mistake } from "./mistake";
+import type { Raw } from "./protocol";
+import { spawn } from "./spawn";
 
 /** A diagram as a picture: a file that stands for itself, without anything it would load. */
 export interface Drawing {
@@ -47,27 +50,45 @@ const TITLE = /^[ \t]*accTitle[ \t]*:(.+)$/m;
 const nameOf = (source: string, kind: string): string =>
   TITLE.exec(source)?.[1]?.trim() ?? `Diagram (${kind.replace(/-v\d+$/, "")})`;
 
-/** Draws a source. Fails with what `mistakeOf` puts into words. */
-export async function draw(source: string, theme: ResolvedTheme): Promise<Drawing> {
-  const { default: mermaid } = await load();
-  const config = {
-    securityLevel: "strict",
-    theme: "base",
-    themeVariables: themeVariables(theme),
-    // The colours themselves, for a picture that stands outside of the page.
-    output: { cssVariables: false },
-  } as const;
-  const drawn = await mermaid.render("diagram", source, { config });
-  const { width, height, diagramType } = drawn;
-  // Alone, a picture that is as wide as what it stands in has no size.
-  const svg = inert(drawn.svg).replace('width="100%"', `width="${width}" height="${height}"`);
-  return { svg, width, height, name: nameOf(source, diagramType) };
+/** What comes of a source: its picture, or the reason why there is none. */
+export type Drawn = { is: "drawn"; drawing: Drawing } | { is: "mistaken"; mistake: Mistake };
+
+/** The picture of the library as one that stands for itself. */
+function finished(source: string, { svg, width, height, kind }: Raw): Drawn {
+  try {
+    // Alone, a picture that is as wide as what it stands in has no size.
+    const sized = inert(svg).replace('width="100%"', `width="${width}" height="${height}"`);
+    return { is: "drawn", drawing: { svg: sized, width, height, name: nameOf(source, kind) } };
+  } catch {
+    return { is: "mistaken", mistake: { is: "lost" } };
+  }
+}
+
+/** Every diagram of this tab is drawn by one worker, in turn (`drawer.ts`). */
+const drawer = new Drawer(spawn);
+
+export interface Asked {
+  drawn: Promise<Drawn>;
+  /** Takes the question back, if the source still waits its turn. */
+  drop: () => void;
+}
+
+/**
+ * Asks for the picture of a source. The page gives the source and its colours away and gets the
+ * picture back: the library is not on this thread, so no source can keep it.
+ */
+export function draw(source: string, theme: ResolvedTheme): Asked {
+  const { answer, drop } = drawer.ask({ source, variables: themeVariables(theme) });
+  return {
+    drawn: answer.then((got) => (got.is === "drawn" ? finished(source, got.raw) : got)),
+    drop,
+  };
 }
 
 /**
  * The address of the picture. Only as an image is it ever shown: there nothing in it runs, loads or
  * leads anywhere, whatever the source has smuggled into it. What is copied is the same picture, which
- * names no other site (`inert.ts`).
+ * names no other site and has nothing in it that runs (`inert.ts`).
  */
 export const addressOf = ({ svg }: Drawing): string =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
