@@ -10,6 +10,7 @@ import {
   type PointerEvent,
 } from "react";
 
+import { pageIdOf } from "@/api/page-ref";
 import type { PageId, Space } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -18,7 +19,6 @@ import { ContextMenu, showToast } from "@/ui";
 import { DropLine } from "./DropLine";
 import { stepMove, stillThere, type RowList, type Step } from "./drop-target";
 import { parentKey, parentOf, type Tree } from "./model";
-import { pageIdOf } from "./page-ref";
 import { useSpaces } from "./places";
 import { hasMenu, RowMenu } from "./row-menu";
 import { flatten, indexRows, type ItemRow, type PageRow, type Row } from "./rows";

@@ -107,6 +107,25 @@ describe("features", () => {
   });
 });
 
+describe("the quick note", () => {
+  const NOTE = "src/features/capture/index.ts";
+
+  it("loads neither the editor nor another feature", async () => {
+    for (const from of ["@/editor", "@/features/tree", "@/features/page"]) {
+      await expectRefused(NOTE, from);
+    }
+  });
+
+  it("is a feature in everything else", async () => {
+    for (const from of ["@/lib/storage", "@/ui", "@/api/keys", "@/app/session", "./note"]) {
+      await expectAllowed(NOTE, from);
+    }
+    for (const from of ["@/app/routes", "../auth", "@/api/generated/Info"]) {
+      await expectRefused(NOTE, from);
+    }
+  });
+});
+
 describe("in every layer", () => {
   it.each(everywhere)("%s may not import generated/", async (path) => {
     await expectRefused(path, "@/api/generated/Info");

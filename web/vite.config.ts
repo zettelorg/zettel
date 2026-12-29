@@ -71,6 +71,12 @@ export default defineConfig({
     manifest: true,
     // No `data:` URLs: the server's Content-Security-Policy refuses them for fonts.
     assetsInlineLimit: 0,
+    rolldownOptions: {
+      // The entry and all that it imports are one file. Left to itself the bundler cuts them into
+      // as many as there are sets of screens that share a part of them, and cuts anew with every
+      // screen that is added: each cut is another request, and bytes that compress worse apart.
+      output: { codeSplitting: { groups: [{ name: "first", test: /\/src\/main\.tsx$/ }] } },
+    },
   },
   test: {
     projects: [
