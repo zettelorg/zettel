@@ -19,8 +19,10 @@ block only after you have pressed the button that lies over it, and Escape leads
 ## On a public page
 
 Somebody who reads a page by a public link, without an account, sees a block as you see it: what it shows, in the same box with the word
-"HTML" over it. A diagram is its picture there, too. An older version of a page shows both in the same way. Nobody can change a block there, or
-look at its source.
+"HTML" over it. A diagram is its picture there, too. Nobody can change a block there, or look at its source.
+
+An older version of a page shows both in the same way. Where it is compared with another version, a block or a diagram that is not the same in
+both is its source, before and after, so that you see what changed in it. A button under each shows what it shows.
 
 The same rules hold for such a reader, whether they have an account on this server or not, and whether they are signed in or not:
 

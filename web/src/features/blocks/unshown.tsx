@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Button, Skeleton } from "@/ui";
 
 import { CodeLeaf, type LeafProps } from "./leaves";
@@ -25,26 +27,54 @@ export function Waiting({ name, room, height }: WaitingProps) {
   );
 }
 
+/** Why a block that shows something is its source here, as code. Every reason there is, is one of these. */
+export type Why =
+  /**
+   * Two versions are compared, and the block is not the same in both. A picture does not say what
+   * changed in it, so the reader has the source, and one button to see what it shows instead.
+   */
+  | { is: "changed"; isShown: boolean; shows: string; turn: () => void }
+  /** What shows it was not fetched. It may come the next time. */
+  | { is: "lost"; again: () => void }
+  /** Its source has a mistake in it. Nobody can change that here, so there is nothing to try. */
+  | { is: "mistaken" };
+
+/** The one button of such a block, if its reason has one. */
+function wayOf(why: Why): { label: string; press: () => void } | null {
+  switch (why.is) {
+    case "changed":
+      return { label: why.isShown ? "Show the source" : why.shows, press: why.turn };
+    case "lost":
+      return { label: "Try again", press: why.again };
+    case "mistaken":
+      return null;
+  }
+}
+
 export interface UnshownProps extends LeafProps<"code"> {
-  /** Why there is only the source, in one line. */
+  why: Why;
+  /** The reason, in one line. */
   words: string;
-  /** Tries once more, where it could help: what was not fetched may come the next time. */
-  again?: (() => void) | undefined;
+  /** What the block shows, for a reader who asked for that. */
+  children?: ReactNode;
 }
 
 /**
- * A block that should show something and cannot: its source, as any other code, and one line that
- * says so.
+ * A block that shows something, as its source: as any other code, with one line that says why. This
+ * is the one place that makes a source of such a block, whatever the reason.
  */
-export function Unshown({ content, sources, words, again }: UnshownProps) {
+export function Unshown({ content, sources, why, words, children }: UnshownProps) {
+  const way = wayOf(why);
+  const isShown = why.is === "changed" && why.isShown;
   return (
     <div className="rb-unshown">
-      <CodeLeaf content={content} sources={sources} />
+      {isShown ? children : <CodeLeaf content={content} sources={sources} />}
       <div className="rb-unshown-note">
-        <span role="status">{words}</span>
-        {again !== undefined && (
-          <Button size="sm" variant="outline" onClick={again}>
-            Try again
+        {/* What went wrong is said to a screen reader when it happens. That a block changed is not news. */}
+        {!isShown && <span role={why.is === "changed" ? undefined : "status"}>{words}</span>}
+        {way !== null && (
+          <Button size="sm" variant="outline" onClick={way.press}>
+            {way.label}
           </Button>
         )}
       </div>

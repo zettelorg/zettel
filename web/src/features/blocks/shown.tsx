@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 // Only what the editor calls these two: nothing of what shows a block is fetched for them.
 import type { MERMAID } from "@/ui/shown/diagram/language";
@@ -18,6 +18,42 @@ const UNKNOWN_HEIGHT: typeof UNKNOWN = 120;
 
 export const DIAGRAM_LOST = "This diagram could not be drawn.";
 export const HTML_LOST = "This HTML could not be shown.";
+
+/**
+ * What a block that shows something is at first. Where two versions are compared, one that is not
+ * the same in both is its source, so that the reader sees what changed in it.
+ */
+export type First = "shown" | "source";
+
+type Code = LeafProps<"code">["content"];
+
+interface ComparedProps {
+  content: Code;
+  sources: LeafProps<"code">["sources"];
+  words: string;
+  /** What the button says that shows the block. */
+  shows: string;
+  children: ReactNode;
+}
+
+/**
+ * A block that changed between two versions: its source, until the reader asks for what it shows.
+ * That is asked of this block alone and kept nowhere. Nothing is fetched for it before.
+ */
+function Compared({ content, sources, words, shows, children }: ComparedProps) {
+  const [isShown, setShown] = useState(false);
+  const turn = () => setShown(!isShown);
+  return (
+    <Unshown
+      content={content}
+      sources={sources}
+      why={{ is: "changed", isShown, shows, turn }}
+      words={words}
+    >
+      {children}
+    </Unshown>
+  );
+}
 
 type Parts = typeof ShownParts;
 
@@ -69,26 +105,44 @@ function Diagram({ content, sources }: LeafProps<"code">) {
     case "fetching":
       return <Waiting name="Loading the diagram" room="rb-diagram-waiting" />;
     case "lost":
-      return <Unshown content={content} sources={sources} words={DIAGRAM_LOST} again={again} />;
+      return (
+        <Unshown
+          content={content}
+          sources={sources}
+          why={{ is: "lost", again }}
+          words={DIAGRAM_LOST}
+        />
+      );
     case "here":
       return <fetched.parts.Drawn content={content} sources={sources} />;
   }
 }
 
 /** Whether code is shown as the diagram that it describes. Where nothing is written, nothing is drawn. */
-const isDiagram = ({ language, text }: LeafProps<"code">["content"]): boolean =>
+const isDiagram = ({ language, text }: Code): boolean =>
   language === LANGUAGE && text.trim() !== "";
 
 /**
  * A block of code, for somebody who reads: the picture of a diagram, as the editor draws it, and
  * everything else as it was typed.
  */
-export function CodeOrDiagram(props: LeafProps<"code">) {
-  return isDiagram(props.content) ? <Diagram {...props} /> : <CodeLeaf {...props} />;
+export function CodeOrDiagram({ first, ...props }: LeafProps<"code"> & { first: First }) {
+  if (!isDiagram(props.content)) return <CodeLeaf {...props} />;
+  const diagram = <Diagram {...props} />;
+  if (first === "shown") return diagram;
+  return (
+    <Compared
+      {...props}
+      words="This diagram changed, so its source is shown."
+      shows="Show the diagram"
+    >
+      {diagram}
+    </Compared>
+  );
 }
 
 /** The source of an HTML block, as code. */
-const sourceOf = ({ text }: LeafProps<"html">["content"]): LeafProps<"code">["content"] => ({
+const sourceOf = ({ text }: LeafProps<"html">["content"]): Code => ({
   type: "code",
   language: "html",
   text,
@@ -107,7 +161,12 @@ function Html({ content, sources }: LeafProps<"html">) {
       );
     case "lost":
       return (
-        <Unshown content={sourceOf(content)} sources={sources} words={HTML_LOST} again={again} />
+        <Unshown
+          content={sourceOf(content)}
+          sources={sources}
+          why={{ is: "lost", again }}
+          words={HTML_LOST}
+        />
       );
     case "here":
       return <fetched.parts.Framed content={content} sources={sources} />;
@@ -118,8 +177,20 @@ function Html({ content, sources }: LeafProps<"html">) {
  * An HTML block, for somebody who reads: what it shows, in the frame that the editor shows it in,
  * where no script of it runs. One without a source has nothing to show.
  */
-export function ShownHtml(props: LeafProps<"html">) {
+export function ShownHtml({ first, ...props }: LeafProps<"html"> & { first: First }) {
   const { content, sources } = props;
-  if (content.text.trim() === "") return <CodeLeaf content={sourceOf(content)} sources={sources} />;
-  return <Html {...props} />;
+  const source = sourceOf(content);
+  if (content.text.trim() === "") return <CodeLeaf content={source} sources={sources} />;
+  const html = <Html {...props} />;
+  if (first === "shown") return html;
+  return (
+    <Compared
+      content={source}
+      sources={sources}
+      words="This HTML block changed, so its source is shown."
+      shows="Show what the HTML shows"
+    >
+      {html}
+    </Compared>
+  );
 }

@@ -63,6 +63,11 @@ describe("what shows a block that somebody wrote", () => {
     expect(/\.sandbox\b/.test(frame)).toBe(false);
   });
 
+  // Whatever the reason, one component puts the source in the place of what a block shows.
+  it("is made its source in one place", () => {
+    expect(naming(/rb-unshown/)).toEqual(["features/blocks/unshown.tsx"]);
+  });
+
   // A reader fetches what shows such a block only for a text that has one: the files that every
   // reader has name it by its type alone, or ask for it when they need it.
   it("is not a part of what every reader fetches", () => {

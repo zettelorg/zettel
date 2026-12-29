@@ -7,7 +7,7 @@ import { Icon } from "@/ui";
 import { InlineText } from "./inline";
 import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import type { Look } from "./looks";
-import { CodeOrDiagram, ShownHtml } from "./shown";
+import { CodeOrDiagram, type First, ShownHtml } from "./shown";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
 type TextContent = Extract<ReadContent, { type: TextKind }>;
@@ -119,12 +119,12 @@ function TextRow({ content, indent, look, sources }: TextRowProps) {
   );
 }
 
-function leaf(content: LeafContent, sources: BlockSources): ReactNode {
+function leaf(content: LeafContent, sources: BlockSources, first: First): ReactNode {
   switch (content.type) {
     case "code":
-      return <CodeOrDiagram content={content} sources={sources} />;
+      return <CodeOrDiagram content={content} sources={sources} first={first} />;
     case "html":
-      return <ShownHtml content={content} sources={sources} />;
+      return <ShownHtml content={content} sources={sources} first={first} />;
     case "divider":
       return <hr className="rb-divider" />;
     case "image":
@@ -145,13 +145,18 @@ export interface BlockViewProps {
   /** From `looksOf` over the text the block is in, or `ALONE`. */
   look: Look;
   sources: BlockSources;
+  /**
+   * What a diagram or an HTML block is at first: what it shows, unless whoever compares two texts
+   * says that it is different in them (`"source"`).
+   */
+  first?: First;
 }
 
 /**
  * One block of a page, to read. It has no editor behind it and needs none of its code: it is drawn
  * from the block as the server gives it.
  */
-export function BlockView({ block, look, sources }: BlockViewProps) {
+export function BlockView({ block, look, sources, first = "shown" }: BlockViewProps) {
   const { content, indent } = block;
   // Code, HTML and a block that is not known have their text as it was typed, without marks.
   const isTyped =
@@ -159,7 +164,7 @@ export function BlockView({ block, look, sources }: BlockViewProps) {
   if (!("text" in content) || isTyped) {
     return (
       <div {...rowProps(indent, look)} data-kind={content.type}>
-        {leaf(content, sources)}
+        {leaf(content, sources, first)}
       </div>
     );
   }

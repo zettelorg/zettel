@@ -27,9 +27,18 @@ export function Drawn({ content, sources }: LeafProps<"code">) {
   if (mistake === null) return <Waiting name="Loading the diagram" room="rb-diagram-waiting" />;
   switch (mistake.is) {
     case "source":
-      return <Unshown content={content} sources={sources} words={MISTAKEN} />;
+      return (
+        <Unshown content={content} sources={sources} why={{ is: "mistaken" }} words={MISTAKEN} />
+      );
     // Only what could not be fetched can be tried again.
     case "lost":
-      return <Unshown content={content} sources={sources} words={DIAGRAM_LOST} again={again} />;
+      return (
+        <Unshown
+          content={content}
+          sources={sources}
+          why={{ is: "lost", again }}
+          words={DIAGRAM_LOST}
+        />
+      );
   }
 }
