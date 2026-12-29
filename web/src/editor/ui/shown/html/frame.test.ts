@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Frame, type FrameNews } from "@/ui/shown/html/frame";
+import { readSaid } from "@/ui/shown/html/said";
+
 import { stopFrames } from "../../format/testing";
 import { lastFrame, ready, says } from "../testing";
-import { Frame, type FrameNews } from "./frame";
-import { readSaid } from "./said";
 
 const SOURCE = "<p>a";
 

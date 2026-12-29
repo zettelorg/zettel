@@ -155,6 +155,8 @@ async function publish(
     "> Nothing is paid before the summer.",
     "| What | How much |\n| --- | --- |\n| Trains | 240 |\n| Beds | 310 |",
     "```\nsum = 550\n```",
+    "```mermaid\nflowchart LR\nA[Offers] --> B[Paid]\n```",
+    "```html preview\n<p>Paid in <b>May</b></p>\n```",
     `[Plan](zettel:page/${plan})`,
     `[Presents](zettel:page/${hidden})`,
   ].join("\n\n");

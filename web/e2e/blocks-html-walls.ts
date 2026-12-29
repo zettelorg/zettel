@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   FRAME,
   goInto,
+  heardWithoutLocks,
   line,
   openWith,
   putBlocks,
@@ -108,6 +109,7 @@ function nothingRuns(): void {
       expect(answered).toEqual(["/sandbox/still"]);
       expect(sink.heard).toEqual([]);
       expect(sink.connected).toBe(0);
+      await heardWithoutLocks(page, sink, "/picture");
 
       // The same source as a page of that server reaches it in each of those ways.
       sink.page = SOURCE(sink.address);
