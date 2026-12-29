@@ -318,7 +318,7 @@ async fn a_request_for_another_address_is_not_sent() {
         let network = network(&format!("{entered}:{port}/v1"), &names);
         let url = Url::parse(&format!("{elsewhere}/v1/models")).unwrap();
         let unsent = network.execute(Request::new(Method::GET, url)).await;
-        let unsent = unsent.err().expect("nothing is sent");
+        let unsent = unsent.expect_err("nothing is sent");
         assert!(matches!(unsent, Unsent::Elsewhere), "{elsewhere}: {unsent}");
         assert_eq!(unsent.why(), Trouble::BadAnswer);
     }
