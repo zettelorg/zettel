@@ -90,11 +90,14 @@ test("a server of plain http is taken with a warning that says what it means", a
 test("an address that is no Zettel is not taken, and each kind says why", async () => {
   const [other, elsewhere] = [await world.server("other"), await world.server("elsewhere")];
   const closed = await world.server();
-  await closed.close();
   const secret = await world.server("zettel", untrusted());
   const data = await dataWith([]);
   const app = await world.start(data);
   const screen = await picker(app);
+  // The address at which nobody answers is the one of a server that ends only now. Whatever listens in
+  // this test has its port by now: the other servers, and the two doors that the tool of the test has the
+  // app open for itself. One that ended before them could leave its port to one of them.
+  await closed.close();
 
   const refusals = [
     ["", "Type the address of your server."],

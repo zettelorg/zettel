@@ -17,6 +17,7 @@ import { NONE, parse, print, remember, STORE_FILE } from "../../src/main/store.t
 import type { ZettelDesktop } from "../../src/shared/bridge.ts";
 import { PICKER_PAGE } from "../../src/shared/picker.ts";
 
+import { windowsOf } from "./seen.ts";
 import { standIn, type Kind, type StandIn, type Untrusted } from "./stand-in.ts";
 
 /**
@@ -25,9 +26,6 @@ import { standIn, type Kind, type StandIn, type Untrusted } from "./stand-in.ts"
  * takes the quote for itself, and everything after it would be one argument with the folder.
  */
 const DESKTOP = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-
-/** How a line begins that the app writes itself, about something that went wrong (`complain`). */
-const OWN_LINE = "zettel-desktop: ";
 
 /** A name that is no machine. The app is told to find the stand-in there (`NAMED`). */
 export const NAME = "notes.test";
@@ -124,7 +122,10 @@ async function leaveAndClose(app: ElectronApplication): Promise<void> {
 export class World {
   readonly #apps: ElectronApplication[] = [];
   readonly #servers: StandIn[] = [];
-  /** What the apps wrote of what went wrong in them: their own lines, which name no address. */
+  /**
+   * All that the apps wrote of what went wrong: their own lines, and those of Electron, which is where an
+   * error is named that was thrown while Electron served a page of the app's own.
+   */
   readonly #said: string[] = [];
 
   async server(kind: Kind = "zettel", untrusted?: Untrusted): Promise<StandIn> {
@@ -140,11 +141,11 @@ export class World {
     const app = await _electron.launch({ args: argumentsFor(data, more), chromiumSandbox: true });
     this.#apps.push(app);
     app.process().stderr?.on("data", (part: Buffer) => {
-      const own = part
+      const lines = part
         .toString()
         .split("\n")
-        .filter((line) => line.startsWith(OWN_LINE));
-      this.#said.push(...own);
+        .filter((line) => line.trim() !== "");
+      this.#said.push(...lines);
     });
     await app.evaluate(({ app: electron, dialog, shell, Notification }) => {
       const kept: Kept = {
@@ -203,16 +204,6 @@ export class World {
     await Promise.all(this.#apps.map((app) => leaveAndClose(app)));
     await Promise.all(this.#servers.map((server) => server.close()));
   }
-}
-
-/** Every window of an app as the app has it: whether it is on the screen, its title and its address. */
-function windowsOf(app: ElectronApplication): Promise<string[]> {
-  return app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().map(
-      (window) =>
-        `${window.isVisible() ? "shown" : "hidden"} "${window.getTitle()}" at ${window.webContents.getURL()}`,
-    ),
-  );
 }
 
 /** The addresses that the app has handed to the system's browser. */
@@ -318,8 +309,12 @@ export async function windowAt(app: ElectronApplication, begins: string): Promis
     await expect.poll(() => find()?.url() ?? addresses(app).join(" ")).toContain(begins);
   } catch (error) {
     // What the app itself has, beside what the tool of the test has seen of it.
-    const has = await showing(app).catch(() => ["nothing that answers"]);
-    throw new Error(`no window at ${begins}: the app has ${has.join(" and ")}`, { cause: error });
+    const has = await windowsOf(app).catch(() => ["nothing that answers"]);
+    const seen = addresses(app).join(" and ") || "no window";
+    throw new Error(
+      `no window at ${begins}. The tool of the test sees ${seen}. The app has ${has.join(" and ") || "no window"}`,
+      { cause: error },
+    );
   }
   const window = find();
   if (window === undefined) throw new Error(`no window at ${begins}`);
