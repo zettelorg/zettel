@@ -46,7 +46,7 @@ function mayBecomeLink({ doc, schema }: EditorState, { from, to }: Range): boole
  * number is none: it needs a scheme, "www." or a path. The brackets and the full stop of the
  * sentence around it are not part of it. Never in code.
  */
-function addressBefore(state: EditorState, end: number): Typed | null {
+export function addressBefore(state: EditorState, end: number): Typed | null {
   const $end = state.doc.resolve(end);
   const { parent } = $end;
   if (!parent.inlineContent || parent.type.spec.code) return null;

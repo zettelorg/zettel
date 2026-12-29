@@ -1,0 +1,220 @@
+/* The threads of a page and the panel with all of them. A thread is a quiet tinted block, with no
+   edge of its own; what is on its way to the server is pale. Every length that depends on the
+   side text begins on is logical. `line.css` has what a page shows before this is fetched. */
+@layer components {
+  .cm-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .cm-thread {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding-block: 0.625rem;
+    padding-inline: 0.75rem 0.5rem;
+    border-radius: var(--radius-md);
+    background: var(--sunken);
+    transition: opacity var(--dur-fast) var(--easing);
+  }
+
+  .cm-thread[data-pale],
+  .cm-comment[data-pale] {
+    opacity: 0.55;
+  }
+
+  /* One comment: the picture of who wrote it, who that is, and what can be done with it, in one
+     line. What they wrote is under it and has the width up to the edge. */
+  .cm-comment {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.125rem 0.5rem;
+    transition: opacity var(--dur-fast) var(--easing);
+  }
+
+  .cm-body {
+    display: contents;
+  }
+
+  .cm-body > * {
+    grid-column: 2 / -1;
+    min-width: 0;
+  }
+
+  .cm-body > .cm-by {
+    grid-area: 1 / 2;
+  }
+
+  .cm-by {
+    font-size: 0.8125rem;
+    line-height: 1.375rem;
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .cm-name {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  /* The text of a comment is that of a page, a size smaller. */
+  .rb.cm-said {
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .cm-unreadable,
+  .cm-gone,
+  .cm-note {
+    font-size: 0.875rem;
+    color: var(--ink-muted);
+  }
+
+  .cm-note {
+    font-size: 0.8125rem;
+  }
+
+  /* As high as the line it is in, whatever its buttons measure. */
+  .cm-acts {
+    display: flex;
+    grid-area: 1 / 3;
+    align-items: center;
+    gap: 0.125rem;
+    block-size: 1.375rem;
+  }
+
+  .cm-failure {
+    font-size: 0.8125rem;
+    color: var(--danger);
+  }
+
+  /* What a thread is about: the words that were marked, in grey, on two lines at most. */
+  .cm-about {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 0.8125rem;
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .cm-resolved {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.8125rem;
+    color: var(--ink-muted);
+  }
+
+  /* "3 more", level with the text of the comments around it. */
+  .cm-more {
+    align-self: flex-start;
+    margin-inline-start: calc(1.375rem + 0.125rem);
+    padding: 0.125rem 0.375rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+
+  .cm-more:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  /* In a thread the line stands on the ground of a field, as the one it becomes does. */
+  .cm-thread .cm-line {
+    background: var(--canvas);
+  }
+
+  .cm-thread button.cm-line:hover {
+    background: var(--canvas);
+    color: var(--ink-muted);
+  }
+
+  .cm-thread .cm-line[data-off] {
+    background: none;
+    padding-inline: 0;
+    min-block-size: 0;
+  }
+
+  /* The room of a field while its code is on the way, so that nothing jumps when it comes. */
+  .cm-field-wait {
+    min-block-size: calc(var(--control-h) + 6px);
+  }
+
+  .cm-skel {
+    block-size: 3.25rem;
+  }
+
+  .cm-waiting {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  /* The panel of the shell: its name, the two tabs, and the threads, which scroll by themselves. */
+  .cm-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  .cm-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-block: 0.625rem 0.125rem;
+    padding-inline: 1rem 0.75rem;
+  }
+
+  .cm-panel-name {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--ink);
+    /* It takes the focus only so that a screen reader begins here. */
+    outline: none;
+  }
+
+  .cm-panel-tabs {
+    flex: 1;
+    min-block-size: 0;
+  }
+
+  .cm-panel-tablist {
+    flex: none;
+    padding-inline: 0.625rem;
+  }
+
+  .cm-panel-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: 0.75rem;
+  }
+
+  .cm-group-name {
+    margin-block-end: 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  /* Where a finger presses, "3 more" is as tall as any other thing to press. */
+  @media (pointer: coarse) {
+    .cm-more {
+      min-block-size: var(--control-h);
+    }
+  }
+}

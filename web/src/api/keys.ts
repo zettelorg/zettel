@@ -46,6 +46,12 @@ export const keys = {
   versions: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "versions"] as const,
   versionChanges: (w: WorkspaceId, p: PageId, v: VersionId, compared: CompareWith) =>
     ["w", w, "page", p, "versions", v, compared] as const,
+  /**
+   * Below the page: its comments. A comment is told as a change to its page and by nothing else,
+   * and whoever asks for the page again asks for these with it. Each list of threads and each
+   * thread that is read whole begins with this.
+   */
+  threads: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "threads"] as const,
   /** Below the page: what the server knows of where its links lead. */
   linkPreviews: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "link-previews"] as const,
   access: (w: WorkspaceId, p: PageId) => ["w", w, "access", p] as const,

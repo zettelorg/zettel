@@ -1,0 +1,47 @@
+/* What a page shows of its comments before their code is fetched: the room under the title, the
+   quiet line that becomes a field, and the number on the button of the top bar. */
+@layer components {
+  .cm-onpage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-block-start: 0.875rem;
+    min-width: 0;
+  }
+
+  /* A line of text that is not there yet: it looks like what a field says while it is empty, and
+     is a button. */
+  .cm-line {
+    display: block;
+    inline-size: 100%;
+    min-block-size: var(--control-h);
+    margin: 0;
+    padding: 0.3125rem 0.625rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.875rem;
+    line-height: 1.375;
+    text-align: start;
+    color: var(--ink-faint);
+    cursor: text;
+    transition: background-color var(--dur-fast) var(--easing);
+  }
+
+  button.cm-line:hover {
+    background: var(--hover);
+    color: var(--ink-muted);
+  }
+
+  /* It says why nothing can be written here, and is no way to write. */
+  .cm-line[data-off] {
+    cursor: default;
+  }
+
+  .cm-load-failure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+    color: var(--ink-muted);
+  }
+}

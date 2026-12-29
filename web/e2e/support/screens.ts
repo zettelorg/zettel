@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import { call, signIn } from "./app.ts";
 import { menuOf } from "./pages.ts";
+import { commentScreens } from "./screens-comments.ts";
 import { dialogOf, type Made, press, rowDialog, type Screen } from "./screen.ts";
 import { settingsScreens } from "./settings-screens.ts";
 import { tagScreens, tagsOnPage } from "./screens-tags.ts";
@@ -325,6 +326,7 @@ export const screens: readonly Screen[] = [
     },
   },
   ...tagsOnPage,
+  ...commentScreens,
   { route: PAGE, name: "in the trash", address: ({ trashed }) => trashed },
   { route: PAGE, name: "not found", address: () => `/w/family/p/${"0".repeat(32)}` },
 
