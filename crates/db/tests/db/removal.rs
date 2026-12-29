@@ -17,24 +17,12 @@ use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, CommentWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree,
-};
+use zettel_test_support::fixtures::{Fixture, PageWorld, Tree};
 
 use self::kept::UNTIL_REMOVED;
 use crate::approver::Always;
 use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
-use crate::tenancy::{tenant_rows, until_waiting};
-
-async fn furnish(test_db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
-    let pages = PageWorld::create(test_db, workspace).await?;
-    BodyWorld::create(test_db, workspace, &pages).await?;
-    TagWorld::create(test_db, workspace, &pages).await?;
-    CommentWorld::create(test_db, workspace, &pages).await?;
-    ImportWorld::create(test_db, workspace, &pages).await?;
-    AssistantWorld::create(test_db, workspace).await?;
-    Ok(pages)
-}
+use crate::tenancy::{furnish, tenant_rows, until_waiting};
 
 /// The tables that have rows of this workspace.
 async fn filled(test_db: &TestDb, workspace: &Fixture) -> Result<BTreeSet<String>> {

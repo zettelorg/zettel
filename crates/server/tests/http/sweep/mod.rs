@@ -37,6 +37,7 @@ mod listed;
 mod lost;
 mod makers;
 mod once;
+mod own;
 mod promise;
 mod rooms;
 mod tools;
@@ -89,7 +90,8 @@ struct Sweep<'a> {
     case: &'a Case,
     promise: &'a Promise,
     is_built: bool,
-    world: World,
+    /// On the heap: every check holds one while it waits.
+    world: Box<World>,
     db: TestDb,
     app: App,
 }
@@ -101,7 +103,7 @@ impl<'a> Sweep<'a> {
             case,
             promise,
             is_built: is_built(case.op),
-            world: World::create(&db).await?,
+            world: Box::new(World::create(&db).await?),
             app: rooms::app_for(case.op, &db).await?,
             db,
         })
@@ -194,7 +196,8 @@ impl Sweep<'_> {
             makers::check(self).await?;
         }
         self.tokens_need_their_scope().await?;
-        if self.promise.effect() == Some(Effect::Read) {
+        own::check(self).await?;
+        if self.promise.effect() == Some(Effect::Read) && !own::is_own(self.case.op) {
             self.the_whole_audience_gets_in().await?;
         }
         let caller = self.caller().await?;

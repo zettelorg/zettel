@@ -7,13 +7,16 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use sqlx::PgPool;
 use zettel_api::{
-    AccessLevel, BlockColor, CommentQuote, DisplayName, EmailAddress, FileName, GroupName,
-    GuestLevel, Icon, ImportItemFilter, InstanceRole, InviteLabel, InviteRole, Made, PageTitle,
-    Position, ReturnPath, SpaceName, TagName, ThreadAnchor, ThreadState, TokenName, TokenScope,
-    TokenVia, VersionName, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessLevel, AiConversationTitle, AiQuestion, AiTurnFailure, AiTurnStanding, AiTurnState,
+    BlockColor, CommentQuote, DisplayName, EmailAddress, FileName, GroupName, GuestLevel, Icon,
+    ImportItemFilter, InstanceRole, InviteLabel, InviteRole, Made, PageTitle, Position, ReturnPath,
+    SearchText, SpaceName, TagName, ThreadAnchor, ThreadState, TokenName, TokenScope, TokenVia,
+    VersionName, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
-
-use zettel_test_support::fixtures::{BodyWorld, Comments, Imports, PageWorld, Tags, words as said};
+use zettel_db::assistant::Lookup;
+use zettel_test_support::fixtures::{
+    AssistantWorld, BodyWorld, Comments, Imports, PageWorld, Tags, words as said,
+};
 
 use crate::support::world;
 
@@ -73,6 +76,8 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
     tags.tag("Soup", BlockColor::Blue, &[]).await?;
     let imports = Imports::new(&db, &world.a);
     imports.ready(&world.a.member, "notes.zip").await?;
+    AssistantWorld::create(&db, &world.a).await?;
+    AssistantWorld::talk(&db, &world.a, &world.a.member, pages.child).await?;
     let comments = Comments::new(&db, &world.a);
     let line = said("About these words.");
     comments.thread(pages.root, &world.a.owner, &line).await?;
@@ -137,6 +142,19 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<FileName>(
             "UPDATE imports SET file_name = $1",
             wide(FileName::MAX_CHARS),
+        )?,
+        column::<AiConversationTitle>(
+            "UPDATE ai_conversations SET title = $1",
+            wide(AiConversationTitle::MAX_CHARS),
+        )?,
+        column::<AiQuestion>(
+            "UPDATE ai_turns SET question = $1",
+            wide(AiQuestion::MAX_CHARS),
+        )?,
+        // Only a search has words.
+        column::<SearchText>(
+            "UPDATE ai_lookups SET words = $1 WHERE kind = 'search'",
+            wide(SearchText::MAX_CHARS),
         )?,
         // Only a thread about words has them.
         column::<CommentQuote>(
@@ -223,6 +241,22 @@ async fn enums_have_the_same_words_in_both_places() -> Result<()> {
         (
             "import_items_state_check",
             known(ImportItemFilter::ALL, ImportItemFilter::as_str),
+        ),
+        (
+            "ai_turns_state_check",
+            AiTurnState::WORDS.map(str::to_owned).into(),
+        ),
+        (
+            "ai_turns_failure_check",
+            known(AiTurnFailure::ALL, AiTurnFailure::as_str),
+        ),
+        (
+            "ai_turns_standing_check",
+            known(AiTurnStanding::ALL, AiTurnStanding::as_str),
+        ),
+        (
+            "ai_lookups_kind_check",
+            Lookup::KINDS.map(str::to_owned).into(),
         ),
         (
             "comment_threads_state_check",
