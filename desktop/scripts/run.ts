@@ -73,15 +73,32 @@ async function packageNamed(ends: Ending): Promise<string> {
   return join(DESKTOP, "release", name);
 }
 
+/**
+ * Opens a `.dmg` at a folder, and looks whether the signature of the app in it holds, be it that of
+ * nobody: a Mac starts no app whose signature is broken.
+ */
+async function opened(image: "mac-arm64.dmg" | "mac-x64.dmg", volume: string): Promise<void> {
+  await mkdir(volume);
+  const file = await packageNamed(image);
+  await must("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", volume, file]);
+  await must("codesign", ["--verify", "--deep", "--strict", join(volume, "Zettel.app")]);
+}
+
 /** Installs the package as a person would, and says where its program is. */
 async function install(): Promise<{ program: string; remove: () => Promise<void> }> {
   const folder = await mkdtemp(join(tmpdir(), "zettel-desktop-installed-"));
   switch (system()) {
     case "darwin": {
+      const [ours, other] =
+        process.arch === "arm64"
+          ? (["mac-arm64.dmg", "mac-x64.dmg"] as const)
+          : (["mac-x64.dmg", "mac-arm64.dmg"] as const);
+      // The one for the other kind of Mac cannot be started here. Its signature can be looked at.
+      const beside = join(folder, "other");
+      await opened(other, beside);
+      await must("hdiutil", ["detach", beside, "-force"]);
       const volume = join(folder, "volume");
-      await mkdir(volume);
-      const image = await packageNamed(process.arch === "arm64" ? "mac-arm64.dmg" : "mac-x64.dmg");
-      await must("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", volume, image]);
+      await opened(ours, volume);
       return {
         program: join(volume, "Zettel.app/Contents/MacOS/Zettel"),
         remove: async () => {

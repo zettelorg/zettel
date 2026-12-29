@@ -15,6 +15,9 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   timeout: 60_000,
+  // A new window is a new process, and a machine of CI may take seconds to start one. This is how long a
+  // test waits for what it expects, and no test that passes takes longer for it.
+  expect: { timeout: 20_000 },
   // When the app does not start at all, every test waits for it to the end of its time, and the job would
   // end before anything is said. A few failures tell as much as all of them.
   maxFailures: 5,

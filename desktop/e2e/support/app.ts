@@ -287,11 +287,24 @@ export function showing(app: ElectronApplication): Promise<string[]> {
   );
 }
 
+/** Whether a window is still loading its page, as the main process sees it. */
+export function loading(app: ElectronApplication): Promise<boolean[]> {
+  return app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map(({ webContents }) => webContents.isLoading()),
+  );
+}
+
 /** The window whose address begins with this, once there is one. */
 export async function windowAt(app: ElectronApplication, begins: string): Promise<Page> {
   const find = (): Page | undefined =>
     app.windows().find((window) => window.url().startsWith(begins));
-  await expect.poll(() => find()?.url() ?? addresses(app).join(" ")).toContain(begins);
+  try {
+    await expect.poll(() => find()?.url() ?? addresses(app).join(" ")).toContain(begins);
+  } catch (error) {
+    // What the app itself has, beside what the tool of the test has seen of it.
+    const has = await showing(app).catch(() => ["nothing that answers"]);
+    throw new Error(`no window at ${begins}: the app has ${has.join(" and ")}`, { cause: error });
+  }
   const window = find();
   if (window === undefined) throw new Error(`no window at ${begins}`);
   await window.waitForLoadState();

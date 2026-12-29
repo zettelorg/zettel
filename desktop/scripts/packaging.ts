@@ -28,6 +28,9 @@ export function packagesOf(system: keyof typeof PACKAGES, version: string): stri
   return PACKAGES[system].map((ending) => `${PROGRAM}-${version}-${ending}`);
 }
 
+/** The licence of this app, beside the ones of Electron and of Chromium that every package has. */
+const LICENCE = { from: "../LICENSE", to: "LICENSE.zettel.txt" };
+
 /** What signing means for electron-builder. */
 function macSigning(signing: Signing): NonNullable<Configuration["mac"]> {
   switch (signing) {
@@ -49,8 +52,6 @@ export function configuration(signing: Signing, version: string): Configuration 
     copyright: "Copyright (c) The Zettel authors",
     directories: { output: "release", buildResources: "build" },
     files: ["dist/**", "package.json"],
-    // The licence of this app, beside the ones of Electron and of Chromium that every package has.
-    extraFiles: [{ from: "../LICENSE", to: "LICENSE.zettel.txt" }],
     // The version of the build, in the place of the one in package.json, which says nothing.
     extraMetadata: { version },
     asar: true,
@@ -61,6 +62,7 @@ export function configuration(signing: Signing, version: string): Configuration 
     artifactName: `${NAMED}.\${ext}`,
     linux: {
       executableName: PROGRAM,
+      extraFiles: [LICENCE],
       // The installed file is `zettel-desktop.desktop`, as `desktopName` in package.json says. The system
       // finds the window's entry by that name, and gives the shortcut to an app that it knows.
       syncDesktopName: true,
@@ -79,6 +81,9 @@ export function configuration(signing: Signing, version: string): Configuration 
     // No `--no-sandbox` in the entry of the AppImage, which is what electron-builder writes there by itself.
     appImage: { executableArgs: [] },
     mac: {
+      // In an app of Apple's a file beside the folders of the app is taken for code that nobody has signed,
+      // and the app cannot be signed then, not even as nobody. So here the licence is among the resources.
+      extraResources: [LICENCE],
       icon: "build/icon.icns",
       category: "public.app-category.productivity",
       gatekeeperAssess: false,
@@ -87,7 +92,7 @@ export function configuration(signing: Signing, version: string): Configuration 
     // Nothing for an updater beside the `.dmg` either (a `.blockmap`): a release takes packages and their
     // checksums, and refuses whatever else has their name.
     dmg: { sign: false, writeUpdateInfo: false },
-    win: { icon: "build/icon.ico", executableName: PROGRAM },
+    win: { icon: "build/icon.ico", executableName: PROGRAM, extraFiles: [LICENCE] },
     nsis: { artifactName: `${NAMED}-setup.\${ext}`, differentialPackage: false },
   };
 }

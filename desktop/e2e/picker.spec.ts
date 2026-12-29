@@ -5,6 +5,7 @@ import {
   closeWindows,
   dataWith,
   follow,
+  loading,
   NAME,
   NAMED,
   opened,
@@ -195,16 +196,20 @@ test("“Choose a server…” brings back the screen that is there, with what w
 test("the screen that chooses a server is loaded once more when it did not load", async () => {
   const app = await world.start(await dataWith([]));
   const screen = await picker(app);
+  // The first load has ended for the app too, so that the next one is not taken for its end.
+  await expect.poll(() => loading(app)).toEqual([false]);
   // An address at which nobody answers, in the place of the screen: a load that fails.
-  const failed = await app.evaluate(async ({ BrowserWindow }) => {
+  const failed = await app.evaluate(({ BrowserWindow }) => {
     const [window] = BrowserWindow.getAllWindows();
     if (window === undefined) return "no window";
-    return window.webContents.loadURL("http://127.0.0.1:1/").then(
-      () => "loaded",
-      () => "failed",
-    );
+    return new Promise<string>((resolve) => {
+      window.webContents.once("did-fail-load", (_event, _code, said) => {
+        resolve(said);
+      });
+      window.webContents.loadURL("http://127.0.0.1:1/").catch(() => undefined);
+    });
   });
-  expect(failed).toBe("failed");
+  expect(failed).toBe("ERR_UNSAFE_PORT");
   await picker(app);
   await expect(screen.getByRole("heading", { level: 1 })).toHaveText("Choose your server");
 });

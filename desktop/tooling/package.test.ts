@@ -125,7 +125,14 @@ describe("what is packaged", () => {
     expect(packaged.electronFuses).toBe(FUSES);
     expect(packaged.asar).toBe(true);
     expect(packaged.files).toEqual(["dist/**", "package.json"]);
-    expect(packaged.extraFiles).toEqual([{ from: "../LICENSE", to: "LICENSE.zettel.txt" }]);
+    // The licence of this app is in every package: beside the program, and on a Mac among the resources,
+    // because a file anywhere else in such an app keeps it from being signed.
+    const licence = [{ from: "../LICENSE", to: "LICENSE.zettel.txt" }];
+    expect(packaged.linux?.extraFiles).toEqual(licence);
+    expect(packaged.win?.extraFiles).toEqual(licence);
+    expect(packaged.mac?.extraResources).toEqual(licence);
+    expect(packaged.mac?.extraFiles).toBeUndefined();
+    expect(packaged.extraFiles).toBeUndefined();
     expect(readFileSync(new URL("../../LICENSE", import.meta.url), "utf8")).toMatch(/^MIT License/);
     expect(desktop["license"]).toBe("MIT");
   });
