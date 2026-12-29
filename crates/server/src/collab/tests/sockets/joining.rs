@@ -11,7 +11,7 @@ use zettel_api::{AccessLevel, TokenScope};
 use zettel_collab::{Generation, History};
 use zettel_test_support::fixtures::World;
 
-use super::{Rig, ms};
+use super::Rig;
 use crate::collab::settle::load;
 use zettel_doc::engine::DocEngine as _;
 use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect, connect_with};
@@ -157,17 +157,22 @@ async fn whoever_was_away_for_5_000_entries_gets_each_of_them() -> Result<()> {
     }
     ana.send_all().await?;
     ana.saved().await?;
+    // She types while the first part of the log is on its way to him, and goes on when he has it.
+    rig.store.hold_logs(true);
     let mut ben = PageClient::join(rig.at(page), &rig.world.a.owner, away).await?;
-    let coming = ben.until(|ben| ben.browser.entries == 5_051);
-    let typing = async {
-        for _ in 0..50 {
-            ana.browser.type_into_first("y")?;
-            ana.send_all().await?;
-            tokio::time::sleep(ms(5)).await;
+    zettel_test_support::until("a part of the log is on its way to him", async || {
+        Ok(rig.store.logs_on_their_way() == 1)
+    })
+    .await?;
+    for letter in 0..50 {
+        if letter == 25 {
+            rig.store.hold_logs(false);
         }
-        ana.saved().await
-    };
-    tokio::try_join!(coming, typing)?;
+        ana.browser.type_into_first("y")?;
+        ana.send_all().await?;
+        ana.saved().await?;
+    }
+    ben.until(|ben| ben.browser.entries == 5_051).await?;
     assert_eq!(ben.lines(), ana.lines());
     assert_eq!(ben.lines()[0].len(), 5_050 + "known to both".len());
     rig.stop().await
@@ -223,19 +228,24 @@ async fn whoever_falls_behind_while_joining_reads_on() -> Result<()> {
     ana.browser.type_into_first("y")?;
     ana.send_all().await?;
     ana.saved().await?;
-    rig.store.delay_log(ms(3_000));
+    rig.store.hold_logs(true);
     let at = rig.at(page);
     let coming = away
         .into_iter()
         .map(|browser| PageClient::open(at, &a.member, browser));
     let typing = async {
-        // They have read the log by now.
-        tokio::time::sleep(ms(1_000)).await;
+        // Two of his tabs read at a time. These have read the log, and it is on its way to them.
+        zettel_test_support::until("the log is on its way to two of them", async || {
+            Ok(rig.store.logs_on_their_way() == 2)
+        })
+        .await?;
         for _ in 0..600 {
             ana.browser.type_into_first("x")?;
         }
         ana.send_all().await?;
-        ana.saved().await
+        ana.saved().await?;
+        rig.store.hold_logs(false);
+        anyhow::Ok(())
     };
     let (tabs, ()) = tokio::try_join!(try_join_all(coming), typing)?;
     for tab in tabs {

@@ -151,44 +151,9 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "half of the first pause of the cleaner, to see that nothing is removed before it: a stopped clock, if the database were not asked meanwhile",
     },
     Frozen {
-        key: "crates/server/src/collab/tests/sockets/access.rs",
-        value: 2,
-        reason: "the pace of somebody who types, 2 ms between two lines, and a change of access 40 ms into it: the number of lines that were sent could say when",
-    },
-    Frozen {
-        key: "crates/server/src/collab/tests/sockets/crowds.rs",
-        value: 2,
-        reason: "comes again 20 and 100 ms after the server has refused a tab: the answer of the server could say when",
-    },
-    Frozen {
         key: "crates/server/src/collab/tests/sockets/greedy.rs",
-        value: 4,
-        reason: "0.5 s until all slow tabs wait, 300 ms to see that no third reader comes, and 7 s that are longer than others would wait: the rooms could count who waits",
-    },
-    Frozen {
-        key: "crates/server/src/collab/tests/sockets/import.rs",
-        value: 1,
-        reason: "asks the import again every 20 ms and starts it when it is ready: `until_some` around the status",
-    },
-    Frozen {
-        key: "crates/server/src/collab/tests/sockets/joining.rs",
         value: 2,
-        reason: "the pace of somebody who types every 5 ms, and 1 s until the others have read the log: the fake store knows when it was read",
-    },
-    Frozen {
-        key: "crates/server/src/collab/tests/sockets/slow.rs",
-        value: 1,
-        reason: "a store that refuses for 2 s of real time before the test lets it store again: the number of refusals would name the moment",
-    },
-    Frozen {
-        key: "crates/server/src/collab/tests/store.rs",
-        value: 3,
-        reason: "the fake store: a read, a save and a log that take as long as a test says, on a stopped clock in most tests",
-    },
-    Frozen {
-        key: "crates/server/src/collab/watch/tests.rs",
-        value: 1,
-        reason: "asks for the next round again after 5 ms when it is not due: on the clock of the test this is `passes`",
+        reason: "0.5 s until whoever reads too slowly waits for memory, and 7 s that are longer than others would wait, which is 5 s on the clock of the server: the rooms could count who waits for memory, and take their clock from the test",
     },
     Frozen {
         key: "crates/server/src/serve_tests.rs",

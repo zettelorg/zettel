@@ -53,8 +53,14 @@ async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     let _ana = large_page(&rig, 3).await?;
     let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
     let mut his = try_join_all(coming).await?;
-    // They all are at the point at which they wait for something, and the server would wait an hour for them.
-    tokio::time::sleep(ms(500)).await;
+    // The whole page is on its way to each of his tabs. They do not read it, and the server would wait an hour
+    // for them.
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let unread = his.len() * 3 * MIB;
+    zettel_test_support::until("the page is on its way to his tabs", async || {
+        Ok(rooms.pools.moving.taken(Owner::All) >= unread)
+    })
+    .await?;
     let others = (10..15).map(|client| rig.open(rig.pages.root, &a.admin, client));
     let others = try_join_all(others).await?;
     assert_eq!(others[0].lines().len(), 3);
@@ -79,8 +85,13 @@ async fn an_account_reads_for_two_of_its_tabs_at_a_time() -> Result<()> {
     for client in 1..=8 {
         tabs.push(join(&a.member, client).await?);
     }
-    zettel_test_support::until("two of them read", async || Ok(rig.store.readers() >= 2)).await?;
-    tokio::time::sleep(ms(300)).await;
+    // Each of them reads or waits for its turn, so nobody else comes.
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let his = rooms.budgets.catch_ups.line(a.member.id);
+    zettel_test_support::until("all of his tabs read, or wait for their turn", async || {
+        Ok(his.in_line() == tabs.len())
+    })
+    .await?;
     assert_eq!(rig.store.readers(), 2);
     tabs.push(join(&a.admin, 9).await?);
     // Somebody else does not wait for them.

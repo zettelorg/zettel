@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result};
 use futures_util::StreamExt as _;
 use reqwest::Method;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use zettel_api::{AccessLevel, EditRefusal, WorkspaceRole};
 use zettel_db::Committed;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
@@ -277,13 +278,14 @@ async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
         let rooms = rig.state.collab().rooms.as_ref();
         let watchers = &rooms.context("no rooms")?.watchers;
         // This is taken in time, and is saved only after that.
-        rig.store.decide(|_| Fate::Slow(ms(300)));
+        rig.store.decide(|_| Fate::Held);
         ana.write("on its way").await?;
         zettel_test_support::until("the save has begun", async || {
             Ok(!rig.store.calls().is_empty())
         })
         .await?;
         watchers.hear(&Committed::Resync);
+        rig.store.let_go();
         // She hears that it is, for that tells nothing of the page.
         ana.saved().await?;
         rig.store.decide(|_| Fate::Stored);
@@ -396,9 +398,10 @@ async fn nothing_that_comes_in_after_the_answer_is_stored() -> Result<()> {
         let mut ben = rig.open(page, &a.member, round + 1).await?;
         let before = rig.stored(page, |page| page.rows.len());
         let answered = AtomicBool::new(false);
+        let typed = watch::Sender::new(0_usize);
         let typing = async {
             let mut in_time = 0;
-            // On after the answer, for longer than anybody needs to look.
+            // On after the answer, with many lines more.
             let mut late = 0;
             while late < 60 {
                 if answered.load(Ordering::Relaxed) {
@@ -409,12 +412,18 @@ async fn nothing_that_comes_in_after_the_answer_is_stored() -> Result<()> {
                 ben.browser.type_line("on and on")?;
                 // He may have been told already.
                 let _ = ben.send_all().await;
-                tokio::time::sleep(ms(2)).await;
+                typed.send_replace(in_time + late);
+                // The next line as soon as the server has taken this one, or has said that it takes no more.
+                ben.until(|ben| ben.browser.unsettled() == 0 || ben.refusal().is_some())
+                    .await?;
+                // The owner gets a turn too, also when he hears nothing any more.
+                tokio::task::yield_now().await;
             }
             anyhow::Ok(in_time)
         };
         let changing = async {
-            tokio::time::sleep(ms(40)).await;
+            // In the middle of his typing.
+            typed.subscribe().wait_for(|typed| *typed >= 20).await?;
             let (method, rest, body) = everybody_may(&rig, "view");
             rig.send(&a.owner, method, &rest, body).await?;
             answered.store(true, Ordering::Relaxed);

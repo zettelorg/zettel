@@ -21,6 +21,7 @@ use zettel_db::body::{
 };
 use zettel_db::{DbError, Scope};
 use zettel_doc::engine::ClientId;
+use zettel_test_support::passes;
 
 use super::page::Page;
 use crate::collab::{BodyStore, Stored};
@@ -29,7 +30,7 @@ use crate::collab::{BodyStore, Stored};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::collab) enum Fate {
     Stored,
-    /// The same, after a while.
+    /// The same, after so much time on the clock of the test, which the test has stopped.
     Slow(Duration),
     /// The same, when [`FakeStore::let_go`] is called.
     Held,
@@ -78,8 +79,10 @@ pub(in crate::collab) struct FakeStore {
     loses_restarts: Arc<AtomicBool>,
     /// Whether what takes the place of a log is not stored.
     keeps_logs: Arc<AtomicBool>,
-    /// How long a part of the log is on its way after it was read.
-    log_lag: Arc<Mutex<Duration>>,
+    /// Whether a part of the log that was read may arrive.
+    logs: Arc<watch::Sender<bool>>,
+    /// How many parts of the log were read and have not arrived.
+    logs_on_their_way: Arc<AtomicUsize>,
     /// Reading waits while this is held back.
     reads: Arc<watch::Sender<bool>>,
     takes: Arc<Mutex<Duration>>,
@@ -89,10 +92,17 @@ pub(in crate::collab) struct FakeStore {
     readers: Arc<AtomicUsize>,
 }
 
-/// Somebody reads, until this is dropped.
-struct Reading<'a>(&'a AtomicUsize);
+/// Counts one more, until this is dropped.
+struct Counted<'a>(&'a AtomicUsize);
 
-impl Drop for Reading<'_> {
+impl<'a> Counted<'a> {
+    fn among(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for Counted<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
@@ -119,7 +129,8 @@ impl FakeStore {
             is_away: Arc::new(watch::Sender::new(false)),
             loses_restarts: Arc::default(),
             keeps_logs: Arc::default(),
-            log_lag: Arc::default(),
+            logs: Arc::new(watch::Sender::new(true)),
+            logs_on_their_way: Arc::default(),
             reads: Arc::new(watch::Sender::new(true)),
             takes: Arc::default(),
             goes_on: Arc::new(watch::Sender::new(false)),
@@ -157,15 +168,21 @@ impl FakeStore {
         self.keeps_logs.store(true, Ordering::Relaxed);
     }
 
-    pub(in crate::collab) fn delay_log(&self, lag: Duration) {
-        *self.log_lag.lock().unwrap() = lag;
+    /// A part of the log that is read from now on does not arrive before this is taken back.
+    pub(in crate::collab) fn hold_logs(&self, is_held: bool) {
+        self.logs.send_replace(!is_held);
+    }
+
+    /// How many parts of the log were read and are held.
+    pub(in crate::collab) fn logs_on_their_way(&self) -> usize {
+        self.logs_on_their_way.load(Ordering::Relaxed)
     }
 
     pub(in crate::collab) fn hold_reads(&self, is_held: bool) {
         self.reads.send_replace(!is_held);
     }
 
-    /// Everything but saving takes so long from now on.
+    /// Everything but saving takes so long from now on, on the clock of the test, which the test has stopped.
     pub(in crate::collab) fn slow_down(&self, takes: Duration) {
         *self.takes.lock().unwrap() = takes;
     }
@@ -215,13 +232,12 @@ impl FakeStore {
         body: BodyRef,
         look: impl FnOnce(&mut Page) -> T,
     ) -> Result<T, DbError> {
-        self.readers.fetch_add(1, Ordering::Relaxed);
-        let _reading = Reading(&self.readers);
+        let _reading = Counted::among(&self.readers);
         // An error would mean that the store is gone.
         let _ = self.reads.subscribe().wait_for(|may| *may).await;
         let takes = *self.takes.lock().unwrap();
         if !takes.is_zero() {
-            tokio::time::sleep(takes).await;
+            passes(takes).await;
         }
         self.reachable()?;
         Ok(self.page(body.page_id(), look))
@@ -253,7 +269,7 @@ impl FakeStore {
         match fate {
             Fate::Stored => Ok(self.store(&batches)),
             Fate::Slow(time) => {
-                tokio::time::sleep(time).await;
+                passes(time).await;
                 Ok(self.store(&batches))
             }
             Fate::Hangs => std::future::pending().await,
@@ -379,8 +395,9 @@ impl BodyStore for FakeStore {
         };
         Box::pin(async move {
             let found = self.read(body, look).await;
-            let lag = *self.log_lag.lock().unwrap();
-            tokio::time::sleep(lag).await;
+            let _on_its_way = Counted::among(&self.logs_on_their_way);
+            // An error would mean that the store is gone.
+            let _ = self.logs.subscribe().wait_for(|may| *may).await;
             found
         })
     }
