@@ -19,6 +19,7 @@ import * as encoding from "lib0/encoding";
 import * as awareness from "y-protocols/awareness";
 import * as sync from "y-protocols/sync";
 import * as Y from "yjs";
+import { besideMarks } from "./beside-marks.mjs";
 import { Client, canonical, treeOf } from "./client.mjs";
 import { block, everyBlock, random, randomEdit } from "./edits.mjs";
 import { late } from "./late.mjs";
@@ -359,3 +360,4 @@ save("messages", messages());
 
 save("late", late());
 save("written", written());
+save("beside-marks", besideMarks());

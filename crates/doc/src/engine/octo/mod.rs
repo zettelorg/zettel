@@ -180,7 +180,8 @@ impl DocEngine for OctoEngine {
 
     fn added_text(&self, update: &[u8], client: ClientId) -> Vec<AddedText> {
         let found = scan(update, self.config.limits.update_structs);
-        let added = found.map(|found| added_text(&found, &self.clocks, client));
+        let page = unseen::Before(&self.doc);
+        let added = found.map(|found| added_text(&found, &self.clocks, client, &page));
         added.unwrap_or_default()
     }
 
