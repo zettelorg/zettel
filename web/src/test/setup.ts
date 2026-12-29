@@ -1,4 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+// What draws the toasts is a file that the app fetches when it starts. Here it is at hand before
+// the first test, so that a test which says that no toast came is not just early.
+import "../ui/Toasts";
 
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
