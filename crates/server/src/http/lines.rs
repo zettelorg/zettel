@@ -77,6 +77,22 @@ mod tests {
 
     const A_MOMENT: Duration = Duration::from_millis(50);
 
+    impl Line {
+        /// How many of this key have a turn or wait for one, this handle not counted. Each of them holds the
+        /// semaphore of the key until it gives its turn back, which is also what keeps the key alive.
+        pub(crate) fn in_line(&self) -> usize {
+            Arc::strong_count(&self.own) - 1
+        }
+    }
+
+    impl<K> Lines<K> {
+        /// How many have a turn now, whatever their key. A test counts them here, so that it need not wait to
+        /// see that nobody else gets one.
+        pub(crate) fn turns_taken(&self) -> usize {
+            self.places.in_all - self.all.available_permits()
+        }
+    }
+
     #[tokio::test]
     async fn somebody_busy_does_not_make_others_wait() {
         let lines = Lines::new(Places {

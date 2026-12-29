@@ -67,6 +67,13 @@ impl SocketLimits {
 mod tests {
     use super::*;
 
+    impl SocketLimits {
+        /// How many sockets have their turn to ask the database, in all workspaces together.
+        pub(in crate::events) fn asking(&self) -> usize {
+            self.loads.turns_taken()
+        }
+    }
+
     #[test]
     fn one_account_cannot_take_every_place() {
         let limits = SocketLimits::default();

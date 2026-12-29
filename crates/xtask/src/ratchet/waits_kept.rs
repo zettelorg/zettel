@@ -191,26 +191,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "asks for the next round again after 5 ms when it is not due: on the clock of the test this is `passes`",
     },
     Frozen {
-        key: "crates/server/src/events/socket_tests/ends.rs",
-        value: 3,
-        reason: "100 ms for a socket to begin to ask the database, 500 ms for it to have looked at its session once, and 1 s in which a client answers no ping",
-    },
-    Frozen {
-        key: "crates/server/src/events/socket_tests/slow.rs",
-        value: 2,
-        reason: "100 ms for a socket to begin to ask the database, and 300 ms to see that no more of them ask: nothing says that a socket has heard an announcement",
-    },
-    Frozen {
-        key: "crates/server/src/events/socket_tests/stalled.rs",
-        value: 3,
-        reason: "100 and 50 ms for a socket to hear an announcement while it waits, and 300 ms that are longer than anybody waits for a socket: the same lack",
-    },
-    Frozen {
-        key: "crates/server/src/http/callers_tests.rs",
-        value: 2,
-        reason: "100 ms to see that nobody else reaches the handler, and 300 ms after which no request has an answer: the turns could say who waits",
-    },
-    Frozen {
         key: "crates/server/src/serve_tests.rs",
         value: 8,
         reason: "a server on a real socket with clients that are silent, slow or do not read, for longer than its limits: the limits are short for the test, and the time is real",

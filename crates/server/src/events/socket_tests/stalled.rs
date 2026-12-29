@@ -50,8 +50,8 @@ async fn what_happens_during_a_check_is_told_after_it() -> Result<()> {
     let meanwhile = async {
         rig.until_locks("sessions", "false", 1).await?;
         rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
-        // Long enough for the socket to hear it, while it still waits.
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        // The socket hears it while it still waits.
+        rig.heard().await?;
         rig.release().await
     };
     rig.while_locked("sessions", meanwhile).await?;
@@ -70,13 +70,21 @@ async fn a_new_password_is_no_sign_out_however_it_is_noticed() -> Result<()> {
     let mut new = rig.connect(&rig.world.a.member).await?;
     rig.hooks.upgraded.acquire_many(2).await?.forget();
     let renewed = renew(&rig).await?;
-    // For the open one, the announcement comes only after it has looked for its session.
-    rig.announce(vec![ACCESS_CHANGED]);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // For the open one, the announcement comes only after it has looked for its session: the look is held at
+    // the door, and let through.
+    let looked = async {
+        rig.announce(vec![ACCESS_CHANGED]);
+        rig.until_locks("sessions", "false", 1).await?;
+        rig.release().await?;
+        zettel_test_support::until("the look is over", async || {
+            Ok(rig.locks("sessions", "false").await? == 0)
+        })
+        .await
+    };
+    rig.while_locked("sessions", looked).await?;
     rig.announce_all(renewed);
     client.ends_with(1012).await?;
-    // The other was held back between the upgrade and its first step, for longer than anybody waits.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The other was held back between the upgrade and its first step. What was announced meanwhile waits for it.
     drop(held);
     new.ends_with(1012).await?;
     rig.close().await
