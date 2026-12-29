@@ -19,8 +19,35 @@ so that nothing with a script of its own is beside what you type ([embeds.md](em
 
 ## On a public page
 
-Somebody who reads a page by a public link, without an account, sees the source of a block as code. Nothing of it is drawn for them. A diagram
-is its source there, too.
+Somebody who reads a page by a public link, without an account, sees a block as you see it: what it shows, in the same box with the word
+"HTML" over it. A diagram is its picture there, too. Nobody can change a block there, or look at its source.
+
+A diagram is drawn by the browser of whoever reads it, beside the page and never in it, so the page answers while a diagram is drawn. A
+source can be written so that drawing it takes minutes. Such a diagram is given up after a few seconds: the reader sees its source and the
+line "This diagram takes too long to draw.", and the diagrams after it are drawn as usual. That is the same in the editor.
+
+Code gets its colours in the same way on a public page and in an older version: beside the page. It is there at once, as it was typed, and its
+colours come a moment later. Code that takes too long to read, or that would be many thousands of coloured pieces, stays as it was typed, and
+nothing is said about it: all of it is there. The editor still colours such code for whoever writes it, so a reader can see a block plain
+that its writer sees in colours.
+
+An older version of a page shows both in the same way. Where it is compared with another version, a block or a diagram that is not the same in
+both is its source, before and after, so that you see what changed in it. A button under each shows what it shows.
+
+The same rules hold for such a reader, whether they have an account on this server or not, and whether they are signed in or not:
+
+- Nothing in the block runs.
+- It cannot read or change the page around it, and it cannot tell who reads it. It gets neither the session of a reader who is signed in nor
+  anything that the browser keeps for this server.
+- It asks the network for nothing: no picture or font of another site, and none of this server.
+- A link in it leads nowhere, and a form in it is sent to nobody. No press in it takes the reader to another page.
+- The keys go into it only after the reader has pressed the button that lies over it, and Escape leads back.
+
+One thing is true on a public page as everywhere, and matters more there. Inside its box a block can look like anything, also like a form of this
+site that asks for a password, and on a public page that is the box of a stranger under the address of your server. What a reader types into
+such a form stays in the box and is gone with the page: the form cannot be sent, nothing in the block can read what was typed, and nothing can
+carry it out. What the form can do is ask in words, for a password to be sent somewhere else, or for a number to be called. Over every public
+page stands that somebody shared it and that they wrote it, not this site, and over the box stands "HTML".
 
 ## Never type a password into one
 

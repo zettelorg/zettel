@@ -1,6 +1,5 @@
 import { showToast } from "@/ui";
-
-import { addressOf, type Drawing } from "./draw";
+import { addressOf, type Drawing } from "@/ui/shown/diagram";
 
 /** Twice as many dots as the picture is large, for a screen with fine ones, and no more than fit. */
 const SCALE = 2;

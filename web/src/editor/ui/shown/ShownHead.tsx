@@ -1,7 +1,8 @@
 import { type LucideIcon, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button, Icon, IconButton, Menu } from "@/ui";
+import { Button, IconButton, Menu } from "@/ui";
+import { Head as Bar } from "@/ui/shown/Head";
 
 import { indexAt } from "../../flat/model";
 import { CopyCode } from "../code/CopyCode";
@@ -84,22 +85,18 @@ export interface HeadProps {
   children: ReactNode;
 }
 
-/** What stands above what a block shows, whatever it shows: its kind, in words of ours, and its menu. */
+/**
+ * What stands above what a block shows in the editor, whatever it shows: its kind, in words of ours,
+ * and its menu. The head itself is the one that a reader of a page has too (`ui/shown/Head.tsx`).
+ */
 export function Head({ icon, label, status, tools, children }: HeadProps) {
   return (
-    <div className="blk-shown-head">
-      <span className="mr-auto flex min-w-0 items-center gap-1.5 text-xs">
-        <Icon icon={icon} size="sm" />
-        <span className="shrink-0">{label}</span>
-        <span role="status" className="truncate">
-          {status}
-        </span>
-      </span>
+    <Bar icon={icon} label={label} status={status}>
       {tools}
       <Menu align="end" trigger={<IconButton icon={Ellipsis} label={`${label} actions`} />}>
         {children}
       </Menu>
-    </div>
+    </Bar>
   );
 }
 

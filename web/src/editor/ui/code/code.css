@@ -1,6 +1,5 @@
-/* A block of code, in the design "Still": a sunken fill, no line around it, and few colours. Each is
-   a token with a contrast of at least 4.5 to 1 on that fill in both themes; the least is `--ok` in
-   the light one, with 4.75. */
+/* A block of code, in the design "Still": a sunken fill, no line around it, and few colours, which
+   are in `ui/shown/code/tokens.css`. */
 @layer components {
   .ProseMirror > .blk[data-block="codeBlock"] {
     display: block;
@@ -58,54 +57,5 @@
     border-radius: 0;
     background: none;
     font: inherit;
-  }
-
-  .tok-keyword {
-    color: var(--accent-text);
-  }
-
-  .tok-string {
-    color: var(--warn);
-  }
-
-  .tok-comment {
-    color: var(--ink-muted);
-    font-style: italic;
-  }
-
-  .tok-number {
-    color: var(--tag-rose-ink);
-  }
-
-  .tok-title {
-    color: var(--tag-blue-ink);
-  }
-
-  .tok-type {
-    color: var(--ok);
-  }
-
-  .tok-attr {
-    color: var(--tag-violet-ink);
-  }
-
-  .tok-meta {
-    color: var(--ink-muted);
-  }
-
-  .tok-added {
-    color: var(--ok);
-  }
-
-  .tok-removed {
-    color: var(--danger);
-  }
-
-  .tok-strong {
-    font-weight: 650;
-  }
-
-  .tok-emphasis {
-    font-style: italic;
   }
 }
