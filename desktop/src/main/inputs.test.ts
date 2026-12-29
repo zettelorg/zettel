@@ -113,6 +113,29 @@ describe("the inputs of a window", () => {
     }
   });
 
+  it("forget the link of a press that the browser took back, and leave the press to the page", () => {
+    const inputs = new Inputs();
+    // A finger went down on a link and scrolled the page: nobody follows that link.
+    pressOnPage(inputs, PRESSED);
+    inputs.tookBack();
+    expect(inputs.lets(PRESSED, "unknown")).toBe(false);
+    expect(inputs.lets(PRESSED, "frame")).toBe(false);
+    expect([inputs.lets(ANY, "page"), inputs.lets(ANY, "page")]).toEqual([true, false]);
+  });
+
+  it("make no press of the word that one was taken back", () => {
+    const none = new Inputs();
+    none.tookBack();
+    expect(none.lets(ANY, "page")).toBe(false);
+    // A press that no page has spoken for is not the page's by this word either.
+    const seen = new Inputs();
+    seen.saw();
+    seen.tookBack();
+    expect(seen.lets(ANY, "page")).toBe(false);
+    seen.onPage(PRESSED);
+    expect(seen.lets(PRESSED, "unknown")).toBe(true);
+  });
+
   it("end a press that nothing used when the window shows another page", () => {
     const inputs = new Inputs();
     pressOnPage(inputs, PRESSED);

@@ -23,7 +23,18 @@ import {
   windowAt,
   World,
 } from "./support/app.ts";
-import { begun, followIn, frameIn, goTo, PLAYER, sentOn, tap, watch } from "./support/person.ts";
+import {
+  begun,
+  finger,
+  followIn,
+  frameIn,
+  goTo,
+  PLAYER,
+  sendWindow,
+  sentOn,
+  tap,
+  watch,
+} from "./support/person.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -170,6 +181,39 @@ test("a press ends with its page, and with the next press, wherever that one is"
   expect(await opened(app)).toEqual([]);
 });
 
+test("a finger that goes down on a link and scrolls the page leaves that link to nobody", async () => {
+  const [server, other] = [await world.server(), await world.server()];
+  const app = await world.start(await dataWith([server.origin]), [NAMED]);
+  const page = await windowAt(app, server.origin);
+  const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`, PLAYER);
+  const under = "https://example.org/under-the-finger";
+  const link = await linkOn(page, under, "_blank");
+  // Room to scroll in, below the link.
+  await page.evaluate(() => {
+    const tall = document.createElement("div");
+    tall.style.height = "4000px";
+    document.body.append(tall);
+  });
+  const at = await placeOf(page, link);
+  const before = await page.evaluate(() => window.scrollY);
+
+  // Down on the link, up the screen, and off: the browser takes the finger to scroll, and taps nothing.
+  const up = (by: number): typeof at => ({ x: at.x, y: at.y - by });
+  await finger(page, [at, up(60), up(120), up(180), up(240)]);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
+  // What the page said of that finger has arrived when this count has.
+  await handsOver(app, page, [], 1);
+
+  // A frame that nobody pressed asks for a window at the link that the finger began on.
+  await asksFor(frame, [under]);
+  await handsOver(app, page, [], 2);
+  expect(await opened(app)).toEqual([]);
+
+  // The finger was on the page all the same, and the page may send one address for it.
+  await handsOver(app, page, ["https://example.org/of-the-page"], 3);
+  expect(await opened(app)).toEqual(["https://example.org/of-the-page"]);
+});
+
 test("a page that sends its window to another place by itself opens nothing", async () => {
   const server = await world.server();
   const app = await world.start(await dataWith([server.origin]));
@@ -191,17 +235,12 @@ test("the server is told who asked for a page that a frame sent the window to", 
   const page = await windowAt(app, server.origin);
   await watch(app);
   const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`);
-  const inFrame = frame.locator(":root");
-  const sendsWindowTo = (address: string): Promise<void> =>
-    inFrame.evaluate((_root, target) => {
-      if (window.top !== null) window.top.location.href = target;
-    }, address);
 
   // A frame that sends the whole window to another place has nothing of what was pressed on the page.
   // The browser lets a frame of another site try that only once somebody has pressed something in it.
   await tap(page, frame);
   await tap(page);
-  await sendsWindowTo("https://example.org/whole-window");
+  await sendWindow(frame, "https://example.org/whole-window");
   await expect.poll(() => begun(app)).toEqual(["https://example.org/whole-window"]);
   expect(await opened(app)).toEqual([]);
 
@@ -209,7 +248,7 @@ test("the server is told who asked for a page that a frame sent the window to", 
   await asksFor(frame, [`${server.origin}/w/in-a-window`]);
 
   // The frame sends the whole window there. The browser goes on with that itself, and says who began it.
-  await sendsWindowTo(`${server.origin}/w/chosen`);
+  await sendWindow(frame, `${server.origin}/w/chosen`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /w/chosen");
   const asked = server.asked.filter(({ path }) => path.startsWith("/w/"));
   // Not as by the person, and without the cookie that is for the server's own pages alone.
@@ -233,9 +272,7 @@ test("a navigation that a frame began and the server sent on is the frame's, and
   // press is there, unused, when the frame sends the window to a page of the server that sends it on.
   await tap(page, frame);
   await tap(page);
-  await frame.locator(":root").evaluate((_root, target) => {
-    if (window.top !== null) window.top.location.href = target;
-  }, `${server.origin}/away`);
+  await sendWindow(frame, `${server.origin}/away`);
   await expect.poll(() => sentOn(app)).toEqual([ELSEWHERE]);
   expect(await opened(app)).toEqual([]);
   expect(page.url()).toBe(`${server.origin}/`);

@@ -60,6 +60,12 @@ export function listenToPages(shell: ForPages): void {
       windowPage(senderOf(event))?.inputs.onPage(readLink(sent));
     }),
   );
+  ipcMain.on(
+    CHANNELS.tookBack,
+    safely("a press that was taken back", (event) => {
+      windowPage(senderOf(event))?.inputs.tookBack();
+    }),
+  );
 }
 
 const asText = (sent: unknown): string => (typeof sent === "string" ? sent : "");

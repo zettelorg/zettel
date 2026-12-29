@@ -26,7 +26,7 @@ import {
 import { isOwnPage } from "../shared/own.ts";
 import { HEARD } from "../shared/presses.ts";
 
-import { pressedOn } from "./presses.ts";
+import { pressedOn, takenBackOn } from "./presses.ts";
 
 function given(name: string): string | null {
   const argument = process.argv.find((candidate) => candidate.startsWith(name));
@@ -68,8 +68,9 @@ if (here.top) {
   const tell = (event: Event): void => {
     const pressed = pressedOn(event);
     if (pressed !== null) ipcRenderer.send(CHANNELS.pressed, pressed.link);
+    else if (takenBackOn(event)) ipcRenderer.send(CHANNELS.tookBack);
   };
-  for (const press of HEARD) window.addEventListener(press, tell, { capture: true });
+  for (const heard of HEARD) window.addEventListener(heard, tell, { capture: true });
 }
 
 if (origin !== null && version !== null && isOwnPage(here, origin)) {

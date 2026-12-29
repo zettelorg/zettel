@@ -8,6 +8,10 @@
  *
  * This is the one table of it. A way to press that only one of the two knew would be a press that never
  * counts, or one that waits for somebody to claim it.
+ *
+ * The main process is told of a press by three events of a window (`main/guard.ts`), and not every press
+ * comes by each of them. A finger comes by one alone, which was not seen to tell of what happens inside a
+ * frame of another site: a finger there may be a press that this process never sees.
  */
 
 /** What the page hears: a pointer of one kind going down, or a key. */
@@ -42,13 +46,43 @@ export function isSeen(type: string): boolean {
   return ALL.some(({ seen }) => seen.includes(type));
 }
 
-/** The events of a document that the page has to listen for. */
-export const HEARD: readonly Heard["event"][] = [...new Set(ALL.map(({ heard }) => heard.event))];
+/**
+ * What the page hears when a press that it heard in one of these ways is taken back: the browser takes a
+ * pointer for itself after it went down, to scroll, to zoom or to drag what is under it, and no click
+ * comes of that press. A key is not taken back.
+ *
+ * The link that the pointer went down on is then nobody's to follow, and the page says so
+ * (`main/inputs.ts`, `tookBack`). Of this the page is the one witness: its word alone is taken, since all
+ * that it can do with it is give a link up.
+ */
+export const TAKEN_BACK = { pointerdown: "pointercancel", keydown: null } as const satisfies Record<
+  Heard["event"],
+  string | null
+>;
+
+/** The events of a document that the page has to listen for: the presses, and what takes one back. */
+export const HEARD: readonly string[] = [
+  ...new Set(
+    ALL.flatMap(({ heard }) => [heard.event, TAKEN_BACK[heard.event]]).filter(
+      (event) => event !== null,
+    ),
+  ),
+];
 
 /** Whether an event of a document is one of the ways: for a pointer, `pointer` is its kind. */
 export function isHeard(event: string, pointer: string | undefined): boolean {
   return ALL.some(
     ({ heard }) =>
       heard.event === event && (heard.event === "keydown" || heard.pointer === pointer),
+  );
+}
+
+/** Whether an event of a document says that the press of a pointer of this kind was taken back. */
+export function isTakenBack(event: string, pointer: string | undefined): boolean {
+  return ALL.some(
+    ({ heard }) =>
+      heard.event === "pointerdown" &&
+      TAKEN_BACK[heard.event] === event &&
+      heard.pointer === pointer,
   );
 }

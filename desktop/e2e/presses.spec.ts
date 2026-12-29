@@ -8,7 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { WayName } from "../src/shared/presses.ts";
 
 import { dataWith, linkOn, opened, placeOf, windowAt, World } from "./support/app.ts";
-import { tap } from "./support/person.ts";
+import { finger, tap } from "./support/person.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -35,12 +35,7 @@ const FOLLOWS: Record<WayName, (page: Page, link: string) => Promise<void>> = {
   },
   // A finger goes down and up at one place. The browser makes the tap of it afterwards.
   finger: async (page, link) => {
-    const at = await placeOf(page, link);
-    const point = { x: Math.round(at.x), y: Math.round(at.y) };
-    await input(page, async (to) => {
-      await to.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-      await to.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    });
+    await finger(page, [await placeOf(page, link)]);
   },
   pen: async (page, link) => {
     const at = await placeOf(page, link);

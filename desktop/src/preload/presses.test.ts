@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pressedOn, type Pressing } from "./presses.ts";
+import { pressedOn, takenBackOn, type Pressing } from "./presses.ts";
 
 /** A link of HTML as the browser hands it to a script: its tag in capitals, its address resolved. */
 const link = (href: string): object => ({ tagName: "A", href });
@@ -71,5 +71,30 @@ describe("what a page tells of a press", () => {
     ["a pointer of no kind that is known", pointer(ON_A_LINK, { pointerType: "wand" })],
   ])("is nothing for %s", (_what, event) => {
     expect(pressedOn(event)).toBeNull();
+  });
+});
+
+describe("what a page tells of a press that the browser took back", () => {
+  it.each(["mouse", "touch", "pen"])("is that it was, for a %s", (pointerType) => {
+    expect(takenBackOn(pointer(ON_A_LINK, { type: "pointercancel", pointerType }))).toBe(true);
+  });
+
+  it.each<[string, Pressing]>([
+    ["an event that a page made itself", pointer([], { type: "pointercancel", isTrusted: false })],
+    [
+      "a pointer of no kind that is known",
+      pointer([], { type: "pointercancel", pointerType: "wand" }),
+    ],
+    ["a pointer that goes down", pointer(ON_A_LINK)],
+    ["a pointer that goes up", pointer(ON_A_LINK, { type: "pointerup" })],
+    ["a key", key("Escape", ON_A_LINK)],
+  ])("is nothing for %s", (_what, event) => {
+    expect(takenBackOn(event)).toBe(false);
+  });
+
+  it("is no press", () => {
+    expect(
+      pressedOn(pointer(ON_A_LINK, { type: "pointercancel", pointerType: "touch" })),
+    ).toBeNull();
   });
 });

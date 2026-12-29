@@ -196,9 +196,11 @@ Besides that:
   pressed on the page of the window itself: one press or one key, one address. A press is a button of the mouse, a
   finger or a pen that goes down, or a key, and a link opens at the first of them. A page that asks by itself opens
   nothing, and one that asks a hundred times after a press opens one tab. A press that opened nothing is over with
-  the next one, wherever in the window that one is, and when the window shows another page: no page gets what was
-  pressed on the one before it. A link to a file, or to anything that is not `http`, `https` or `mailto`, does
-  nothing.
+  the next press of the mouse or of a key, wherever in the window that one is, with the next finger on the page,
+  and when the window shows another page: no page gets what was pressed on the one before it. A finger inside a
+  frame of another site may be a press that the app does not see, and then it ends nothing. A finger that goes
+  down on a link and then scrolls or zooms the page follows no link, and neither does a link that is dragged
+  away. A link to a file, or to anything that is not `http`, `https` or `mailto`, does nothing.
 - **A press inside a frame opens nothing.** A frame in a page is another site's, such as the player of a video.
   What you press inside it is the frame's and not the page's, and the app opens no address for it: not a link of
   the player, and not what its scripts ask for. For the same reason a new tab or window opens only at the very

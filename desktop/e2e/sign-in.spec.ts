@@ -12,6 +12,7 @@ import {
   frameIn,
   goTo,
   left,
+  sendWindow,
   START,
   tap,
   titles,
@@ -153,11 +154,11 @@ test("a frame cannot use the word that the server gave its page", async () => {
   const app = await world.start(await dataWith([server.origin]));
   const page = await windowAt(app, server.origin);
   const own = await frameIn(page, "own", `${server.origin}/inner`);
+  await watch(app);
 
   await beginSignIn(page);
-  await own.locator(":root").evaluate((_root, address) => {
-    if (window.top !== null) window.top.location.href = address;
-  }, `${provider.origin}/for-a-frame`);
+  await sendWindow(own, `${provider.origin}/for-a-frame`);
+  await expect.poll(() => begun(app)).toEqual([`${provider.origin}/for-a-frame`]);
   // The page's own navigation is still the one that the server answered, and comes after the frame's.
   await goTo(page, `${provider.origin}/sign-in`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");

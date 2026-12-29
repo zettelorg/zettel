@@ -45,6 +45,31 @@ export async function tap(page: Page, frame?: FrameLocator): Promise<void> {
 }
 
 /**
+ * A finger goes down at the first place, moves along the others and is lifted where it ends, as the
+ * browser's own tools send one. At one place alone it is a tap. A finger that moves scrolls the page, and
+ * no tap comes of it.
+ */
+export async function finger(
+  page: Page,
+  along: readonly [{ x: number; y: number }, ...{ x: number; y: number }[]],
+): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  const at = ({ x, y }: { x: number; y: number }): { x: number; y: number }[] => [
+    { x: Math.round(x), y: Math.round(y) },
+  ];
+  try {
+    const [down, ...moves] = along;
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(down) });
+    for (const move of moves) {
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(move) });
+    }
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await session.detach();
+  }
+}
+
+/**
  * Presses something whose press takes its own window away, and waits for the window to be gone: "Done" in
  * quick capture, which closes its window, or a server on the screen that chooses one, which the window of
  * that server takes the place of.
@@ -130,6 +155,24 @@ export async function followIn(page: Page, frame: FrameLocator, address: string)
   const box = await link.boundingBox();
   if (box === null) throw new Error("the frame shows no link");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/**
+ * A frame sends the whole window to another address, by a script of its own. It does so once it has
+ * answered here, and not before: where the window does go, the frame is gone with the page that it was
+ * in, and a frame that is gone answers nothing. Asked to go and to answer at once, it sometimes was gone
+ * first ("Frame was detached"). The timer waits for no time: it only lets the answer leave before the
+ * frame goes.
+ *
+ * So this is over when the frame has been told. Whoever calls waits for what they mean: the page that
+ * the window shows then, or the navigation that the app was asked about.
+ */
+export async function sendWindow(frame: FrameLocator, address: string): Promise<void> {
+  await frame.locator(":root").evaluate((_root, target) => {
+    setTimeout(() => {
+      if (window.top !== null) window.top.location.href = target;
+    });
+  }, address);
 }
 
 /**

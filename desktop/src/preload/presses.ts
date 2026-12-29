@@ -9,7 +9,7 @@
  *
  * Which events are a press is said once, for this script and for the main process: `shared/presses.ts`.
  */
-import { isHeard } from "../shared/presses.ts";
+import { isHeard, isTakenBack } from "../shared/presses.ts";
 
 /** What is asked of an event of the browser to know what was pressed. */
 export interface Pressing {
@@ -56,4 +56,12 @@ export function pressedOn(event: Pressing): Pressed | null {
   if (!event.isTrusted || event.repeat === true) return null;
   if (!isHeard(event.type, event.pointerType)) return null;
   return { link: follows(event) ? linkAt(event) : null };
+}
+
+/**
+ * Whether an event says that the browser took a press back from the page: a finger that scrolls, a link
+ * that is dragged. The link under that press is not followed.
+ */
+export function takenBackOn(event: Pressing): boolean {
+  return event.isTrusted && isTakenBack(event.type, event.pointerType);
 }

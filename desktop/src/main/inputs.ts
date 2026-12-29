@@ -11,7 +11,8 @@
  * a press, for every way to press, is one table (`shared/presses.ts`).
  *
  * There is one press at most, the last one. The next press that this process sees ends it, whoever that
- * press was on, and so does a new page in the window. Nothing here asks what time it is.
+ * press was on, and so does a new page in the window. A press that the browser takes back from the page,
+ * as when a finger scrolls, keeps no link. Nothing here asks what time it is.
  */
 import type { ExternalLink } from "../shared/links.ts";
 import { isSeen } from "../shared/presses.ts";
@@ -70,6 +71,15 @@ export class Inputs {
    */
   onPage(link: ExternalLink | null): void {
     if (this.#last.kind === "seen") this.#last = { kind: "pressed", link };
+  }
+
+  /**
+   * The page says that the browser took its press back, to scroll or to drag: no click comes of it. The
+   * press stays the page's, and the link that it was on is nobody's to follow. This takes a link away and
+   * gives nothing, so the page is believed without a second witness.
+   */
+  tookBack(): void {
+    if (this.#last.kind === "pressed") this.#last = { kind: "pressed", link: null };
   }
 
   /** The window shows another page now. A press on the page before it is nothing to this one. */

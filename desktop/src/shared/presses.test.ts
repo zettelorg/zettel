@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { HEARD, isHeard, isSeen, WAYS, type Way } from "./presses.ts";
+import { HEARD, isHeard, isSeen, isTakenBack, TAKEN_BACK, WAYS, type Way } from "./presses.ts";
 
 const ROWS: readonly (readonly [string, Way])[] = Object.entries(WAYS);
 
@@ -15,8 +15,31 @@ describe("the ways to press something", () => {
     expect(isHeard(heard.event, heard.event === "keydown" ? undefined : heard.pointer)).toBe(true);
   });
 
-  it("are heard as two events of a document, and no more", () => {
-    expect(HEARD).toEqual(["pointerdown", "keydown"]);
+  it("are heard as two events of a document, and a third takes a pointer's press back", () => {
+    expect(HEARD).toEqual(["pointerdown", "pointercancel", "keydown"]);
+    expect(TAKEN_BACK).toEqual({ pointerdown: "pointercancel", keydown: null });
+  });
+
+  it.each(ROWS)("%s: its press is taken back by the event of its row, if by any", (_name, way) => {
+    const { heard } = way;
+    if (heard.event === "keydown") {
+      expect(isTakenBack("keydown", undefined)).toBe(false);
+      return;
+    }
+    expect(isTakenBack("pointercancel", heard.pointer)).toBe(true);
+    // The press itself takes nothing back.
+    expect(isTakenBack(heard.event, heard.pointer)).toBe(false);
+  });
+
+  it.each<[string, string | undefined]>([
+    ["pointercancel", "wand"],
+    ["pointercancel", undefined],
+    ["pointerup", "touch"],
+    ["pointerleave", "mouse"],
+    ["touchcancel", undefined],
+    ["keyup", undefined],
+  ])("have no press taken back by %s of %s", (event, pointer) => {
+    expect(isTakenBack(event, pointer)).toBe(false);
   });
 
   it.each([
