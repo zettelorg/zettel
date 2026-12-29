@@ -173,9 +173,8 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "assistant/usage.rs: settle_ai_usage",
         // The bytes of a file on its way, or of one that is gone. They count for nothing before
         // `finish_upload`, which is the change and has its name.
-        "files/dropped.rs: delete_dropped_chunks",
         "files/incoming.rs: give_up",
-        "files/pg_chunks.rs: delete",
+        "files/pg_chunks.rs: delete_part",
         "files/pg_chunks.rs: insert",
         // The server at its start, before anybody can ask it for something.
         "identity/setup.rs: replace_setup_token",
