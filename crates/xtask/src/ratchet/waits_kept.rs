@@ -182,18 +182,13 @@ pub(super) const OWED: &[Frozen] = &[
     },
     Frozen {
         key: "crates/server/src/collab/tests/sockets/access.rs",
-        value: 3,
-        reason: "a block that holds a table and looks every 10 ms, which the door can do; the pace of somebody who types, and a change of access 40 ms into it",
+        value: 2,
+        reason: "the pace of somebody who types, 2 ms between two lines, and a change of access 40 ms into it: the number of lines that were sent could say when",
     },
     Frozen {
         key: "crates/server/src/collab/tests/sockets/crowds.rs",
         value: 2,
         reason: "comes again 20 and 100 ms after the server has refused a tab: the answer of the server could say when",
-    },
-    Frozen {
-        key: "crates/server/src/collab/tests/sockets/fairness.rs",
-        value: 1,
-        reason: "a block that holds the lock of a workspace and looks every 10 ms for a setting: the door",
     },
     Frozen {
         key: "crates/server/src/collab/tests/sockets/greedy.rs",
@@ -231,11 +226,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "100 ms for a socket to begin to ask the database, 500 ms for it to have looked at its session once, and 1 s in which a client answers no ping",
     },
     Frozen {
-        key: "crates/server/src/events/socket_tests/mod.rs",
-        value: 1,
-        reason: "a block that holds a table and looks every 10 ms for a group called done: the door",
-    },
-    Frozen {
         key: "crates/server/src/events/socket_tests/slow.rs",
         value: 2,
         reason: "100 ms for a socket to begin to ask the database, and 300 ms to see that no more of them ask: nothing says that a socket has heard an announcement",
@@ -249,11 +239,6 @@ pub(super) const OWED: &[Frozen] = &[
         key: "crates/server/src/http/callers_tests.rs",
         value: 2,
         reason: "100 ms to see that nobody else reaches the handler, and 300 ms after which no request has an answer: the turns could say who waits",
-    },
-    Frozen {
-        key: "crates/server/src/imports/run_tests.rs",
-        value: 1,
-        reason: "a block looks every 5 ms for the reader that waits for its lock, and lets it go then: `until_waiting` beside the lock",
     },
     Frozen {
         key: "crates/server/src/serve_tests.rs",
@@ -272,23 +257,8 @@ pub(super) const OWED: &[Frozen] = &[
     },
     Frozen {
         key: "crates/server/tests/http/http_rules/once.rs",
-        value: 4,
-        reason: "statements that hold a row for 1 s and 1.5 s, and requests 200 and 300 ms into them: the door, and `until_waiting`",
-    },
-    Frozen {
-        key: "crates/server/tests/http/http_rules/time_limit.rs",
-        value: 3,
-        reason: "a statement that locks an account for 2 s, a request 300 ms into it, and 300 ms to see that the change does not come later",
-    },
-    Frozen {
-        key: "crates/server/tests/http/imports/running.rs",
-        value: 1,
-        reason: "a block looks every 5 ms for the reader that waits for its lock: `until_waiting` beside the lock",
-    },
-    Frozen {
-        key: "crates/server/tests/http/mcp/activity.rs",
-        value: 3,
-        reason: "a block that holds a lock and looks every 10 ms, 100 ms for a line that may come last, and 0.5 s to see that nothing was done: `App::apart` and `settled`",
+        value: 2,
+        reason: "0.8 s and 1.2 s between a request and the end of what keeps its page from being saved or opened: the request waits there without a lock, and nothing outside the server says that it has come so far",
     },
     Frozen {
         key: "crates/server/tests/http/search/mod.rs",
