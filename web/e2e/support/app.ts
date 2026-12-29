@@ -235,15 +235,23 @@ export async function expectWorkspaces(page: Page, names: readonly string[]): Pr
 }
 
 /**
- * Sets the server up with its first account and workspace, and opens the app signed in. It works
- * once in each spec file. A spec about the setup screen opens `/setup#<SETUP_TOKEN>` itself.
+ * Sets the server up with its first account and workspace, and signs the page in as that account,
+ * without opening the app. It works once in each spec file.
  */
-export async function claim(page: Page, person: Person, workspace: string): Promise<void> {
+export async function setUp(page: Page, person: Person, workspace: string): Promise<void> {
   const token = process.env["SETUP_TOKEN"] ?? "";
   if (token === "") throw new Error("the server printed no setup link when it started");
   const { name, email, password } = person;
   const data = { token, email, display_name: name, password, workspace_name: workspace };
   await post(page, "/api/setup", data);
+}
+
+/**
+ * Sets the server up with its first account and workspace, and opens the app signed in. It works
+ * once in each spec file. A spec about the setup screen opens `/setup#<SETUP_TOKEN>` itself.
+ */
+export async function claim(page: Page, person: Person, workspace: string): Promise<void> {
+  await setUp(page, person, workspace);
   await page.goto("/");
 }
 
