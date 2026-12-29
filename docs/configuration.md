@@ -1166,14 +1166,21 @@ It ends with 0 if all is well, with 1 if something is damaged, and with 2 if it 
 
 ### `zettel migrate`
 
-Brings the database up to date, as each start of the server does, and does not start one. It is for a backup of an older version, before `zettel verify` looks at it. Stop the
-server before you do this to its own database.
+Brings the database up to date, as each start of the server does, and does not start one. It is for a backup of an older version, before `zettel verify` looks at it. An update
+does not need it: the new version does the same when it starts.
 
 ```sh
 docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel migrate
 ```
 
 It says `The database is up to date.`
+
+It changes nothing in the database of a server that runs. A server holds a lock for as long as it runs, and this command asks for the same lock before it does anything. It waits
+up to 30 seconds for a server that is stopping. If the server goes on, it ends with 1, the database is as it was, and it says:
+
+```text
+Error: a Zettel server is running on this database, and its tables must not change under it. Stop it first. An update needs no more than that: the new version brings the database up to date when it starts
+```
 
 ### `zettel health`
 

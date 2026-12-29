@@ -29,6 +29,50 @@ async fn whoever_starts_a_second_one_is_told_and_the_first_goes_on() -> Result<(
     stage.end().await
 }
 
+/// How many migrations are applied, and which start of a server may write.
+const TABLES_AND_WRITER: &str =
+    "SELECT (SELECT count(*) FROM _sqlx_migrations) || ' applied, and may write: ' ||
+                                        (SELECT epoch::text FROM server_writer)";
+
+/// `zettel migrate` changes the tables, as the start of a server does. So it asks for the same lock, waits as
+/// long, and is told in words of its own.
+#[tokio::test]
+async fn whoever_migrates_beside_a_server_is_told_and_changes_nothing() -> Result<()> {
+    let stage = Stage::new().await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    let before = stage.db.texts(TABLES_AND_WRITER, &[]).await?;
+    let settings = Settings::new(&stage.db.url())?;
+    let mut migrating = settings.begin(&["migrate"])?;
+    migrating.says("waiting for another server").await?;
+    migrating.says("a Zettel server is running").await?;
+    assert_eq!(migrating.ends().await?.code(), Some(1));
+    let log = migrating.log();
+    let said = log.lines().find(|line| line.starts_with("Error: "));
+    let reference = include_str!("../../../../docs/configuration.md");
+    assert!(reference.contains(said.context("no reason")?), "{log}");
+    assert!(
+        log.contains("Stop it first") && !log.contains("up to date."),
+        "{log}"
+    );
+    assert_eq!(stage.db.texts(TABLES_AND_WRITER, &[]).await?, before);
+    // The server has noticed nothing.
+    owner
+        .write_page(stage.pages.team.top(), "Still here")
+        .await?;
+
+    // Once the server has stopped, the same command goes through. Whoever started before may not write then.
+    let Stage { server, db, .. } = stage;
+    server.stop().await?;
+    let migrated = settings.run(&["migrate"]).await?;
+    assert_eq!(migrated.code, 0, "{migrated:?}");
+    assert_eq!(migrated.printed(), "The database is up to date.\n");
+    assert_ne!(db.texts(TABLES_AND_WRITER, &[]).await?, before);
+    // The lock is free again: a server starts at once.
+    let next = settings.start().await?;
+    next.stop().await?;
+    db.close().await
+}
+
 /// It is there already and waits. When the first one dies, nobody has to do anything.
 #[tokio::test]
 async fn the_next_one_takes_over_from_one_that_dies() -> Result<()> {

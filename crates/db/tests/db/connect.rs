@@ -1,7 +1,8 @@
 //! What the server does when it starts.
 
 use anyhow::{Context as _, Result};
-use zettel_db::{SecretHash, SetupState, Walk, connect_and_migrate, connect_to_inspect};
+use zettel_db::body::migrate;
+use zettel_db::{SecretHash, SetupState, Walk, connect_to_change, connect_to_inspect};
 use zettel_test_support::TestDb;
 
 #[tokio::test]
@@ -10,11 +11,13 @@ async fn an_empty_database_is_brought_up_to_date() -> Result<()> {
     sqlx::raw_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
         .execute(test_db.pool())
         .await?;
-    let db = connect_and_migrate(&test_db.url()).await?;
+    migrate(&test_db.url()).await?;
+    let db = connect_to_change(&test_db.url()).await?;
     assert_eq!(db.setup_state().await?, SetupState::Unclaimed);
     db.close().await;
-    // The second start has nothing to do.
-    let again = connect_and_migrate(&test_db.url()).await?;
+    // The second time there is nothing to do.
+    migrate(&test_db.url()).await?;
+    let again = connect_to_change(&test_db.url()).await?;
     again.ping().await?;
     again.close().await;
     test_db.close().await
@@ -22,7 +25,7 @@ async fn an_empty_database_is_brought_up_to_date() -> Result<()> {
 
 #[tokio::test]
 async fn a_url_that_is_none_is_not_repeated() -> Result<()> {
-    let error = connect_and_migrate("postgres://zettel:hunter2@[bad/zettel")
+    let error = migrate("postgres://zettel:hunter2@[bad/zettel")
         .await
         .err()
         .context("it connected")?;

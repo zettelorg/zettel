@@ -131,13 +131,14 @@ async fn run() -> anyhow::Result<ExitCode> {
             write_log(std::io::stderr)?;
             move_issuer(&old, &new).await?;
         }
-        // This one and the next ones say in their own words how it went, without a log.
+        // With a log, as the start of a server has: it waits for a server that is stopping, and says so.
         Command::Migrate => {
+            write_log(std::io::stderr)?;
             let url = Config::database_url_from_env()?;
-            let db = zettel_db::connect_and_migrate(url.expose()).await?;
-            db.close().await;
+            zettel_db::body::migrate(url.expose()).await?;
             writeln!(std::io::stdout(), "The database is up to date.")?;
         }
+        // These say in their own words how it went, without a log.
         Command::Verify(arguments) => return Ok(cli::verify::run(&arguments).await),
         Command::Health => cli::health::run().await?,
         Command::Say(text) => writeln!(std::io::stdout(), "{text}")?,

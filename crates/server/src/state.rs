@@ -59,17 +59,6 @@ fn new_workspaces(config: &Config) -> NewWorkspaceRules {
 }
 
 impl AppState {
-    /// The state of a server on the database that `config` names, whose migrations are applied first. For
-    /// whoever has no [`Db`] of their own.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the database cannot be reached or migrated.
-    pub async fn connect(config: Config) -> anyhow::Result<Self> {
-        let db = zettel_db::connect_and_migrate(config.database_url.expose()).await?;
-        Ok(Self::new(db, config))
-    }
-
     /// A server on which nobody can open the content of a page, until [`AppState::with_collab`] says where
     /// it is saved.
     ///
