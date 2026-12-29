@@ -1,4 +1,5 @@
 use std::fs;
+use zettel_test_support::until;
 
 use anyhow::{Context as _, Result};
 use tempfile::TempDir;
@@ -327,9 +328,7 @@ async fn an_index_that_nobody_uses_is_closed_and_opened_again() -> Result<()> {
         let desk = stage.search().desk(stage.workspace());
         // It may have been opened a moment ago, before the page had this name.
         desk.is_unsure();
-        while !desk.is_closed() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        until("the desk is closed", async || Ok(desk.is_closed())).await?;
         assert_eq!(stage.titles(&member, &harbour).await?, [harbour.as_str()]);
     }
     stage.close().await
@@ -346,9 +345,10 @@ async fn the_index_of_a_deleted_workspace_goes_at_once() -> Result<()> {
     let owner = stage.scope(&stage.world.a.owner).await?;
     let slug = WorkspaceSlug::try_from(stage.world.a.slug.clone())?;
     stage.db().delete_workspace(&owner, &slug).await?;
-    while folder.exists() || !stage.search().shared.desks().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    until("the index is gone", async || {
+        Ok(!folder.exists() && stage.search().shared.desks().is_empty())
+    })
+    .await?;
     stage.close().await
 }
 

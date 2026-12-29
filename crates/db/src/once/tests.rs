@@ -8,7 +8,7 @@ use zettel_test_support::fixtures::{Actor, World};
 
 use super::{By, NamedChange};
 use crate::write::WorkspaceTx;
-use crate::write::tests::{A_MOMENT, Trigger, code, on_commit, rename, workspace_name, world};
+use crate::write::tests::{Trigger, code, on_commit, rename, workspace_name, world};
 use crate::{ClientInfo, Db, DbError, Scope, SecretHash, SessionPrincipal, SessionSecret};
 
 fn named(key: ChangeKey) -> Option<NamedChange> {
@@ -32,9 +32,11 @@ fn another(db: &Db) -> Db {
     Db::from_pool(db.pool.clone())
 }
 
-async fn waits<T: 'static>(tasks: &mut JoinSet<T>) {
-    tokio::time::sleep(A_MOMENT).await;
+/// Postgres has the second one wait for what becomes of the first.
+async fn waits<T: 'static>(test_db: &TestDb, tasks: &mut JoinSet<T>) -> Result<()> {
+    test_db.until_waiting(1).await?;
     assert!(tasks.try_join_next().is_none(), "it did not wait");
+    Ok(())
 }
 
 /// Outside any workspace there is no other lock before the name.
@@ -49,7 +51,7 @@ async fn the_second_waits_for_the_first_and_goes_by_what_became_of_it() -> Resul
             let (db, person) = (another(&db), person.clone());
             async move { db.write(&person).await.map(drop) }
         });
-        waits(&mut second).await;
+        waits(&test_db, &mut second).await?;
         if is_stored {
             first.commit().await?;
         } else {

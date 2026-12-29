@@ -3,6 +3,7 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
+use zettel_test_support::until_equal;
 
 use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
@@ -292,9 +293,11 @@ async fn an_index_that_cannot_be_written_is_replaced() -> Result<()> {
             icon: None,
         };
         stage.db().create_page(&owner, &new).await?;
-        while stage.titles(&member, "marigold").await? != ["Marigold"] {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let found = vec!["Marigold".to_owned()];
+        until_equal("the new page is found", &found, async || {
+            stage.titles(&member, "marigold").await
+        })
+        .await?;
         stage.settle().await?;
         stage.search().stop().await;
         let left = fs::read_dir(cache.join("search"))?.count();
