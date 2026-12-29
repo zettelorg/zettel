@@ -4,6 +4,7 @@ use uuid::Uuid;
 use zettel_api::{ThreadId, WorkspaceId};
 
 use super::{KEPT_OF_ONE, TOO_MANY_OF_ONE};
+use crate::inbox::KEPT;
 use crate::write::tests::world;
 
 /// So many people whom nobody knows, each with notifications of one writer, and with more of others, each of
@@ -157,5 +158,52 @@ async fn what_is_told_of_a_thread_that_is_not_there_takes_nothing_out_of_an_inbo
     let left = sqlx::query_as(left).bind(writer).bind(placing);
     let left: (i64, i64) = left.fetch_one(&db.pool).await?;
     assert_eq!(left, (i64::from(KEPT_OF_ONE), 1));
+    test_db.close().await
+}
+
+/// **What is told without a thread is in its inbox like everything else.** A mention in the text of a page is
+/// about no thread that could be there or not. It is one of those that a person keeps of its writer, and of
+/// those that an inbox holds, and goes when they are too many: here three of one writer at once, and then
+/// with the hour what an inbox holds too much.
+#[tokio::test]
+async fn what_is_told_without_a_thread_is_kept_and_thinned_like_the_rest() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let workspace = world.a.id.0;
+    let (person, writer) = (Uuid::now_v7(), Uuid::now_v7());
+    let mut tx = db.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    // Of one writer three more than a person keeps of one, and then of others as many as an inbox holds.
+    sqlx::query(
+        "INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, mention_id, actor_id)
+         SELECT $1, uuidv7(), $2, 'page_mention', gen_random_uuid(), nth::text,
+                CASE WHEN nth <= $4 THEN $3 ELSE gen_random_uuid() END
+           FROM generate_series(1, $4 + $5) nth",
+    )
+    .bind(workspace)
+    .bind(person)
+    .bind(writer)
+    .bind(i32::try_from(KEPT_OF_ONE)? + 3)
+    .bind(i32::try_from(KEPT)?)
+    .execute(&mut *tx)
+    .await?;
+    let gone = sqlx::query(TOO_MANY_OF_ONE)
+        .bind(workspace)
+        .bind(vec![person])
+        .bind(writer)
+        .bind(i64::from(KEPT_OF_ONE))
+        .execute(&mut *tx)
+        .await?;
+    assert_eq!(gone.rows_affected(), 3);
+    tx.commit().await?;
+
+    assert_eq!(db.thin_inboxes().await?, u64::from(KEPT_OF_ONE));
+    assert_eq!(db.thin_inboxes().await?, 0);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications WHERE user_id = $1")
+        .bind(person)
+        .fetch_one(&db.pool)
+        .await?;
+    assert_eq!(left, i64::from(KEPT));
     test_db.close().await
 }

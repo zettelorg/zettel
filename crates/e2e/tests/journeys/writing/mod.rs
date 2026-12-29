@@ -3,6 +3,7 @@
 mod assistant;
 mod book;
 mod by_assistant;
+mod picture;
 mod writer;
 
 pub(crate) use writer::{Fate, Writer, everybody_writes};

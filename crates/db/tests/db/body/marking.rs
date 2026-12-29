@@ -499,3 +499,34 @@ async fn a_deleted_thread_writes_down_what_it_leaves_in_the_text() -> Result<()>
     assert_eq!(server.test_db.texts(written, &[]).await?, none);
     server.close().await
 }
+
+/// **Only the mark of a thread that is gone is taken off.** What is written down for a thread that is there is
+/// the work of nobody: whoever looks for marks to take off does not find it, so that a line which should not
+/// be there costs no thread its words. Once the thread is deleted, it is what the delete writes down.
+#[tokio::test]
+async fn nothing_is_written_down_as_left_by_a_thread_that_is_there() -> Result<()> {
+    let server = Server::start().await?;
+    let (db, page) = (server.db(), server.pages.root);
+    let a = &server.world.a;
+    let owner = scope(db, &a.owner, a.id).await?;
+    server.write(page, &["Some words"]).await?;
+    let placed = place(&server, page).await?;
+    let thread = placed.id();
+    let mark = marked(&server, page, thread, 1).await?;
+    assert_eq!(server.save(&[&mark]).await?, [SaveResult::Saved]);
+    there(&server, placed)?;
+
+    let wrong = "INSERT INTO comment_marks_left (workspace_id, page_id, thread_id, deleted_by)
+                 SELECT workspace_id, page_id, id, created_by FROM comment_threads WHERE id = $1::uuid";
+    server.test_db.run(wrong, &[&thread.0.to_string()]).await?;
+    assert_eq!(db.marks_left(None, 10).await?, []);
+
+    let LeftInText::Mark(left) = db.delete_thread(&owner, (page, thread)).await? else {
+        anyhow::bail!("the thread had a mark");
+    };
+    // The line that was there is the one of this thread: whoever wrote it first is whom the mark goes for.
+    let found = db.marks_left(None, 10).await?;
+    let found: Vec<_> = found.iter().map(|it| (it.body(), it.thread())).collect();
+    assert_eq!(found, [(left.body(), thread)]);
+    server.close().await
+}

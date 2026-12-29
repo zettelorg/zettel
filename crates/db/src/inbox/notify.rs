@@ -41,7 +41,8 @@ pub const KEPT_OF_ONE: u32 = 100;
 
 /// Of the notifications by the writer `$3` in the inboxes of the people `$2`, those beyond the newest `$4` of
 /// each person. The index `notifications_of_one` has them in this order. One of a thread that is not there
-/// yet is not counted, and does not go: it is in nobody's inbox, and takes nothing out of one.
+/// yet is not counted, and does not go: it is in nobody's inbox, and takes nothing out of one. One that is
+/// about no thread, as of a mention in the text of a page, is counted and goes like any other.
 ///
 /// **The first one to go is looked for once for each person.** That is what `MATERIALIZED` says: the planner
 /// may not put the search for it behind the join with the rows of the writer, where it runs once for each of
@@ -54,19 +55,21 @@ const TOO_MANY_OF_ONE: &str = concat!(
         CROSS JOIN LATERAL (
           SELECT m.id FROM notifications m
            WHERE m.workspace_id = $1 AND m.user_id = told.user_id AND m.actor_id = $3
-             AND EXISTS (SELECT 1 FROM comment_threads t
-                          WHERE t.workspace_id = m.workspace_id AND t.id = m.thread_id AND ",
+             AND (m.thread_id IS NULL OR EXISTS (
+                  SELECT 1 FROM comment_threads t
+                   WHERE t.workspace_id = m.workspace_id AND t.id = m.thread_id AND ",
     there!("t"),
-    ")
+    "))
            ORDER BY m.id DESC OFFSET $4 LIMIT 1
         ) first
      ) DELETE FROM notifications n USING first_to_go
         WHERE n.workspace_id = $1 AND n.user_id = first_to_go.user_id AND n.actor_id = $3
           AND n.id <= first_to_go.id
-          AND EXISTS (SELECT 1 FROM comment_threads t
-                       WHERE t.workspace_id = n.workspace_id AND t.id = n.thread_id AND ",
+          AND (n.thread_id IS NULL OR EXISTS (
+               SELECT 1 FROM comment_threads t
+                WHERE t.workspace_id = n.workspace_id AND t.id = n.thread_id AND ",
     there!("t"),
-    ")"
+    "))"
 );
 
 /// When the older notifications of a writer go from the inboxes of those who are told something new.

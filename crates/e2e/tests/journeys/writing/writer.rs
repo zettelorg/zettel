@@ -21,8 +21,11 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
 
 use super::assistant::{self, Hands, MODELS, Notes};
-use super::book::{Book, Change, Made, PICTURE, TagChange, line_of};
+use super::book::{Book, Change, Made, TagChange, line_of};
 use super::by_assistant;
+use super::picture::PICTURE;
+
+mod words;
 
 /// What became of a change that was not answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,10 +342,13 @@ impl Writer {
             Change::CommentWords(page) => {
                 let target = json!({ "on": "text", "start": WORDS.0, "end": WORDS.1 });
                 let new = json!({ "target": target, "text": self.says(&title) });
-                call("create_thread", page)
-                    .body(&new)
-                    .get::<Thread>()
-                    .await?;
+                let thread: Thread = call("create_thread", page).body(&new).get().await?;
+                return Ok(Some(Made::Thread(thread.id)));
+            }
+            Change::Uncomment(at) => {
+                let (page, thread) = self.book.thread(at);
+                let delete = self.member.call("delete_thread", &[&page, &thread]);
+                delete.done().await?;
             }
             Change::Tag(change) => return self.send_tag(change).await,
             Change::Assistant(change) => {

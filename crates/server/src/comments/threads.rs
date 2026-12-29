@@ -223,7 +223,8 @@ pub(crate) async fn delete_thread(
     PathParams(ThreadPath { page_id, thread_id }): PathParams<ThreadPath>,
 ) -> Result<StatusCode, AppError> {
     let at = (page_id, thread_id);
-    let left = state.db().delete_thread(&scope, at).await?;
+    let left = state.db().delete_thread(&scope, at).await;
+    let left = left.inspect_err(|error| state.collab().may_have_left(error))?;
     take_off(&state, left).await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -125,7 +125,8 @@ async fn somebody_new_does_not_wait_twice_for_a_database_that_is_gone() -> Resul
     stage.end().await
 }
 
-/// Whatever a change consists of, its line in the audit log included.
+/// Whatever a change consists of, its line in the audit log included. A thread of comments about words is
+/// there once its words are marked: one whose rows alone were written is not, however that went.
 #[tokio::test]
 async fn every_kind_of_change_is_stored_as_a_whole_or_not_at_all() -> Result<()> {
     let (stage, wire) = stage().await?;
@@ -139,6 +140,8 @@ async fn every_kind_of_change_is_stored_as_a_whole_or_not_at_all() -> Result<()>
             let lose = |theirs: &[u8]| wire.set(commit.of(theirs));
             let fates = writer.lose_every_answer(&stage.db, lose).await?;
             ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
+            let on_words = writer.lose_a_thread_on_words(&stage.db, lose).await?;
+            ensure!(on_words == [Fate::Undone, expected], "{on_words:?}");
         }
     }
     stage.end().await

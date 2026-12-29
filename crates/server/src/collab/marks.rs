@@ -38,6 +38,14 @@ impl Collab {
         }
     }
 
+    /// A delete that ended with this may have gone through all the same, with a mark written down that
+    /// nobody here was given to take off: the rooms look soon for what is left.
+    pub(crate) fn may_have_left(&self, error: &DbError) {
+        if let (Some(rooms), DbError::OutcomeUnknown(_)) = (&self.rooms, error) {
+            rooms.left_behind.notify_one();
+        }
+    }
+
     /// Takes away the comment threads that are not there and that nobody is making, and the marks that
     /// deleted threads have left, as the rooms do by themselves every hour. Returns how many threads went.
     ///

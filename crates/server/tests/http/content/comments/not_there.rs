@@ -5,7 +5,10 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use futures_util::future::join_all;
 use serde_json::{Value, json};
-use zettel_api::{PageId, Thread, ThreadId};
+use zettel_api::PageId;
+use zettel_db::approval::Marked;
+use zettel_db::comments::PlacedThread;
+use zettel_db::{ClientInfo, SecretHash, SessionSecret};
 use zettel_test_support::fixtures::Actor;
 
 use super::{END, START, Stage, about_all, between, line, marked};
@@ -51,47 +54,40 @@ impl Stage {
         Ok(call.undescribed().await?.status.as_u16())
     }
 
-    /// What is left when a server stops between the two steps of a thread about words: a thread of the guest
-    /// like `like`, with one comment that the owner was to be told of, and no mark. Returns the thread and its
-    /// comment.
-    async fn half_made(&self, page: PageId, like: ThreadId) -> Result<(String, String)> {
-        let sql = "WITH t AS (
-                     INSERT INTO comment_threads (workspace_id, id, page_id, anchor, created_by)
-                     SELECT c.workspace_id, uuidv7(), c.page_id, 'placing', c.author_id
-                       FROM comments c WHERE c.thread_id = $1::uuid AND c.page_id = $3::uuid LIMIT 1
-                     RETURNING workspace_id, id, page_id, created_by),
-                   c AS (
-                     INSERT INTO comments (workspace_id, id, page_id, thread_id, author_id, body)
-                     SELECT t.workspace_id, uuidv7(), t.page_id, t.id, t.created_by,
-                            (SELECT body FROM comments WHERE thread_id = $1::uuid LIMIT 1)
-                       FROM t
-                     RETURNING workspace_id, id, page_id, thread_id, author_id),
-                   n AS (
-                     INSERT INTO notifications
-                            (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id)
-                     SELECT c.workspace_id, uuidv7(), $2::uuid, 'page_comment', c.page_id, c.thread_id, c.id,
-                            c.author_id
-                       FROM c
-                     RETURNING id)
-                   SELECT c.thread_id::text || ' ' || c.id::text FROM c";
-        let owner = self.world.a.owner.id.0.to_string();
-        let made = self
-            .one(sql, &[&like.0.to_string(), &owner, &page.0.to_string()])
-            .await?;
-        let (thread, comment) = made.split_once(' ').context("two ids")?;
-        Ok((thread.to_owned(), comment.to_owned()))
+    /// A thread of the guest about words of the page as it is between its two steps: written, with one comment
+    /// that the owner is to be told of, and its words not marked. This server is making it for as long as
+    /// what this returns is kept, so the rooms leave it alone whenever they tidy.
+    async fn on_its_way(&self, page: PageId) -> Result<PlacedThread> {
+        let (db, a) = (self.app.state()?.db(), &self.world.a);
+        let secret = SessionSecret::parse(&a.guest.session_token).context("no session secret")?;
+        let secret = SecretHash::of(&secret);
+        let session = db.principal_by_session(&secret, ClientInfo::default());
+        let session = session.await?.context("not signed in")?;
+        let scope = db.enter(&session.into(), a.id).await?;
+        let says = serde_json::from_value(line("Half made"))?;
+        let marked = Marked {
+            words: 2,
+            characters: 9,
+        };
+        Ok(db.place_thread(&scope, page, (&says, marked)).await?)
     }
 }
 
 /// Every route that names a thread or one of its comments answers for one that is not there as for one that
-/// was never written, whoever asks: its author, and somebody else.
+/// was never written, whoever asks: its author, and somebody else. The thread is one that this server is
+/// making, which is what such a thread is while anybody can ask for it: the rooms take away those that are
+/// nobody's, and leave this one.
 #[tokio::test]
 async fn a_thread_that_is_not_there_has_no_comment_for_any_route() -> Result<()> {
     let stage = Stage::new().await?;
     let a = &stage.world.a;
     let (page, guest) = (stage.pages.extended, &a.guest);
-    let real: Thread = stage.start(guest, page, about_the_page()).await?.json()?;
-    let (hidden, comment) = stage.half_made(page, real.id).await?;
+    let placed = stage.on_its_way(page).await?;
+    // Whenever the rooms tidy, at their start or later: they have, by here.
+    assert_eq!(stage.tidy().await?, 0);
+    let hidden = placed.id().0.to_string();
+    let said = "SELECT id::text FROM comments WHERE thread_id = $1::uuid";
+    let comment = stage.one(said, &[&hidden]).await?;
     let base = stage.uri(page, "/threads");
     let words = json!({ "text": line("Other words") });
     let state = json!({ "state": "resolved" });
@@ -120,6 +116,8 @@ async fn a_thread_that_is_not_there_has_no_comment_for_any_route() -> Result<()>
         assert_eq!(status, 404, "{method} {rest}");
     }
     assert_eq!(stage.hidden(page).await?, "1");
+    stage.app.state()?.db().withdraw_thread(placed).await?;
+    assert_eq!(stage.hidden(page).await?, "0");
     stage.close().await
 }
 

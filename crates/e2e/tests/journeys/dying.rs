@@ -3,7 +3,7 @@
 //! `ZETTEL_E2E_ROUNDS` says how many times, for a long run by hand. Each round writes something else.
 
 use anyhow::{Context as _, Result, ensure};
-use zettel_e2e::{Rounds, Settings, Stage, rounds};
+use zettel_e2e::{Rounds, Settings, Stage, rounds, until};
 use zettel_test_support::TestDb;
 
 use crate::writing::{Fate, Writer, everybody_writes};
@@ -18,6 +18,11 @@ async fn nothing_that_was_answered_is_lost_and_nothing_is_half_done() -> Result<
 
 /// Made up, and used by nothing else.
 const SECRET_KEY: &str = "9d2c5b7e1f4a60833ce8a1d47b06f5923ad1c4e87f0b6952d3e8a7c14b60f9d5";
+
+/// The mark of a deleted comment thread that is still to be taken off a page which is not in the trash. The
+/// server that starts looks for those, whatever stopped the one before it.
+const MARKS_LEFT: &str = "SELECT l.thread_id::text FROM comment_marks_left l
+    JOIN pages p ON p.id = l.page_id AND p.trashed_at IS NULL";
 
 /// A public link whose address is not stored with it, on a server that keeps addresses.
 const WITHOUT_ADDRESS: &str = "SELECT id::text FROM public_links WHERE address_sealed IS NULL";
@@ -45,6 +50,11 @@ async fn is_killed(rounds: Rounds) -> Result<()> {
             for writer in &writers {
                 writer.read().await?;
             }
+            until(
+                "no mark of a deleted thread is left in a text",
+                async || Ok(stage.db.texts(MARKS_LEFT, &[]).await?.is_empty()),
+            )
+            .await?;
             anyhow::Ok(())
         };
         killed.await.with_context(|| format!("round {round}"))?;

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::Rng;
-use zettel_api::{PageId, TagId};
+use zettel_api::{PageId, TagId, ThreadId};
 
 use super::assistant::{AiChange, New, Notes};
 
@@ -41,6 +41,8 @@ struct WrittenTag {
 pub(super) enum Made {
     Page(PageId),
     Tag(TagId),
+    /// A thread of comments about words.
+    Thread(ThreadId),
     /// A connection to a provider, or a conversation.
     Assistant(New),
 }
@@ -93,14 +95,17 @@ pub(super) enum Change {
     Comment(Key),
     /// Such a thread about the words of this page, which the server marks for it.
     CommentWords(Key),
+    /// The end of such a thread, by its place in the book: the server takes its mark off the words.
+    Uncomment(usize),
 }
 
 /// What a thread of comments is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum About {
     Page,
-    /// All the text that the page had then.
-    Words,
+    /// All the text that the page had then. The id of the thread, or `None` as for a page: nobody ends such
+    /// a thread.
+    Words(Option<ThreadId>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -112,22 +117,27 @@ pub(super) enum TagChange {
     TakeOff { page: Key, tag: Key },
 }
 
-/// What is written on a page for a title: see [`PICTURE`].
 /// The most lines of a page that a comment of theirs is about, and the most such threads on one page: fewer
 /// than the server allows, which counts letters, pieces of text and the threads on one letter.
 const WORDS_LINES: usize = 20;
 const WORDS_THREADS: usize = 10;
 
+/// What is written on a page for a title: see `PICTURE`.
 pub(super) fn line_of(title: &str) -> String {
     format!("{title} is a line")
 }
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 48;
-    /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
-    /// text of a page is stored by its room, which does so again until it knows how that went.
+    pub(super) const KINDS: u32 = 49;
+    /// Those below this are stored with one `COMMIT`, and need nothing that is stored some time after an
+    /// answer. An upload takes room with a `COMMIT` of its own first, and the text of a page is stored by its
+    /// room, which does so again until it knows how that went. A thread about words is two: its rows, and
+    /// then the mark, by the room. `Writer::lose_a_thread_on_words` loses the first, and that of its end.
     pub(super) const OF_ONE_COMMIT: u32 = 42;
+    pub(super) const TEXT: u32 = 44;
+    pub(super) const COMMENT_WORDS: u32 = 47;
+    pub(super) const UNCOMMENT: u32 = 48;
     /// From here they are about tags, and from there to that one about the assistant.
     const OF_TAGS: u32 = 24;
     const OF_THE_ASSISTANT: u32 = 33;
@@ -189,6 +199,9 @@ impl Book {
                 .think_of_tags(kind - Self::OF_TAGS, dice)
                 .map(Change::Tag);
         }
+        if kind == Self::UNCOMMENT {
+            return self.ended(dice).map(Change::Uncomment);
+        }
         let mut one_of = |fits: &dyn Fn(Key, &Written) -> bool| {
             let known = self.pages.iter().filter(|(_, page)| page.id.is_some());
             let fitting: Vec<Key> = known
@@ -232,7 +245,7 @@ impl Book {
             // The server keeps the first version soon after the first text.
             46 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
             // Its room stores the mark, and with it that the thread is there.
-            47 => Change::CommentWords(one_of(&|key, it| {
+            Self::COMMENT_WORDS => Change::CommentWords(one_of(&|key, it| {
                 is_live(key, it) && self.takes_comment(key, it)
             })?),
             _ => Change::Text(one_of(&is_live)?),
@@ -307,10 +320,32 @@ impl Book {
     /// Whether all the text of this page takes one more thread of comments: there is some, a comment may be
     /// about as much, and its words do not have as many threads as words may have.
     fn takes_comment(&self, key: Key, page: &Written) -> bool {
-        let about_words =
-            |(on, .., about): &&(Key, String, bool, About)| *on == key && *about == About::Words;
+        let about_words = |(on, .., about): &&(Key, String, bool, About)| {
+            *on == key && matches!(about, About::Words(_))
+        };
         let threads = self.comments.iter().filter(about_words).count();
         (1..=WORDS_LINES).contains(&page.text.len()) && threads < WORDS_THREADS
+    }
+
+    /// A thread about words that can end: an answer has said its id, and its page is not in the trash.
+    fn ended(&self, dice: &mut impl Rng) -> Option<usize> {
+        let threads = self.comments.iter().enumerate();
+        let ending = threads.filter(|(_, (page, .., about))| {
+            matches!(about, About::Words(Some(_))) && self.pages[page].trashed_with.is_none()
+        });
+        let ending: Vec<usize> = ending.map(|(at, _)| at).collect();
+        let at = usize::try_from(dice.next_u32()).unwrap();
+        ending.get(at.checked_rem(ending.len())?).copied()
+    }
+
+    /// The page and the id of a thread that a [`Change`] ends.
+    pub(super) fn thread(&self, at: usize) -> (PageId, ThreadId) {
+        let (page, .., about) = &self.comments[at];
+        let thread = match about {
+            About::Words(thread) => *thread,
+            About::Page => None,
+        };
+        (self.id(*page), thread.unwrap())
     }
 
     /// The page and all that is below it, whatever has happened to it.
@@ -342,7 +377,7 @@ impl Book {
                 let page = Written {
                     id: match made {
                         Some(Made::Page(id)) => Some(id),
-                        Some(Made::Tag(_) | Made::Assistant(_)) | None => None,
+                        Some(Made::Tag(_) | Made::Thread(_) | Made::Assistant(_)) | None => None,
                     },
                     above: below,
                     title,
@@ -388,7 +423,7 @@ impl Book {
             Change::Assistant(change) => {
                 let made = match made {
                     Some(Made::Assistant(new)) => Some(new),
-                    Some(Made::Page(_) | Made::Tag(_)) | None => None,
+                    Some(Made::Page(_) | Made::Tag(_) | Made::Thread(_)) | None => None,
                 };
                 next.assistant.change(change, self.next, title, made);
             }
@@ -401,8 +436,15 @@ impl Book {
                 next.comments.push(thread);
             }
             Change::CommentWords(page) => {
-                let thread = (page, title, self.is_open(page), About::Words);
+                let id = match made {
+                    Some(Made::Thread(id)) => Some(id),
+                    Some(Made::Page(_) | Made::Tag(_) | Made::Assistant(_)) | None => None,
+                };
+                let thread = (page, title, self.is_open(page), About::Words(id));
                 next.comments.push(thread);
+            }
+            Change::Uncomment(at) => {
+                next.comments.remove(at);
             }
         }
         next
@@ -416,7 +458,7 @@ impl Book {
             TagChange::Make => {
                 let id = match made {
                     Some(Made::Tag(id)) => Some(id),
-                    Some(Made::Page(_) | Made::Assistant(_)) | None => None,
+                    Some(Made::Page(_) | Made::Thread(_) | Made::Assistant(_)) | None => None,
                 };
                 self.tags.insert(key, WrittenTag { id, name });
             }
@@ -475,7 +517,7 @@ impl Book {
         pages.filter(|page| page.trashed_with.is_none()).count()
     }
 
-    /// The same lines that [`PICTURE`] makes of the database.
+    /// The same lines that `PICTURE` makes of the database.
     pub(super) fn picture(&self) -> Vec<String> {
         let title = |page: Option<Key>, none: &str| {
             page.map_or(none.to_owned(), |page| self.pages[&page].title.clone())
@@ -506,7 +548,7 @@ impl Book {
             let (page, told) = (&self.pages[page].title, u8::from(*is_told));
             let about = match about {
                 About::Page => "",
-                About::Words => ", on its words",
+                About::Words(_) => ", on its words",
             };
             format!("comment {says} on {page}, told {told}{about}")
         });
@@ -528,69 +570,3 @@ impl Book {
         lines
     }
 }
-
-/// Of the space `$1`, and the groups and tags whose names begin with `$2`: one line for each thing that is stored.
-pub(super) const PICTURE: &str = "
-    SELECT p.title || ' in ' || coalesce(above.title, 'the space') || ', '
-        || CASE WHEN l.page_id IS DISTINCT FROM p.id THEN 'inherits'
-                WHEN l.inherits_from IS NULL THEN 'restricted' ELSE 'extended' END
-        || ', trashed with ' || coalesce(root.title, 'nothing')
-      FROM pages p
-      JOIN access_lists l ON l.id = p.access_list_id
-      LEFT JOIN pages above ON above.id = p.parent_id
-      LEFT JOIN pages root ON root.id = p.trash_root_id
-     WHERE p.space_id = $1::uuid
-    UNION ALL
-    SELECT 'file ' || f.name || ' on ' || p.title || CASE
-           WHEN b.size_bytes = (SELECT sum(octet_length(c.data)) FROM blob_chunks c WHERE c.blob_id = b.id)
-           THEN ', whole' ELSE ', in part' END
-      FROM files f JOIN pages p ON p.id = f.page_id JOIN blobs b ON b.id = f.blob_id
-     WHERE p.space_id = $1::uuid
-    UNION ALL
-    -- A thread about words is there once its mark is stored, and the document of its page has the mark, which
-    -- names the thread. One whose mark was never stored is not there, and nothing of it counts.
-    SELECT 'comment ' || (c.body -> 0 ->> 'text') || ' on ' || p.title || ', told '
-        || (SELECT count(*) FROM notifications n WHERE n.workspace_id = c.workspace_id AND n.comment_id = c.id)
-        || CASE WHEN t.anchor = 'page' THEN ''
-                WHEN t.anchor = 'placing' THEN ', not there, with a mark'
-                WHEN mark.is_stored THEN ', on its words' ELSE ', on words without a mark' END
-      FROM comments c JOIN pages p ON p.id = c.page_id
-      JOIN comment_threads t ON t.workspace_id = c.workspace_id AND t.id = c.thread_id
-      CROSS JOIN LATERAL (
-           SELECT EXISTS (
-               SELECT FROM page_doc d
-                WHERE d.page_id = p.id
-                  AND (position(t.id::text IN encode(d.snapshot, 'escape')) > 0 OR EXISTS (
-                       SELECT FROM page_doc_update u
-                        WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq
-                          AND position(t.id::text IN encode(u.data, 'escape')) > 0))) AS is_stored) mark
-     WHERE p.space_id = $1::uuid AND (t.anchor <> 'placing' OR mark.is_stored)
-    UNION ALL
-    -- A document has the words as they are, between other bytes.
-    SELECT 'text ' || line[1] || ' on ' || p.title
-      FROM pages p JOIN page_doc d ON d.page_id = p.id
-      CROSS JOIN LATERAL (
-           SELECT encode(d.snapshot, 'escape') AS bytes
-           UNION ALL
-           SELECT encode(u.data, 'escape') FROM page_doc_update u
-            WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq) kept
-      CROSS JOIN LATERAL regexp_matches(kept.bytes, '(' || $2 || '-[0-9]+) is a line', 'g') line
-     WHERE p.space_id = $1::uuid
-    UNION ALL
-    SELECT 'version ' || r.name || ' of ' || p.title FROM page_revision r JOIN pages p ON p.id = r.page_id
-     WHERE p.space_id = $1::uuid AND r.name IS NOT NULL
-    UNION ALL
-    SELECT 'public ' || p.title FROM public_links l JOIN pages p ON p.id = l.page_id
-     WHERE p.space_id = $1::uuid
-    UNION ALL
-    SELECT 'group ' || name FROM groups WHERE starts_with(name, $2 || '-')
-    UNION ALL
-    SELECT 'logged ' || detail FROM audit_log
-     WHERE action = 'group_created' AND starts_with(detail, $2 || '-')
-    UNION ALL
-    SELECT 'tag ' || name FROM property_options WHERE starts_with(name, $2 || '-')
-    UNION ALL
-    SELECT 'tag ' || o.name || ' on ' || p.title FROM property_values v
-      JOIN property_options o ON o.id = v.option_id
-      JOIN pages p ON p.id = v.page_id
-     WHERE p.space_id = $1::uuid";

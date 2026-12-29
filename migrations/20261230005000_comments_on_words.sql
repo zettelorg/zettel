@@ -8,6 +8,10 @@ ALTER TABLE comment_threads
     -- Whatever has lost its words had them once.
     ADD CONSTRAINT comment_threads_detached_check CHECK (anchor <> 'detached' OR marked_seq IS NOT NULL);
 
+-- Those that are not there are few, and whoever takes away the ones that nobody is making asks for them every
+-- hour: without reading the threads that are there.
+CREATE INDEX comment_threads_placing ON comment_threads (id) WHERE anchor = 'placing';
+
 -- The mark of a thread that was deleted and is still on the words of its page. It is written with the delete
 -- and goes when the mark is taken off, so that a server which stops in between, or a page that cannot be
 -- written at that moment, delays it and never loses it. The page gone, there is nothing to take it off.

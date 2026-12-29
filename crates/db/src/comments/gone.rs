@@ -11,7 +11,7 @@ use sqlx::postgres::PgQueryResult;
 use uuid::Uuid;
 use zettel_api::{CommentId, PageId, ThreadId, UserId, WorkspaceId};
 
-use super::read::{said_in, this_thread};
+use super::read::{said_in, there, this_thread};
 use super::write::vanished;
 use crate::body::BodyRef;
 use crate::inbox::{Gone, forget};
@@ -134,7 +134,8 @@ pub(super) async fn remove_thread(
 impl Db {
     /// Up to `limit` marks of deleted threads that are still to be taken off the text of their pages, in an
     /// order of their own, those after `after`. The pages are not in the trash, nor in a workspace that is
-    /// deleted: nothing is written there, and a mark waits until its page is back or gone for good.
+    /// deleted: nothing is written there, and a mark waits until its page is back or gone for good. None is of
+    /// a thread that is there: only a thread that is gone has left its mark, whatever is written down.
     ///
     /// # Errors
     ///
@@ -146,14 +147,17 @@ impl Db {
     ) -> Result<Vec<MarkLeft>, DbError> {
         let after = after.map(|it| (it.body.page_id().0, it.thread.0));
         let (after_page, after_thread) = after.unzip();
-        let left: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(
+        let left: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(concat!(
             "SELECT l.workspace_id, l.page_id, l.thread_id, l.deleted_by
                FROM comment_marks_left l
                JOIN pages p ON p.workspace_id = l.workspace_id AND p.id = l.page_id AND p.trashed_at IS NULL
                JOIN workspaces w ON w.id = l.workspace_id AND w.deleted_at IS NULL
-              WHERE $1::uuid IS NULL OR (l.page_id, l.thread_id) > ($1, $2)
-              ORDER BY l.page_id, l.thread_id LIMIT $3",
-        )
+              WHERE ($1::uuid IS NULL OR (l.page_id, l.thread_id) > ($1, $2))
+                AND NOT EXISTS (SELECT 1 FROM comment_threads t
+                                 WHERE t.workspace_id = l.workspace_id AND t.id = l.thread_id AND ",
+            there!("t"),
+            ") ORDER BY l.page_id, l.thread_id LIMIT $3",
+        ))
         .bind(after_page)
         .bind(after_thread)
         .bind(i64::from(limit))

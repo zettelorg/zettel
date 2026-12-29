@@ -81,6 +81,7 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         // mentions a person whom only the writer knows.
         Change::Comment(_)
         | Change::CommentWords(_)
+        | Change::Uncomment(_)
         | Change::Upload(_)
         | Change::NameVersion(_)
         | Change::Publish(_)

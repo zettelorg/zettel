@@ -22,6 +22,7 @@ const TOO_OLD: &str = "WITH old AS MATERIALIZED (
 
 /// Up to `$1` notifications that `$2` newer ones of the same person in the same workspace come after. One of
 /// a thread that is not there yet is none of the `$2`: it is in nobody's inbox, and takes nothing out of one.
+/// One that is about no thread, as of a mention in the text of a page, is one of them like any other.
 const TOO_MANY: &str = concat!(
     "WITH crowded AS (
        SELECT workspace_id, user_id FROM notifications
@@ -31,10 +32,11 @@ const TOO_MANY: &str = concat!(
         CROSS JOIN LATERAL (
           SELECT k.id FROM notifications k
            WHERE k.workspace_id = crowded.workspace_id AND k.user_id = crowded.user_id
-             AND EXISTS (SELECT 1 FROM comment_threads t
-                          WHERE t.workspace_id = k.workspace_id AND t.id = k.thread_id AND ",
+             AND (k.thread_id IS NULL OR EXISTS (
+                  SELECT 1 FROM comment_threads t
+                   WHERE t.workspace_id = k.workspace_id AND t.id = k.thread_id AND ",
     there!("t"),
-    ")
+    "))
            ORDER BY k.id DESC OFFSET $2 LIMIT 1
         ) first_to_go
          JOIN notifications n ON n.workspace_id = crowded.workspace_id AND n.user_id = crowded.user_id
