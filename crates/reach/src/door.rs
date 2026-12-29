@@ -139,15 +139,19 @@ pub enum Whereabouts {
     Ask(String),
 }
 
-/// An address that this server may connect to. Only a door of this crate makes one, after it has looked at it:
-/// [`Rules::admit`] for an address that a stranger chose, and [`Provider::admit`](crate::Provider::admit) for the
-/// address of a provider, which an admin of the server entered.
+/// An address that this server may connect to for a stranger. Only [`Rules::admit`] makes one, after it has looked at
+/// it. Nothing else does: not the door for providers, whose [`AtProvider`](crate::AtProvider) is another type, and
+/// nobody outside of this file.
+///
+/// ```compile_fail,E0624
+/// let _ = zettel_reach::Reachable::looked_at("127.0.0.1:5432".parse().unwrap());
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Reachable(SocketAddr);
 
 impl Reachable {
-    /// For the doors of this crate alone.
-    pub(crate) fn looked_at(to: SocketAddr) -> Self {
+    /// For [`Rules::admit`] alone.
+    fn looked_at(to: SocketAddr) -> Self {
         Self(to)
     }
 

@@ -43,11 +43,34 @@ cannot reach themselves. For the same reason the admins of a workspace see where
 
 An address without `https` is taken for your own network only. Anywhere else people on the way could read the key and the text.
 
-Your own network is this machine, a private address, a name of one word such as `ollama`, or a name that ends as no name of the internet does, such as `.lan`, `.home`,
-`.internal`, `.local`, `.corp` or `.test`. Such a name has to lead to machines of your own network, every time the server connects, and no address or name leads to
-where a cloud gives out the credentials of a machine. The server judges the address by the same lists as a link that it fetches a preview of, with three differences,
-because a server admin chose it: a name of the internet may lead to a machine in your own network over `https`, any port will do, and `ZETTEL_LINK_PREVIEWS_ALLOW` is
-neither needed nor asked.
+Your own network is this machine, a private address, a name of one word such as `ollama`, or a name with an ending that no name of the internet can have: `.lan`,
+`.home`, `.home.arpa`, `.internal`, `.intranet`, `.local`, `.localdomain`, `.localhost`, `.corp`, `.test`, `.example`, `.invalid`, `.alt` and `.onion`. Such a name
+has to lead to machines of your own network, every time the server connects. A number that you enter is that number and no other.
+
+No address and no name leads to where a cloud gives out the credentials of a machine, or to an address that stands for no machine, such as `0.0.0.0`.
+
+The server judges the address by the same lists as a link that it fetches a preview of, with these differences, because a server admin chose it:
+
+- A name of the internet may lead to a machine in your own network, over `https`.
+- Any port will do.
+- Neither `ZETTEL_LINK_PREVIEWS_ALLOW` nor `ZETTEL_LINK_PREVIEWS_REFUSE` is asked. The first is not needed. The second keeps links away from an address, and no
+  provider.
+
+What follows from that:
+
+- **A private address that is written inside of another one is not your own network.** A network without IPv4 writes `192.168.1.5` as `64:ff9b::192.168.1.5`, and
+  there are other such forms (`2002:c0a8:105::1`, `::192.168.1.5`). Only the address that the server connects to counts, so these need `https` like every address
+  outside. A connection that was saved with such an address and `http` is shown as outside of the server, and its check says that `http://` is only for the network
+  of this server: enter the address again.
+- **In a network that has IPv6 alone, a local name needs an address of IPv6.** Such a network makes up an address for a name that has one of IPv4 alone (DNS64), and
+  that address is not of your network. The check then says that the name leads out of the network of this server. Give the machine an address of IPv6, or enter a
+  name of the internet for it with `https`.
+- **A prefix of your own for reaching IPv4.** Inside `64:ff9b::/96` and `64:ff9b:1::/48` the server sees the address of IPv4 and refuses the ones of a cloud. If your
+  network uses another prefix, it cannot see that, and `ZETTEL_LINK_PREVIEWS_REFUSE` does not help here. Enter only names there whose owner you trust: whoever
+  answers for a name decides where it leads.
+
+The certificate of an `https` address is always checked, and no setting turns that off. For a provider with a certificate of your own making, put that certificate
+into the file that `SSL_CERT_FILE` names, beside the ones that are in it.
 
 **Which workspaces may use it:** at first only those that you choose by name. _All that a server admin made_ means every workspace that a server admin made, also
 the ones that they make later. A workspace that somebody else made gets a connection only when you choose it by name, and stays what it is if its maker becomes a

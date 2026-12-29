@@ -759,7 +759,7 @@ What stays closed until an entry says otherwise:
 - **This machine,** with the port of Zettel itself and whatever else listens on it: `127.0.0.1`, `::1`, `0.0.0.0` and the addresses that the server has itself. A range around it does not open it, nor does `every-address`, nor a name
   that leads there. Only an entry that is exactly that address does, such as `127.0.0.1:8096`. A range with nothing else in it, such as `127.0.0.0/8` or `169.254.0.0/16`, would open nothing, and is no entry.
 - **The addresses where clouds give out the credentials of a machine,** in the same way: all of `169.254.0.0/16` and `fe80::/10`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, all of `fd00:ec2::/32`, `fd00:42::42` and `fd20:ce::254`, and each
-  of them written inside an address of IPv6. If your network reaches IPv4 through a prefix of its own that is not `64:ff9b::/96` or `64:ff9b:1::/48`, put that prefix into `ZETTEL_LINK_PREVIEWS_REFUSE`.
+  of them written inside an address of IPv6. If your network reaches IPv4 through a prefix of its own that is not `64:ff9b::/96` or `64:ff9b:1::/48`, put that prefix into `ZETTEL_LINK_PREVIEWS_REFUSE`. That keeps links away from it. The address of a provider of language models is not judged by this list or that one: [the assistant](assistant.md#connect-a-provider) says what holds for it.
 - The database is not known to this list by its address. Its port is closed like every other, unless an entry names it.
 
 ```console
@@ -1054,7 +1054,7 @@ These do not belong to Zettel. The parts that it is made of read them, and some 
 | `PGUSER`         | The user, in the same way                                                                                                             |
 | `PGDATABASE`     | The database, in the same way                                                                                                         |
 | `PGSSLMODE`      | With `require`, `verify-ca` or `verify-full` Zettel does not start: it cannot speak TLS with Postgres                                 |
-| `SSL_CERT_FILE`  | A file with the certificate authorities that the sign-in provider may have its certificate from. It takes the place of the usual ones |
+| `SSL_CERT_FILE`  | A file with the certificate authorities for the sign-in provider and for the providers of language models, in place of the usual ones |
 | `SSL_CERT_DIR`   | Folders with such files                                                                                                               |
 | `HTTPS_PROXY`    | A proxy on the way out, to the sign-in provider. Zettel calls nobody else                                                             |
 | `NO_PROXY`       | The names that need no such proxy                                                                                                     |

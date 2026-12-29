@@ -3,8 +3,9 @@
 //! That admin may name an address in the network of the server: a model on a machine at home is there. Nobody else
 //! may enter one, or they could have the server ask what only the server can reach.
 //!
-//! Whose an address is, and where no provider can be, is said by `zettel-reach` and nowhere here: its door for
-//! providers reads the address, and looks at what a name leads to when somebody connects (`network.rs`).
+//! Whose an address is, which schemes it may have and where no provider can be, is said by `zettel-reach` and
+//! nowhere here: its door for providers reads the address, and looks at what a name leads to when somebody connects
+//! (`network.rs`).
 
 use std::fmt;
 
@@ -20,15 +21,6 @@ pub struct Address {
     url: Url,
     /// The same address as the door has read it, which every connection to it goes through.
     door: Provider,
-}
-
-/// Whose machine answers, for the person whose text goes there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Place {
-    /// Somebody else's, as far as anybody can tell.
-    Outside,
-    /// One in the network of this server. What runs there may still pass it on.
-    OwnNetwork,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -48,6 +40,16 @@ pub enum BadAddress {
     Forbidden,
 }
 
+impl From<NoProvider> for BadAddress {
+    fn from(refused: NoProvider) -> Self {
+        match refused {
+            NoProvider::NotAnAddress => Self::NotAnAddress,
+            NoProvider::NeedsHttps => Self::NeedsHttps,
+            NoProvider::NobodyThere => Self::Forbidden,
+        }
+    }
+}
+
 impl Address {
     /// # Errors
     ///
@@ -58,23 +60,18 @@ impl Address {
             return Err(BadAddress::NotAnAddress);
         }
         let mut url = Url::parse(raw).map_err(|_error| BadAddress::NotAnAddress)?;
-        if !matches!(url.scheme(), "https" | "http") || url.host().is_none() {
-            return Err(BadAddress::NotAnAddress);
-        }
+        // The door says what an address is. What is none at all is said first, then what must not be in one.
+        let door = Provider::read(&url).map_err(BadAddress::from);
         let has_more = !url.username().is_empty()
             || url.password().is_some()
             || url.query().is_some()
             || url.fragment().is_some();
-        if has_more {
+        if has_more && door != Err(BadAddress::NotAnAddress) {
             return Err(BadAddress::HasMore);
         }
+        let door = door?;
         let path = url.path().trim_end_matches('/').to_owned();
         url.set_path(&path);
-        let door = Provider::read(&url).map_err(|refused| match refused {
-            NoProvider::NotAnAddress => BadAddress::NotAnAddress,
-            NoProvider::NeedsHttps => BadAddress::NeedsHttps,
-            NoProvider::NobodyThere => BadAddress::Forbidden,
-        })?;
         Ok(Self { url, door })
     }
 
@@ -89,14 +86,12 @@ impl Address {
         self.url.as_str()
     }
 
-    /// Goes by the name or the number alone, and says [`Place::Outside`] if in doubt. What a name turns out to be
-    /// has to fit when somebody connects: see `network.rs`.
+    /// Whose machine answers, for the person whose text goes there. It goes by the name or the number alone, and
+    /// says [`Side::Outside`] if in doubt. What a name turns out to be has to fit when somebody connects: see
+    /// `network.rs`.
     #[must_use]
-    pub fn place(&self) -> Place {
-        match self.door.side() {
-            Side::OwnNetwork => Place::OwnNetwork,
-            Side::Outside => Place::Outside,
-        }
+    pub fn side(&self) -> Side {
+        self.door.side()
     }
 
     /// What looks at every address that this one turns out to have.

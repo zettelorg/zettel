@@ -45,7 +45,8 @@ fn a_connection_is_opened_in_the_places_of_the_list() {
         "oidc/src/http.rs",
         // The provider of language models, which an admin of the server names. `network.rs` looks that name up and
         // shows every address to the door for providers of `zettel-reach`: its client is given what came back as
-        // a `Reachable`, and follows no answer that sends on.
+        // an `AtProvider`, and for a number nothing. It sends no request to another address than the one that the
+        // door has read, and follows no answer that sends on.
         "ai/src/claude.rs",
         "ai/src/network.rs",
         // It listens, and connects to nobody.

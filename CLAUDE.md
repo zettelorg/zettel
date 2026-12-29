@@ -37,9 +37,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
-  has chosen: `Rules::admit` looks at every address that a name has, and makes a `Reachable`. Whatever
+  has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
   connects to such an address takes a `Reachable` and nothing else. The address of a provider of language models, which an admin of the server enters, has a door of
-  its own there, `Provider::admit`, by the same tables: `provider.rs` says what is different for it. Nothing else makes a `Reachable`. An address of IPv4 that is written as one of IPv6
+  its own there, by the same tables and `MANY`: `Provider::read` judges a number, `Provider::admit` what a name leads to, and what it gives is an `AtProvider`, which is no `Reachable` and which `zettel-ai` alone connects to. An address of IPv4 that is written as one of IPv6
   is judged as the one it is (`unwrapped`). The list of an admin (`Allowed`) is read once, and one wrong entry is no
   list.
 - `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its

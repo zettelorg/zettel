@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Own, Rules, Schemes, Trail};
+use crate::{Own, Refusal, Rules, Schemes, Trail};
 
 const SITE: &str = "93.184.216.34";
 
@@ -12,10 +12,10 @@ fn side(address: &str) -> Result<Side, NoProvider> {
 }
 
 /// What the door says to the provider at `address`, whose name leads to `found`.
-fn admit(address: &str, found: &[&str]) -> Result<Vec<SocketAddr>, Refusal> {
+fn admit(address: &str, found: &[&str]) -> Result<Vec<SocketAddr>, Shut> {
     let found: Vec<IpAddr> = found.iter().map(|ip| ip.parse().unwrap()).collect();
     let open = read(address).unwrap().admit(&found)?;
-    Ok(open.into_iter().map(Reachable::address).collect())
+    Ok(open.into_iter().map(AtProvider::address).collect())
 }
 
 fn at(ip: &str, port: u16) -> SocketAddr {
@@ -45,6 +45,11 @@ fn a_name_is_of_the_own_network_if_no_name_of_the_internet_ends_like_it() {
         "https://localhost.example.org/v1",
         "https://lan.example.org/v1",
         "https://corp.example.org:8443/v1",
+        // Of `.arpa` only `home.arpa` is nobody's: whoever holds a range answers for its names below this one.
+        "https://4.3.2.1.in-addr.arpa:11434/v1",
+        "https://box.arpa/v1",
+        "https://home.arpa.example.org/v1",
+        "https://nothome.arpa/v1",
     ] {
         assert_eq!(side(outside), Ok(Side::Outside), "{outside}");
         let plain = outside.replacen("https", "http", 1);
@@ -75,7 +80,6 @@ fn a_number_is_of_the_own_network_if_it_is_private_or_this_machine() {
         "198.18.0.5",
         "192.0.2.1",
         "240.0.0.1",
-        "0.1.2.3",
         "[2606:2800:220:1::1]",
         "[2001:db8::1]",
         "[64:ff9b::5db8:d822]",
@@ -121,6 +125,7 @@ fn no_provider_is_where_clouds_give_out_credentials_or_where_nobody_is() {
         "[2001:db8::5efe:a9fe:a9fe]",
         "0.0.0.0",
         "0",
+        "0.1.2.3",
         "[::]",
         "[::ffff:0.0.0.0]",
         "224.0.0.1",
@@ -167,17 +172,21 @@ fn the_addresses_that_were_looked_at_are_the_ones_to_connect_to() {
 /// that their text stays there, and `http` is not encrypted.
 #[test]
 fn a_name_of_the_own_network_leads_nowhere_else() {
-    for found in [
-        [SITE, "10.0.0.5"],
-        ["10.0.0.5", SITE],
-        ["10.0.0.5", "2606:2800:220:1::1"],
-        ["127.0.0.1", "198.18.0.5"],
-        ["10.0.0.5", "64:ff9b::10.0.0.6"],
-        ["10.0.0.5", "2002:c0a8:105::1"],
-        ["10.0.0.5", "::10.0.0.6"],
-        ["10.0.0.5", "169.254.169.254"],
-        ["10.0.0.5", "fd00:ec2::254"],
-        ["10.0.0.5", "0.0.0.0"],
+    for (found, shut) in [
+        ([SITE, "10.0.0.5"], Shut::LeadsElsewhere),
+        (["10.0.0.5", SITE], Shut::LeadsElsewhere),
+        (["10.0.0.5", "2606:2800:220:1::1"], Shut::LeadsElsewhere),
+        (["127.0.0.1", "198.18.0.5"], Shut::LeadsElsewhere),
+        // What a network without IPv4 makes of an address of IPv4, also of a private one.
+        (["10.0.0.5", "64:ff9b::10.0.0.6"], Shut::LeadsElsewhere),
+        (["10.0.0.5", "2002:c0a8:105::1"], Shut::LeadsElsewhere),
+        (["10.0.0.5", "::10.0.0.6"], Shut::LeadsElsewhere),
+        (["10.0.0.5", "169.254.169.254"], Shut::NobodyThere),
+        (["10.0.0.5", "fd00:ec2::254"], Shut::NobodyThere),
+        (["10.0.0.5", "0.0.0.0"], Shut::NobodyThere),
+        // Where no provider can be is said before what only leads elsewhere, at either place.
+        ([SITE, "169.254.169.254"], Shut::NobodyThere),
+        (["169.254.169.254", SITE], Shut::NobodyThere),
     ] {
         for address in [
             "http://ollama:11434/",
@@ -185,7 +194,7 @@ fn a_name_of_the_own_network_leads_nowhere_else() {
             "http://localhost/",
         ] {
             let open = admit(address, &found);
-            assert_eq!(open, Err(Refusal::NotAllowed), "{address} {found:?}");
+            assert_eq!(open, Err(shut), "{address} {found:?}");
         }
     }
     let open = admit("http://ollama:11434/", &["127.0.0.1", "::1", "100.64.0.7"]);
@@ -226,7 +235,7 @@ fn a_name_of_the_internet_leads_anywhere_but_to_where_no_provider_is() {
     ] {
         for found in [[SITE, never], [never, SITE]] {
             let open = admit(address, &found);
-            assert_eq!(open, Err(Refusal::NotAllowed), "{found:?}");
+            assert_eq!(open, Err(Shut::NobodyThere), "{found:?}");
         }
     }
 }
@@ -243,7 +252,7 @@ fn an_address_of_ipv4_written_as_one_of_ipv6_is_that_address() {
     );
     assert_eq!(open, Ok(vec![at("192.168.1.5", 11434)]));
     let open = admit("http://ollama:11434/", &["::ffff:93.184.216.34"]);
-    assert_eq!(open, Err(Refusal::NotAllowed));
+    assert_eq!(open, Err(Shut::LeadsElsewhere));
     let open = admit("https://llm.example.org/", &["::ffff:93.184.216.34"]);
     assert_eq!(open, Ok(vec![at(SITE, 443)]));
 }
@@ -271,9 +280,32 @@ fn the_door_takes_every_number_that_was_read_and_no_other() {
     // What is no provider's number is not taken as the address of a name either, on either side.
     for never in ["169.254.169.254", "fd00:ec2::254", "0.0.0.0", "ff02::1"] {
         for address in ["https://llm.example.org/", "http://ollama/"] {
-            assert_eq!(admit(address, &[never]), Err(Refusal::NotAllowed));
+            assert_eq!(admit(address, &[never]), Err(Shut::NobodyThere));
         }
     }
+}
+
+/// Nobody is asked for a number, so nobody can say that it has another one: not one of the own network for a public
+/// one, and not a second one of this machine.
+#[test]
+fn a_number_has_that_number_alone() {
+    for (address, found) in [
+        ("https://93.184.216.34:6379/", vec!["192.168.1.9"]),
+        ("https://93.184.216.34:6379/", vec![SITE, "127.0.0.1"]),
+        ("https://93.184.216.34/", vec!["1.1.1.1"]),
+        ("http://10.0.0.5:11434/", vec!["10.0.0.6"]),
+        ("http://127.0.0.1:11434/", vec!["127.0.0.1", "127.0.0.2"]),
+        ("http://[::1]:11434/", vec!["127.0.0.1"]),
+        ("http://[fd12::1]/", vec!["fd12::2", "fd12::1"]),
+    ] {
+        let open = admit(address, &found);
+        assert_eq!(open, Err(Shut::LeadsElsewhere), "{address} {found:?}");
+    }
+    let open = admit("http://10.0.0.5/", &["10.0.0.5", "169.254.169.254"]);
+    assert_eq!(open, Err(Shut::NobodyThere));
+    // The same number, however it is written.
+    let open = admit("http://10.0.0.5:11434/", &["::ffff:10.0.0.5", "10.0.0.5"]);
+    assert_eq!(open.map(|open| open.len()), Ok(2));
 }
 
 /// The third difference. The list of the admin is for the addresses of strangers: a provider needs no entry in it,
@@ -298,11 +330,20 @@ fn the_list_of_the_admin_is_not_asked_and_opens_nothing() {
     let for_a_link = listed.admit(&link, Trail::Plain, &[cloud], &no_way);
     assert_eq!(for_a_link.map(|open| open.len()), Ok(1));
     let open = admit("https://metadata.example.org:8443/", &["169.254.169.254"]);
-    assert_eq!(open, Err(Refusal::NotAllowed));
+    assert_eq!(open, Err(Shut::NobodyThere));
     assert_eq!(
         side("https://169.254.169.254:8443/"),
         Err(NoProvider::NobodyThere)
     );
+    // What the admin refuses to links is not asked either: a provider is where the admin of the server entered it.
+    let refused = Rules::new(
+        Schemes::HttpToo,
+        "every-address".parse().unwrap(),
+        crate::ranges("10.0.0.0/8").unwrap(),
+    );
+    let link = target("http://ollama.lan/");
+    let for_a_link = refused.admit(&link, Trail::Plain, &[home], &no_way);
+    assert_eq!(for_a_link, Err(Refusal::NotAllowed));
 }
 
 /// A network that reaches IPv4 through a prefix of its own has zeros where another prefix would have the address.
@@ -314,6 +355,7 @@ fn zeros_inside_an_address_are_not_nobody() {
     }
     for nobody in [
         "0.0.0.0",
+        "0.1.2.3",
         "::",
         "::ffff:0.0.0.0",
         "224.0.0.1",
@@ -322,8 +364,8 @@ fn zeros_inside_an_address_are_not_nobody() {
     ] {
         assert!(crate::is_nobodys(nobody.parse().unwrap()), "{nobody}");
     }
-    // The rest of `0.0.0.0/8` and what is kept for later are somebody's, as far as a provider goes.
-    for kept in ["0.1.2.3", "240.0.0.1", "254.255.255.255"] {
+    // What is kept for later is somebody's, as far as a provider goes.
+    for kept in ["240.0.0.1", "254.255.255.255"] {
         assert!(!crate::is_nobodys(kept.parse().unwrap()), "{kept}");
     }
 }

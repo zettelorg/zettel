@@ -276,6 +276,8 @@ pub enum AiTrouble {
     NotReached,
     /// The name leads to an address where no provider can be.
     AddressNotAllowed,
+    /// The address is one of the network of the server, and its name leads to an address that is not of it.
+    LeadsOutside,
     KeyRefused,
     /// The account at the provider has nothing left.
     NoCredit,

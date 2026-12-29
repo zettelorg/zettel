@@ -1883,6 +1883,7 @@
         "enum": [
           "not_reached",
           "address_not_allowed",
+          "leads_outside",
           "key_refused",
           "no_credit",
           "busy",
