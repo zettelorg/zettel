@@ -39,6 +39,7 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
             | Made::Group { .. }
             | Made::Workspace { .. }
             | Made::AiConnection { .. }
+            | Made::AiConversation { .. }
             | Made::Thread { .. }
             | Made::Comment { .. }),
         ) => format!(

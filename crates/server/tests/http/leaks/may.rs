@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::known::ids_in;
 use super::people::Caller;
-use super::truth::{Import, Page, Space, Tag, Truth, VIEW};
+use super::truth::{Import, Page, Space, Tag, Talk, Truth, VIEW};
 
 /// What every person is called here, with a number and a `.` after it.
 const PERSON: &str = "PERSON-";
@@ -112,7 +112,15 @@ impl Truth {
             && (is_admin || import.by == Some(caller.user))
     }
 
-    /// Whether this is a page, a space, a tag or an import that `caller` may not know of when they ask in
+    /// What somebody asked the assistant is for them, at a browser, while they are more than a guest: not for
+    /// a program of theirs, not for the assistant, and for nobody else whatever their role.
+    pub(super) fn has_talk(&self, caller: &Caller, talk: &Talk) -> bool {
+        talk.user == caller.user
+            && caller.token().is_none()
+            && self.is_full_member(talk.workspace, caller)
+    }
+
+    /// Whether this is a page, a space, a tag, an import or a conversation that `caller` may not know of when they ask in
     /// `workspace`: it is not theirs to open, or in another one.
     pub(super) fn hides(&self, workspace: Uuid, caller: &Caller, id: Uuid) -> bool {
         if let Some(page) = self.page(id) {
@@ -123,6 +131,9 @@ impl Truth {
         }
         if let Some(import) = self.imports.iter().find(|import| import.id == id) {
             return import.workspace != workspace || !self.knows_import(caller, import);
+        }
+        if let Some(talk) = self.talks.iter().find(|talk| talk.id == id) {
+            return talk.workspace != workspace || !self.has_talk(caller, talk);
         }
         let mut spaces = self.spaces.iter();
         let space = spaces.find(|space| space.id == id);

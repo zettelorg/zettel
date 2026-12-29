@@ -63,7 +63,7 @@ pub struct OfferedConnection {
 }
 
 /// What a workspace uses.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssistantInUse {
     pub choice: AiChoice,
     pub origin: AiAddress,

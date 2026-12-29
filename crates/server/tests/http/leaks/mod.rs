@@ -72,8 +72,32 @@ const NAMES: [&str; 12] = [
                FROM import_items) n WHERE n.import_id = i.import_id AND n.ordinal = i.ordinal",
 ];
 
+/// Every member has asked the assistant once, and the answer rests on every page there is, in whichever
+/// workspace: a conversation names all of them, and may tell its reader of those that they can open.
+const TALKS: &str = "WITH talks AS (
+    INSERT INTO ai_conversations (workspace_id, id, user_id, title)
+    SELECT workspace_id, uuidv7(), user_id, 'What is there' FROM memberships
+    RETURNING workspace_id, id
+), turns AS (
+    INSERT INTO ai_turns (workspace_id, id, conversation_id, question, answer, state, connection_id, origin,
+                          agreed_at, model, ended_at)
+    SELECT t.workspace_id, uuidv7(), t.id, 'What is there?', 'All of it [[s1]].', 'done', w.connection_id,
+           c.origin, now(), w.model, now()
+      FROM talks t JOIN ai_workspaces w ON w.workspace_id = t.workspace_id
+      JOIN ai_connections c ON c.id = w.connection_id
+    RETURNING workspace_id, conversation_id, id
+), sources AS (
+    INSERT INTO ai_sources (workspace_id, conversation_id, turn_id, page_id, number, numbered)
+    SELECT t.workspace_id, t.conversation_id, t.id, p.id,
+           row_number() OVER (PARTITION BY t.id ORDER BY p.id), TRUE
+      FROM turns t CROSS JOIN pages p
+) INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, page_id)
+  SELECT t.workspace_id, t.id, row_number() OVER (PARTITION BY t.id ORDER BY p.id), 'page', p.id
+    FROM turns t CROSS JOIN pages p";
+
 async fn mark(stage: &Stage) -> Result<()> {
     let db = &stage.db;
+    ensure!(db.run(TALKS, &[]).await? > 20, "nobody has asked anything");
     let last = texts::mark(db, &stage.world.a, 0).await?;
     texts::mark(db, &stage.world.b, last).await?;
     for sql in NAMES {
