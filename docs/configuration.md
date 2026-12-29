@@ -701,14 +701,14 @@ Error: ZETTEL_MCP="no" must be on or off, or true or false
 ## What comes from other sites
 
 A link on a page can become a small preview. For that this server fetches the page behind the link, once, when somebody who may edit asks for it, and keeps a title, a description, the name of the server that answered and a
-picture. Whoever reads the page gets those from Zettel, and never meets the other site. A video or a map is different: the reader's own browser loads it from the other site, after a yes.
+picture. Whoever reads the page gets those from Zettel, and never meets the other site. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
 
 ### `ZETTEL_LINK_PREVIEWS`
 
 Whether this server fetches what links lead to.
 
 - **Default:** `on`, for addresses that begin with `https://`
-- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and those that there are can still be seen. With `with-http` pages without encryption are fetched too, and whoever is on
+- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and nobody is shown one that is stored or given its picture: not a member, not a program with a token, not a visitor of a public link. They are kept, and shown again with `on`. With `with-http` pages without encryption are fetched too, and whoever is on
   the way can change what comes.
 - **Example:** `ZETTEL_LINK_PREVIEWS=off`
 - **Depends on:** nothing. The server needs a way out to the internet. It uses no proxy, whatever `HTTPS_PROXY` says.
@@ -808,7 +808,7 @@ Error: ZETTEL_LINK_PREVIEWS_REFUSE: "nas.lan" is not a range such as 192.168.0.0
 
 Whether pages can show videos, maps and the like of YouTube, Vimeo, OpenStreetMap, Loom and Spotify.
 
-- **Default:** `on`. Nothing of these sites is loaded before a reader agrees to it, once for each site and browser.
+- **Default:** `on`. Nothing of these sites is loaded before a reader presses the block that shows it, each time anew. [embeds.md](embeds.md) says what a press tells the other site, and what holds a frame.
 - **Values:** `on` or `off`, or `true` or `false`. With `on` the server names to browsers the address of the player or map of each of these sites, and no other page of theirs. With `off` it tells them to show no page of another site inside of its own, and such a block is a link.
 - **Example:** `ZETTEL_EMBEDS=off`
 - **Depends on:** nothing

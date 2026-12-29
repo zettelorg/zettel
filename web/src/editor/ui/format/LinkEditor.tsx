@@ -14,6 +14,8 @@ import { Button, IconButton, TextField, Tooltip } from "@/ui";
 
 import { floating, useFloating, type Where } from "../floating";
 import { rangeOf } from "../kept";
+import type { LinkShows } from "../shown/link/links";
+import { ShowLinkAs } from "../shown/link/ShowLinkAs";
 import { asAddress } from "../paste/address";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
@@ -139,6 +141,8 @@ interface BubbleProps {
   link: LinkAt;
   /** `null` on a page that may only be read: its links are opened, and nothing else. */
   onEdit: (() => void) | null;
+  /** What is known of where links lead, for a page that shows them as more than links. */
+  links: LinkShows | null;
 }
 
 const linkWithCaret: Where = (state) => formattingOf(state).link;
@@ -150,7 +154,7 @@ function unlink(editor: Editor): void {
 }
 
 /** What stands under a link while the caret is in it: where it leads, and what to do with it. */
-function LinkBubble({ editor, link, onEdit }: BubbleProps) {
+function LinkBubble({ editor, link, onEdit, links }: BubbleProps) {
   const place = useFloating(editor, linkWithCaret);
   return (
     <div
@@ -174,6 +178,7 @@ function LinkBubble({ editor, link, onEdit }: BubbleProps) {
           />
         </Tooltip>
       )}
+      {onEdit && links && <ShowLinkAs editor={editor} links={links} />}
       {onEdit && (
         <>
           <Tooltip content="Edit" shortcut={withMod("K")} side="bottom">
@@ -193,12 +198,18 @@ function LinkBubble({ editor, link, onEdit }: BubbleProps) {
   );
 }
 
+interface LinkEditorProps {
+  editor: Editor;
+  state: FormatState;
+  links?: LinkShows | null;
+}
+
 /**
  * Links: a small bar under the link with the caret, and a field for its address. Both belong to
  * this editor; no browser dialog and no library's popup is used. A page that may only be read has
  * no field, and its bar only opens the link.
  */
-export function LinkEditor({ editor, state }: { editor: Editor; state: FormatState }) {
+export function LinkEditor({ editor, state, links = null }: LinkEditorProps) {
   const editing = useStore(state.editing);
   const { link } = useEditorValue(editor, formattingOf);
   const isFocused = useEditorValue(editor, () => editor.isFocused);
@@ -208,5 +219,5 @@ export function LinkEditor({ editor, state }: { editor: Editor; state: FormatSta
   }
   if (!link || !isFocused) return null;
   const onEdit = mayEdit ? () => void editLink(editor, state) : null;
-  return <LinkBubble editor={editor} link={link} onEdit={onEdit} />;
+  return <LinkBubble editor={editor} link={link} onEdit={onEdit} links={links} />;
 }

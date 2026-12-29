@@ -103,5 +103,5 @@ fn every_kind_is_in_the_examples_and_some_links_are_none() {
         assert!(cases.iter().filter(is_one).count() > 1, "{kind:?}");
     }
     let of_none: Vec<_> = cases.iter().filter(|case| case.embed.is_none()).collect();
-    assert_eq!(of_none.len(), 30, "{of_none:#?}");
+    assert_eq!(of_none.len(), 31, "{of_none:#?}");
 }

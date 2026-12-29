@@ -176,9 +176,9 @@ pub use previews::{
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
     PublicInline, PublicLink, PublicLinkAddress, PublicLinkEnding, PublicLinkName, PublicLinkPage,
-    PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch, PublicMark, PublicPage,
-    PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow, SetPublicLinks,
-    ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
+    PublicLinkPreview, PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch, PublicMark,
+    PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow,
+    SetPublicLinks, ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
 };
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,

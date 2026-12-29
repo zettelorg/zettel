@@ -9,11 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use url::Url;
 use zettel_api::{
-    Block, BlockContent, DisplayName, FileId, Inline, LinkHref, LinkTarget, Mark, PageId,
-    PublicBlock, PublicContent, PublicInline, PublicMark, PublicPageRef, PublicTableCell,
-    PublicTableRow, StoredFile, TableCell, TableRow, UserId,
+    Block, BlockContent, DisplayName, FileId, Inline, LinkHref, LinkPreview, LinkPreviewContent,
+    LinkTarget, Mark, PageId, PublicBlock, PublicContent, PublicInline, PublicLinkPreview,
+    PublicMark, PublicPageRef, PublicTableCell, PublicTableRow, StoredFile, TableCell, TableRow,
+    UserId, WebLink,
 };
-use zettel_doc::blocks::canonical_line;
+use zettel_doc::blocks::{OneLink, canonical_line};
 
 use crate::app_error::AppError;
 
@@ -26,12 +27,15 @@ pub(super) struct Known<'a> {
     /// Which one of the names each person has.
     people: BTreeMap<UserId, u32>,
     files: BTreeSet<FileId>,
+    /// What was found behind a link that the page shows as a preview. Nothing where the server shows no previews.
+    previews: BTreeMap<WebLink, PublicLinkPreview>,
 }
 
 impl<'a> Known<'a> {
     pub(super) fn new(
         origin: &'a str,
         (pages, people, files): (&[PublicPageRef], &[(UserId, DisplayName)], &[StoredFile]),
+        previews: Vec<LinkPreview>,
     ) -> Result<Self, AppError> {
         let people = people.iter().enumerate().map(|(place, (person, _))| {
             let place = u32::try_from(place).map_err(|error| AppError::Internal(error.into()))?;
@@ -42,6 +46,7 @@ impl<'a> Known<'a> {
             pages: pages.iter().map(|page| page.page_id).collect(),
             people: people.collect::<Result<_, _>>()?,
             files: files.iter().map(|file| file.id).collect(),
+            previews: previews.into_iter().filter_map(for_visitor).collect(),
         })
     }
 
@@ -128,6 +133,15 @@ impl<'a> Known<'a> {
         joined.map(|inline| self.inline(inline)).collect()
     }
 
+    /// What was found behind the one link of a line, and where the card leads. None for a link into this server,
+    /// which is text like the same link in any line.
+    fn card(&self, line: &[Inline]) -> Option<(WebLink, PublicLinkPreview)> {
+        let link = OneLink::of(line)?;
+        let href = link.href();
+        let shown = self.previews.get(href)?;
+        (!self.leads_inside(href.as_str())).then(|| (href.clone(), shown.clone()))
+    }
+
     fn row(&self, row: TableRow) -> PublicTableRow {
         let cells = row.cells.into_iter().map(|cell| {
             let TableCell {
@@ -199,12 +213,42 @@ impl<'a> Known<'a> {
             B::PageLink { page_id } => P::PageLink {
                 page_id: self.page(page_id),
             },
+            // A card where there is something to show on it. Else the block is its line, with the words that
+            // somebody wrote, as it is for a member whose server shows no previews.
+            B::LinkPreview { text } => match self.card(&text) {
+                Some((href, shown)) => P::LinkPreview { href, shown },
+                None => P::Paragraph {
+                    text: self.line(text),
+                },
+            },
+            // The line alone: no player is drawn for somebody whom nobody knows.
+            B::Embed { text } => P::Paragraph {
+                text: self.line(text),
+            },
             B::Table { rows } => P::Table {
                 rows: rows.into_iter().map(|row| self.row(row)).collect(),
             },
             B::Unsupported { name: _, text } => P::Unsupported { text },
         }
     }
+}
+
+/// What a visitor gets of a preview: what was found, without when, and nothing of one where nothing was.
+fn for_visitor(preview: LinkPreview) -> Option<(WebLink, PublicLinkPreview)> {
+    let LinkPreviewContent {
+        title,
+        description,
+        host,
+        picture,
+        fetched_at: _,
+    } = preview.shown?;
+    let shown = PublicLinkPreview {
+        title,
+        description,
+        host,
+        picture,
+    };
+    Some((preview.href, shown))
 }
 
 pub(super) fn for_visitors(blocks: Vec<Block>, known: &Known<'_>) -> Vec<PublicBlock> {
@@ -225,3 +269,7 @@ pub(super) fn for_visitors(blocks: Vec<Block>, known: &Known<'_>) -> Vec<PublicB
 #[cfg(test)]
 #[path = "text_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "text_links_tests.rs"]
+mod link_tests;

@@ -70,7 +70,7 @@ const MIB: usize = 1 << 20;
 /// The numbers of this version. The tests of `zettel-doc` compare those of the document with the
 /// limits of its engine.
 pub const WIRE_LIMITS: WireLimits = WireLimits {
-    doc_schema_version: 3,
+    doc_schema_version: 4,
     max_indent: Indent::MAX.get(),
     update_bytes: 8 * MIB,
     document_bytes: 16 * MIB,
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn the_numbers_are_the_published_ones() {
         let json = serde_json::json!({
-            "doc_schema_version": 3,
+            "doc_schema_version": 4,
             "max_indent": 32,
             "update_bytes": 8_388_608,
             "document_bytes": 16_777_216,

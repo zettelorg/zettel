@@ -73,6 +73,7 @@ use zettel_api::PublicLinksSwitch;
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
+use crate::previews::StoredPreviews;
 use crate::public::{AddressKeeping, Opened};
 use crate::queue::Queue;
 use crate::removal::Removals;
@@ -110,6 +111,8 @@ pub struct Db {
     public_links: PublicLinksSwitch,
     /// Whether this server can show the address of a public link again.
     addresses: AddressKeeping,
+    /// Whether anybody is shown what was found behind a link.
+    stored_previews: StoredPreviews,
     told: Told,
     new_workspaces: NewWorkspaceRules,
     /// Running commits, and what is written after an answer. They finish even if the request that
@@ -142,6 +145,7 @@ impl Db {
             public_links: PublicLinksSwitch::On,
             // Nothing is shown again by a handle that nobody has told of a secret key.
             addresses: AddressKeeping::ShownOnce,
+            stored_previews: StoredPreviews::Shown,
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
             commits: TaskTracker::new(),
@@ -153,6 +157,16 @@ impl Db {
     pub fn with_public_links(self, public_links: PublicLinksSwitch) -> Self {
         Self {
             public_links,
+            ..self
+        }
+    }
+
+    /// The same handle for a server that shows the previews of links that are stored, or shows them to nobody.
+    /// Hidden, they are kept.
+    #[must_use]
+    pub fn with_stored_previews(self, stored_previews: StoredPreviews) -> Self {
+        Self {
+            stored_previews,
             ..self
         }
     }

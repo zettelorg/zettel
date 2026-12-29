@@ -259,6 +259,7 @@ export type { PublicLinkEnding } from "./generated/PublicLinkEnding";
 export type { PublicLinkId } from "./generated/PublicLinkId";
 export type { PublicLinkName } from "./generated/PublicLinkName";
 export type { PublicLinkPage } from "./generated/PublicLinkPage";
+export type { PublicLinkPreview } from "./generated/PublicLinkPreview";
 export type { PublicLinkSecret } from "./generated/PublicLinkSecret";
 export type { PublicLinkSettings } from "./generated/PublicLinkSettings";
 export type { PublicLinksAllowed } from "./generated/PublicLinksAllowed";

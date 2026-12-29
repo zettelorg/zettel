@@ -401,6 +401,10 @@ mod tests {
             let headers = call(uri).await.headers().clone();
             assert_eq!(headers["x-content-type-options"], "nosniff", "{uri}");
             assert_eq!(headers["referrer-policy"], "same-origin", "{uri}");
+            assert_eq!(
+                headers["cross-origin-opener-policy"], "same-origin",
+                "{uri}"
+            );
             let policy = headers.get(header::CONTENT_SECURITY_POLICY);
             let policy = policy.unwrap().to_str().unwrap();
             assert!(policy.contains("frame-ancestors 'none'"), "{uri}");

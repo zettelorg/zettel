@@ -21,6 +21,8 @@ export const keys = {
   adminSso: ["admin", "sso"],
   adminAssistant: ["admin", "assistant"],
   signInMethods: ["sign-in-methods"],
+  /** What the server is and offers. It is the same for everybody. */
+  info: ["info"],
   accountSignIn: ["account-sign-in"],
   pendingConnection: ["pending-connection"],
   /** What an invite link shows. Its token is not part of the key: keys are stored and logged. */
@@ -44,6 +46,8 @@ export const keys = {
   versions: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "versions"] as const,
   versionChanges: (w: WorkspaceId, p: PageId, v: VersionId, compared: CompareWith) =>
     ["w", w, "page", p, "versions", v, compared] as const,
+  /** Below the page: what the server knows of where its links lead. */
+  linkPreviews: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "link-previews"] as const,
   access: (w: WorkspaceId, p: PageId) => ["w", w, "access", p] as const,
   pageInvites: (w: WorkspaceId, p: PageId) => ["w", w, "page-invites", p] as const,
   /** The public links of a page, without their addresses: those are in no answer that is kept. */

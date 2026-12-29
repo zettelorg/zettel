@@ -167,11 +167,13 @@ const PAGE = `${WORKSPACE}/pages/{page_id}`;
  * the question of who is signed in, whatever the test is about, and a server without a provider
  * is what most tests mean. So is a workspace without tags and a page that nothing links to: every
  * open page asks for its tags, for those it could get, and for the pages that link to it, and the
- * share dialog of a page asks for its public links, which most pages do not have. A handler of the
+ * share dialog of a page asks for its public links, which most pages do not have. A page that is
+ * open for writing also asks what the server shows of links, which is everything. A handler of the
  * test's own replaces it.
  */
 const byDefault: MockHandlers = {
   "GET /api/auth/methods": passwordOnly,
+  "GET /api/info": () => ({ name: "zettel", version: "0.0.0", link_previews: "on", embeds: "on" }),
   [`GET ${WORKSPACE}/tags`]: () => [],
   [`GET ${PAGE}/tags`]: () => [],
   [`GET ${PAGE}/backlinks`]: () => ({ pages: [], next: null }),

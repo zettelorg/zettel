@@ -17,6 +17,7 @@ mod manage;
 mod marks;
 mod opened;
 mod overview;
+mod previews;
 mod shown;
 mod switch;
 mod visitor;
