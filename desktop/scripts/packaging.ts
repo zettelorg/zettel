@@ -8,7 +8,7 @@ import { APP_ID, CAPTURE, PROGRAM } from "../src/main/cli.ts";
 
 import { electronChecksums } from "./checksums.ts";
 import { FUSES } from "./fuses.ts";
-import type { Signing } from "./signing.ts";
+import type { Build } from "./signing.ts";
 
 /** The name of every package: `zettel-desktop-1.2.3-linux-arm64.deb` and the like. */
 const NAMED = `${PROGRAM}-\${version}-\${os}-\${arch}`;
@@ -33,21 +33,22 @@ export function packagesOf(system: keyof typeof PACKAGES, version: string): stri
 const LICENCE = { from: "../LICENSE", to: "LICENSE.zettel.txt" };
 
 /** What signing means for electron-builder. */
-function macSigning(signing: Signing): NonNullable<Configuration["mac"]> {
-  switch (signing) {
+function macSigning(build: Build): NonNullable<Configuration["mac"]> {
+  switch (build.kind) {
     // `-` signs as nobody. Without it a Mac with Apple's own processor does not start the app at all.
     case "unsigned":
       return { identity: "-", hardenedRuntime: false, notarize: false };
     // A certificate that signs nothing, as one that has run out, ends the build. Without this
-    // electron-builder only warns, and a release would get an app that nobody signed.
+    // electron-builder only warns, and a release would get an app that nobody signed. And it signs with a
+    // certificate of this name only: with another one in the keychain it finds none.
     case "signed":
-      return { forceCodeSigning: true, hardenedRuntime: true, notarize: false };
+      return { identity: build.as, forceCodeSigning: true, hardenedRuntime: true, notarize: false };
     case "notarized":
-      return { forceCodeSigning: true, hardenedRuntime: true, notarize: true };
+      return { identity: build.as, forceCodeSigning: true, hardenedRuntime: true, notarize: true };
   }
 }
 
-export function configuration(signing: Signing, version: string): Configuration {
+export function configuration(build: Build, version: string): Configuration {
   return {
     appId: APP_ID,
     copyright: "Copyright (c) The Zettel authors",
@@ -91,7 +92,7 @@ export function configuration(signing: Signing, version: string): Configuration 
       icon: "build/icon.icns",
       category: "public.app-category.productivity",
       gatekeeperAssess: false,
-      ...macSigning(signing),
+      ...macSigning(build),
     },
     // Nothing for an updater beside the `.dmg` either (a `.blockmap`): a release takes packages and their
     // checksums, and refuses whatever else has their name.
