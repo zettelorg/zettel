@@ -28,8 +28,38 @@ mise x -- cargo nextest run -p zettel-e2e -E 'test(pages::)'
 - **A browser test** is one thing that a person does, and what somebody else sees of it.
 
 Two rules hold on all levels. See each test fail without what it protects before you trust it. And wait for something to
-happen, never for some time to pass: `until` in `crates/e2e`, `expect(…).toBeVisible()` in the browser. There are no
-skipped tests, and no second try.
+happen, never for some time to pass ([How a test waits](#how-a-test-waits)). There are no skipped tests, and no second
+try.
+
+## How a test waits
+
+A test that sleeps hopes that the time is enough. On a busy machine it is not, and the test fails now and then. On a quick
+one it is far too much, and the test passes although what it looks for would still have come. So a test waits for the
+thing itself, and `mise run ratchet:waits` counts every fixed wait that is left ([ratchets](ratchets.md#ratchetwaits)).
+
+- **For something to happen:** `until("the index is ready", async || …)` and its kin `until_seen`, `until_equal`,
+  `until_some` and `until_found` (`zettel-test-support`, also as `zettel_e2e::until`). They look again every few
+  milliseconds and give up after `patience()`, which is the one deadline of all of them: half a minute here, two and a
+  half where the machine is shared (`NEXTEST_PROFILE=ci`, or `CI`). A failure says what was waited for and what was
+  seen last. A test without a runtime has `wait_until`. In the browser it is a locator, `expect.poll` or `waitFor`.
+- **For somebody to wait:** `TestDb::until_waiting(2)` returns when two connections wait for a lock, so "the second
+  writer waits behind the first" is a fact and not a hope.
+- **In the middle of something:** the moment has a name. `TestDb::shut_door()` and a trigger that calls
+  `wait_at_door()` hold a statement or a `COMMIT` exactly there, `until_at_door(1)` says that it has arrived, and
+  `open_door()` lets it go on. A journey has the gate of `journeys/imports/gate.rs`, and a browser test a route that
+  it holds until it opens it (`door()` in `web/e2e/support/search.ts`).
+- **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
+  `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
+- **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
+  `settle()`: it waits for code that is being fetched, and then lets the event loop turn until no request was made or
+  answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
+  however long it is, and fails if they never end. It does not follow a timer of some length: for that, fake the
+  clock. In Rust, wait for what would have come after the thing, such as the end of the task that would have done it.
+  Then break the code once and see the test fail: a look that comes too early is green for ever.
+
+A test whose subject is real time, such as a pause that the operating system must see, keeps its wait. It is in
+`ALLOWED` in `crates/xtask/src/ratchet/waits_kept.rs` with what it buys. `OWED` in that file is what has not been turned
+into one of the above yet: take an entry out when you touch its test.
 
 ## Journeys
 

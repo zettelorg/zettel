@@ -324,6 +324,10 @@ run = "cargo xtask ratchet pins"
 description = "Ratchet: runtime strings become SQL (sqlx's AssertSqlSafe) in named files only (CI gate)"
 run = "cargo xtask ratchet sql"
 
+[tasks."ratchet:waits"]
+description = "Ratchet: no test waits a fixed time for something else; the ones that are left are listed, and go (CI gate)"
+run = "cargo xtask ratchet waits"
+
 [tasks."ratchet:test"]
 description = "Unit tests for the ratchets themselves (CI gate)"
 # Pinned-binary invocation for the same ~/.cargo/bin shadowing reason as check:deny.
@@ -337,6 +341,7 @@ depends = [
   "ratchet:suppressions",
   "ratchet:pins",
   "ratchet:sql",
+  "ratchet:waits",
 ]
 
 # ── Codegen ───────────────────────────────────────────────────────────────────────────────────
@@ -516,6 +521,7 @@ depends = [
   "ratchet:complexity",
   "ratchet:pins",
   "ratchet:sql",
+  "ratchet:waits",
   "ci:parity",
   "check:lock",
   "check:deny",

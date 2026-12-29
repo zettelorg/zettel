@@ -4,7 +4,7 @@
 //! line in [`NOT_TOLD`], which says why.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
+use zettel_test_support::{Seen, until_seen};
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
@@ -102,16 +102,16 @@ async fn twice(sweep: &Sweep<'_>) -> Result<()> {
         second.refused_as()? == (409, ApiErrorCode::AlreadyDone),
         "it was not told that this is done: {second:?}"
     );
-    let mut new = left_behind(&before, &after)?;
     // What a second upload had stored goes a moment after its answer.
-    for _ in 0..200 {
-        if new.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-        new = left_behind(&before, &all_rows(&sweep.db).await?)?;
-    }
-    ensure!(new.is_empty(), "the second one changed {new:?}");
+    until_seen("the second one has changed nothing", async || {
+        let new = left_behind(&before, &all_rows(&sweep.db).await?)?;
+        Ok(if new.is_empty() {
+            Seen::Yes(())
+        } else {
+            Seen::NotYet(format!("it changed {new:?}"))
+        })
+    })
+    .await?;
     let made = second.error()?.made;
     if first.status == StatusCode::CREATED && sweep.case.op != MAKES_NOTHING_WITH_AN_ID {
         let made = made.context("it does not say what was made")?;

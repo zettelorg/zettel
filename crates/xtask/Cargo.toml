@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Repo automation: ratchet gates (lines, complexity, suppressions, pins, sql) and CI parity."
+description = "Repo automation: ratchet gates (lines, complexity, suppressions, pins, sql, waits) and CI parity."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

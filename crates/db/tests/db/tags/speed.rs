@@ -1,8 +1,6 @@
 //! How much Postgres reads for tags in a large workspace. Not how long it takes, which depends on the machine:
 //! a statement that begins to look at every page is found here, whatever the planner knows about the tables.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result, ensure};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -10,6 +8,7 @@ use uuid::Uuid;
 use zettel_api::{PageId, TagEdit, TagId};
 use zettel_db::Db;
 use zettel_test_support::fixtures::Tags;
+use zettel_test_support::until;
 
 use super::{ids, new};
 use crate::support::scope;
@@ -42,18 +41,16 @@ impl Counter {
 /// later, when it would be counted for something else.
 async fn end_all_others(stage: &Stage, pool: &PgPool) -> Result<()> {
     stage.test_db.pool().close().await;
-    loop {
+    until("the other connections have ended", async || {
         let others: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
               WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
         )
         .fetch_one(pool)
         .await?;
-        if others == 0 {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+        Ok(others == 0)
+    })
+    .await
 }
 
 /// Fills the space of the team, and puts one tag on all of its new pages, and another one on the last three.

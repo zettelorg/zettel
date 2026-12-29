@@ -5,6 +5,7 @@ use anyhow::Result;
 use axum::http::Method;
 use serde_json::Value;
 use zettel_api::{PageId, PageList};
+use zettel_test_support::until_equal;
 
 use super::support::{Stage, append, replace};
 
@@ -27,15 +28,10 @@ async fn a_link_is_there_soon_after_it_is_written_and_goes_with_it() -> Result<(
             let all = replace(markdown, Value::Null);
             stage.write(from, all).await?.json::<Value>()?;
         }
-        let mut found = linking(&stage, to).await?;
-        for _ in 0..400 {
-            if found == expected {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-            found = linking(&stage, to).await?;
-        }
-        assert_eq!(found, expected);
+        until_equal("the links are found", &expected, async || {
+            linking(&stage, to).await
+        })
+        .await?;
     }
     stage.close().await
 }

@@ -71,9 +71,10 @@ async fn whoever_is_ahead_of_the_saves_is_slowed_down_and_not_closed() -> Result
         () = hearing => false,
     };
     assert!(still_open, "he was closed");
-    while rig.stored(page, |page| page.rows.len()) < 1_500 {
-        tokio::time::sleep(ms(20)).await;
-    }
+    zettel_test_support::until("all of it is stored", async || {
+        Ok(rig.stored(page, |page| page.rows.len()) >= 1_500)
+    })
+    .await?;
     rig.stop().await
 }
 

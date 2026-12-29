@@ -280,17 +280,16 @@ async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
     rig.test_db.run(gone, &[&id]).await?;
     let holding = rig.test_db.run(HOLD_MEMBERS, &[]);
     let story = async {
-        while rig.test_db.texts(HOLDERS, &[]).await?.is_empty() {
-            tokio::time::sleep(ms(10)).await;
-        }
+        zettel_test_support::until_found(&rig.test_db, HOLDERS).await?;
         let rooms = rig.state.collab().rooms.as_ref();
         let watchers = &rooms.context("no rooms")?.watchers;
         // This is taken in time, and is saved only after that.
         rig.store.decide(|_| Fate::Slow(ms(300)));
         ana.write("on its way").await?;
-        while rig.store.calls().is_empty() {
-            tokio::time::sleep(ms(5)).await;
-        }
+        zettel_test_support::until("the save has begun", async || {
+            Ok(!rig.store.calls().is_empty())
+        })
+        .await?;
         watchers.hear(&Committed::Resync);
         // She hears that it is, for that tells nothing of the page.
         ana.saved().await?;
