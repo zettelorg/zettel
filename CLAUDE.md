@@ -302,7 +302,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   examples (`embeds.json`). No address of a frame is typed or stored, a press is kept nowhere, and where blocks are only
   read there is the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
   the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
-  server. `docs/embeds.md` says it for people, with what the three engines do with such a frame.
+  server. A page shows one such frame at a time (`Players` in `embed/pressed.ts`), and whatever gives the keyboard to a
+  frame of ours calls `makeWay` first: a frame that takes the keyboard from another frame tells the page nothing.
+  `docs/embeds.md` says it for people, with what the three engines do with such a frame.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What
