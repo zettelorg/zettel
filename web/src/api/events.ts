@@ -3,7 +3,7 @@ import { elapsed } from "@/lib/elapsed";
 import { onErase } from "@/lib/erasers";
 import { countSignIn, signInCount } from "@/lib/session-end";
 
-import { socketEvent } from "./boundary";
+import { handEvent, socketEvent } from "./boundary";
 import { openSocket } from "./client";
 import { request } from "./request";
 import { type Refusal, whyRefused } from "./why-refused";
@@ -23,47 +23,6 @@ const endings: Partial<Record<number, EventsEnd>> = {
   4403: "removed",
   4404: "deleted",
 };
-
-function dispatch(on: EventHandlers, event: WorkspaceEvent): void {
-  switch (event.type) {
-    case "ready":
-      on.ready(event);
-      break;
-    case "resync":
-      on.resync(event);
-      break;
-    case "pages_changed":
-      on.pages_changed(event);
-      break;
-    case "pages_removed":
-      on.pages_removed(event);
-      break;
-    case "tree_changed":
-      on.tree_changed(event);
-      break;
-    case "access_changed":
-      on.access_changed(event);
-      break;
-    case "spaces_changed":
-      on.spaces_changed(event);
-      break;
-    case "members_changed":
-      on.members_changed(event);
-      break;
-    case "workspace_changed":
-      on.workspace_changed(event);
-      break;
-    case "favorites_changed":
-      on.favorites_changed(event);
-      break;
-    case "inbox_changed":
-      on.inbox_changed(event);
-      break;
-    case "tags_changed":
-      on.tags_changed(event);
-      break;
-  }
-}
 
 /** What became of a workspace whose socket was refused. `null` means: try again. */
 const ENDS = {
@@ -146,7 +105,7 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
     socket.addEventListener("open", () => (openedAt = elapsed()), { signal });
     socket.addEventListener(
       "message",
-      ({ data }: MessageEvent<unknown>) => dispatch(on, socketEvent(data) ?? { type: "resync" }),
+      ({ data }: MessageEvent<unknown>) => handEvent(on, socketEvent(data) ?? { type: "resync" }),
       { signal },
     );
     socket.addEventListener("close", ({ code }) => void ended(code, openedAt, signInsBefore), {

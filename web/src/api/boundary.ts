@@ -269,6 +269,20 @@ export function socketEvent(frame: unknown): WorkspaceEvent | null {
   return event as WorkspaceEvent;
 }
 
+/**
+ * Calls the handler that `on` has for an event. The type of `on` says that there is one for every
+ * event, and what each takes. TypeScript cannot see that the one named by `event.type` takes this
+ * event, so that is said here, once, instead of a `case` for each in what every page loads first.
+ */
+export function handEvent(
+  on: {
+    [Type in WorkspaceEvent["type"]]: (event: Extract<WorkspaceEvent, { type: Type }>) => void;
+  },
+  event: WorkspaceEvent,
+): void {
+  (on[event.type] as (event: WorkspaceEvent) => void)(event);
+}
+
 const levels = { view: true, comment: true, edit: true, full: true } as const satisfies Record<
   AccessLevel,
   true

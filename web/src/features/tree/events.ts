@@ -84,12 +84,14 @@ function handlers(
     askRecent();
   };
   /**
-   * A notification about a page that its person cannot open is neither listed nor counted, and no
-   * `inbox_changed` says so when a page goes, comes back or is closed to them. A page that comes
-   * back, out of the trash or to where they read, is told as a page that changed, and so is a new
-   * title, which the inbox shows.
+   * What the person was told here is different, or may be: whoever shows a count or a list asks
+   * for it again. `inbox_changed` says nothing else. A notification about a page that its person
+   * cannot open is neither listed nor counted, and no `inbox_changed` says so when a page goes,
+   * comes back or is closed to them. A page that comes back, out of the trash or to where they
+   * read, is told as a page that changed, and so is a new title, which the inbox shows. So the
+   * events about pages ask for it as well.
    */
-  const pagesComeAndGo = () => outdated(keys.inbox(workspace));
+  const inboxOutdated = () => outdated(keys.inbox(workspace));
   let connected = false;
   return {
     // The connection is new: nothing was heard before it, and what was asked over the old one is
@@ -113,17 +115,17 @@ function handlers(
         outdated(keys.pageTags(workspace, id));
       }
       outdated(keys.tagged(workspace));
-      pagesComeAndGo();
+      inboxOutdated();
     },
     pages_removed: ({ page_ids }) => {
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
       outdated(keys.tagged(workspace));
-      pagesComeAndGo();
+      inboxOutdated();
     },
     tree_changed: () => {
       store.changedMuch();
-      pagesComeAndGo();
+      inboxOutdated();
     },
     // What the reader may open has changed, and maybe their role with it. The tree, the spaces
     // and the session are asked for at the same time and put on screen in one step: a space and
@@ -133,7 +135,7 @@ function handlers(
       // A guest knows the tags of the pages they can read, so theirs come and go with those pages,
       // and no `tags_changed` says so.
       outdated(keys.tags(workspace));
-      pagesComeAndGo();
+      inboxOutdated();
     },
     spaces_changed: () => {
       store.spacesChanged();
@@ -154,11 +156,7 @@ function handlers(
       outdated(keys.favorites(workspace));
       askFavorites();
     },
-    // What the person was told here is different. The event says nothing else, so whoever shows a
-    // count or a list asks for it again.
-    inbox_changed: () => {
-      outdated(keys.inbox(workspace));
-    },
+    inbox_changed: inboxOutdated,
     tags_changed: () => {
       outdated(keys.tags(workspace));
     },
