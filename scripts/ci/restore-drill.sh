@@ -53,13 +53,23 @@ postgres=postgres:$(postgres_tag)
 # `docker compose`, as people call it, with the program of mise. With DRILL_CUT, a dump ends after so many bytes,
 # and nobody is told: so it is when a container is killed. With DRILL_MEANWHILE, another
 # restore is done while one loads. With DRILL_SIGNAL, whoever restores gets this signal
-# while the backup is loaded, of which only the beginning arrives.
+# while the backup is loaded, of which only the beginning arrives. With DRILL_BEHIND, the list of containers is
+# behind, as that of Docker before 28.3 is for a moment after a stop: asked which services are in a state, it
+# still has Zettel among those that run. A container that is asked itself says what is true.
 cat >"$folder/bin/docker" <<DOCKER
 #!/bin/sh
 if [ "\$1" != compose ]; then
   exec "$(command -v docker)" "\$@"
 fi
 shift
+case " \$* " in
+  *" ps --status "* | *" ps "*" --status "*)
+    if [ -n "\${DRILL_BEHIND:-}" ]; then
+      "$compose_program" "\$@" | grep -vx zettel
+      case " \$* " in *" --status running "*) echo zettel ;; esac
+      exit 0
+    fi ;;
+esac
 case " \$* " in
   *" pg_dump "*) [ -z "\${DRILL_CUT:-}" ] || { "$compose_program" "\$@" | head -c "\$DRILL_CUT"; exit 0; } ;;
 esac
@@ -233,6 +243,9 @@ expect 1 "This backup is not good" sh scripts/try-backup.sh damaged.dump
 
 step "restoring goes wrong"
 expect 1 "Zettel is running" sh scripts/restore.sh "$good"
+docker compose pause zettel
+expect 1 "Zettel is running" sh scripts/restore.sh "$good"
+docker compose unpause zettel
 docker compose stop zettel
 before=$(picture zettel)
 head -c 60000 "$good" >cut.dump
@@ -242,7 +255,8 @@ as_it_was() {
   [[ "$(databases)" == "$1" && "$(picture zettel)" == "$before" ]] || fail "the old database is not as it was"
   [[ "$(docker compose ps --status running --services)" == db ]] || fail "Zettel was started"
 }
-expect 1 "Nothing was changed: this backup is not whole" sh scripts/restore.sh cut.dump
+# Just after the stop. The list of containers may still call Zettel running then, and Zettel itself does not.
+expect 1 "Nothing was changed: this backup is not whole" env DRILL_BEHIND=1 sh scripts/restore.sh cut.dump
 expect 1 "Nothing was changed: there is no account in it" sh scripts/restore.sh other.dump
 expect 1 "Nothing was changed: something in the backup is damaged" sh scripts/restore.sh damaged.dump
 as_it_was zettel
