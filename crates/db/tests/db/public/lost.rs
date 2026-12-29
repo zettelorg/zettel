@@ -46,7 +46,9 @@ async fn a_link_in_a_space_that_is_given_back_never_works_again() -> Result<()> 
     assert!(visitor(&db, &address).await?.is_none(), "it came back");
     becomes(WorkspaceRole::Member).await?;
     let member = scope(&db, &a.member, a.id).await?;
-    let kept = db.change_public_link(&member, page, link.settings).await;
+    let kept = db
+        .change_public_link(&member, (page, link.id), &link.settings)
+        .await;
     assert_eq!(refused_as(kept), Some(ApiErrorCode::NotFound));
     assert!(visitor(&db, &address).await?.is_none(), "it came back");
     test_db.close().await
@@ -73,11 +75,12 @@ async fn whoever_finds_that_nobody_answers_for_a_link_ends_it() -> Result<()> {
             "the page" => {
                 let level = zettel_api::AccessLevel::Full;
                 let page = db.page_access(&owner, page, level).await?;
-                assert_eq!(db.page_public_link(&page).await?.link, None);
+                assert_eq!(db.page_public_links(&page).await?.links, []);
             }
             "the list" => assert_eq!(db.public_links(&owner, None).await?.links.len(), 1),
             "a change" => {
-                let kept = db.change_public_link(&owner, page, link.settings).await;
+                let it = (page, link.id);
+                let kept = db.change_public_link(&owner, it, &link.settings).await;
                 assert_eq!(refused_as(kept), Some(ApiErrorCode::NotFound));
             }
             _ => drop(publish(&db, &owner, page).await?),

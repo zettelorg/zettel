@@ -10,7 +10,7 @@ import { GrantEditor } from "./grant-editor";
 import { GuestInviteDialog, GuestInvites } from "./guest-invites";
 import { atLeastLevel } from "./levels";
 import { isOutOfDate, OutOfDate } from "./out-of-date";
-import { PublicPart } from "./public-link";
+import { PublicPart } from "./public-links";
 import { useDirectory } from "./queries";
 import { RestrictSection } from "./restrict";
 import { usePageGrants, usePageSharing, type PageSharingState } from "./use-page-sharing";

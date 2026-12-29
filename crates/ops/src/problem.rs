@@ -147,6 +147,10 @@ pub enum Broken {
     Next,
     #[error("API tokens may call it, and its answer has the secret {0}")]
     Secret(String),
+    #[error(
+        "is a GET, and its answer has the secret {0}: a link on another site leads to a GET, so a POST answers with a secret"
+    )]
+    SecretOfGet(String),
     #[error("`x-mcp: core` is for a route that is a tool and neither shares nor destroys")]
     Core,
     #[error("{0} routes are `x-mcp: core`; at most {max} may be", max = crate::rules::MAX_CORE)]

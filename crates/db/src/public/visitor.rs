@@ -11,6 +11,7 @@ use zettel_api::{
     PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
 };
 
+use super::marks::reach_with;
 use super::previews::shows_preview;
 use super::shown::{shown_cte, visited_cte};
 use crate::access::as_person;
@@ -195,11 +196,7 @@ impl Db {
         Ok(Visitor {
             link,
             page: PageId(page),
-            shows: if has_below {
-                PublicReach::PageAndBelow
-            } else {
-                PublicReach::Page
-            },
+            shows: reach_with(has_below),
         })
     }
 
