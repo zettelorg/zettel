@@ -101,11 +101,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "how long the line to Postgres is cut, 200 and 300 ms: wait for the server to say that the database is away",
     },
     Frozen {
-        key: "crates/e2e/tests/journeys/imports/gate.rs",
-        value: 1,
-        reason: "the gate looks every 50 ms whether it is open, inside Postgres: it can call the door of zettel-test-support",
-    },
-    Frozen {
         key: "crates/e2e/tests/journeys/imports/killed.rs",
         value: 2,
         reason: "kills the server at a moment from the round, and 60 ms of import before the next SIGTERM: the gate names such moments",
@@ -113,7 +108,7 @@ pub(super) const OWED: &[Frozen] = &[
     Frozen {
         key: "crates/e2e/tests/journeys/imports/people.rs",
         value: 1,
-        reason: "200 ms so that whoever deletes waits for the step under way: `until_waiting` on the database of the stage",
+        reason: "200 ms so that whoever deletes between two pages waits for the step under way: they wait for their turn inside the server, which no test sees from outside",
     },
     Frozen {
         key: "crates/e2e/tests/journeys/memory.rs",
@@ -124,11 +119,6 @@ pub(super) const OWED: &[Frozen] = &[
         key: "crates/e2e/tests/journeys/previews.rs",
         value: 1,
         reason: "kills the server 0 to 54 ms after a paste, by the round: a gate on the row of the preview would name the moment",
-    },
-    Frozen {
-        key: "crates/e2e/tests/journeys/stopping.rs",
-        value: 2,
-        reason: "two blocks that hold a lock and look every 10 ms for a row that lets them go: the door",
     },
     Frozen {
         key: "crates/e2e/tests/journeys/typing/measure.rs",

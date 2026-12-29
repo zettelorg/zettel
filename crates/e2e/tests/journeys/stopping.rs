@@ -6,24 +6,14 @@ use anyhow::{Context as _, Result, ensure};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use zettel_api::{PageId, UpdateWorkspace, WorkspaceEvent, WorkspaceSummary};
-use zettel_e2e::{Settings, Stage, rounds, typed, until, until_found};
+use zettel_e2e::{Settings, Stage, rounds, typed, until};
 use zettel_test_support::TestDb;
 
 use crate::writing::{Fate, Writer, everybody_writes};
 
-/// Holds the lock that every writer in a workspace needs, until there is a group called `go on`.
-const HOLD: &str = "DO $$ BEGIN
-    PERFORM 1 FROM workspaces FOR NO KEY UPDATE;
-    FOR waited IN 1..2000 LOOP
-        EXIT WHEN EXISTS (SELECT 1 FROM groups WHERE name = 'go on');
-        PERFORM pg_sleep(0.01);
-    END LOOP; END $$";
-const IS_HELD: &str = "SELECT pid::text FROM pg_stat_activity
-    WHERE datname = current_database() AND wait_event = 'PgSleep'";
-const SOMEBODY_WAITS: &str = "SELECT pid::text FROM pg_stat_activity
-    WHERE datname = current_database() AND wait_event_type = 'Lock'";
-const GO_ON: &str = "INSERT INTO groups (workspace_id, id, name)
-    SELECT id, gen_random_uuid(), 'go on' FROM workspaces";
+/// Holds the lock that every writer in a workspace needs, until the door of the test opens.
+const HOLD: &str =
+    "DO $$ BEGIN PERFORM 1 FROM workspaces FOR NO KEY UPDATE; PERFORM wait_at_door(); END $$";
 
 #[tokio::test]
 async fn a_change_that_has_begun_is_finished_and_answered() -> Result<()> {
@@ -31,21 +21,22 @@ async fn a_change_that_has_begun_is_finished_and_answered() -> Result<()> {
     let owner = stage.member(&stage.world.a.owner)?;
     let top = stage.pages.team.top();
     let address = stage.server.settings().address();
+    stage.db.shut_door().await?;
     let hold = async { stage.db.run(HOLD, &[]).await.map(drop) };
     let write = async {
-        until_found(&stage.db, IS_HELD).await?;
+        stage.db.until_at_door(1).await?;
         Ok(owner.write_page(top, "In the last moment").await?)
     };
     let server = &mut stage.server;
     let stop = async {
-        until_found(&stage.db, SOMEBODY_WAITS).await?;
+        stage.db.until_waiting(1).await?;
         server.terminate()?;
         // Nobody new gets in, while the change is still waiting.
         until("closed", async || {
             Ok(TcpStream::connect(address).await.is_err())
         })
         .await?;
-        stage.db.run(GO_ON, &[]).await?;
+        stage.db.open_door().await?;
         server.ends().await
     };
     let ((), page, ended) = tokio::try_join!(hold, write, stop)?;
@@ -162,21 +153,17 @@ async fn half_a_request_does_not_keep_the_server_from_stopping() -> Result<()> {
 #[tokio::test]
 async fn a_server_that_is_still_starting_stops_as_cleanly() -> Result<()> {
     let db = TestDb::new().await?;
-    let hold = "DO $$ BEGIN
-        PERFORM 1 FROM instance_settings FOR UPDATE;
-        FOR waited IN 1..2000 LOOP
-            EXIT WHEN EXISTS (SELECT 1 FROM workspaces);
-            PERFORM pg_sleep(0.01);
-        END LOOP; END $$";
-    let go_on = "INSERT INTO workspaces (id, name, slug) VALUES (gen_random_uuid(), 'A', 'a')";
+    let hold =
+        "DO $$ BEGIN PERFORM 1 FROM instance_settings FOR UPDATE; PERFORM wait_at_door(); END $$";
     let settings = Settings::new(&db.url())?;
+    db.shut_door().await?;
     let stop = async {
-        until_found(&db, IS_HELD).await?;
+        db.until_at_door(1).await?;
         let mut server = settings.spawn()?;
-        until_found(&db, SOMEBODY_WAITS).await?;
+        db.until_waiting(1).await?;
         server.terminate()?;
         let ended = server.ends().await?;
-        db.run(go_on, &[]).await?;
+        db.open_door().await?;
         anyhow::Ok(ended)
     };
     let (_, ended) = tokio::try_join!(db.run(hold, &[]), stop)?;

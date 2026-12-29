@@ -1,7 +1,7 @@
 //! Holds the server up in the middle of an import, at the statement that a test is about.
 
 use anyhow::Result;
-use zettel_e2e::{Stage, until_found};
+use zettel_e2e::Stage;
 
 const INSTALL: [&str; 3] = [
     "CREATE TABLE gate (place TEXT, passes INT)",
@@ -10,9 +10,7 @@ const INSTALL: [&str; 3] = [
     "CREATE FUNCTION wait_at_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
        IF EXISTS (SELECT 1 FROM gate WHERE place = TG_TABLE_NAME || ' ' || TG_OP)
           AND nextval('gate_hits') >= (SELECT passes FROM gate) THEN
-         WHILE EXISTS (SELECT 1 FROM gate) LOOP
-           PERFORM pg_sleep(0.05);
-         END LOOP;
+         PERFORM wait_at_door();
        END IF;
        RETURN NULL;
      END $$",
@@ -29,11 +27,8 @@ const TRIGGERS: [&str; 7] = [
     "CREATE TRIGGER gate AFTER UPDATE ON imports FOR EACH STATEMENT EXECUTE FUNCTION wait_at_gate()",
 ];
 
-/// Somebody waits there.
-const WAITING: &str = "SELECT pid::text FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event = 'PgSleep'";
-
 pub(super) async fn install(stage: &Stage) -> Result<()> {
+    stage.db.install_door().await?;
     for sql in INSTALL.into_iter().chain(TRIGGERS) {
         stage.db.run(sql, &[]).await?;
     }
@@ -47,6 +42,7 @@ pub(super) async fn close(stage: &Stage, place: &str, passes: u32) -> Result<()>
         .db
         .run("ALTER SEQUENCE gate_hits RESTART", &[])
         .await?;
+    stage.db.shut_door().await?;
     let close = "INSERT INTO gate VALUES ($1, $2::int)";
     stage.db.run(close, &[place, &passes.to_string()]).await?;
     Ok(())
@@ -54,13 +50,12 @@ pub(super) async fn close(stage: &Stage, place: &str, passes: u32) -> Result<()>
 
 pub(super) async fn open(stage: &Stage) -> Result<()> {
     stage.db.run("DELETE FROM gate", &[]).await?;
-    Ok(())
+    stage.db.open_door().await
 }
 
 /// Waits until the server is held up.
 pub(super) async fn is_reached(stage: &Stage) -> Result<()> {
-    until_found(&stage.db, WAITING).await?;
-    Ok(())
+    stage.db.until_at_door(1).await
 }
 
 /// Waits until the server is held up, and kills it there. The next one finds the gate open.
