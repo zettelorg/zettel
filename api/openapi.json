@@ -18298,7 +18298,7 @@
     },
     "/api/workspaces/{workspace_id}/databases": {
       "post": {
-        "description": "It is a page, and whatever is made below it or moved there is one of its rows. It takes `edit` on the\npage or the space it goes in. `page_trashed`: the parent is in the trash. `bad_request`: `before` or\n`after` names no page in that place that the caller can see.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt is a page, and whatever is made below it or moved there is one of its rows. It takes `edit` on the\npage or the space it goes in. `page_trashed`: the parent is in the trash. `bad_request`: `before` or\n`after` names no page in that place that the caller can see.",
         "operationId": "create_database",
         "parameters": [
           {
@@ -18385,7 +18385,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}": {
       "get": {
-        "description": "Its rows are asked for with `search_rows`. Columns and options that the caller does not know are left\nout, and a view that named one says `in_part`. `not_found`: the page is no database, or the caller\ncannot open it.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIts rows are asked for with `search_rows`. Columns and options that the caller does not know are left\nout, and a view that named one says `in_part`. `not_found`: the page is no database, or the caller\ncannot open it.",
         "operationId": "get_database",
         "parameters": [
           {
@@ -18454,7 +18454,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/columns": {
       "post": {
-        "description": "Everybody who can open the database sees its name. `conflict`: the database has a column with this\nname, whatever its case (`field` is `name`), or it has 100 columns, which is the most. `not_found`:\nthere is no such property of the workspace that the caller knows.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody who can open the database sees its name. `conflict`: the database has a column with this\nname, whatever its case (`field` is `name`), or it has 100 columns, which is the most. `not_found`:\nthere is no such property of the workspace that the caller knows.",
         "operationId": "add_column",
         "parameters": [
           {
@@ -18549,7 +18549,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": {
       "delete": {
-        "description": "The pages keep their values of it. A column that is not there stays away. `conflict`: the property\nbelongs to this database, and is deleted with `delete_property`.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe pages keep their values of it. A column that is not there stays away. `conflict`: the property\nbelongs to this database, and is deleted with `delete_property`.",
         "operationId": "remove_column",
         "parameters": [
           {
@@ -18630,7 +18630,7 @@
         "x-token": "write"
       },
       "patch": {
-        "description": "`bad_request`: `after` names no column of this database. `page_trashed`: the database is in the trash.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request`: `after` names no column of this database. `page_trashed`: the database is in the trash.",
         "operationId": "move_column",
         "parameters": [
           {
@@ -18726,7 +18726,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/count": {
       "post": {
-        "description": "`bad_request` and `not_found` as for `search_rows`.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request` and `not_found` as for `search_rows`.",
         "operationId": "get_row_count",
         "parameters": [
           {
@@ -18821,7 +18821,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/csv": {
       "get": {
-        "description": "The first line has the names of the columns that the view shows. `not_found`: the page is no database,\nor there is no such view.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe first line has the names of the columns that the view shows. `not_found`: the page is no database,\nor there is no such view.",
         "operationId": "download_rows",
         "parameters": [
           {
@@ -18895,7 +18895,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/rows": {
       "patch": {
-        "description": "It takes `edit` on each row. `bad_request`: a page is no row of this database that the caller can see,\nor a value does not fit its property. `value_changed`: a text is not the one that was expected.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes `edit` on each row. `bad_request`: a page is no row of this database that the caller can see,\nor a value does not fit its property. `value_changed`: a text is not the one that was expected.",
         "operationId": "change_rows",
         "parameters": [
           {
@@ -18988,7 +18988,7 @@
         "x-token": "write"
       },
       "post": {
-        "description": "The row is a page below the database, as `create_page` makes one there. `bad_request`: a value does not\nfit its property, or the order names no row that the caller can see. `page_trashed`: the database is in\nthe trash.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe row is a page below the database, as `create_page` makes one there. `bad_request`: a value does not\nfit its property, or the order names no row that the caller can see. `page_trashed`: the database is in\nthe trash.",
         "operationId": "create_row",
         "parameters": [
           {
@@ -19083,7 +19083,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}": {
       "patch": {
-        "description": "It takes `edit` on the row for its values, and on the database for the order. `bad_request`: a value\ndoes not fit its property, or the order names no row that the caller can see. `value_changed`: a text\nis not the one that was expected.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes `edit` on the row for its values, and on the database for the order. `bad_request`: a value\ndoes not fit its property, or the order names no row that the caller can see. `value_changed`: a text\nis not the one that was expected.",
         "operationId": "move_row",
         "parameters": [
           {
@@ -19186,7 +19186,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/search": {
       "post": {
-        "description": "A POST, so that no address says what somebody filters by. To go on, send the same again with the place\nthat the answer gave. A row that the caller cannot open is not there, and nothing says so.\n`bad_request`: a test or a sort names a property that the caller does not know or that is of another\nkind, or a place is from another list. `not_found`: the page is no database, or there is no such view.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nA POST, so that no address says what somebody filters by. To go on, send the same again with the place\nthat the answer gave. A row that the caller cannot open is not there, and nothing says so.\n`bad_request`: a test or a sort names a property that the caller does not know or that is of another\nkind, or a place is from another list. `not_found`: the page is no database, or there is no such view.",
         "operationId": "search_rows",
         "parameters": [
           {
@@ -19281,7 +19281,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/views": {
       "post": {
-        "description": "`bad_request`: its setup names a property that the caller does not know, or that is of another kind\nthan a test, a sort or a group needs. `conflict`: the database has 50 views, which is the most.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request`: its setup names a property that the caller does not know, or that is of another kind\nthan a test, a sort or a group needs. `conflict`: the database has 50 views, which is the most.",
         "operationId": "create_view",
         "parameters": [
           {
@@ -19376,7 +19376,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}": {
       "delete": {
-        "description": "No row is changed. A view that is not there stays away. `conflict`: it is the only view.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nNo row is changed. A view that is not there stays away. `conflict`: it is the only view.",
         "operationId": "delete_view",
         "parameters": [
           {
@@ -19456,7 +19456,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "`bad_request` as for `create_view`. `conflict`: somebody changed the view since `seen`, or the caller\nwas given only a part of its setup, and can save it as a new view.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request` as for `create_view`. `conflict`: somebody changed the view since `seen`, or the caller\nwas given only a part of its setup, and can save it as a new view.",
         "operationId": "change_view",
         "parameters": [
           {
@@ -22546,7 +22546,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/database": {
       "post": {
-        "description": "Its text stays. There is no way back but moving the rows out. A page that is a database already stays\nas it is. `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages\nbelow it.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIts text stays. There is no way back but moving the rows out. A page that is a database already stays\nas it is. `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages\nbelow it.",
         "operationId": "change_page_to_database",
         "parameters": [
           {
@@ -24090,7 +24090,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/properties": {
       "get": {
-        "description": "A row of a database has the columns of its database first, in their order and also where it has no\nvalue, then whatever else it has a value of. The tags are not among them: `list_tags_on_page` has\nthose. Of a relation, the pages that the caller cannot open are not named.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nA row of a database has the columns of its database first, in their order and also where it has no\nvalue, then whatever else it has a value of. The tags are not among them: `list_tags_on_page` has\nthose. Of a relation, the pages that the caller cannot open are not named.",
         "operationId": "list_page_properties",
         "parameters": [
           {
@@ -24162,7 +24162,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/properties/{property_id}": {
       "patch": {
-        "description": "The same change twice is the same as once. `bad_request`: the change does not fit the kind of the\nproperty, or names an option, a person or a page that the caller does not know. `value_changed`: the\ncell holds another text by now than the one that was expected. `page_trashed`: the page is in the\ntrash. `conflict`: the cell would hold more than 100 things.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe same change twice is the same as once. `bad_request`: the change does not fit the kind of the\nproperty, or names an option, a person or a page that the caller does not know. `value_changed`: the\ncell holds another text by now than the one that was expected. `page_trashed`: the page is in the\ntrash. `conflict`: the cell would hold more than 100 things.",
         "operationId": "change_page_property",
         "parameters": [
           {
@@ -26535,7 +26535,7 @@
     },
     "/api/workspaces/{workspace_id}/properties": {
       "get": {
-        "description": "The columns of databases are not among them: `get_database` has those. A guest, and a token for one\nspace, get only those that a page has a value of which they can read.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe columns of databases are not among them: `get_database` has those. A guest, and a token for one\nspace, get only those that a page has a value of which they can read.",
         "operationId": "list_properties",
         "parameters": [
           {
@@ -26596,7 +26596,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "Everybody in the workspace but guests can see its name. `conflict`: there is one with this name,\nwhatever its case, or the name is \"Tags\", which the tags of the workspace have (`field` is `name`), or\nthe workspace has 500 properties, which is the most.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody in the workspace but guests can see its name. `conflict`: there is one with this name,\nwhatever its case, or the name is \"Tags\", which the tags of the workspace have (`field` is `name`), or\nthe workspace has 500 properties, which is the most.",
         "operationId": "create_property",
         "parameters": [
           {
@@ -26681,7 +26681,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}": {
       "delete": {
-        "description": "It can be brought back for 30 days, and is gone for good then. For a column of\na database it takes full access to the database. A property of the workspace is deleted by an admin.\nOne that is not there stays away. `conflict`: it is the tags of the workspace.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt can be brought back for 30 days, and is gone for good then. For a column of\na database it takes full access to the database. A property of the workspace is deleted by an admin.\nOne that is not there stays away. `conflict`: it is the tags of the workspace.",
         "operationId": "delete_property",
         "parameters": [
           {
@@ -26753,7 +26753,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "For a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. `conflict`: its home has another one with this name, whatever its case, or it is\nof the workspace and the name is \"Tags\" (`field` is `name`); or it is the tags of the workspace, which\ncannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. `conflict`: its home has another one with this name, whatever its case, or it is\nof the workspace and the name is \"Tags\" (`field` is `name`); or it is the tags of the workspace, which\ncannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).",
         "operationId": "change_property",
         "parameters": [
           {
@@ -26848,7 +26848,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/options": {
       "post": {
-        "description": "For a column of a database it takes `edit` on the database. An option of a property of the workspace\nis made by everybody but guests. The tags of the workspace are made with `create_tag`. `conflict`: the\nproperty has an option with this name, whatever its case (`field` is `name`), or it has 500 options,\nwhich is the most.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. An option of a property of the workspace\nis made by everybody but guests. The tags of the workspace are made with `create_tag`. `conflict`: the\nproperty has an option with this name, whatever its case (`field` is `name`), or it has 500 options,\nwhich is the most.",
         "operationId": "create_option",
         "parameters": [
           {
@@ -26943,7 +26943,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}": {
       "delete": {
-        "description": "For a column of a database it takes full access to the database. An option of a property of the\nworkspace is deleted by an admin. One that is not there stays away. A tag is deleted with `delete_tag`.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes full access to the database. An option of a property of the\nworkspace is deleted by an admin. One that is not there stays away. A tag is deleted with `delete_tag`.",
         "operationId": "delete_option",
         "parameters": [
           {
@@ -27023,7 +27023,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "It takes what making one takes. `conflict`: the property has another option with this name, whatever\nits case (`field` is `name`). `bad_request`: `after` names no option of this property.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes what making one takes. `conflict`: the property has another option with this name, whatever\nits case (`field` is `name`). `bad_request`: `after` names no option of this property.",
         "operationId": "change_option",
         "parameters": [
           {
@@ -27126,7 +27126,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/restore": {
       "post": {
-        "description": "It takes what deleting it takes. A column of a database comes back as its last one. `conflict`: its home\nhas another one with this name by now (`field` is `name`), or as many as it can have: 500 properties in\na workspace, 100 columns in a database. `not_found`: it was deleted more than 30 days ago, or never.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes what deleting it takes. A column of a database comes back as its last one. `conflict`: its home\nhas another one with this name by now (`field` is `name`), or as many as it can have: 500 properties in\na workspace, 100 columns in a database. `not_found`: it was deleted more than 30 days ago, or never.",
         "operationId": "restore_property",
         "parameters": [
           {

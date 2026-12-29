@@ -7,6 +7,13 @@ use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed, words};
 use crate::names::{Group, OperationId};
 use crate::schema::SchemaRef;
 
+/// The extension of a route whose handler is not written: the one place that knows it.
+pub const NOT_BUILT: &str = "x-not-built";
+
+/// What the description of such a route begins with, for a person who reads the document and sees no extension.
+/// The server writes it from the mark, so it is there with the mark and gone with it.
+pub const NOT_BUILT_YET: &str = "Not built yet: whoever it lets in is answered `internal` (500).";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Operation {
     /// Also the name of the MCP tool.
@@ -28,7 +35,7 @@ pub struct Operation {
     pub effect: Effect,
     /// Whether a token for one space may call it.
     pub in_space: bool,
-    /// Whether its handler is written. One that is not says so where it is declared (`x-not-built`), answers
+    /// Whether its handler is written. One that is not says so where it is declared ([`NOT_BUILT`]), answers
     /// `internal` to whoever gets through, and is offered to nobody: it is no tool and no command.
     pub is_built: bool,
     pub tool: Exposure,

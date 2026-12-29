@@ -8,7 +8,9 @@ use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use zettel_api::ApiErrorCode;
 
-use crate::openapi::{describe, describe_layers, describe_single_lines};
+use crate::openapi::{
+    describe, describe_layers, describe_single_lines, describe_what_is_not_built,
+};
 use crate::{
     ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content, databases,
     docs, events, exports, files, http, identity, imports, mcp, meta, pages, personal, previews,
@@ -65,6 +67,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .split_for_parts();
     describe_layers(&mut document);
     describe_single_lines(&mut document);
+    describe_what_is_not_built(&mut document);
     (routes, document)
 }
 

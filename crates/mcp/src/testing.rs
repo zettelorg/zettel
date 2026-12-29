@@ -8,7 +8,7 @@ use axum::response::{IntoResponse as _, Response};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use zettel_api::{TokenScope, WorkspaceId};
-use zettel_ops::Catalog;
+use zettel_ops::{Catalog, NOT_BUILT, NOT_BUILT_YET};
 use zettel_tools::{Api, Approval, Caller, Failure, Tools};
 
 use crate::finder::Finder;
@@ -28,9 +28,16 @@ pub(crate) fn catalog_once_all_is_built() -> Catalog {
     let paths = document["paths"].as_object_mut().unwrap();
     let routes = paths.values_mut().filter_map(Value::as_object_mut);
     for route in routes.flat_map(|methods| methods.values_mut()) {
-        if let Some(route) = route.as_object_mut() {
-            route.remove("x-not-built");
+        let Some(route) = route.as_object_mut() else {
+            continue;
+        };
+        if route.remove(NOT_BUILT).is_none() {
+            continue;
         }
+        // The sentence that the server writes from the mark goes with it, as it will.
+        let said = route["description"].as_str().unwrap();
+        let written = said.strip_prefix(NOT_BUILT_YET).unwrap().trim_start();
+        route["description"] = written.into();
     }
     Catalog::read(&serde_json::from_value(document).unwrap()).unwrap()
 }

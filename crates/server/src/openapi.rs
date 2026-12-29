@@ -9,7 +9,7 @@ use utoipa::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
 use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Required, Schema, SchemaFormat};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode, CHANGE_KEY, ChangeKey};
-use zettel_ops::{Body, Catalog, Operation, Problems};
+use zettel_ops::{Body, Catalog, NOT_BUILT, NOT_BUILT_YET, Operation, Problems};
 
 use crate::ApiError;
 use crate::app_error::AppError;
@@ -119,6 +119,30 @@ pub(crate) fn describe_layers(document: &mut Document) {
             if operation.request_body.is_some() {
                 responses.entry("413".to_owned()).or_insert_with(refusal);
             }
+        }
+    }
+}
+
+/// Says in words what the mark of a route that is not built says to programs: whoever reads the document at
+/// `/api/docs` sees the description of a route, and no extension. From the mark alone, so no route writes the
+/// sentence, and it is gone when the mark is.
+pub(crate) fn describe_what_is_not_built(document: &mut Document) {
+    for item in document.paths.paths.values_mut() {
+        let operations = [
+            &mut item.get,
+            &mut item.put,
+            &mut item.post,
+            &mut item.patch,
+            &mut item.delete,
+        ];
+        for operation in operations.into_iter().flatten() {
+            let mark = operation.extensions.as_ref();
+            if mark.and_then(|all| all.get(NOT_BUILT)) != Some(&Value::Bool(true)) {
+                continue;
+            }
+            let written = operation.description.take().unwrap_or_default();
+            let said = format!("{NOT_BUILT_YET}\n\n{written}");
+            operation.description = Some(said.trim_end().to_owned());
         }
     }
 }

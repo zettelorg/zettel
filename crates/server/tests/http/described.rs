@@ -193,6 +193,21 @@ fn bytes_are_held_to_the_kind_that_the_document_names() {
     }
 }
 
+/// Whoever reads the document at `/api/docs` sees no mark, only words. So a route that is not built begins its
+/// description with the sentence that says so, and no other route has it: the server writes it from the mark.
+#[test]
+fn a_route_that_is_not_built_says_so_in_words() -> Result<()> {
+    for operation in catalog()?.operations() {
+        let name = operation.id.as_str();
+        let says = operation.details.starts_with(zettel_ops::NOT_BUILT_YET);
+        ensure!(says != operation.is_built, "{name}: {}", operation.details);
+        let words = operation.details.matches("Not built yet").count();
+        ensure!(words == usize::from(says), "{name}: {}", operation.details);
+        ensure!(!operation.summary.contains("Not built yet"), "{name}");
+    }
+    Ok(())
+}
+
 fn shown(shape: &Shape, json: &Value) -> Result<()> {
     match shape {
         Shape::One(schema) | Shape::Part { whole: schema, .. } => fits(schema, json),
