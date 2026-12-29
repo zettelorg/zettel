@@ -36,21 +36,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "looks every 5 ms whether the program in the terminal has ended, with a deadline: `wait_until`",
     },
     Frozen {
-        key: "crates/db/src/body/save_tests.rs",
-        value: 2,
-        reason: "a trigger that takes 0.5 s for a connection that goes silent meanwhile, which the door can hold; and a ping 300 ms into forty openings that wait, which nothing counts",
-    },
-    Frozen {
-        key: "crates/db/src/body/writer_tests.rs",
-        value: 2,
-        reason: "a right to write that is held for 400 ms as a save holds it, and eight saves that begin 50 ms apart so that one always holds it: a door for each would name the order",
-    },
-    Frozen {
-        key: "crates/db/src/write_tests.rs",
-        value: 1,
-        reason: "a COMMIT that takes 4 s, longer than the limit of a statement: the door holds one as well, if the limit of the test is short",
-    },
-    Frozen {
         key: "crates/db/tests/db/body/full_disk.rs",
         value: 1,
         reason: "asks again every 0.5 s while the disk is full, with a deadline: `until`",
@@ -64,11 +49,6 @@ pub(super) const OWED: &[Frozen] = &[
         key: "crates/db/tests/db/body/storm/work.rs",
         value: 1,
         reason: "a reader of the storm holds what it read for a pause from the case",
-    },
-    Frozen {
-        key: "crates/db/tests/db/removal.rs",
-        value: 1,
-        reason: "a trigger makes every step of a removal 0.1 s longer, so that a second one overlaps: the door can hold the step",
     },
     Frozen {
         key: "crates/db/tests/db/tenancy/activity.rs",

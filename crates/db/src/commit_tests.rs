@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use zettel_test_support::fixtures::PageWorld;
-use zettel_test_support::{Proxy, TestDb, until_found};
+use zettel_test_support::{Proxy, TestDb};
 
 use super::commit::LIMIT_BEFORE_COMMIT;
 use super::tests::{
@@ -18,13 +18,9 @@ use crate::Db;
 use crate::connect::connect;
 use crate::once::Unnamed;
 
-/// A session that Postgres has a `COMMIT` of, and no answer to it yet.
-const IN_A_COMMIT: &str = "SELECT pid::text FROM pg_stat_activity
-  WHERE datname = current_database() AND query = 'COMMIT' AND state = 'active'";
-
-/// Renames workspace A in a transaction whose commit stalls.
+/// Renames workspace A in a transaction whose commit does not end before the test opens the door.
 async fn stalling_commit(test_db: &TestDb, db: &Db, owner: &Scope) -> Result<WorkspaceTx> {
-    on_commit(test_db, Trigger::Stall).await?;
+    on_commit(test_db, Trigger::Held).await?;
     let mut tx = db.write_in(owner).await?;
     rename(&mut tx, "Stalled").await?;
     tx.signal(mark(1));
@@ -53,6 +49,7 @@ async fn a_commit_without_an_answer_resyncs_now_and_again_when_it_lands() -> Res
     elsewhere.commit().await?;
     assert_eq!(next(&mut signals).await?, marked(world.b.id, 2));
 
+    test_db.open_door().await?;
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(workspace_name(&db, world.a.id).await?, "Stalled");
     test_db.close().await
@@ -90,7 +87,7 @@ async fn a_commit_whose_connection_breaks_resyncs_twice() -> Result<()> {
     let mut commits = JoinSet::new();
     commits.spawn(tx.commit());
     // In the middle of the `COMMIT`, which the trigger holds up for longer than anybody waits.
-    until_found(&test_db, IN_A_COMMIT).await?;
+    test_db.until_at_door(1).await?;
     sqlx::query("SELECT pg_terminate_backend($1)")
         .bind(backend)
         .execute(test_db.pool())
@@ -132,7 +129,7 @@ async fn an_error_of_the_disk_in_a_commit_leaves_it_open_and_resyncs_twice() -> 
 #[tokio::test]
 async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    on_commit(&test_db, Trigger::Stall).await?;
+    on_commit(&test_db, Trigger::Held).await?;
     sqlx::query(
         "CREATE CONSTRAINT TRIGGER slow_insert AFTER INSERT ON workspaces
          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION on_commit()",
@@ -158,6 +155,7 @@ async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() 
     );
     assert_eq!(*signals.try_recv()?, Committed::Resync);
     assert!(workspace_name(&db, id).await.is_err(), "it landed already");
+    test_db.open_door().await?;
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert_eq!(workspace_name(&db, id).await?, "Work");
     test_db.close().await
@@ -167,7 +165,7 @@ async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() 
 #[tokio::test]
 async fn a_stalled_commit_without_the_lock_resyncs_again_only_when_it_lands() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    on_commit(&test_db, Trigger::Stall).await?;
+    on_commit(&test_db, Trigger::Held).await?;
     sqlx::query(
         "CREATE CONSTRAINT TRIGGER slow_insert AFTER INSERT ON page_doc
          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION on_commit()",
@@ -198,6 +196,7 @@ async fn a_stalled_commit_without_the_lock_resyncs_again_only_when_it_lands() ->
         found.fetch_one(&db.pool).await
     };
     assert!(!is_stored().await?, "it landed already");
+    test_db.open_door().await?;
     assert_eq!(next(&mut signals).await?, Committed::Resync);
     assert!(is_stored().await?);
     test_db.close().await
