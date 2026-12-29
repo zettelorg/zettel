@@ -95,7 +95,7 @@ describe("a diagram on the page of a public link", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
-  it("is code like any other while nothing is written in it, and nothing is fetched for it", () => {
+  it("is code like any other while nothing is written in it, or in another language", () => {
     const { container } = visit(diagram("  \n"), {
       indent: 0,
       content: { type: "code", language: "mermaids", text: FLOW },

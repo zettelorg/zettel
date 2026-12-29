@@ -30,14 +30,16 @@ async function share(page: Page): Promise<string> {
 async function arrive(browser: Browser, address: string, seen: string) {
   const theirs = await visitor(browser);
   const opened: string[] = [];
+  const answered: string[] = [];
   theirs.page.on("popup", (other) => opened.push(other.url()));
+  theirs.page.on("response", (response) => answered.push(response.url()));
   await theirs.page.goto(address);
   // A visitor reads what is settled, which a page that is open becomes a moment after it was written.
   await expect(async () => {
     await theirs.page.reload();
     await expect(theirs.page.getByRole("main").getByText(seen)).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 40_000 });
-  return { ...theirs, opened };
+  return { ...theirs, opened, answered };
 }
 
 /** A page with these blocks, as a visitor has it. */
@@ -53,7 +55,7 @@ export async function visitMarkdown(page: Page, browser: Browser, markdown: stri
   return arrive(browser, await share(page), "Above");
 }
 
-/** What a visitor's browser asked that was not this server. A picture that is written out is no request. */
+/** What of these addresses is not this server. A picture that is written out is no request. */
 export const elsewhere = (asked: readonly string[]): string[] =>
   asked.filter((url) => !url.startsWith(`${ORIGIN}/`) && !url.startsWith("data:"));
 
@@ -108,6 +110,7 @@ function shownAndHeld(): void {
       const {
         page: theirs,
         asked,
+        answered,
         sockets,
         opened,
       } = await visitBlocks(page, browser, [{ html: source }]);
@@ -155,8 +158,10 @@ function shownAndHeld(): void {
       expect(theirs.url()).toBe(address);
       expect(opened).toEqual([]);
       expect(sink.heard.filter((heard) => heard.startsWith("/held"))).toEqual([]);
-      // The visitor's browser asked this server alone, and of its API the page that the link shows.
-      expect(elsewhere(asked)).toEqual([]);
+      // Only this server answered the visitor's browser, and of its API the page that the link shows. A
+      // browser may count as a request what the policy of the frame then refuses: what matters is what
+      // got an answer, and what that other server heard.
+      expect(elsewhere(answered)).toEqual([]);
       expect(ofTheApi(asked)).toEqual(["/api/shared/{secret}"]);
       expect(sockets).toEqual([]);
     } finally {

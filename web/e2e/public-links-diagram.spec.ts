@@ -35,9 +35,9 @@ test("a visitor without an account sees a diagram as its picture, in the light a
   // It has a name for a screen reader and a size, and the browser could read it as a picture.
   await expect(small).toHaveAccessibleName("The way. Show it large.");
   const image = small.locator("img");
-  await expect
-    .poll(() => image.evaluate("(img) => img.complete && img.naturalWidth > 0"))
-    .toBe(true);
+  await expect(image).toHaveJSProperty("complete", true);
+  const width = await theirs.evaluate(`document.querySelector("main img").naturalWidth`);
+  expect(width).toBeGreaterThan(100);
   const box = await image.boundingBox();
   expect(box?.width).toBeGreaterThan(100);
   expect(box?.height).toBeGreaterThan(20);
