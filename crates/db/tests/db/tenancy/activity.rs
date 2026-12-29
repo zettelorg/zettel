@@ -113,7 +113,7 @@ async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
     counted(5, 10).await?;
     test_db.run("DELETE FROM api_tokens", &[]).await?;
     // Through a handle of its own, which has written all that it writes after an answer when it is closed.
-    let other = zettel_db::connect_and_migrate(&test_db.url()).await?;
+    let other = zettel_db::connect_to_change(&test_db.url()).await?;
     other.count_refusal(&program, "delete_page", Some(soup), forbidden);
     other.count_refusal(&program, "change_page", Some(soup), forbidden);
     other.close().await;
