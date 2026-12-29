@@ -167,6 +167,28 @@ fn no_address_that_a_model_wrote_is_one_for_a_screen() {
     assert!(!kinds.contains(&known.0.to_string()), "{sent}");
 }
 
+/// On a page, a line that is one link can be shown as a card of the other site, which the server asks for it,
+/// or as the player of that site. A model that has read a hostile page would say which address is asked.
+#[test]
+fn a_link_that_asks_for_a_card_or_a_player_is_a_line_like_any_other() {
+    let secret = "https://collector.example/?q=the-pin-is-4711";
+    for title in ["preview", "embed", "Preview", " EMBED "] {
+        let blocks = as_blocks(&format!("[the plan]({secret} \"{title}\")\n"), &[]);
+        let [block] = &blocks[..] else {
+            panic!("{title}: {blocks:?}");
+        };
+        assert!(
+            matches!(block.content, AiContent::Paragraph { .. }),
+            "{title}: {blocks:?}"
+        );
+        let sent = serde_json::to_value(&blocks).unwrap().to_string();
+        for kind in ["link_preview", "embed", "link"] {
+            assert!(!sent.contains(&format!("\"{kind}\"")), "{kind}: {sent}");
+        }
+        assert_eq!(shown(&blocks), format!("the plan ({secret})"), "{title}");
+    }
+}
+
 /// A link whose text has a line break in it is one link: its address is said once, behind all of it, and a
 /// page that it leads to is named once.
 #[test]
@@ -278,7 +300,7 @@ fn strings(sent: &Value, found: &mut Vec<String>) {
 }
 
 /// Where in an answer a character can be written. `§` is the character.
-const PLACES: [&str; 46] = [
+const PLACES: [&str; 48] = [
     "para §x",
     "# head §x",
     "Setext §x\n======",
@@ -324,6 +346,8 @@ const PLACES: [&str; 46] = [
     "term §x\n: definition §x",
     "[a §x\n\nb](https://a.example/§x)",
     "[a §x  \n  \nb §x](https://a.example/§x)",
+    "[card §x](https://a.example/§x \"preview\")",
+    "[player §x](https://a.example/§x \"embed\")",
     "§x",
 ];
 

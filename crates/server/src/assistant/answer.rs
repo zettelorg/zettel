@@ -159,6 +159,9 @@ impl Cited<'_> {
         Some(match content {
             // A paragraph of which nothing is left, as when all of it was a number that names no page.
             B::Paragraph { text } => return paragraph(self.line(text)),
+            // A page shows such a line as a card of the other site or as its player. An answer never does:
+            // a model would say which address the server asks, or what is played. It is its line.
+            B::LinkPreview { text } | B::Embed { text } => return paragraph(self.line(text)),
             // It stays also then: what was written inside it is one step further in, under it.
             B::Toggle { text } => A::Paragraph {
                 text: self.line(text),
