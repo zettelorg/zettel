@@ -124,7 +124,7 @@ title, where it is, a piece of its text, when it was edited and its address. `ge
 together or not at all.
 
 **Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
-out every character of it. Add a larger one in the app, or with `ztl files upload`. The page shows a file once a line of
+out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
 its text names it.
 
 ## 3. When it asks you
