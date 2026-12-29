@@ -24,7 +24,7 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45   | 2:45 to 3:00 |
 | `build`          | compiles the Rust tests once                                                                                                               | 10:10          | 2:10         |
 | `test`           | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                                                             | 3:30 to 7:00   | the same     |
-| `desktop`        | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | 2:20 to 3:00   | the same     |
+| `desktop`        | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | 4:00 to 6:00   | the same     |
 | `image`          | builds the container image and tries it                                                                                                    | 7:00 to 10:00  | 6:00         |
 | `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30   | the same     |
 | `operate`        | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20           | the same     |
@@ -49,6 +49,8 @@ the organisation, and the others wait. In its first hours this organisation got 
 **The desktop app runs on all three systems for every pull request.** The repository is public, so the runners cost nothing, and a fault
 that only macOS or Windows has is found before it is merged and not at a release. On Linux the app runs in a container, on a screen that
 exists in memory only (`desktop/e2e/Dockerfile`). The packages of a run are kept for a week, under _Artifacts_: none of them is signed.
+GitHub has few Macs at times. A job that waits a quarter of an hour for one is ended by GitHub and not by a fault ("The job was not
+acquired by Runner of type hosted even after multiple attempts"), and the run fails with it: **Re-run failed jobs** is the answer.
 
 **What went wrong** is in the log of the job. When a browser test fails, its screenshots and traces are kept for a week: they are
 at the bottom of the page of the run, under _Artifacts_. A failed test of the desktop app leaves what its window showed there too, and its
