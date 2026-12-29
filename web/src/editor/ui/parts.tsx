@@ -5,7 +5,8 @@ import { CaretBlockMark } from "./blocks/caretBlock";
 import { Frames } from "./blocks/frames";
 import { BlockPortals, createPortals } from "./blocks/portals";
 import { TodoKey } from "./blocks/todoKey";
-import { BlockViews } from "./blocks/views";
+import { TextBlockView } from "./blocks/textBlockView";
+import { BlockViews, type MakeBlockView } from "./blocks/views";
 import { codeBlockView } from "./code/CodeBlockView";
 import { CodeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
@@ -30,7 +31,11 @@ import { pageBlockView, PageLinks } from "./pages/pageViews";
 import { addSubpage, askForPage, pageSources } from "./pages/source";
 import { BlockSelecting } from "./select/selecting";
 import { MarkdownShortcuts } from "./shortcuts";
-import type { LoadShown } from "./shown/lazy";
+import { type LoadShown, sharedShown } from "./shown/lazy";
+import type { LinkShows } from "./shown/link/links";
+import { linkShowing } from "./shown/link/linkView";
+import { LinkKey } from "./shown/link/keys";
+import { LinkOffers, offersKind } from "./shown/link/offered";
 import { type BlockMakers, slashSource } from "./slash/source";
 import { Suggest, type Source } from "./suggest/suggest";
 import { SuggestMenu } from "./suggest/SuggestMenu";
@@ -61,17 +66,23 @@ export interface BlockUiOptions {
    */
   loadHandle?: LoadHandle;
   /**
-   * Fetches what shows HTML and diagrams. It is a file of its own, which a page without such a block
-   * never asks for. Without it, the one every page fetches.
+   * Fetches what shows HTML and diagrams, and links as previews or players. It is a file of its own,
+   * which a page without such a block never asks for. Without it, the one every page fetches.
    */
   loadShown?: LoadShown;
+  /**
+   * What is known of where the links of the page lead. Without it, a line that is one link is that
+   * link, whatever its kind says.
+   */
+  links?: LinkShows | null;
 }
 
 type Part = LayerPart["Part"];
 
 /** Every extension of this folder, and what each of them draws over the page. */
 export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
-  const { pages = null, files = null, loadFiles, loadFormat, loadHandle, loadShown } = options;
+  const { pages = null, files = null, links = null } = options;
+  const { loadFiles, loadFormat, loadHandle, loadShown } = options;
   const uploads: FilesContext = { files };
   const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
   const makers: BlockMakers = {
@@ -85,7 +96,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     }),
   };
   // The menu of blocks begins to fetch what its entries for pictures and files open.
-  const blocks = slashSource(makers, { image: lazy.want, file: lazy.want });
+  const blocks = slashSource(makers, { image: lazy.want, file: lazy.want }, offersKind(links));
   const sources: readonly Source[] = [blocks, ...(pages ? pageSources(pages) : [])];
   const handle = createHandleState();
   const portals = createPortals();
@@ -98,12 +109,17 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
       <HandleShown editor={editor} state={handle} lazy={handleLazy} menu={formatLazy} />
     ),
     format: ({ editor }) => <Bar editor={editor} state={format} lazy={formatLazy} />,
-    link: ({ editor }) => <Links editor={editor} state={format} lazy={formatLazy} />,
+    link: ({ editor }) => <Links editor={editor} state={format} lazy={formatLazy} links={links} />,
     suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} />,
   };
   const parts = Object.entries(drawn).map(([name, Part]) => ({ name, Part }));
-  const code = { format: formatLazy, ...(loadShown && { shown: lazily(loadShown) }) };
-  const views = { pageBlock: pageBlockView(pages), codeBlock: codeBlockView(portals, code) };
+  const shown = loadShown ? lazily(loadShown) : sharedShown;
+  const showing = links && linkShowing(portals, shown, links);
+  const views: Record<string, MakeBlockView> = {
+    pageBlock: pageBlockView(pages),
+    codeBlock: codeBlockView(portals, { format: formatLazy, shown }),
+    ...(showing && { textBlock: (props) => new TextBlockView(props, showing) }),
+  };
   return [
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),
@@ -123,6 +139,8 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     HandleHover.configure({ state: handle, lazy: handleLazy }),
     Formatting.configure({ state: format, lazy: formatLazy }),
     Suggest.configure({ sources }),
+    LinkOffers.configure({ links }),
+    LinkKey,
     OneHistory,
     Layer.configure({ parts }),
   ];

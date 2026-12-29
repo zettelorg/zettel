@@ -127,6 +127,10 @@
       "embed": null
     },
     {
+      "href": "https://www.youtube.com/watch?v=aqz-KE-bpKQ%3Fautoplay%3D1%26list%3Dx",
+      "embed": null
+    },
+    {
       "href": "https://www.youtube.com/watch?v=aqz-KE-bpK\"",
       "embed": null
     },
@@ -227,6 +231,27 @@
       "embed": {
         "kind": "openstreetmap",
         "frame": "https://www.openstreetmap.org/export/embed.html?bbox=4.88147%2C52.36391%2C4.90893%2C52.37649&layer=mapnik"
+      }
+    },
+    {
+      "href": "https://www.openstreetmap.org/?mlat=0.015625&mlon=0.046875#map=15/52.3702/4.8952",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=4.88147%2C52.36391%2C4.90893%2C52.37649&layer=mapnik&marker=0.01562%2C0.04688"
+      }
+    },
+    {
+      "href": "https://www.openstreetmap.org/?mlat=-0&mlon=-0.000001#map=3/-0/0",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=-56.25000%2C-42.18750%2C56.25000%2C42.18750&layer=mapnik&marker=-0.00000%2C-0.00000"
+      }
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=15.5/52.3702/4.8952",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=4.88549%2C52.36575%2C4.90491%2C52.37465&layer=mapnik"
       }
     },
     {

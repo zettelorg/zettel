@@ -189,28 +189,44 @@ async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Resul
     }
 }
 
-pub(super) async fn delete(db: &Db, blobs: &Keys) -> Result<(), DbError> {
-    loop {
-        // From one blob to the next by the key, whatever Postgres believes about how many there are.
-        let deleted = sqlx::query(
-            "WITH part AS MATERIALIZED (
-               SELECT c.workspace_id, c.blob_id, c.seq
-                 FROM unnest($1::uuid[], $2::uuid[]) AS gone (workspace_id, blob_id)
-                CROSS JOIN LATERAL (
-                  SELECT * FROM blob_chunks b
-                   WHERE b.workspace_id = gone.workspace_id AND b.blob_id = gone.blob_id LIMIT $3) c
-                LIMIT $3
-             ) DELETE FROM blob_chunks WHERE (workspace_id, blob_id, seq) IN (SELECT * FROM part)",
-        )
-        .bind(&blobs.workspaces)
-        .bind(&blobs.ids)
-        .bind(DELETED_AT_ONCE)
-        .execute(&db.pool)
-        .await?;
-        if deleted.rows_affected() < DELETED_AT_ONCE.unsigned_abs() {
-            return Ok(());
-        }
-    }
+/// Deletes a part of the chunks of these blobs, which are gone, and takes those blobs off the list of which no
+/// chunk is left. Returns how many blobs that were.
+///
+/// **A blob comes off the list by the statement that sees no chunk of it, and by nothing else.** This is the one
+/// place that says so. How many rows the statement before it deleted says nothing about what is left: another
+/// clean-up may delete the same rows beside this one, and so may the statement of one that was given up, which
+/// Postgres goes on with. This one then waits for them, deletes none, and all the others are still there.
+///
+/// No chunk comes to a blob that is on the list: `insert` holds on to the blob, which is gone by then. So what
+/// the second statement sees is so for good, however many of these run, are given up or end in the middle.
+pub(super) async fn delete_part(db: &Db, blobs: &Keys) -> Result<u64, DbError> {
+    // From one blob to the next by the key, whatever Postgres believes about how many there are.
+    sqlx::query(
+        "WITH part AS MATERIALIZED (
+           SELECT c.workspace_id, c.blob_id, c.seq
+             FROM unnest($1::uuid[], $2::uuid[]) AS gone (workspace_id, blob_id)
+            CROSS JOIN LATERAL (
+              SELECT * FROM blob_chunks b
+               WHERE b.workspace_id = gone.workspace_id AND b.blob_id = gone.blob_id LIMIT $3) c
+            LIMIT $3
+         ) DELETE FROM blob_chunks WHERE (workspace_id, blob_id, seq) IN (SELECT * FROM part)",
+    )
+    .bind(&blobs.workspaces)
+    .bind(&blobs.ids)
+    .bind(DELETED_AT_ONCE)
+    .execute(&db.pool)
+    .await?;
+    let emptied = sqlx::query(
+        "DELETE FROM dropped_blobs d
+          WHERE (d.workspace_id, d.blob_id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
+            AND NOT EXISTS (SELECT 1 FROM blob_chunks c
+                             WHERE c.workspace_id = d.workspace_id AND c.blob_id = d.blob_id)",
+    )
+    .bind(&blobs.workspaces)
+    .bind(&blobs.ids)
+    .execute(&db.pool)
+    .await?;
+    Ok(emptied.rows_affected())
 }
 
 #[cfg(test)]

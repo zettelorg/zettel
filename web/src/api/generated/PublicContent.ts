@@ -8,8 +8,10 @@ import type { Icon } from "./Icon";
 import type { ImageWidth } from "./ImageWidth";
 import type { PageId } from "./PageId";
 import type { PublicInline } from "./PublicInline";
+import type { PublicLinkPreview } from "./PublicLinkPreview";
 import type { PublicTableRow } from "./PublicTableRow";
 import type { TodoState } from "./TodoState";
+import type { WebLink } from "./WebLink";
 
 export type PublicContent = { "type": "paragraph", text: Array<PublicInline>, } | { "type": "heading", level: HeadingLevel, text: Array<PublicInline>, } | { "type": "bulleted", text: Array<PublicInline>, } | { "type": "numbered", 
 /**
@@ -36,4 +38,9 @@ file_id: FileId | null, name: string, } | { "type": "page_link",
  * One of `linked`. `null` for a page that the link does not show, whatever the reason: it has no
  * title and leads nowhere.
  */
-page_id: PageId | null, } | { "type": "table", rows: Array<PublicTableRow>, } | { "type": "unsupported", text: string, };
+page_id: PageId | null, } | { "type": "link_preview", href: WebLink, 
+/**
+ * What the server found behind the link when somebody who writes the page asked it to look. Nothing is
+ * fetched because a visitor reads the page.
+ */
+shown: PublicLinkPreview, } | { "type": "table", rows: Array<PublicTableRow>, } | { "type": "unsupported", text: string, };

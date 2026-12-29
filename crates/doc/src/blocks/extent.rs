@@ -120,6 +120,8 @@ fn letters(content: &BlockContent) -> impl Iterator<Item = Unit> {
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
         | BlockContent::Table { .. }
@@ -160,6 +162,8 @@ impl Things {
             | BlockContent::Todo { .. }
             | BlockContent::Toggle { .. }
             | BlockContent::Quote { .. }
+            | BlockContent::LinkPreview { .. }
+            | BlockContent::Embed { .. }
             | BlockContent::Callout { .. }
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
@@ -361,6 +365,8 @@ fn bare(content: &BlockContent) -> BlockContent {
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
         | BlockContent::Table { .. } => {}

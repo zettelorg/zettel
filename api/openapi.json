@@ -2257,6 +2257,50 @@
             "type": "object"
           },
           {
+            "description": "A line that is one link to another site, shown as a card with what the server has fetched from its\naddress: the title, the description and a picture. The card is in the answer of `list_previews`, not here.\nThe text is the line as somebody wrote it, all of it under that one link: with anything else in it, the\nblock is a paragraph.",
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "link_preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A line that is one link to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link. The text is as for a link preview.",
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "embed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "rows": {
                 "items": {
@@ -7485,6 +7529,30 @@
             "type": "object"
           },
           {
+            "description": "A line that is one link to another site, as a card. Where the server has nothing to show on one, or\nshows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor\ngets no player.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "shown": {
+                "$ref": "#/components/schemas/PublicLinkPreview",
+                "description": "What the server found behind the link when somebody who writes the page asked it to look. Nothing is\nfetched because a visitor reads the page."
+              },
+              "type": {
+                "enum": [
+                  "link_preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "shown",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "rows": {
                 "items": {
@@ -7732,6 +7800,49 @@
             "type": "object"
           }
         ]
+      },
+      "PublicLinkPreview": {
+        "description": "What a link leads to, as [`LinkPreviewContent`](crate::LinkPreviewContent) says it, without the time when it\nwas fetched.",
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewDescription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "host": {
+            "$ref": "#/components/schemas/PreviewHost"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "To download like one of `files`. It is not in that list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
       },
       "PublicLinkSecret": {
         "description": "Lets whoever has it read one page and what its public link shows with it, and nothing else.",
@@ -9791,7 +9902,7 @@
         "type": "object"
       },
       "TextKind": {
-        "description": "The kinds of blocks that are a line of text.",
+        "description": "The kinds of blocks that are a line of text. The last two are a line that is one link, and are shown as\nsomething else than their text.",
         "enum": [
           "paragraph",
           "heading",
@@ -9800,7 +9911,9 @@
           "todo",
           "toggle",
           "quote",
-          "callout"
+          "callout",
+          "link_preview",
+          "embed"
         ],
         "type": "string"
       },
@@ -18361,7 +18474,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/link-previews": {
       "get": {
-        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over.",
+        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over. Where previews are turned off on this server the list is empty, and no\npicture of one is given out.",
         "operationId": "list_previews",
         "parameters": [
           {
