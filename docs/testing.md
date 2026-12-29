@@ -46,10 +46,15 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   writer waits behind the first" is a fact and not a hope.
 - **In the middle of something:** the moment has a name. `TestDb::shut_door()` and a trigger that calls
   `wait_at_door()` hold a statement or a `COMMIT` exactly there, `until_at_door(1)` says that it has arrived, and
-  `open_door()` lets it go on. A journey has the gate of `journeys/imports/gate.rs`, and a browser test a route that
-  it holds until it opens it (`door()` in `web/e2e/support/search.ts`).
+  `open_door()` lets it go on. The door is a lock that only the test holds, so nobody looks again and again, and
+  whoever waits at it is not among those that `until_waiting` counts. A journey has the gate of
+  `journeys/imports/gate.rs`, and a browser test a route that it holds until it opens it (`door()` in
+  `web/e2e/support/search.ts`).
 - **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
   `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
+  In vitest `holdClock()` gives the test the clock of the page before the code under test starts to wait, and
+  `passes(ms)` puts it forward and lets what that sets off come to rest. That clock also goes by itself, so the rest
+  of the app is as ever. A rule that reads the time of an event gets events with a time that the test wrote.
 - **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
   `settle()`: it waits for code that is being fetched, and then lets the event loop turn until no request was made or
   answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
@@ -102,6 +107,11 @@ others of that kind as often:
 ```sh
 ZETTEL_E2E_ROUNDS=500 mise run test:rust:e2e
 ```
+
+Each round writes its number before it begins, so a journey that fails shows the round it was in, and
+`ZETTEL_E2E_ROUND=7` runs that one alone. A round does not kill the server after some time, but at a statement: the gate
+of `journeys/imports/gate.rs` holds the server at the statement that the round counts to, the test waits until it is
+there, and kills it there.
 
 **A small server.** `memory.rs` has a few accounts take all that they can while others write. Every run does that for some
 seconds. For longer, with up to 40 such accounts, and a server that the system kills when it takes more than 1 GiB:

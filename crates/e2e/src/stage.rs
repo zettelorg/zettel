@@ -1,5 +1,7 @@
 //! Where most tests begin: a server with people and pages.
 
+use std::io::Write as _;
+
 use anyhow::{Context as _, Result};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -82,24 +84,56 @@ impl Stage {
 }
 
 /// How many rounds one stage is good for. A workspace that only grows gets slow, and meets its limits.
-const ROUNDS_OF_A_STAGE: usize = 25;
+const ROUNDS_OF_A_STAGE: u32 = 25;
 
 /// The rounds of a test that repeats what goes wrong only now and then: `usual` of them, or as many as
 /// `ZETTEL_E2E_ROUNDS` says. They come in parts, each for a [`Stage`] of its own.
 ///
+/// `ZETTEL_E2E_ROUND` is one round to run alone, by the number that a test wrote before it failed. Its moment and what
+/// is written in it are the same then. Its stage is new, where it had the rounds before it behind it.
+///
 /// # Errors
 ///
-/// Fails if that is not a number.
-pub fn rounds(usual: u32) -> Result<Vec<Vec<u32>>> {
-    let count = match std::env::var_os("ZETTEL_E2E_ROUNDS") {
-        None => usual,
-        Some(rounds) => rounds
-            .to_str()
-            .and_then(|rounds| rounds.parse().ok())
-            .context("ZETTEL_E2E_ROUNDS is not a number")?,
+/// Fails if one of the two is not a number.
+pub fn rounds(usual: u32) -> Result<Vec<Rounds>> {
+    if let Some(alone) = number("ZETTEL_E2E_ROUND")? {
+        return Ok(vec![Rounds(alone..alone.saturating_add(1))]);
+    }
+    let count = number("ZETTEL_E2E_ROUNDS")?.unwrap_or(usual);
+    let mut parts = Vec::new();
+    let mut from = 0;
+    while from < count {
+        let to = count.min(from.saturating_add(ROUNDS_OF_A_STAGE));
+        parts.push(Rounds(from..to));
+        from = to;
+    }
+    Ok(parts)
+}
+
+fn number(variable: &str) -> Result<Option<u32>> {
+    let Some(set) = std::env::var_os(variable) else {
+        return Ok(None);
     };
-    let all: Vec<u32> = (0..count).collect();
-    Ok(all.chunks(ROUNDS_OF_A_STAGE).map(<[u32]>::to_vec).collect())
+    let number = set.to_str().and_then(|set| set.parse().ok());
+    Ok(Some(
+        number.with_context(|| format!("{variable} is not a number"))?,
+    ))
+}
+
+/// The rounds of one stage. Each says its number when it begins, which is the last thing that a test has written when
+/// it fails in that round.
+#[derive(Debug)]
+pub struct Rounds(std::ops::Range<u32>);
+
+impl Iterator for Rounds {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        let round = self.0.next()?;
+        // Nobody reads it unless the test fails, and then it does not matter whether this could be written.
+        let _ = writeln!(std::io::stderr(), "round {round}");
+        Some(round)
+    }
 }
 
 /// See [`Stage::expect_sound_tree`].

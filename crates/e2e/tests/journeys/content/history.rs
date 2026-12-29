@@ -1,6 +1,7 @@
 //! Somebody goes back to an older version of a page that others have open.
 
 use std::collections::BTreeSet;
+use std::pin::pin;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
@@ -12,7 +13,8 @@ use zettel_api::{
 use zettel_e2e::{CallError, Member, Stage};
 use zettel_test_support::{Browser, PageClient};
 
-use super::{at, lines, think};
+use super::{at, lines, settled, think};
+use crate::imports::gate;
 
 /// So many lines are typed at least before the old version comes back, and after it.
 const LINES: usize = 5;
@@ -149,17 +151,24 @@ async fn a_server_that_is_killed_has_restored_all_of_it_or_nothing() -> Result<(
     let owner = stage.member(&stage.world.a.owner)?;
     replace(&owner, page, "The plan\n").await?;
     let mut restored = 0;
-    for round in 0..6 {
+    gate::install_everywhere(&stage).await?;
+    // At the first statement that the server makes from here on, then at the second, and so on, until it has answered
+    // before the one at which it would be killed. It is killed then as well.
+    for round in 0.. {
+        ensure!(round < 60, "a restore makes no end of statements");
         let text = format!("Round {round}");
         replace(&owner, page, &text).await?;
         let version = plan(&owner, page).await?;
+        settled(&stage, &[page]).await?;
         let restoring = owner.call("restore_version", &[&page, &version]);
-        let moment = Duration::from_millis(4 * round);
-        let (answer, killed) = tokio::join!(restoring.get::<RestoredVersion>(), async {
-            tokio::time::sleep(moment).await;
-            stage.server.kill().await
-        });
-        killed?;
+        gate::close(&stage, "%", round).await?;
+        let mut answer = pin!(restoring.get::<RestoredVersion>());
+        let early = gate::kill_there_or_after(&mut stage, &mut answer).await?;
+        let is_last = early.is_some();
+        let answer = match early {
+            Some(answer) => answer,
+            None => answer.await,
+        };
         stage.server = stage.server.settings().clone().start().await?;
         let now = read(&owner, page).await?;
         if now == ["The plan"] {
@@ -175,7 +184,12 @@ async fn a_server_that_is_killed_has_restored_all_of_it_or_nothing() -> Result<(
         let logged = "SELECT 1::text FROM audit_log WHERE action = 'page_version_restored'";
         let logged = stage.db.texts(logged, &[]).await?;
         assert_eq!(logged.len(), restored, "round {round}");
+        if is_last {
+            break;
+        }
     }
+    // Otherwise it was only ever killed before it began.
+    assert!(restored > 0);
     stage.end().await
 }
 

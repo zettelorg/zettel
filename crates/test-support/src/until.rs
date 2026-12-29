@@ -177,25 +177,3 @@ pub async fn passes(time: Duration) {
     tokio::time::advance(Duration::ZERO).await;
     tokio::time::sleep(time).await;
 }
-
-impl TestDb {
-    /// Waits until at least so many statements wait for a lock that another session holds, which is how a test
-    /// knows that somebody has come to the point at which they have to wait.
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`until_seen`] does.
-    pub async fn until_waiting(&self, count: usize) -> Result<()> {
-        let waiting = "SELECT pid::text FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'";
-        until_seen("statements wait for a lock", async || {
-            let now = self.texts(waiting, &[]).await?.len();
-            Ok(if now >= count {
-                Seen::Yes(())
-            } else {
-                Seen::NotYet(format!("{now} of {count} wait"))
-            })
-        })
-        .await
-    }
-}

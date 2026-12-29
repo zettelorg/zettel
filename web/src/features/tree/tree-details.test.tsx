@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { testId } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
-import { settle } from "@/test/rest";
+import { holdClock, passes, settle } from "@/test/rest";
 
 import { aNode } from "./testing";
 import { aPage, mine, openTree, P, row, rowNames, showRows, W } from "./view-testing";
@@ -27,12 +27,13 @@ function held<Answer>() {
 describe("typing a name", () => {
   it("takes a space as part of the name, and opens nothing", async () => {
     const { user, router } = await openTree({ pages });
+    holdClock();
     act(() => row("Engineering").focus());
     await user.keyboard("Meeting n");
     expect(row("Meeting notes")).toHaveFocus();
     expect(router.state.location.pathname).toBe("/w/family");
-    // A space that starts nothing is the row's own key again.
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    // A space that starts nothing is the row's own key again. Longer than typed letters are kept in mind.
+    await passes(700);
     await user.keyboard(" ");
     await waitFor(() => expect(router.state.location.pathname).not.toBe("/w/family"));
   });
