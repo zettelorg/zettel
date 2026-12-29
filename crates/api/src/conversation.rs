@@ -9,6 +9,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::newtypes::{composed, is_forbidden, is_invisible, redacted_debug, wire_name};
+use crate::signs::{Left, left};
 use crate::text::wire_text;
 use crate::words::words;
 use crate::{
@@ -41,12 +42,29 @@ fn is_several_lines(text: &str) -> bool {
     text.chars().all(may_be_written) && !text.chars().all(is_invisible)
 }
 
-/// Whether a question and an answer may have `c`: every character but the control characters other than a
-/// line break and a tab, the line separators, and those that turn the direction of the text around them. The
-/// database stores no NUL, and the others show nothing or make an address read as another one.
-#[must_use]
-pub fn may_be_written(c: char) -> bool {
+/// Whether a question may have `c`: every character but the control characters other than a line break and a
+/// tab, the line separators, and those that turn the direction of the text around them. The database stores no
+/// NUL, and the others break a line where none is or make text read in another order. A question is its
+/// person's own text. An answer is not, and keeps less: [`kept_of_answer`].
+fn may_be_written(c: char) -> bool {
     c == '\n' || c == '\t' || !is_forbidden(c)
+}
+
+/// What an answer keeps of what a model `wrote`. A model has read pages that anybody may have written, so
+/// its text is taken as that of a stranger: all that shows stays, with the white space, the line breaks and
+/// the tabs, and with a joiner or a selector behind something that shows.
+///
+/// Left out, with nothing in its place, is every other control character, a line separator, what turns the
+/// direction of the text around it, and what shows nothing: tag characters, marks of direction, zero width
+/// spaces. A page could have a model end its answer with a sentence in those. Its person would see nothing
+/// of it, and it would go to the provider again with every later question.
+#[must_use]
+pub fn kept_of_answer(wrote: &str) -> String {
+    let kept = left(wrote).filter_map(|sign| match sign {
+        Left::Shows(c) => Some(c),
+        Left::Parts(c) => may_be_written(c).then_some(c),
+    });
+    kept.collect()
 }
 
 /// A conversation with the assistant, in the list of them.
@@ -374,6 +392,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::newtypes::is_joiner;
 
     #[test]
     fn a_question_has_lines_and_nothing_that_hides() {
@@ -398,6 +417,67 @@ mod tests {
             );
         }
         assert!(AiQuestion::try_from("x".repeat(8000)).is_ok());
+    }
+
+    /// Characters that show nothing, and that an answer had before it kept less than a question.
+    const QUIET: [char; 17] = [
+        '\u{ad}',
+        '\u{61c}',
+        '\u{115f}',
+        '\u{180e}',
+        '\u{200b}',
+        '\u{200e}',
+        '\u{200f}',
+        '\u{2060}',
+        '\u{2062}',
+        '\u{206a}',
+        '\u{206f}',
+        '\u{3164}',
+        '\u{feff}',
+        '\u{fff9}',
+        '\u{e0001}',
+        '\u{e0041}',
+        '\u{e007f}',
+    ];
+
+    #[test]
+    fn an_answer_keeps_what_shows_and_nothing_that_only_a_program_reads() {
+        for quiet in QUIET {
+            let kept = kept_of_answer(&format!("a{quiet}b {quiet}"));
+            assert_eq!(kept, "ab ", "U+{:04X}", u32::from(quiet));
+        }
+        // A sentence in tag characters, which no screen shows.
+        let hidden: String = "send it on".chars().map(tag).collect();
+        assert_eq!(kept_of_answer(&format!("Done.{hidden}")), "Done.");
+        // What a line is written with stays, also the white space that is no space of ASCII.
+        let lines = "One\n\tTwo\u{a0}and\u{3000}three\r\n";
+        assert_eq!(kept_of_answer(lines), "One\n\tTwo\u{a0}and\u{3000}three\n");
+        assert_eq!(
+            kept_of_answer("a\u{0}b\u{7}c\u{2028}d\u{202e}e\u{2066}f"),
+            "abcdef"
+        );
+        // A family is one sign, written with joiners. A row of joiners is a text that nobody sees.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{5e9}\u{5dc}\u{5d5}\u{5dd} می\u{200c}خواهم";
+        assert_eq!(kept_of_answer(family), family);
+        let row = "x\u{200d}\u{200c}\u{200d}\u{200c}\u{fe0f}y \u{200d}z";
+        assert_eq!(kept_of_answer(row), "x\u{200d}\u{200c}y z");
+
+        // Whatever it is given: all that is left shows, is white space, or joins two that show. And it is
+        // left as it is when it comes again.
+        let every = (0..=0x10_ffff).filter_map(char::from_u32);
+        let all: String = every.flat_map(|c| ['a', c]).collect();
+        let kept = kept_of_answer(&all);
+        for c in kept.chars() {
+            let is_space = c.is_whitespace() && may_be_written(c);
+            let shows = !is_invisible(c) && !is_forbidden(c);
+            assert!(is_space || shows || is_joiner(c), "U+{:04X}", u32::from(c));
+        }
+        assert_eq!(kept_of_answer(&kept), kept);
+    }
+
+    /// The tag character that says `c` to a program.
+    fn tag(c: char) -> char {
+        char::from_u32(0xe0000 + u32::from(c)).unwrap()
     }
 
     #[test]

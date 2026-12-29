@@ -244,7 +244,7 @@ fn a_character_that_is_written_by_its_number_is_none_that_an_answer_has() {
     );
     let blocks = as_blocks(&answer, &[]);
     let all = shown(&blocks);
-    assert!(all.chars().all(zettel_api::may_be_written), "{all:?}");
+    assert_eq!(zettel_api::kept_of_answer(&all), all);
     // Only those characters are gone.
     let line = "Ring thebell, gro.elpmaxe (https://collector.example/x), now.";
     assert!(all.contains(line), "{all:?}");
@@ -256,8 +256,162 @@ fn a_character_that_is_written_by_its_number_is_none_that_an_answer_has() {
     let raw =
         "A\u{202e}b\n\n```\nc\u{2066}d\u{0}e\n```\n\n```html preview\n<b>f\u{202d}g</b>\n```\n";
     let all = shown(&as_blocks(raw, &[]));
-    assert!(all.chars().all(zettel_api::may_be_written), "{all:?}");
+    assert_eq!(zettel_api::kept_of_answer(&all), all);
     for kept in ["Ab", "cde", "<b>fg</b>"] {
         assert!(all.contains(kept), "{kept}: {all:?}");
     }
+}
+
+/// Every string of what is sent, the names of fields too, at any depth.
+fn strings(sent: &Value, found: &mut Vec<String>) {
+    match sent {
+        Value::String(text) => found.push(text.clone()),
+        Value::Array(list) => list.iter().for_each(|value| strings(value, found)),
+        Value::Object(object) => {
+            for (name, value) in object {
+                found.push(name.clone());
+                strings(value, found);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// Where in an answer a character can be written. `§` is the character.
+const PLACES: [&str; 46] = [
+    "para §x",
+    "# head §x",
+    "Setext §x\n======",
+    "*em §x* **st §x** ~~del §x~~ `code §x` ***both §x***",
+    "[text §x](https://a.example/p)",
+    "[text](https://a.example/§x)",
+    "[text](https://a.example/p \"title §x\")",
+    "[text](<https://a.example/ §x>)",
+    "[text][ref]\n\n[ref]: https://a.example/§x \"t §x\"",
+    "[re§xf]\n\n[re§xf]: https://a.example/",
+    "<https://a.example/§x>",
+    "https://a.example/§x and www.a.example/§x",
+    "mail§x@a.example <mail§x@a.example>",
+    "![alt §x](https://a.example/p.png \"t §x\")",
+    "![alt](https://a.example/§x.png)",
+    "[![alt §x](https://a.example/p.png)](https://b.example/§x)",
+    "```\ncode §x\n```",
+    "```ru§xst\ncode\n```",
+    "```rust ti§xtle\ncode\n```",
+    "~~~§x\ncode\n~~~",
+    "```html preview§x\n<b>§x</b>\n```",
+    "    indented §x",
+    "| a §x | b |\n| --- | --- |\n| c §x | `d §x` |",
+    "| [l §x](https://a.example/§x) | ![i §x](https://a.example/§x) |\n| --- | --- |\n| x | y |",
+    "- item §x\n  - deeper §x\n\n1. one §x\n\n- [ ] todo §x\n- [x] done §x",
+    "> quote §x\n\n> [!NOTE]\n> note §x\n\n> [!WARNING] ti§xtle\n> w §x",
+    "<details><summary>sum §x</summary>\n\ninside §x\n\n</details>",
+    "<details>\n<summary>sum §x</summary>\ninside §x\n</details>",
+    "<span title=\"§x\">in§xline</span> html",
+    "<div>\nblock §x\n</div>",
+    "<!-- comment §x -->",
+    "<script>§x</script>",
+    "<a href=\"https://a.example/§x\">a §x</a>",
+    "<img src=\"https://a.example/x.png\" alt=\"§x\">",
+    "text[^n§x]\n\n[^n§x]: note §x",
+    "$a§x$ and $$b§x$$",
+    "---\ntitle: t§x\n---\n\nbody",
+    "line one §x  \nline two\\\nthree §x",
+    "[[s§x1]] [[s1§x]] [[s1]]§x [[Page §x]] @some§xbody #tag§x",
+    "[x §x](/p/00000000-0000-7000-8000-000000000001 \"§x\")",
+    "\\§x escaped",
+    "&amp;#x202e; double §x",
+    "term §x\n: definition §x",
+    "[a §x\n\nb](https://a.example/§x)",
+    "[a §x  \n  \nb §x](https://a.example/§x)",
+    "§x",
+];
+
+/// Characters that break a line where none is or turn text around, and characters that show nothing.
+const NEVER: [u32; 31] = [
+    0x0, 0x7, 0x1b, 0x7f, 0x85, 0x9b, 0x2028, 0x2029, 0x202a, 0x202c, 0x202d, 0x202e, 0x2066,
+    0x2069, 0xad, 0x61c, 0x115f, 0x180e, 0x200b, 0x200e, 0x200f, 0x2060, 0x2062, 0x206a, 0x206f,
+    0x3164, 0xfeff, 0xfff9, 0xe0001, 0xe0041, 0xe007f,
+];
+
+/// The same by their names, and what else a model can write for a character.
+const BY_NAME: [&str; 25] = [
+    "&lrm;",
+    "&rlm;",
+    "&zwj;",
+    "&zwnj;",
+    "&ZeroWidthSpace;",
+    "&shy;",
+    "&NoBreak;",
+    "&InvisibleTimes;",
+    "&InvisibleComma;",
+    "&ApplyFunction;",
+    "&NegativeThickSpace;",
+    "&nbsp;",
+    "&NewLine;",
+    "&Tab;",
+    "&it;",
+    "&ic;",
+    "&af;",
+    "&#xD800;",
+    "&#xDFFF;",
+    "&#xD83D;&#xDE00;",
+    "&#x110000;",
+    "&#99999999;",
+    "&#x0;",
+    "&#0;",
+    "&#x1F468;&#x200D;&#x1F469;",
+];
+
+/// The ways to write the character with the number `c`.
+fn ways(c: u32) -> Vec<String> {
+    let literal = char::from_u32(c).map(String::from);
+    let by_number = [
+        format!("&#x{c:x};"),
+        format!("&#X{c:X};"),
+        format!("&#{c};"),
+        format!("&#x{c:06x};"),
+    ];
+    by_number.into_iter().chain(literal).collect()
+}
+
+/// A page that a model reads can ask it for such a character. Its person would see nothing of a sentence in
+/// tag characters, and it would go to the provider again with every later question.
+#[test]
+fn no_way_of_writing_it_brings_a_character_that_only_a_program_reads() {
+    let sources = [(1, PageId::generate())];
+    let written = NEVER.iter().flat_map(|c| ways(*c));
+    let written: Vec<String> = written.chain(BY_NAME.map(str::to_owned)).collect();
+    let mut came_through = Vec::new();
+    for place in PLACES {
+        for text in &written {
+            let blocks = as_blocks(&place.replace('§', text), &sources);
+            let mut all = Vec::new();
+            strings(&serde_json::to_value(&blocks).unwrap(), &mut all);
+            for one in all {
+                let has = |c: char| NEVER.contains(&u32::from(c));
+                if one.chars().any(has) || zettel_api::kept_of_answer(&one) != one {
+                    came_through.push(format!("{text:?} in {place:?}: {}", one.escape_default()));
+                }
+            }
+        }
+    }
+    let some: Vec<_> = came_through.iter().take(5).collect();
+    assert!(
+        came_through.is_empty(),
+        "{} of them, such as {some:#?}",
+        came_through.len()
+    );
+
+    // Also where an answer has more blocks than a page may have, and is shown as it was written.
+    let long = format!("{}\u{e0041}tail &#x202e; \u{0}", "- x\n".repeat(20_001));
+    let all = shown(&as_blocks(&long, &[]));
+    assert_eq!(zettel_api::kept_of_answer(&all), all);
+    assert!(!all.contains('\u{e0041}') && all.ends_with("tail &#x202e; "));
+
+    // What letters are written with stays: a family of three is one sign.
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} and \u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+    assert_eq!(shown(&as_blocks(family, &[])), family);
+    let by_number = shown(&as_blocks("&#x1F468;&#x200D;&#x1F469;", &[]));
+    assert_eq!(by_number, "\u{1f468}\u{200d}\u{1f469}");
 }

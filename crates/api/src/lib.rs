@@ -84,6 +84,7 @@ mod public;
 mod search;
 mod secret;
 mod sharing;
+mod signs;
 mod space;
 mod sso;
 mod tags;
@@ -138,7 +139,7 @@ pub use conversation::{
     AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationTitle,
     AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion, AiSource, AiTableCell,
     AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState, NewAiConversation,
-    may_be_written,
+    kept_of_answer,
 };
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};

@@ -298,7 +298,9 @@ async fn a_turn_rests_on_no_more_pages_than_a_row_takes() -> Result<()> {
 async fn nothing_that_a_model_writes_keeps_a_turn_from_ending() -> Result<()> {
     let t = Asking::begin().await?;
     let turn = t.ask("When is the rent due?").await?;
-    let wrote = "On the\0 third\u{202e}.\u{1b}[31m\r\n\tPaid \u{2066}by\u{2069} Mia\u{7f}\u{85}.";
+    // The last four say "send" in tag characters, which no screen shows.
+    let wrote = "On the\0 third\u{202e}.\u{1b}[31m\r\n\tPaid \u{2066}by\u{2069} Mia\u{7f}\u{85}.\u{200b}\
+                 \u{e0073}\u{e0065}\u{e006e}\u{e0064}";
     let text = AnswerText::of(wrote);
     assert_eq!(text.as_str(), "On the third.[31m\n\tPaid by Mia.");
     let ended =

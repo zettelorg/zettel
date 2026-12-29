@@ -11,13 +11,13 @@
 //! Every kind of block, mark and piece of a line is decided about here by itself, so a new one is nothing in an
 //! answer until somebody has thought about it.
 //!
-//! The reader makes a character of what was written as `&#x202e;`. So the characters that no answer may have
-//! ([`may_be_written`]) are left out here once more, behind the reader, wherever text is put into an answer.
+//! The reader makes a character of what was written as `&#x202e;`. So what no answer keeps
+//! ([`kept_of_answer`]) is left out here once more, behind the reader, wherever text is put into an answer.
 
 use zettel_api::{
     AiBlock, AiContent, AiInline, AiMark, AiTableCell, AiTableRow, Block, BlockContent,
     CodeLanguage, Indent, Inline, LinkHref, LinkTarget, Mark, PageId, TableCell, TableRow,
-    may_be_written,
+    kept_of_answer,
 };
 use zettel_doc::markdown::{Names, parse};
 
@@ -188,12 +188,12 @@ impl Cited<'_> {
             },
             B::Code { language, text } => A::Code {
                 language,
-                text: written(&text),
+                text: kept_of_answer(&text),
             },
             // What a model wrote is never shown as a page would show it. It is its source, as code.
             B::Html { height: _, text } => A::Code {
                 language: CodeLanguage::try_from("html".to_owned()).ok(),
-                text: written(&text),
+                text: kept_of_answer(&text),
             },
             B::Divider => A::Divider,
             // No model can have put a picture or a file on the server. What it calls one is words.
@@ -247,11 +247,6 @@ fn link_of(inline: &Inline) -> Option<&LinkHref> {
     })
 }
 
-/// `text` without the characters that no answer may have.
-fn written(text: &str) -> String {
-    text.chars().filter(|c| may_be_written(*c)).collect()
-}
-
 /// A line that is being put together.
 struct Line(Vec<AiInline>);
 
@@ -259,7 +254,7 @@ impl Line {
     /// Adds the characters of `text` that an answer may have. All text of a line comes through here, also the
     /// address behind a link. Two pieces with the same look are one piece.
     fn text(&mut self, text: &str, marks: &[AiMark]) {
-        let text = written(text);
+        let text = kept_of_answer(text);
         if text.is_empty() {
             return;
         }

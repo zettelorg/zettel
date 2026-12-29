@@ -7,7 +7,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AiConversationId, AiModelName, AiQuestion, AiTurnFailure, AiTurnId, AiTurnStanding,
-    AiTurnState, PageId, SearchText, Timestamp, WIRE_LIMITS, WorkspaceId, may_be_written,
+    AiTurnState, PageId, SearchText, Timestamp, WIRE_LIMITS, WorkspaceId, kept_of_answer,
 };
 
 use crate::DbError;
@@ -32,16 +32,16 @@ impl AnswerText {
     /// The most characters that are stored. `ai_turns_answer_check` says the same.
     pub const MAX_CHARS: usize = WIRE_LIMITS.assistant_answer_chars;
 
-    /// What a model `wrote`, without the characters that a question may not have either
-    /// ([`may_be_written`]), and its beginning if that is longer than what is stored.
+    /// What an answer keeps of what a model `wrote` ([`kept_of_answer`]), and its beginning if that is longer
+    /// than what is stored.
     ///
-    /// Such a character is left out, and the answer is not refused for it: it shows nothing, and whoever
-    /// can make a model write one, by a page that it reads, could otherwise end every question about that
-    /// page.
+    /// A character that it does not keep is left out, and the answer is not refused for it: it shows
+    /// nothing, and whoever can make a model write one, by a page that it reads, could otherwise end every
+    /// question about that page.
     #[must_use]
     pub fn of(wrote: &str) -> Self {
-        let kept = wrote.chars().filter(|c| may_be_written(*c));
-        Self(kept.take(Self::MAX_CHARS).collect())
+        let kept = kept_of_answer(wrote);
+        Self(kept.chars().take(Self::MAX_CHARS).collect())
     }
 
     #[must_use]
