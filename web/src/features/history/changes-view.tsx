@@ -60,17 +60,19 @@ function LineView({ line, compared, sources }: LineViewProps) {
       </div>
     );
   }
+  // A picture does not say what changed in it: what is different in both texts is its source at first.
+  const first = mark === "changed" ? "source" : "shown";
   return (
     <div className="hv-line" data-change={mark}>
       <span aria-hidden="true" className="hv-sign">
         <Icon icon={markIcons[mark]} size="sm" strokeWidth={2.2} />
       </span>
       <VisuallyHidden>{markWords[compared][mark]}: </VisuallyHidden>
-      <BlockView block={block} look={look} sources={sources} />
+      <BlockView block={block} look={look} sources={sources} first={first} />
       {before !== null && (
         <div className="hv-before">
           <span className="hv-before-label">{beforeWords[compared]}</span>
-          <BlockView block={before} look={lookAlone(before)} sources={sources} />
+          <BlockView block={before} look={lookAlone(before)} sources={sources} first={first} />
         </div>
       )}
     </div>

@@ -123,11 +123,14 @@
     vertical-align: -0.06em;
   }
 
-  /* Code: a sunken fill and no colours. */
+  /* Code: a sunken fill. The box is as wide as its place, whatever is in it (`contain`), and a line
+     that is longer is broken where the box ends. Without that a browser asks a long line of many
+     coloured pieces how narrow it could be, and one of them takes seconds for the answer. */
   .rb-code {
     flex: 1;
     min-width: 0;
     overflow: hidden;
+    contain: inline-size;
     border-radius: var(--radius-md);
     background: var(--sunken);
   }
@@ -148,6 +151,17 @@
     tab-size: 4;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  /* In the place of what is on its way: as high as a small diagram, and as an HTML block with its
+     head. */
+  .rb-diagram-waiting {
+    block-size: 12rem;
+    margin: 0.375rem;
+  }
+
+  .rb-html-waiting {
+    margin: 2rem 0.375rem 0.375rem;
   }
 
   /* Pictures and files. */

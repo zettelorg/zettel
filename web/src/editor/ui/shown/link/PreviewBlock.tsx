@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 
 import { MenuItem } from "@/ui";
 import { LinkCard } from "@/ui/LinkCard";
+import { Note } from "@/ui/shown/Note";
 
 import { useCanEdit } from "../../useCanEdit";
-import { Note } from "../html/Asks";
 import { AsLine, Drawn, LinkHead } from "./LinkHead";
 import type { ShownLinkProps } from "./ShownLink";
 import { type PreviewState, previewState } from "./states";
