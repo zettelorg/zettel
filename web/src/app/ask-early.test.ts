@@ -17,6 +17,7 @@ function chunks() {
     tree: chunk("tree"),
     page: chunk("page"),
     finder: chunk("finder"),
+    capture: chunk("capture"),
   };
   return { code, asked };
 }
@@ -45,6 +46,14 @@ describe("the code that is asked for with the first request", () => {
     mockApi({});
     const { code, asked } = chunks();
     askEarly("/w/family/p/plan-0190000000007000800000000000000a", code);
-    expect(asked).toEqual(["auth"]);
+    askEarly("/capture", code);
+    expect(asked).toEqual(["auth", "auth"]);
+  });
+
+  it("asks for the quick note alone at its address, and for nothing of the shell", () => {
+    window.localStorage.setItem("zettel:person", "somebody");
+    const { code, asked } = chunks();
+    askEarly("/capture", code);
+    expect(asked).toEqual(["capture"]);
   });
 });

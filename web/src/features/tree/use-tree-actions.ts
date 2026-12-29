@@ -4,11 +4,11 @@ import { useMemo } from "react";
 
 import { errorCode, errorMessage } from "@/api/errors";
 import { LOOK_FIRST, UNKNOWN } from "@/api/outcome";
+import { pageRef } from "@/api/page-ref";
 import { useWorkspace } from "@/app/session";
 import { dismissToast, showToast } from "@/ui";
 
 import { treeActions, type TreeActions } from "./actions";
-import { pageRef } from "./page-ref";
 import { useLive } from "./tree";
 
 let lostToast: string | null = null;

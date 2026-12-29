@@ -1,16 +1,16 @@
-import { fitted, onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
+import { asPageTitle } from "@/api/single-line";
+import { ownSpace } from "@/api/spaces";
 import type { PageId, ParentRef, Space, UserId } from "@/api/types";
 import { useMe } from "@/app/session";
 
-import { called, canEdit, isOwnSpace, spaceLabel } from "./names";
+import { called, canEdit, spaceLabel } from "./names";
 import { useSpaces } from "./places";
 import { useTree } from "./tree";
 import { useTreeActions } from "./use-tree-actions";
 
 /** Where a page goes that was asked for without a place: the person's own space, if they have one. */
 function homeFor(spaces: readonly Space[], me: UserId): Space | undefined {
-  const writable = spaces.filter(({ level }) => canEdit[level]);
-  return writable.find((space) => isOwnSpace(space, me)) ?? writable[0];
+  return ownSpace(spaces, me) ?? spaces.find(({ level }) => canEdit[level]);
 }
 
 /** A place a new page can be made in. */
@@ -40,9 +40,8 @@ export function useNewPagePlaces(open: PageId | null): NewPagePlaces {
   const { create } = useTreeActions();
   const page = open === null || state.status !== "ready" ? undefined : state.tree.byId.get(open);
   const makeIn = (parent: ParentRef) => (title?: string) => {
-    // As the server takes a title: on one line, and no longer than it allows.
-    const named = title === undefined ? undefined : fitted(onOneLine(title).trim(), PAGE_TITLE_MAX);
-    create.mutate({ parent, order: { to: "last" }, title: named?.text });
+    const named = title === undefined ? undefined : asPageTitle(title);
+    create.mutate({ parent, order: { to: "last" }, title: named });
   };
   return {
     here:
