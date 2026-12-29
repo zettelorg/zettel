@@ -40,15 +40,22 @@ pub const KEPT_OF_ONE: u32 = 100;
 
 /// Of the notifications by the writer `$3` in the inboxes of the people `$2`, those beyond the newest `$4` of
 /// each person. The index `notifications_of_one` has them in this order.
-const TOO_MANY_OF_ONE: &str = "DELETE FROM notifications n
-      USING unnest($2::uuid[]) AS told (user_id)
-      CROSS JOIN LATERAL (
-        SELECT m.id FROM notifications m
-         WHERE m.workspace_id = $1 AND m.user_id = told.user_id AND m.actor_id = $3
-         ORDER BY m.id DESC OFFSET $4 LIMIT 1
-      ) first_to_go
-      WHERE n.workspace_id = $1 AND n.user_id = told.user_id AND n.actor_id = $3
-        AND n.id <= first_to_go.id";
+///
+/// **The first one to go is looked for once for each person.** That is what `MATERIALIZED` says: the planner
+/// may not put the search for it behind the join with the rows of the writer, where it runs once for each of
+/// those. It did, as soon as it planned without knowing the people, which Postgres does by itself after a
+/// statement has run a few times.
+const TOO_MANY_OF_ONE: &str = "WITH first_to_go AS MATERIALIZED (
+       SELECT told.user_id, first.id
+         FROM unnest($2::uuid[]) AS told (user_id)
+        CROSS JOIN LATERAL (
+          SELECT m.id FROM notifications m
+           WHERE m.workspace_id = $1 AND m.user_id = told.user_id AND m.actor_id = $3
+           ORDER BY m.id DESC OFFSET $4 LIMIT 1
+        ) first
+     ) DELETE FROM notifications n USING first_to_go
+        WHERE n.workspace_id = $1 AND n.user_id = first_to_go.user_id AND n.actor_id = $3
+          AND n.id <= first_to_go.id";
 
 /// Tells the people of `told` of the comment that it is about, each for its reason, and returns how many of
 /// them are told now. They hear that their inbox has changed once the transaction commits.
@@ -95,3 +102,7 @@ pub(crate) async fn notify(
     tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
     Ok(count)
 }
+
+#[cfg(test)]
+#[path = "notify_tests.rs"]
+mod tests;
