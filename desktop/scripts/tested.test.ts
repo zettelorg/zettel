@@ -3,9 +3,13 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { decide, type Repository, repositoryIn, type Run, tested, TESTED } from "./tested.ts";
+
+// A test with a repository of its own starts git a dozen times, and a machine of Windows takes a tenth of a
+// second for each start. So such a test has one repository, and far more time than it needs.
+vi.setConfig({ testTimeout: 60_000 });
 
 it("takes a folder with all that is in it, and a file by its whole name", () => {
   for (const path of [
@@ -189,22 +193,21 @@ it("leaves the jobs out for a pull request that changes nothing of theirs", () =
   );
 });
 
-it("runs them for a pull request that changes, adds, removes or moves away a file of theirs", () => {
-  const changes: [string, (work: Folder) => void][] = [
-    ["desktop/src/app.ts", (work) => work.write("desktop/src/app.ts", "second\n")],
-    ["desktop/src/new.ts", (work) => work.write("desktop/src/new.ts", "new\n")],
-    ["desktop/old.ts", (work) => work.remove("desktop/old.ts")],
-    ["desktop/old.ts", (work) => work.move("desktop/old.ts", "docs/old.ts")],
-    ["LICENSE", (work) => work.write("LICENSE", "new\n")],
-  ];
-  for (const [name, change] of changes) {
-    const folder = new Folder();
-    folder.branch((work) => {
-      work.write("crates/db/lib.rs", "second\n");
-      change(work);
-    });
-    expect(folder.decide(folder.merged())).toBe(`yes: the pull request changes ${name}`);
-  }
+const CHANGES: [string, string, (work: Folder) => void][] = [
+  ["changes", "desktop/src/app.ts", (work) => work.write("desktop/src/app.ts", "second\n")],
+  ["adds", "desktop/src/new.ts", (work) => work.write("desktop/src/new.ts", "new\n")],
+  ["removes", "desktop/old.ts", (work) => work.remove("desktop/old.ts")],
+  ["moves away", "desktop/old.ts", (work) => work.move("desktop/old.ts", "docs/old.ts")],
+  ["changes, by its whole name,", "LICENSE", (work) => work.write("LICENSE", "new\n")],
+];
+
+it.each(CHANGES)("runs them for a pull request that %s a file of theirs", (_how, name, change) => {
+  const folder = new Folder();
+  folder.branch((work) => {
+    work.write("crates/db/lib.rs", "second\n");
+    change(work);
+  });
+  expect(folder.decide(folder.merged())).toBe(`yes: the pull request changes ${name}`);
 });
 
 it("reads a name that git would write in quotes", () => {
@@ -218,15 +221,17 @@ it("counts what the pull request changes, and not what main has changed meanwhil
   behind.branch((work) => work.write("docs/notes.md", "second\n"));
   behind.main((main) => main.write("desktop/src/app.ts", "of main\n"));
   expect(behind.decide(behind.merged())).toMatch(/^no: none of the 1 files/);
+});
 
-  // The same after a merge of main into the branch, which brings that file along.
+it("counts the same after a merge of main into the branch, which brings that file along", () => {
   const caught = new Folder();
   caught.branch((work) => work.write("docs/notes.md", "second\n"));
   caught.main((main) => main.write("desktop/src/app.ts", "of main\n"));
   caught.git("merge", "--quiet", "--no-ff", "--message", "main into the work", "main");
   expect(caught.decide(caught.merged())).toMatch(/^no: none of the 1 files/);
+});
 
-  // And a pull request that takes back what main has done to such a file changes it.
+it("counts a pull request that takes back what main has done to such a file as one that changes it", () => {
   const back = new Folder();
   back.branch((work) => work.write("docs/notes.md", "second\n"));
   back.main((main) => main.write("desktop/src/app.ts", "of main\n"));
