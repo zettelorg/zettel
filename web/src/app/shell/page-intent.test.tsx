@@ -6,6 +6,7 @@ import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { holdClock, passes } from "@/test/rest";
 import { aPage, aSpace, positions } from "@/test/sharing";
 import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
@@ -19,8 +20,6 @@ const budget = aPage({
   placement: { at: "root" },
   position: positions[1],
 });
-
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The home of Family with two pages in the tree, and a server that counts who asks for a page. */
 async function openHome() {
@@ -53,11 +52,12 @@ async function openHome() {
 describe("pointing at a page", () => {
   it("asks for it after a moment, once, before any click", async () => {
     const { asked, row } = await openHome();
+    holdClock();
     fireEvent.pointerOver(await row("Plan"));
     expect(asked).toEqual([]);
     await waitFor(() => expect(asked).toEqual(["Plan"]));
     fireEvent.pointerOver(await row("Plan"));
-    await pause(INTENT_AFTER_MS * 2);
+    await passes(INTENT_AFTER_MS * 2);
     expect(asked).toEqual(["Plan"]);
   });
 
@@ -65,11 +65,12 @@ describe("pointing at a page", () => {
     const { asked, row } = await openHome();
     const [first, second] = [await row("Plan"), await row("Budget")];
     const elsewhere = screen.getByRole("heading", { level: 1 });
+    holdClock();
     // In one go: looking for a row in between can take longer than the moment that counts.
     fireEvent.pointerOver(first);
     fireEvent.pointerOver(second);
     fireEvent.pointerOver(elsewhere);
-    await pause(INTENT_AFTER_MS * 3);
+    await passes(INTENT_AFTER_MS * 3);
     expect(asked).toEqual([]);
   });
 

@@ -1,7 +1,4 @@
-/**
- * Packages that send requests, for the rule in `eslint.config.js` that leaves the network to one
- * module. A list can only name the known ones.
- */
+/** Packages that send requests. A list can only name the known ones. */
 export const httpClients = [
   "@apollo/client",
   "@microsoft/fetch-event-source",

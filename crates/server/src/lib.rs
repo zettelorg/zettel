@@ -20,6 +20,7 @@ mod files;
 mod http;
 mod identity;
 mod imports;
+mod inbox;
 mod log_filter;
 mod mcp;
 mod memory;

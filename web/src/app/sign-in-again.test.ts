@@ -11,7 +11,7 @@ import { leaveFor, reload } from "@/lib/leave";
 import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { freshQueryClient } from "@/test/render-app";
-import { pause, whenTestEnds } from "@/test/rest";
+import { settle, whenTestEnds } from "@/test/rest";
 import { mockSockets } from "@/test/socket-mock";
 
 import { claimBrowser } from "./erase";
@@ -37,6 +37,7 @@ describe("live updates after signing in again", () => {
       pages_removed: ignore,
       tree_changed: ignore,
       access_changed: ignore,
+      inbox_changed: ignore,
       spaces_changed: ignore,
       members_changed: ignore,
       workspace_changed: ignore,
@@ -121,7 +122,7 @@ describe("somebody signs in on a page that knows nobody, while another tab has u
     // Her session ended. The note of whose data is here stays until somebody signs out.
     await claimBrowser(aPerson());
     render(createElement(BodyQuestions));
-    await pause(20);
+    await settle();
     await completeSignIn(aPerson());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(queryClient.getQueryData(keys.session)).toEqual(signedIn());
@@ -140,22 +141,25 @@ describe("somebody signs in on a page that knows nobody, while another tab has u
     });
     const stop = watchPerson();
     const tab = tabWithWork();
+    // The clock goes as ever, and a test can put it forward.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    whenTestEnds(() => vi.useRealTimers());
     // Ana's page, with her words, and Eve signs in through the dialog on it.
     queryClient.setQueryData(keys.session, signedIn());
     render(createElement(BodyQuestions));
-    await pause(20);
+    await settle();
     void completeSignIn(eve);
     const dialog = await screen.findByRole("dialog", {
       name: "Changes of somebody else are not saved",
     });
     // A tab that was opened meanwhile says that the browser is Eve's.
     tab.postMessage({ person: eve.user_id });
-    await pause(50);
+    await settle();
     expect(leaveFor).not.toHaveBeenCalled();
     expect(queryClient.getQueryData(keys.session)).toEqual(signedIn());
     // The same when this page asks the server who is signed in, and hears that it is Eve.
     void queryClient.query({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
-    await pause(50);
+    await settle();
     expect(api.calls("GET /api/session")).toHaveLength(1);
     expect(leaveFor).not.toHaveBeenCalled();
     await userEvent.setup().click(within(dialog).getByRole("button", { name: "Not now" }));
@@ -163,10 +167,10 @@ describe("somebody signs in on a page that knows nobody, while another tab has u
     expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
     // Also after the answer, until the page is loaded anew.
     tab.postMessage({ person: eve.user_id });
-    await pause(50);
+    await settle();
     expect(leaveFor).not.toHaveBeenCalled();
     // The browser asked whether to leave, and she stayed: the page hears the news again, and goes.
-    await pause(STAYED_AFTER_MS);
+    await vi.advanceTimersByTimeAsync(STAYED_AFTER_MS);
     tab.postMessage({ person: eve.user_id });
     await waitFor(() => expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/"));
     stop();
@@ -177,7 +181,7 @@ describe("somebody signs in on a page that knows nobody, while another tab has u
     tabWithWork();
     await claimBrowser(aPerson({ user_id: testId("UserId", 2) }));
     render(createElement(BodyQuestions));
-    await pause(20);
+    await settle();
     void completeSignIn(aPerson());
     expect(
       await screen.findByRole("dialog", { name: "Changes of somebody else are not saved" }),

@@ -16,6 +16,7 @@ mod cases_exports;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
+mod cases_inbox;
 mod cases_live;
 mod cases_pages;
 mod cases_previews;
@@ -558,6 +559,11 @@ async fn sweep_tags() -> Result<()> {
 #[tokio::test]
 async fn sweep_comments() -> Result<()> {
     sweep(cases_comments::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_inbox() -> Result<()> {
+    sweep(cases_inbox::cases()).await
 }
 
 #[tokio::test]

@@ -12,7 +12,7 @@ import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aPerson, signedIn } from "@/test/people";
 import { freshQueryClient } from "@/test/render-app";
-import { pause, settle } from "@/test/rest";
+import { settle } from "@/test/rest";
 
 import { claimBrowser, diskOwner } from "./erase";
 import { queryClient } from "./query-client";
@@ -187,7 +187,7 @@ describe("signing out while another tab has something unsaved", () => {
     });
     otherTab.postMessage({ is: "roll", tab: "other", says: "hello" });
     queryClient.setQueryData(keys.session, signedIn());
-    await pause(20);
+    await settle();
   });
   afterEach(() => {
     stop();
@@ -198,7 +198,7 @@ describe("signing out while another tab has something unsaved", () => {
     const api = mockApi({ "POST /api/auth/logout": () => null });
     const signedOut = signOut();
     await waitFor(() => expect(asked).toBeGreaterThan(0));
-    await pause(100);
+    await settle();
     // Nobody is signed out while the other tab still has its words.
     expect(api.calls("POST /api/auth/logout")).toHaveLength(0);
     expect(leaveFor).not.toHaveBeenCalled();
@@ -238,7 +238,7 @@ describe("somebody else signs in while another tab has something unsaved", () =>
     });
     otherTab.postMessage({ is: "roll", tab: "t", says: "hello" });
     render(createElement(BodyQuestions));
-    await pause(20);
+    await settle();
   });
   afterEach(() => {
     stop();

@@ -3474,6 +3474,14 @@
         ],
         "type": "object"
       },
+      "Counted": {
+        "description": "Whether a count is the number itself.",
+        "enum": [
+          "exactly",
+          "more_than"
+        ],
+        "type": "string"
+      },
       "CreatedApiToken": {
         "description": "The only answer that ever holds the secret.",
         "properties": {
@@ -6953,6 +6961,209 @@
           }
         ]
       },
+      "Notification": {
+        "description": "One thing that the reader was told. The comment is as it is now: one that was changed shows its new\nwords, and one that was deleted has no notification any more.",
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/NotificationAbout"
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/NotificationId"
+          },
+          "page": {
+            "$ref": "#/components/schemas/NotifiedPage"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NotificationState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "at",
+          "page",
+          "about"
+        ],
+        "type": "object"
+      },
+      "NotificationAbout": {
+        "description": "What happened, with what it shows now.",
+        "oneOf": [
+          {
+            "description": "Somebody mentioned the reader in the text of the page. No notification of this kind is made yet: so\nfar only comments tell somebody.",
+            "properties": {
+              "by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Person",
+                    "description": "`null` for somebody who has left the workspace."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "page_mention"
+                ],
+                "type": "string"
+              },
+              "mention_id": {
+                "$ref": "#/components/schemas/BlockId",
+                "description": "The mention in the text."
+              }
+            },
+            "required": [
+              "mention_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A comment mentions the reader.",
+            "properties": {
+              "comment": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "kind": {
+                "enum": [
+                  "comment_mention"
+                ],
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            },
+            "required": [
+              "thread_id",
+              "comment",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Somebody answered in a thread that the reader wrote in.",
+            "properties": {
+              "comment": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "kind": {
+                "enum": [
+                  "reply"
+                ],
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            },
+            "required": [
+              "thread_id",
+              "comment",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Somebody started a thread on a page that the reader made.",
+            "properties": {
+              "comment": {
+                "$ref": "#/components/schemas/Comment"
+              },
+              "kind": {
+                "enum": [
+                  "page_comment"
+                ],
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            },
+            "required": [
+              "thread_id",
+              "comment",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "NotificationId": {
+        "description": "Something that one person was told in a workspace. Later ones have greater ids.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "NotificationList": {
+        "description": "Up to 50 notifications of the reader in a workspace, newest first.",
+        "properties": {
+          "named": {
+            "$ref": "#/components/schemas/NamedInComments",
+            "description": "Whoever the comments here mention, and the pages that they link to, as for a thread."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotificationId",
+                "description": "The last of `notifications` if older ones follow; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notifications": {
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "notifications",
+          "named"
+        ],
+        "type": "object"
+      },
+      "NotificationState": {
+        "description": "Whether its person has seen a notification.",
+        "enum": [
+          "unread",
+          "read"
+        ],
+        "type": "string"
+      },
+      "NotifiedPage": {
+        "description": "The page that a notification is about, as it is called now.",
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "page_id",
+          "title"
+        ],
+        "type": "object"
+      },
       "Offered": {
         "description": "Whether this server has something, as its admin has set it up.",
         "enum": [
@@ -9109,6 +9320,18 @@
         ],
         "type": "object"
       },
+      "ReadThrough": {
+        "description": "Up to which notification everything is read: that one, and every older one. What came after it stays as it\nis, so nothing that arrives in the meantime is marked unseen.",
+        "properties": {
+          "through": {
+            "$ref": "#/components/schemas/NotificationId"
+          }
+        },
+        "required": [
+          "through"
+        ],
+        "type": "object"
+      },
       "RecentPage": {
         "properties": {
           "page_id": {
@@ -9914,6 +10137,18 @@
         "required": [
           "grantee",
           "change"
+        ],
+        "type": "object"
+      },
+      "SetNotificationState": {
+        "description": "The state that a notification is to have.",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/NotificationState"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -11494,6 +11729,40 @@
         ],
         "type": "string"
       },
+      "Unread": {
+        "description": "How many notifications somebody has not read, of those about pages that they can open now: `exactly` a\nnumber from 0 to 99, or `more_than` 99. Nobody counts past 99.",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/Counted"
+          },
+          "unread": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "UnreadWorkspace": {
+        "description": "A workspace of the reader in which something is unread.",
+        "properties": {
+          "unread": {
+            "$ref": "#/components/schemas/Unread"
+          },
+          "workspace_id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "unread"
+        ],
+        "type": "object"
+      },
       "UpdateMember": {
         "properties": {
           "role": {
@@ -11878,6 +12147,21 @@
               "type": {
                 "enum": [
                   "favorites_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What the reader was told in this workspace is different: ask for the count again, and for the list if it\nis open. It says nothing else, and no page. It is not sent when a page goes, comes back, or is closed or\nopened to the reader, which changes the count and the list as well: ask again on `pages_changed`,\n`pages_removed`, `tree_changed` and `access_changed` too.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "inbox_changed"
                 ],
                 "type": "string"
               }
@@ -14243,6 +14527,57 @@
         ],
         "x-audience": "session",
         "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/me/unread": {
+      "get": {
+        "description": "It counts as the count of each workspace does: only what is about a page that the caller can open there\nnow. A workspace without anything unread is left out.",
+        "operationId": "list_unread_workspaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnreadWorkspace"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The workspaces with something unread"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the workspaces of the caller in which a notification is unread, each with how many.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
         "x-token": "none"
       }
     },
@@ -17475,6 +17810,324 @@
         "x-audience": "workspace_admin",
         "x-effect": "share",
         "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/notifications": {
+      "get": {
+        "description": "Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and\nwhen somebody starts a thread on a page that they made. Each notification has its page as it is called now\nand its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing\nabout a page in the trash. `named` is as for a thread.",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the newest",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationId"
+            }
+          },
+          {
+            "description": "Only those in this state; all if left out",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationState"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationList"
+                }
+              }
+            },
+            "description": "One part of the inbox"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists what the caller was told in the workspace, newest first and 50 at a time.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/notifications/count": {
+      "get": {
+        "description": "It counts what the list would show, and never past 99: then `count` is `more_than`.",
+        "operationId": "get_notification_count",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            },
+            "description": "How many are unread"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets how many notifications the caller has not read in the workspace.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/notifications/read": {
+      "put": {
+        "description": "`through` is the newest one that the caller has seen. What came after it stays unread. One about a page\nthat was closed to the caller while they looked, and is open to them again by now, is older than that one\nand is set as read with the rest. `not_found`: `through` is not in the list of the caller.",
+        "operationId": "set_notifications_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadThrough"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            },
+            "description": "How many are unread now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Sets a notification of the caller and every older one as read, and answers how many are unread then.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/notifications/{notification_id}/state": {
+      "put": {
+        "description": "One that is not in the list of the caller is `not_found`: somebody else's, and one about a page that they\ncannot open now.",
+        "operationId": "set_notification_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNotificationState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            },
+            "description": "How many are unread now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Sets whether the caller has read one of their notifications, and answers how many are unread then.",
+        "tags": [
+          "notifications"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "write"
       }
     },
     "/api/workspaces/{workspace_id}/orphans": {

@@ -77,8 +77,12 @@ function fakeWorker() {
   };
 }
 
-/** Lets the worker answer, and the page send its next part. */
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+/** Lets the worker answer, and the page send its next part: some turns of the event loop, and no time. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+}
 
 async function opened(rows: readonly Titled<string>[]) {
   const worker = fakeWorker();

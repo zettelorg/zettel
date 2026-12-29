@@ -48,6 +48,18 @@ pub(super) enum New {
     Conversation(AiConversationId),
 }
 
+impl AiChange {
+    /// Whether it changes what the server has, which only an admin of the server may.
+    pub(super) fn is_of_the_server(self) -> bool {
+        match self {
+            Self::Connect | Self::Reconnect(_) | Self::Disconnect(_) => true,
+            Self::Open | Self::Close | Self::Agree | Self::Withdraw | Self::Choose => false,
+            // A conversation is its person's, in their workspace.
+            Self::Talk | Self::Retitle(_) | Self::Forget(_) => false,
+        }
+    }
+}
+
 /// What the owner of a workspace has chosen for it. Nobody else there chooses.
 #[derive(Debug, Clone, Copy)]
 struct Choice {

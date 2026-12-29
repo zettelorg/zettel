@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { pause } from "@/test/rest";
+import { settle } from "@/test/rest";
 
 import { announcePerson, ANSWER_WITHIN_MS, askTabs, joinTabs, UNMARK_AFTER_MS } from "./tabs";
 import { forgetMarks, markWork, tabsWithWork } from "./work-mark";
@@ -19,8 +19,8 @@ function otherTab() {
   };
 }
 
-/** Long enough for a message to get from one channel to another. */
-const delivered = () => pause(20);
+/** A message is at the other channel when it is sent. This waits for what the tab makes of it. */
+const delivered = () => settle();
 
 let other: ReturnType<typeof otherTab>;
 let stop: () => void;
@@ -109,8 +109,10 @@ describe("a tab that has something unsaved and does not answer", () => {
     // Its own mark is no other tab's.
     expect(await askTabs()).toEqual({ pages: 0, uploads: 0, silent: 0 });
     work = { pages: 0, uploads: 0 };
+    vi.useFakeTimers();
     changed();
-    await pause(UNMARK_AFTER_MS + 50);
+    await vi.advanceTimersByTimeAsync(UNMARK_AFTER_MS);
+    vi.useRealTimers();
     expect([...(await tabsWithWork("somebody else"))]).toEqual([]);
   });
 });

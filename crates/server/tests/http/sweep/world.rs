@@ -5,7 +5,10 @@ use std::ops::Deref;
 
 use anyhow::{Result, ensure};
 use axum::http::header;
-use zettel_api::{AiConversationId, ApiTokenSecret, CommentId, ThreadId, VersionId};
+use zettel_api::{
+    AiConversationId, ApiTokenSecret, CommentId, NotificationId, NotificationKind, PageId,
+    ThreadId, VersionId,
+};
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
@@ -50,6 +53,8 @@ pub(super) struct World {
     comments_of_b: CommentWorld,
     pub(super) talk: Talk,
     talk_of_b: Talk,
+    pub(super) told: Told,
+    told_of_b: Told,
 }
 
 /// A thread on `child`, where a program for the space may write: whoever owns both workspaces began it, and the
@@ -59,6 +64,55 @@ pub(super) struct Talk {
     pub(super) thread: ThreadId,
     /// By the owner of both workspaces, whom the tokens of the sweep belong to.
     pub(super) first: CommentId,
+    /// By the member.
+    answer: CommentId,
+}
+
+/// What whoever owns both workspaces was told, and has not read: of `shared` and of `restricted` first, which are
+/// not in the space `team`, and then of `child`, which is. Everybody else was told of that one too.
+#[derive(Debug, Clone)]
+pub(super) struct Told {
+    about: Vec<(PageId, NotificationId)>,
+}
+
+impl Told {
+    async fn create(
+        db: &TestDb,
+        (workspace, both): (&Fixture, &Actor),
+        pages: &PageWorld,
+        (said, talk): (&CommentWorld, &Talk),
+    ) -> Result<Self> {
+        let comments = Comments::new(db, workspace);
+        let member = &workspace.member;
+        let (shared, restricted, child) = (pages.shared, pages.restricted, pages.child);
+        let (thread, first) = comments
+            .thread(shared, member, &words("Is this the final list?"))
+            .await?;
+        let mut about = Vec::new();
+        for (kind, at) in [
+            (NotificationKind::PageComment, (shared, thread, first)),
+            (
+                NotificationKind::CommentMention,
+                (restricted, said.secret, said.secret_comment),
+            ),
+            (NotificationKind::Reply, (child, talk.thread, talk.answer)),
+        ] {
+            let told = comments.tell(at, both, kind, member).await?;
+            about.push((at.0, told));
+        }
+        let at = (child, talk.thread, talk.answer);
+        for other in [&workspace.owner, &workspace.admin, &workspace.guest] {
+            let kind = NotificationKind::CommentMention;
+            comments.tell(at, other, kind, member).await?;
+        }
+        Ok(Self { about })
+    }
+
+    /// The notification about a page, or one that there is not.
+    pub(super) fn of(&self, page: PageId) -> NotificationId {
+        let found = self.about.iter().find(|(about, _)| *about == page);
+        found.map_or_else(NotificationId::generate, |(_, told)| *told)
+    }
 }
 
 impl Talk {
@@ -74,10 +128,14 @@ impl Talk {
             .thread(child, both, &words("Is the budget final?"))
             .await?;
         let member = &workspace.member;
-        comments
+        let answer = comments
             .answer((child, thread), member, &words("Not before Friday."))
             .await?;
-        Ok(Self { thread, first })
+        Ok(Self {
+            thread,
+            first,
+            answer,
+        })
     }
 }
 
@@ -143,10 +201,17 @@ impl World {
         let assistant = AssistantWorld::create(db, &people.a).await?;
         let assistant_of_b = AssistantWorld::create(db, &people.b).await?;
         let (member, member_of_b) = (&people.a.member, &people.b.member);
+        let comments = CommentWorld::create(db, &people.a, &pages).await?;
+        let comments_of_b = CommentWorld::create(db, &people.b, &pages_of_b).await?;
+        let talk = Talk::create(db, &people.a, &pages, &people.both).await?;
+        let talk_of_b = Talk::create(db, &people.b, &pages_of_b, &people.both).await?;
+        let (in_a, in_b) = ((&people.a, &people.both), (&people.b, &people.both));
         let mut world = Self {
             conversation: AssistantWorld::talk(db, &people.a, member, pages.child).await?,
             conversation_of_b: AssistantWorld::talk(db, &people.b, member_of_b, pages_of_b.child)
                 .await?,
+            told: Told::create(db, in_a, &pages, (&comments, &talk)).await?,
+            told_of_b: Told::create(db, in_b, &pages_of_b, (&comments_of_b, &talk_of_b)).await?,
             bodies: BodyWorld::create(db, &people.a, &pages).await?,
             bodies_of_b: BodyWorld::create(db, &people.b, &pages_of_b).await?,
             version: older_version(db, &people.a, &pages).await?,
@@ -159,10 +224,10 @@ impl World {
             assistant_of_b,
             public: Public(PublicWorld::create(db, &people.a, &pages).await?),
             public_of_b: Public(PublicWorld::create(db, &people.b, &pages_of_b).await?),
-            comments: CommentWorld::create(db, &people.a, &pages).await?,
-            comments_of_b: CommentWorld::create(db, &people.b, &pages_of_b).await?,
-            talk: Talk::create(db, &people.a, &pages, &people.both).await?,
-            talk_of_b: Talk::create(db, &people.b, &pages_of_b, &people.both).await?,
+            comments,
+            comments_of_b,
+            talk,
+            talk_of_b,
             pages,
             pages_of_b,
             people,
@@ -342,6 +407,8 @@ pub(super) fn swapped(world: &World) -> World {
         comments_of_b: world.comments,
         talk: world.talk_of_b,
         talk_of_b: world.talk,
+        told: world.told_of_b.clone(),
+        told_of_b: world.told.clone(),
     }
 }
 

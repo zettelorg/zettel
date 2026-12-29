@@ -255,16 +255,8 @@ async fn whoever_is_removed_in_the_middle_of_the_log_gets_no_more_of_it() -> Res
     rig.stop().await
 }
 
-/// Whoever has that table for themselves.
-const HOLDERS: &str = "SELECT l.pid::text FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
-      WHERE c.relname = 'memberships' AND l.mode = 'AccessExclusiveLock' AND l.granted
-        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())";
-
-/// Holds the table that every look needs, until the group is called `done`, but not for ever.
-const HOLD_MEMBERS: &str = "DO $$ BEGIN LOCK TABLE memberships; FOR waited IN 1..3000 LOOP
-      EXIT WHEN EXISTS (SELECT 1 FROM groups WHERE name = 'done');
-      PERFORM pg_sleep(0.01);
-    END LOOP; END $$";
+/// Holds the table that every look needs, until the door of the test opens.
+const HOLD_MEMBERS: &str = "DO $$ BEGIN LOCK TABLE memberships; PERFORM wait_at_door(); END $$";
 
 /// The database cannot say whether somebody may still be here. So they stay, and get nothing of the page
 /// until it can, and nothing that they type is taken. When it can, whoever still may goes on as if nothing had been.
@@ -278,9 +270,10 @@ async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
     let gone = "DELETE FROM memberships WHERE user_id = $1::uuid";
     let id = a.member.id.0.to_string();
     rig.test_db.run(gone, &[&id]).await?;
+    rig.test_db.shut_door().await?;
     let holding = rig.test_db.run(HOLD_MEMBERS, &[]);
     let story = async {
-        zettel_test_support::until_found(&rig.test_db, HOLDERS).await?;
+        rig.test_db.until_at_door(1).await?;
         let rooms = rig.state.collab().rooms.as_ref();
         let watchers = &rooms.context("no rooms")?.watchers;
         // This is taken in time, and is saved only after that.
@@ -300,8 +293,7 @@ async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
         ben.listen(Duration::from_secs(7)).await?;
         assert_eq!((ben.gone, ben.browser.entries), (None, 0));
         assert_eq!(rig.stored(page, |page| page.rows.len()), 1);
-        let done = "UPDATE groups SET name = 'done'";
-        rig.test_db.run(done, &[]).await?;
+        rig.test_db.open_door().await?;
         assert_eq!(ben.end().await?, FORBIDDEN);
         assert_eq!(ben.browser.entries, 0);
         ana.write("she may go on").await?;

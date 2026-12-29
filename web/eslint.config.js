@@ -5,16 +5,17 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+import { strictRules } from "./eslint.base.js";
 import { httpClients } from "./tooling/http-clients.js";
 
 /** The one module that may assert a type. It turns untyped input into wire types. */
 const BOUNDARY = "src/api/boundary.ts";
 /** The one module that may use the network, and the boundary's `responseBody`. */
 const CLIENT = "src/api/client.ts";
-/** The module that re-exports the generated files. Only it and its parts may import them. */
+/** The one module that the rest gets wire types from. */
 const BARREL = "src/api/types.ts";
-/** The parts that it is made of where one file would be too long. Only the barrel imports one. */
-const BARREL_PARTS = "src/api/types-*.ts";
+/** Its parts: the only modules that may import the generated files, to re-export them. */
+const BARREL_PARTS = "src/api/wire/*.ts";
 /** The one module that may name what the desktop app puts into the window. */
 const DESKTOP = "src/lib/desktop.ts";
 
@@ -38,8 +39,8 @@ const generatedImports = {
   message: `Import API types from ${BARREL}, not from generated/ directly.`,
 };
 /** @type {ImportBan} */
-const barrelParts = {
-  regex: "(?:^|/)types-[\\w-]+(?:\\.\\w+)?$",
+const barrelPartImports = {
+  regex: "(?:^|/)wire/",
   message: `Import API types from ${BARREL}, not from one of its parts.`,
 };
 /** @type {ImportBan} */
@@ -84,7 +85,7 @@ const editorInternals = {
 const everywhere = [
   httpClientImports,
   generatedImports,
-  barrelParts,
+  barrelPartImports,
   responseBodyImports,
   networkImports,
   detours,
@@ -234,29 +235,7 @@ export default defineConfig(
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
     rules: {
-      // Only `as const`. Narrow with a check, or give the value its type where it is made.
-      "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],
-      "@typescript-eslint/consistent-type-imports": [
-        "error",
-        { prefer: "type-imports", fixStyle: "inline-type-imports" },
-      ],
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
-      ],
-      // Every member of a union gets a case, and `default` is refused where it could hide a new one.
-      "@typescript-eslint/switch-exhaustiveness-check": [
-        "error",
-        {
-          allowDefaultCaseForExhaustiveSwitch: false,
-          considerDefaultExhaustiveForUnions: false,
-          requireDefaultForNonUnion: true,
-        },
-      ],
-      // `onClick={() => setOpen(true)}` is how React handlers are written.
-      "@typescript-eslint/no-confusing-void-expression": ["error", { ignoreArrowShorthand: true }],
-      // A number prints as itself. Objects, `null` and `undefined` stay forbidden.
-      "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
+      ...strictRules,
       // The router's own signals are thrown, and are not Errors.
       "@typescript-eslint/only-throw-error": [
         "error",
@@ -270,9 +249,6 @@ export default defineConfig(
           ],
         },
       ],
-      complexity: ["error", 15],
-      "max-depth": ["error", 4],
-      eqeqeq: ["error", "always", { null: "ignore" }],
       ...restrictSyntax(brands, desktopName),
     },
   },
@@ -345,10 +321,7 @@ export default defineConfig(
   },
   {
     files: [BARREL],
-    rules: restrict(
-      [...everywhereBut(networkImports, generatedImports, barrelParts), aboveApi],
-      claims,
-    ),
+    rules: restrict([...everywhereBut(networkImports, barrelPartImports), aboveApi], claims),
   },
   {
     files: [BARREL_PARTS],

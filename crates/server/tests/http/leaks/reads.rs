@@ -15,6 +15,7 @@ use zettel_test_support::TestDb;
 
 use super::archives;
 use super::complete::complete;
+use super::inbox;
 use super::known::{Known, has_secret, ids_in, marks};
 use super::links;
 use super::people::{Caller, Stage};
@@ -250,6 +251,9 @@ impl Reading<'_> {
                 }
                 (Place::Query, "before" | "after") => queries.push(String::new()),
                 (Place::Query, "state") if said::lists(operation) => queries.extend(said::states()),
+                (Place::Query, "state") if inbox::lists(operation) => {
+                    queries.extend(inbox::states());
+                }
                 (Place::Query, "state") => {
                     let states = ImportItemFilter::ALL.iter();
                     queries.extend(states.map(|state| format!("?state={}", state.as_str())));
@@ -460,6 +464,9 @@ async fn read_as(
     if let Err(problem) = complete(stage, workspace, truth, caller).await {
         problems.push(format!("{}: {problem:#}", caller.name));
     }
+    if let Err(problem) = inbox::check(stage, workspace, truth, caller).await {
+        problems.push(format!("the inbox of {}: {problem:#}", caller.name));
+    }
     Ok((reading.tally, problems))
 }
 
@@ -479,6 +486,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/export",
         "/pages/{page_id}/files",
         "/pages/{page_id}/link-previews",
+        "/notifications",
         "/pages/{page_id}/markdown",
         "/pages/{page_id}/recovery",
         "/pages/{page_id}/threads",

@@ -1,0 +1,10 @@
+# Everything but what the Dockerfile next to this file copies.
+*
+!desktop
+desktop/node_modules
+desktop/dist
+desktop/release
+desktop/test-results
+!LICENSE
+!web/tsconfig.base.json
+!web/src/ui/styles/tokens.css

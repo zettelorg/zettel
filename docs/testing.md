@@ -46,10 +46,15 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   writer waits behind the first" is a fact and not a hope.
 - **In the middle of something:** the moment has a name. `TestDb::shut_door()` and a trigger that calls
   `wait_at_door()` hold a statement or a `COMMIT` exactly there, `until_at_door(1)` says that it has arrived, and
-  `open_door()` lets it go on. A journey has the gate of `journeys/imports/gate.rs`, and a browser test a route that
-  it holds until it opens it (`door()` in `web/e2e/support/search.ts`).
+  `open_door()` lets it go on. The door is a lock that only the test holds, so nobody looks again and again, and
+  whoever waits at it is not among those that `until_waiting` counts. A journey has the gate of
+  `journeys/imports/gate.rs`, and a browser test a route that it holds until it opens it (`door()` in
+  `web/e2e/support/search.ts`).
 - **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
   `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
+  In vitest `holdClock()` gives the test the clock of the page before the code under test starts to wait, and
+  `passes(ms)` puts it forward and lets what that sets off come to rest. That clock also goes by itself, so the rest
+  of the app is as ever. A rule that reads the time of an event gets events with a time that the test wrote.
 - **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
   `settle()`: it waits for code that is being fetched, and then lets the event loop turn until no request was made or
   answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
@@ -103,6 +108,11 @@ others of that kind as often:
 ZETTEL_E2E_ROUNDS=500 mise run test:rust:e2e
 ```
 
+Each round writes its number before it begins, so a journey that fails shows the round it was in, and
+`ZETTEL_E2E_ROUND=7` runs that one alone. A round does not kill the server after some time, but at a statement: the gate
+of `journeys/imports/gate.rs` holds the server at the statement that the round counts to, the test waits until it is
+there, and kills it there.
+
 **A small server.** `memory.rs` has a few accounts take all that they can while others write. Every run does that for some
 seconds. For longer, with up to 40 such accounts, and a server that the system kills when it takes more than 1 GiB:
 
@@ -142,6 +152,27 @@ docker rm -f $(docker ps -aq --filter label=zettel.test-support=nextest-postgres
 is made, and goes on after it. The drill also has backups that are cut off, damaged, old or of the wrong server, and a restore that
 fails: each time what was good has to be left as it was. At the end a backup is compared with the database, every row of every table. The scripts of the Kubernetes examples run there too, on the same files. It takes
 a minute once the images are there. **Whoever changes a command in those two files looks for it in the drill as well.**
+
+## The desktop app
+
+`desktop/` has the same levels, in small:
+
+- **Unit** (`mise run test:desktop`): every rule about a page that the app does not trust, as a table: what the bridge takes, which address is
+  the server's, where a window may go, what a page may ask for, who sent a message, which files the app serves to itself.
+  `desktop/tooling/` shows each rule of eslint failing on an example, and compares what is packaged with what the app says of itself.
+- **The app, driven** (`mise run test:desktop:app`, `desktop/e2e/`): Playwright starts the app as it is built and plays a server
+  for it (`support/stand-in.ts`): the screen that chooses a server, the bridge for the page of that server and for nobody else, a link
+  to another place, a link to a file, a sign-in at a provider, a certificate that nobody trusts.
+- **The app on a server** (`mise run test:desktop:server`, `desktop/e2e/server/`): the same app against the container image, for what the
+  app and the server have agreed on and neither can try alone. A note is typed and saved in the window of quick capture, the window is
+  gone, and the note is a page of the server.
+- **The package** (`mise run build:desktop`, `desktop/scripts/smoke.ts`): nothing can drive a packaged app, because the switches
+  that would let a program do so are off in it. So the test installs the package, starts it, and looks from outside: the switches in
+  the program are what `fuses.ts` says, a stand-in server reports what its page saw, and a proxy writes down whom the app asked,
+  which is the server and nobody else.
+
+Whatever starts the app opens windows, shows an icon in the tray and takes a key. On Linux that happens in a container with a screen
+in memory, so it needs Docker and touches nothing of the desktop of whoever runs it. On macOS and Windows it runs in CI.
 
 ## Upgrades
 

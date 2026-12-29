@@ -1,6 +1,6 @@
 //! Previews of links on a real server, to a site on this machine: in the way of whoever runs both at home.
 
-use std::time::Duration;
+use std::pin::pin;
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
@@ -10,6 +10,8 @@ use zettel_api::{
 };
 use zettel_e2e::{Member, Settings, Site, Stage, rounds, until};
 use zettel_test_support::TestDb;
+
+use crate::imports::gate;
 
 /// Writes a link into the text of a page and asks for its preview, as somebody does who pastes one. A preview is
 /// there for as long as its link is, however long a slow machine takes.
@@ -122,6 +124,7 @@ async fn what_somebody_has_asked_for_comes_however_often_the_server_is_killed() 
     let site = Site::start().await?;
     for rounds in rounds(6)? {
         let mut stage = at_home(&site).await?;
+        gate::install_everywhere(&stage).await?;
         for round in rounds {
             let page = stage.pages.root;
             let member = stage.member(&stage.world.a.member)?;
@@ -131,8 +134,13 @@ async fn what_somebody_has_asked_for_comes_however_often_the_server_is_killed() 
             for link in &links {
                 paste(&member, page, link).await?;
             }
-            tokio::time::sleep(Duration::from_millis(u64::from(round % 7) * 9)).await;
-            stage.server.kill().await?;
+            // Another statement each time, of those that the server makes from here on. After the last one of the
+            // previews it is killed while it does nothing.
+            gate::close(&stage, "%", round * 2 % 13).await?;
+            let over = pin!(until_done(&member, page));
+            if let Some(over) = gate::kill_there_or_after(&mut stage, over).await? {
+                over?;
+            }
             stage.server = stage.server.settings().clone().start().await?;
             let member = stage.member(&stage.world.a.member)?;
             let done = until_done(&member, page).await?;

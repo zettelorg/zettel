@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
 import { claim, fillSignIn, newPerson, signIn, whoAmI } from "./support/app.ts";
 import { join, tree } from "./support/pages.ts";
@@ -24,19 +24,42 @@ test.afterAll(async () => {
   await line.close();
 });
 
-async function signOut(page: Page, name: string): Promise<void> {
+async function askToSignOut(page: Page, name: string): Promise<void> {
   await page.getByRole("button", { name: `Account: ${name}` }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
+}
+
+async function signOut(page: Page, name: string): Promise<void> {
+  await askToSignOut(page, name);
   await expect(page).toHaveURL(/\/login/);
 }
 
-/** Bob is signed in on this page, and stays so once every late answer has come or been given up. */
+/**
+ * Done when this browser has the answer to a sign-out, in whichever tab, or has given the request up.
+ * A browser says neither of a request whose page is gone: then this is over when it has waited in vain.
+ */
+function lateAnswer(page: Page): Promise<unknown> {
+  const told = { predicate: (request: Request) => request.url().endsWith(LOGOUT), timeout: 5000 };
+  const context = page.context();
+  return Promise.race([
+    context.waitForEvent("requestfinished", told).catch(() => undefined),
+    context.waitForEvent("requestfailed", told).catch(() => undefined),
+  ]);
+}
+
+/**
+ * Bob is signed in on this page. Now the late answer comes, and he stays so once the browser has it
+ * or has given it up.
+ */
 async function expectStaysSignedIn(page: Page): Promise<void> {
   await expect(tree(page)).toBeVisible({ timeout: 20_000 });
   const { id } = await whoAmI(page);
+  // An answer that somebody in this browser still waits for arrives now.
+  const heard = lateAnswer(page);
+  const waits = line.holding() > 0;
+  line.letGo();
   await line.quiet();
-  // The browser has had the answer for a moment.
-  await page.waitForTimeout(500);
+  if (waits) await heard;
   expect((await whoAmI(page)).id).toBe(id);
   await page.reload();
   await expect(page).toHaveURL(/\/w\/family/);
@@ -55,9 +78,9 @@ test("a late answer to Ana's sign-out does not sign Bob out, who signed in after
   const tab = await newPerson(browser, { baseURL: line.origin });
   await signIn(tab, ana);
   await expect(tree(tab)).toBeVisible();
-  // The answer to her sign-out is on its way for seven seconds. The login page is there at once,
-  // tells the server once more, and is answered at once.
-  line.hold(LOGOUT, 7000, 1);
+  // The first answer to her sign-out is on its way for as long as anybody waits for it. The login
+  // page is there at once, and whoever tells the server once more is answered at once.
+  line.hold(LOGOUT, 1);
   await signOut(tab, "Ana");
   await fillSignIn(tab, bob);
   await expectStaysSignedIn(tab);
@@ -68,8 +91,8 @@ test("nor does an answer that another tab of the browser still waits for", async
   const first = await newPerson(browser, { baseURL: line.origin });
   await signIn(first, ana);
   await expect(tree(first)).toBeVisible();
-  // Every answer to a sign-out takes four seconds: the login page of this tab waits for one.
-  line.hold(LOGOUT, 4000);
+  // Every answer to a sign-out is late: the login page of this tab waits for one.
+  line.hold(LOGOUT);
   await signOut(first, "Ana");
   await expect.poll(() => line.holding()).toBeGreaterThanOrEqual(1);
   // The line is quick again for whoever asks from now on: a second tab, in which Bob signs in.
@@ -98,11 +121,13 @@ test("a browser whose storage is full signs Ana out all the same, in every tab",
   const second = await first.context().newPage();
   await second.goto("/");
   await expect(tree(second)).toBeVisible();
-  // Slow enough for either tab to be at the login page before the server has heard of it.
-  line.hold(LOGOUT, 1000);
-  await signOut(first, "Ana");
+  // The answer of the server is late. This browser can keep no note that it is owed, and waits for it.
+  line.hold(LOGOUT);
+  await askToSignOut(first, "Ana");
+  await expect.poll(() => line.holding()).toBeGreaterThanOrEqual(1);
+  line.letGo();
+  await expect(first).toHaveURL(/\/login/);
   await expect(second).toHaveURL(/\/login/);
-  line.hold(LOGOUT, 0);
   for (const tab of [first, second]) {
     await tab.goto("/");
     await expect(tab).toHaveURL(/\/login/);

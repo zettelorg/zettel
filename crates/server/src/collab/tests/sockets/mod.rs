@@ -111,7 +111,7 @@ impl Rig {
         setup: Setup,
     ) -> Result<Self> {
         // As the server connects, with as many connections and the same time limits.
-        let db = zettel_db::connect_and_migrate(&test_db.url()).await?;
+        let db = zettel_db::connect_to_change(&test_db.url()).await?;
         let collab = Collab::with(store.clone(), Cpu::default(), setup);
         let state = AppState::new(db, Config::for_tests()).with_collab(collab);
         let (server, serving) = serve(state.clone()).await?;

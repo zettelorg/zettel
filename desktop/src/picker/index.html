@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Nothing is loaded from anywhere but the app itself, and no script that is not a file of it. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zettel</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="picker.css" />
+    <script src="picker.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <img class="icon" src="icon.png" alt="" width="56" height="56" />
+      <h1>Choose your server</h1>
+      <p class="lead">
+        Zettel runs on a server of your own. Type its address, as you would in a browser.
+      </p>
+
+      <p id="problem" class="note danger" role="alert" hidden></p>
+
+      <form id="check">
+        <label for="address">Address of the server</label>
+        <div class="row">
+          <input
+            id="address"
+            name="address"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="notes.example.org"
+            maxlength="2048"
+            autofocus
+          />
+          <button id="ask" type="submit" class="primary">Check</button>
+        </div>
+      </form>
+
+      <div id="result" aria-live="polite">
+        <p id="refused" class="note danger" hidden></p>
+        <div id="found" class="found" hidden>
+          <p id="answer"></p>
+          <p id="plain" class="note warn" hidden>
+            This address is plain http. Whatever you read and write there, and your password,
+            crosses the network as it is: anybody on the way can read it and change it. Use it only
+            in a network that you trust, such as the one at home.
+          </p>
+          <button id="use" type="button" class="primary">Use this server</button>
+        </div>
+      </div>
+
+      <section id="remembered" hidden>
+        <h2>Your servers</h2>
+        <ul id="servers"></ul>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        <span id="version"></span>
+        <button id="releases" type="button" class="link">Look for a newer version</button>
+      </p>
+      <p>The app does not update itself, and asks nobody but your server.</p>
+      <p id="shortcut"></p>
+    </footer>
+  </body>
+</html>

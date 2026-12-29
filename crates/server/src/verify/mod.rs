@@ -131,6 +131,8 @@ pub struct Verified {
     pub comments: u64,
     /// Threads and comments.
     pub damaged_comments: u64,
+    /// Notifications about a comment that is not where they say. Nothing of a comment is lost with one.
+    pub damaged_notifications: u64,
     pub keys: Sealed,
     /// The addresses of public links that are kept to be shown again.
     pub addresses: Sealed,
@@ -140,7 +142,7 @@ impl Verified {
     #[must_use]
     pub fn is_whole(&self) -> bool {
         let damaged = self.damaged_tables + self.damaged_pages + self.damaged_files;
-        let damaged = damaged + self.damaged_comments;
+        let damaged = damaged + self.damaged_comments + self.damaged_notifications;
         self.disk == Disk::Sound && damaged + self.keys.damaged() + self.addresses.damaged() == 0
     }
 }

@@ -35,14 +35,15 @@ workspaces on one server know nothing of each other.
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
 notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
-with an icon and a window of its own.
+with an icon and a window of its own. For Linux, macOS and Windows there is an [app](docs/desktop.md) as well, with a key that
+opens quick capture from anywhere.
 
 ## How far it is
 
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
 their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
-What is not there: bringing notes from other programs, databases, comments, an assistant of its own, and an app for the desktop. All of that is planned. Until
+What is not there: bringing notes from other programs, databases, comments, and an assistant of its own. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it
@@ -86,6 +87,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
 - [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.
 - [docs/capture.md](docs/capture.md): quick capture, a small screen that saves a thought to your private space.
+- [docs/desktop.md](docs/desktop.md): the app for Linux, macOS and Windows, with quick capture from anywhere, and what it stores.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.
@@ -108,7 +110,7 @@ mise run ci                  # everything that has to pass before a change goes 
 - [CLAUDE.md](CLAUDE.md): where everything is, every task, and the rules for code. It is for people as much as for programs.
 - [docs/testing.md](docs/testing.md): what is tested where, and what the tests need.
 - [docs/ratchets.md](docs/ratchets.md): the limits for files and functions, which only ever get tighter.
-- [docs/ci.md](docs/ci.md): what runs for each change, and what is published.
+- [docs/ci.md](docs/ci.md): what runs for each change, what is published, and how the desktop app is signed.
 
 ## License
 

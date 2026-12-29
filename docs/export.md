@@ -23,7 +23,8 @@ this page describes the format, so that it can, and so that other programs can r
 **An export has the pages that its reader can open, and says nothing of any other.** An admin who exports a workspace does not get the
 private pages of other people. A guest gets the pages that were shared with them. A token for one space gets that space. A page whose
 access was taken away while the export ran is not in it. Pages in the trash and older versions of a page are not exported. Somebody
-who reads a page by a public link cannot export it.
+who reads a page by a public link cannot export it. The comments on a page go with it, for whoever can open the page, and only in
+the folder `zettel/`: [the file of the page](#zettelpagespage-idjson) has them, and its Markdown or HTML has nothing of them.
 
 **Whoever is no longer let in gets no further page.** With each page the server asks again whether the session or the token that began
 the export is still good, and what role its owner has. Once the session has ended, the token is revoked, the account is disabled, or
@@ -180,7 +181,7 @@ version.
 | `workspace`          | Its `id` and `name`.                                                                                                                          |
 | `spaces`             | The spaces that the reader can open: `id`, `kind`, `name`, `icon`, `position`, and `folder`, its folder at the top of the archive, or `null`. |
 | `tags`               | The tags that the pages in the archive have, each as `GET …/tags` gives it.                                                                   |
-| `people`             | Who made the pages, edited them last or is named on them, as far as the reader can know: `user_id` and `display_name`.                        |
+| `people`             | Who made the pages, edited them last, is named on them or in their comments, as far as the reader can know: `user_id` and `display_name`.     |
 | `counts`             | `pages`, `files` and `file_bytes` that are in the archive.                                                                                    |
 | `left_out`           | What is missing: `why`, `page_id`, `title`, `path`, and `file` with its `id` and `name`, or `null`.                                           |
 
@@ -201,8 +202,31 @@ version.
 | `edited_by`                | Who edited it last, and through what, as the tree of the API says it to this reader, or `null`.                                 |
 | `files`                    | Its files whose bytes are in the archive: what `GET …/files` says of each (`id`, `name`, `kind`, `size_bytes`), and its `path`. |
 | `content`                  | `{"state":"whole","blocks":[…]}` or `{"state":"damaged"}`.                                                                      |
+| `threads`                  | The threads of comments on the page, open and resolved ones together, oldest first. The last field.                             |
+
+Every page file has `threads`, also that of a page without any: `[]`. A file without the field says nothing about the comments of its page: the server that wrote it exported none. The releases `0.1.0` and `0.1.1` had comments and wrote no `threads`, and `app_version` in the manifest says which server wrote an archive. Such a file is read as a page with no threads, because none are in it.
 
 `name` of a file is the name that it has in Zettel, also where its `path` has another one or ends in `.txt`. `blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
 colours, the widths of columns, merged cells, the places of comments, the state of a task. A link in them names a page or a file by
 its id, also one that is not in the archive. Whoever reads an export back makes the pages from these blocks, and never from the
 Markdown.
+
+Each of `threads` is a thread as `GET …/pages/{page_id}/threads/{thread_id}` gives it to the reader of the export, with all of its
+comments:
+
+| Field      | What it is                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `id`       | The id of the thread. A thread about some words has the same id in the mark `comment` on those words in `blocks`.                  |
+| `anchor`   | `{"kind":"page"}` for the whole page, or `text` or `detached` with `quote`: the words that it is or was about, or `null`.          |
+| `status`   | `{"state":"open"}`, or `resolved` with `at` and `by`: who resolved it, or `null` for somebody who has left.                        |
+| `comments` | All of them, oldest first: `id`, `by`, `said`, `created_at` and `edited_at`, which is `null` for a comment that was never changed. |
+
+`by` is `{"kind":"person","person":…,"through":…}` with the program that wrote the comment for them, if one did, or `{"kind":"gone"}`
+for somebody who has left the workspace. `said` is `{"kind":"text","text":[…]}`, a line as a paragraph has one, or
+`{"kind":"unreadable"}` for a comment whose stored words are damaged. A comment that was deleted is not there. A mention or a link in
+a comment names a person or a page by its id; the manifest has the names of the people.
+
+Open and resolved threads are together in `threads`, oldest first. Each thread is as it was when it was written into the archive,
+not as it was when the export began: one that was deleted while the export ran is not there, and one that was answered or resolved
+meanwhile has its answer and its state. A page can have thousands of threads, so its file is written thread by thread, and a
+reader that keeps little memory reads `threads` in the same way. Notifications are not exported.

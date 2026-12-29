@@ -5,7 +5,7 @@
 
 mod beside;
 mod breaks;
-mod gate;
+pub(crate) mod gate;
 mod killed;
 mod measure;
 mod people;

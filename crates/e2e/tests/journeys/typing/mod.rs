@@ -12,11 +12,13 @@ use anyhow::{Context as _, Result, ensure};
 use futures_util::future::try_join_all;
 use tokio::sync::watch;
 use zettel_api::{PageId, PageServerMessage, StorageState};
-use zettel_e2e::{Fault, Settings, Stage, Wire, free_address, rounds, until};
+use zettel_e2e::{Commit, Settings, Stage, Wire, free_address, rounds, until};
 use zettel_test_support::page_client::{Address, Gone};
 use zettel_test_support::{Browser, OwnPostgres, PageClient, TestDb};
 
 use typist::{Typist, expect_once, read};
+
+use crate::imports::gate;
 
 /// So many people on each of two pages.
 const ON_EACH: u32 = 4;
@@ -69,6 +71,7 @@ async fn a_server_that_is_killed_has_everything_that_it_called_saved() -> Result
     let mut unconfirmed = 0;
     for rounds in rounds(8)? {
         let mut stage = Stage::new().await?;
+        gate::install_everywhere(&stage).await?;
         for round in rounds {
             let mut typists = typists(&stage, round)?;
             let open = come(&mut typists).await?;
@@ -82,11 +85,11 @@ async fn a_server_that_is_killed_has_everything_that_it_called_saved() -> Result
             .await?;
             let open = open.into_iter();
             let typing = try_join_all(open.map(|(typist, open)| typist.type_on(open)));
-            let server = &mut stage.server;
             let kill = async {
-                // Another moment each time.
-                tokio::time::sleep(Duration::from_millis(200 + u64::from(round % 8) * 37)).await;
-                server.kill().await
+                // In the middle of a save, after another number of them each time. What is in that save was typed,
+                // and nobody was told that it is saved.
+                gate::close(&stage, "page_doc% %", round % 8 * 3).await?;
+                gate::kill_there(&mut stage).await
             };
             tokio::try_join!(typing, kill)?;
             stage.server = stage.server.settings().clone().start().await?;
@@ -198,11 +201,14 @@ async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Res
             let mut typists = typists(&stage, round)?;
             let open = come(&mut typists).await?;
             let killed = watch::Sender::new(false);
+            let lines = watch::Sender::new(0_u32);
             let typing = typists.iter_mut().zip(open).map(|(typist, mut open)| {
                 let mut killed = killed.subscribe();
+                let lines = &lines;
                 async move {
                     while !*killed.borrow_and_update() {
                         typist.type_one(&mut open).await?;
+                        lines.send_modify(|lines| *lines += 1);
                         open.listen(Duration::from_millis(25)).await?;
                         ensure!(open.gone.is_none(), "{:?}", open.gone);
                     }
@@ -217,8 +223,11 @@ async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Res
                 }
             });
             let kill = async {
-                // Another moment each time.
-                tokio::time::sleep(Duration::from_millis(300 + u64::from(round % 8) * 41)).await;
+                // After another number of lines each time, and while more of them come.
+                let enough = 20 + round % 8 * 5;
+                let mut typed = lines.subscribe();
+                let typed = typed.wait_for(|lines| *lines >= enough).await;
+                typed.map(drop).context("nobody types")?;
                 postgres.kill().await?;
                 killed.send_replace(true);
                 Ok(())
@@ -246,14 +255,17 @@ async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Res
 async fn a_commit_without_an_answer_stores_each_line_once() -> Result<()> {
     let (stage, wire) = stage_with_wire().await?;
     let mut typists = typists(&stage, 0)?;
-    for fault in [
-        Fault::CommitLost,
-        Fault::CommitUnanswered,
-        Fault::CommitLost,
-        Fault::CommitUnanswered,
+    for commit in [
+        Commit::Lost,
+        Commit::Unanswered,
+        Commit::Lost,
+        Commit::Unanswered,
     ] {
         let mut open = come(&mut typists).await?;
-        wire.set(fault);
+        // Of the room that stores what the first of them types now.
+        let first = typists.first().zip(open.first());
+        let line = first.map(|(typist, open)| typist.next_line(open));
+        wire.set(commit.of(line.context("nobody types")?));
         for (typist, open) in typists.iter_mut().zip(&mut open) {
             typist.type_one(open).await?;
         }

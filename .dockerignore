@@ -9,6 +9,9 @@ web/coverage
 web/test-results
 # The browser tests have an image and an ignore file of their own: web/e2e/Dockerfile.dockerignore.
 web/e2e
+# The desktop app is no part of the server's image, and has an image of its own for its tests:
+# desktop/e2e/Dockerfile.dockerignore.
+desktop
 junit.xml
 *.log
 .env

@@ -5,6 +5,7 @@ import type { PageEdit } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { holdClock, passes } from "@/test/rest";
 
 import {
   addressOf,
@@ -63,6 +64,7 @@ describe("a title when the person is gone from this tab", () => {
   it("is not sent once the browser is somebody else's, whatever happens to the window", async () => {
     const served = editing();
     const { user } = await open(addressOf(plan.node), served);
+    holdClock();
     const field = await typeHeld(user, " B");
     // Somebody else signs in in another tab: the browser is theirs from that moment, and so is
     // the cookie that a request from this tab would carry.
@@ -70,7 +72,7 @@ describe("a title when the person is gone from this tab", () => {
     fireEvent(window, new Event("pagehide"));
     hideWindow();
     fireEvent.compositionEnd(field);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await passes(500);
     expect(served.titles()).toEqual([]);
     // It stays in the field, and says why it is not saved.
     expect(field).toHaveValue("Plan B");
@@ -99,6 +101,7 @@ describe("a title when the person is gone from this tab", () => {
   it("is not sent between her sign-out and the next sign-in, when the note is gone and so are her titles", async () => {
     const served = editing();
     const { user } = await open(addressOf(plan.node), served);
+    holdClock();
     const field = await typeHeld(user, " B");
     // Signing out erases what the tab keeps of her, the note included. Nobody has signed in yet.
     await act(() => runErasers());
@@ -107,19 +110,20 @@ describe("a title when the person is gone from this tab", () => {
     hideWindow();
     fireEvent.compositionEnd(field);
     fireEvent.blur(field);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await passes(500);
     expect(served.titles()).toEqual([]);
   });
 
   it("is not sent once the tab has erased its person, and nothing is said about it", async () => {
     const served = editing();
     const { user } = await open(addressOf(plan.node), served);
+    holdClock();
     const field = await typeHeld(user, " B");
     await act(() => runErasers());
     fireEvent(window, new Event("pagehide"));
     fireEvent.compositionEnd(field);
     fireEvent.blur(field);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await passes(500);
     expect(served.titles()).toEqual([]);
     expect(screen.queryByText(/not saved/)).not.toBeInTheDocument();
   });

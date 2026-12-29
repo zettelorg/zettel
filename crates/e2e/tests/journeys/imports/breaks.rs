@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use zettel_e2e::{Fault, Settings, Stage, Wire, until};
+use zettel_e2e::{Commit, Settings, Stage, Wire, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::trilium::export;
 
@@ -62,13 +62,14 @@ async fn a_commit_without_an_answer_makes_no_page_twice() -> Result<()> {
     let import = upload(&member, zip).await?;
     ready(&member, import).await?;
     let root = start(&member, import, stage.pages.team.top()).await?;
-    for fault in [
-        Fault::CommitUnanswered,
-        Fault::CommitLost,
-        Fault::CommitUnanswered,
-        Fault::CommitLost,
+    for commit in [
+        Commit::Unanswered,
+        Commit::Lost,
+        Commit::Unanswered,
+        Commit::Lost,
     ] {
-        wire.set(fault);
+        // Of a batch, which stores its pages with their titles.
+        wire.set(commit.of("Note "));
         wire.has_failed().await?;
     }
     done(&member, import).await?;

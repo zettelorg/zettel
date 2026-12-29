@@ -66,6 +66,7 @@ fn changed(signal: &WorkspaceSignal) -> &[PageId] {
         | WorkspaceSignal::AccessChanged(_)
         | WorkspaceSignal::SpacesChanged(_)
         | WorkspaceSignal::FavoritesChanged(_)
+        | WorkspaceSignal::InboxChanged(_)
         | WorkspaceSignal::TagsChanged(_)
         | WorkspaceSignal::TokenEnded(_) => &[],
     }

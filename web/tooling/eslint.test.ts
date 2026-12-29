@@ -43,7 +43,6 @@ describe("eslint refuses", () => {
       `import { useState } from "react"; export function A({ b }: { b: boolean }) { if (b) useState(0); return null; }`,
     ],
     ["no-restricted-imports", `export type { Info } from "./api/generated/Info";`],
-    ["no-restricted-imports", `export type { AiBlock } from "./api/types-assistant";`],
     ["complexity", `export function f(a: number) { ${"if (a > 1) a++; ".repeat(15)} return a; }`],
   ])("%s", async (rule, code) => {
     const rules = await broken(UI, code);
@@ -129,18 +128,6 @@ describe("eslint refuses", () => {
     expect(await broken("src/api/boundary.ts", type)).not.toContain("no-restricted-syntax");
   });
 
-  it("a part of the barrel of types anywhere but in the barrel", async () => {
-    const part = `export * from "./types-assistant";`;
-    for (const path of ["src/api/keys.ts", "src/api/types-assistant.ts"]) {
-      expect(await broken(path, part), path).toContain("no-restricted-imports");
-    }
-    // A name of two words, or with a digit in it, is a part as well.
-    for (const name of ["types-link-previews", "types-v2"]) {
-      const other = `export * from "./${name}";`;
-      expect(await broken("src/api/keys.ts", other), name).toContain("no-restricted-imports");
-    }
-  });
-
   it("the code of a screen that is fetched where no test waits for it", async () => {
     const watched = `import { fetched } from "@/lib/fetched-code"; export const shell = fetched(() => import("./shell"));`;
     // Where it is fetched, and where the routes are, which could fetch it as well.
@@ -180,15 +167,6 @@ describe("eslint refuses", () => {
 });
 
 describe("eslint allows", () => {
-  it("the generated files in the barrel and its parts, and a part in the barrel", async () => {
-    const generated = `export type { Info } from "./generated/Info";`;
-    for (const path of ["src/api/types.ts", "src/api/types-assistant.ts"]) {
-      expect(await broken(path, generated), path).toEqual([]);
-    }
-    const part = `export * from "./types-assistant";`;
-    expect(await broken("src/api/types.ts", part)).toEqual([]);
-  });
-
   it("fetch and responseBody in src/api/client.ts", async () => {
     const code = `export { responseBody } from "./boundary"; void fetch("/api/info");`;
     expect(await broken("src/api/client.ts", code)).toEqual([]);

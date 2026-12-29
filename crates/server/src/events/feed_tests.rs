@@ -307,6 +307,22 @@ async fn other_changes_have_events_of_the_same_name() -> Result<()> {
             None,
             None,
         ),
+        // An inbox is its person's: of several people each hears it, and nobody else.
+        (
+            WorkspaceSignal::InboxChanged(vec![UserId::generate(), me]),
+            Some(WorkspaceEvent::InboxChanged),
+            None,
+        ),
+        (
+            WorkspaceSignal::InboxChanged(vec![rig.world.a.guest.id]),
+            None,
+            Some(WorkspaceEvent::InboxChanged),
+        ),
+        (
+            WorkspaceSignal::InboxChanged(vec![UserId::generate()]),
+            None,
+            None,
+        ),
         (
             space(List::Always),
             Some(WorkspaceEvent::SpacesChanged),
@@ -402,6 +418,11 @@ async fn a_program_for_one_space_hears_of_that_space_only() -> Result<()> {
         (
             WorkspaceSignal::FavoritesChanged(owner.id),
             WorkspaceEvent::FavoritesChanged,
+            false,
+        ),
+        (
+            WorkspaceSignal::InboxChanged(vec![owner.id]),
+            WorkspaceEvent::InboxChanged,
             false,
         ),
     ] {

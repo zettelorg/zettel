@@ -29,16 +29,9 @@ async fn type_on(writer: &mut PageClient, reader: &mut PageClient) -> Result<()>
     Ok(())
 }
 
-/// Holds the lock that every change in a workspace needs, until it is told to let go.
-const HOLD_WORKSPACE: &str = "DO $$ BEGIN PERFORM 1 FROM workspaces FOR UPDATE;
-    FOR waited IN 1..60000 LOOP
-      EXIT WHEN EXISTS (SELECT 1 FROM instance_settings WHERE workspace_quota_bytes = 1);
-      PERFORM pg_sleep(0.01);
-    END LOOP; END $$";
-const LET_GO: &str = "UPDATE instance_settings SET workspace_quota_bytes = 1";
-const HOLDERS: &str = "SELECT l.pid::text FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
-      WHERE c.relname = 'workspaces' AND l.mode = 'RowShareLock' AND l.granted
-        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+/// Holds the lock that every change in a workspace needs, until the door of the test opens.
+const HOLD_WORKSPACE: &str =
+    "DO $$ BEGIN PERFORM 1 FROM workspaces FOR UPDATE; PERFORM wait_at_door(); END $$";
 
 /// One page is locked by somebody else, the save of another one does not end, all that is made in the background waits,
 /// a transaction holds the workspace, and a page of 3 MB is pasted, saved and opened.
@@ -84,6 +77,7 @@ async fn typing_waits_for_nothing_that_goes_on_beside_it() -> Result<()> {
 
     let mut large = rig.open(rig.pages.shared, &a.member, 5).await?;
     let is_over = AtomicBool::new(false);
+    rig.test_db.shut_door().await?;
     let holding = rig.test_db.run(HOLD_WORKSPACE, &[]);
     let others = async {
         // Again and again, for as long as somebody types.
@@ -99,10 +93,10 @@ async fn typing_waits_for_nothing_that_goes_on_beside_it() -> Result<()> {
         anyhow::Ok(())
     };
     let typing = async {
-        zettel_test_support::until_found(&rig.test_db, HOLDERS).await?;
+        rig.test_db.until_at_door(1).await?;
         type_on(&mut ana, &mut ben).await?;
         is_over.store(true, Ordering::Relaxed);
-        rig.test_db.run(LET_GO, &[]).await?;
+        rig.test_db.open_door().await?;
         drop(finish);
         anyhow::Ok(())
     };

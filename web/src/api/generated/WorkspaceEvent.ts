@@ -5,4 +5,4 @@ import type { PageId } from "./PageId";
  * Something changed in a workspace. An event names pages by id at most: never a title, a name or an
  * access list.
  */
-export type WorkspaceEvent = { "type": "ready" } | { "type": "resync" } | { "type": "pages_changed", page_ids: Array<PageId>, } | { "type": "pages_removed", page_ids: Array<PageId>, } | { "type": "tree_changed" } | { "type": "access_changed" } | { "type": "spaces_changed" } | { "type": "members_changed" } | { "type": "workspace_changed" } | { "type": "favorites_changed" } | { "type": "tags_changed" };
+export type WorkspaceEvent = { "type": "ready" } | { "type": "resync" } | { "type": "pages_changed", page_ids: Array<PageId>, } | { "type": "pages_removed", page_ids: Array<PageId>, } | { "type": "tree_changed" } | { "type": "access_changed" } | { "type": "spaces_changed" } | { "type": "members_changed" } | { "type": "workspace_changed" } | { "type": "favorites_changed" } | { "type": "inbox_changed" } | { "type": "tags_changed" };
