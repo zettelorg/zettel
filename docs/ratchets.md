@@ -209,8 +209,11 @@ the same pin:
 
 - **Measures:** every fixed wait in test code, for each file, and the cap is zero. In Rust that is a call of
   `sleep` or `sleep_until`, Postgres' `pg_sleep` in a statement included. In TypeScript and JavaScript it is
-  Playwright's `waitForTimeout`, a timer that is set for longer than no time, and a call of `pause(…)`. Lines that
-  are comments are skipped, and so is the deadline of a test (`test.setTimeout`).
+  Playwright's `waitForTimeout`, a timer that a promise waits for and that is set for longer than no time, and a
+  call of `pause(…)`. A promise goes from the line with `new Promise` to the next line that is indented no further.
+  A timer outside of one only runs something later, and nobody waits there: a timer that lets go of something which a
+  test waits for by another way is not seen, so do not write one. Lines that are comments are skipped, and so is the
+  deadline of a test (`test.setTimeout`).
 - **Test code** is what never ships: `crates/e2e`, `crates/test-support`, the mocks, every `tests` folder and
   `*_tests.rs`, in a source file what follows `#[cfg(test)]` and its `mod`, and in `web/` the folders `e2e`,
   `tooling` and `src/test`, every `*.test.*` and `*.spec.*`, and the helpers of tests: a folder `testing`, and a

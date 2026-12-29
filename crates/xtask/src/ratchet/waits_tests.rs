@@ -76,7 +76,7 @@ fn a_sleep_counts_in_a_test_and_not_in_what_ships() {
 }
 
 #[test]
-fn a_timer_counts_unless_it_is_for_no_time() {
+fn a_timer_that_a_promise_waits_for_counts_unless_it_is_for_no_time() {
     let cases: Vec<(String, u64)> = vec![
         (
             format!("await new Promise((resolve) => {TIMER}resolve, 20));"),
@@ -87,16 +87,54 @@ fn a_timer_counts_unless_it_is_for_no_time() {
             0,
         ),
         (format!("{TIMER}() => resolve(performance.now()));"), 0),
-        (format!("const timer = {TIMER}() => {{"), 1),
-        (format!("{TIMER}run, wait(1, 2), given);"), 1),
+        (
+            format!("await new Promise((resolve) => {TIMER}resolve, wait(1, 2)));"),
+            1,
+        ),
+        (
+            format!("const rest = () => new Promise<void>((resolve) => {TIMER}resolve, 5));"),
+            1,
+        ),
+        (
+            format!("return new Promise((resolve) => {{\n  {TIMER}resolve, ms);\n}});"),
+            1,
+        ),
+        (
+            format!(
+                "return new Promise((resolve) => {{\n  {TIMER}() => {{\n    resolve();\n  }}, 20);\n}});"
+            ),
+            1,
+        ),
         (format!("test.{TIMER}180_000);"), 0),
         (concat!("await page.waitFor", "Timeout(500);").to_owned(), 1),
         (format!("// {TIMER}resolve, 20)"), 0),
-        (concat!("set", "Interval(() => look(), 50);").to_owned(), 1),
+        (
+            concat!(
+                "new Promise((end) => set",
+                "Interval(() => look(end), 50));"
+            )
+            .to_owned(),
+            1,
+        ),
         ("clearTimeout(timer);".to_owned(), 0),
     ];
     for (line, waits) in cases {
         assert_eq!(script_waits(&line), waits, "{line}");
+    }
+}
+
+#[test]
+fn a_timer_that_only_runs_something_later_is_nobodys_wait() {
+    let cases = [
+        format!("const timer = {TIMER}() => {{"),
+        format!("{TIMER}run, wait(1, 2), given);"),
+        concat!("set", "Interval(() => look(), 50);").to_owned(),
+        // After a promise that is made already, on one line and on three.
+        format!("const one = new Promise((resolve) => resolve(1));\n{TIMER}run, 20);"),
+        format!("  await new Promise((resolve) => {{\n    resolve(1);\n  }});\n  {TIMER}run, 20);"),
+    ];
+    for lines in cases {
+        assert_eq!(script_waits(&lines), 0, "{lines}");
     }
 }
 

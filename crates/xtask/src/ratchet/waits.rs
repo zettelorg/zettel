@@ -6,14 +6,15 @@
 //!
 //! Counted in Rust: a call of a function named like the sleeps of tokio, of `std::thread` and of Postgres, on a
 //! line that is not a comment. Counted in TypeScript and JavaScript: Playwright's wait for a time, a timer
-//! that is set for longer than no time at all, and a call of the helper that pauses. The deadline of a test
-//! (`test.setTimeout`) is not a wait.
+//! that a promise waits for and that is set for longer than no time at all, and a call of the helper that
+//! pauses. The deadline of a test (`test.setTimeout`) is not a wait, and neither is a timer that only runs
+//! something later, which nobody waits for.
 //!
 //! Test code is what never ships: see [`is_test_path`], and in a Rust source file what follows
 //! `#[cfg(test)]` and the `mod … {` under it.
 //!
 //! Two lists hold what is there (`waits_kept.rs`). [`ALLOWED`] is short: the real passing of time is what is
-//! tested there, or it is the one helper that looks again after a pause, or a timer that no test waits for.
+//! tested there, or it is the one helper that looks again after a pause.
 //! [`OWED`] is what has not been turned into a wait for the thing itself yet: it only ever gets shorter. Both
 //! hold exact numbers, by the rules of `frozen.rs`.
 //!
@@ -45,6 +46,10 @@ const BROWSER_WAIT: &str = concat!("waitFor", "Timeout(");
 
 /// The timers of a script.
 const TIMERS: &[&str] = &[concat!("set", "Timeout("), concat!("set", "Interval(")];
+
+/// Where a script makes a promise, before the `(` or the `<` of what it is given. A timer that is set inside one
+/// is a timer that somebody waits for.
+const PROMISE: &str = "new Promise";
 
 /// The helper of the UI's tests for a moment of real time (`web/src/test/rest.ts`).
 const PAUSE: &str = concat!("pa", "use(");
@@ -202,11 +207,38 @@ fn pauses(line: &str) -> usize {
         .count()
 }
 
+/// Whether a promise is made on this line.
+fn makes_a_promise(line: &str) -> bool {
+    line.match_indices(PROMISE)
+        .any(|(at, made)| line[at + made.len()..].starts_with(['(', '<']))
+}
+
+/// How far a line is moved in. The formatter keeps that true to how deep the line is.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
 /// The fixed waits in a script of tests. Pure.
+///
+/// A timer counts where a promise is being made around it, which is how a script waits for one. Such a promise
+/// goes from the line that begins it to the next line that is moved in no further. A timer outside of one only
+/// runs something later: the watch of the tests' timers passes them on like that, and nobody waits there.
 pub(crate) fn script_waits(content: &str) -> u64 {
-    let code = content.lines().filter(|line| !is_comment(line));
-    let found = code.map(|line| line.matches(BROWSER_WAIT).count() + timers(line) + pauses(line));
-    count(found.sum())
+    let is_code = |line: &&str| !is_comment(line) && !line.trim().is_empty();
+    // How far the line is moved in that begins the promise which is being made.
+    let mut promised: Option<usize> = None;
+    let mut found = 0;
+    for line in content.lines().filter(is_code) {
+        if promised.is_some_and(|begun| indent(line) <= begun) {
+            promised = None;
+        }
+        if promised.is_none() && makes_a_promise(line) {
+            promised = Some(indent(line));
+        }
+        let awaited = promised.map_or(0, |_| timers(line));
+        found += line.matches(BROWSER_WAIT).count() + awaited + pauses(line);
+    }
+    count(found)
 }
 
 /// The waits of every test file, and how many files of each language were looked at.

@@ -3,8 +3,8 @@
 use super::frozen::Frozen;
 
 /// Waits that stay. Each is here because the real passing of time is what is tested and nothing else can
-/// stand in for it, or because it is the one helper that looks again after a pause, or because no test waits
-/// there at all although a timer is set. The reason says what it buys, and what it would cost to remove it.
+/// stand in for it, or because it is the one helper that looks again after a pause. The reason says what it
+/// buys, and what it would cost to remove it.
 pub(super) const ALLOWED: &[Frozen] = &[
     Frozen {
         key: "crates/test-support/src/until.rs",
@@ -15,21 +15,6 @@ pub(super) const ALLOWED: &[Frozen] = &[
         key: "crates/test-support/src/door.rs",
         value: 1,
         reason: "the door looks every 10 ms whether it is open, inside Postgres. A lock would be shorter, but a server's lock_timeout ends that wait, and plpgsql has nothing else to wait with",
-    },
-    Frozen {
-        key: "web/src/test/rest.ts",
-        value: 2,
-        reason: "no test waits here: the watch of timers hands each timer of the code under test on to the system, to end it later",
-    },
-    Frozen {
-        key: "web/src/test/turns.ts",
-        value: 1,
-        reason: "no test waits here: a timer of some length that the code under test sets is handed on to the system",
-    },
-    Frozen {
-        key: "web/src/test/rest.test.ts",
-        value: 7,
-        reason: "no test waits for these: they are the timers that the tests of the timer watch leave behind, to see that they are ended",
     },
 ];
 
@@ -388,11 +373,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "a search that is answered as late as a test says: `door()` beside it holds an answer until the test opens it",
     },
     Frozen {
-        key: "web/e2e/support/slow-proxy.ts",
-        value: 1,
-        reason: "the slow line between browser and server: an answer passes after the time a test says, or when the test lets it",
-    },
-    Frozen {
         key: "web/e2e/tags.spec.ts",
         value: 2,
         reason: "a second press of a key counts only a moment after the first: `page.clock` could let that moment pass",
@@ -464,8 +444,8 @@ pub(super) const OWED: &[Frozen] = &[
     },
     Frozen {
         key: "web/src/test/rest.test.ts",
-        value: 1,
-        reason: "longer than a timer that a test left behind, to see that it never runs: the watch could say that it holds none",
+        value: 2,
+        reason: "longer than a timer that a test left behind, to see that it never runs, and code that arrives 300 ms after its test, to see that the end of the test waits for it: the watch could say that it holds none, and a promise that the end of a test lets go",
     },
     Frozen {
         key: "web/src/test/rest.ts",
@@ -475,7 +455,7 @@ pub(super) const OWED: &[Frozen] = &[
     Frozen {
         key: "web/src/test/setup.ts",
         value: 1,
-        reason: "between two tests, until nothing was asked for 2 ms three times: turns of the event loop, as `settle` counts them",
+        reason: "between two tests, until nothing was asked for 2 ms three times: the rest that `settle` waits for, by turns of the event loop",
     },
     Frozen {
         key: "web/src/ui/Palette.test.tsx",

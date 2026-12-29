@@ -48,7 +48,7 @@ describe("a timer that has run or was cleared", () => {
     expect(heldTimers()).toBe(before + 2);
     clearTimeout(cleared);
     expect(heldTimers()).toBe(before + 1);
-    await pause(20);
+    await settle();
     expect(said).toEqual(["ran"]);
     expect(heldTimers()).toBe(before);
   });
@@ -63,7 +63,7 @@ describe("a timer that is set between two tests", () => {
     clearInterval(setInterval(() => (between = true), 0));
     restTimers(false);
     setTimeout(() => (within = true), 0);
-    await pause(20);
+    await settle();
     expect({ between, within }).toEqual({ between: false, within: true });
   });
 });

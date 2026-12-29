@@ -50,8 +50,12 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   it holds until it opens it (`door()` in `web/e2e/support/search.ts`).
 - **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
   `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
-- **For nothing to happen:** in vitest `settle()` runs everything that is ready to run, by turns of the event loop and
-  not by time. In Rust, wait for what would have come after it, such as the end of the task that would have done it.
+- **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
+  `settle()`: it waits for code that is being fetched, and then lets the event loop turn until no request was made or
+  answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
+  however long it is, and fails if they never end. It does not follow a timer of some length: for that, fake the
+  clock. In Rust, wait for what would have come after the thing, such as the end of the task that would have done it.
+  Then break the code once and see the test fail: a look that comes too early is green for ever.
 
 A test whose subject is real time, such as a pause that the operating system must see, keeps its wait. It is in
 `ALLOWED` in `crates/xtask/src/ratchet/waits_kept.rs` with what it buys. `OWED` in that file is what has not been turned
