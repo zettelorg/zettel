@@ -1,4 +1,9 @@
-import { infiniteQueryOptions, type InfiniteData } from "@tanstack/react-query";
+import type {
+  DefaultError,
+  InfiniteData,
+  QueryKey,
+  UseInfiniteQueryOptions,
+} from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
@@ -26,8 +31,19 @@ export interface Where {
  */
 const shownInPlace = { handles: "all" } as const;
 
-const fromTheFirst = (): ThreadId | null => null;
-const fromTheFirstComment = (): CommentId | null => null;
+/**
+ * What `useInfiniteQuery` takes for a list that is read part by part, each from where the one
+ * before it ended. Written out here and not made with `infiniteQueryOptions`: the line under the
+ * title of every page asks with these, and that function is in the file of what readers of blocks
+ * share (`vite.config.ts`), which every page would fetch for it.
+ */
+type InParts<Part, After> = UseInfiniteQueryOptions<
+  Part,
+  DefaultError,
+  InfiniteData<Part, After | null>,
+  QueryKey,
+  After | null
+>;
 
 /** The threads of a page in one state, oldest first, as they were asked for part by part. */
 export type Threads = InfiniteData<ThreadList, ThreadId | null>;
@@ -40,28 +56,29 @@ export type WholeThread = InfiniteData<ThreadWithComments, CommentId | null>;
  * to its page (`pages_changed`), and whoever hears that asks again for everything below the page,
  * so these follow what other people write without a socket of their own.
  */
-export const threadsQuery = (where: Where, state: ThreadState) =>
-  infiniteQueryOptions({
-    queryKey: [...keys.threads(where.workspace_id, where.page_id), state] as const,
-    queryFn: ({ signal, pageParam }) =>
-      request(`GET ${P}/threads`, { path: where, query: { state, after: pageParam } }, signal),
-    initialPageParam: fromTheFirst(),
-    getNextPageParam: ({ next }) => next,
-    meta: shownInPlace,
-  });
+export const threadsQuery = (where: Where, state: ThreadState): InParts<ThreadList, ThreadId> => ({
+  queryKey: [...keys.threads(where.workspace_id, where.page_id), state],
+  queryFn: ({ signal, pageParam }) =>
+    request(`GET ${P}/threads`, { path: where, query: { state, after: pageParam } }, signal),
+  initialPageParam: null,
+  getNextPageParam: ({ next }) => next,
+  meta: shownInPlace,
+});
 
 /** One thread with all that was said in it. For a thread that is gone the server says `not_found`. */
-export const threadQuery = (where: Where, thread_id: ThreadId) =>
-  infiniteQueryOptions({
-    queryKey: [...keys.threads(where.workspace_id, where.page_id), "one", thread_id] as const,
-    queryFn: ({ signal, pageParam }) =>
-      request(
-        `GET ${P}/threads/{thread_id}`,
-        { path: { ...where, thread_id }, query: { after: pageParam } },
-        signal,
-      ),
-    initialPageParam: fromTheFirstComment(),
-    getNextPageParam: ({ next }) => next,
-    retry: false,
-    meta: shownInPlace,
-  });
+export const threadQuery = (
+  where: Where,
+  thread_id: ThreadId,
+): InParts<ThreadWithComments, CommentId> => ({
+  queryKey: [...keys.threads(where.workspace_id, where.page_id), "one", thread_id],
+  queryFn: ({ signal, pageParam }) =>
+    request(
+      `GET ${P}/threads/{thread_id}`,
+      { path: { ...where, thread_id }, query: { after: pageParam } },
+      signal,
+    ),
+  initialPageParam: null,
+  getNextPageParam: ({ next }) => next,
+  retry: false,
+  meta: shownInPlace,
+});
