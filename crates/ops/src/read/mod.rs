@@ -68,12 +68,13 @@ fn methods(item: &PathItem) -> impl Iterator<Item = (&str, &path::Operation)> {
         .chain(other.map(|(method, operation)| (method.as_str(), operation)))
 }
 
-const EXTENSIONS: [&str; 6] = [
+const EXTENSIONS: [&str; 7] = [
     "x-audience",
     "x-effect",
     "x-in-space",
     "x-level",
     "x-mcp",
+    "x-not-built",
     "x-token",
 ];
 
@@ -114,6 +115,7 @@ impl Route<'_> {
         let level = self.word("x-level", Level::read);
         let in_space = self.flag("x-in-space", &true.into());
         let is_core = self.flag("x-mcp", &"core".into());
+        let is_built = !self.flag("x-not-built", &true.into());
 
         let answer = self.kept(content::answer(self.operation, self.schemas));
         let is_redirect = matches!(answer, Some((_, Answer::Redirect)));
@@ -148,7 +150,8 @@ impl Route<'_> {
             level,
             effect,
             in_space,
-            tool: Exposure::of(token, effect, (&body, &answer), is_core),
+            is_built,
+            tool: Exposure::of(token, effect, (&body, &answer), is_core, is_built),
             parameters,
             body,
             status,

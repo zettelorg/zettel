@@ -10,20 +10,6 @@ use super::{Case, in_workspace, no_body, no_query};
 
 type Path = Vec<(&'static str, String)>;
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "GET /api/workspaces/{workspace_id}/properties",
-    "POST /api/workspaces/{workspace_id}/properties",
-    "PATCH /api/workspaces/{workspace_id}/properties/{property_id}",
-    "DELETE /api/workspaces/{workspace_id}/properties/{property_id}",
-    "POST /api/workspaces/{workspace_id}/properties/{property_id}/restore",
-    "POST /api/workspaces/{workspace_id}/properties/{property_id}/options",
-    "PATCH /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
-    "DELETE /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/properties",
-    "PATCH /api/workspaces/{workspace_id}/pages/{page_id}/properties/{property_id}",
-];
-
 pub(super) fn with_property(mut path: Path, property: PropertyId) -> Path {
     path.push(("property_id", property.0.to_string()));
     path

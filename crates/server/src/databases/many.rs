@@ -21,6 +21,7 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/rows",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),

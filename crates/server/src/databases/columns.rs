@@ -23,6 +23,7 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/columns",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -57,6 +58,7 @@ pub(crate) async fn add_column(
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -95,6 +97,7 @@ pub(crate) async fn move_column(
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),

@@ -60,8 +60,10 @@ pub enum Reached {
     InCore,
     /// There are too many of these to show them all. It can be found, and be run by another tool.
     ByFinding,
-    /// It is always shown, and nothing else runs it: whoever allows a tool that runs others for good must not
-    /// have allowed this. `zettel-mcp` names the few of these that are found and run like the others.
+    /// Whatever shares, deletes for good, or changes something with a token that may do more than write. A
+    /// person decides about each call of it: whoever allows a tool that runs others for good must not have
+    /// allowed this. So a list shows it under its own name, with a mark that says so, and where `zettel-mcp`
+    /// leaves one out of its short list, the tool that runs it there has the mark.
     ByName,
 }
 

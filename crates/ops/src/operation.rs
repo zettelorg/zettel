@@ -28,6 +28,9 @@ pub struct Operation {
     pub effect: Effect,
     /// Whether a token for one space may call it.
     pub in_space: bool,
+    /// Whether its handler is written. One that is not says so where it is declared (`x-not-built`), answers
+    /// `internal` to whoever gets through, and is offered to nobody: it is no tool and no command.
+    pub is_built: bool,
     pub tool: Exposure,
     /// Those of the path in its order, then those of the query. None for [`Answer::Redirect`]: another
     /// server sends a browser there, with whatever that server chose.

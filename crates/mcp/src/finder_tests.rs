@@ -1,11 +1,22 @@
 use zettel_api::{SpaceId, TokenScope};
 
 use super::*;
-use crate::testing::{FakeApi, LINE, caller, catalog_of_the_api, run};
+use crate::definition::listed;
+use crate::options::Options;
+use crate::testing::{
+    FakeApi, LINE, caller, catalog_of_the_api, catalog_once_all_is_built, run, run_with,
+};
 
 fn tools() -> Tools {
     Tools::read(&catalog_of_the_api()).unwrap()
 }
+
+/// With the tools of the routes that are not built yet.
+fn tools_once_built() -> Tools {
+    Tools::read(&catalog_once_all_is_built()).unwrap()
+}
+
+const LISTS: [Shown; 2] = [Shown::Core, Shown::All];
 
 async fn found(query: &str, caller: &Caller) -> Vec<Value> {
     let query = ("find_tools", json!({ "query": query }));
@@ -102,13 +113,26 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
         (&reads["effect"], &reads["call"]),
         (
             &json!("read"),
-            &json!("by its own name if it is in your list, or with `run_read_tool`")
+            &json!("with `run_read_tool`: your list does not have it")
         )
     );
     assert_eq!(reads["input_schema"]["type"], "object");
     let changes = entry("duplicate_page", &admin).await;
-    let how = "by its own name if it is in your list, or with `run_tool`";
-    assert_eq!(changes["call"], how);
+    assert_eq!(
+        changes["call"],
+        "with `run_tool`: your list does not have it"
+    );
+    let usual = entry("read_page", &admin).await;
+    let how = "by its own name, which is in your list, or with `run_read_tool`";
+    assert_eq!(usual["call"], how);
+    // With every tool in the list, each is called by its name and by nothing else.
+    let query = ("find_tools", json!({ "query": "duplicate_page read_page" }));
+    let fake = FakeApi::default();
+    let told = run_with(Shown::All, &tools(), query, &admin, &fake).await;
+    for entry in told.unwrap()["tools"].as_array().unwrap() {
+        let how = "only by its own name, which is in your list";
+        assert_eq!(entry["call"], how, "{entry}");
+    }
     let for_all = entry("rename_group", &admin).await;
     assert!(
         for_all["call"]
@@ -142,102 +166,156 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
     assert!(call.as_str().unwrap().contains("one space"), "{call}");
 }
 
-/// A tool that no list has is known through `find_tools` alone. Whoever may run it reads its arguments and which
-/// tool runs it. Whoever may not reads that this token cannot, and why, and no argument of it.
+/// What `find_tools` tells this caller about a tool by its name: whether it is told whole, with its arguments and
+/// the tool that runs it. It is told nothing else: only that this token cannot, and why.
+async fn is_told_whole(tools: &Tools, tool: &Tool, caller: &Caller, shown: Shown) -> bool {
+    let query = ("find_tools", json!({ "query": tool.name() }));
+    let found = run_with(shown, tools, query, caller, &FakeApi::default()).await;
+    let found = found.unwrap()["tools"].take();
+    let [entry] = found.as_array().unwrap().as_slice() else {
+        panic!("{}: {found:?}", tool.name());
+    };
+    let call = entry["call"].as_str().unwrap();
+    if entry["input_schema"].is_null() {
+        assert!(call.starts_with("not_with_this_token: "), "{call}");
+        return false;
+    }
+    let runner = match tool.effect() {
+        Effect::Read => "with `run_read_tool`: ",
+        Effect::Add | Effect::Change => "with `run_tool`: ",
+        Effect::Share | Effect::Destroy => panic!("{} is run by nothing", tool.name()),
+    };
+    assert!(call.starts_with(runner), "{}: {call}", tool.name());
+    assert_eq!(entry["input_schema"]["type"], "object");
+    true
+}
+
+/// A tool that a list does not have is known through `find_tools` alone. Whoever may run it reads its arguments
+/// and which tool runs it. Whoever may not reads that this token cannot, and why, and no argument of it.
 #[tokio::test]
-async fn a_tool_that_no_list_has_is_told_whole_only_to_whoever_may_run_it() {
-    let tools = tools();
+async fn a_tool_that_a_list_lacks_is_told_whole_only_to_whoever_may_run_it() {
+    let tools = tools_once_built();
     let confined = Caller {
         reach: Some(SpaceId::generate()),
         ..caller(TokenScope::Write)
     };
     let callers = TokenScope::ALL.iter().map(|scope| caller(*scope));
     let mut told = 0;
-    for caller in callers.chain([confined]) {
-        for tool in tools.all().iter().filter(|tool| is_only_found(tool)) {
-            let found = found(tool.name(), &caller).await;
-            let [entry] = found.as_slice() else {
-                panic!("{}: {found:?}", tool.name());
-            };
-            let call = entry["call"].as_str().unwrap();
-            if tool.is_for(&caller) {
-                let runner = match tool.effect() {
-                    Effect::Read => "or with `run_read_tool`",
-                    Effect::Add | Effect::Change => "or with `run_tool`",
-                    Effect::Share | Effect::Destroy => panic!("{} is run by nothing", tool.name()),
-                };
-                assert!(call.ends_with(runner), "{}: {call}", tool.name());
-                assert_eq!(entry["input_schema"]["type"], "object");
-                told += 1;
-            } else {
-                assert!(call.starts_with("not_with_this_token: "), "{call}");
-                assert!(entry["input_schema"].is_null(), "{}", tool.name());
-            }
+    for (caller, shown) in callers
+        .chain([confined])
+        .flat_map(|caller| LISTS.map(|shown| (caller.clone(), shown)))
+    {
+        for tool in tools.all().iter().filter(|tool| !is_listed(tool, shown)) {
+            let whole = is_told_whole(&tools, tool, &caller, shown).await;
+            assert_eq!(whole, tool.is_for(&caller), "{}", tool.name());
+            told += usize::from(whole && shown == Shown::All);
         }
     }
     assert!(told > 40, "{told}");
 }
 
-/// Runs `tool` through `with`, and says what the refusal is.
-async fn refusal(with: &str, tool: &str, caller: &Caller) -> Option<String> {
-    let fake = FakeApi::default();
+/// Runs `tool` through `with` for a caller with this list, and says what the refusal is.
+async fn refusal(with: &str, tool: &str, (tools, shown): (&Tools, Shown)) -> Option<String> {
+    let (fake, admin) = (FakeApi::default(), caller(TokenScope::Admin));
     let id = "00000000-0000-7000-8000-000000000001";
     let inner = json!({ "page_id": id, "destination": LINE });
     let arguments = json!({ "name": tool, "arguments": inner });
-    let answer = run(&tools(), (with, arguments), caller, &fake).await;
+    let answer = run_with(shown, tools, (with, arguments), &admin, &fake).await;
     let refusal = answer.err().map(|failure| failure.code().to_owned());
     assert_eq!(refusal.is_none(), !fake.got().is_empty(), "{with} {tool}");
     refusal
 }
 
-/// A person who allows one of the two for good has allowed no more than it says.
+/// What the two that run others answer about one tool, for an admin with the usual list.
+#[derive(Debug, PartialEq, Eq)]
+enum Run {
+    /// Neither runs it.
+    ByNeither,
+    /// `run_tool` gets as far as the tool itself, which may want other arguments than these. The other refuses.
+    ByTheOneThatChanges,
+    ByBoth,
+}
+
+async fn run_in_the_usual_list(tools: &Tools, name: &str) -> Run {
+    let by_name = Some("call_by_name".to_owned());
+    let core = (tools, Shown::Core);
+    let reads = refusal("run_read_tool", name, core).await != by_name;
+    let changes = refusal("run_tool", name, core).await != by_name;
+    match (reads, changes) {
+        (false, false) => Run::ByNeither,
+        (false, true) => Run::ByTheOneThatChanges,
+        (true, true) => Run::ByBoth,
+        (true, false) => panic!("{name} is run by the one that only reads, and not by the other"),
+    }
+}
+
+/// A person who allows one of the two for good has allowed no more than it says: nothing that shares or deletes
+/// for good, and nothing that changes something with a token of more than `write`, but for the two that the usual
+/// list leaves out, for which `run_tool` asks each time (`what_only_its_own_name_reaches_asks_a_person`).
 #[tokio::test]
 async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
-    let admin = caller(TokenScope::Admin);
-    let by_name = Some("call_by_name".to_owned());
-    let (mut grave, mut found) = (0, 0);
-    for tool in tools().all() {
-        match tool.effect() {
-            // The few that take full access and are only found: they change something, and do neither.
-            Effect::Add | Effect::Change
-                if tool.reached() == Reached::ByName && is_only_found(tool) =>
-            {
-                assert_eq!(refusal("run_read_tool", tool.name(), &admin).await, by_name);
-                // It gets as far as the tool itself, which may want other arguments than these.
-                assert_ne!(refusal("run_tool", tool.name(), &admin).await, by_name);
-                found += 1;
-            }
-            _ if tool.reached() == Reached::ByName => {
-                grave += 1;
-                for with in ["run_tool", "run_read_tool"] {
-                    assert_eq!(
-                        refusal(with, tool.name(), &admin).await,
-                        by_name,
-                        "{}",
-                        tool.name()
-                    );
+    for (tools, expected) in [(tools(), 0), (tools_once_built(), 2)] {
+        let (mut grave, mut found) = (0, 0);
+        for tool in tools.all() {
+            let is_grave = tool.reached() == Reached::ByName;
+            let rule = match tool.effect() {
+                Effect::Share | Effect::Destroy => Run::ByNeither,
+                Effect::Add | Effect::Change if is_grave && is_listed(tool, Shown::Core) => {
+                    Run::ByNeither
                 }
-            }
-            Effect::Add | Effect::Change | Effect::Share | Effect::Destroy => {
-                assert_eq!(refusal("run_read_tool", tool.name(), &admin).await, by_name);
-            }
-            Effect::Read => {}
+                Effect::Add | Effect::Change => Run::ByTheOneThatChanges,
+                Effect::Read => Run::ByBoth,
+            };
+            let run = run_in_the_usual_list(&tools, tool.name()).await;
+            assert_eq!(run, rule, "{}", tool.name());
+            grave += usize::from(is_grave && run == Run::ByNeither);
+            found += usize::from(is_grave && run != Run::ByNeither);
+        }
+        assert!(grave > 10, "{grave}");
+        assert_eq!(found, expected, "one more of these is a decision");
+        let core = (&tools, Shown::Core);
+        assert_eq!(refusal("run_tool", "trash_page", core).await, None);
+        // Nor do they run each other, to any depth.
+        for finder in [
+            "run_tool",
+            "run_read_tool",
+            "find_tools",
+            "delete_everything",
+        ] {
+            let refused = refusal("run_tool", finder, core).await;
+            assert_eq!(refused.as_deref(), Some("bad_request"), "{finder}");
         }
     }
-    assert!(grave > 10, "{grave}");
-    assert_eq!(found, 2, "one more of these is a decision");
-    assert_eq!(refusal("run_tool", "trash_page", &admin).await, None);
-    let turned = refusal("run_tool", "change_page_to_database", &admin).await;
-    assert_eq!(turned, None);
-    // Nor do they run each other, to any depth.
-    for finder in [
-        "run_tool",
-        "run_read_tool",
-        "find_tools",
-        "delete_everything",
-    ] {
-        let refused = refusal("run_tool", finder, &admin).await;
-        assert_eq!(refused.as_deref(), Some("bad_request"), "{finder}");
+    let built = tools_once_built();
+    let turned = refusal("run_tool", "change_page_to_database", (&built, Shown::Core));
+    assert_eq!(turned.await, None);
+}
+
+/// Whoever has every tool under its own name has allowed each by that name, or not. So a tool that runs others
+/// runs none of them there: an "always" for it covers only what the list does not have.
+#[tokio::test]
+async fn in_the_list_of_all_a_runner_runs_only_what_the_list_lacks() {
+    let by_name = Some("call_by_name".to_owned());
+    let admin = caller(TokenScope::Admin);
+    for (tools, expected) in [(tools(), false), (tools_once_built(), true)] {
+        let all = (&tools, Shown::All);
+        let list = listed(&tools, &admin, Options { tools: Shown::All });
+        let list: Vec<&str> = list.iter().map(|it| it.name.as_ref()).collect();
+        let (mut in_the_list, mut run) = (0, 0);
+        for tool in tools.all() {
+            let name = tool.name();
+            if list.contains(&name) {
+                in_the_list += 1;
+                for with in ["run_tool", "run_read_tool"] {
+                    assert_eq!(refusal(with, name, all).await, by_name, "{with} {name}");
+                }
+            } else if tool.effect() != Effect::Read {
+                assert_ne!(refusal("run_tool", name, all).await, by_name, "{name}");
+                run += 1;
+            }
+        }
+        assert!(in_the_list > 60, "{in_the_list}");
+        assert_eq!(run > 0, expected, "{run}");
     }
 }
 
@@ -245,9 +323,9 @@ async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
 /// server says, whichever way the tool was reached, and with it the same request is made.
 #[tokio::test]
 async fn a_tool_that_is_run_by_another_asks_for_its_line_as_under_its_own_name() {
-    let (tools, caller) = (tools(), caller(TokenScope::Admin));
+    let (tools, caller) = (tools_once_built(), caller(TokenScope::Admin));
     let id = "00000000-0000-7000-8000-000000000001";
-    // One that every list has in short, and one that no list has.
+    // One that the list of all has in short, and one that takes full access and that the usual list leaves out.
     for name in ["trash_page", "change_page_to_database"] {
         let tool = tools.find(name).unwrap();
         for line in [None, Some("Read by everybody"), Some(LINE)] {
@@ -336,29 +414,47 @@ async fn wrong_arguments_name_themselves() {
 
 #[test]
 fn nobody_is_offered_a_finder_without_a_use_for_it() {
-    let names = |scope, shown| {
-        let (tools, caller) = (tools(), caller(scope));
-        let definitions = definitions(&tools, &caller, shown);
+    let names = |tools: &Tools, scope, shown| {
+        let caller = caller(scope);
+        let definitions = definitions(tools, &caller, shown);
         definitions
             .map(|it| it.name.into_owned())
             .collect::<Vec<_>>()
     };
-    let core = Shown::Core;
+    let (now, built) = (tools(), tools_once_built());
+    for tools in [&now, &built] {
+        let core = Shown::Core;
+        assert_eq!(
+            names(tools, TokenScope::Read, core),
+            ["find_tools", "run_read_tool"]
+        );
+        assert_eq!(
+            names(tools, TokenScope::Write, core),
+            ["find_tools", "run_read_tool", "run_tool"]
+        );
+    }
+    // Whatever the routes are that are built: one that runs others is there for what the list lacks.
+    for tools in [&now, &built] {
+        for (scope, shown) in TokenScope::ALL
+            .iter()
+            .flat_map(|scope| LISTS.map(|shown| (*scope, shown)))
+        {
+            let caller = caller(scope);
+            let lacking = |tool: &&Tool| tool.is_for(&caller) && !is_listed(tool, shown);
+            let lacking: Vec<&Tool> = tools.all().iter().filter(lacking).collect();
+            let reads = lacking.iter().any(|tool| tool.effect() == Effect::Read);
+            let changes = lacking.iter().any(|tool| tool.effect() != Effect::Read);
+            let offered = names(tools, scope, shown);
+            assert_eq!(offered.contains(&"run_read_tool".to_owned()), reads);
+            assert_eq!(offered.contains(&"run_tool".to_owned()), changes);
+        }
+    }
     assert_eq!(
-        names(TokenScope::Read, core),
+        names(&built, TokenScope::Read, Shown::All),
         ["find_tools", "run_read_tool"]
     );
     assert_eq!(
-        names(TokenScope::Write, core),
-        ["find_tools", "run_read_tool", "run_tool"]
-    );
-    // Under their names it has all but those that no list has: these are run.
-    assert_eq!(
-        names(TokenScope::Read, Shown::All),
-        ["find_tools", "run_read_tool"]
-    );
-    assert_eq!(
-        names(TokenScope::Admin, Shown::All),
+        names(&built, TokenScope::Admin, Shown::All),
         ["find_tools", "run_read_tool", "run_tool"]
     );
 }

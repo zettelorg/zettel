@@ -63,8 +63,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
   can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
-  in no list, and are found and run. One that only its own name runs is in every list all the same: whatever shares or
-  deletes for good, and whatever takes a token with full access, but for the few in `FOUND_WITH_FULL_ACCESS`.
+  in no list, and are found and run. Which list has a tool under its own name is one function, `is_listed`, and a tool that
+  runs others runs what the list of its caller lacks, and nothing of the list of `all`. Whatever shares, deletes for good or
+  changes something with a token above `write` asks a person each time: it carries the mark in the list, or `run_tool` does
+  where the usual list leaves it out (`FOUND_WITH_FULL_ACCESS`). The tests there go over the routes as they are and as they
+  will be once every one is built.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
@@ -246,8 +249,10 @@ one transaction that commits: a second one would be told that it is done.
    time and size for it, and counts the bytes itself. One that takes more JSON than 1 MiB has a layer with its
    limit in `routes()`.
 5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
-   everybody who must not get in. A route whose handler is not written fails as `AppError::Internal(NotBuilt.into())` and is
-   listed in `NOT_BUILT`; the sweep fails on a listed route that answers, so take the line out when you write it.
+   everybody who must not get in. A route whose handler is not written fails as `AppError::Internal(NotBuilt.into())` and says
+   so where it is declared, with `("x-not-built" = json!(true))` among its extensions. Such a route is offered to nobody: it is no
+   tool, `ztl` has no command for it, and no word of the UI or the docs promises it. The sweep holds the mark to what the route
+   does, both ways, so take it off when you write the handler.
    The case sends every query parameter that the document has, ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the

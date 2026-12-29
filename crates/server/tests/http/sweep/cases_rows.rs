@@ -7,12 +7,6 @@ use super::cases_bodies::on_page;
 use super::world::{Caller, World};
 use super::{Case, no_query};
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "POST /api/workspaces/{workspace_id}/databases/{page_id}/search",
-    "POST /api/workspaces/{workspace_id}/databases/{page_id}/count",
-];
-
 /// A database that everybody can read, with a row.
 pub(super) fn read_by_all(world: &World) -> Vec<(&'static str, String)> {
     on_page(world, world.databases.reading)

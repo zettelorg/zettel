@@ -1,4 +1,4 @@
-//! Which cases there are: one for every operation of the document, and which of them have no handler yet.
+//! Which cases there are: one for every operation of the document.
 
 use std::collections::BTreeSet;
 
@@ -11,24 +11,6 @@ use super::{
     cases_properties, cases_public, cases_rows, cases_search, cases_spaces, cases_sso, cases_tags,
     cases_tenancy, cases_versions,
 };
-
-/// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
-/// shorter.
-fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [
-        cases_files::NOT_BUILT,
-        cases_imports::NOT_BUILT,
-        cases_properties::NOT_BUILT,
-        cases_rows::NOT_BUILT,
-        cases_databases::NOT_BUILT,
-        cases_many::NOT_BUILT,
-    ];
-    areas.into_iter().flatten().copied()
-}
-
-pub(super) fn is_built(op: &str) -> bool {
-    not_built().all(|stub| stub != op)
-}
 
 #[test]
 fn every_operation_has_a_case() -> Result<()> {
@@ -64,10 +46,5 @@ fn every_operation_has_a_case() -> Result<()> {
         );
     }
     assert!(left.is_empty(), "no case for {left:?}");
-    let cases = || areas.iter().flatten();
-    let unknown: Vec<_> = not_built()
-        .filter(|op| cases().all(|case| case.op != *op))
-        .collect();
-    assert!(unknown.is_empty(), "NOT_BUILT without a case: {unknown:?}");
     Ok(())
 }

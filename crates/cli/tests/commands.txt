@@ -26,20 +26,6 @@ comments delete-thread <PAGE> <THREAD>
 comments list-threads <PAGE> [--state <open|resolved>] [--after <ID>]
 comments set-thread-state <PAGE> <THREAD> --state <open|resolved>
 comments thread <PAGE> <THREAD> [--after <ID>]
-databases add-column <PAGE> --column <new|existing> --to.to <first|last|after> [--to.property-id <PROPERTY>] [--property.kind.kind <text|number|checkbox|date|select|multi_select|person|relation|url>] [--property.kind.offers.offers <any_page|rows_of>] [--property.kind.offers.page-id <PAGE>] [--property.name <NAME>] [--property-id <PROPERTY>]
-databases change-page-to <PAGE>
-databases change-rows <PAGE> --changes <JSON>...
-databases change-view <PAGE> <VIEW> --edit <rename|set_setup|move> [--name <NAME>] [--seen <ID>] [--setup.filter.hold <all|any>] [--setup.filter.parts <JSON>...] [--setup.layout.layout <table|board|calendar>] [--setup.layout.folded <JSON>...] [--setup.layout.group.group <none|by>] [--setup.layout.group.property-id <PROPERTY>] [--setup.layout.property-id <PROPERTY>] [--setup.shown <JSON>...] [--setup.sorts <JSON>...] [--to.to <first|last|after>] [--to.view-id <VIEW>]
-databases create (--icon <ICON> | --no-icon) --order.to <first|last|before|after> [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --title <TITLE>
-databases create-row <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>] --title <TITLE> --values <JSON>...
-databases create-view <PAGE> --name <NAME> --setup.filter.hold <all|any> --setup.filter.parts <JSON>... --setup.layout.layout <table|board|calendar> [--setup.layout.folded <JSON>...] [--setup.layout.group.group <none|by>] [--setup.layout.group.property-id <PROPERTY>] [--setup.layout.property-id <PROPERTY>] --setup.shown <JSON>... --setup.sorts <JSON>... --to.to <first|last|after> [--to.view-id <VIEW>]
-databases delete-view <PAGE> <VIEW>
-databases get <PAGE>
-databases move-column <PAGE> <PROPERTY> --to.to <first|last|after> [--to.property-id <PROPERTY>]
-databases move-row <PAGE> <ROW_PAGE> --order.order <keep|to> [--order.to.to <first|last|before|after>] [--order.to.page-id <PAGE>] --values <JSON>...
-databases remove-column <PAGE> <PROPERTY>
-databases row-count <PAGE> --by.by <first_view|view|setup> [--by.setup.filter.hold <all|any>] [--by.setup.filter.parts <JSON>...] [--by.setup.layout.layout <table|board|calendar>] [--by.setup.layout.folded <JSON>...] [--by.setup.layout.group.group <none|by>] [--by.setup.layout.group.property-id <PROPERTY>] [--by.setup.layout.property-id <PROPERTY>] [--by.setup.shown <JSON>...] [--by.setup.sorts <JSON>...] [--by.view-id <VIEW>] [--today.today <utc|on>] [--today.day <DAY>]
-databases search-rows <PAGE> --by.by <first_view|view|setup> [--by.setup.filter.hold <all|any>] [--by.setup.filter.parts <JSON>...] [--by.setup.layout.layout <table|board|calendar>] [--by.setup.layout.folded <JSON>...] [--by.setup.layout.group.group <none|by>] [--by.setup.layout.group.property-id <PROPERTY>] [--by.setup.layout.property-id <PROPERTY>] [--by.setup.shown <JSON>...] [--by.setup.sorts <JSON>...] [--by.view-id <VIEW>] [--today.today <utc|on>] [--today.day <DAY>] --wanted.wanted <first|after|in_group|days|only> [--wanted.after <AFTER>] [--wanted.from <FROM>] [--wanted.group.key <nothing|option|person|tick>] [--wanted.group.option-id <OPTION>] [--wanted.group.tick <ticked|unticked>] [--wanted.group.user-id <USER>] [--wanted.page-ids <ID>...] [--wanted.start.from <first|after>] [--wanted.start.after <AFTER>] [--wanted.to <TO>]
 favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]
@@ -97,16 +83,6 @@ pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --n
 pages write-blocks <PAGE> --mode <append|replace> --blocks <JSON>... [--expected <EXPECTED> | --no-expected]
 previews fetch <PAGE> --href <HREF>
 previews list <PAGE> [--after <ID>]
-properties change <PROPERTY> --edit <rename|set_offers> [--name <NAME>] [--offers.offers <any_page|rows_of>] [--offers.page-id <PAGE>]
-properties change-option <PROPERTY> <OPTION> --edit <rename|set_color|move> [--color <grey|blue|green|amber|rose|violet>] [--name <NAME>] [--to.to <first|last|after>] [--to.option-id <OPTION>]
-properties change-page <PAGE> <PROPERTY> --edit <set_text|set_url|set_number|set_tick|set_days|set_option|change_options|change_tags|change_people|change_pages|clear> [--add <JSON>] [--days.days <one|span>] [--days.day <DAY>] [--days.first <FIRST>] [--days.last <LAST>] [--expected.seen <anything|empty|text|url>] [--expected.text <TEXT>] [--expected.url <URL>] [--number <NUMBER>] [--option-id <OPTION>] [--remove <JSON>] [--text <TEXT>] [--tick <ticked|unticked>] [--url <URL>]
-properties create --kind.kind <text|number|checkbox|date|select|multi_select|person|relation|url> [--kind.offers.offers <any_page|rows_of>] [--kind.offers.page-id <PAGE>] --name <NAME>
-properties create-option <PROPERTY> --color.color <by_name|this> [--color.is <grey|blue|green|amber|rose|violet>] --name <NAME> --to.to <first|last|after> [--to.option-id <OPTION>]
-properties delete <PROPERTY>
-properties delete-option <PROPERTY> <OPTION>
-properties list
-properties list-page <PAGE>
-properties restore <PROPERTY>
 search rebuild
 search state
 server health

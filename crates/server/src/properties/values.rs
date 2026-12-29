@@ -23,6 +23,7 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/properties",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
@@ -56,6 +57,7 @@ pub(crate) async fn list_page_properties(
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/properties/{property_id}",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),

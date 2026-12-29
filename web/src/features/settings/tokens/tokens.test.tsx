@@ -104,13 +104,13 @@ describe("a new token", () => {
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read and write" }));
     expect(form).toHaveTextContent(
-      "Reads what you can read in Family. Also makes and changes pages with their files, tags and properties, and databases with their rows, comments on them, reads their older versions and puts one back, moves pages and puts them in the trash.",
+      "Reads what you can read in Family. Also makes and changes pages with their files and tags, comments on them, reads their older versions and puts one back, moves pages and puts them in the trash.",
     );
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read, write, share and delete" }));
     // What it adds, and to what.
     expect(form).toHaveTextContent(
-      "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, makes a database of a page, deletes for good, and brings a deleted property back.",
+      "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
     );
     expect(form).toHaveTextContent(
       "Give it to an AI assistant only for a single task, and with a short life.",

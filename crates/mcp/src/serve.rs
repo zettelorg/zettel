@@ -122,9 +122,13 @@ impl Zettel {
         named: Named<'_>,
         arguments: JsonObject,
         api: &Api<'_>,
+        options: Options,
     ) -> Result<Reply, Failure> {
         match named {
-            Named::Finder(finder) => finder.run(arguments, &self.tools, api).await,
+            Named::Finder(finder) => {
+                let tools = (&*self.tools, options.tools);
+                finder.run(arguments, tools, api).await
+            }
             // The route would refuse it as well, but only if other people really could read the page then.
             // So it is told that this call is in vain: it refuses, and writes down that it was tried, which
             // is what the owner of the token most wants to know.
@@ -198,9 +202,9 @@ impl ServerHandler for Zettel {
     ) -> Result<CallToolResponse, ErrorData> {
         let Admitted {
             caller,
+            options,
             outer,
             envelope,
-            ..
         } = Admitted::of(&context)?;
         let Some(named) = self.named(&request.name) else {
             let name = capped(&request.name);
@@ -215,7 +219,7 @@ impl ServerHandler for Zettel {
                 outer,
             };
             let arguments = request.arguments.unwrap_or_default();
-            self.answer(named, arguments, &api).await
+            self.answer(named, arguments, &api, options).await
         };
         let done = tokio::select! {
             biased;

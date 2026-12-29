@@ -12,21 +12,6 @@ use super::{Case, in_workspace, no_body, no_query};
 
 type Path = Vec<(&'static str, String)>;
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "POST /api/workspaces/{workspace_id}/databases",
-    "GET /api/workspaces/{workspace_id}/databases/{page_id}",
-    "POST /api/workspaces/{workspace_id}/pages/{page_id}/database",
-    "POST /api/workspaces/{workspace_id}/databases/{page_id}/rows",
-    "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}",
-    "POST /api/workspaces/{workspace_id}/databases/{page_id}/columns",
-    "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
-    "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
-    "POST /api/workspaces/{workspace_id}/databases/{page_id}/views",
-    "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}",
-    "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}",
-];
-
 /// A database that everybody but the guest edits.
 pub(super) fn edited_by_members(world: &World) -> Path {
     on_page(world, world.databases.tasks)

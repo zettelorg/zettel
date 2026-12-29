@@ -23,6 +23,7 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/rows",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -59,6 +60,7 @@ pub(crate) async fn create_row(
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),

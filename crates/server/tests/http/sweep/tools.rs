@@ -259,9 +259,9 @@ async fn every_tool_is_a_route_or_the_twin_of_one() -> Result<()> {
         assert!(is_called, "a tool that no test here calls: {name}");
     }
     assert!(twins > 0, "no tool agrees to new readers");
-    // Those that no list has are tried through the tool that runs them, which is how a client reaches them.
+    // Those that the usual list lacks are tried through the tool that runs them: a client has no other way.
     let found = all.iter().filter(|tool| runner_of(tool).is_some()).count();
-    assert!(found > 20, "{found} tools are in no list");
+    assert!(found > 20, "{found} tools are not in the usual list");
     Ok(())
 }
 
@@ -313,7 +313,7 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     } in attempts
     {
         let assistant = Assistant::new(&sweep.app, &token);
-        // A tool that no list has is tried as a client reaches it: through the tool that runs it.
+        // A tool that the usual list lacks is tried as a client reaches it: through the tool that runs it.
         let arguments = arguments(sweep.case, &about, &definition)?;
         let told = assistant
             .insist_through(runner_of(&definition), name, arguments)
@@ -349,17 +349,19 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     let token = trusted(&sweep.db, a, &sweep.world.both, needed).await?;
     let assistant = Assistant::new(&sweep.app, &token);
     let arguments = arguments(sweep.case, &sweep.world, &definition)?;
-    if !sweep.is_built {
-        // The sweep of the routes fails on one that is written and still listed as a stub.
-        let told = assistant.insist(name, arguments).await?;
-        ensure!(told.code() == "internal", "it is a stub: {told:?}");
-        return Ok(());
-    }
+    // The way that a client goes, also for what succeeds: its line and its place in the activity are those of
+    // the tool, whatever ran it.
+    let through = runner_of(&definition);
     let reads = definition["annotations"]["readOnlyHint"] == true;
     if !reads {
-        only_says_what_it_would_do(sweep, name, &assistant, &arguments).await?;
+        let asked = async || {
+            assistant
+                .call_through(through, name, arguments.clone())
+                .await
+        };
+        only_says_what_it_would_do(sweep, asked).await?;
     }
-    let told = assistant.insist(name, arguments).await?;
+    let told = assistant.insist_through(through, name, arguments).await?;
     ensure!(told.code() == "done", "it does not succeed: {told:?}");
     let expected = if reads {
         Vec::new()
@@ -377,9 +379,7 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
 /// that commits without asking whether that was approved fails here.
 async fn only_says_what_it_would_do(
     sweep: &Sweep<'_>,
-    name: &str,
-    assistant: &Assistant,
-    arguments: &Value,
+    asked: impl AsyncFn() -> Result<Told>,
 ) -> Result<()> {
     let rows = async || {
         let rows = tenant_rows(&sweep.db, &sweep.world.a).await?;
@@ -388,7 +388,7 @@ async fn only_says_what_it_would_do(
     let before = rows().await?;
     let mut lines = Vec::new();
     for _ in 0..2 {
-        let told = assistant.call(name, arguments.clone()).await?;
+        let told = asked().await?;
         ensure!(
             told.code() == "destination_changed",
             "nobody is asked: {told:?}"

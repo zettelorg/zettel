@@ -22,6 +22,7 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/properties",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-in-space" = json!(true)),
@@ -51,6 +52,7 @@ pub(crate) async fn list_properties(
     path = "/api/workspaces/{workspace_id}/properties",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -83,6 +85,7 @@ pub(crate) async fn create_property(
     path = "/api/workspaces/{workspace_id}/properties/{property_id}",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -121,6 +124,7 @@ pub(crate) async fn change_property(
     path = "/api/workspaces/{workspace_id}/properties/{property_id}",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
@@ -155,6 +159,7 @@ pub(crate) async fn delete_property(
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/restore",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("change")),

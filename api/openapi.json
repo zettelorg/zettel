@@ -18403,6 +18403,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -18471,6 +18472,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-not-built": true,
         "x-token": "read"
       }
     },
@@ -18565,6 +18567,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -18647,6 +18650,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       },
       "patch": {
@@ -18740,6 +18744,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -18834,6 +18839,7 @@
         "x-effect": "read",
         "x-in-space": true,
         "x-level": "view",
+        "x-not-built": true,
         "x-token": "read"
       }
     },
@@ -18907,6 +18913,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-not-built": true,
         "x-token": "read"
       }
     },
@@ -19001,6 +19008,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       },
       "post": {
@@ -19093,6 +19101,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -19195,6 +19204,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -19289,6 +19299,7 @@
         "x-effect": "read",
         "x-in-space": true,
         "x-level": "view",
+        "x-not-built": true,
         "x-token": "read"
       }
     },
@@ -19383,6 +19394,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -19464,6 +19476,7 @@
         "x-audience": "member",
         "x-effect": "destroy",
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "full"
       },
       "patch": {
@@ -19564,6 +19577,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -22631,6 +22645,7 @@
         "x-audience": "member",
         "x-effect": "change",
         "x-level": "full",
+        "x-not-built": true,
         "x-token": "full"
       }
     },
@@ -24165,6 +24180,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-not-built": true,
         "x-token": "read"
       }
     },
@@ -24267,6 +24283,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -26599,6 +26616,7 @@
         ],
         "x-audience": "member",
         "x-in-space": true,
+        "x-not-built": true,
         "x-token": "read"
       },
       "post": {
@@ -26681,6 +26699,7 @@
         ],
         "x-audience": "full_member",
         "x-effect": "add",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -26754,6 +26773,7 @@
         "x-audience": "member",
         "x-effect": "destroy",
         "x-level": "full",
+        "x-not-built": true,
         "x-token": "full"
       },
       "patch": {
@@ -26846,6 +26866,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -26940,6 +26961,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -27021,6 +27043,7 @@
         "x-audience": "member",
         "x-effect": "destroy",
         "x-level": "full",
+        "x-not-built": true,
         "x-token": "full"
       },
       "patch": {
@@ -27121,6 +27144,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -27201,6 +27225,7 @@
         "x-audience": "member",
         "x-effect": "change",
         "x-level": "full",
+        "x-not-built": true,
         "x-token": "full"
       }
     },

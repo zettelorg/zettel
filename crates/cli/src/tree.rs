@@ -9,9 +9,9 @@ use crate::by_hand::{self, INSTEAD};
 use crate::lists::Lists;
 
 /// Whether the route is a command of its own accord: it takes and answers nothing but JSON, and no command
-/// written by hand does more with it.
+/// written by hand does more with it. One that is not built is none: nobody is offered what answers `internal`.
 pub(crate) fn is_ordinary(operation: &Operation) -> bool {
-    if INSTEAD.iter().any(|(id, _)| *id == operation.id.as_str()) {
+    if !operation.is_built || INSTEAD.iter().any(|(id, _)| *id == operation.id.as_str()) {
         return false;
     }
     match (&operation.body, &operation.answer) {

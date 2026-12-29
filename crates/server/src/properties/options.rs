@@ -24,6 +24,7 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -61,6 +62,7 @@ pub(crate) async fn create_option(
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -100,6 +102,7 @@ pub(crate) async fn change_option(
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
     tag = "properties",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),

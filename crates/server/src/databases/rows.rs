@@ -23,6 +23,7 @@ use crate::stub::not_built;
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/search",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-effect" = json!("read")),
@@ -56,6 +57,7 @@ pub(crate) async fn search_rows(
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/count",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-effect" = json!("read")),

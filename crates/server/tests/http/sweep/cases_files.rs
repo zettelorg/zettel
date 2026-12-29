@@ -7,9 +7,6 @@ use super::cases_bodies::{edited_by_members, read_by_all};
 use super::world::Caller;
 use super::{Case, after_the_start, no_body, no_query};
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[];
-
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {

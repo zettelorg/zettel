@@ -15,7 +15,7 @@ use super::{Assistant, Told, message, trusted};
 /// has at all are run by the same tool.
 const FOUND: &str = "restore_page";
 
-/// The names in the list that a client gets first.
+/// The names in the list that a client gets at the address of this assistant: the usual one, if it has no other.
 async fn usual_list(assistant: &Assistant) -> Result<BTreeSet<String>> {
     let answer = assistant.send(message("tools/list", json!({}))).await?;
     let result: Value = answer.json()?;
@@ -92,7 +92,7 @@ async fn find_tools_tells_a_token_the_names_of_what_it_may_use_and_of_nothing_el
     let (db, a, owner) = (&scene.db, &scene.world.a, &scene.world.a.owner);
     let admin = Assistant::new(&scene.app, trusted(db, a, owner, TokenScope::Admin).await?);
     let all = told_to(&admin).await?;
-    ensure!(all.contains("restore_property") && all.contains("search_rows"));
+    ensure!(all.contains("delete_page") && all.contains("list_members"));
 
     let space = scene.pages.team.id;
     let confined = a.space_token(db, owner, TokenScope::Write, space).await?;
@@ -124,6 +124,42 @@ async fn find_tools_tells_a_token_the_names_of_what_it_may_use_and_of_nothing_el
                 );
             }
         }
+    }
+    scene.db.close().await
+}
+
+/// Nobody is offered a route that is not built: it is in no list, `find_tools` does not name it, and neither its
+/// own name nor a tool that runs others reaches it. The catalog says which those are, from the mark on the route.
+#[tokio::test]
+async fn a_route_that_is_not_built_is_offered_to_nobody() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (db, a, owner) = (&scene.db, &scene.world.a, &scene.world.a.owner);
+    let admin = Assistant::new(&scene.app, trusted(db, a, owner, TokenScope::Admin).await?);
+    let mut offered = told_to(&admin).await?;
+    for options in ["", "?tools=all"] {
+        let listed = admin.clone().with_options(options);
+        offered.extend(usual_list(&listed).await?);
+    }
+    let routes = crate::described::catalog()?.operations().iter();
+    for stub in routes.filter(|route| !route.is_built) {
+        let name = stub.id.as_str();
+        ensure!(!offered.contains(name), "{name} is offered");
+        let found = admin.call("find_tools", json!({ "query": name })).await?;
+        let found = found.done()?;
+        let found = found["tools"].as_array().context("no tools")?;
+        ensure!(
+            found.iter().all(|tool| tool["name"] != name),
+            "{name} is found"
+        );
+        for runner in ["run_tool", "run_read_tool"] {
+            let outer = json!({ "name": name, "arguments": {} });
+            let told = admin.call(runner, outer).await?;
+            ensure!(told.code() == "bad_request", "{runner} {name}: {told:?}");
+        }
+        let by_name = admin.call(name, json!({})).await;
+        let refusal = by_name.err().map(|refusal| format!("{refusal:#}"));
+        let is_unknown = refusal.is_some_and(|refusal| refusal.contains("there is no tool"));
+        ensure!(is_unknown, "{name} answers under its own name");
     }
     scene.db.close().await
 }

@@ -109,6 +109,14 @@ fn every_rule_is_enforced() {
             "`x-in-space` cannot be false",
         ),
         (json!({ "x-mcp": "main" }), "`x-mcp` cannot be \"main\""),
+        (
+            json!({ "x-not-built": false }),
+            "`x-not-built` cannot be false",
+        ),
+        (
+            json!({ "x-not-built": true, "x-mcp": "core" }),
+            "`x-mcp: core` is for a route that is a tool",
+        ),
         (json!({ "x-efect": "change" }), "`x-efect` means nothing"),
         (json!({ "x-level": "full" }), "`x-level: full` on a change"),
         (

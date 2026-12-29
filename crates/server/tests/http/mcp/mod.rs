@@ -25,13 +25,13 @@ const VERSION: &str = "2026-07-28";
 /// The tools that find and run others. They are no routes.
 const OF_THE_ENDPOINT: [&str; 3] = ["find_tools", "run_read_tool", "run_tool"];
 
-/// What `Assistant::tools` says of a tool that is in no list, not even in the one of `?tools=all`.
-const IN_NO_LIST: &str = "inNoList";
+/// What `Assistant::tools` says of a tool that the usual list does not have.
+const FOUND: &str = "notInTheUsualList";
 
-/// The tool that runs `definition`, which is how a client reaches a tool that no list has. A tool of a list is
-/// called under its own name.
+/// The tool that runs `definition` for a client with the usual list, which is the only way that such a client
+/// has to a tool that its list lacks. A tool of the list is called under its own name.
 pub(crate) fn runner_of(definition: &Value) -> Option<&'static str> {
-    let is_found = definition[IN_NO_LIST] == true;
+    let is_found = definition[FOUND] == true;
     let reads = definition["annotations"]["readOnlyHint"] == true;
     is_found.then_some(if reads { "run_read_tool" } else { "run_tool" })
 }
@@ -109,20 +109,30 @@ impl Assistant {
         self.insist_through(None, tool, arguments).await
     }
 
-    /// The same for a tool as a client reaches it: under its own name, or through the tool that runs it.
+    /// A call of a tool as a client reaches it: under its own name, or through the tool that runs it.
+    pub(crate) async fn call_through(
+        &self,
+        runner: Option<&str>,
+        tool: &str,
+        arguments: Value,
+    ) -> Result<Told> {
+        match runner {
+            None => self.call(tool, arguments).await,
+            Some(runner) => {
+                let outer = json!({ "name": tool, "arguments": arguments });
+                self.call(runner, outer).await
+            }
+        }
+    }
+
+    /// The same as [`Assistant::insist`] for a tool as a client reaches it.
     pub(crate) async fn insist_through(
         &self,
         runner: Option<&str>,
         tool: &str,
         mut arguments: Value,
     ) -> Result<Told> {
-        let call = async |arguments: Value| match runner {
-            None => self.call(tool, arguments).await,
-            Some(runner) => {
-                let outer = json!({ "name": tool, "arguments": arguments });
-                self.call(runner, outer).await
-            }
-        };
+        let call = async |arguments: Value| self.call_through(runner, tool, arguments).await;
         let first = call(arguments.clone()).await?;
         match &first {
             Told::Refused(error) if first.code() == "destination_changed" => {
@@ -134,14 +144,21 @@ impl Assistant {
         }
     }
 
-    /// The definitions of all tools that this token is offered. The list has many of them in short, and some are in
-    /// no list, so this asks for them and for their arguments as a model does.
-    pub(crate) async fn tools(&self) -> Result<Vec<Value>> {
-        let all = self.clone().with_options("?tools=all");
-        let answer = all.send(message("tools/list", json!({}))).await?;
+    /// What `tools/list` answers at the address with these options.
+    async fn list(&self, options: &'static str) -> Result<Vec<Value>> {
+        let there = self.clone().with_options(options);
+        let answer = there.send(message("tools/list", json!({}))).await?;
         let mut result: Value = answer.json()?;
         let tools = result["result"]["tools"].as_array_mut();
-        let mut tools = std::mem::take(tools.context("no list")?);
+        Ok(std::mem::take(tools.context("no list")?))
+    }
+
+    /// The definitions of all tools that this token is offered. The list has many of them in short, and some are in
+    /// no list, so this asks for them and for their arguments as a model does. Each says whether the usual list
+    /// has it.
+    pub(crate) async fn tools(&self) -> Result<Vec<Value>> {
+        let usual = self.list("").await?;
+        let mut tools = self.list("?tools=all").await?;
         // Those of the endpoint itself are no routes.
         tools.retain(|tool| !OF_THE_ENDPOINT.iter().any(|name| tool["name"] == *name));
         // Whoever finds nothing is told the names of all that the token may use.
@@ -152,9 +169,13 @@ impl Assistant {
         let named = named.values().filter_map(Value::as_array).flatten();
         let unlisted: Vec<Value> = named
             .filter(|name| !tools.iter().any(|tool| tool["name"] == **name))
-            .map(|name| json!({ "name": name, IN_NO_LIST: true }))
+            .map(|name| json!({ "name": name }))
             .collect();
         tools.extend(unlisted);
+        for tool in &mut tools {
+            let is_usual = usual.iter().any(|usual| usual["name"] == tool["name"]);
+            tool[FOUND] = (!is_usual).into();
+        }
         for some in tools.chunks_mut(5) {
             let names: Vec<_> = some.iter().filter_map(|it| it["name"].as_str()).collect();
             let query = json!({ "query": names.join(" ") });

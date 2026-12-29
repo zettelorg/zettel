@@ -29,6 +29,7 @@ fn a_route_is_described_completely() {
     assert_eq!((found.effect, found.level), (Effect::Change, None));
     assert_eq!((found.status, found.refusals), (200, [404, 409].into()));
     assert!(!found.in_space);
+    assert!(found.is_built);
     assert_eq!(found.tool, Exposure::Listed);
     assert!(matches!(&found.body, Body::Json(schema) if schema.name() == "PageEdit"));
     assert!(matches!(&found.answer, Answer::Json(Shape::One(schema)) if schema.name() == "Page"));
@@ -347,9 +348,21 @@ fn how_a_route_is_a_tool_follows_from_it() {
             json!({ "responses": { "200": { "description": "", "content": bytes } } }),
             off(Reason::Bytes),
         ),
+        (json!({ "x-not-built": true }), off(Reason::NotBuilt)),
+        // Whatever else it is: nobody is offered what does nothing yet.
+        (
+            json!({ "x-not-built": true, "x-effect": "destroy" }),
+            off(Reason::NotBuilt),
+        ),
+        (
+            json!({ "x-not-built": true, "x-token": "none" }),
+            off(Reason::NotBuilt),
+        ),
     ] {
         assert_eq!(tool(changes.clone()), want, "{changes}");
     }
+    let stub = only(ROUTE, with(good(), &json!({ "x-not-built": true })));
+    assert!(!stub.is_built);
 }
 
 /// Each change to a good route, and the only thing that is said about it.

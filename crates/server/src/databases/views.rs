@@ -22,6 +22,7 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/views",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -57,6 +58,7 @@ pub(crate) async fn create_view(
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -95,6 +97,7 @@ pub(crate) async fn change_view(
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),

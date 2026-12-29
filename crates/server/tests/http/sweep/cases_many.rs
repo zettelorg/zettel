@@ -8,12 +8,6 @@ use super::cases_rows::read_by_all;
 use super::world::Caller;
 use super::{Case, no_body, no_query};
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows",
-    "GET /api/workspaces/{workspace_id}/databases/{page_id}/csv",
-];
-
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {

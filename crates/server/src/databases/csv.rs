@@ -29,6 +29,7 @@ pub(crate) struct OfView {
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/csv",
     tag = "databases",
     extensions(
+        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),

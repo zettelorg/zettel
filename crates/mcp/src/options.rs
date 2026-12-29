@@ -15,7 +15,8 @@ pub enum Shown {
     #[default]
     Core,
     /// `all`: every one under its own name, for clients that load the definition of a tool only when they need it.
-    /// The tools of a few areas are in no list (`definition::is_only_found`), and the two that run others run them.
+    /// The tools of a few areas are in no list (`definition::is_listed`), and the two that run others run those
+    /// and nothing that this list has.
     All,
 }
 
