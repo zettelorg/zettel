@@ -5,6 +5,8 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+import { httpClients } from "./tooling/http-clients.js";
+
 /** The one module that may assert a type. It turns untyped input into wire types. */
 const BOUNDARY = "src/api/boundary.ts";
 /** The one module that may use the network, and the boundary's `responseBody`. */
@@ -19,43 +21,6 @@ const DESKTOP = "src/lib/desktop.ts";
 const USE_API_CLIENT = `Talk to the server through ${CLIENT} only.`;
 const networkApis = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"];
 
-/** Packages that send requests. A list can only name the known ones. */
-const httpClients = [
-  "@apollo/client",
-  "@microsoft/fetch-event-source",
-  "@trpc/client",
-  "axios",
-  "cross-fetch",
-  "eventsource",
-  "got",
-  "graphql-request",
-  "http",
-  "https",
-  "isomorphic-fetch",
-  "isomorphic-unfetch",
-  "isomorphic-ws",
-  "jquery",
-  "ky",
-  "needle",
-  "node-fetch",
-  "node:http",
-  "node:https",
-  "ofetch",
-  "openapi-fetch",
-  "openapi-react-query",
-  "partysocket",
-  "reconnecting-websocket",
-  "redaxios",
-  "request",
-  "socket.io-client",
-  "superagent",
-  "undici",
-  "unfetch",
-  "urql",
-  "whatwg-fetch",
-  "wretch",
-  "ws",
-];
 /** Each package, and whatever it exports below its name. */
 const httpClient = `^(?:${httpClients.join("|").replaceAll(".", "\\.")})(?:$|/)`;
 
