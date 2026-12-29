@@ -2,8 +2,11 @@
 
 use anyhow::{Context as _, Result, ensure};
 use futures_util::future::try_join_all;
+use reqwest::StatusCode;
 use serde_json::json;
-use zettel_api::{Block, TokenScope, WorkspaceRole, WriteBody, WrittenBody};
+use zettel_api::{
+    ApiErrorBody, ApiErrorCode, Block, TokenScope, WorkspaceRole, WriteBody, WrittenBody,
+};
 use zettel_e2e::{Stage, until};
 
 use super::{MOST, MOST_MORE, as_in_the_image, peak, settled};
@@ -28,6 +31,14 @@ enum Got {
     ComeBack,
 }
 
+/// What a server says that has too much to do at this moment. The last one is what a slow machine says while all
+/// connections to the database are in use.
+const COME_BACK: [ApiErrorCode; 3] = [
+    ApiErrorCode::PageBusy,
+    ApiErrorCode::RateLimited,
+    ApiErrorCode::Unavailable,
+];
+
 /// Has a program with this token call a tool, and takes the answer as it comes: an assistant would make so much of
 /// it that this test would be the one that takes the memory.
 async fn call(stage: &Stage, token: &str, call: &serde_json::Value) -> Result<(Got, usize)> {
@@ -37,16 +48,61 @@ async fn call(stage: &Stage, token: &str, call: &serde_json::Value) -> Result<(G
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", "2025-11-25")
         .json(call);
-    let answer = request.send().await?.error_for_status()?.bytes().await?;
-    if answer.ends_with(br#""isError":false}}"#) {
+    let answer = request.send().await?;
+    let status = answer.status();
+    understood(status, &answer.bytes().await?)
+}
+
+/// What an answer of the endpoint says. A refusal comes from one of two places, and says the same in both: the
+/// endpoint itself, which asks the database whose the token is before it knows of any tool, refuses as every route
+/// does, and a tool passes on what its route said.
+fn understood(status: StatusCode, answer: &[u8]) -> Result<(Got, usize)> {
+    if status.is_success() && answer.ends_with(br#""isError":false}}"#) {
         return Ok((Got::Page, answer.len()));
     }
-    let refusal: serde_json::Value = serde_json::from_slice(&answer)?;
-    let code = &refusal["result"]["structuredContent"]["code"];
-    // The last one is what a slow machine says while all connections to the database are in use.
-    let come_back = ["page_busy", "rate_limited", "unavailable"];
-    ensure!(come_back.iter().any(|it| *code == *it), "{refusal}");
+    let said: serde_json::Value = serde_json::from_slice(answer)
+        .with_context(|| format!("{status}: {}", String::from_utf8_lossy(answer)))?;
+    let refusal = if status.is_success() {
+        &said["result"]["structuredContent"]
+    } else {
+        &said
+    };
+    let code: ApiErrorCode = serde_json::from_value(refusal["code"].clone())
+        .with_context(|| format!("{status}: {said}"))?;
+    ensure!(COME_BACK.contains(&code), "{status}: {said}");
     Ok((Got::ComeBack, 0))
+}
+
+/// A server that has no connection to the database left says so at the endpoint as well as inside a tool, and
+/// whoever is refused for another reason does not come back.
+#[test]
+fn a_refusal_to_come_back_after_is_one_wherever_it_is_said() -> Result<()> {
+    let refusal = |code| ApiErrorBody {
+        code,
+        message: "why".to_owned(),
+        field: None,
+        made: None,
+    };
+    let at_the_endpoint = |code| anyhow::Ok(serde_json::to_vec(&refusal(code))?);
+    let in_a_tool = |code| {
+        let told = json!({ "jsonrpc": "2.0", "id": 1,
+                           "result": { "structuredContent": refusal(code), "isError": true } });
+        anyhow::Ok(serde_json::to_vec(&told)?)
+    };
+    for code in COME_BACK {
+        let status = StatusCode::SERVICE_UNAVAILABLE;
+        let got = understood(status, &at_the_endpoint(code)?)?;
+        assert_eq!(got, (Got::ComeBack, 0), "{code:?} at the endpoint");
+        let got = understood(StatusCode::OK, &in_a_tool(code)?)?;
+        assert_eq!(got, (Got::ComeBack, 0), "{code:?} in a tool");
+    }
+    let forbidden = ApiErrorCode::Forbidden;
+    assert!(understood(StatusCode::FORBIDDEN, &at_the_endpoint(forbidden)?).is_err());
+    assert!(understood(StatusCode::OK, &in_a_tool(forbidden)?).is_err());
+    assert!(understood(StatusCode::BAD_GATEWAY, b"no answer").is_err());
+    let page = br#"{"result":{"content":[],"isError":false}}"#;
+    assert_eq!(understood(StatusCode::OK, page)?, (Got::Page, page.len()));
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
