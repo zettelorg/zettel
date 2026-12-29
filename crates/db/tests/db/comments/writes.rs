@@ -4,7 +4,7 @@ use anyhow::Result;
 use zettel_api::{
     ApiErrorCode, CommentId, PageId, ThreadAnchor, ThreadId, ThreadState, ThreadStatus, TokenScope,
 };
-use zettel_db::Scope;
+use zettel_db::{Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::CommentWorld;
 
 use super::{author, body, commented, count, new, page_to_view, program, shown, text_of};
@@ -27,7 +27,10 @@ async fn a_thread_begins_with_a_comment_and_is_answered() -> Result<()> {
 
     let boots = new("Bring boots.")?;
     let thread = db.create_thread(&stage.guest, page, &boots).await?;
-    assert_eq!(announced(&mut signals)?, told);
+    // Whoever made the page hears of the thread, and whoever wrote in it of the answer.
+    let inbox =
+        |of: &zettel_test_support::fixtures::Actor| WorkspaceSignal::InboxChanged(vec![of.id]);
+    assert_eq!(announced(&mut signals)?, [inbox(&a.owner), told[0].clone()]);
     assert_eq!(
         (thread.page_id, &thread.anchor),
         (page, &ThreadAnchor::Page)
@@ -42,7 +45,7 @@ async fn a_thread_begins_with_a_comment_and_is_answered() -> Result<()> {
     let map = body("And a map.")?;
     let answer = db.add_comment(&stage.member, (page, thread.id), &map);
     let answer = answer.await?;
-    assert_eq!(announced(&mut signals)?, told);
+    assert_eq!(announced(&mut signals)?, [inbox(&a.guest), told[0].clone()]);
     assert_eq!(author(&answer), Some(a.member.id));
     let whole = db.thread(&stage.owner, (page, thread.id), None).await?;
     assert_eq!(whole.thread.replies, 1);

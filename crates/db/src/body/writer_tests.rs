@@ -1,49 +1,19 @@
-//! Two servers on one database, and one that loses its lock. The database is the same for all of them, so
-//! each of these starts its own servers.
+//! Two servers on one database, and what the old one may still write. The database is the same for all of
+//! them, so each of these starts its own servers. What becomes of the lock itself is in `lock_tests.rs`.
 
 use std::pin::pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use tokio::time::timeout;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
-use zettel_test_support::{Proxy, TestDb, until, until_equal};
+use zettel_test_support::{TestDb, until};
 
 use super::*;
+use crate::body::lock::tests::{AsAServer, SHORT, end_the_lock, take_back};
+use crate::body::{TakenBack, known_migrations};
 
 const A_MOMENT: Duration = Duration::from_millis(300);
-
-/// For somebody who is not going to get the lock.
-const SHORT: Patience = Patience {
-    limit: Duration::from_millis(400),
-    say: Duration::from_millis(100),
-    ask: Duration::from_millis(50),
-};
-
-/// Ends the sessions that hold the lock, without telling anybody.
-async fn end_the_lock(db: &TestDb) -> Result<()> {
-    let ended = db
-        .run(
-            "SELECT pg_terminate_backend(l.pid, 5000) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
-              WHERE l.locktype = 'advisory' AND l.granted AND d.datname = current_database()",
-            &[],
-        )
-        .await?;
-    assert_eq!(ended, 1, "one server has it");
-    Ok(())
-}
-
-/// Asks until the database answers. On a busy machine that can take longer than one try waits.
-async fn take_back(lock: &mut ServerLock, writer: &Writer) -> Result<TakenBack> {
-    let mut error = None;
-    for _ in 0..10 {
-        match lock.take_back(writer).await {
-            Ok(taken) => return Ok(taken),
-            Err(late) => error = Some(late),
-        }
-    }
-    Err(error.context("it was not asked")?.into())
-}
 
 async fn may_write(started: &Started, writer: &Writer) -> Result<(), DbError> {
     let mut tx = started.db.body_pool.begin().await?;
@@ -296,121 +266,6 @@ async fn a_new_server_that_waits_undoes_nobodys_work() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_lock_whose_connection_broke_is_taken_back() -> Result<()> {
-    let test_db = TestDb::new().await?;
-    let Started {
-        db,
-        mut lock,
-        writer,
-    } = start(&test_db.url()).await?;
-    lock.check().await?;
-    end_the_lock(&test_db).await?;
-    assert!(matches!(lock.check().await, Err(DbError::Unavailable(_))));
-    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Yes);
-    lock.check().await?;
-    let refused = start_with(&test_db.url(), SHORT).await;
-    assert!(refused.is_err(), "nobody has the lock");
-    db.close().await;
-    test_db.close().await
-}
-
-/// As when a new server has just started and has not stored its epoch yet, or an old one is about to stop.
-#[tokio::test]
-async fn a_lock_that_somebody_else_has_is_not_held() -> Result<()> {
-    let test_db = TestDb::new().await?;
-    let Started {
-        db,
-        mut lock,
-        writer,
-    } = start(&test_db.url()).await?;
-    end_the_lock(&test_db).await?;
-    let mut other = test_db.pool().acquire().await?;
-    assert!(try_lock(&mut other).await?);
-    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Held);
-    // This connection is alive, and that says nothing.
-    assert!(matches!(lock.check().await, Err(DbError::Unavailable(_))));
-    sqlx::query("SELECT pg_advisory_unlock_all()")
-        .execute(&mut *other)
-        .await?;
-    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Yes);
-    db.close().await;
-    drop(other);
-    test_db.close().await
-}
-
-#[tokio::test]
-async fn a_server_that_was_replaced_hears_so_whoever_has_the_lock() -> Result<()> {
-    let test_db = TestDb::new().await?;
-    let Started {
-        db,
-        mut lock,
-        writer,
-    } = start(&test_db.url()).await?;
-    end_the_lock(&test_db).await?;
-    let new = start(&test_db.url()).await?;
-    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Replaced);
-    new.db.close().await;
-    drop(new.lock);
-    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Replaced);
-    db.close().await;
-    test_db.close().await
-}
-
-/// The network fails for a while without closing anything. Postgres still counts the old connection, and
-/// gives the lock to nobody else, not even to this server.
-#[tokio::test]
-async fn a_lock_behind_a_silent_connection_is_missed_and_not_given_away() -> Result<()> {
-    let test_db = TestDb::new().await?;
-    let proxy = Proxy::start(&test_db).await?;
-    let Started {
-        db,
-        mut lock,
-        writer,
-    } = start(&proxy.url()).await?;
-    proxy.silence();
-    assert!(matches!(lock.check().await, Err(DbError::Unavailable(_))));
-    let taken = take_back(&mut lock, &writer).await?;
-    assert_ne!(taken, TakenBack::Replaced);
-    // By now Postgres has heard that the old connection is closed.
-    if taken != TakenBack::Yes {
-        until_equal("it is taken back", &TakenBack::Yes, async || {
-            take_back(&mut lock, &writer).await
-        })
-        .await?;
-    }
-    db.close().await;
-    test_db.close().await
-}
-
-/// Or a server whose machine has lost its power would keep the next one from starting for two hours. And after
-/// a crash of Postgres the server that was replaced would be the one that may write.
-#[tokio::test]
-async fn the_connection_of_the_lock_has_its_settings() -> Result<()> {
-    let test_db = TestDb::new().await?;
-    let mut started = start(&test_db.url()).await?;
-    for (name, wanted) in [
-        ("tcp_keepalives_idle", "5"),
-        ("tcp_keepalives_interval", "5"),
-        ("tcp_keepalives_count", "3"),
-        ("tcp_user_timeout", "20000"),
-        ("synchronous_commit", "on"),
-    ] {
-        let set: String = sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
-            .bind(name)
-            .fetch_one(&mut started.lock.conn)
-            .await?;
-        assert_eq!(set, wanted, "{name}");
-    }
-    let shown = format!("{started:?}");
-    assert!(
-        !shown.contains("tcp_keepalives"),
-        "the options have the password: {shown}"
-    );
-    started.db.close().await;
-    test_db.close().await
-}
-
-#[tokio::test]
 async fn pages_of_a_newer_server_are_damaged_only_until_one_knows_them() -> Result<()> {
     let test_db = TestDb::new().await?;
     let world = World::create(&test_db).await?;
@@ -445,5 +300,186 @@ async fn pages_of_a_newer_server_are_damaged_only_until_one_knows_them() -> Resu
         "{damages:?}"
     );
     started.db.close().await;
+    test_db.close().await
+}
+
+/// A database of the version before this one, for which a start or `zettel migrate` has something to do, and
+/// how many migrations this version has.
+async fn of_the_version_before() -> Result<(TestDb, usize)> {
+    let known = known_migrations();
+    let [.., (before, _), _] = &known[..] else {
+        anyhow::bail!("there is no version before this one");
+    };
+    Ok((TestDb::left_at(Some(*before)).await?, known.len()))
+}
+
+/// How many migrations are applied, and which start may write.
+async fn tables_and_writer(db: &TestDb) -> Result<Vec<Option<String>>> {
+    db.texts(
+        "SELECT (SELECT count(*) FROM _sqlx_migrations) || ' applied, and may write: ' ||
+                coalesce((SELECT epoch::text FROM server_writer), 'nobody')",
+        &[],
+    )
+    .await
+}
+
+fn is_up_to_date(found: &[Option<String>], known: usize) -> bool {
+    let begins = format!("{known} applied, and may write: ");
+    let found = found.first().and_then(Option::as_deref);
+    found.is_some_and(|found| found.starts_with(&begins) && !found.ends_with("nobody"))
+}
+
+/// The words are in the reference, where somebody looks who has just read them.
+#[tokio::test]
+async fn beside_a_server_migrate_changes_nothing_and_says_what_to_do() -> Result<()> {
+    let (test_db, known) = of_the_version_before().await?;
+    let before = tables_and_writer(&test_db).await?;
+    let server = AsAServer::on(&test_db).await?;
+    let refused = migrate_with(&test_db.url(), SHORT).await.err();
+    let refused = format!("{:#}", refused.context("it went on beside a server")?);
+    assert!(refused.contains("a Zettel server is running"), "{refused}");
+    let reference = include_str!("../../../../docs/configuration.md");
+    let printed = format!("Error: {refused}\n");
+    assert!(reference.contains(&printed), "{refused}");
+    // So is how long it waits, which is the number that it waits.
+    let waits = format!("up to {} seconds", PATIENCE.limit.as_secs());
+    assert!(reference.contains(&waits), "{waits}");
+    assert_eq!(tables_and_writer(&test_db).await?, before);
+
+    server.stop().await?;
+    migrate_with(&test_db.url(), SHORT).await?;
+    let after = tables_and_writer(&test_db).await?;
+    assert!(is_up_to_date(&after, known), "{after:?}");
+    // It has let go of the lock, so a server can start.
+    AsAServer::on(&test_db).await?.stop().await?;
+    test_db.close().await
+}
+
+/// The sessions that have asked for the lock of the server last, but for `$1`.
+const ASKING: &str = "SELECT 'asks' FROM pg_stat_activity
+                       WHERE datname = current_database() AND pid::text <> $1
+                         AND query LIKE 'SELECT pg_try_advisory_lock%'";
+
+/// As after `docker compose stop`, or after scaling to zero, while the old server is still ending.
+#[tokio::test]
+async fn migrate_waits_for_a_server_that_is_stopping() -> Result<()> {
+    let (test_db, known) = of_the_version_before().await?;
+    let before = tables_and_writer(&test_db).await?;
+    let mut server = AsAServer::on(&test_db).await?;
+    let session = server.session().await?;
+    let url = test_db.url();
+    let mut migrating = pin!(migrate(&url));
+    let asked = until("it has asked for the lock", async || {
+        Ok(!test_db.texts(ASKING, &[&session]).await?.is_empty())
+    });
+    tokio::select! {
+        migrated = &mut migrating => anyhow::bail!("it did not wait: {migrated:?}"),
+        asked = asked => asked?,
+    }
+    assert_eq!(tables_and_writer(&test_db).await?, before);
+    server.stop().await?;
+    migrating.await?;
+    let after = tables_and_writer(&test_db).await?;
+    assert!(is_up_to_date(&after, known), "{after:?}");
+    test_db.close().await
+}
+
+/// A server of the version before, on a database that it has left as it found it: it has the lock, and may write.
+async fn a_server_of_the_version_before(test_db: &TestDb) -> Result<Started> {
+    let url = test_db.url();
+    let options = read_url(&url)?;
+    let waiting = Waiting::connect(&url, &options).await?;
+    let db = connect_pools(options).await?;
+    let began = Instant::now();
+    let own = {
+        let mut other = db.body_pool.acquire().await?;
+        waiting.own_session(&mut other).await?
+    };
+    let mut lock = own.take(began, SHORT, Asks::Server).await?;
+    let writer = new_epoch(lock.conn(), began, SHORT).await?;
+    Ok(Started { db, lock, writer })
+}
+
+/// A server can have lost its lock without knowing it. `zettel migrate` shuts it out before the tables change,
+/// as a server that starts does, and it hears so when it asks.
+///
+/// The old server asks for its right to write in `server_writer` while the newest migration has run and waits
+/// to be stored. So this needs a newest migration that leaves `server_writer` alone: one that alters it holds
+/// that table, and the old server is told that the database is busy and never that it is shut out. When such a
+/// migration comes, leave this database one migration earlier (`of_the_version_before`), or wait for the old
+/// server to be shut out only after the migrations are stored.
+#[tokio::test]
+async fn migrate_shuts_out_a_server_that_has_lost_its_lock_before_the_tables_change() -> Result<()>
+{
+    let (test_db, known) = of_the_version_before().await?;
+    let mut old = a_server_of_the_version_before(&test_db).await?;
+    may_write(&old, &old.writer).await?;
+    end_the_lock(&test_db).await?;
+    // A migration is stored together with the line that says so. That line has to wait here, so no table
+    // has changed yet for anybody else.
+    let mut held = test_db.pool().begin().await?;
+    sqlx::query("LOCK TABLE _sqlx_migrations IN EXCLUSIVE MODE")
+        .execute(&mut *held)
+        .await?;
+    let url = test_db.url();
+    let mut migrating = pin!(migrate(&url));
+    let shut_out = until("the old server is shut out", async || {
+        Ok(is_fenced(&may_write(&old, &old.writer).await))
+    });
+    tokio::select! {
+        migrated = &mut migrating => anyhow::bail!("it did not wait: {migrated:?}"),
+        shut_out = shut_out => shut_out?,
+    }
+    let applied = "SELECT count(*)::text FROM _sqlx_migrations";
+    let applied = test_db.texts(applied, &[]).await?;
+    assert_eq!(applied, [Some((known - 1).to_string())]);
+    held.rollback().await?;
+    migrating.await?;
+    let after = tables_and_writer(&test_db).await?;
+    assert!(is_up_to_date(&after, known), "{after:?}");
+    let taken = take_back(&mut old.lock, &old.writer).await?;
+    assert_eq!(taken, TakenBack::Replaced);
+    old.db.close().await;
+    test_db.close().await
+}
+
+/// Where nothing is to apply, the tables do not change, so nobody has to be shut out. A backup that is brought
+/// to a database of its own to be looked at stays the backup: no row of it is another one afterwards.
+#[tokio::test]
+async fn migrate_changes_no_row_of_a_database_that_is_up_to_date() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let Started { db, lock, .. } = start(&test_db.url()).await?;
+    db.close().await;
+    drop(lock);
+    let before = tables_and_writer(&test_db).await?;
+    assert!(
+        is_up_to_date(&before, known_migrations().len()),
+        "{before:?}"
+    );
+    let started_at = "SELECT started_at::text FROM server_writer";
+    let begun = test_db.texts(started_at, &[]).await?;
+    migrate(&test_db.url()).await?;
+    assert_eq!(tables_and_writer(&test_db).await?, before);
+    assert_eq!(test_db.texts(started_at, &[]).await?, begun);
+    test_db.close().await
+}
+
+/// Tables of a later version are not these. It leaves all of them as they are, also where one of its own
+/// migrations is missing among them, and says what `zettel verify` says of such a database.
+#[tokio::test]
+async fn migrate_leaves_tables_of_a_later_version_alone() -> Result<()> {
+    let (test_db, _) = of_the_version_before().await?;
+    let later =
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 VALUES (99991231000000, 'from the future', TRUE, '', 0)";
+    test_db.run(later, &[]).await?;
+    let before = tables_and_writer(&test_db).await?;
+    let refused = migrate_with(&test_db.url(), SHORT).await.err();
+    let refused = format!("{:#}", refused.context("it took them for its own")?);
+    assert!(refused.contains("newer version of Zettel"), "{refused}");
+    let reference = include_str!("../../../../docs/configuration.md");
+    let printed = format!("Error: {refused}\n");
+    assert!(reference.contains(&printed), "{refused}");
+    assert_eq!(tables_and_writer(&test_db).await?, before);
     test_db.close().await
 }

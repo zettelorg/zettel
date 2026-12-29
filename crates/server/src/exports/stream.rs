@@ -18,6 +18,7 @@ use zettel_export::{Archive, Closing, FilePlace, Place};
 
 use super::page::{self, Read};
 use super::room::{Kept, Turn};
+use super::threads::{Threads, Whole};
 use crate::app_error::AppError;
 use crate::content::Claim;
 use crate::{ApiError, AppState, Lane};
@@ -65,6 +66,8 @@ pub(super) struct Export {
 enum Step {
     /// The page with this number in the plan is next.
     Pages(usize),
+    /// The threads of comments on the page that was written, and then its files.
+    Threads(Threads, Files),
     /// The files of the page before that one.
     Files(Files),
     /// What an archive ends with.
@@ -138,6 +141,7 @@ impl Export {
             self.claim = None;
             match self.step {
                 Step::Pages(number) => self.page(number).await?,
+                Step::Threads(..) => self.thread().await?,
                 Step::Files(_) => self.file().await?,
                 Step::Closing => self.close().await?,
                 Step::Done => return Ok(None),
@@ -233,20 +237,45 @@ impl Export {
             access,
             data,
             claim,
+            threads,
         } = read;
         self.claim = claim;
         self.page = Some((place, access));
         let written = self.on_processor(move |archive| archive.page(place, data));
         let files = written.await?.map_err(fault)?;
         self.state.read_counts().add_exported(&self.scope);
-        if !files.is_empty() {
-            self.step = Step::Files(Files {
-                then: number + 1,
-                waiting: files.into(),
-                open: None,
-            });
+        let files = Files {
+            then: number + 1,
+            waiting: files.into(),
+            open: None,
+        };
+        match threads {
+            Some(threads) => self.step = Step::Threads(threads, files),
+            None if files.waiting.is_empty() => {}
+            None => self.step = Step::Files(files),
         }
         Ok(())
+    }
+
+    /// Reads the next thread of the page and writes it, or ends the file that has them.
+    async fn thread(&mut self) -> Result<(), AppError> {
+        let (Step::Threads(threads, _), Some((_, page))) = (&mut self.step, &self.page) else {
+            return Err(lost());
+        };
+        let next = threads.next(self.state.db(), page).await?;
+        let Some(Whole { thread, people }) = next else {
+            self.archive()?.threads_end().map_err(fault)?;
+            let Step::Threads(_, files) = std::mem::replace(&mut self.step, Step::Closing) else {
+                return Err(lost());
+            };
+            self.step = Step::Files(files);
+            return Ok(());
+        };
+        let written = self.on_processor(move |archive| {
+            archive.name(people);
+            archive.thread(&thread)
+        });
+        written.await?.map_err(fault)
     }
 
     /// Writes the next piece of a file, or begins the next file.

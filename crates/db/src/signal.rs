@@ -65,6 +65,9 @@ pub enum WorkspaceSignal {
     /// as `Pages`, and less often: with 200 pages being typed in, this comes many times a second.
     BodyProjected(PageId),
     FavoritesChanged(UserId),
+    /// What these people were told in the workspace is different. Each of them can read the page that it is
+    /// about, and nobody else hears of it. It says no page: where something happened is not for a signal.
+    InboxChanged(Vec<UserId>),
     /// A tag was made, changed or deleted. Holds the lists of the pages that it is on, or was: whoever does not
     /// know all tags is told only if they can read one of them. The pages are in `Pages` only if somebody puts
     /// a tag on them or takes it off, not if the tag is deleted: there may be a hundred thousand.

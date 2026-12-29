@@ -1,10 +1,11 @@
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+
+import { buildOf } from "./scripts/build-id.ts";
 
 /**
  * `vite build` writes `dist/`, which `zettel-server` embeds with rust-embed when
@@ -16,22 +17,6 @@ import { defineConfig } from "vitest/config";
 const apiTarget = process.env["ZETTEL_API_URL"] ?? "http://127.0.0.1:8080";
 
 /**
- * One text per state of the sources, the same on every machine: the UI drops what an earlier build
- * saved in the browser (`src/lib/build.ts`), since any change may have changed what it means.
- */
-function buildOf(): string {
-  const root = fileURLToPath(new URL(".", import.meta.url));
-  const sources = readdirSync(`${root}src`, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => `${entry.parentPath}/${entry.name}`.slice(root.length));
-  const hash = createHash("sha256");
-  for (const file of ["package.json", "pnpm-lock.yaml", ...sources.sort()]) {
-    hash.update(file).update(readFileSync(`${root}${file}`));
-  }
-  return hash.digest("hex").slice(0, 16);
-}
-
-/**
  * In the place of ProseMirror's history, which the editor does not have, and which one import of
  * `@tiptap/core` would bring into its first file: see the module itself.
  */
@@ -40,10 +25,44 @@ const noHistory = fileURLToPath(new URL("src/editor/noHistory.ts", import.meta.u
 /** In the place of two modules of Yjs' library, for the same reason: see the module itself. */
 const plainLib0 = fileURLToPath(new URL("src/editor/plainLib0.ts", import.meta.url));
 
+/**
+ * What the first file holds besides the entry and all that it imports: what every form and every
+ * notice is drawn with, with all that those import. No line of the entry asks for them, but each
+ * screen that somebody sees first has a form or a notice, and apart they would be a few small files
+ * more for each: the quick note has a cap of its own that says so (`scripts/bundle-size.ts`).
+ */
+const inFirstToo = [
+  "/src/ui/tones.ts",
+  "/@base-ui/utils/useId.mjs",
+  "/@base-ui/react/internals/useOpenChangeComplete.mjs",
+  "/@base-ui/react/internals/resolveRenderedId.mjs",
+  "/@base-ui/react/internals/createBaseUIEventDetails.mjs",
+  "/@base-ui/react/internals/reason-parts.mjs",
+];
+
+/** The ones that no module of the build was. A library that renames a file leaves one here. */
+const notInFirst = new Set(inFirstToo);
+
+function isInFirst(id: string): boolean {
+  const named = inFirstToo.find((file) => id.endsWith(file));
+  if (named !== undefined) notInFirst.delete(named);
+  return named !== undefined || id.endsWith("/src/main.tsx");
+}
+
+/** Stops a build in which a name of `inFirstToo` is nobody's any more. */
+const firstFile: Plugin = {
+  name: "zettel:first-file",
+  apply: "build",
+  generateBundle() {
+    if (notInFirst.size === 0) return;
+    this.error(`vite.config.ts: no module of the build is ${[...notInFirst].join(" or ")}`);
+  },
+};
+
 export default defineConfig({
   base: "/",
   define: { __ZETTEL_BUILD__: JSON.stringify(buildOf()) },
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), firstFile],
   resolve: {
     alias: {
       // The same alias as `paths` in tsconfig.app.json.
@@ -75,10 +94,10 @@ export default defineConfig({
     // No `data:` URLs: the server's Content-Security-Policy refuses them for fonts.
     assetsInlineLimit: 0,
     rolldownOptions: {
-      // The entry and all that it imports are one file. Left to itself the bundler cuts them into
+      // The entry and all that it imports are one file, `inFirstToo` with them. Left to itself the bundler cuts them into
       // as many as there are sets of screens that share a part of them, and cuts anew with every
       // screen that is added: each cut is another request, and bytes that compress worse apart.
-      output: { codeSplitting: { groups: [{ name: "first", test: /\/src\/main\.tsx$/ }] } },
+      output: { codeSplitting: { groups: [{ name: "first", test: isInFirst }] } },
     },
   },
   test: {

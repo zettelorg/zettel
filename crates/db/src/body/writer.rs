@@ -1,49 +1,18 @@
 //! Which server may write bodies, and starting one.
 
-use std::fmt;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail};
-use sqlx::postgres::PgConnectOptions;
+use anyhow::{Context as _, bail};
 use sqlx::{Connection as _, PgConnection, PgExecutor};
 use tokio::time::Instant;
 use uuid::Uuid;
 use zettel_collab::WriterEpoch;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::sessions::require_sessions;
-use crate::connect::{
-    SIGN_OF_LIFE, connect_first, connect_pools, migrate, read_url, refuse_old_server,
-};
+use super::lock::{Asks, PATIENCE, Patience, ServerLock, Waiting};
+use crate::connect::{NEWER, Tables, connect_one, connect_pools, read_url};
 use crate::error::is_locked;
 use crate::{Db, DbError};
-
-/// "ZETTEL". The key is per database.
-const LOCK: i64 = 99_253_814_052_172;
-
-/// How long a new server waits for the one before it to end, and how often it says so.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Patience {
-    pub(super) limit: Duration,
-    pub(super) say: Duration,
-    pub(super) ask: Duration,
-}
-
-const PATIENCE: Patience = Patience {
-    limit: Duration::from_secs(30),
-    say: Duration::from_secs(5),
-    ask: Duration::from_millis(250),
-};
-
-/// Has Postgres end the lock's session some 20 s after the machine at the other end has vanished: the first
-/// three if it was silent, and the last one, in milliseconds, if an answer was on its way. By default it would
-/// notice after two hours, and until then no other server could start.
-const VANISHED: [(&str, u32); 4] = [
-    ("tcp_keepalives_idle", 5),
-    ("tcp_keepalives_interval", 5),
-    ("tcp_keepalives_count", 3),
-    ("tcp_user_timeout", 20_000),
-];
 
 /// The right to write bodies, for as long as nobody starts another server on the same database. Every
 /// function that writes one takes it, and compares it in its transaction.
@@ -112,22 +81,11 @@ impl Writer {
     }
 }
 
-async fn stored_epoch(conn: impl PgExecutor<'_>) -> Result<Option<WriterEpoch>, DbError> {
+pub(super) async fn stored_epoch(
+    conn: impl PgExecutor<'_>,
+) -> Result<Option<WriterEpoch>, DbError> {
     let epoch = sqlx::query_scalar("SELECT epoch FROM server_writer");
     Ok(epoch.fetch_optional(conn).await?.map(WriterEpoch))
-}
-
-/// A connection of its own that holds the advisory lock 99253814052172 ("ZETTEL"). The key is per database.
-pub struct ServerLock {
-    conn: PgConnection,
-    options: PgConnectOptions,
-}
-
-/// Without the options, which have the password.
-impl fmt::Debug for ServerLock {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ServerLock").finish_non_exhaustive()
-    }
 }
 
 /// What a server gets when it starts.
@@ -136,18 +94,6 @@ pub struct Started {
     pub db: Db,
     pub lock: ServerLock,
     pub writer: Writer,
-}
-
-/// What came of asking for the lock again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TakenBack {
-    /// The lock is held again, and nobody has written in between.
-    Yes,
-    /// Another session has it. It may be of a server that is about to stop, or the one that this server had
-    /// before, which Postgres has not given up yet.
-    Held,
-    /// Another server has started since. This one must not write any more.
-    Replaced,
 }
 
 /// Connects to `database_url` as the only server of this database.
@@ -161,44 +107,81 @@ pub enum TakenBack {
 ///
 /// # Errors
 ///
-/// Fails as [`connect_and_migrate`](crate::connect_and_migrate) does, if another server does not make way, and
-/// if a connection is not a session of its own, as behind a pooler in transaction mode.
+/// Fails if the database is unreachable or older than Postgres 18, if a migration fails, if another server does
+/// not make way, and if a connection is not a session of its own, as behind a pooler in transaction mode.
 pub async fn start(database_url: &str) -> anyhow::Result<Started> {
     start_with(database_url, PATIENCE).await
 }
 
 pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow::Result<Started> {
     let options = read_url(database_url)?;
-    let for_lock = options.clone().options(VANISHED);
-    let mut lock = ServerLock {
-        conn: connect_first(database_url, &for_lock).await?,
-        options: for_lock,
-    };
+    let waiting = Waiting::connect(database_url, &options).await?;
     let db = connect_pools(options).await?;
-    require_sessions(&mut lock.conn, &mut *db.body_pool.acquire().await?).await?;
-    refuse_old_server(&mut lock.conn).await?;
     let began = Instant::now();
-    lock.wait(began, patience).await?;
-    let writer = take_over(&mut lock.conn, began, patience).await?;
+    // The connection of the pool goes back at the end of this block: before the wait for the lock, and before
+    // the migrations.
+    let own = {
+        let mut other = db.body_pool.acquire().await?;
+        waiting.own_session(&mut other).await?
+    };
+    let mut lock = own.take(began, patience, Asks::Server).await?;
+    let writer = take_over(&mut lock, began, patience).await?;
     Ok(Started { db, lock, writer })
 }
 
+/// Brings the database at `database_url` up to date and starts no server: for `zettel migrate`.
+///
+/// It asks for the lock as [`start`] does, and as patiently, so it changes nothing beside a server that runs.
+/// Where a migration is to apply, it does to the database what a start does, in the same order: a server that
+/// has lost its lock without knowing it can save no text once the tables have changed. Where none is, it changes
+/// no row at all, so that a backup which is brought here to be looked at stays what it was. Tables of a newer
+/// version it leaves alone. Then it lets go of the lock.
+///
+/// # Errors
+///
+/// Fails as [`start`] does. A server that runs on this database is one of the reasons, or another `zettel migrate`
+/// that is at work in it, and then nothing is changed.
+pub async fn migrate(database_url: &str) -> anyhow::Result<()> {
+    migrate_with(database_url, PATIENCE).await
+}
+
+pub(super) async fn migrate_with(database_url: &str, patience: Patience) -> anyhow::Result<()> {
+    let options = read_url(database_url)?;
+    let waiting = Waiting::connect(database_url, &options).await?;
+    let mut other = connect_one(options).await?;
+    let began = Instant::now();
+    let own = waiting.own_session(&mut other).await?;
+    other.close().await.context("closing a connection")?;
+    let mut lock = own.take(began, patience, Asks::Migration).await?;
+    match lock.tables().await? {
+        // Only here a table changes, and only after whoever wrote before is shut out.
+        Tables::None | Tables::Older => {
+            take_over(&mut lock, began, patience).await?;
+        }
+        // Nothing is to apply, and nothing is written. The migrator has the last word on that.
+        Tables::These => lock.migrate().await?,
+        Tables::Newer => bail!(NEWER),
+    }
+    lock.release().await
+}
+
+/// What only the holder of the lock does to the database when it begins.
 async fn take_over(
-    conn: &mut PgConnection,
+    lock: &mut ServerLock,
     began: Instant,
     patience: Patience,
 ) -> anyhow::Result<Writer> {
     let is_first: bool = sqlx::query_scalar("SELECT to_regclass('server_writer') IS NULL")
-        .fetch_one(&mut *conn)
+        .fetch_one(lock.conn())
         .await?;
     if is_first {
-        migrate(conn).await?;
+        lock.migrate().await?;
     }
-    let writer = new_epoch(conn, began, patience).await?;
+    let writer = new_epoch(lock.conn(), began, patience).await?;
     if !is_first {
-        migrate(conn).await?;
+        lock.migrate().await?;
     }
-    forgive_newer_schema(conn).await?;
+    forgive_newer_schema(lock.conn()).await?;
     Ok(writer)
 }
 
@@ -256,84 +239,6 @@ async fn forgive_newer_schema(conn: &mut PgConnection) -> anyhow::Result<()> {
         tracing::info!(pages, "pages of a newer server can be read again");
     }
     Ok(())
-}
-
-/// Asks for the lock without waiting. Whoever has it already gets it again.
-async fn try_lock(conn: &mut PgConnection) -> Result<bool, DbError> {
-    let locked = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)");
-    Ok(locked.bind(LOCK).fetch_one(conn).await?)
-}
-
-impl ServerLock {
-    async fn wait(&mut self, began: Instant, patience: Patience) -> anyhow::Result<()> {
-        let mut said = began;
-        while !try_lock(&mut self.conn).await? {
-            if began.elapsed() >= patience.limit {
-                bail!(
-                    "another Zettel server is running on this database. Stop it first: two servers \
-                     would overwrite what people type"
-                );
-            }
-            if said.elapsed() >= patience.say {
-                said = Instant::now();
-                tracing::warn!("waiting for another server on this database to stop");
-            }
-            tokio::time::sleep(patience.ask).await;
-        }
-        Ok(())
-    }
-
-    /// Makes sure that the lock is still held.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the connection does not answer in time, or does not hold the lock. That may be somebody
-    /// else's by now: stop saving, and call [`ServerLock::take_back`].
-    pub async fn check(&mut self) -> Result<(), DbError> {
-        if in_time(try_lock(&mut self.conn)).await? {
-            return Ok(());
-        }
-        let error = anyhow!("another session has the lock of the server");
-        Err(DbError::Unavailable(error))
-    }
-
-    /// Asks once for the lock without waiting for it, and compares the epoch. It uses the old connection if
-    /// that answers again, because then its session still has the lock, and else a new one.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the database does not answer. Try again.
-    pub async fn take_back(&mut self, writer: &Writer) -> Result<TakenBack, DbError> {
-        if let Ok(taken) = in_time(ask(&mut self.conn, writer)).await {
-            return Ok(taken);
-        }
-        let mut conn = in_time(async {
-            let conn = PgConnection::connect_with(&self.options).await;
-            conn.map_err(DbError::from)
-        })
-        .await?;
-        let taken = in_time(ask(&mut conn, writer)).await?;
-        // Whatever came of it, the old one is of no use any more.
-        self.conn = conn;
-        Ok(taken)
-    }
-}
-
-async fn ask(conn: &mut PgConnection, writer: &Writer) -> Result<TakenBack, DbError> {
-    let is_held = try_lock(conn).await?;
-    let epoch = stored_epoch(conn).await?;
-    Ok(if epoch != Some(writer.epoch) {
-        TakenBack::Replaced
-    } else if is_held {
-        TakenBack::Yes
-    } else {
-        TakenBack::Held
-    })
-}
-
-async fn in_time<T>(answer: impl Future<Output = Result<T, DbError>>) -> Result<T, DbError> {
-    let answer = tokio::time::timeout(SIGN_OF_LIFE, answer).await;
-    answer.unwrap_or_else(|late| Err(DbError::Unavailable(late.into())))
 }
 
 #[cfg(test)]

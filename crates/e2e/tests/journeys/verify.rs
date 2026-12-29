@@ -1,9 +1,10 @@
 //! `zettel verify`: what whoever runs a server learns about what is stored, and how it ends.
 
 use anyhow::{Result, ensure};
+use zettel_api::NotificationKind;
 use zettel_e2e::{Settings, Stage, until};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
+use zettel_test_support::fixtures::{BodyWorld, Comments, PageWorld, World, words};
 use zettel_test_support::shell::Ran;
 
 const SECRET: &str = "Not for the log";
@@ -114,6 +115,42 @@ async fn what_is_damaged_is_named_and_the_command_fails() -> Result<()> {
     ensure!(ran.code == 0, "{ran:?}");
     let ran = verify(&settings, &["--workspace", world.a.slug.as_str()]).await?;
     ensure!(ran.code == 1, "{ran:?}");
+    db.close().await
+}
+
+/// No function leaves a notification that names a comment on a page where that comment is not. A disk can.
+#[tokio::test]
+async fn a_notification_about_a_comment_that_is_not_there_is_named() -> Result<()> {
+    let (db, world, pages, _) = filled().await?;
+    let settings = Settings::new(&db.url())?;
+    for sql in [RECOVER, FORGET, FORGET_OLD] {
+        assert!(db.run(sql, &[]).await? > 0, "{sql}");
+    }
+    let a = &world.a;
+    let comments = Comments::new(&db, a);
+    let said = words("Who brings the map?");
+    let (thread, comment) = comments.thread(pages.child, &a.owner, &said).await?;
+    let (at, kind) = (
+        (pages.child, thread, comment),
+        NotificationKind::CommentMention,
+    );
+    comments.tell(at, &a.member, kind, &a.owner).await?;
+    let ran = verify(&settings, &[]).await?;
+    ensure!(ran.code == 0, "{ran:?}");
+
+    let moved = "UPDATE notifications SET page_id = $1::uuid";
+    assert_eq!(db.run(moved, &[&pages.root.0.to_string()]).await?, 1);
+    let ran = verify(&settings, &[]).await?;
+    assert_eq!(ran.code, 1, "{ran:?}");
+    let named = format!(
+        "Comment {} in thread {} on page {}: a notification names it there, and it is not there.\n",
+        comment.0, thread.0, pages.root.0
+    );
+    assert!(ran.out.contains(&named), "{ran:?}");
+    // The comment itself can be read, and the last lines say so.
+    let counted = "All of them can be read.\nNotifications about a comment that is not where they say: 1. No \
+                   comment is lost with them.\n";
+    assert!(ran.out.contains(counted), "{ran:?}");
     db.close().await
 }
 

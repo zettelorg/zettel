@@ -116,6 +116,14 @@ export const deeds: Record<string, Deed> = {
     "delete a comment thread on a page",
     "from_backup",
   ),
+  set_notification_state: deed(
+    "marked one of your notifications as read, or as unread",
+    "mark one of your notifications as read, or as unread",
+  ),
+  set_notifications_read: deed(
+    "marked your notifications as read",
+    "mark your notifications as read",
+  ),
   rebuild_search: deed("made the search index anew", "make the search index anew"),
   create_space: deed("made a space", "make a space"),
   change_space: deed(

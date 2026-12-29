@@ -6,56 +6,22 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 import { strictRules } from "./eslint.base.js";
+import { httpClients } from "./tooling/http-clients.js";
 
 /** The one module that may assert a type. It turns untyped input into wire types. */
 const BOUNDARY = "src/api/boundary.ts";
 /** The one module that may use the network, and the boundary's `responseBody`. */
 const CLIENT = "src/api/client.ts";
-/** The one module that may import the generated files, to re-export them. */
+/** The one module that the rest gets wire types from. */
 const BARREL = "src/api/types.ts";
+/** Its parts: the only modules that may import the generated files, to re-export them. */
+const BARREL_PARTS = "src/api/wire/*.ts";
 /** The one module that may name what the desktop app puts into the window. */
 const DESKTOP = "src/lib/desktop.ts";
 
 const USE_API_CLIENT = `Talk to the server through ${CLIENT} only.`;
 const networkApis = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"];
 
-/** Packages that send requests. A list can only name the known ones. */
-const httpClients = [
-  "@apollo/client",
-  "@microsoft/fetch-event-source",
-  "@trpc/client",
-  "axios",
-  "cross-fetch",
-  "eventsource",
-  "got",
-  "graphql-request",
-  "http",
-  "https",
-  "isomorphic-fetch",
-  "isomorphic-unfetch",
-  "isomorphic-ws",
-  "jquery",
-  "ky",
-  "needle",
-  "node-fetch",
-  "node:http",
-  "node:https",
-  "ofetch",
-  "openapi-fetch",
-  "openapi-react-query",
-  "partysocket",
-  "reconnecting-websocket",
-  "redaxios",
-  "request",
-  "socket.io-client",
-  "superagent",
-  "undici",
-  "unfetch",
-  "urql",
-  "whatwg-fetch",
-  "wretch",
-  "ws",
-];
 /** Each package, and whatever it exports below its name. */
 const httpClient = `^(?:${httpClients.join("|").replaceAll(".", "\\.")})(?:$|/)`;
 
@@ -71,6 +37,11 @@ const httpClientImports = { regex: httpClient, message: USE_API_CLIENT };
 const generatedImports = {
   regex: "(?:^|/)generated/",
   message: `Import API types from ${BARREL}, not from generated/ directly.`,
+};
+/** @type {ImportBan} */
+const barrelPartImports = {
+  regex: "(?:^|/)wire/",
+  message: `Import API types from ${BARREL}, not from one of its parts.`,
 };
 /** @type {ImportBan} */
 const responseBodyImports = {
@@ -114,6 +85,7 @@ const editorInternals = {
 const everywhere = [
   httpClientImports,
   generatedImports,
+  barrelPartImports,
   responseBodyImports,
   networkImports,
   detours,
@@ -349,6 +321,10 @@ export default defineConfig(
   },
   {
     files: [BARREL],
+    rules: restrict([...everywhereBut(networkImports, barrelPartImports), aboveApi], claims),
+  },
+  {
+    files: [BARREL_PARTS],
     rules: restrict([...everywhereBut(networkImports, generatedImports), aboveApi], claims),
   },
   {
