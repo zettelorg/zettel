@@ -2,6 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { testId } from "@/test/ids";
+import { settle } from "@/test/rest";
 
 import { drag } from "./drag-testing";
 import { aChild, aNode } from "./testing";
@@ -134,7 +135,7 @@ describe("dragging a page", () => {
     again.over(row("Locked"), { part: 0.5 });
     expect(row("Locked")).not.toHaveAttribute("data-drop");
     again.drop();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(sent()).toEqual([]);
   });
 
@@ -156,7 +157,7 @@ describe("while a page is dragged", () => {
     // Somebody adds a page at the top while the page is held over Three.
     say({ type: "pages_changed", page_ids: [page(0)] });
     await waitFor(() => expect(api.calls(`GET ${P}`)).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(rowNames()).toEqual(["Engineering", "One", "Two", "Three", "Locked"]);
 
     one.drop();

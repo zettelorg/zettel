@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { testId } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
+import { settle } from "@/test/rest";
 
 import { aNode } from "./testing";
 import { aPage, mine, openTree, P, row, rowNames, showRows, W } from "./view-testing";
@@ -56,7 +57,7 @@ describe("a page that is being made", () => {
     await user.hover(row("Recipes"));
     await user.dblClick(screen.getByRole("button", { name: "New page in Recipes" }));
     await waitFor(() => expect(api.calls(`POST ${P}`).length).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(api.calls(`POST ${P}`)).toHaveLength(1);
   });
 
@@ -72,7 +73,7 @@ describe("a page that is being made", () => {
     expect(rowNames().filter((name) => name === "Untitled")).toHaveLength(1);
     say({ type: "pages_changed", page_ids: [made.id] });
     await waitFor(() => expect(api.calls(`GET ${P}`)).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(rowNames().filter((name) => name === "Untitled")).toHaveLength(1);
 
     reply.release(aPage(made));
@@ -90,7 +91,7 @@ describe("a page that is being made", () => {
     await user.keyboard("{F2}");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     fireEvent.contextMenu(placeholder);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(0);
   });
@@ -132,7 +133,7 @@ describe("a workspace that gets another name", () => {
     });
     say({ type: "workspace_changed" });
     expect(await screen.findByRole("button", { name: /^Household/ })).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(api.calls(`GET ${W}/tree`)).toHaveLength(1);
     // The same socket still speaks.
     api.mock({ [`GET ${P}`]: () => [aNode(3, { title: "Still listening" })] });

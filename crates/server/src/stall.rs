@@ -155,6 +155,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for StallLimit<S> {
 #[cfg(test)]
 mod tests {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, duplex};
+    use zettel_test_support::passes;
 
     use super::*;
 
@@ -173,7 +174,7 @@ mod tests {
         let reader = async {
             let mut part = vec![0; bytes];
             while client.read_exact(&mut part).await.is_ok() {
-                tokio::time::sleep(Duration::from_secs(pause)).await;
+                passes(Duration::from_secs(pause)).await;
             }
         };
         let writer = async {
@@ -215,7 +216,7 @@ mod tests {
             let _hurry = has_to_hurry.then(|| haste.hurry());
             let read = async {
                 for _ in 0..2 {
-                    tokio::time::sleep(Duration::from_secs(20)).await;
+                    passes(Duration::from_secs(20)).await;
                     client.read_u8().await.unwrap();
                 }
             };

@@ -1,6 +1,7 @@
 use std::os::unix::fs::symlink;
 
 use tempfile::TempDir;
+use zettel_test_support::passes;
 
 use super::*;
 
@@ -136,7 +137,7 @@ async fn it_is_taken_when_the_server_before_this_one_is_gone() {
     assert!(Folder::take(cache.clone()).await.is_err());
     let next = Folder::take(cache);
     let (next, ()) = tokio::join!(next, async {
-        tokio::time::sleep(PAUSE * 3).await;
+        passes(PAUSE * 3).await;
         drop(before);
     });
     next.unwrap();

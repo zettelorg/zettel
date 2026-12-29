@@ -67,6 +67,7 @@ mod tests {
     use std::future::{pending, ready};
 
     use tokio::time::Instant;
+    use zettel_test_support::passes;
 
     use super::*;
 
@@ -83,7 +84,7 @@ mod tests {
         assert_eq!(begin.elapsed(), WHEN_STOPPING);
         // It begins to stop when most of the time is over.
         let begin = Instant::now();
-        last_word(pending(), PATIENCE, sleep(Duration::from_millis(4_500))).await;
+        last_word(pending(), PATIENCE, passes(Duration::from_millis(4_500))).await;
         assert_eq!(begin.elapsed(), PATIENCE);
         let begin = Instant::now();
         last_word(ready(()), PATIENCE, ready(())).await;

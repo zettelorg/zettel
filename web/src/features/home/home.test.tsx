@@ -6,6 +6,7 @@ import { apiFailure } from "@/test/api-mock";
 import { daysFromNow } from "@/test/ids";
 import { aChild, aNode, testPosition } from "@/test/pages";
 import { addressOf, openApp, P, W, type Opening } from "@/test/workspace";
+import { settle } from "@/test/rest";
 
 import { moved, without } from "./favourites";
 
@@ -125,7 +126,7 @@ describe("the favourites in the sidebar", () => {
     await waitFor(async () => expect(await names()).toEqual(["🌱Budget", "Plan", "Notes"]));
     // Both are on screen, and the server has only been asked for the first.
     await waitFor(() => expect(answers).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
     expect(api.calls(`PUT ${P}/{page_id}/favorite`)).toHaveLength(1);
     answers[0]?.();
     await waitFor(() => expect(api.calls(`PUT ${P}/{page_id}/favorite`)).toHaveLength(2));

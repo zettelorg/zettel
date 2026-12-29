@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result};
 use futures_util::future::join_all;
 use zettel_api::UserId;
 use zettel_collab::CloseReason;
-use zettel_test_support::Browser;
+use zettel_test_support::{Browser, passes};
 
 use super::memory::{LINES, SMALL, fill, moving, open, why};
 use super::rig::{Rig, Tab, everything, ms};
@@ -33,7 +33,7 @@ async fn store(rig: &Rig, pages: impl IntoIterator<Item = usize>, times: usize) 
         let mut tab = rig.open(page, 1).await?;
         fill(&mut tab, times).await?;
         drop(tab);
-        tokio::time::sleep(Duration::from_secs(120)).await;
+        passes(Duration::from_secs(120)).await;
         assert!(!rig.rooms().registry.has(rig.bodies[page]));
     }
     Ok(())
@@ -42,7 +42,7 @@ async fn store(rig: &Rig, pages: impl IntoIterator<Item = usize>, times: usize) 
 /// Somebody with this much who cannot lose a page, as if it were on its way into one. Then `left` is left.
 async fn all_but(rig: &Rig, left: usize) -> Load {
     // What is kept for a moment only is gone after this.
-    tokio::time::sleep(Duration::from_secs(10)).await;
+    passes(Duration::from_secs(10)).await;
     let taken = open(rig).taken(Owner::All);
     let owners = payer(rig, UserId::generate()).owners(Purpose::Have);
     open(rig).weigh(owners, FULL - left - taken)
@@ -155,7 +155,7 @@ async fn the_page_of_a_team_stays_and_opens_when_others_have_more_for_themselves
 
     // They all leave, and the server is full when they come back.
     drop((new, there, others));
-    tokio::time::sleep(Duration::from_secs(120)).await;
+    passes(Duration::from_secs(120)).await;
     assert!(!rig.rooms().registry.has(rig.bodies[0]));
     let _others = all_but(&rig, 0).await;
     let there = come(30).await?;
@@ -178,18 +178,18 @@ async fn nobody_gets_small_on_pages_of_others_or_makes_others_large() -> Result<
     let there = rig.join(0, mallory, Browser::new(4)?).await?;
     // Two tabs of one person are one person.
     let again = rig.join(0, mallory, Browser::new(5)?).await?;
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     assert!(of(mallory) >= before + alone / 2 - MIB, "he got smaller");
     assert!(of(ana).abs_diff(alone / 2) < MIB, "{} of {alone}", of(ana));
     let all = open(&rig).taken(Owner::All);
     assert!((of(ana) + of(mallory)).abs_diff(all) <= 2);
     drop((there, again));
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     assert!(of(ana).abs_diff(alone) < MIB, "{} of {alone}", of(ana));
     assert!(of(mallory).abs_diff(before) < MIB);
     // When nobody is there, it still is whose it was.
     drop((hers, his));
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     assert!(of(ana) > 7 * MIB && of(mallory) > 7 * MIB);
     Ok(())
 }
@@ -204,7 +204,7 @@ async fn whoever_leaves_before_the_page_is_there_has_it_all_the_same() -> Result
     let come_and_go = async |page: usize| {
         let seat = rig.rooms().seat(rig.bodies[page], Some(mallory));
         drop(seat.unwrap());
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        passes(Duration::from_secs(1)).await;
         rig.rooms().registry.has(rig.bodies[page])
     };
     assert!(come_and_go(0).await);
@@ -226,7 +226,7 @@ async fn a_page_that_is_loading_goes_before_a_smaller_one_that_is_open() -> Resu
     tab.write(&"x".repeat(5 * MIB)).await?;
     tab.saved().await?;
     drop(tab);
-    tokio::time::sleep(Duration::from_secs(120)).await;
+    passes(Duration::from_secs(120)).await;
     let _hers = rig.open(0, 2).await?;
     let _crowd = crowd(&rig, 16);
     let expected = 5 * MIB * crate::collab::USUALLY;
@@ -235,7 +235,7 @@ async fn a_page_that_is_loading_goes_before_a_smaller_one_that_is_open() -> Resu
     let mallory = UserId::generate();
     let _his = rig.rooms().seat(rig.bodies[1], Some(mallory)).unwrap();
     // Its size is known, and what is in it is not.
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    passes(Duration::from_secs(3)).await;
     let his = open(&rig).taken(Owner::Account(mallory));
     assert!(his >= expected, "{his}");
     let new = payer(&rig, UserId::generate());
@@ -293,7 +293,7 @@ async fn a_page_that_is_larger_than_expected_waits_for_its_memory() -> Result<()
     let others = all_but(&rig, 7 * MIB).await;
     let coming = rig.open(0, 2);
     let relief = async {
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        passes(Duration::from_secs(1)).await;
         assert!(open(&rig).taken(Owner::All) <= FULL);
         // It was read once, and is read again when there is enough.
         let opened = rig.store.page(rig.bodies[0].page_id(), |page| page.opened);
@@ -329,7 +329,7 @@ async fn a_page_that_only_looks_too_large_opens() -> Result<()> {
     ben.write(&"x".repeat(7 * MIB)).await?;
     ben.saved().await?;
     drop(ben);
-    tokio::time::sleep(Duration::from_secs(120)).await;
+    passes(Duration::from_secs(120)).await;
     let ben = rig.open(0, 2).await?;
     assert_eq!(ben.lines()[0].len(), 7 * MIB);
     Ok(())
@@ -421,7 +421,7 @@ async fn whoever_has_read_a_page_does_not_pay_for_somebody_who_has_not() -> Resu
         tab.write(&"x".repeat(3 * MIB)).await?;
         tab.saved().await?;
         drop(tab);
-        tokio::time::sleep(Duration::from_secs(120)).await;
+        passes(Duration::from_secs(120)).await;
     }
     let (ana, mallory) = (UserId::generate(), UserId::generate());
     let mut his = Vec::new();
@@ -431,7 +431,7 @@ async fn whoever_has_read_a_page_does_not_pay_for_somebody_who_has_not() -> Resu
         hers.enter(everything()).await?;
         theirs.enter(everything()).await?;
         // Until both of them have it before them.
-        tokio::time::sleep(ms(5)).await;
+        passes(ms(5)).await;
         hers.until(Tab::is_ready).await?;
         assert!(!hers.signs.cut_token().is_cancelled());
         drop(hers);

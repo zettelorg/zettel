@@ -4,7 +4,7 @@ use anyhow::Result;
 use tokio::time::Instant;
 use zettel_api::{EditRefusal, PageServerMessage, UserId};
 use zettel_collab::CloseReason;
-use zettel_test_support::Browser;
+use zettel_test_support::{Browser, passes};
 
 use super::rig::{Rig, Tab, ms, stored};
 use super::store::Fate;
@@ -32,11 +32,11 @@ async fn nothing_more_is_read_from_whoever_is_far_ahead_of_the_saves() -> Result
         ana.browser.type_into_first("x")?;
     }
     ana.send_all().await?;
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     assert!(!ana.signs.is_reading(), "she is read on");
     // Another tab of hers is not read either, and somebody else is.
     let second = rig.reserve(0, ana.account, Browser::new(3)?).await?;
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     assert!(!second.signs.is_reading() && ben.signs.is_reading());
     let before = Instant::now();
     ben.write("in between").await?;
@@ -59,7 +59,7 @@ async fn whoever_breaks_pages_can_only_read_everywhere_for_a_while() -> Result<(
     for _ in 0..3 {
         budgets.strike(mallory, crate::collab::now());
     }
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     for tab in [&mut here, &mut there] {
         tab.write("not now").await?;
         tab.until(|tab| refusal(tab) == Some(EditRefusal::Paused))
@@ -137,7 +137,7 @@ async fn what_programs_add_counts_as_what_their_owner_types() -> Result<()> {
     assert_eq!(tab.end().await?, CloseReason::Busy);
     let ana = rig.collab.open(rig.bodies[0], UserId::generate()).await;
     ana.unwrap().spend(MIB).unwrap();
-    tokio::time::sleep(wait).await;
+    passes(wait).await;
     page.spend(MIB).unwrap();
     Ok(())
 }
