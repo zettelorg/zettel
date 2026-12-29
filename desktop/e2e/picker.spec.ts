@@ -16,6 +16,7 @@ import {
   windowAt,
   World,
 } from "./support/app.ts";
+import { pressAway } from "./support/person.ts";
 import { VERSION, WORDS } from "./support/stand-in.ts";
 import { untrusted } from "./support/untrusted.ts";
 
@@ -49,7 +50,7 @@ test("the first start asks for a server, checks it and remembers it", async () =
   expect(asked).toEqual([{ method: "GET", path: "/api/info", cookie: null, body: "" }]);
   expect(await remembered(data)).toEqual([]);
 
-  await screen.getByRole("button", { name: "Use this server" }).click();
+  await pressAway(app, screen.getByRole("button", { name: "Use this server" }));
   const page = await windowAt(app, server.origin);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /");
   expect(await remembered(data)).toEqual([server.origin]);
@@ -80,7 +81,7 @@ test("a server of plain http is taken with a warning that says what it means", a
   await expect(screen.locator("#plain")).toContainText(
     "anybody on the way can read it and change it",
   );
-  await screen.getByRole("button", { name: "Use this server" }).click();
+  await pressAway(app, screen.getByRole("button", { name: "Use this server" }));
   await windowAt(app, server.named(NAME));
 });
 
@@ -150,7 +151,7 @@ test("the remembered servers are listed, opened and forgotten", async () => {
     new RegExp(`^${first.origin}Open`),
     new RegExp(`^${second.origin}chosenOpen`),
   ]);
-  await screen.getByRole("listitem").first().getByRole("button", { name: "Open" }).click();
+  await pressAway(app, screen.getByRole("listitem").first().getByRole("button", { name: "Open" }));
   await windowAt(app, first.origin);
 
   await choose(app, "Choose a server…");

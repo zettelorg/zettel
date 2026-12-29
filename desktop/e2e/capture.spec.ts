@@ -16,6 +16,7 @@ import {
   windowAt,
   World,
 } from "./support/app.ts";
+import { pressAway } from "./support/person.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -42,7 +43,7 @@ test("a second start with --capture opens quick capture in the app that runs", a
   await expect.poll(() => server.asked.filter(({ path }) => path === "/capture").length).toBe(1);
 
   // The page closes its window when it is done.
-  await capture.getByRole("button", { name: "Done" }).click();
+  await pressAway(app, capture.getByRole("button", { name: "Done" }));
   await expect.poll(() => addresses(app)).toEqual([`${server.origin}/`]);
 });
 
@@ -109,7 +110,7 @@ test("quick capture goes with its server, when another one is opened or it is fo
   // The screen that chooses a server is up, and the chosen server is still the second.
   expect((await run(data, ["--capture"])).code).toBe(0);
   await windowAt(app, `${second.origin}/capture`);
-  await screen.getByRole("listitem").first().getByRole("button", { name: "Open" }).click();
+  await pressAway(app, screen.getByRole("listitem").first().getByRole("button", { name: "Open" }));
   await windowAt(app, `${first.origin}/`);
   // A note would have gone to the server that is no longer the chosen one.
   await expect.poll(() => addresses(app)).toEqual([`${first.origin}/`]);
@@ -137,13 +138,29 @@ test("quick capture in the main window takes that window with it, and the app op
   expect(app.windows()).toHaveLength(1);
 
   // The page says that it is done, as it does in the small window, and knows nothing of windows.
-  await capture.getByRole("button", { name: "Done" }).click();
+  await pressAway(app, capture.getByRole("button", { name: "Done" }));
   await expect.poll(() => addresses(app)).toEqual([]);
 
   // The app is still there, and a second start shows the server from its beginning.
   expect((await run(data, [])).code).toBe(0);
   await windowAt(app, `${server.origin}/`);
   await expect.poll(() => addresses(app)).toEqual([`${server.origin}/`]);
+});
+
+test("a press that takes its window away is over when the window is gone, however soon that is", async () => {
+  const server = await world.server();
+  const app = await world.start(await dataWith([server.origin]));
+  const main = await windowAt(app, `${server.origin}/`);
+  // Sooner than any page closes its window: with the press itself, before the page has said a word about it.
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.on("input-event", (_event, { type }) => {
+        if (type === "mouseUp") window.destroy();
+      });
+    }
+  });
+  await pressAway(app, main.getByRole("heading"));
+  await expect.poll(() => addresses(app)).toEqual([]);
 });
 
 test("the app says whether the shortcut for quick capture is taken", async () => {

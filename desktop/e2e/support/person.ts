@@ -2,7 +2,13 @@
  * What a person does in a window, and what a test has to see of the app to know that something did not
  * happen: a navigation that was begun, a file that was offered, the title of a window.
  */
-import { expect, type ElectronApplication, type FrameLocator, type Page } from "@playwright/test";
+import {
+  expect,
+  type ElectronApplication,
+  type FrameLocator,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 import { pressOn } from "./app.ts";
 
@@ -35,6 +41,44 @@ export async function tap(page: Page, frame?: FrameLocator): Promise<void> {
   const box = await frame.getByRole("heading").first().boundingBox();
   if (box === null) throw new Error("the frame shows no heading");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/**
+ * Presses something whose press takes its own window away, and waits for the window to be gone: "Done" in
+ * quick capture, which closes its window, or a server on the screen that chooses one, which the window of
+ * that server takes the place of.
+ *
+ * The tool's own click is not for this. After the press it waits for the page to answer, and asks the page
+ * what was pressed, and a page whose window is gone answers nothing: that click fails whenever the window
+ * is faster than its answer, which it sometimes is. So the window is handed the press on the side of the
+ * app, as the system hands one over, and nothing here waits for the page.
+ */
+export async function pressAway(app: ElectronApplication, target: Locator): Promise<void> {
+  const page = target.page();
+  await expect(target).toBeEnabled();
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (box === null) throw new Error("what is to be pressed is not on the page");
+  const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  // The app knows a window by what it shows, and the press is for one window.
+  const pressed = await app.evaluate(
+    ({ BrowserWindow }, { address, x, y }) => {
+      const showing = BrowserWindow.getAllWindows().filter(
+        ({ webContents }) => webContents.getURL() === address,
+      );
+      const [window] = showing;
+      if (window === undefined || showing.length > 1) return showing.length;
+      for (const type of ["mouseDown", "mouseUp"] as const) {
+        window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+      }
+      return 1;
+    },
+    { address: page.url(), ...at },
+  );
+  expect(pressed, `how many windows show ${page.url()}`).toBe(1);
+  await expect
+    .poll(() => page.isClosed(), "whether the window that was pressed is gone")
+    .toBe(true);
 }
 
 /**
