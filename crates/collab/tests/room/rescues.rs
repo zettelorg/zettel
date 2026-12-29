@@ -3,10 +3,11 @@
 use std::ops::Range;
 
 use zettel_api::AccessLevel;
-use zettel_collab::{Input, SaveResult};
+use zettel_collab::frames::ClientFrame;
+use zettel_collab::{Input, OriginalUpdate, SaveResult};
 
 use crate::support::client;
-use crate::support::rig::Rig;
+use crate::support::rig::{Rig, Tab};
 use crate::unseen::{SECOND, apart, in_the_end, one, page, send_merged, texts, unseen, with_note};
 
 #[test]
@@ -414,4 +415,28 @@ fn a_letter_typed_into_a_lost_sentence_is_put_back_with_it() {
         all.sort_unstable();
         assert_eq!(all, [copy, "first", "second"]);
     }
+}
+
+/// A page says that its next update puts a text back. All that the update adds is read for that, whatever
+/// else is on the page, so the server takes the room off its thread for it: for that update of that
+/// page, and for none after it.
+#[test]
+fn an_update_that_is_said_to_put_a_text_back_takes_long() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let bob = rig.join(2, 2);
+    let update = ana.editor.add_block(0, "a", "first");
+    rig.send(&ana, update);
+    let frame = |tab: &Tab, update: &[u8]| Input::Frame {
+        peer: tab.peer,
+        frame: ClientFrame::Update(OriginalUpdate::new(update.to_vec().into())).encode(),
+    };
+    let typed = ana.editor.type_in(0, true, "x");
+    assert!(!rig.room.is_costly(&frame(&ana, &typed)));
+    rig.rescue(&ana, vec![0..5, 7..9]);
+    assert!(rig.room.is_costly(&frame(&ana, &typed)));
+    assert!(!rig.room.is_costly(&frame(&bob, &typed)), "another page");
+    rig.send(&ana, typed);
+    let next = ana.editor.type_in(0, true, "y");
+    assert!(!rig.room.is_costly(&frame(&ana, &next)), "the one after");
 }
