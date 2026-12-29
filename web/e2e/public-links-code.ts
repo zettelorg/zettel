@@ -19,7 +19,10 @@ const SLOW = 12;
 /** Code that the grammar of Java takes a second or two for: one sign again and again. Each differs by its end. */
 const slow = (at: number): string => `${"$".repeat(LONGEST - 6)}${String(at).padStart(6, "0")}`;
 
-/** Code of very many pieces: every other sign is one of its own. */
+/**
+ * Code of some twenty thousand pieces: every sign is one of its own. Only the page's own thread can
+ * make an element of each, so such code stays as it was typed (`MOST_PIECES`).
+ */
 const MANY = `[${"1,".repeat(LONGEST / 2 - 2)}1]`;
 
 const fenced = (language: string, code: string): string => `\`\`\`${language}\n${code}\n\`\`\``;
@@ -98,13 +101,10 @@ export function reads(): void {
 
     // The slow ones are read or given up, one after another, and then the last has its colours.
     await expect(codes.last().locator(".tok-keyword")).toHaveText("const", { timeout: 120_000 });
-    await expect(
-      codes
-        .nth(SLOW + 1)
-        .locator(".tok-number")
-        .first(),
-    ).toHaveText("1");
     await expect(codes.nth(SLOW)).toHaveText(slow(SLOW - 1));
+    // The code of too many pieces had its turn before the last, and is as it was typed.
+    await expect(codes.nth(SLOW + 1)).toHaveText(MANY);
+    await expect(codes.nth(SLOW + 1).locator("span")).toHaveCount(0);
     const watched = await theirs.evaluate<{ longest: number; sizes: number[][] }>("window.watched");
     console.log(
       `a press was answered in ${waited.toFixed(0)} ms, and the page was never held longer than ` +
