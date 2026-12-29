@@ -100,3 +100,29 @@ test("the icon is there for the tab, for a home screen and on the page of the AP
     "16x16",
   ]);
 });
+
+/** Makes a box lower and measures it in the same breath: how high it was, and how high it is at once. */
+const LOWERED = `(() => {
+  const box = document.createElement("div");
+  box.style.blockSize = "120px";
+  document.body.append(box);
+  const before = box.getBoundingClientRect().height;
+  box.style.blockSize = "40px";
+  const atOnce = box.getBoundingClientRect().height;
+  box.remove();
+  return [before, atOnce];
+})()`;
+
+/**
+ * Every test here asks for less motion, so that nothing is measured or pressed half way through a
+ * move. A transition with any time, however short, would keep a box as it was until the next frame,
+ * and a handle that is read in between would be pressed where it no longer is.
+ */
+test("where somebody asks for less motion, what changes is as it stays at once", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+  expect(await page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")).toBe(true);
+  expect(await page.evaluate(LOWERED)).toEqual([120, 40]);
+});
