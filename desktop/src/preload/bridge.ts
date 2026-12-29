@@ -24,8 +24,9 @@ import {
   type ZettelDesktop,
 } from "../shared/bridge.ts";
 import { isOwnPage } from "../shared/own.ts";
+import { HEARD } from "../shared/presses.ts";
 
-import { PRESSES, pressedOn } from "./presses.ts";
+import { pressedOn } from "./presses.ts";
 
 function given(name: string): string | null {
   const argument = process.argv.find((candidate) => candidate.startsWith(name));
@@ -68,7 +69,7 @@ if (here.top) {
     const pressed = pressedOn(event);
     if (pressed !== null) ipcRenderer.send(CHANNELS.pressed, pressed.link);
   };
-  for (const press of PRESSES) window.addEventListener(press, tell, { capture: true });
+  for (const press of HEARD) window.addEventListener(press, tell, { capture: true });
 }
 
 if (origin !== null && version !== null && isOwnPage(here, origin)) {

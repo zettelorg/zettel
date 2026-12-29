@@ -104,7 +104,7 @@ export interface Verdict {
   readonly then: Journey;
 }
 
-/** Who begins a navigation of the window: its own page, or a frame in that page. */
+/** Who does something in a window that is known to be one of the two: its own page, or a frame in that page. */
 export type Asker = "page" | "frame";
 
 /**

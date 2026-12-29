@@ -102,29 +102,36 @@ describe("the inputs of a window", () => {
     expect(inputs.lets(PRESSED, "unknown")).toBe(false);
     expect([inputs.lets(ANY, "page"), inputs.lets(ANY, "page")]).toEqual([true, false]);
   });
+
+  it("end a press that nothing used at the next press, also one that is not on the page", () => {
+    const inputs = new Inputs();
+    // The pointer went down on a link and was taken away. Then somebody presses inside a frame.
+    pressOnPage(inputs, PRESSED);
+    inputs.saw();
+    for (const asked of ["page", "frame", "unknown"] as const) {
+      expect(inputs.lets(PRESSED, asked)).toBe(false);
+    }
+  });
+
+  it("end a press that nothing used when the window shows another page", () => {
+    const inputs = new Inputs();
+    pressOnPage(inputs, PRESSED);
+    inputs.left();
+    for (const asked of ["page", "frame", "unknown"] as const) {
+      expect(inputs.lets(PRESSED, asked)).toBe(false);
+    }
+    // And the page that is there now cannot speak for a press that the one before it was given.
+    inputs.saw();
+    inputs.left();
+    inputs.onPage(PRESSED);
+    expect(inputs.lets(PRESSED, "page")).toBe(false);
+  });
 });
 
 describe("a press", () => {
-  it.each(["mouseDown", "keyDown", "rawKeyDown", "gestureTap"])("is %s", (type) => {
-    expect(isPress({ type, repeated: false })).toBe(true);
-  });
-
-  it.each([
-    "mouseUp",
-    "mouseMove",
-    "mouseEnter",
-    "mouseLeave",
-    "mouseWheel",
-    "keyUp",
-    "char",
-    "touchStart",
-    "gestureScrollBegin",
-    "",
-  ])("is not %s", (type) => {
-    expect(isPress({ type, repeated: false })).toBe(false);
-  });
-
+  // Which inputs are one is the table of `shared/presses.ts`, whose own test goes over each row.
   it("is not a key that is held down", () => {
+    expect(isPress({ type: "keyDown", repeated: false })).toBe(true);
     expect(isPress({ type: "keyDown", repeated: true })).toBe(false);
     expect(isPress({ type: "rawKeyDown", repeated: true })).toBe(false);
   });

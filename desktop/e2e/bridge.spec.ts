@@ -223,7 +223,10 @@ test("the main process takes nothing from a frame, nor from a page of another pl
   await expect(page.frameLocator("#inner").getByRole("heading")).toHaveText("Inner");
 
   // Each sender with a count, a tag and an address of its own, so that what arrives says who was let in.
+  // Somebody has pressed something on the page that is there, so an address that anybody may send would
+  // go: a press is for its own page, and each page here gets one.
   const everything = async (from: Pick<Forged, "window" | "frame">, own: number): Promise<void> => {
+    await tap(page);
     const sent = { ...NOTICE, tag: `mention-${String(own)}`, body: `from sender ${String(own)}` };
     await forge(app, { ...from, channel: CHANNELS.notify, sent });
     await forge(app, { ...from, channel: CHANNELS.unread, sent: own });
@@ -233,8 +236,6 @@ test("the main process takes nothing from a frame, nor from a page of another pl
       sent: `https://example.org/${String(own)}`,
     });
   };
-  // Somebody has pressed something, so an address that anybody may send would go.
-  await tap(page);
   await everything({ window: server.origin, frame: "inner" }, 4);
 
   // The window is at a provider of sign-ins, where the server itself has sent it.

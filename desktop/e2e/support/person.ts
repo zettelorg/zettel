@@ -15,6 +15,7 @@ import { pressOn } from "./app.ts";
 /** What the main process wrote down for a test. */
 interface Watched {
   readonly begun: string[];
+  readonly sentOn: string[];
   readonly offered: string[];
   readonly filled: string[];
   readonly left: string[];
@@ -150,14 +151,14 @@ export async function goTo(page: Page, address: string): Promise<void> {
 }
 
 /**
- * Has the app write down each navigation of a window that something in it begins, as the app itself is
- * asked about it, each time that it lets a page fill the screen or that a window stops doing so, and each
+ * Has the app write down each navigation of a window that something in it begins and each place that a
+ * server sends one on to, as the app itself is asked about it and after it has answered, each time that it lets a page fill the screen or that a window stops doing so, and each
  * file that is offered to a window of the session that the first window has. A file is written down with what the app decided, and is never
  * saved: nobody is asked where to.
  */
 export async function watch(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ BrowserWindow }) => {
-    const watched: Watched = { begun: [], offered: [], filled: [], left: [] };
+    const watched: Watched = { begun: [], sentOn: [], offered: [], filled: [], left: [] };
     globalThis.zettelWatched = watched;
     for (const window of BrowserWindow.getAllWindows()) {
       const { webContents } = window;
@@ -166,6 +167,9 @@ export async function watch(app: ElectronApplication): Promise<void> {
       });
       webContents.on("will-navigate", (details) => {
         if (details.isMainFrame) watched.begun.push(details.url);
+      });
+      webContents.on("will-redirect", (details) => {
+        if (details.isMainFrame) watched.sentOn.push(details.url);
       });
       webContents.on("enter-html-full-screen", () => {
         watched.filled.push(webContents.getURL());
@@ -181,6 +185,11 @@ export async function watch(app: ElectronApplication): Promise<void> {
 /** The navigations that were begun in a window since `watch`. */
 export function begun(app: ElectronApplication): Promise<string[]> {
   return app.evaluate(() => globalThis.zettelWatched?.begun ?? []);
+}
+
+/** Where a server sent a navigation of a window on to since `watch`. The app has judged each by then. */
+export function sentOn(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(() => globalThis.zettelWatched?.sentOn ?? []);
 }
 
 /** Where the window was each time that the app let a page fill the screen since `watch`. */

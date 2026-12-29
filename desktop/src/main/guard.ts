@@ -119,6 +119,8 @@ function asksForNew(contents: WebContents, target: string, ways: Ways): void {
 function arrived(contents: WebContents, address: string, ways: Ways): void {
   const window = serverWindow(contents);
   if (window === null) return;
+  // Whatever was pressed on the page before this one was not pressed on this one.
+  window.inputs.left();
   const arrival = arrivedAt(address, window.server.address, window.journey);
   switch (arrival) {
     case "home":

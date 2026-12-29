@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pressedOn, PRESSES, type Pressing } from "./presses.ts";
+import { pressedOn, type Pressing } from "./presses.ts";
 
 /** A link of HTML as the browser hands it to a script: its tag in capitals, its address resolved. */
 const link = (href: string): object => ({ tagName: "A", href });
@@ -8,7 +8,14 @@ const TEXT = { tagName: "SPAN" };
 const BODY = { tagName: "BODY" };
 
 function pointer(path: readonly unknown[], more: Partial<Pressing> = {}): Pressing {
-  return { isTrusted: true, type: "pointerdown", button: 0, composedPath: () => path, ...more };
+  return {
+    isTrusted: true,
+    type: "pointerdown",
+    button: 0,
+    pointerType: "mouse",
+    composedPath: () => path,
+    ...more,
+  };
 }
 
 function key(name: string, path: readonly unknown[], more: Partial<Pressing> = {}): Pressing {
@@ -18,15 +25,19 @@ function key(name: string, path: readonly unknown[], more: Partial<Pressing> = {
 const ON_A_LINK = [TEXT, link("https://example.org/pressed"), BODY];
 
 describe("what a page tells of a press", () => {
-  it("is heard of the events that are a person pressing something", () => {
-    expect(PRESSES).toEqual(["pointerdown", "keydown"]);
-  });
-
   it("is the address of the link that was pressed, with the main button or the wheel", () => {
     expect(pressedOn(pointer(ON_A_LINK))).toEqual({ link: "https://example.org/pressed" });
     expect(pressedOn(pointer(ON_A_LINK, { button: 1 }))).toEqual({
       link: "https://example.org/pressed",
     });
+  });
+
+  it("is the link under a finger or a pen as well", () => {
+    for (const pointerType of ["touch", "pen"]) {
+      expect(pressedOn(pointer(ON_A_LINK, { pointerType }))).toEqual({
+        link: "https://example.org/pressed",
+      });
+    }
   });
 
   it("is the link that has the keys when Enter is pressed", () => {
@@ -56,6 +67,8 @@ describe("what a page tells of a press", () => {
     ["an event that a page made itself", pointer(ON_A_LINK, { isTrusted: false })],
     ["a key that a page pressed itself", key("Enter", ON_A_LINK, { isTrusted: false })],
     ["a key that is held down", key("Enter", ON_A_LINK, { repeat: true })],
+    ["an event that is no way to press", pointer(ON_A_LINK, { type: "pointerup" })],
+    ["a pointer of no kind that is known", pointer(ON_A_LINK, { pointerType: "wand" })],
   ])("is nothing for %s", (_what, event) => {
     expect(pressedOn(event)).toBeNull();
   });

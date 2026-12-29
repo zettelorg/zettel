@@ -6,7 +6,10 @@
  * Only what the browser itself says a person did counts (`isTrusted`): a page cannot make such an event.
  * If the press was on a link, its address is told with it, because that address is all the main process
  * ever learns of whoever asks for a new window (`main/inputs.ts`).
+ *
+ * Which events are a press is said once, for this script and for the main process: `shared/presses.ts`.
  */
+import { isHeard } from "../shared/presses.ts";
 
 /** What is asked of an event of the browser to know what was pressed. */
 export interface Pressing {
@@ -18,6 +21,8 @@ export interface Pressing {
   readonly key?: string;
   /** Of a pointer: which button, 0 for the main one and 1 for the wheel. */
   readonly button?: number;
+  /** Of a pointer: what it is, a mouse, a finger or a pen. */
+  readonly pointerType?: string;
 }
 
 /** A press of a person: on a link, by its address, or on anything else. */
@@ -46,11 +51,9 @@ function follows(event: Pressing): boolean {
   return event.button === 0 || event.button === 1;
 }
 
-/** The events of a document that are a person pressing something. */
-export const PRESSES = ["pointerdown", "keydown"] as const;
-
 /** What an event says was pressed, or `null` if it is no press of a person. */
 export function pressedOn(event: Pressing): Pressed | null {
   if (!event.isTrusted || event.repeat === true) return null;
+  if (!isHeard(event.type, event.pointerType)) return null;
   return { link: follows(event) ? linkAt(event) : null };
 }

@@ -23,7 +23,7 @@ import {
   windowAt,
   World,
 } from "./support/app.ts";
-import { begun, followIn, frameIn, goTo, PLAYER, tap, watch } from "./support/person.ts";
+import { begun, followIn, frameIn, goTo, PLAYER, sentOn, tap, watch } from "./support/person.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -142,6 +142,34 @@ test("one press lets one address out, however many a page hands over", async () 
   expect(await opened(app)).toEqual(["https://example.org/2/0", "https://example.org/3/0"]);
 });
 
+test("a press ends with its page, and with the next press, wherever that one is", async () => {
+  const [server, other] = [await world.server(), await world.server()];
+  const app = await world.start(await dataWith([server.origin]), [NAMED]);
+  const page = await windowAt(app, server.origin);
+
+  // Somebody presses the page, and the window goes to another page of the server: the press was not on
+  // that one.
+  await tap(page);
+  await goTo(page, `${server.origin}/w/next`);
+  await expect(page.getByRole("heading")).toHaveText("Stand-in /w/next");
+  await handsOver(app, page, ["https://example.org/of-the-page-before"], 1);
+  expect(await opened(app)).toEqual([]);
+
+  // Somebody begins to press a link and takes the pointer away, so that the link is not followed. Then
+  // they press inside a frame, and the frame asks for a window at that very link.
+  const begunAt = "https://example.org/begun";
+  const at = await placeOf(page, await linkOn(page, begunAt, "_blank"));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+  const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`, PLAYER);
+  await tap(page, frame);
+  await asksFor(frame, [begunAt]);
+  await handsOver(app, page, [], 2);
+  expect(await opened(app)).toEqual([]);
+});
+
 test("a page that sends its window to another place by itself opens nothing", async () => {
   const server = await world.server();
   const app = await world.start(await dataWith([server.origin]));
@@ -189,4 +217,30 @@ test("the server is told who asked for a page that a frame sent the window to", 
     { path: "/w/chosen", site: "cross-site", cookie: "seen=yes" },
   ]);
   expect(await opened(app)).toEqual([]);
+});
+
+/** Where the stand-in sends `/away` on to. */
+const ELSEWHERE = "http://127.0.0.1:1/";
+
+test("a navigation that a frame began and the server sent on is the frame's, and opens nothing", async () => {
+  const [server, other] = [await world.server(), await world.server()];
+  const app = await world.start(await dataWith([server.origin]), [NAMED]);
+  const page = await windowAt(app, server.origin);
+  await watch(app);
+  const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`);
+
+  // Somebody pressed the frame, so that the browser lets it move the window, and then the page: that
+  // press is there, unused, when the frame sends the window to a page of the server that sends it on.
+  await tap(page, frame);
+  await tap(page);
+  await frame.locator(":root").evaluate((_root, target) => {
+    if (window.top !== null) window.top.location.href = target;
+  }, `${server.origin}/away`);
+  await expect.poll(() => sentOn(app)).toEqual([ELSEWHERE]);
+  expect(await opened(app)).toEqual([]);
+  expect(page.url()).toBe(`${server.origin}/`);
+
+  // The same step of the page itself is the page's, for the press that is still there.
+  await goTo(page, `${server.origin}/away`);
+  await expect.poll(() => opened(app)).toEqual([ELSEWHERE]);
 });
