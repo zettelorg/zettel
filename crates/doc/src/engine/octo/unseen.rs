@@ -1,18 +1,46 @@
-//! Reads the text that is about to die, from the document as it is before.
+//! Reads the text that is about to die, from the document as it is before, and what stands in it where
+//! an update writes.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use y_octo::{TextInsert, Value, XMLElement, XMLFragment, XMLText};
+use y_octo::{Doc, TextInsert, Value, XMLElement, XMLFragment, XMLText};
 
+use super::contained;
 use super::convert::attribute_from_value;
+use super::range::resolve;
 use super::read::{id_of, own_id};
+use crate::engine::anchor::{Anchor, AnchorTarget, Side};
 use crate::engine::client::ClientId;
 use crate::engine::graves::{Grave, Graves};
+use crate::engine::looks::Look;
 use crate::engine::nodes::{NodeKind, Nodes, Parent};
 use crate::engine::ranges::{Ranges, has, of, within, without};
-use crate::engine::unseen::{Characters, UnseenText};
+use crate::engine::unseen::{Between, Characters, Page, UnseenText};
 use crate::engine::update::{ID, Id, utf16_len};
+
+/// The document before an update is put in place.
+pub(super) struct Before<'a>(pub(super) &'a Doc);
+
+impl Page for Before<'_> {
+    fn shows(&self, first: Id, last: Id, _: Look) -> Between {
+        // In which text a side of something is, and how many letters that text shows up to there.
+        // `None` for what the document does not have, or has in nothing that is left.
+        let place = |thing: Id, side| {
+            let Id { client, clock } = thing;
+            let target = AnchorTarget::Item { client, clock };
+            let found = resolve(self.0, &Anchor { target, side })?;
+            Some((found.r#type, found.index))
+        };
+        // As many letters in front of the first as behind the last: neither is a letter that shows,
+        // and nothing between them is.
+        let ends = || Some((place(last, Side::Behind)?, place(first, Side::Ahead)?));
+        match contained(ends) {
+            Ok(Some((behind, ahead))) if behind == ahead => Between::NoLetter,
+            Ok(Some(_) | None) | Err(_) => Between::Something,
+        }
+    }
+}
 
 /// The text that dies when everything in `named` is deleted, without what is in `named` itself, in
 /// the order in which it reads. Notes in `graves` where all that was.

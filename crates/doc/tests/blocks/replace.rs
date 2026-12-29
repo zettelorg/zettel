@@ -1,13 +1,13 @@
 //! Changing a page into another version of itself.
 
 use zettel_api::{Block, BlockColor, BlockContent, HtmlHeight, Inline, Mark, TextKind, TodoState};
-use zettel_doc::blocks::{WriteError, check_new, read, replace};
+use zettel_doc::blocks::{WriteError, check_new, read, replace, write};
 use zettel_doc::engine::{
     AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
 };
 
 use crate::support::{
-    PAGE, USER, block, block_id, commented, make, marked, page, paragraph, text, text_block,
+    PAGE, USER, block, block_id, commented, link, make, marked, page, paragraph, text, text_block,
     through_a_document, tree, user_id, without_ids,
 };
 
@@ -93,12 +93,24 @@ fn a_changed_attribute_is_all_that_is_set() {
 /// Attributes that a kind does not use stay behind when it changes, and come into force again.
 #[test]
 fn a_new_kind_does_not_bring_old_attributes_back() {
-    let element = node("a", "a")
+    // The line is a link, which each kind can be made of, also the two that show one as something else.
+    let address = "https://example.org/a";
+    let line = vec![marked("a", &[link(address)])];
+    let written = write(&[block(
+        "a",
+        0,
+        BlockContent::Paragraph { text: line.clone() },
+    )])
+    .unwrap();
+    let [Node::Element(element)] = written.as_slice() else {
+        panic!("one block");
+    };
+    let element = element
+        .clone()
         .with_attribute("checked", true)
         .with_attribute("color", "rose")
         .with_attribute("level", 1)
         .with_attribute("start", 7);
-    let line = vec![text("a")];
     for kind in TextKind::ALL {
         let content = serde_json::json!({
             "type": kind.as_str(), "text": line, "level": "two", "state": "open", "start": null,

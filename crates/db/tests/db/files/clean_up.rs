@@ -269,42 +269,129 @@ async fn a_workspace_goes_at_once_and_its_bytes_later() -> Result<()> {
     stage.close().await
 }
 
-/// A statement for each part, so that none takes long. More blobs and more chunks than one of them takes.
-#[tokio::test]
-async fn much_goes_in_parts_and_can_be_stopped() -> Result<()> {
-    let stage = Stage::new().await?;
+/// Blobs that are gone, each with so many chunks left.
+async fn gone(stage: &Stage, blobs: &str, chunks_of_each: &str) -> Result<u64> {
     let add = "WITH gone AS (
-                 INSERT INTO dropped_blobs SELECT uuidv7(), uuidv7(), 1 FROM generate_series(1, 150)
+                 INSERT INTO dropped_blobs SELECT uuidv7(), uuidv7(), 1 FROM generate_series(1, $1::int)
                  RETURNING workspace_id, blob_id
-               ) INSERT INTO blob_chunks SELECT workspace_id, blob_id, n, 'x' FROM gone, generate_series(0, 9) n";
-    assert_eq!(stage.test_db.run(add, &[]).await?, 1500);
+               ) INSERT INTO blob_chunks
+                 SELECT workspace_id, blob_id, n, 'x' FROM gone, generate_series(1, $2::int) n";
+    stage.test_db.run(add, &[blobs, chunks_of_each]).await
+}
+
+/// From now on every statement that deletes chunks writes down how many it were, and then waits at the door, with
+/// what it deleted not yet committed.
+async fn hold_each_part(stage: &Stage) -> Result<()> {
+    stage.test_db.shut_door().await?;
     let note = [
         "CREATE TABLE seen (count BIGINT)",
         "CREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-           INSERT INTO seen SELECT count(*) FROM gone; RETURN NULL; END $$",
+           INSERT INTO seen SELECT count(*) FROM gone; PERFORM wait_at_door(); RETURN NULL; END $$",
         "CREATE TRIGGER note AFTER DELETE ON blob_chunks REFERENCING OLD TABLE AS gone
            FOR EACH STATEMENT EXECUTE FUNCTION note()",
     ];
     for sql in note {
         stage.test_db.run(sql, &[]).await?;
     }
-    // Given up after the first part.
-    let first = async || {
-        Ok(!stage
-            .test_db
-            .texts("SELECT count::text FROM seen", &[])
-            .await?
-            .is_empty())
-    };
+    Ok(())
+}
+
+/// Begins to delete what is gone, and gives that up while its first statement waits at the door. Postgres goes on
+/// with that statement as soon as the door opens, whoever has asked for it.
+async fn give_up_in_the_first_part(stage: &Stage) -> Result<()> {
     tokio::select! {
-        done = stage.db.delete_dropped_chunks() => drop(done?),
-        seen = eventually(first) => seen?,
+        done = stage.db.delete_dropped_chunks() => anyhow::bail!("nothing held it: {done:?}"),
+        held = stage.test_db.until_at_door(1) => held,
     }
-    stage.db.delete_dropped_chunks().await?;
+}
+
+/// How many markers there are, and how many chunks of a blob that is gone and has no marker: nobody would ever
+/// delete those.
+async fn left(stage: &Stage) -> Result<(i64, i64)> {
+    let left = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM dropped_blobs),
+                (SELECT count(*) FROM blob_chunks c
+                  WHERE NOT EXISTS (SELECT 1 FROM blobs b
+                                     WHERE b.workspace_id = c.workspace_id AND b.id = c.blob_id)
+                    AND NOT EXISTS (SELECT 1 FROM dropped_blobs d
+                                     WHERE d.workspace_id = c.workspace_id AND d.blob_id = c.blob_id))",
+    );
+    Ok(left.fetch_one(stage.test_db.pool()).await?)
+}
+
+/// A statement for each part, so that none takes long. More blobs and more chunks than one of them takes.
+#[tokio::test]
+async fn much_goes_in_parts_and_can_be_stopped() -> Result<()> {
+    let stage = Stage::new().await?;
+    assert_eq!(gone(&stage, "150", "10").await?, 1500);
+    hold_each_part(&stage).await?;
+    give_up_in_the_first_part(&stage).await?;
+    stage.test_db.open_door().await?;
+    // Its statement ends, and nothing comes after it.
+    let parts = "SELECT count::text FROM seen";
+    eventually(async || Ok(!stage.test_db.texts(parts, &[]).await?.is_empty())).await?;
+    assert_eq!(stage.chunks().await?, 1500 - 256);
+    assert_eq!(left(&stage).await?, (150, 0));
+    assert_eq!(stage.db.delete_dropped_chunks().await?, 150);
     assert_eq!(stage.chunks().await?, 0);
+    assert_eq!(left(&stage).await?, (0, 0));
     let most: i64 = sqlx::query_scalar("SELECT max(count) FROM seen")
         .fetch_one(stage.test_db.pool())
         .await?;
     assert_eq!(most, 256);
+    stage.close().await
+}
+
+/// A clean-up that was given up has left its statement with Postgres, and another one begins beside it: as when a
+/// server is killed and the next one starts. The second waits for the rows of the first, and finds them gone. That
+/// says nothing about the chunks after them.
+#[tokio::test]
+async fn one_beside_one_that_was_given_up_leaves_no_chunk_without_a_marker() -> Result<()> {
+    let stage = Stage::new().await?;
+    // More than two statements take, so that some are left whichever of them a statement has picked.
+    assert_eq!(gone(&stage, "1", "600").await?, 600);
+    hold_each_part(&stage).await?;
+    give_up_in_the_first_part(&stage).await?;
+    let let_go = async {
+        // The second has picked its rows and waits for the first, which still has them.
+        stage.test_db.until_waiting(1).await?;
+        stage.test_db.open_door().await
+    };
+    let (second, let_go) = tokio::join!(stage.db.delete_dropped_chunks(), let_go);
+    let_go?;
+    second?;
+    assert_eq!(left(&stage).await?, (0, 0));
+    assert_eq!(stage.chunks().await?, 0);
+    stage.close().await
+}
+
+/// Two that both go on to their end, as two servers do for a moment when one has lost its lock.
+#[tokio::test]
+async fn two_at_once_leave_nothing() -> Result<()> {
+    let stage = Stage::new().await?;
+    assert_eq!(gone(&stage, "3", "400").await?, 1200);
+    hold_each_part(&stage).await?;
+    let first = async {
+        let done = stage.db.delete_dropped_chunks().await;
+        anyhow::Ok(done?)
+    };
+    let second = async {
+        stage.test_db.until_at_door(1).await?;
+        let let_go = async {
+            stage.test_db.until_waiting(1).await?;
+            stage.test_db.open_door().await
+        };
+        let (done, let_go) = tokio::join!(stage.db.delete_dropped_chunks(), let_go);
+        let_go?;
+        anyhow::Ok(done?)
+    };
+    let (first, second) = tokio::try_join!(first, second)?;
+    assert_eq!(left(&stage).await?, (0, 0));
+    assert_eq!(stage.chunks().await?, 0);
+    assert_eq!(
+        first + second,
+        3,
+        "each blob is counted by the one that saw it empty"
+    );
     stage.close().await
 }

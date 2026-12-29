@@ -15,7 +15,20 @@ export const TEXT_KINDS = [
   "toggle",
   "quote",
   "callout",
+  "link_preview",
+  "embed",
 ] as const satisfies readonly TextKind[];
+
+/**
+ * The kinds that show the link of their line as something else: what is known of where it leads, or
+ * what the other site shows of it. A line of such a kind that is not one link is a paragraph.
+ */
+export const LINK_SHOWS = ["link_preview", "embed"] as const satisfies readonly TextKind[];
+
+export type LinkShow = (typeof LINK_SHOWS)[number];
+
+export const linkShowOf = (kind: unknown): LinkShow | null =>
+  LINK_SHOWS.find((known) => known === kind) ?? null;
 
 export type { TextKind };
 

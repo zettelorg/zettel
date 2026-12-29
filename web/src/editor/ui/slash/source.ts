@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Command, EditorState } from "@tiptap/pm/state";
 
+import { linkShowOf } from "../../schema/kinds";
 import { asOneStep } from "../steps";
 import type { Asked, Entry, Source } from "../suggest/suggest";
 import { BLOCK_CHOICES, type BlockChoice, choiceOf, type Make } from "./catalogue";
@@ -29,8 +30,16 @@ const outsideOf = (is: Make["is"]): Outside | null => OUTSIDE.find((name) => nam
 /** In a table cell there is room for text only. */
 const fitsCell = ({ make }: BlockChoice): boolean => make.is === "pageLink";
 
-function offered(state: EditorState, makers: BlockMakers): readonly BlockChoice[] {
+/** Whether a kind of text is offered here. Without it, every kind is but those that show a link. */
+export type OffersKind = (kind: string) => boolean;
+
+function offered(
+  state: EditorState,
+  makers: BlockMakers,
+  offersKind: OffersKind,
+): readonly BlockChoice[] {
   const possible = BLOCK_CHOICES.filter(({ make }) => {
+    if (make.is === "text") return offersKind(make.target.kind);
     const needed = outsideOf(make.is);
     return needed === null || makers[needed] !== undefined;
   });
@@ -67,12 +76,16 @@ export function makeBlock(editor: Editor, make: Make, typed: Asked | null, maker
 }
 
 /** The menu behind "/": every block, found by a part of its name. */
-export const slashSource = (makers: BlockMakers, prepare: BlockPreparers = {}): Source => ({
+export const slashSource = (
+  makers: BlockMakers,
+  prepare: BlockPreparers = {},
+  offersKind: OffersKind = (kind) => linkShowOf(kind) === null,
+): Source => ({
   name: "blocks",
   sign: "/",
   label: "Blocks",
   entries: (query, state) => {
-    const found = find(offered(state, makers), query);
+    const found = find(offered(state, makers, offersKind), query);
     for (const { make } of found) {
       const needed = outsideOf(make.is);
       if (needed !== null) prepare[needed]?.();

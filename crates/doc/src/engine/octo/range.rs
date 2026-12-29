@@ -98,7 +98,9 @@ pub(super) fn texts_in(
     Ok(parts)
 }
 
-fn resolve(doc: &Doc, anchor: &Anchor) -> Option<AbsolutePosition> {
+/// Where an anchor is by now: in which element or text, and behind how many of the things that show in
+/// it. `None` for what the document does not have, or has in something that is gone.
+pub(super) fn resolve(doc: &Doc, anchor: &Anchor) -> Option<AbsolutePosition> {
     let mut position = RelativePosition {
         r#type: None,
         tname: None,

@@ -61,6 +61,8 @@ impl ListNumbers {
             | BlockContent::Toggle { .. }
             | BlockContent::Quote { .. }
             | BlockContent::Callout { .. }
+            | BlockContent::LinkPreview { .. }
+            | BlockContent::Embed { .. }
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider

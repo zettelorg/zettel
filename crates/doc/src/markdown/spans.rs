@@ -6,7 +6,7 @@ use super::escape::{Position, push_address, push_code, push_text};
 use super::merge::loss_of;
 use super::names::Book;
 use super::{Losses, SEPARATOR, USER};
-use crate::blocks::Line;
+use crate::blocks::{Line, OneLink};
 
 /// Where a line is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +20,22 @@ pub(super) enum Place {
 
 /// The line, empty if there is nothing in it.
 pub(super) fn line(inlines: &[Inline], place: Place, book: Book<'_>, lost: &mut Losses) -> String {
+    write(inlines, place, None, book, lost)
+}
+
+/// A paragraph that is one link to another site, with the word behind the address that says as what the
+/// page shows it. The words of the link stay what they are.
+pub(super) fn titled(link: &OneLink<'_>, title: &str, book: Book<'_>, lost: &mut Losses) -> String {
+    write(link.line(), Place::Paragraph, Some(title), book, lost)
+}
+
+fn write(
+    inlines: &[Inline],
+    place: Place,
+    title: Option<&str>,
+    book: Book<'_>,
+    lost: &mut Losses,
+) -> String {
     let inlines = expressible(inlines, lost);
     let only_breaks = inlines.iter().all(|inline| *inline == Inline::LineBreak);
     if only_breaks && !inlines.is_empty() {
@@ -30,6 +46,7 @@ pub(super) fn line(inlines: &[Inline], place: Place, book: Book<'_>, lost: &mut 
         out: String::new(),
         after_mark: false,
         place,
+        title,
         book,
     };
     for index in 0..pieces.len() {
@@ -76,20 +93,24 @@ impl Wrapper<'_> {
         }
     }
 
-    fn close(self, book: Book<'_>) -> String {
+    /// `title` is what stands behind the address of a link to another site, in quotes.
+    fn close(self, book: Book<'_>, title: Option<&str>) -> String {
         match self {
             Self::Link(href) => {
                 let mut close = String::new();
-                let address = match href.target() {
+                let (address, title) = match href.target() {
                     LinkTarget::Page(page) => {
                         close.push_str(SEPARATOR);
-                        book.places.page(page)
+                        (book.places.page(page), None)
                     }
-                    LinkTarget::File(file) => book.places.file(file),
-                    LinkTarget::Web(address) => address.to_owned(),
+                    LinkTarget::File(file) => (book.places.file(file), None),
+                    LinkTarget::Web(address) => (address.to_owned(), title),
                 };
                 close.push_str("](");
                 push_address(&mut close, &address);
+                if let Some(title) = title {
+                    close.push_str(&format!(" \"{title}\""));
+                }
                 close.push(')');
                 close
             }
@@ -155,6 +176,8 @@ struct Writer<'a> {
     /// The last thing in `out` is the end of a mark that would not be one if a word came next.
     after_mark: bool,
     place: Place,
+    /// What stands behind the address of each link to another site.
+    title: Option<&'a str>,
     book: Book<'a>,
 }
 
@@ -176,7 +199,7 @@ impl Writer<'_> {
         self.push(&body);
         for wrapper in piece.wrappers.iter().skip(kept).rev() {
             let needs_edge = wrapper.needs_edge(self.out.chars().next_back());
-            self.push(&wrapper.close(self.book));
+            self.push(&wrapper.close(self.book, self.title));
             self.after_mark = needs_edge;
         }
     }

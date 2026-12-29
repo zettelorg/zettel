@@ -7,7 +7,7 @@ use zettel_fetch::{Allowed, Fetcher, Rules, Schemes, ranges};
 #[derive(Debug, Clone)]
 pub enum LinkPreviews {
     On(Rules),
-    /// Nobody can ask for one. Those that there are can be seen all the same.
+    /// Nobody can ask for one, and nobody is shown one that is stored. Those are kept.
     Off,
 }
 

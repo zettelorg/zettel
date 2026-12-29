@@ -17,6 +17,8 @@ const CONTINUES: Record<TextKind, boolean> = {
   toggle: false,
   quote: true,
   callout: true,
+  link_preview: false,
+  embed: false,
 };
 
 const kindOf = (node: Node): TextKind => displayKind(node.attrs["kind"]);
