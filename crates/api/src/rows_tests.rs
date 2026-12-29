@@ -23,11 +23,36 @@ fn every_test_is_written_as_it_is_read() {
         json!({ "test": "person", "property_id": property, "people": { "is": "any_of", "of": [me] } }),
         json!({ "test": "page", "property_id": property, "pages": { "is": "none_of", "of": [page] } }),
         json!({ "test": "created", "within": { "range": "today" } }),
+        json!({ "test": "edited", "within": { "range": "today" } }),
         json!({ "test": "created_by", "people": { "is": "filled" } }),
     ];
+    let mut kinds = std::collections::BTreeSet::new();
     for test in tests {
         let read: RowTest = serde_json::from_value(test.clone()).unwrap();
+        kinds.insert(nth(&read));
         assert_eq!(serde_json::to_value(read).unwrap(), test);
+    }
+    assert_eq!(kinds.len(), KINDS, "a kind of test is not in the list");
+}
+
+/// How many kinds of test there are. A new one does not compile here until it has its number, and then it is
+/// missing from the list above.
+const KINDS: usize = 12;
+
+fn nth(test: &RowTest) -> usize {
+    match test {
+        RowTest::Title { .. } => 1,
+        RowTest::Text { .. } => 2,
+        RowTest::Number { .. } => 3,
+        RowTest::Checkbox { .. } => 4,
+        RowTest::Days { .. } => 5,
+        RowTest::Option { .. } => 6,
+        RowTest::Tag { .. } => 7,
+        RowTest::Person { .. } => 8,
+        RowTest::Page { .. } => 9,
+        RowTest::Created { .. } => 10,
+        RowTest::Edited { .. } => 11,
+        RowTest::CreatedBy { .. } => KINDS,
     }
 }
 

@@ -128,7 +128,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         }
         ApiErrorCode::ValueChanged => {
             Some(
-                "Read the properties of the page again, and say what is there with --expected.seen text and --expected.text, or url and --expected.url",
+                "Read the properties of the page again, and say what is there now with --expected.seen: empty, text with --expected.text, or url with --expected.url",
             )
         }
         ApiErrorCode::PageDamaged => {

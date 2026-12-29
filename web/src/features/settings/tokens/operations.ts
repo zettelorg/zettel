@@ -60,8 +60,8 @@ const properties: Record<string, Deed> = {
   restore_property: deed("brought a deleted property back", "bring a deleted property back"),
   create_option: deed("added an option to a property", "add an option to a property"),
   change_option: deed(
-    "renamed an option of a property, or changed its colour",
-    "rename an option of a property, or change its colour",
+    "changed the name, the colour or the place of an option of a property",
+    "change the name, the colour or the place of an option of a property",
   ),
   delete_option: deed(
     "deleted an option of a property",

@@ -242,7 +242,8 @@ fn only_the_tools_of_some_areas_are_in_no_list() {
 
 /// `run_tool` runs these for a token with full access, so "always allow" for it covers them. A person is promised
 /// that it covers nothing that shares, deletes for good or changes a name that others see: none of these does the
-/// first two, which the routes say themselves, and the list says of each why it does not do the third.
+/// first two, which the routes say themselves. The third is for whoever adds one to the list to see, as the list
+/// says: no route tells whose name it changes.
 #[test]
 fn what_is_found_with_full_access_neither_shares_nor_deletes_for_good() {
     let tools = tools();
