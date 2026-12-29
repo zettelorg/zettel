@@ -85,6 +85,62 @@ async fn a_mention_that_goes_takes_the_notification_of_that_person_alone() -> Re
     stage.close().await
 }
 
+/// **Who wrote before a comment is who wrote before it, and not who answered it.** The guest begins a thread
+/// and the member answers. Then the guest mentions the member in the first comment, and takes the mention out
+/// again. The member wrote in the thread, but after that comment: it was never an answer to them, so nothing
+/// is left of what they were told of it.
+#[tokio::test]
+async fn a_mention_that_goes_from_an_older_comment_leaves_nothing_to_who_answered_it() -> Result<()>
+{
+    let stage = Stage::new().await?;
+    let (db, a, page) = (&stage.db, &stage.world.a, stage.pages.extended);
+    let (owner, member) = (a.owner.id, a.member.id);
+    let new = thread_for("Who books? ", &[])?;
+    let thread = db.create_thread(&stage.guest, page, &new).await?;
+    let first = (page, thread.id, thread.first.id);
+    let plain = mentioning("I do.", &[])?;
+    db.add_comment(&stage.member, (page, thread.id), &plain)
+        .await?;
+
+    let with = mentioning("Who books? ", &[member])?;
+    db.change_comment(&stage.guest, first, &with).await?;
+    let told = kinds([(owner, ON_PAGE), (member, MENTION)]);
+    assert_eq!(told_of(&stage, thread.first.id).await?, told);
+    db.change_comment(&stage.guest, first, &new.text).await?;
+    let told = kinds([(owner, ON_PAGE)]);
+    assert_eq!(told_of(&stage, thread.first.id).await?, told);
+    stage.close().await
+}
+
+/// **Only those hear that a notification changed or went who can read the page now.** The member mentions
+/// the admin and the guest. The guest loses the page, and then the mentions go: both notifications go with
+/// them, and the admin hears it. The guest hears nothing: for them nothing was there.
+#[tokio::test]
+async fn whoever_lost_the_page_hears_nothing_of_a_change_of_its_comment() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, a, page) = (&stage.db, &stage.world.a, stage.pages.extended);
+    let (owner, admin, guest) = (a.owner.id, a.admin.id, a.guest.id);
+    let new = thread_for("Who comes? ", &[admin, guest])?;
+    let thread = db.create_thread(&stage.member, page, &new).await?;
+    let first = thread.first.id;
+    let told = kinds([(owner, ON_PAGE), (admin, MENTION), (guest, MENTION)]);
+    assert_eq!(told_of(&stage, first).await?, told);
+    let none = SetGrant {
+        grantee: Grantee::User { user_id: guest },
+        change: GrantChange::Remove,
+    };
+    db.set_page_grant(&stage.owner, page, none).await?;
+    let mut signals = db.signals();
+
+    let plain = mentioning("Who comes? ", &[])?;
+    db.change_comment(&stage.member, (page, thread.id, first), &plain)
+        .await?;
+    assert_eq!(told_of(&stage, first).await?, kinds([(owner, ON_PAGE)]));
+    let heard = announced(&mut signals)?;
+    assert!(heard.contains(&hear(vec![admin])), "{heard:?}");
+    stage.close().await
+}
+
 /// A comment whose stored words cannot be read mentioned nobody, as far as anybody can tell. Whoever is
 /// mentioned in what is written over it is asked about again, and keeps the notification that they had.
 #[tokio::test]
