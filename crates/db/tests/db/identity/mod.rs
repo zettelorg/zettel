@@ -11,8 +11,6 @@ pub(crate) mod sessions;
 mod setup;
 mod workspace_writes;
 
-use std::time::Duration;
-
 use anyhow::Result;
 use sqlx::{Postgres, Transaction};
 use tokio::task::JoinSet;
@@ -38,14 +36,7 @@ pub(crate) async fn still_waits<T: 'static>(
     tasks: &mut JoinSet<T>,
     count: usize,
 ) -> Result<()> {
-    let waiting = "SELECT pid::text FROM pg_stat_activity
-                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
-    for _ in 0..600 {
-        assert!(tasks.try_join_next().is_none(), "it did not wait");
-        if db.texts(waiting, &[]).await?.len() >= count {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    anyhow::bail!("{count} statements should wait for a lock")
+    db.until_waiting(count).await?;
+    assert!(tasks.try_join_next().is_none(), "it did not wait");
+    Ok(())
 }

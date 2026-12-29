@@ -6,7 +6,7 @@ use zettel_api::{ApiErrorCode, WorkspaceRole};
 
 use crate::once::Unnamed;
 
-use super::tests::{A_MOMENT, code, mark, marked, next, scope, world};
+use super::tests::{code, mark, marked, next, scope, until_queued, world};
 
 #[tokio::test]
 async fn a_member_goes_on_with_their_role_and_nothing_is_written() -> Result<()> {
@@ -68,7 +68,7 @@ async fn a_member_who_is_removed_at_the_same_moment_does_not_go_on() -> Result<(
         let tx = other.write_as_invitee(workspace, Unnamed::Machine).await?;
         tx.go_on_as(guest).await.map(drop)
     });
-    tokio::time::sleep(A_MOMENT).await;
+    until_queued(&db, workspace, 1).await?;
     sqlx::query("DELETE FROM memberships WHERE user_id = $1")
         .bind(guest.0)
         .execute(removing.conn())

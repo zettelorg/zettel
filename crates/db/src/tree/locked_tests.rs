@@ -10,7 +10,7 @@ use super::*;
 use crate::Db;
 use crate::access::list_in;
 use crate::tree::relabel;
-use crate::write::tests::{A_MOMENT, code, scope, world};
+use crate::write::tests::{code, scope, world};
 
 const FULL: AccessLevel = AccessLevel::Full;
 const EDIT: AccessLevel = AccessLevel::Edit;
@@ -345,7 +345,7 @@ async fn asked_during(change: &'static str, id: fn(&PageWorld, &Actor) -> Uuid) 
         let page = pages.shared;
         async move { message(async { db.write_in(&member).await?.live_page(page, EDIT).await }.await) }
     });
-    tokio::time::sleep(A_MOMENT).await;
+    test_db.until_waiting(1).await?;
     assert!(second.try_join_next().is_none(), "it did not wait");
     let id = id(&pages, &world.a.member);
     let done = sqlx::query(change).bind(id).execute(first.conn()).await?;
@@ -406,7 +406,7 @@ async fn a_page_made_while_its_parent_is_restricted_is_restricted_too() -> Resul
             anyhow::Ok(page)
         }
     });
-    tokio::time::sleep(A_MOMENT).await;
+    test_db.until_waiting(1).await?;
     assert!(second.try_join_next().is_none(), "it did not wait");
     relabel(&mut first, &mut root, SharingMode::Restricted).await?;
     let own = root.list().effective();

@@ -7,6 +7,7 @@ import { deferred } from "@/test/deferred";
 
 import { leaveForProvider } from "./leave";
 import { freshQueryClient } from "@/test/render-app";
+import { settle } from "@/test/rest";
 
 import { authorize, hookWrapper, inviteToken } from "./testing";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
@@ -145,7 +146,7 @@ describe("starting a sign-in at the provider", () => {
     answer.resolve();
     await waitFor(() => expect(api.calls(START)).toHaveLength(1));
     // Long enough for the answer to have been followed, had it still been wanted.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
 
     expect(leaveForProvider).not.toHaveBeenCalled();
     expect(busy(result)).toBe(false);
@@ -165,7 +166,7 @@ describe("starting a sign-in at the provider", () => {
     act(() => result.current.stay());
 
     answer.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
 
     expect(result.current.failure).toBeNull();
     expect(result.current.tried).toBe(false);

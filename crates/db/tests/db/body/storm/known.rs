@@ -2,15 +2,14 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use zettel_api::{BodyPoint, UserId};
 use zettel_collab::{Batch, CatchUp, SaveResult, StoredBody};
 use zettel_db::Db;
 use zettel_db::body::{BodyRef, LogPage, Opened};
-use zettel_test_support::TestDb;
 use zettel_test_support::open_page::{OpenPage, Tab, lines};
+use zettel_test_support::{Seen, TestDb, until_seen};
 
 use super::trace::Trace;
 use super::{Dice, Server, again};
@@ -143,23 +142,22 @@ impl Page {
     /// They are read one after the other, and a commit that was late can come between. So a fault has to be there
     /// for a while.
     pub(super) async fn check(&self, test_db: &TestDb, direct: &Db) -> Result<()> {
-        let mut fault = String::new();
-        for _ in 0..30 {
+        until_seen("the page has what is known of it", async || {
             let text = again(async || text(self.body, test_db, direct).await).await?;
             let count = |word: &&String| text.matches(word.as_str()).count();
             let has_to_be = self.saved.difference(&self.deleted);
             let lost: Vec<_> = has_to_be.filter(|word| count(word) == 0).collect();
             let twice: Vec<_> = self.saved.iter().filter(|word| count(word) > 1).collect();
-            if lost.is_empty() && twice.is_empty() {
-                return Ok(());
-            }
-            fault = format!(
-                "{}: lost {lost:?}, twice {twice:?}, in {text:?}",
-                self.name()
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        bail!(fault)
+            Ok(if lost.is_empty() && twice.is_empty() {
+                Seen::Yes(())
+            } else {
+                Seen::NotYet(format!(
+                    "{}: lost {lost:?}, twice {twice:?}, in {text:?}",
+                    self.name()
+                ))
+            })
+        })
+        .await
     }
 
     /// Somebody who was there before reads on, as a socket does for a browser that comes back.

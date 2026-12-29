@@ -1,4 +1,4 @@
-//! Forward-only ratchet gates. `lines`, `complexity`, `suppressions` and `pins` are each one
+//! Forward-only ratchet gates. `lines`, `complexity`, `suppressions`, `pins`, `sql` and `waits` are each one
 //! `cargo xtask ratchet <name>` subcommand and follow the same shape: collect (I/O) → pure
 //! `evaluate` → [`crate::report::Report`]. The other submodules are helpers they share.
 //!
@@ -20,6 +20,8 @@ mod script_seams;
 pub(crate) mod seams;
 pub(crate) mod sql;
 pub(crate) mod suppressions;
+pub(crate) mod waits;
+mod waits_kept;
 
 /// Generated artifacts: emitted by `cargo run -p zettel-server --bin gen`, not written by hand, so
 /// no human can act on a complaint about them. Entries ending in `/` are directory prefixes.

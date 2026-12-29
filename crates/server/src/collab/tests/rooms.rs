@@ -11,8 +11,8 @@ use zettel_collab::{CloseReason, EditRefused, Generation, Have, OriginalUpdate, 
 use zettel_db::body::{Damage, DamagedBody};
 use zettel_doc::blocks::write;
 use zettel_doc::engine::{Edit, EditRefusal, NodePath, TextRun};
-use zettel_test_support::Browser;
 use zettel_test_support::fixtures::paragraph;
+use zettel_test_support::{Browser, passes};
 
 use super::limits::refusal;
 use super::rig::{Rig, ms, point_of, stored};
@@ -29,7 +29,7 @@ async fn fifty_people_at_once_load_a_page_once() -> Result<()> {
     rig.store.hold_reads(true);
     let coming = (1..=50).map(|client| rig.open(0, client));
     let (tabs, ()) = tokio::join!(join_all(coming), async {
-        tokio::time::sleep(ms(100)).await;
+        passes(ms(100)).await;
         rig.store.hold_reads(false);
     });
     let mut tabs = tabs.into_iter().collect::<Result<Vec<_>>>()?;
@@ -47,15 +47,15 @@ async fn a_room_goes_a_minute_after_the_last_one_has_left() -> Result<()> {
     let mut ana = rig.open(0, 1).await?;
     ana.write("Hello").await?;
     ana.saved().await?;
-    tokio::time::sleep(Duration::from_secs(600)).await;
+    passes(Duration::from_secs(600)).await;
     assert!(
         rig.rooms().registry.has(rig.bodies[0]),
         "she is still there"
     );
     drop(ana);
-    tokio::time::sleep(Duration::from_secs(55)).await;
+    passes(Duration::from_secs(55)).await;
     assert!(rig.rooms().registry.has(rig.bodies[0]));
-    tokio::time::sleep(Duration::from_secs(10)).await;
+    passes(Duration::from_secs(10)).await;
     assert!(!rig.rooms().registry.has(rig.bodies[0]));
     // All that was to be done with it is done, and who comes back finds what was there.
     rig.store.page(rig.bodies[0].page_id(), |page| {
@@ -91,7 +91,7 @@ async fn whoever_comes_while_a_room_goes_finds_one() -> Result<()> {
         for _ in 0..round % 7 {
             tokio::task::yield_now().await;
         }
-        tokio::time::sleep(ms(u64::from(round % 3))).await;
+        passes(ms(u64::from(round % 3))).await;
     }
     assert!(opened(&rig, 0) > 100, "it never went");
     assert_eq!(stored(&rig, 0), 10);
@@ -106,10 +106,10 @@ async fn a_room_with_something_unsaved_stays_though_everybody_has_left() -> Resu
     ana.write("typed and gone").await?;
     ana.listen(ms(10)).await?;
     drop(ana);
-    tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+    passes(Duration::from_secs(24 * 3600)).await;
     assert!(rig.rooms().registry.has(rig.bodies[0]));
     rig.store.go_away(false);
-    tokio::time::sleep(Duration::from_secs(80)).await;
+    passes(Duration::from_secs(80)).await;
     assert!(!rig.rooms().registry.has(rig.bodies[0]));
     assert_eq!(stored(&rig, 0), 1);
     Ok(())
@@ -311,7 +311,7 @@ async fn a_server_that_stops_saves_what_it_took_and_says_goodbye() -> Result<()>
         tabs.push(tab);
     }
     // They are with the rooms.
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     let before = tokio::time::Instant::now();
     rig.collab.stop().await;
     assert!(
@@ -378,7 +378,7 @@ async fn whoever_breaks_a_page_goes_alone() -> Result<()> {
 async fn a_place_keeps_a_room_open() -> Result<()> {
     let rig = Rig::new(1).await?;
     let mut ana = rig.reserve(0, UserId::generate(), Browser::new(1)?).await?;
-    tokio::time::sleep(Duration::from_secs(600)).await;
+    passes(Duration::from_secs(600)).await;
     assert!(rig.rooms().registry.has(rig.bodies[0]));
     let start = point_of(&rig, 0).into();
     ana.enter(Have::Through(start)).await?;
@@ -393,7 +393,7 @@ async fn most_readers<T>(rig: &Rig, work: impl Future<Output = T>) -> (T, usize)
     let watching = async {
         loop {
             most = most.max(rig.store.readers());
-            tokio::time::sleep(ms(1)).await;
+            passes(ms(1)).await;
         }
     };
     let done = tokio::select! {
@@ -438,7 +438,7 @@ async fn three_pages_are_settled_at_a_time() -> Result<()> {
             rig.store.page(page, |page| !page.projections.is_empty())
         };
         while !(0..20).all(is_projected) {
-            tokio::time::sleep(ms(5)).await;
+            passes(ms(5)).await;
         }
     };
     let ((), most) = most_readers(&rig, settled).await;
