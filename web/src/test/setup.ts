@@ -13,6 +13,7 @@ import { allFetched } from "../lib/fetched-code";
 import { installServer, startServer, stopServer, takeUnmockedCalls } from "./api-mock";
 import { installDom, resetDom } from "./dom";
 import { askNothingMore, clearTimers, restTimers, runEndings, watchTimers } from "./rest";
+import { takeRouteErrors } from "./route-errors";
 import { mockSockets } from "./socket-mock";
 
 installDom();
@@ -62,6 +63,9 @@ afterEach(async () => {
   delete document.documentElement.dataset["theme"];
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  // The code under test may have swallowed the error, so it is raised here once more.
-  expect(takeUnmockedCalls(), "requests without a handler in mockApi()").toEqual([]);
+  // The code under test may have swallowed the error, so it is raised here once more. Both are taken
+  // before either is looked at: what stays would be found by the next test.
+  const [unmocked, thrown] = [takeUnmockedCalls(), takeRouteErrors()];
+  expect(unmocked, "requests without a handler in mockApi()").toEqual([]);
+  expect(thrown, "what a screen threw and its route caught, which no test took").toEqual([]);
 });
