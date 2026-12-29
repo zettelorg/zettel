@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { follow, MOST_BY_ITSELF } from "./useHeight";
+import { follow, MOST_BY_ITSELF } from "@/ui/shown/html";
 
 describe("the height that a block has by itself", () => {
   it("follows what it shows within limits, and stands still under one that jumps", () => {

@@ -4,9 +4,9 @@ import { flushSync } from "react-dom";
 
 import { Button, Icon, MenuItem } from "@/ui";
 import { addressShown } from "@/ui/LinkCard";
+import { Note } from "@/ui/shown/Note";
 
 import { idOf } from "../../../flat/model";
-import { Note } from "../html/Asks";
 import { AsLine, Drawn, LinkHead } from "../link/LinkHead";
 import type { ShownLinkProps } from "../link/ShownLink";
 import { embedState, foundOf } from "../link/states";

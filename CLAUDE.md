@@ -337,10 +337,14 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   through `./`, and another feature only as `@/features/<name>`. Of the app, a feature may import only
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
-- **What people write never runs in the app.** HTML goes to `editor/ui/shown/html/frame.ts`, which hands it to
-  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. Of its own pages the app
+- **What people write never runs in the app.** HTML goes to `ui/shown/html/frame.ts`, which hands it to
+  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`, and is made in a worker
+  (`ui/shown/diagram/worker.ts`), the only place where the library that draws runs: a source can keep it busy for minutes.
+  Where code is only read, a worker reads it too (`ui/shown/code/worker.ts`), and its answer is data, never markup. Both get
+  their work through `ui/shown/worker/turns.ts`, the one door to a worker that does what a stranger's text asks for: one piece at
+  a time, and a worker that takes too long is ended. Of its own pages the app
   frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
-  their source, as code. `docs/html-blocks.md` says it for people.
+  shown by that same code (`ui/shown`), which only a text with such a block fetches. `docs/html-blocks.md` says it for people.
 - **A frame of another site** is made in one place, `editor/ui/shown/embed/EmbedBlock.tsx`, after a press of its reader, and
   only at the address that `embedOf` makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
   examples (`embeds.json`). No address of a frame is typed or stored, a press is kept nowhere, and where blocks are only

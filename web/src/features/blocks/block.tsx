@@ -2,12 +2,13 @@ import { ChevronDown, Info } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 import type { HeadingLevel, TextKind } from "@/api/types";
-import { Icon } from "@/ui";
+import { Icon, IconButton } from "@/ui";
 
 import { InlineText } from "./inline";
-import { CodeLeaf, FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
+import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import { PreviewLeaf, type Card } from "./link-leaves";
 import type { Look } from "./looks";
+import { type First, Shown } from "./shown";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
 /**
@@ -60,18 +61,46 @@ function Check({ done }: { done: boolean }) {
   );
 }
 
+/**
+ * A toggle that a reader can fold, with the blocks below it. It is the reader's own, as it is each
+ * person's own in the editor: nothing is stored, and every toggle begins open.
+ */
+export interface Fold {
+  isOpen: boolean;
+  turn: () => void;
+}
+
+/**
+ * The mark of a toggle. With something to fold it is a button, named as the one in the editor.
+ * Without, as where two versions are compared and a change must not be folded away, it is a mark.
+ */
+function Twist({ fold }: { fold: Fold | undefined }) {
+  if (fold === undefined) {
+    return (
+      <span aria-hidden="true" className="rb-twist">
+        <Icon icon={ChevronDown} />
+      </span>
+    );
+  }
+  return (
+    <IconButton
+      size="sm"
+      icon={ChevronDown}
+      label="Show what is below"
+      aria-expanded={fold.isOpen}
+      onClick={fold.turn}
+      className="rb-twist"
+    />
+  );
+}
+
 /** What stands in front of the text of a block, for the kinds that have something there. */
-function mark(content: TextContent): ReactNode {
+function mark(content: TextContent, fold: Fold | undefined): ReactNode {
   switch (content.type) {
     case "todo":
       return <Check done={content.state === "done"} />;
-    // Always open: what is below a toggle is part of what the page said.
     case "toggle":
-      return (
-        <span aria-hidden="true" className="rb-twist">
-          <Icon icon={ChevronDown} />
-        </span>
-      );
+      return <Twist fold={fold} />;
     case "callout":
       return (
         <span aria-hidden="true" className="rb-icon">
@@ -108,16 +137,17 @@ interface TextRowProps {
   indent: number;
   look: Look;
   sources: BlockSources;
+  fold: Fold | undefined;
 }
 
-function TextRow({ content, indent, look, sources }: TextRowProps) {
+function TextRow({ content, indent, look, sources, fold }: TextRowProps) {
   const level = content.type === "heading" ? LEVELS[content.level] : null;
   // Below the title of the page, which is the first heading of whatever shows the blocks.
   const heading = level !== null && { role: "heading", "aria-level": level + 1 };
   return (
     // The side a block begins on follows its own first letter.
     <div {...rowProps(indent, look)} {...kindProps(content, indent, look)} dir="auto">
-      {mark(content)}
+      {mark(content, fold)}
       <div className="rb-text" {...heading}>
         <InlineText text={content.text} sources={sources} />
       </div>
@@ -125,18 +155,11 @@ function TextRow({ content, indent, look, sources }: TextRowProps) {
   );
 }
 
-function leaf(content: LeafContent, sources: BlockSources): ReactNode {
+function leaf(content: LeafContent, sources: BlockSources, first: First): ReactNode {
   switch (content.type) {
     case "code":
-      return <CodeLeaf content={content} sources={sources} />;
     case "html":
-      // Its source. Nothing of it is drawn here.
-      return (
-        <CodeLeaf
-          content={{ type: "code", language: "html", text: content.text }}
-          sources={sources}
-        />
-      );
+      return <Shown content={content} sources={sources} first={first} />;
     case "divider":
       return <hr className="rb-divider" />;
     case "image":
@@ -159,13 +182,20 @@ export interface BlockViewProps {
   /** From `looksOf` over the text the block is in, or `ALONE`. */
   look: Look;
   sources: BlockSources;
+  /**
+   * What a diagram or an HTML block is at first: what it shows, unless whoever compares two texts
+   * says that it is different in them (`"source"`).
+   */
+  first?: First;
+  /** For a toggle with blocks below it that the reader can fold. Without it, it is always open. */
+  fold?: Fold | undefined;
 }
 
 /**
  * One block of a page, to read. It has no editor behind it and needs none of its code: it is drawn
  * from the block as the server gives it.
  */
-export function BlockView({ block, look, sources }: BlockViewProps) {
+export function BlockView({ block, look, sources, first = "shown", fold }: BlockViewProps) {
   const { content, indent } = block;
   // Code, HTML and a block that is not known have their text as it was typed, without marks.
   const isTyped =
@@ -173,9 +203,9 @@ export function BlockView({ block, look, sources }: BlockViewProps) {
   if (!("text" in content) || isTyped) {
     return (
       <div {...rowProps(indent, look)} data-kind={content.type}>
-        {leaf(content, sources)}
+        {leaf(content, sources, first)}
       </div>
     );
   }
-  return <TextRow content={content} indent={indent} look={look} sources={sources} />;
+  return <TextRow content={content} indent={indent} look={look} sources={sources} fold={fold} />;
 }
