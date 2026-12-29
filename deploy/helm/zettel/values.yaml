@@ -77,8 +77,9 @@ controllers:
           # Whether pages show videos and maps of other sites, once their reader has agreed: on (default) or off.
           # ZETTEL_EMBEDS: "off"
           #
-          # What the keys of language model providers are sealed with before they are stored: 64 hexadecimal digits,
-          # which `openssl rand -hex 32` makes. From a Secret, or in a file. Not needed without such a key.
+          # What the keys of language model providers and the addresses of public links are sealed with before they
+          # are stored: 64 hexadecimal digits, which `openssl rand -hex 32` makes. From a Secret, or in a file. Without
+          # it no provider with a key is connected, and the address of a public link is shown once.
           # ZETTEL_SECRET_KEY:
           #   valueFrom: { secretKeyRef: { name: zettel, key: secret-key } }
           # ZETTEL_SECRET_KEY_FILE: /run/secrets/zettel-key

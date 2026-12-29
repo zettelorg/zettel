@@ -1,4 +1,5 @@
-//! `zettel verify`: says whether every page opens, every file is whole and every key of a provider opens.
+//! `zettel verify`: says whether every page opens, every file is whole, and every key of a provider and every
+//! address of a public link that is kept opens.
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -112,6 +113,7 @@ impl Teller {
             | News::DamagedPage { .. }
             | News::DamagedFile { .. }
             | News::DamagedKey { .. }
+            | News::DamagedAddress { .. }
             | News::DamagedComment(_) => {
                 self.named += 1;
                 if self.named <= NAMED {

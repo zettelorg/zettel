@@ -9,7 +9,7 @@ use uuid::Uuid;
 use zettel_api::AuditAction;
 use zettel_test_support::TestDb;
 
-use super::known::{Known, marks};
+use super::known::{Known, ids_in, marks};
 use super::people::Caller;
 use super::texts;
 use super::visitors::PublicLink;
@@ -53,7 +53,8 @@ const STATE: &str = "SELECT json_build_object(
   'invites', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'page', page_id, 'level', level) ORDER BY id), '[]') FROM invites),
   'public_links', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
-      'page', page_id, 'shows', shows, 'kept_by', kept_by) ORDER BY id), '[]') FROM public_links),
+      'page', page_id, 'shows', shows, 'kept_by', kept_by, 'hash', encode(secret_sha256, 'hex'))
+      ORDER BY id), '[]') FROM public_links),
   'tokens', (SELECT coalesce(json_agg(json_build_object('id', id, 'user', user_id, 'space', space_id)
       ORDER BY id), '[]') FROM api_tokens),
   'sessions', (SELECT coalesce(json_agg(json_build_array(id, user_id) ORDER BY id), '[]') FROM sessions),
@@ -194,6 +195,19 @@ struct LogLine {
     action: AuditAction,
     subject: Option<Uuid>,
     detail: Option<String>,
+}
+
+/// The link that a line about an address names by its id: one whose address was shown again, or made anew. A
+/// page has several, so the line says which. The link may have ended since. An admin had its id from the list
+/// of links while it was there, and the id opens nothing.
+fn link_named(line: &LogLine) -> BTreeSet<Uuid> {
+    let about_address = [
+        AuditAction::PublicLinkAddressShown,
+        AuditAction::PublicLinkRenewed,
+    ];
+    let detail = line.detail.as_deref();
+    let detail = detail.filter(|_| about_address.contains(&line.action));
+    detail.map(ids_in).unwrap_or_default()
 }
 
 /// What a program asked for, also if it was refused.
@@ -513,6 +527,7 @@ impl Truth {
             if is_plain || is_own || was_known {
                 known.ids.extend(line.subject);
             }
+            known.ids.extend(link_named(line));
         }
         let offered = self.connections.iter().filter(|it| it.0 == workspace);
         known.ids.extend(offered.map(|it| it.1));

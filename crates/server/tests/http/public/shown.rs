@@ -309,3 +309,19 @@ async fn a_visitor_reads_what_is_settled() -> Result<()> {
     assert!(read(&page(new)).await?.blocks.is_empty());
     stage.db.close().await
 }
+
+/// One page with two links, as `PublicWorld` has it. Whoever has the one for the page alone reads that page and
+/// none below it, though the other link of the same page shows them.
+#[tokio::test]
+async fn a_link_for_the_page_alone_shows_nothing_below_beside_one_that_does() -> Result<()> {
+    let stage = super::Stage::new().await?;
+    let (alone, with_below) = (&stage.public.alone_secret, &stage.public.secret);
+    let inside = page(stage.public.inside);
+    let read: PublicPage = visit(&stage.app, alone, "").await?.json()?;
+    assert_eq!(read.page.page_id, stage.public.open);
+    let below = visit(&stage.app, alone, &inside).await?;
+    assert_eq!(below.refused_as()?, (404, ApiErrorCode::NotFound));
+    let below = visit(&stage.app, with_below, &inside).await?;
+    assert!(below.status.is_success());
+    stage.db.close().await
+}

@@ -29,16 +29,16 @@ export const pageQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
   });
 
 /**
- * The public link of a page, and whether it may have one. Only somebody with full access to the
- * page may ask. The address is not in it: the server gives that once, to whoever makes the link,
- * so nothing that is kept here opens the page to anybody.
+ * The public links of a page, newest first, with the pages above whose links show it as well. Only
+ * somebody with full access to the page may ask. No address is in it: the server shows one again
+ * to whoever asks for it by itself, and that is kept nowhere here.
  */
-export const publicLinkQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
+export const publicLinksQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
   queryOptions({
     queryKey: keys.publicLink(workspace_id, page_id),
     queryFn: ({ signal }) =>
       request(
-        "GET /api/workspaces/{workspace_id}/pages/{page_id}/public-link",
+        "GET /api/workspaces/{workspace_id}/pages/{page_id}/public-links",
         { path: { workspace_id, page_id } },
         signal,
       ),

@@ -211,6 +211,7 @@ ids!(
     zettel_api::GroupId,
     zettel_api::ImportId,
     zettel_api::PageId,
+    zettel_api::PublicLinkId,
     zettel_api::SpaceId,
     zettel_api::VersionId,
     zettel_api::TagId,

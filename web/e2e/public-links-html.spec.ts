@@ -26,9 +26,9 @@ test("a visitor reads the source of an HTML block: nothing of it is drawn, runs,
     // Whoever is in the workspace sees it drawn, in the frame that runs nothing.
     await expect(result(page).locator("#said")).toHaveText("still");
     await expect(page.getByText(STILL)).toBeVisible();
-    const made = await call(page, `POST ${P}/public-link`, {
+    const made = await call(page, `POST ${P}/public-links`, {
       path: await path(page, pageIdOf(page)),
-      body: { shows: "page", ends_at: null },
+      body: { name: null, shows: "page", ends_at: null },
     });
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     // The member leaves the page, so nobody has it open.

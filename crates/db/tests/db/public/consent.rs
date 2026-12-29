@@ -27,7 +27,7 @@ pub(super) async fn is_public(db: &Db, who: &Scope, page: PageId) -> Result<bool
     Ok(db.page(&page).await?.node.is_public)
 }
 
-async fn is_shown(db: &Db, link: &Hash, page: PageId) -> Result<bool> {
+pub(super) async fn is_shown(db: &Db, link: &Hash, page: PageId) -> Result<bool> {
     let visitor = visitor(db, link).await?.context("it does not work")?;
     Ok(db.visited_page(&visitor, page).await.is_ok())
 }
