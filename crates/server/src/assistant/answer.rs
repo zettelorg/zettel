@@ -158,7 +158,10 @@ impl Cited<'_> {
         use {AiContent as A, BlockContent as B};
         let paragraph = |text: Vec<AiInline>| (!text.is_empty()).then_some(A::Paragraph { text });
         Some(match content {
-            B::Paragraph { text } | B::Toggle { text } => A::Paragraph {
+            // A paragraph of which nothing is left, as when all of it was a number that names no page.
+            B::Paragraph { text } => return paragraph(self.line(text)),
+            // It stays also then: what was written inside it is one step further in, under it.
+            B::Toggle { text } => A::Paragraph {
                 text: self.line(text),
             },
             B::Heading { level, text } => A::Heading {

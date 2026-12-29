@@ -111,7 +111,17 @@ fn a_number_that_names_no_page_of_the_turn_is_left_out() {
         shown(&blocks),
         "A  b  c [[s]] d [[s99999999999]] e [[see]]."
     );
-    assert_eq!(cites(&as_blocks("[[s2]]", &[])), [0_u32; 0]);
+    // A paragraph that was only such a number is no block, and an answer of nothing else is empty.
+    assert_eq!(as_blocks("[[s2]]", &[]), []);
+    let blocks = as_blocks("Before.\n\n[[s7]]\n\nAfter.", &sources);
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(shown(&blocks), "Before.After.");
+    // What is inside a toggle is under it, so the toggle stays where its line was.
+    let inside = "<details><summary>[[s7]]</summary>\n\nInside.\n\n</details>\n";
+    let blocks = as_blocks(inside, &sources);
+    let indents: Vec<u8> = blocks.iter().map(|block| block.indent.get()).collect();
+    assert_eq!(indents, [0, 1]);
+    assert_eq!(shown(&blocks), "Inside.");
 }
 
 #[test]
