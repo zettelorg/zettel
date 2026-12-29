@@ -7,7 +7,7 @@ use zettel_doc::engine::Remains;
 use super::judge::{Lost, Verdict};
 use super::many_tests::Game;
 use super::tests::{added, left, left_of, named, read, rescue, unseen, without, written};
-use super::{Added, MOST_PLACES, Search, arrived, named_texts};
+use super::{Added, MOST_PLACES, MOST_STEPS, Passage, Search, Steps, Wanted, arrived, passages_of};
 
 /// "22" and "w2;" have died unseen, and a letter of which no note knows. The page names all of it and
 /// sends "2w2", and its person types "2;" behind that. "w2;" was not sent: its ";" is theirs.
@@ -145,8 +145,9 @@ fn what_went_beside_a_text_is_no_part_of_it() {
     assert_eq!(left, ["w3;"]);
     // Nor is what went between two texts of a note a part of either.
     let note = without(unseen(&[(1, "w5;w3;w1;")]), &[(4, 3)]);
-    let texts = named_texts(&[&note], &[1..4, 7..10]);
-    let gone: Vec<_> = texts.iter().map(|text| text.gone.len()).collect();
+    let passages = passages_of(&[&note], &[1..4, 7..10]);
+    let texts = passages.iter().flat_map(Passage::texts);
+    let gone: Vec<_> = texts.map(|text| text.gone.len()).collect();
     assert_eq!(gone, [0, 0]);
 }
 
@@ -179,6 +180,21 @@ fn a_text_that_can_end_in_two_ways_stands_at_one_place() {
     assert_eq!(left_of(&notes, &[(1, 4), (6, 1)], &page), ["", "b"]);
 }
 
+/// "ab" is waited for twice: once as one text, and once as an "a" and a "b" that were typed at different
+/// times and are neighbours in their note. The page writes "ab" once, and elsewhere an "a" and a "b" with
+/// something between them. As one text the neighbours have no place, so each text is looked for by
+/// itself, and all of them have one.
+#[test]
+fn neighbours_that_were_not_written_as_one_are_found_one_by_one() {
+    let notes = [
+        Remains::new(unseen(&[(1, "ab")])),
+        Remains::new(unseen(&[(10, "a"), (20, "b")])),
+    ];
+    let claims = [(1, 2), (10, 1), (20, 1)];
+    let writings: [&[(u64, &str)]; 2] = [&[(50, "ab")], &[(60, "a-b")]];
+    assert_eq!(left_of(&notes, &claims, &written(&writings)), ["", ""]);
+}
+
 /// The places that are weighed at once are no more than a fixed number, however many letters could
 /// begin a text. Those behind them come in their turn.
 #[test]
@@ -189,9 +205,11 @@ fn no_more_places_are_weighed_at_once_than_a_fixed_number() {
     ];
     let notes: Vec<_> = notes.iter().collect();
     let named = rescue(&[(1, 1), (5, 1)]).sorted();
-    let texts = named_texts(&notes, &named);
+    let passages = passages_of(&notes, &named);
     let page = added(&[(50, "a".repeat(MOST_PLACES + 100) + "b")]);
-    let mut search = Search::new(Added::new(&page, &named), &texts);
+    let texts = passages.iter().flat_map(Passage::texts).collect();
+    let steps = Steps::of(MOST_STEPS);
+    let mut search = Search::new(Added::new(&page, &named, steps), texts, Wanted::Each);
     assert_eq!(search.places().len(), MOST_PLACES);
     let (clocks, _) = arrived(&rescue(&[(1, 1), (5, 1)]), &page, &notes);
     assert_eq!(clocks, [1..2, 5..6]);

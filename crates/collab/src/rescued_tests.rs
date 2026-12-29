@@ -339,3 +339,38 @@ fn an_emoji_is_one_letter() {
     assert_eq!(left(&text, &[(11, 2)], &[(50, "🔥x")]), ["🔥"]);
     assert_eq!(left(&text, &[(10, 1)], &[(50, "🔥x")]), ["🔥x"]);
 }
+
+/// Half of an emoji has gone from a note. What is left of it is no letter, and nobody waits for it: the
+/// text around it has arrived without.
+#[test]
+fn an_emoji_of_which_half_has_gone_is_not_waited_for() {
+    let note = [without(unseen(&[(10, "a🔥b")]), &[(12, 1)])];
+    let (clocks, _) = arrived(&rescue(&[(10, 4)]), &added(&[(50, "ab")]), &[&note[0]]);
+    assert_eq!(clocks, [10..11, 13..14]);
+    // With the emoji, as the page saw it.
+    let (clocks, _) = arrived(&rescue(&[(10, 4)]), &added(&[(50, "a🔥b")]), &[&note[0]]);
+    assert_eq!(clocks, [10..11, 13..14]);
+}
+
+/// "abab" was typed in two halves, and between the two somebody typed "abab" elsewhere, which is lost as
+/// well. The update brings that one itself and a copy of it. When the copy is found, its own letters are
+/// free to be the copy of something else: not of the first text, whose second half is later than they are.
+#[test]
+fn letters_that_were_written_before_the_end_of_a_text_are_no_copy_of_it() {
+    let texts = [unseen(&[(10, "ab"), (18, "ab")]), unseen(&[(13, "abab")])];
+    let page = [(13, "abab"), (50, "abab")];
+    assert_eq!(left(&texts, &[(10, 10)], &page), ["abab", ""]);
+    // Both are found when there is a copy of each.
+    let page = [(13, "abab"), (50, "abab"), (60, "abab")];
+    assert_eq!(left(&texts, &[(10, 10)], &page), ["", ""]);
+}
+
+/// A clock is named once, however often a page names it: a range in another one names nothing, and
+/// neither does what two of them have in common.
+#[test]
+fn a_clock_that_is_named_twice_is_named_once() {
+    let ranges = rescue(&[(0, 10), (2, 2), (5, 3), (20, 1)]).sorted();
+    assert_eq!(ranges, [0..10, 20..21]);
+    let ranges = rescue(&[(5, 10), (0, 7), (6, 2), (12, 8)]).sorted();
+    assert_eq!(ranges, [0..7, 7..15, 15..20]);
+}
