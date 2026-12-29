@@ -201,9 +201,10 @@ Besides that:
   nothing in the app: the app cannot tell whether your server's page or a frame in it asked, and it asks your
   server for no page that somebody else chose. So Zettel asks for none there: "Open in new tab" in the menu of a
   page is "Open", and Ctrl and Enter in the quick switcher, like a link to a page that you follow in the text,
-  show the page in the window you have. One link still asks for a tab and does nothing in the app: "Sign in in a
-  new tab", which stands in for the sign-in dialog when a session has ended and that dialog cannot be loaded, as
-  after an upgrade of the server. Reload the window there ("View", "Reload"), and the server asks you to sign in.
+  show the page in the window you have. The same holds for the link that stands in for the sign-in dialog when a
+  session has ended and that dialog cannot be loaded, as after an upgrade of the server: in a browser it is "Sign
+  in in a new tab", and the page with what you typed stays. In the app it is "Sign in", and the window goes to
+  the sign-in and comes back to the address it was at, without what was typed there and not yet saved.
 - **Signing in with a provider** (single sign-on) happens inside the window, so that the session ends up in the app.
   The window leaves your server in one way only: your server tells its own page where a sign-in begins, and the next
   thing that this page does is go there. A frame in the page cannot begin that. If the page goes anywhere else first,
