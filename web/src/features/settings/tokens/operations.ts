@@ -73,6 +73,7 @@ export const deeds: Record<string, Deed> = {
   move_page: moved,
   move_page_changing_access: movedToReaders,
   trash_page: deed("put {page} in the trash", "put {page} in the trash", "restore_it"),
+  trash_several_pages: deed("put several pages in the trash", "put several pages in the trash"),
   restore_page: restored,
   restore_page_changing_access: restoredToReaders,
   delete_page: deed("deleted {page} for good", "delete {page} for good", "from_backup"),

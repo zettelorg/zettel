@@ -3727,6 +3727,36 @@ Puts a page and everything below it in the trash.
   "type": "object"
 }
 
+=== trash_several_pages
+Puts several pages and everything below them in the trash, all of them or none.
+
+One that is below another one of them goes along with that, and comes back with it. If one of them cannot
+go, none does, with the answer that `trash_page` gives for that one. `page_trashed`: one is there already.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "1 to 100. One that is below another one of them goes along with that, and comes back with it.",
+      "items": {
+        "description": "A page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_ids"
+  ],
+  "type": "object"
+}
+
 === untag_page
 Takes a tag off a page.
 

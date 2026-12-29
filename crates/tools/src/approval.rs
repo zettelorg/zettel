@@ -77,12 +77,18 @@ impl Approval {
 /// What a program says that does not have the line.
 pub(crate) const ASK: &str = "?";
 
+const DESTINATION: &str = "destination";
+const CONSEQUENCE: &str = "consequence";
+
+/// Every name that the argument has.
+pub(crate) const LINES: [&str; 2] = [DESTINATION, CONSEQUENCE];
+
 /// What the argument is called. `None` for a tool that only reads. See [`about`].
 pub(crate) fn argument(effect: Effect) -> Option<&'static str> {
     match effect {
         Effect::Read => None,
-        Effect::Add | Effect::Change => Some("destination"),
-        Effect::Share | Effect::Destroy => Some("consequence"),
+        Effect::Add | Effect::Change => Some(DESTINATION),
+        Effect::Share | Effect::Destroy => Some(CONSEQUENCE),
     }
 }
 

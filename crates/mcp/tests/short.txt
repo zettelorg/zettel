@@ -1681,6 +1681,33 @@ Puts a tag on a page. `find_tools` with this name has the rest.
   "type": "object"
 }
 
+=== trash_several_pages
+Puts several pages and everything below them in the trash, all of them or none. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "1 to 100. One that is below another one of them goes along with that, and comes back with it.",
+      "items": {
+        "description": "A page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_ids"
+  ],
+  "type": "object"
+}
+
 === untag_page
 Takes a tag off a page. `find_tools` with this name has the rest.
 

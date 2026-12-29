@@ -9,6 +9,7 @@ use zettel_test_support::fixtures::PageWorld;
 use super::create::{Draft, insert};
 use super::moves::relocate;
 use super::order::position_in;
+use super::trash::Tops;
 use super::{edit, position};
 use crate::DbError;
 use crate::public::Publicity;
@@ -49,7 +50,9 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
         title: &title,
         icon: None,
     };
-    assert!(is_a_bug(trashed.trash(&mut tx).await));
+    assert!(is_a_bug(
+        Tops::of(&mut tx, vec![trashed]).await?.trash(&mut tx).await
+    ));
     assert!(is_a_bug(restored.restore(&mut tx).await));
     assert!(is_a_bug(deleted.delete(&mut tx).await));
     assert!(is_a_bug(

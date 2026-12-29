@@ -53,7 +53,7 @@ search_pages
 trash_page
 write_page
 
-=== write, a space, tools=all: 49 tools, 35029 characters
+=== write, a space, tools=all: 50 tools, 35681 characters
 add_comment
 change_comment
 change_page
@@ -99,6 +99,7 @@ set_notifications_read
 set_thread_state
 tag_page
 trash_page
+trash_several_pages
 untag_page
 upload_file
 write_page
@@ -164,7 +165,7 @@ search_pages
 trash_page
 write_page
 
-=== write, the workspace, tools=all: 56 tools, 38024 characters
+=== write, the workspace, tools=all: 57 tools, 38676 characters
 add_comment
 change_comment
 change_page
@@ -217,6 +218,7 @@ set_notifications_read
 set_thread_state
 tag_page
 trash_page
+trash_several_pages
 untag_page
 upload_file
 write_page
@@ -250,7 +252,7 @@ set_space_access
 trash_page
 write_page
 
-=== full, the workspace, tools=all: 67 tools, 45358 characters
+=== full, the workspace, tools=all: 68 tools, 46010 characters
 add_comment
 change_comment
 change_page
@@ -314,6 +316,7 @@ set_space_access
 set_thread_state
 tag_page
 trash_page
+trash_several_pages
 untag_page
 upload_file
 write_page
@@ -357,7 +360,7 @@ set_space_access
 trash_page
 write_page
 
-=== admin, the workspace, tools=all: 80 tools, 52816 characters
+=== admin, the workspace, tools=all: 81 tools, 53468 characters
 add_comment
 add_group_member
 change_comment
@@ -434,6 +437,7 @@ set_space_access
 set_thread_state
 tag_page
 trash_page
+trash_several_pages
 untag_page
 upload_file
 write_page

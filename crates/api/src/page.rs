@@ -333,6 +333,23 @@ impl TryFrom<String> for TrashCursor {
     }
 }
 
+/// Pages to put in the trash together: all of them, or none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TrashPages {
+    /// 1 to 100. One that is below another one of them goes along with that, and comes back with it.
+    #[serde(deserialize_with = "some_pages")]
+    pub page_ids: Vec<PageId>,
+}
+
+impl TrashPages {
+    /// How many pages one request names.
+    pub const MAX_PAGES: usize = 100;
+}
+
+fn some_pages<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<PageId>, D::Error> {
+    a_few(json, 1..=TrashPages::MAX_PAGES, "pages at a time")
+}
+
 /// Where a page goes when it leaves the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "to", rename_all = "snake_case")]
@@ -354,6 +371,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     DuplicatePage::export_all(config)?;
     DuplicatedPage::export_all(config)?;
     TrashPart::export_all(config)?;
+    TrashPages::export_all(config)?;
     RestorePage::export_all(config)
 }
 
@@ -447,6 +465,17 @@ mod tests {
             "1_2",
         ] {
             assert!(place(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn one_to_a_hundred_pages_go_to_the_trash_together() {
+        let read = |count| {
+            let page_ids = vec![PageId::generate(); count];
+            serde_json::from_value::<TrashPages>(json!({ "page_ids": page_ids }))
+        };
+        for (count, is_fine) in [(0, false), (1, true), (100, true), (101, false)] {
+            assert_eq!(read(count).is_ok(), is_fine, "{count}");
         }
     }
 

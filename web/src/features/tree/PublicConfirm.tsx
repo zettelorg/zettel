@@ -20,6 +20,12 @@ const withBelow = (named: string) =>
 /** What brings pages to where a public link shows them, and what is said when that failed. */
 const words = {
   move: { verb: "Move", failed: "The page was not moved.", reads: withBelow },
+  move_several: {
+    verb: "Move",
+    failed: "Not every page was moved.",
+    reads: (named) =>
+      `${named} and the pages below them, without an account. Pages below them that are restricted are not shown.`,
+  },
   restore: { verb: "Restore", failed: "The page was not restored.", reads: withBelow },
   inherit: {
     verb: "Stop restricting",

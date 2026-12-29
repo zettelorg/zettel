@@ -16,6 +16,10 @@ export function called({ title }: Pick<PageNode, "title">): string {
   return title === "" ? "this untitled page" : `“${title}”`;
 }
 
+/** Several pages in a sentence, where naming each would be too much. */
+export const countedPages = (count: number): string =>
+  count === 1 ? "1 page" : `${count.toLocaleString()} pages`;
+
 /** A sentence starts with a capital letter, also when it starts with how a page is called. */
 export function sentenceStart(text: string): string {
   return text.charAt(0).toLocaleUpperCase() + text.slice(1);

@@ -124,6 +124,14 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
+            op: "POST /api/workspaces/{workspace_id}/trash",
+            path: in_workspace,
+            query: no_query,
+            body: |w| json!({ "page_ids": [w.pages.child, w.pages.extended] }),
+            caller: Caller::Member,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
             op: "GET /api/workspaces/{workspace_id}/trash",
             path: in_workspace,
             // After a moment in the year 2100.

@@ -171,6 +171,7 @@ list_tokens                      Refused  read     no: RefusesTokens  -
 create_token                     Refused  share    no: RefusesTokens  -
 revoke_token                     Refused  share    no: RefusesTokens  -
 list_trashed_pages               Read     read     listed             in a space
+trash_several_pages              Write    change   listed             in a space
 list_page_tree                   Read     read     core               in a space
 move_page_changing_access        Full     share    by name            -
 restore_page_changing_access     Full     share    by name            -

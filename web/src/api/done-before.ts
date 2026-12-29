@@ -291,6 +291,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/tags": ({ ask, input, made }) =>
     tag(ask, input.path.workspace_id, idOf.tag(made)),
   "POST /api/workspaces/{workspace_id}/tokens": secret,
+  "POST /api/workspaces/{workspace_id}/trash": nothing,
   "PUT /api/me/password": asked,
   "PUT /api/admin/assistant/connections/{connection_id}": ({ ask, input }) =>
     connection(ask, input.path.connection_id),

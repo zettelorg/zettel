@@ -20,13 +20,15 @@ import { DropLine } from "./DropLine";
 import { stepMove, stillThere, type RowList, type Step } from "./drop-target";
 import { parentKey, parentOf, type Tree } from "./model";
 import { useSpaces } from "./places";
-import { hasMenu, RowMenu } from "./row-menu";
+import { hasMenu, RowMenu, SeveralMenu } from "./row-menu";
 import { flatten, indexRows, type ItemRow, type PageRow, type Row } from "./rows";
+import { nothing } from "./selection";
 import { GroupRowView, LabelRowView, PageRowView, type RowEvents } from "./sidebar-rows";
 import type { TreeView } from "./store";
 import { useLive, useTreeView } from "./tree";
 import { focusRow, TreeList, useRowHeight, type RowSlot } from "./TreeList";
 import { TreeStatus } from "./TreeStatus";
+import { useSelecting } from "./use-selecting";
 import { useTreeCommands } from "./use-tree-commands";
 import { useTreeDrag } from "./use-tree-drag";
 import type { TreeUi } from "./use-tree-ui";
@@ -75,6 +77,8 @@ function useRowMenu(
   { focus, take, renaming }: MenuUi,
   /** Whether the row is of a page the server has not made yet. */
   unmade: (row: ItemRow) => boolean,
+  /** The menu is about to open on the row `key`. */
+  onAsk: (key: string) => void,
 ) {
   const [state, setState] = useState<{ key: string | null; open: boolean }>({
     key: null,
@@ -97,6 +101,7 @@ function useRowMenu(
     at.current = target?.closest<HTMLElement>("button") ?? null;
     closed.current = null;
     focus(asked.key);
+    onAsk(asked.key);
     setState({ key: asked.key, open: true });
   };
   const onOpenChange = (open: boolean) => {
@@ -153,17 +158,21 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const current = useCurrentPage();
   useUnfoldTo(tree, current, ui.unfold);
 
+  const currentKey = current === null ? null : pageKey(current);
+  const selected = useSelecting(ui, list, currentKey);
+
   const rowHeight = useRowHeight();
   const frame = useRef<HTMLDivElement>(null);
   const commands = useTreeCommands(ui);
   /** The keyboard's way of dragging: one step among the rows as they are now. */
   const step = (row: PageRow, by: Step) => {
-    commands.move(row, stepMove(list, row, by));
+    commands.move([row], stepMove(list, row, by));
   };
   const menu = useRowMenu(
     list,
     ui,
     (row) => row.kind === "page" && pending.get(row.node.id) === "create",
+    selected.leaveFor,
   );
   // A name field belongs to the row it was opened on. When that page is taken away the field
   // goes for good, also if the page comes back.
@@ -180,15 +189,18 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
     {
       onStart: (key) => {
         ui.focus(key);
+        selected.leaveFor(key);
         setHeld(rowsNow);
       },
-      onDrop: (row, drop) => {
+      meant: selected.meant,
+      onDrop: (rows, drop) => {
         // The drop was aimed at the rows as they stood. It is made in the tree as it is now.
-        if (stillThere(rowsNow, row, drop)) commands.move(row, drop);
+        if (rows.every((row) => stillThere(rowsNow, row, drop))) commands.move(rows, drop);
         else
           showToast({
             title: "That place is no longer there.",
-            description: "The page was not moved.",
+            description:
+              rows.length === 1 ? "The page was not moved." : "The pages were not moved.",
           });
       },
       onEnd: (key) => {
@@ -210,7 +222,8 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
     const over = event.target instanceof Element ? event.target.closest("[data-row]") : null;
     setPointed(over?.getAttribute("data-row") ?? null);
   };
-  const currentKey = current === null ? null : pageKey(current);
+  const isDragged = (key: string) =>
+    drag.source === key || (drag.source !== null && selected.has(drag.source) && selected.has(key));
 
   const draw = (row: Row, { style, tabIndex }: RowSlot) => {
     const tabStop = tabIndex === 0;
@@ -230,7 +243,8 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
             pending={pending.get(row.node.id) ?? null}
             renaming={row.key === ui.renaming}
             drop={row.key === dropOn}
-            dragged={row.key === drag.source}
+            selected={selected.has(row.key)}
+            dragged={isDragged(row.key)}
             menu={row.key === menu.openKey}
             {...placed}
           />
@@ -238,9 +252,18 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
     }
   };
 
+  const events = { ...commands.menu, step };
+  const asked = menu.row;
+  const isAboutAll = asked?.kind === "page" && selected.keys.size > 1 && selected.has(asked.key);
   return (
     <ContextMenu
-      menu={<RowMenu row={menu.row} on={{ ...commands.menu, step }} sharing={role !== "guest"} />}
+      menu={
+        isAboutAll ? (
+          <SeveralMenu keys={selected.keys} rows={selected.meant(asked)} on={events} />
+        ) : (
+          <RowMenu row={asked} on={events} sharing={role !== "guest"} />
+        )
+      }
       onOpenChange={menu.onOpenChange}
       returnFocus={false}
       className="flex min-h-0 flex-1 flex-col"
@@ -260,7 +283,10 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
           take={ui.taking}
           onFocus={ui.focus}
           onToggle={ui.toggle}
+          selecting={selected}
           onIntent={(intent) => {
+            // A page that is opened by itself is what the person goes on with.
+            if (intent.do === "activate" && intent.row.kind === "page") ui.select(nothing);
             if (intent.do === "step") step(intent.row, intent.step);
             else commands.intent(intent);
           }}

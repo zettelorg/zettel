@@ -42,7 +42,7 @@ function holderOf(list: RowList, row: PageRow): ParentRef | null {
 }
 
 /** Whether `parent` is the page `source` or below it. */
-function isWithin(tree: Tree, source: PageRow, parent: ParentRef): boolean {
+export function isWithin(tree: Tree, source: PageRow, parent: ParentRef): boolean {
   if (parent.in === "space") return false;
   const { id } = source.node;
   return parent.page_id === id || tree.ancestors(parent.page_id).some((above) => above.id === id);
@@ -77,7 +77,7 @@ function inside(over: ItemRow, to: "first" | "last", at: number): Place {
 }
 
 /** The place the pointer names, before anything is checked. */
-function placeAt(list: RowList, over: ItemRow, edge: Edge, depth: number): Place | null {
+export function placeAt(list: RowList, over: ItemRow, edge: Edge, depth: number): Place | null {
   const at = list.index.get(over.key) ?? 0;
   if (edge === "into") return inside(over, "last", at);
   if (over.kind === "group") return edge === "after" ? inside(over, "first", at) : null;
