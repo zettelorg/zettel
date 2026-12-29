@@ -1,18 +1,13 @@
-//! Connecting, and bringing the schema up to date.
+//! Connecting. Bringing the tables up to date is for whoever holds the lock of the server: `body/lock.rs`.
 
 use std::time::Duration;
 
 use anyhow::{Context as _, anyhow, bail, ensure};
-use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Connection as _, PgConnection, PgPool};
 
 use crate::Db;
-
-/// The SQL migrations in the workspace's top-level `migrations/`, embedded at
-/// compile time. The test harness (`zettel-test-support`) applies the same
-/// folder to its template database.
-static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
+use crate::body::known_migrations;
 
 /// The oldest Postgres the SQL here runs on, as `server_version_num` writes it.
 const OLDEST_SERVER: i32 = 180_000;
@@ -44,25 +39,9 @@ const LIMITS: [(&str, Duration); 3] = [
 /// waits long for such a lock.
 const BODY_LOCK_LIMIT: (&str, &str) = ("lock_timeout", "1s");
 
-/// Connects to `database_url` and applies every pending migration.
-///
-/// This is for `zettel migrate`. It takes no part in who may write bodies: see [`start`](crate::body::start) for the
-/// server.
-///
-/// # Errors
-///
-/// Fails if the database is unreachable or older than Postgres 18, or if a
-/// migration fails.
-pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
-    let options = read_url(database_url)?;
-    let mut one = connect_first(database_url, &options).await?;
-    migrate(&mut one).await?;
-    one.close().await.context("closing a connection")?;
-    connect_pools(options).await
-}
-
-/// Connects to change accounts, beside a running server or without one. It applies no migration: an older server
-/// may be running, and would find tables that it does not know.
+/// Connects to change accounts, beside a running server or without one, with the connections and the limits that a
+/// server has. It applies no migration: an older server may be running, and would find tables that it does not
+/// know.
 ///
 /// # Errors
 ///
@@ -107,34 +86,64 @@ async fn require_this_version(
     one.close().await.context("closing a connection")
 }
 
-async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
+/// Which version of Zettel the tables of a database are of, as this program sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tables {
+    /// There is nothing of Zettel.
+    None,
+    /// Every migration that is applied is one of this program, and one of them is missing.
+    Older,
+    /// The migrations of this program, and no other.
+    These,
+    /// A migration is applied that this program does not know, or knows with other content.
+    Newer,
+}
+
+/// Asks a database which migrations it has, and compares them with the ones of this program. One that has
+/// begun and not ended counts as missing.
+///
+/// # Errors
+///
+/// Fails if Postgres does not answer.
+pub(crate) async fn tables_of(conn: &mut PgConnection) -> anyhow::Result<Tables> {
     let has_any: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
         .fetch_one(&mut *conn)
         .await
         .context("looking for the tables of Zettel")?;
-    ensure!(
-        has_any,
-        "there is nothing of Zettel in this database. Is it the right one, and was the backup restored into it?"
-    );
+    if !has_any {
+        return Ok(Tables::None);
+    }
     let applied: Vec<(i64, Vec<u8>)> =
         sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations WHERE success")
             .fetch_all(conn)
             .await
             .context("asking which version of Zettel the database is of")?;
-    let ours = MIGRATOR.iter();
-    let ours: Vec<(i64, Vec<u8>)> = ours
-        .map(|one| (one.version, one.checksum.to_vec()))
-        .collect();
-    ensure!(
-        applied.iter().all(|one| ours.contains(one)),
-        "this database is of a newer version of Zettel than this program. Use the `zettel` of that version"
-    );
-    ensure!(
-        applied.len() == ours.len(),
-        "this database is of an older version of Zettel. If a server of that version is still running, use its own \
-         `zettel`. If none is, `zettel migrate` brings the database up to date, as the start of a server does"
-    );
-    Ok(())
+    let ours = known_migrations();
+    Ok(if !applied.iter().all(|one| ours.contains(one)) {
+        Tables::Newer
+    } else if applied.len() < ours.len() {
+        // All of them are ours and each is there once, so fewer of them is one that is missing.
+        Tables::Older
+    } else {
+        Tables::These
+    })
+}
+
+/// What every program says that finds [`Tables::Newer`] and so changes nothing.
+pub(crate) const NEWER: &str = "this database is of a newer version of Zettel than this program. Use the `zettel` of that version";
+
+async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
+    match tables_of(conn).await? {
+        Tables::These => Ok(()),
+        Tables::None => bail!(
+            "there is nothing of Zettel in this database. Is it the right one, and was the backup restored into it?"
+        ),
+        Tables::Newer => bail!(NEWER),
+        Tables::Older => bail!(
+            "this database is of an older version of Zettel. If a server of that version is still running, use its \
+             own `zettel`. If none is, `zettel migrate` brings the database up to date, as the start of a server does"
+        ),
+    }
 }
 
 /// `COMMIT` is answered when it is on the disk, and not before.
@@ -276,16 +285,6 @@ pub(crate) async fn connect(options: PgConnectOptions, connections: u32) -> anyh
         .context("connecting to DATABASE_URL")
 }
 
-pub(crate) async fn migrate(conn: &mut PgConnection) -> anyhow::Result<()> {
-    refuse_old_server(conn).await?;
-    // Otherwise Postgres says at each start that a table is there already, and the log has it.
-    sqlx::query("SET client_min_messages = warning")
-        .execute(&mut *conn)
-        .await
-        .context("asking Postgres to say less")?;
-    MIGRATOR.run(conn).await.context("applying migrations")
-}
-
 pub(crate) async fn refuse_old_server(conn: &mut PgConnection) -> anyhow::Result<()> {
     let version: i32 = sqlx::query_scalar("SELECT current_setting('server_version_num')::int")
         .fetch_one(conn)
@@ -316,7 +315,7 @@ mod tests {
     #[tokio::test]
     async fn waiting_for_a_lock_ends_as_unavailable() -> anyhow::Result<()> {
         let test_db = TestDb::new().await?;
-        let db = connect_and_migrate(&test_db.url()).await?;
+        let db = connect_to_change(&test_db.url()).await?;
         for (name, limit) in LIMITS {
             let set: String = sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
                 .bind(name)

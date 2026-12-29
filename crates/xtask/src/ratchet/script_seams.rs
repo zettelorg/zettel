@@ -1,11 +1,14 @@
-//! Ways a script could leave the rules `web/` is held to, checked by the complexity ratchet:
+//! Ways a script could leave the rules `web/` and `desktop/` are held to, checked by the complexity
+//! ratchet:
 //!
 //! - a module outside `web/` that `web/` imports: eslint and the strict compiler options never see
 //!   it as a file of their own;
 //! - a module outside `web/src/` that `web/src/` imports: the UI's lint rules do not apply to it;
-//! - the same two through the address of a worker or of any script, `new URL("…", import.meta.url)`;
+//! - the same two for `desktop/` and `desktop/src/`, whose lint rules are what keeps the app from
+//!   the network and from other programs. What both packages share is in `web/`, by name ([`SHARED`]);
+//! - the same through the address of a worker or of any script, `new URL("…", import.meta.url)`;
 //! - under `web/src/`, an extension other than `.ts` and `.tsx`: the UI's lint rules do not apply;
-//! - a second `eslint.config.*`: eslint uses the one nearest to a file.
+//! - an `eslint.config.*` beside the one of each package: eslint uses the one nearest to a file.
 
 use tree_sitter::{Node, Tree};
 
@@ -17,7 +20,14 @@ use crate::report::Section;
 
 const WEB: &str = "web/";
 const UI: &str = "web/src/";
+const DESKTOP: &str = "desktop/";
+const APP: &str = "desktop/src/";
 const ESLINT_CONFIG: &str = "web/eslint.config.js";
+/// The one eslint configuration of each package.
+const ESLINT_CONFIGS: &[&str] = &[ESLINT_CONFIG, "desktop/eslint.config.js"];
+/// What `desktop/` takes from `web/`: the rules of eslint that both are held to. It is a file of `web/`,
+/// so the rules of `web/` see it, and it imports nothing.
+const SHARED: &[&str] = &["web/eslint.base.js"];
 
 /// Calls that load the module or the glob they are given.
 const LOADERS: &[&str] = &[
@@ -31,20 +41,22 @@ const LOADERS: &[&str] = &[
 /// Why the script at `path` may not be there, if it may not. Pure.
 pub(crate) fn misplaced(path: &str) -> Option<String> {
     let name = path.rsplit('/').next().unwrap_or(path);
-    if name.starts_with("eslint.config.") && path != ESLINT_CONFIG {
+    if name.starts_with("eslint.config.") && !ESLINT_CONFIGS.contains(&path) {
         return Some(format!("{path}: a second eslint configuration"));
     }
     let typed = matches!(repo::extension(path).as_deref(), Some("ts" | "tsx"));
     (path.starts_with(UI) && !typed).then(|| format!("{path}: not a .ts or .tsx file"))
 }
 
-/// The directory whose rules the script at `path` is held to, if it is in `web/`.
+/// The directory whose rules the script at `path` is held to, if it is in `web/` or `desktop/`.
 fn home(path: &str) -> Option<&'static str> {
-    [UI, WEB].into_iter().find(|dir| path.starts_with(dir))
+    [UI, WEB, APP, DESKTOP]
+        .into_iter()
+        .find(|dir| path.starts_with(dir))
 }
 
 /// Every script the one at `path` loads from outside its [`home`], as `path:line: <what>`. Scripts
-/// outside `web/` are not checked. Pure.
+/// outside `web/` and `desktop/` are not checked. Pure.
 pub(crate) fn escapes(path: &str, source: &str, tree: &Tree) -> Vec<String> {
     let mut found = Vec::new();
     if let Some(home) = home(path) {
@@ -127,25 +139,32 @@ fn leaves(home: &str, path: &str, specifier: &str) -> bool {
     if specifier.starts_with("file:") {
         return true;
     }
-    let target = if let Some(from_web) = specifier.strip_prefix('/') {
+    let target = if let Some(from_root) = specifier.strip_prefix('/') {
+        if !home.starts_with(WEB) {
+            // Nothing but Vite reads this as anything else than a path of the machine.
+            return true;
+        }
         // Vite's form for a path from web/ itself.
-        resolve(ESLINT_CONFIG, from_web)
+        resolve(ESLINT_CONFIG, from_root)
     } else if specifier.starts_with("./") || specifier.starts_with("..") {
         resolve(path, specifier)
     } else {
         return false;
     };
-    !target.is_some_and(|target| target.starts_with(home))
+    !target.is_some_and(|target| {
+        target.starts_with(home) || (home == DESKTOP && SHARED.contains(&target.as_str()))
+    })
 }
 
 /// The section listing every escape and misplaced file; empty when there are none.
 pub(crate) fn section(problems: Vec<String>) -> Section {
     Section::new(
-        "script(s) outside the rules for web/",
+        "script(s) outside the rules for web/ or desktop/",
         problems,
-        "Keep every module the UI loads in web/src/, and everything else web/ uses in web/. Write \
-         what is under web/src/ in .ts or .tsx, and keep web/eslint.config.js the only eslint \
-         configuration.",
+        "Keep every module the UI loads in web/src/, and everything else web/ uses in web/; every \
+         module of the desktop app in desktop/src/, and everything else desktop/ uses in desktop/. \
+         Write what is under web/src/ in .ts or .tsx, and keep one eslint configuration for each \
+         of the two.",
     )
 }
 
@@ -211,6 +230,52 @@ mod tests {
     }
 
     #[test]
+    fn the_desktop_app_keeps_to_its_own_folders() {
+        // The app itself loads nothing from outside desktop/src/, where its rules about the network are.
+        for source in [
+            "import { run } from '../../scripts/steps.ts';",
+            "import { standIn } from '../../e2e/support/stand-in.ts';",
+            "import { request } from '../../../web/src/api/request.ts';",
+            "const a = await import('../../tooling/lint.ts');",
+            "import a from '/opt/a.js';",
+            "import { strictRules } from '../../../web/eslint.base.js';",
+        ] {
+            let found = found("desktop/src/main/a.ts", source);
+            assert_eq!(found.len(), 1, "{source}: {found:?}");
+        }
+        let inside = "import { app } from 'electron';\nimport { a } from '../shared/a.ts';\n\
+                      import { b } from './b.ts';";
+        assert_eq!(found("desktop/src/main/a.ts", inside), Vec::<String>::new());
+
+        // The rest of the package may use the app, and the one file that it shares with web/.
+        let around = "import { NONE } from '../src/main/store.ts';\n\
+                      import { strictRules } from '../../web/eslint.base.js';\n\
+                      new URL('../../web/package.json', import.meta.url);";
+        assert_eq!(found("desktop/tooling/a.ts", around), Vec::<String>::new());
+        let config = "import { strictRules } from '../web/eslint.base.js';";
+        assert_eq!(
+            found("desktop/eslint.config.js", config),
+            Vec::<String>::new()
+        );
+        for source in [
+            "import config from '../../web/eslint.config.js';",
+            "import { made } from '../../web/scripts/icons/files.ts';",
+            "import { a } from '../../crates/a.ts';",
+        ] {
+            assert_eq!(found("desktop/scripts/a.ts", source).len(), 1, "{source}");
+        }
+        // And web/ takes nothing from the desktop app.
+        assert_eq!(
+            found(
+                "web/scripts/a.ts",
+                "import '../../desktop/scripts/steps.ts';"
+            )
+            .len(),
+            1
+        );
+    }
+
+    #[test]
     fn misplaced_cases() {
         for bad in [
             "web/src/a.mts",
@@ -220,6 +285,8 @@ mod tests {
             "web/src/deep/a.mjs",
             "web/src/eslint.config.ts",
             "web/tooling/eslint.config.js",
+            "desktop/src/eslint.config.js",
+            "desktop/eslint.config.mjs",
             "eslint.config.mjs",
         ] {
             assert!(misplaced(bad).is_some(), "{bad}");
@@ -228,6 +295,8 @@ mod tests {
             "web/src/a.ts",
             "web/src/a.test.tsx",
             "web/eslint.config.js",
+            "desktop/eslint.config.js",
+            "desktop/src/main/main.ts",
             "web/tool.mjs",
             "scripts/tool.js",
         ] {

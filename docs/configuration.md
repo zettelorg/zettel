@@ -368,10 +368,10 @@ Caused by:
     1: Connection refused (os error 111)
 ```
 
-Another server still runs on this database:
+Another server still runs on this database, or [`zettel migrate`](#zettel-migrate) is at work in it, as it is for a while when a backup of an older version is put back:
 
 ```text
-Error: another Zettel server is running on this database. Stop it first: two servers would overwrite what people type
+Error: another Zettel server is running on this database, or `zettel migrate` is at work in it. Stop the server first, or wait for `zettel migrate` to end: two servers would overwrite what people type
 ```
 
 Below `connecting to DATABASE_URL` and `Caused by` there can also be:
@@ -1184,14 +1184,28 @@ It ends with 0 if all is well, with 1 if something is damaged, and with 2 if it 
 
 ### `zettel migrate`
 
-Brings the database up to date, as each start of the server does, and does not start one. It is for a backup of an older version, before `zettel verify` looks at it. Stop the
-server before you do this to its own database.
+Brings the database up to date, as each start of the server does, and does not start one. It is for a backup of an older version, before `zettel verify` looks at it. An update
+does not need it: the new version does the same when it starts.
 
 ```sh
 docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel migrate
 ```
 
-It says `The database is up to date.`
+It says `The database is up to date.` In a database that was up to date already it changes nothing at all, so a backup that you have brought there to look at is still the backup.
+
+It changes nothing in the database of a server that runs. A server holds a lock for as long as it runs. This command asks for the same lock before it does anything, and has it
+for as long as it works, so two of them do not work in one database at once either. It waits up to 30 seconds for a server that is stopping, or for another `zettel migrate` to
+end. If that one goes on, it ends with 1, the database is as it was, and it says:
+
+```text
+Error: a Zettel server is running on this database, or another `zettel migrate` is at work in it, and the tables must not change under either. Stop the server first, or wait for the other one to end. An update needs no more than that: the new version brings the database up to date when it starts
+```
+
+A database of a newer version of Zettel it leaves as it is, and says:
+
+```text
+Error: this database is of a newer version of Zettel than this program. Use the `zettel` of that version
+```
 
 ### `zettel health`
 

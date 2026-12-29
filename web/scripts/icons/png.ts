@@ -149,7 +149,10 @@ export function unpng(file: Buffer): Picture {
 const ICO_HEADER = 6;
 const ICO_ENTRY = 16;
 
-/** An icon file with these pictures, each of them as a PNG. No side is over 255 pixels. */
+/** The widest picture of an icon file. Its side is written as 0: a byte has no 256. */
+const ICO_WIDEST = 256;
+
+/** An icon file with these pictures, each of them as a PNG. No side is over 256 pixels. */
 export function ico(pictures: readonly Picture[]): Buffer {
   const files = pictures.map(png);
   const head = Buffer.alloc(ICO_HEADER + ICO_ENTRY * files.length);
@@ -160,8 +163,10 @@ export function ico(pictures: readonly Picture[]): Buffer {
   for (const [at, file] of files.entries()) {
     const entry = ICO_HEADER + ICO_ENTRY * at;
     const side = pictures[at]?.side ?? 0;
+    if (side < 1 || side > ICO_WIDEST)
+      throw new Error(`an icon file has no picture of ${side} pixels`);
     // Width and height, no palette, reserved, one plane, 32 bits a pixel, then where the PNG is.
-    head.set([side, side, 0, 0], entry);
+    head.set([side % ICO_WIDEST, side % ICO_WIDEST, 0, 0], entry);
     head.writeUInt16LE(1, entry + 4);
     head.writeUInt16LE(32, entry + 6);
     head.writeUInt32LE(file.length, entry + 8);
@@ -178,7 +183,7 @@ export function unico(file: Buffer): Picture[] {
     const entry = ICO_HEADER + ICO_ENTRY * at;
     const [length, offset] = [file.readUInt32LE(entry + 8), file.readUInt32LE(entry + 12)];
     const picture = unpng(file.subarray(offset, offset + length));
-    if (picture.side !== file.readUInt8(entry))
+    if (picture.side !== (file.readUInt8(entry) || ICO_WIDEST))
       throw new Error("an icon of another size than it says");
     return picture;
   });

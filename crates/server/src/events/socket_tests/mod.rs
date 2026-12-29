@@ -85,7 +85,7 @@ impl Rig {
         let world = World::create(&test_db).await?;
         let pages = PageWorld::create(&test_db, &world.a).await?;
         // As the server connects, with as many connections and the same time limits.
-        let db = zettel_db::connect_and_migrate(&test_db.url()).await?;
+        let db = zettel_db::connect_to_change(&test_db.url()).await?;
         let hooks = Hooks {
             commits: broadcast::Sender::new(1024),
             upgraded: Arc::new(Semaphore::new(0)),

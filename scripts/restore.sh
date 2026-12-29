@@ -71,11 +71,15 @@ stopped_late() {
 }
 
 [ -r "$file" ] || { echo "Nothing was changed: there is no file $file." >&2; exit 1; }
-for state in running restarting paused; do
-  if docker compose ps --status "$state" --services | grep -qx zettel; then
-    echo "Nothing was changed: Zettel is running. Stop it first: docker compose stop zettel" >&2
-    exit 1
-  fi
+# Each container of Zettel is asked itself. The list of them can still call one running for a moment after
+# `docker compose stop` has returned: Docker before 28.3 answers first, and writes down afterwards.
+for container in $(docker compose ps --all --quiet zettel); do
+  case $(docker inspect --format '{{.State.Status}}' "$container") in
+    running | restarting | paused)
+      echo "Nothing was changed: Zettel is running. Stop it first: docker compose stop zettel" >&2
+      exit 1
+      ;;
+  esac
 done
 now=$(date +%Y%m%d_%H%M%S)
 old=zettel_before_$now

@@ -231,6 +231,11 @@ docker compose up --detach --wait --build
 
 The old one runs on while the new one is made. After that Zettel is away for a few seconds. Open pages come back by themselves.
 
+Only one server changes a database: a new one waits until the old one has stopped, and so does `zettel migrate`. This line stops the old one first, so there is nothing for you to do.
+If you start a second server by hand, know of one case: an old server whose connection to Postgres broke at that very moment has lost its place without knowing it. It finds out
+within some seconds and stops. Until then it saves no text of a page any more, but another request that it still answers, such as a new tag, meets the tables of the new version: it
+can fail, or be stored as the old version would store it.
+
 ### Back to the version before
 
 ```sh

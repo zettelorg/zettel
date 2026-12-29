@@ -40,7 +40,7 @@ fn a_connection_is_opened_in_the_places_of_the_list() {
         "fetch/src/fetcher.rs",
         // The database, which the admin names.
         "db/src/connect.rs",
-        "db/src/body/writer.rs",
+        "db/src/body/lock.rs",
         // The provider of single sign-on, which the admin names.
         "oidc/src/http.rs",
         // The provider of language models, which an admin of the server names. `network.rs` looks that name up and
