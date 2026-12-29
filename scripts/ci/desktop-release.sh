@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# CI only (.github/workflows/desktop-release.yaml): the packages of the desktop app for a release.
+# CI only (.github/workflows/desktop-release.yaml and cli-release.yaml): what is built for a release and put
+# on it, which is the desktop app and the command line `ztl`. Both go through the same door.
 #
 #   desktop-release.sh verify        whether there is a release that may be built: prints what it found, and
 #                                    writes `tag` and `sha` for the jobs that build it, or nothing
-#   desktop-release.sh attach DIR    puts the packages in DIR on the release $TAG
+#   desktop-release.sh attach desktop DIR    puts the packages of the desktop app in DIR on the release $TAG
+#   desktop-release.sh attach ztl DIR        the same for the packages of `ztl`
 #
 # The job that signs for macOS has Apple's secrets. `verify` is what stands between them and whatever
 # somebody with write access can push: it runs from main, and lets through only the commit that the pull
@@ -185,7 +187,7 @@ digest_on() {
   done <<<"$1"
 }
 
-# attach DIR: every file in DIR is a package of this release or the checksum of one, and each checksum is
+# attach OF DIR: every file in DIR is a package of OF for this release or the checksum of one, and each checksum is
 # one line, the SHA-256 of the package beside it and its name. Otherwise nothing is put anywhere.
 #
 # What the release has is what this run built, or the run fails: a package that is there with its checksum
@@ -193,14 +195,19 @@ digest_on() {
 # package of which the release has only one of the two gets both anew. So a run completes itself when it is
 # run again, and the packages of two builds are never side by side.
 attach() {
-  local dir=$1 tag=${TAG:-} path name rest sum built told there package checksum
+  local of=$1 dir=$2 tag=${TAG:-} begins what path name rest sum built told there package checksum
   local -a packages=() new=() again=() other=() strange=()
+  case "$of" in
+    desktop) begins=zettel-desktop- what="the desktop app" ;;
+    ztl) begins=ztl- what="ztl" ;;
+    *) refuse "\"${of}\" is nothing that is put on a release: desktop or ztl" ;;
+  esac
   is_version "$tag" ||
     refuse "\"${tag}\" is not the tag of a release, which is three numbers such as 1.2.3"
   shopt -s nullglob
   for path in "$dir"/*; do
     name=$(basename "$path")
-    rest=${name#"zettel-desktop-${tag}-"}
+    rest=${name#"${begins}${tag}-"}
     if [[ "$rest" == "$name" || ! "$rest" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
       refuse "${name} is not a package of ${tag}"
     fi
@@ -243,7 +250,7 @@ attach() {
     fi
   done
   if [[ ${#other[@]} -gt 0 ]]; then
-    refuse "the release ${tag} has other bytes than this run built of: ${other[*]}. Somebody put them there, or another run built them. Nothing was changed. If the packages of this run are the ones wanted, delete every package of the desktop app from the release, and run this once more."
+    refuse "the release ${tag} has other bytes than this run built of: ${other[*]}. Somebody put them there, or another run built them. Nothing was changed. If the packages of this run are the ones wanted, delete every package of ${what} from the release, and run this once more."
   fi
   # Without --clobber GitHub takes no file of a name that is there, whatever this has read above.
   if [[ ${#new[@]} -gt 0 ]]; then
@@ -252,11 +259,11 @@ attach() {
   if [[ ${#again[@]} -gt 0 ]]; then
     gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${again[@]}"
   fi
-  echo "the release ${tag} has the ${#packages[@]} packages of the desktop app that this run built, each with its checksum"
-  # What else is there under the name of a package of the desktop app. Nobody takes it away here: whoever
+  echo "the release ${tag} has the ${#packages[@]} packages of ${what} that this run built, each with its checksum"
+  # What else is there under the name of such a package. Nobody takes it away here: whoever
   # can write to the repository can put a file on a release at any time, and this run has seen only now.
   while read -r _ name; do
-    if [[ "$name" == zettel-desktop-* && ! -f "$dir/$name" ]]; then
+    if [[ "$name" == "$begins"* && ! -f "$dir/$name" ]]; then
       strange+=("$name")
     fi
   done <<<"$there"
@@ -267,9 +274,9 @@ attach() {
 
 case "${1:-}" in
   verify) verify ;;
-  attach) attach "${2:?desktop-release.sh attach DIR}" ;;
+  attach) attach "${2:?desktop-release.sh attach desktop|ztl DIR}" "${3:?desktop-release.sh attach desktop|ztl DIR}" ;;
   *)
-    echo "usage: TESTED_SHA=<commit> desktop-release.sh verify | TAG=1.2.3 desktop-release.sh verify | attach DIR" >&2
+    echo "usage: TESTED_SHA=<commit> desktop-release.sh verify | TAG=1.2.3 desktop-release.sh verify | attach desktop|ztl DIR" >&2
     exit 2
     ;;
 esac

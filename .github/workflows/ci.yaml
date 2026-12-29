@@ -453,6 +453,23 @@ jobs:
           path: desktop/test-results
           retention-days: 7
 
+  # `ztl` as a release packs it (cli-release.yaml), on Linux only: a Mac for every pull request would be one more
+  # to wait for.
+  cli:
+    name: Command line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust
+      - run: mise run build:cli
+
   # The single required status check. `if: always()` so it reports (red) even when a dependency
   # failed or was cancelled: GitHub takes a required check that was skipped for one that has passed.
   ci:
@@ -471,6 +488,7 @@ jobs:
       - browser
       - operate
       - desktop-server
+      - cli
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -493,11 +511,12 @@ jobs:
           BROWSER: ${{ needs.browser.result }}
           OPERATE: ${{ needs.operate.result }}
           DESKTOP_SERVER: ${{ needs.desktop-server.result }}
+          CLI: ${{ needs.cli.result }}
         run: |
-          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST changes=$CHANGES desktop=$DESKTOP image=$IMAGE browser=$BROWSER operate=$OPERATE desktop-server=$DESKTOP_SERVER"
+          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST changes=$CHANGES desktop=$DESKTOP image=$IMAGE browser=$BROWSER operate=$OPERATE desktop-server=$DESKTOP_SERVER cli=$CLI"
           echo "$all"
           echo "whether the desktop app had something to test: $DESKTOP_ASKED"
-          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$CHANGES" "$DESKTOP" "$IMAGE" "$BROWSER" "$OPERATE" "$DESKTOP_SERVER"; do
+          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$CHANGES" "$DESKTOP" "$IMAGE" "$BROWSER" "$OPERATE" "$DESKTOP_SERVER" "$CLI"; do
             if [ "$result" != "success" ]; then
               echo "::error::a CI job did not succeed ($all)"
               exit 1

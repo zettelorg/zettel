@@ -229,4 +229,4 @@ jobs:
         env:
           TAG: ${{ needs.verify.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/desktop-release.sh attach target/desktop
+        run: bash scripts/ci/desktop-release.sh attach desktop target/desktop

@@ -140,6 +140,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `test:desktop:app`                                                      | the desktop app, started and driven             |
 | `test:desktop:server`                                                   | the desktop app on a server in the image        |
 | `test:desktop:release`                                                  | the script that lets a release be signed        |
+| `build:cli`                                                             | the packages of `ztl`, one started              |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift  |
 | `check:docs`                                                            | rustdoc without warnings, doc examples          |
 | `check:bundle`                                                          | gzipped size caps of the built UI               |
@@ -233,6 +234,8 @@ mise, run `mise x -- lefthook install` once.
   whether the commit is the one that made a release on `main`, with the gates of `main` passed, and changes nothing but the manifest
   and `CHANGELOG.md`, and nothing that a tag or a pull request
   brings may run before that.
+- The packages of `ztl` for a release are built by `cli-release.yaml`, which starts in the same way, asks the same `verify` and has no secret.
+  `ztl` is for Linux (built with musl, so that one file runs everywhere) and macOS; CI builds it on Linux alone.
 - `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
 - No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.

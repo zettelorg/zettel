@@ -407,8 +407,13 @@ depends = ["desktop:install"]
 dir = "desktop"
 run = "pnpm package"
 
+[tasks."build:cli"]
+description = "Package `ztl` for this system into target/ztl, and start it once from its package (CI gate)"
+# ZETTEL_VERSION is the version of the packages (default 0.0.0-dev), as for the server.
+run = "bash scripts/cli/package.sh"
+
 [tasks."test:desktop:release"]
-description = "Try the script that lets a release of the desktop app through to the job that signs it, with a repository and a GitHub of its own (CI gate)"
+description = "Try the script that lets a release of the desktop app and of `ztl` through to the jobs that build them, with a repository and a GitHub of its own (CI gate)"
 run = "bash scripts/ci/try-desktop-release.sh"
 
 [tasks."build:image"]
@@ -545,6 +550,7 @@ depends = [
   "check:bundle",
   "test:desktop:app",
   "build:desktop",
+  "build:cli",
   "build:image",
   "test:e2e",
   "test:desktop:server",
