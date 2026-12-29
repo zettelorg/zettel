@@ -53,3 +53,11 @@ pub(super) fn ids_in(text: &str) -> BTreeSet<Uuid> {
         .filter_map(|word| Uuid::try_parse(word).ok())
         .collect()
 }
+
+/// Whether there is something like the secret of a link, a session or a token in a text.
+pub(super) fn has_secret(text: &str) -> bool {
+    let is_digit = |byte: &u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte);
+    text.as_bytes()
+        .windows(64)
+        .any(|word| word.iter().all(is_digit))
+}

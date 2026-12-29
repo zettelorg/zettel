@@ -1,12 +1,14 @@
-//! What a writer changes about the assistant: their own space and their own agreement, and what the workspace or
-//! the server uses, if that is theirs to say.
+//! What a writer changes about the assistant: their own space, their own agreement and their own conversations,
+//! and what the workspace or the server uses, if that is theirs to say.
 
 use std::collections::BTreeMap;
 
 use anyhow::anyhow;
 use proptest::prelude::Rng;
 use serde_json::{Value, json};
-use zettel_api::{AiConnection, AiConnectionId, Space, SpaceAssistant, SpaceId};
+use zettel_api::{
+    AiConnection, AiConnectionId, AiConversation, AiConversationId, Space, SpaceAssistant, SpaceId,
+};
 use zettel_e2e::{CallError, Member, Person};
 use zettel_test_support::fixtures::AssistantWorld;
 
@@ -32,6 +34,18 @@ pub(super) enum AiChange {
     /// Another name and other models for it.
     Reconnect(Key),
     Disconnect(Key),
+    /// A conversation with the assistant, in which nothing is asked yet.
+    Talk,
+    /// Another title for it.
+    Retitle(Key),
+    Forget(Key),
+}
+
+/// What is new with a change about the assistant, by the id that the answer says.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum New {
+    Connection(AiConnectionId),
+    Conversation(AiConversationId),
 }
 
 impl AiChange {
@@ -40,6 +54,8 @@ impl AiChange {
         match self {
             Self::Connect | Self::Reconnect(_) | Self::Disconnect(_) => true,
             Self::Open | Self::Close | Self::Agree | Self::Withdraw | Self::Choose => false,
+            // A conversation is its person's, in their workspace.
+            Self::Talk | Self::Retitle(_) | Self::Forget(_) => false,
         }
     }
 }
@@ -62,6 +78,13 @@ struct Connected {
     models: usize,
 }
 
+#[derive(Debug, Clone)]
+struct Talked {
+    /// `None` for one whose id was in an answer that never came. Nobody changes it.
+    id: Option<AiConversationId>,
+    title: String,
+}
+
 /// What one writer has made of the assistant.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Notes {
@@ -73,6 +96,7 @@ pub(super) struct Notes {
     /// Whether they are the admin of the server as well, who alone connects it to a provider.
     connects: bool,
     connections: BTreeMap<Key, Connected>,
+    talks: BTreeMap<Key, Talked>,
 }
 
 impl Notes {
@@ -117,29 +141,33 @@ impl Notes {
         };
         let known = self.connections.iter().filter(|(_, it)| it.id.is_some());
         let known: Vec<Key> = known.map(|(key, _)| *key).collect();
+        let talks = self.talks.iter().filter(|(_, it)| it.id.is_some());
+        let talks: Vec<Key> = talks.map(|(key, _)| *key).collect();
         let at = usize::try_from(dice.next_u32()).unwrap();
-        let one = || known.get(at.checked_rem(known.len())?).copied();
+        let one = |of: &[Key]| of.get(at.checked_rem(of.len())?).copied();
         Some(match kind {
             0 => space,
             1 => agreement,
             2 if self.chooses() => AiChange::Choose,
             2 => space,
+            6 => AiChange::Talk,
+            7 => AiChange::Retitle(one(&talks)?),
+            8 => AiChange::Forget(one(&talks)?),
             _ if !self.connects => agreement,
             3 => AiChange::Connect,
-            4 => AiChange::Reconnect(one()?),
-            _ => AiChange::Disconnect(one()?),
+            4 => AiChange::Reconnect(one(&known)?),
+            _ => AiChange::Disconnect(one(&known)?),
         })
     }
 
-    /// The notes after a change. `key` and `name` are for a connection that is new or gets another name, and
-    /// `made` is its id, if the answer says so.
-    pub(super) fn change(
-        &mut self,
-        change: AiChange,
-        key: Key,
-        name: String,
-        made: Option<AiConnectionId>,
-    ) {
+    /// The notes after a change. `key` and `name` are for a connection or a conversation that is new or gets
+    /// another name, and `made` is its id, if the answer says so.
+    pub(super) fn change(&mut self, change: AiChange, key: Key, name: String, made: Option<New>) {
+        let (connection, conversation) = match made {
+            Some(New::Connection(id)) => (Some(id), None),
+            Some(New::Conversation(id)) => (None, Some(id)),
+            None => (None, None),
+        };
         match change {
             AiChange::Open | AiChange::Close => {
                 self.is_open = matches!(change, AiChange::Open);
@@ -156,7 +184,7 @@ impl Notes {
             AiChange::Connect => {
                 let models = 1;
                 let new = Connected {
-                    id: made,
+                    id: connection,
                     name,
                     models,
                 };
@@ -170,6 +198,16 @@ impl Notes {
             }
             AiChange::Disconnect(connection) => {
                 self.connections.remove(&connection);
+            }
+            AiChange::Talk => {
+                let id = conversation;
+                self.talks.insert(key, Talked { id, title: name });
+            }
+            AiChange::Retitle(talk) => {
+                self.talks.entry(talk).and_modify(|it| it.title = name);
+            }
+            AiChange::Forget(talk) => {
+                self.talks.remove(&talk);
             }
         }
     }
@@ -187,8 +225,10 @@ impl Notes {
             let (name, models) = (&it.name, it.models);
             format!("connection {name} with {models} models for 1 workspaces")
         });
+        let talks = self.talks.values();
+        let talks = talks.map(|it| format!("conversation {}", it.title));
         let lines = [Some(space), agreed, choice].into_iter().flatten();
-        lines.chain(connections).collect()
+        lines.chain(connections).chain(talks).collect()
     }
 }
 
@@ -210,13 +250,52 @@ pub(super) struct Hands<'a> {
     pub(super) space: SpaceId,
 }
 
-/// Asks the server for a change, and says which connection is new with it. `name` is for a connection.
+/// Asks the server for a change to a conversation of the writer, and says which one is new with it.
+async fn send_talk(
+    notes: &Notes,
+    change: AiChange,
+    member: &Member,
+    title: &str,
+) -> Result<Option<New>, CallError> {
+    let id = |talk: Key| {
+        let id = notes.talks.get(&talk).and_then(|it| it.id);
+        id.ok_or_else(|| anyhow!("{change:?} of a conversation that nobody knows"))
+    };
+    let title = json!({ "title": title });
+    match change {
+        AiChange::Retitle(talk) => {
+            let rename = member.call("rename_assistant_conversation", &[&id(talk)?]);
+            rename.body(&title).get::<AiConversation>().await?;
+            Ok(None)
+        }
+        AiChange::Forget(talk) => {
+            let delete = member.call("delete_assistant_conversation", &[&id(talk)?]);
+            delete.done().await?;
+            Ok(None)
+        }
+        AiChange::Talk
+        | AiChange::Open
+        | AiChange::Close
+        | AiChange::Agree
+        | AiChange::Withdraw
+        | AiChange::Choose
+        | AiChange::Connect
+        | AiChange::Reconnect(_)
+        | AiChange::Disconnect(_) => {
+            let begin = member.call("create_assistant_conversation", &[]);
+            let made: AiConversation = begin.body(&title).get().await?;
+            Ok(Some(New::Conversation(made.id)))
+        }
+    }
+}
+
+/// Asks the server for a change, and says what is new with it. `name` is for a connection or a conversation.
 pub(super) async fn send(
     notes: &Notes,
     change: AiChange,
     hands: &Hands<'_>,
     name: &str,
-) -> Result<Option<AiConnectionId>, CallError> {
+) -> Result<Option<New>, CallError> {
     let member = hands.member;
     let root = || {
         hands
@@ -257,7 +336,8 @@ pub(super) async fn send(
         AiChange::Connect => {
             let wanted = wanted(member, name, 1);
             let add = root()?.call("add_assistant_connection", &[]).body(&wanted);
-            return Ok(Some(add.get::<AiConnection>().await?.id));
+            let added: AiConnection = add.get().await?;
+            return Ok(Some(New::Connection(added.id)));
         }
         AiChange::Reconnect(connection) => {
             let models = notes.connections.get(&connection).map_or(1, |it| it.models);
@@ -268,6 +348,9 @@ pub(super) async fn send(
         AiChange::Disconnect(connection) => {
             let delete = root()?.call("delete_assistant_connection", &[&id(connection)?]);
             delete.done().await?;
+        }
+        AiChange::Talk | AiChange::Retitle(_) | AiChange::Forget(_) => {
+            return send_talk(notes, change, member, name).await;
         }
     }
     Ok(None)
@@ -287,8 +370,9 @@ fn wanted(member: &Member, name: &str, models: usize) -> Value {
     })
 }
 
-/// Of the space `$1` and its workspace, of the person `$3` in it, and of the connections whose names begin with `$2`:
-/// one line for each thing that is stored about the assistant. The choice of the workspace only if `$4` is true.
+/// Of the space `$1` and its workspace, of the person `$3` in it, and of the connections and their conversations whose
+/// names begin with `$2`: one line for each thing that is stored about the assistant. The choice of the workspace only
+/// if `$4` is true.
 pub(super) const PICTURE: &str = "
     SELECT 'space ' || s.assistant || ' after ' || (
            SELECT count(*) FROM audit_log a WHERE a.subject_id = s.id
@@ -307,4 +391,7 @@ pub(super) const PICTURE: &str = "
     SELECT 'connection ' || c.name || ' with '
         || (SELECT count(*) FROM ai_models m WHERE m.connection_id = c.id) || ' models for '
         || (SELECT count(*) FROM ai_connection_workspaces w WHERE w.connection_id = c.id) || ' workspaces'
-      FROM ai_connections c WHERE starts_with(c.name, $2 || '-')";
+      FROM ai_connections c WHERE starts_with(c.name, $2 || '-')
+    UNION ALL
+    SELECT 'conversation ' || t.title FROM ai_conversations t
+     WHERE t.user_id = $3::uuid AND starts_with(t.title, $2 || '-')";

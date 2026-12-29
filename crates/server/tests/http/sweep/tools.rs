@@ -127,7 +127,7 @@ enum Why {
 /// The tokens that are not enough for a tool that takes `needed`, in one space or not: by their scope,
 /// without the consent for AI clients, and for one space where the tool is for none.
 async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Result<Vec<Attempt>> {
-    let (db, world, both) = (&sweep.db, &sweep.world, &sweep.world.both);
+    let (db, world, both) = (&sweep.db, &*sweep.world, &sweep.world.both);
     let attempt = |who: String, token| Attempt {
         who,
         token,
@@ -156,7 +156,7 @@ async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Resu
 
 /// Everybody who must not get through, or not as far as the case goes: a token, and whose ids it sends.
 async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<Attempt>> {
-    let (db, world, both) = (&sweep.db, &sweep.world, &sweep.world.both);
+    let (db, world, both) = (&sweep.db, &*sweep.world, &sweep.world.both);
     let needed = sweep.promise.token.context("it takes no token")?;
     let mut attempts = too_weak(sweep, needed, sweep.promise.in_space()).await?;
     let elsewhere = |who: &str, token, about| Attempt {
@@ -166,7 +166,7 @@ async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<Attempt>> {
         why: Why::ItsReach,
     };
     let names_something = {
-        let (here, there) = (&sweep.world, &swapped(world));
+        let (here, there) = (world, &swapped(world));
         let ids = |world: &World| {
             let path = (sweep.case.path)(world).into_iter();
             let path: Vec<_> = path.filter(|(name, _)| *name != "workspace_id").collect();

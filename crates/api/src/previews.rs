@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::newtypes::{is_forbidden, is_invisible, is_joiner};
+use crate::newtypes::is_joiner;
+#[cfg(test)]
+use crate::newtypes::{is_forbidden, is_invisible};
+use crate::signs::{Left, left};
 use crate::text::wire_text;
 use crate::words::words;
 use crate::{
@@ -23,9 +26,6 @@ pub struct FetchLinkPreview {
     /// As it is in the text of the page.
     pub href: WebLink,
 }
-
-/// How many joiners may stand behind one letter. An emoji of several needs one or two between each pair.
-const JOINERS: u8 = 2;
 
 /// Text of a stranger as one line that shows all that is in it, cut to `most` characters. Everything of another
 /// site that is kept or shown as text goes through here, and this is all that is done to it:
@@ -54,53 +54,14 @@ fn line(raw: &str, most: usize) -> Option<String> {
 /// What shows of `raw`, with one space wherever something parted its words.
 fn shown(raw: &str) -> String {
     let mut text = String::new();
-    // How many joiners may follow here.
-    let mut room = 0;
-    for c in raw.chars() {
-        match Sign::of(c) {
-            Sign::Parts => {
-                if !text.is_empty() && !text.ends_with(' ') {
-                    text.push(' ');
-                }
-                room = 0;
-            }
-            Sign::Shows => {
-                text.push(c);
-                room = JOINERS;
-            }
-            Sign::Joins if room > 0 => {
-                text.push(c);
-                room -= 1;
-            }
-            Sign::Joins | Sign::Nothing => {}
+    for sign in left(raw) {
+        match sign {
+            Left::Parts(_) if text.is_empty() || text.ends_with(' ') => {}
+            Left::Parts(_) => text.push(' '),
+            Left::Shows(c) => text.push(c),
         }
     }
     text
-}
-
-/// What one character in the text of a stranger is to whoever reads it.
-enum Sign {
-    /// White space, or what breaks a line or turns text around: words are parted here.
-    Parts,
-    Shows,
-    /// It shows nothing by itself, and makes one sign of the letters around it.
-    Joins,
-    /// It shows nothing.
-    Nothing,
-}
-
-impl Sign {
-    fn of(c: char) -> Self {
-        if c.is_whitespace() || is_forbidden(c) {
-            Self::Parts
-        } else if !is_invisible(c) {
-            Self::Shows
-        } else if is_joiner(c) {
-            Self::Joins
-        } else {
-            Self::Nothing
-        }
-    }
 }
 
 /// Why a text is none that `line` has made.

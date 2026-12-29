@@ -6,6 +6,8 @@ import type {
   AccessLevel,
   AccessListId,
   AiConnectionId,
+  AiConversationId,
+  AiTurnId,
   ApiTokenId,
   AuditEntryId,
   BlockId,
@@ -59,6 +61,8 @@ import type {
 export interface WireIds {
   AccessListId: AccessListId;
   AiConnectionId: AiConnectionId;
+  AiConversationId: AiConversationId;
+  AiTurnId: AiTurnId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
   CommentId: CommentId;
@@ -231,6 +235,7 @@ const idOfMade = {
   invite: "invite_id",
   token: "token_id",
   ai_connection: "connection_id",
+  ai_conversation: "conversation_id",
   public_link: "public_link_id",
   thread: "thread_id",
   comment: "comment_id",
