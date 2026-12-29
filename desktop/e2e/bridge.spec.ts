@@ -3,6 +3,8 @@ import { expect, test, type ElectronApplication } from "@playwright/test";
 import { CHANNELS, MEMBERS } from "../src/shared/bridge.ts";
 
 import { badges, closed, dataWith, opened, press, shown, windowAt, World } from "./support/app.ts";
+import { beginSignIn, frameIn, goTo, tap } from "./support/person.ts";
+import { SEALED } from "./support/stand-in.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -64,17 +66,37 @@ test("a frame in the page and a page of another place get no bridge", async () =
   const app = await world.start(await dataWith([server.origin]));
   const page = await windowAt(app, server.origin);
   await page.goto(`${server.origin}/framed`);
-  await page.evaluate((address) => {
-    const frame = document.createElement("iframe");
-    frame.id = "foreign";
-    frame.src = address;
-    document.body.append(frame);
-  }, `${other.origin}/`);
-  const inner = page.frameLocator("#inner").locator(":root");
-  const foreign = page.frameLocator("#foreign").locator(":root");
-  await expect(page.frameLocator("#foreign").getByRole("heading")).toHaveText("Stand-in /");
-  expect(await inner.evaluate(() => typeof window.zettelDesktop)).toBe("undefined");
-  expect(await foreign.evaluate(() => typeof window.zettelDesktop)).toBe("undefined");
+  await frameIn(page, "foreign", `${other.origin}/`);
+  // Frames of every kind that a page can make, each with a heading so that it is there before it is asked.
+  await page.evaluate(() => {
+    const add = (id: string, set: (frame: HTMLIFrameElement) => void): void => {
+      const frame = document.createElement("iframe");
+      frame.id = id;
+      set(frame);
+      document.body.append(frame);
+    };
+    const text = "<h1>Made by the page</h1>";
+    add("written", (frame) => {
+      frame.srcdoc = text;
+    });
+    add("blob", (frame) => {
+      frame.src = URL.createObjectURL(new Blob([text], { type: "text/html" }));
+    });
+    add("data", (frame) => {
+      frame.src = `data:text/html,${text}`;
+    });
+    add("sandboxed", (frame) => {
+      frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+      frame.src = "/inner";
+    });
+  });
+  for (const id of ["inner", "foreign", "written", "blob", "data", "sandboxed"]) {
+    const frame = page.frameLocator(`#${id}`);
+    await expect(frame.getByRole("heading"), id).toBeVisible();
+    expect(await frame.locator(":root").evaluate(() => typeof window.zettelDesktop), id).toBe(
+      "undefined",
+    );
+  }
   expect(await page.evaluate(() => typeof window.zettelDesktop)).toBe("object");
 });
 
@@ -89,6 +111,11 @@ test("a notification is shown, and pressing it opens its path in the window", as
   await press(app, 0);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /w/family");
   expect(page.url()).toBe(`${server.origin}/w/family`);
+  // The page went there itself, as for a link on it, and the server is told so: the app loads no address
+  // that a page gave it, which the server would take for one that the person typed.
+  const asked = server.asked.find(({ path }) => path === "/w/family");
+  expect(asked?.site).toBe("same-origin");
+  expect(asked?.cookie).toContain("strict=yes");
 });
 
 test("the count goes to the icon, and an address to the system's browser", async () => {
@@ -99,13 +126,15 @@ test("the count goes to the icon, and an address to the system's browser", async
     const desktop = window.zettelDesktop;
     desktop?.setUnread(3);
     desktop?.setUnread(0);
-    desktop?.openExternal("https://example.org/garden");
-    desktop?.openExternal("mailto:ana@example.org");
   });
   await expect.poll(() => badges(app)).toEqual([3, 0]);
-  await expect
-    .poll(() => opened(app))
-    .toEqual(["https://example.org/garden", "mailto:ana@example.org"]);
+  // An address goes for what a person pressed, one for each press.
+  for (const [at, address] of ["https://example.org/garden", "mailto:ana@example.org"].entries()) {
+    await tap(page);
+    await page.evaluate((link) => window.zettelDesktop?.openExternal(link), address);
+    await expect.poll(() => opened(app)).toHaveLength(at + 1);
+  }
+  expect(await opened(app)).toEqual(["https://example.org/garden", "mailto:ana@example.org"]);
 });
 
 test("what a page hands over is read as an enemy's, by the page's process and again by the main one", async () => {
@@ -132,6 +161,8 @@ test("what a page hands over is read as an enemy's, by the page's process and ag
     "https://ana:secret@example.org/",
   ];
 
+  // Somebody has pressed something, so an address that got through would go to the system's browser.
+  await tap(page);
   // Through the bridge.
   await page.evaluate(
     ({ notices, numbers, addresses, last }) => {
@@ -160,6 +191,9 @@ test("what a page hands over is read as an enemy's, by the page's process and ag
   await expect.poll(() => shown(app)).toHaveLength(2);
   expect(await badges(app)).toEqual([]);
   expect(await opened(app)).toEqual([]);
+  // And that press is still there for an address that may go.
+  await forge(app, { ...top, channel: CHANNELS.open, sent: "https://example.org/after" });
+  expect(await opened(app)).toEqual(["https://example.org/after"]);
 });
 
 test("the main process takes nothing from a frame, nor from a page of another place", async () => {
@@ -169,31 +203,44 @@ test("the main process takes nothing from a frame, nor from a page of another pl
   await page.goto(`${server.origin}/framed`);
   await expect(page.frameLocator("#inner").getByRole("heading")).toHaveText("Inner");
 
-  const everything = async (from: Pick<Forged, "window" | "frame">): Promise<void> => {
-    await forge(app, { ...from, channel: CHANNELS.notify, sent: NOTICE });
-    await forge(app, { ...from, channel: CHANNELS.unread, sent: 4 });
-    await forge(app, { ...from, channel: CHANNELS.open, sent: "https://example.org/" });
+  // Each sender with a count, a tag and an address of its own, so that what arrives says who was let in.
+  const everything = async (from: Pick<Forged, "window" | "frame">, own: number): Promise<void> => {
+    const sent = { ...NOTICE, tag: `mention-${String(own)}`, body: `from sender ${String(own)}` };
+    await forge(app, { ...from, channel: CHANNELS.notify, sent });
+    await forge(app, { ...from, channel: CHANNELS.unread, sent: own });
+    await forge(app, {
+      ...from,
+      channel: CHANNELS.open,
+      sent: `https://example.org/${String(own)}`,
+    });
   };
-  await everything({ window: server.origin, frame: "inner" });
+  // Somebody has pressed something, so an address that anybody may send would go.
+  await tap(page);
+  await everything({ window: server.origin, frame: "inner" }, 4);
 
   // The window is at a provider of sign-ins, where the server itself has sent it.
-  await page.evaluate(async (address) => {
-    await fetch("/api/auth/sso/test/start", { method: "POST" });
-    window.location.href = address;
-  }, `${provider.origin}/sign-in`);
+  await beginSignIn(page);
+  await goTo(page, `${provider.origin}/sign-in`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
   expect(await page.evaluate(() => typeof window.zettelDesktop)).toBe("undefined");
-  await everything({ window: provider.origin, frame: "top" });
+  await everything({ window: provider.origin, frame: "top" }, 5);
+
+  // At an address of the server, in an origin that is not the server's: no page of the server either.
+  await page.goto(`${server.origin}${SEALED}`);
+  await expect(page.getByRole("heading")).toHaveText("Sealed");
+  expect(await page.evaluate(() => [window.origin, typeof window.zettelDesktop])).toEqual([
+    "null",
+    "undefined",
+  ]);
+  await everything({ window: `${server.origin}${SEALED}`, frame: "top" }, 6);
 
   // And back, where it is the page of the server again.
-  await page.evaluate((address) => {
-    window.location.href = address;
-  }, `${server.origin}/back`);
+  await page.goto(`${server.origin}/back`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /back");
-  await everything({ window: server.origin, frame: "top" });
-  expect(await shown(app)).toHaveLength(1);
-  expect(await badges(app)).toEqual([4]);
-  expect(await opened(app)).toEqual(["https://example.org/"]);
+  await everything({ window: server.origin, frame: "top" }, 7);
+  expect(await shown(app)).toEqual([{ title: NOTICE.title, body: "from sender 7" }]);
+  expect(await badges(app)).toEqual([7]);
+  expect(await opened(app)).toEqual(["https://example.org/7"]);
 });
 
 test("a notification with the same tag takes the place of the one before it", async () => {

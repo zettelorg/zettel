@@ -34,6 +34,12 @@ export const CHANNELS = {
   open: "zettel:open",
 } as const;
 
+/**
+ * The one channel the other way: the main process asks the server's own page to go to another of its
+ * pages, by a path. The page goes itself, so that its request says who asked.
+ */
+export const TO_PAGE = { go: "zettel:go" } as const;
+
 /** How the main process tells a page's process which server it belongs to, and its own version. */
 export const ARGUMENTS = { server: "--zettel-server=", version: "--zettel-version=" } as const;
 

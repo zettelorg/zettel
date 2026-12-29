@@ -5,6 +5,7 @@
  * address whether it is a Zettel, and `remembered`, which reads back what `check` once made and this app
  * wrote down.
  */
+import { holds } from "../shared/own.ts";
 import type { Refusal } from "../shared/picker.ts";
 
 /** This machine itself, where plain HTTP crosses no network. */
@@ -70,14 +71,35 @@ export interface Question {
 /** Asks an address, without cookies and without following where it sends the browser. */
 export type Ask = (question: Question) => Promise<Answer>;
 
-/** A server that answered as a Zettel, and its version. */
-export interface Found {
-  readonly address: ServerAddress;
-  readonly version: string;
+/**
+ * A version as a Zettel writes it: numbers with dots between them, and perhaps a stroke and what follows
+ * it, as in `1.4.0` and `0.2.0-main.57`. The screen that chooses a server shows it in a sentence of its
+ * own before the person has said yes, so it is nothing that reads as more of that sentence: no space, no
+ * stop at its end, no other address.
+ */
+const A_VERSION = /^\d+(?:\.\d+)*(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
+
+/** The version of a server. Only `read` makes one. */
+export class ServerVersion {
+  readonly text: string;
+
+  private constructor(text: string) {
+    this.text = text;
+  }
+
+  static read(raw: string): ServerVersion | null {
+    return raw.length <= LONGEST_VERSION && A_VERSION.test(raw) ? new ServerVersion(raw) : null;
+  }
 }
 
-/** The version in the answer of `/api/info`, if a Zettel wrote it. */
-export function versionOf(answer: string): string | null {
+/** A server that answered as a Zettel. `version` is `null` for one that does not say it as a version. */
+export interface Found {
+  readonly address: ServerAddress;
+  readonly version: ServerVersion | null;
+}
+
+/** What the answer of `/api/info` says, if a Zettel wrote it. */
+export function infoOf(answer: string): Pick<Found, "version"> | null {
   let info: unknown;
   try {
     info = JSON.parse(answer);
@@ -89,7 +111,7 @@ export function versionOf(answer: string): string | null {
   }
   const { name, version } = info;
   if (name !== "zettel" || typeof version !== "string") return null;
-  return version.length > 0 && version.length <= LONGEST_VERSION ? version : null;
+  return { version: ServerVersion.read(version) };
 }
 
 /** What a failed request says about why. The words are Chromium's. */
@@ -122,9 +144,7 @@ export class ServerAddress {
    * page that made it, and is whatever that page put together.
    */
   holds(address: string): boolean {
-    if (!URL.canParse(address)) return false;
-    const { protocol, origin } = new URL(address);
-    return (protocol === "http:" || protocol === "https:") && origin === this.#origin;
+    return holds(this.#origin, address);
   }
 
   /** Asks one address whether it is a Zettel. */
@@ -142,9 +162,9 @@ export class ServerAddress {
     if (answer.kind === "sent_on") return "elsewhere";
     if (answer.status >= 300 && answer.status < 400) return "elsewhere";
     if (answer.status !== 200 || answer.body === null) return "not_zettel";
-    const version = versionOf(answer.body);
-    if (version === null) return "not_zettel";
-    return { address: new ServerAddress(typed.origin), version };
+    const info = infoOf(answer.body);
+    if (info === null) return "not_zettel";
+    return { address: new ServerAddress(typed.origin), version: info.version };
   }
 
   /**

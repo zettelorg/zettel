@@ -13,6 +13,7 @@ import {
   windowAt,
   World,
 } from "./support/app.ts";
+import { beginSignIn, goTo, tap } from "./support/person.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -25,24 +26,26 @@ test("another place opens in the system's browser, and the window stays", async 
   const app = await world.start(await dataWith([server.origin]));
   const page = await windowAt(app, server.origin);
 
-  await follow(page, `${other.origin}/elsewhere`);
-  await expect.poll(() => opened(app)).toEqual([`${other.origin}/elsewhere`]);
-  await follow(page, "https://example.org/garden", "_blank");
-  await follow(page, "mailto:ana@example.org");
-  await page.evaluate(() => {
-    window.open("https://example.org/window");
+  const went: string[] = [];
+  /** A person presses something, and one address goes: the next is pressed when this one has gone. */
+  const goes = async (address: string, pressed: () => Promise<void>): Promise<void> => {
+    await pressed();
+    went.push(address);
+    await expect.poll(() => opened(app)).toEqual(went);
+  };
+  await goes(`${other.origin}/elsewhere`, () => follow(page, `${other.origin}/elsewhere`));
+  await goes("https://example.org/garden", () =>
+    follow(page, "https://example.org/garden", "_blank"),
+  );
+  await goes("mailto:ana@example.org", () => follow(page, "mailto:ana@example.org"));
+  await goes("https://example.org/window", async () => {
+    await tap(page);
+    await page.evaluate(() => {
+      window.open("https://example.org/window");
+    });
   });
   // The server itself sends the window to another place.
-  await follow(page, "/away");
-  await expect
-    .poll(() => opened(app))
-    .toEqual([
-      `${other.origin}/elsewhere`,
-      "https://example.org/garden",
-      "mailto:ana@example.org",
-      "https://example.org/window",
-      "http://127.0.0.1:1/",
-    ]);
+  await goes("http://127.0.0.1:1/", () => follow(page, "/away"));
   expect(other.asked).toEqual([]);
   expect(app.windows()).toHaveLength(1);
   expect(page.url()).toBe(`${server.origin}/`);
@@ -73,18 +76,25 @@ test("a link to a file, or to anything that is no address of the web, does nothi
   await expect.poll(() => showing(app)).toEqual([`Stand-in / at ${server.origin}/`]);
 });
 
-test("a page of the server that asks for a new window gets the main one", async () => {
+test("a new window at a page of the server is for nobody, and the server is not asked", async () => {
   const server = await world.server();
   const app = await world.start(await dataWith([server.origin]));
   const page = await windowAt(app, server.origin);
-  // A moment later, so that the page has answered the test before the app takes it elsewhere.
+  await tap(page);
+  // The app has answered each of these when the page goes on: a page waits for its new window.
   await page.evaluate(() => {
-    setTimeout(() => window.open("/w/family?tab=notes", "_blank"), 0);
+    window.open("/w/family?tab=notes", "_blank");
+    window.open("/w/family");
   });
-  await expect(page.getByRole("heading")).toHaveText("Stand-in /w/family");
-  expect(page.url()).toBe(`${server.origin}/w/family?tab=notes`);
+  await follow(page, "/w/family?tab=notes", "_blank");
+  // What a person pressed for these is still there for an address that may go.
+  await page.evaluate(() => {
+    window.open("https://example.org/after");
+  });
+  await expect.poll(() => opened(app)).toEqual(["https://example.org/after"]);
+  expect(server.asked.filter(({ path }) => path.startsWith("/w/"))).toEqual([]);
+  expect(page.url()).toBe(`${server.origin}/`);
   expect(app.windows()).toHaveLength(1);
-  expect(await opened(app)).toEqual([]);
 });
 
 test("the window leaves for a sign-in only when the server has begun one", async () => {
@@ -97,10 +107,8 @@ test("the window leaves for a sign-in only when the server has begun one", async
   await expect.poll(() => opened(app)).toEqual([`${provider.origin}/sign-in`]);
   expect(provider.asked).toEqual([]);
 
-  await page.evaluate(async (address) => {
-    await fetch("/api/auth/sso/test/start", { method: "POST" });
-    window.location.href = address;
-  }, `${provider.origin}/sign-in`);
+  await beginSignIn(page);
+  await goTo(page, `${provider.origin}/sign-in`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
   // From there on to a place of plain http on another machine: not in the window.
   await follow(page, `${provider.named(NAME)}/plain`);
@@ -123,27 +131,23 @@ test("signing out of the server ends what a provider remembers in the app", asyn
   const app = await world.start(await dataWith([home]), [NAMED]);
   const page = await windowAt(app, home);
 
-  await page.evaluate(async (address) => {
-    await fetch("/api/auth/sso/test/start", { method: "POST" });
-    window.location.href = address;
-  }, `${provider.origin}/sign-in`);
+  await beginSignIn(page);
+  await goTo(page, `${provider.origin}/sign-in`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
   await follow(page, `${home}/back`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /back");
   expect(await cookiesOf(app)).toEqual(["127.0.0.1", NAME]);
 
   // Something else that the server answers changes nothing, and neither does a page at the same path.
-  await page.evaluate(() => fetch("/api/auth/sso/test/start", { method: "POST" }).then(() => null));
+  await beginSignIn(page);
   await page.evaluate(() => fetch("/api/auth/logout").then(() => null));
   expect(await cookiesOf(app)).toEqual(["127.0.0.1", NAME]);
 
   await page.evaluate(() => fetch("/api/auth/logout", { method: "POST" }).then(() => null));
   await expect.poll(() => cookiesOf(app)).toEqual([]);
   // The provider is asked as by somebody it has never seen.
-  await page.evaluate(async (address) => {
-    await fetch("/api/auth/sso/test/start", { method: "POST" });
-    window.location.href = address;
-  }, `${provider.origin}/again`);
+  await beginSignIn(page);
+  await goTo(page, `${provider.origin}/again`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /again");
   const pages = provider.asked.filter(({ path }) => path === "/sign-in" || path === "/again");
   expect(pages.map(({ path, cookie }) => [path, cookie])).toEqual([

@@ -5,10 +5,11 @@
  */
 import { app, session, type Session } from "electron";
 
-import { beginsSignIn, endsSession, SIGN_OUT } from "./navigation.ts";
+import { beginsSignIn, endsSession, SIGN_OUT, told } from "./navigation.ts";
 import { servePages } from "./pages.ts";
 import { allowed, mayDownload } from "./permissions.ts";
 import { complain, safely } from "./safely.ts";
+import { serverPage, toldOf } from "./sender.ts";
 import type { Remembered } from "./store.ts";
 import { whatIs } from "./windows.ts";
 
@@ -57,6 +58,10 @@ function forgetWhoSignedIn(place: Session): void {
 /**
  * Notices that the server has begun a sign-in at a provider (`navigation.ts` says what follows from it),
  * and that it has signed somebody out. A session takes one such listener, so both are in this one.
+ *
+ * The word of the server counts only where its own page asked for it, from a script: the page of the
+ * window, by its origin. A frame in the page that sends the same request opens nothing, whatever the
+ * server answers it.
  */
 function watchSignIn(place: Session, server: Remembered): void {
   place.webRequest.onCompleted(
@@ -67,10 +72,10 @@ function watchSignIn(place: Session, server: Remembered): void {
         return;
       }
       if (request.webContents === undefined || !beginsSignIn(request, server.address)) return;
-      const window = whatIs(request.webContents);
-      if (window !== null && window.kind !== "picker" && window.journey === "home") {
-        window.journey = "armed";
-      }
+      const asked = request.frame ?? null;
+      if (asked === null || request.resourceType !== "xhr") return;
+      const window = serverPage({ window: whatIs(request.webContents), frame: toldOf(asked) });
+      if (window !== null) window.journey = told(window.journey);
     }),
   );
 }

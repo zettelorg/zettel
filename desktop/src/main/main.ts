@@ -55,8 +55,8 @@ function run(first: Start): void {
   let shell: Shell | null = null;
   app.on("web-contents-created", (_event, contents) => {
     guard(contents, {
-      showInside: (server, at) => shell?.openAt(server, at),
       lost: (window) => shell?.lost(window),
+      astray: (window) => shell?.astray(window),
     });
     contents.on(
       "context-menu",

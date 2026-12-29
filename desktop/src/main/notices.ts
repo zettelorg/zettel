@@ -5,6 +5,7 @@ import type { Notice, ServerPath } from "../shared/bridge.ts";
 
 import { complain } from "./safely.ts";
 import type { Remembered } from "./store.ts";
+import { Words } from "./words.ts";
 
 /** No more than these are shown at once. A page that asks for more takes away its own oldest. */
 const AT_ONCE = 16;
@@ -18,6 +19,11 @@ function drop(name: string): void {
   showing.delete(name);
 }
 
+/** The one place that makes a notification of the system. It takes only what `Words.forSystem` made. */
+function made(words: Words): Notification {
+  return new Notification({ title: words.title, body: words.body });
+}
+
 /** Shows a notification. One with the same tag from the same server replaces the one before it. */
 export function showNotice(
   server: Remembered,
@@ -26,7 +32,7 @@ export function showNotice(
 ): void {
   const name = nameOf(server, notice.tag);
   drop(name);
-  const notification = new Notification({ title: notice.title, body: notice.body });
+  const notification = made(Words.forSystem(notice, process.platform));
   notification.on("click", () => {
     drop(name);
     pressed(notice.at);

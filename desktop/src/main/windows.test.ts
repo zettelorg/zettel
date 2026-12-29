@@ -6,26 +6,66 @@ import { ARGUMENTS } from "../shared/bridge.ts";
 
 import { ServerAddress } from "./server.ts";
 import { NONE, remember } from "./store.ts";
-import { openCapture, openPicker, openServer, whatIs, type ServerSeat } from "./windows.ts";
+import {
+  openCapture,
+  openPicker,
+  openServer,
+  sayWhere,
+  whatIs,
+  type ServerSeat,
+} from "./windows.ts";
+
+/** A window of the stand-in: where its page is, what its title is, and what hears the page name itself. */
+interface Stood {
+  at: string;
+  title: string;
+  named: ((event: { preventDefault: () => void }) => void) | null;
+}
 
 /** What every window was made with, and what was asked of its contents. */
-const made = vi.hoisted((): { options: object[]; gone: Map<number, () => void> } => ({
-  options: [],
-  gone: new Map(),
-}));
+const made = vi.hoisted(
+  (): { options: object[]; gone: Map<number, () => void>; windows: Map<number, Stood> } => ({
+    options: [],
+    gone: new Map(),
+    windows: new Map(),
+  }),
+);
 
 vi.mock("electron", () => ({
-  BrowserWindow: class {
-    readonly webContents: { id: number; once: (event: string, then: () => void) => void };
+  BrowserWindow: class Window {
+    static readonly all = new Map<number, Window>();
+
+    static fromWebContents(contents: { id: number }): Window | null {
+      return Window.all.get(contents.id) ?? null;
+    }
+
+    readonly webContents: {
+      id: number;
+      once: (event: string, then: () => void) => void;
+      getURL: () => string;
+    };
+
+    readonly #stood: Stood = { at: "", title: "", named: null };
 
     constructor(options: object) {
       const id = made.options.push(options);
+      made.windows.set(id, this.#stood);
+      Window.all.set(id, this);
       this.webContents = {
         id,
         once: (event, then) => {
           if (event === "destroyed") made.gone.set(id, then);
         },
+        getURL: () => this.#stood.at,
       };
+    }
+
+    on(event: string, then: Stood["named"]): void {
+      if (event === "page-title-updated") this.#stood.named = then;
+    }
+
+    setTitle(title: string): void {
+      this.#stood.title = title;
     }
   },
   // A session is only handed on to the window, so anything stands for one here.
@@ -58,7 +98,26 @@ const OPENED = [
 beforeEach(() => {
   made.options.length = 0;
   made.gone.clear();
+  made.windows.clear();
 });
+
+/** The window of these contents in the stand-in. */
+function stood(contents: { readonly id: number }): Stood {
+  const window = made.windows.get(contents.id);
+  if (window === undefined) throw new Error("no such window");
+  return window;
+}
+
+/** The page names itself, as a browser does it: the window takes the name unless something stops it. */
+function names(window: Stood, title: string): void {
+  const name = { taken: true };
+  window.named?.({
+    preventDefault: () => {
+      name.taken = false;
+    },
+  });
+  if (name.taken) window.title = title;
+}
 
 describe("every window", () => {
   it.each(OPENED)("keeps its page away from the computer: %s", (_what, open) => {
@@ -120,5 +179,53 @@ describe("the script before a page", () => {
     expect(preferences.preload).toMatch(/[/\\]picker-preload\.cjs$/);
     expect(preferences.additionalArguments).toBeUndefined();
     expect(preferences.session).toBe(place);
+  });
+});
+
+describe("the title of a window", () => {
+  it.each([
+    ["the window of a server", openServer],
+    ["quick capture", openCapture],
+  ] as const)("is the shell's own while it is at another place: %s", (_what, open) => {
+    const { webContents } = open(seat());
+    const [window, what] = [stood(webContents), whatIs(webContents)];
+    if (what === null || what.kind === "picker") throw new Error("no window of a server");
+
+    window.at = "https://notes.example.org/w/family";
+    what.journey = "home";
+    sayWhere(webContents);
+    names(window, "Family · Zettel");
+    expect(window.title).toBe("Family · Zettel");
+
+    window.at = "https://login.example.com/authorize?x=1";
+    what.journey = "away";
+    sayWhere(webContents);
+    expect(window.title).toBe("login.example.com · not your Zettel server");
+    // Whatever the page calls itself there, and however often.
+    names(window, "Zettel · notes.example.org");
+    names(window, "Sign in to Zettel");
+    expect(window.title).toBe("login.example.com · not your Zettel server");
+
+    window.at = "https://notes.example.org/";
+    what.journey = "home";
+    names(window, "Zettel");
+    expect(window.title).toBe("Zettel");
+  });
+
+  it("is the screen's own where a server is chosen", () => {
+    const { webContents } = openPicker(session("picker"));
+    const window = stood(webContents);
+    window.at = "zettel-app://picker/index.html";
+    sayWhere(webContents);
+    names(window, "Zettel");
+    expect(window.title).toBe("Zettel");
+  });
+
+  it("is nobody's for contents that have no window of ours", () => {
+    const contents = new electron.BrowserWindow().webContents;
+    made.gone.get(contents.id)?.();
+    expect(() => {
+      sayWhere(contents);
+    }).not.toThrow();
   });
 });

@@ -76,12 +76,18 @@ function say(where: HTMLElement, text: string | null): void {
   where.hidden = text === null;
 }
 
+/** What the screen says of a server that answered. Each part is the shell's own, or checked by it. */
+function answers(version: string | null, origin: string): string {
+  if (version === null) return `Zettel answers at ${origin}, in a version that it does not say.`;
+  return `Zettel ${version} answers at ${origin}.`;
+}
+
 function showChecked(checked: Checked | null): void {
   ticket = checked?.kind === "found" ? checked.ticket : null;
   say(parts.refused, checked?.kind === "refused" ? REFUSED[checked.why] : null);
   parts.found.hidden = checked?.kind !== "found";
   if (checked?.kind !== "found") return;
-  parts.answer.textContent = `Zettel ${checked.version} answers at ${checked.origin}.`;
+  parts.answer.textContent = answers(checked.version, checked.origin);
   parts.plain.hidden = !checked.plain;
 }
 

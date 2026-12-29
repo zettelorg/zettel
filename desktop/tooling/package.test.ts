@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { FUSES } from "../scripts/fuses.ts";
 import { configuration, PACKAGES, packagesOf } from "../scripts/packaging.ts";
+import { SEALED, unsealed } from "../scripts/sealed.ts";
 import { PROGRAM } from "../src/main/cli.ts";
 
 type Versions = Readonly<Record<string, string>>;
@@ -121,8 +122,45 @@ describe("what is packaged", () => {
     });
   });
 
-  it("has the switches of fuses.ts, and is an archive", () => {
-    expect(packaged.electronFuses).toBe(FUSES);
+  // Each switch by its name and with its value, written here once more: a change in `fuses.ts` is red here.
+  const SWITCHES = [
+    ["runAsNode", false],
+    ["enableNodeOptionsEnvironmentVariable", false],
+    ["enableNodeCliInspectArguments", false],
+    ["enableCookieEncryption", true],
+    ["onlyLoadAppFromAsar", true],
+    ["enableEmbeddedAsarIntegrityValidation", true],
+    ["loadBrowserProcessSpecificV8Snapshot", false],
+    ["grantFileProtocolExtraPrivileges", false],
+  ] as const;
+
+  it.each(SWITCHES)("sets the switch %s of the program to %s", (name, value) => {
+    expect(packaged.electronFuses?.[name]).toBe(value);
+    expect(FUSES[name]).toBe(value);
+    // What the smoke holds the packaged program to.
+    expect(SEALED[name]).toBe(value);
+  });
+
+  it("sets no switch but those, and leaves none of them out", () => {
+    const named = SWITCHES.map(([name]) => name).toSorted();
+    expect(Object.keys(packaged.electronFuses ?? {}).toSorted()).toEqual(named);
+    expect(Object.keys(SEALED).toSorted()).toEqual(named);
+  });
+
+  it("finds a program whose switches are not those", () => {
+    const sealed: Record<string, boolean | null> = { ...SEALED };
+    expect(unsealed(sealed)).toEqual([]);
+    for (const [name, value] of SWITCHES) {
+      expect(unsealed({ ...sealed, [name]: !value })).toEqual([`${name} is ${String(!value)}`]);
+      // A program that has no such switch, as an older Electron.
+      expect(unsealed({ ...sealed, [name]: null })).toEqual([`${name} is not there`]);
+    }
+    const { runAsNode: _gone, ...rest } = sealed;
+    expect(unsealed(rest)).toEqual(["runAsNode is not there"]);
+    expect(unsealed({ ...sealed, another: true })).toEqual(["another is true"]);
+  });
+
+  it("is an archive", () => {
     expect(packaged.asar).toBe(true);
     expect(packaged.files).toEqual(["dist/**", "package.json"]);
     // The licence of this app is in every package: beside the program, and on a Mac among the resources,
@@ -135,6 +173,26 @@ describe("what is packaged", () => {
     expect(packaged.extraFiles).toBeUndefined();
     expect(readFileSync(new URL("../../LICENSE", import.meta.url), "utf8")).toMatch(/^MIT License/);
     expect(desktop["license"]).toBe("MIT");
+  });
+
+  it("takes the program of Electron only as the checksums in its package say it is", () => {
+    const brought: unknown = JSON.parse(
+      readFileSync(new URL("../node_modules/electron/checksums.json", import.meta.url), "utf8"),
+    );
+    const download = packaged.electronDownload;
+    const sums =
+      download !== null && download !== undefined && "checksums" in download
+        ? download.checksums
+        : {};
+    expect(sums).toEqual(brought);
+    // Each archive that a release is packed from, for the version that is pinned.
+    const version = desktop.devDependencies["electron"] ?? "";
+    for (const built of ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "win32-x64"]) {
+      expect(sums[`electron-v${version}-${built}.zip`], built).toMatch(/^[0-9a-f]{64}$/);
+    }
+    // And nothing turns the comparison off, or puts another program in its place.
+    expect(Object.keys(download ?? {})).toEqual(["checksums"]);
+    expect(packaged.electronDist).toBeUndefined();
   });
 
   it("is started with the sandbox, from an AppImage too", () => {

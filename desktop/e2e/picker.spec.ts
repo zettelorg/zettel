@@ -16,7 +16,7 @@ import {
   windowAt,
   World,
 } from "./support/app.ts";
-import { VERSION } from "./support/stand-in.ts";
+import { VERSION, WORDS } from "./support/stand-in.ts";
 import { untrusted } from "./support/untrusted.ts";
 
 let world: World;
@@ -40,7 +40,13 @@ test("the first start asks for a server, checks it and remembers it", async () =
   // This machine itself is no network that somebody listens on.
   await expect(screen.locator("#plain")).toBeHidden();
   // The question went to that one address, and took no cookie along.
-  expect(server.asked).toEqual([{ method: "GET", path: "/api/info", cookie: null, body: "" }]);
+  const asked = server.asked.map(({ method, path, cookie, body }) => ({
+    method,
+    path,
+    cookie,
+    body,
+  }));
+  expect(asked).toEqual([{ method: "GET", path: "/api/info", cookie: null, body: "" }]);
   expect(await remembered(data)).toEqual([]);
 
   await screen.getByRole("button", { name: "Use this server" }).click();
@@ -48,6 +54,20 @@ test("the first start asks for a server, checks it and remembers it", async () =
   await expect(page.getByRole("heading")).toHaveText("Stand-in /");
   expect(await remembered(data)).toEqual([server.origin]);
   await expect.poll(() => app.windows().length).toBe(1);
+});
+
+test("a server writes no part of what the screen says of it", async () => {
+  const server = await world.server("wordy");
+  const app = await world.start(await dataWith([]));
+  const screen = await picker(app);
+  await screen.getByLabel(ADDRESS).fill(server.origin);
+  await screen.getByRole("button", { name: "Check" }).click();
+  // It is a Zettel, and what it gave for a version is none.
+  await expect(screen.locator("#answer")).toHaveText(
+    `Zettel answers at ${server.origin}, in a version that it does not say.`,
+  );
+  expect(WORDS).toContain("A mirror answers at");
+  await expect(screen.locator("body")).not.toContainText("mirror");
 });
 
 test("a server of plain http is taken with a warning that says what it means", async () => {

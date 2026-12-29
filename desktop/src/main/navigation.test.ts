@@ -2,10 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   arrivedAt,
+  asks,
+  asksForWindow,
   beginsSignIn,
+  begun,
   endsSession,
-  decide,
-  decideNewWindow,
+  moved,
+  sentOn,
+  stopped,
+  titleAt,
+  told as toldBy,
+  type Asker,
   type Journey,
   type Step,
 } from "./navigation.ts";
@@ -18,25 +25,31 @@ function server(origin: string): ServerAddress {
 }
 
 const SERVER = server("https://notes.example.org");
-const JOURNEYS: readonly Journey[] = ["nowhere", "home", "armed", "away"];
+const JOURNEYS: readonly Journey[] = ["nowhere", "home", "armed", "leaving", "away"];
+const HOME = "https://notes.example.org/w/family";
+const PROVIDER = "https://login.example.com/authorize?x=1";
 
 /** A step in few words, for a table. */
-function told(step: Step): string {
-  switch (step.kind) {
-    case "stay":
-    case "nothing":
-    case "lost":
-      return step.kind;
-    case "outside":
-      return `outside ${step.link.href}`;
-    case "inside":
-      return `inside ${step.at.path}`;
-  }
+function said(step: Step): string {
+  return step.kind === "outside" ? `outside ${step.link.href}` : step.kind;
 }
 
-describe("a navigation of the window", () => {
-  it.each(JOURNEYS)("stays on the server, whatever came before (%s)", (journey) => {
-    expect(told(decide("https://notes.example.org/w/family", SERVER, journey))).toBe("stay");
+/** What becomes of a navigation that the page begins, and where the window is then. */
+const asked = (target: string, journey: Journey, by: Asker = "page"): string => {
+  const { step, then } = asks(target, SERVER, journey, by);
+  return `${said(step)}, then ${then}`;
+};
+
+describe("a navigation that the page of the window begins", () => {
+  it.each<[Journey, string]>([
+    ["nowhere", "stay, then nowhere"],
+    ["home", "stay, then home"],
+    // The word of the server is used up by it, and so is a navigation that was leaving.
+    ["armed", "stay, then home"],
+    ["leaving", "stay, then home"],
+    ["away", "stay, then away"],
+  ])("stays on the server (%s): %s", (journey, verdict) => {
+    expect(asked(HOME, journey)).toBe(verdict);
   });
 
   it.each([
@@ -54,46 +67,85 @@ describe("a navigation of the window", () => {
     ["about:blank", "nothing"],
     ["not an address", "nothing"],
   ])("to %s from the server is: %s", (target, step) => {
-    expect(told(decide(target, SERVER, "home"))).toBe(step);
+    expect(asked(target, "home")).toBe(`${step}, then home`);
+    // A navigation that was leaving is over as soon as the page begins another: this one is like any.
+    expect(asked(target, "leaving")).toBe(`${step}, then home`);
   });
 
   it.each([
     "https://example.com/garden",
-    "https://login.example.com/authorize?x=1",
+    PROVIDER,
     "http://notes.example.org/",
     "mailto:ana@example.org",
     "file:///etc/passwd",
   ])("to %s before the window has shown anything leaves it with nothing to show", (target) => {
     // Nothing is opened in the system's browser: nobody pressed a link.
-    expect(told(decide(target, SERVER, "nowhere"))).toBe("lost");
+    expect(asked(target, "nowhere")).toBe("lost, then nowhere");
   });
 
-  it("goes to the server's own first page, and where that page sends it on the server", () => {
-    expect(told(decide("https://notes.example.org/login", SERVER, "nowhere"))).toBe("stay");
+  it("leaves for a provider once, with the word of the server, which it takes along", () => {
+    expect(asked(PROVIDER, "armed")).toBe("stay, then leaving");
+    expect(asked("http://localhost:9000/authorize", "armed")).toBe("stay, then leaving");
+    // Never over plain `http` to another machine, and never to something that is no page. The word is
+    // used up all the same.
+    expect(asked("http://login.example.com/authorize", "armed")).toBe(
+      "outside http://login.example.com/authorize, then home",
+    );
+    expect(asked("file:///etc/passwd", "armed")).toBe("nothing, then home");
+    expect(asked("about:blank", "armed")).toBe("nothing, then home");
+    expect(asked("mailto:ana@example.org", "armed")).toBe(
+      "outside mailto:ana@example.org, then home",
+    );
   });
 
-  it.each<Journey>(["armed", "away"])("may go on at a provider of a sign-in (%s)", (journey) => {
-    expect(told(decide("https://login.example.com/authorize?x=1", SERVER, journey))).toBe("stay");
-    expect(told(decide("http://localhost:9000/authorize", SERVER, journey))).toBe("stay");
-    // Never over plain `http` to another machine, and never to something that is no page.
-    expect(told(decide("http://login.example.com/authorize", SERVER, journey))).toBe(
+  it("never leaves for a frame, which has no word of the server and takes none away", () => {
+    expect(asked(PROVIDER, "armed", "frame")).toBe(`outside ${PROVIDER}, then armed`);
+    expect(asked(HOME, "armed", "frame")).toBe("stay, then armed");
+    expect(asked("about:blank", "armed", "frame")).toBe("nothing, then armed");
+    // The page's own navigation is still the one that the server answered.
+    expect(asked(PROVIDER, "armed", "page")).toBe("stay, then leaving");
+    // Elsewhere a frame is answered as the page is.
+    for (const journey of ["nowhere", "home", "leaving", "away"] as const) {
+      expect(asked(PROVIDER, journey, "frame")).toBe(asked(PROVIDER, journey, "page"));
+      expect(asked(HOME, journey, "frame")).toBe(asked(HOME, journey, "page"));
+    }
+  });
+
+  it("goes on at a provider while it is there", () => {
+    expect(asked(PROVIDER, "away")).toBe("stay, then away");
+    expect(asked("http://login.example.com/authorize", "away")).toBe(
+      "outside http://login.example.com/authorize, then away",
+    );
+    expect(asked("javascript:alert(1)", "away")).toBe("nothing, then away");
+  });
+});
+
+describe("a navigation that a server sends on", () => {
+  it.each(JOURNEYS)("stays on the server, whatever came before (%s)", (journey) => {
+    expect(said(sentOn(HOME, SERVER, journey))).toBe("stay");
+  });
+
+  it.each<[Journey, string]>([
+    ["nowhere", "lost"],
+    ["home", `outside ${PROVIDER}`],
+    // The word of the server is for a navigation that the page begins. Being sent on is none.
+    ["armed", `outside ${PROVIDER}`],
+    ["leaving", "stay"],
+    ["away", "stay"],
+  ])("to a provider (%s) is: %s", (journey, step) => {
+    expect(said(sentOn(PROVIDER, SERVER, journey))).toBe(step);
+  });
+
+  it.each<Journey>(["leaving", "away"])("never goes to what no provider is (%s)", (journey) => {
+    expect(said(sentOn("http://login.example.com/authorize", SERVER, journey))).toBe(
       "outside http://login.example.com/authorize",
     );
-    expect(told(decide("file:///etc/passwd", SERVER, journey))).toBe("nothing");
-    expect(told(decide("javascript:alert(1)", SERVER, journey))).toBe("nothing");
-    expect(told(decide("mailto:ana@example.org", SERVER, journey))).toBe(
-      "outside mailto:ana@example.org",
-    );
+    expect(said(sentOn("file:///etc/passwd", SERVER, journey))).toBe("nothing");
+    expect(said(sentOn("about:blank", SERVER, journey))).toBe("nothing");
   });
 });
 
 describe("a page that asks for a new window", () => {
-  it("shows a page of the server in the main window", () => {
-    const step = decideNewWindow("https://notes.example.org/w/family/p/1?x=1#top", SERVER, "home");
-    expect(told(step)).toBe("inside /w/family/p/1?x=1#top");
-    expect(told(decideNewWindow("https://notes.example.org/", SERVER, "armed"))).toBe("inside /");
-  });
-
   it.each([
     ["https://example.com/garden", "outside https://example.com/garden"],
     ["mailto:ana@example.org", "outside mailto:ana@example.org"],
@@ -102,14 +154,43 @@ describe("a page that asks for a new window", () => {
     ["blob:https://notes.example.org/1", "nothing"],
     ["about:blank", "nothing"],
     ["", "nothing"],
-  ])("gets no window for %j: %s", (target, step) => {
-    for (const journey of JOURNEYS)
-      expect(told(decideNewWindow(target, SERVER, journey))).toBe(step);
+    // A page of the server is loaded for nobody: the shell cannot tell which frame asked.
+    ["https://notes.example.org/w/family/p/1?x=1#top", "nothing"],
+    ["https://notes.example.org/", "nothing"],
+  ])("gets none for %j: %s", (target, step) => {
+    expect(said(asksForWindow(target, SERVER))).toBe(step);
+  });
+});
+
+describe("the word of the server", () => {
+  it.each<[Journey, Journey]>([
+    ["nowhere", "nowhere"],
+    ["home", "armed"],
+    ["armed", "armed"],
+    ["leaving", "armed"],
+    ["away", "away"],
+  ])("is heard where its page is (%s): %s", (journey, then) => {
+    expect(toldBy(journey)).toBe(then);
   });
 
-  it("is no way for a provider's page to show something in the window of the server", () => {
-    const step = decideNewWindow("https://notes.example.org/w/family", SERVER, "away");
-    expect(told(step)).toBe("outside https://notes.example.org/w/family");
+  it.each<[string, (journey: Journey) => Journey, readonly Journey[]]>([
+    [
+      "when a navigation begins, it stays, and one that was leaving is over",
+      begun,
+      ["nowhere", "home", "armed", "home", "away"],
+    ],
+    [
+      "when the page moves within itself, it is gone",
+      moved,
+      ["nowhere", "home", "home", "home", "away"],
+    ],
+    [
+      "when the window stops loading, it stays, and one that was leaving is over",
+      stopped,
+      ["nowhere", "home", "armed", "home", "away"],
+    ],
+  ])("%s", (_what, change, then) => {
+    expect(JOURNEYS.map(change)).toEqual(then);
   });
 });
 
@@ -167,8 +248,61 @@ describe("the end of a session", () => {
   });
 });
 
-it("knows where the window is from the page that it has loaded", () => {
-  expect(arrivedAt("https://notes.example.org/w/family", SERVER)).toBe("home");
-  expect(arrivedAt("https://login.example.com/authorize", SERVER)).toBe("away");
-  expect(arrivedAt("about:blank", SERVER)).toBe("away");
+describe("where the window has arrived", () => {
+  it.each(JOURNEYS)("is home at a page of the server, whatever came before (%s)", (journey) => {
+    expect(arrivedAt(HOME, SERVER, journey)).toBe("home");
+  });
+
+  it.each<Journey>(["leaving", "away"])(
+    "is away at a provider that it was let out to (%s)",
+    (journey) => {
+      expect(arrivedAt("https://login.example.com/authorize", SERVER, journey)).toBe("away");
+      expect(arrivedAt("http://localhost:9000/authorize", SERVER, journey)).toBe("away");
+    },
+  );
+
+  it.each<Journey>(["home", "armed", "leaving", "away"])(
+    "is astray at any other address, which nothing asked about (%s)",
+    (journey) => {
+      // The browser begins this one without a question.
+      expect(arrivedAt("about:blank", SERVER, journey)).toBe("astray");
+      expect(arrivedAt("blob:https://notes.example.org/1", SERVER, journey)).toBe("astray");
+      expect(arrivedAt("http://login.example.com/authorize", SERVER, journey)).toBe("astray");
+      expect(arrivedAt("", SERVER, journey)).toBe("astray");
+    },
+  );
+
+  it.each<Journey>(["home", "armed"])(
+    "is astray at a provider that nothing let it out to (%s)",
+    (journey) => {
+      expect(arrivedAt("https://login.example.com/authorize", SERVER, journey)).toBe("astray");
+    },
+  );
+
+  it("has nothing to show if that is its first page", () => {
+    expect(arrivedAt("about:blank", SERVER, "nowhere")).toBe("lost");
+    expect(arrivedAt("https://login.example.com/authorize", SERVER, "nowhere")).toBe("lost");
+  });
+});
+
+describe("the title of a window", () => {
+  it.each<Journey>(["nowhere", "home", "armed", "leaving"])(
+    "is the page's own on the server (%s)",
+    (journey) => {
+      expect(titleAt(journey, "https://login.example.com/authorize")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["https://login.example.com/authorize?x=1", "login.example.com · not your Zettel server"],
+    ["https://login.example.com:8443/", "login.example.com:8443 · not your Zettel server"],
+    ["http://localhost:9000/authorize", "localhost:9000 · not your Zettel server"],
+    // A name in other letters is shown as the address really has it.
+    ["https://nоtes.example.org/", "xn--ntes-55d.example.org · not your Zettel server"],
+    ["https://ana:secret@login.example.com/", "login.example.com · not your Zettel server"],
+    ["about:blank", "Another place · not your Zettel server"],
+    ["", "Another place · not your Zettel server"],
+  ])("says whose page it is while the window is away: %s", (address, title) => {
+    expect(titleAt("away", address)).toBe(title);
+  });
 });

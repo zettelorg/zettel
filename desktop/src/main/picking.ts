@@ -65,7 +65,8 @@ export function pickerOf(shell: Shell): ZettelPicker {
       if (typeof found === "string") return { kind: "refused", why: found };
       checked = { ticket: randomUUID(), found };
       const { origin, plain } = found.address;
-      return { kind: "found", ticket: checked.ticket, origin, version: found.version, plain };
+      const version = found.version?.text ?? null;
+      return { kind: "found", ticket: checked.ticket, origin, version, plain };
     },
     remember: (ticket) => {
       if (checked?.ticket !== ticket) return Promise.resolve(false);

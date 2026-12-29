@@ -30,6 +30,7 @@ import { complain, safely } from "./safely.ts";
 import { pickerSession, sessionOf } from "./sessions.ts";
 import { keysShown } from "./keys.ts";
 import { takeShortcut } from "./shortcut.ts";
+import { goWithin } from "./within.ts";
 import { chosen, load, save, STORE_FILE, type Remembered, type Servers } from "./store.ts";
 import {
   openCapture,
@@ -166,12 +167,15 @@ export class Shell implements ForPages, Asks {
     app.quit();
   };
 
-  /** Shows a page of a server in its main window, if that is still the window of this server. */
+  /**
+   * Shows a page of a server in its main window, if that is still the window of this server. The page that
+   * is there goes to it, as for a link on it: the path is one that a page gave (`goWithin`).
+   */
   readonly openAt = (server: Remembered, at: ServerPath): void => {
     if (this.#main?.kind !== "server" || !this.#main.server.id.is(server.id)) return;
     const { window } = this.#main;
     bringUp(window);
-    if (window.webContents.getURL() !== at.href) go(window, at.href);
+    goWithin(window.webContents.mainFrame, server.address, at);
   };
 
   notify(from: { readonly server: Remembered }, notice: Notice): void {
@@ -198,14 +202,27 @@ export class Shell implements ForPages, Asks {
     go(window, `${server.address.origin}/`);
   }
 
+  /** The window that the guard speaks of, if it is still there. */
+  #windowOf(from: ServerWindow): BrowserWindow | null {
+    if (from.kind === "capture") return this.#capture;
+    const main = this.#main;
+    return main?.kind === "server" && main.server.id.is(from.server.id) ? main.window : null;
+  }
+
   /** A server that sends its first page to another place has nothing that the app may show. */
   readonly lost = (from: ServerWindow): void => {
+    const window = this.#windowOf(from);
+    if (window === null) return;
     const problem = sendsOn(from.server.address.origin);
-    if (from.kind === "capture") {
-      if (this.#capture !== null) this.#captureFailed(this.#capture, problem);
-    } else if (this.#main?.kind === "server" && this.#main.server.id.is(from.server.id)) {
-      this.#mainFailed(this.#main.window, problem);
-    }
+    if (from.kind === "capture") this.#captureFailed(window, problem);
+    else this.#mainFailed(window, problem);
+  };
+
+  /** A window that is where nothing let it go shows the page that it is for again: an address of the shell's own. */
+  readonly astray = (from: ServerWindow): void => {
+    const window = this.#windowOf(from);
+    const path = from.kind === "capture" ? CAPTURE : "/";
+    if (window !== null) go(window, `${from.server.address.origin}${path}`);
   };
 
   /** The main window cannot show its page: the screen that chooses a server takes its place, and says why. */

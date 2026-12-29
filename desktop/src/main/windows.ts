@@ -15,7 +15,8 @@ import {
 
 import { ARGUMENTS } from "../shared/bridge.ts";
 
-import type { Journey } from "./navigation.ts";
+import { Inputs } from "./inputs.ts";
+import { titleAt, type Journey } from "./navigation.ts";
 import type { Remembered } from "./store.ts";
 
 /** The folder of the built files: this script, the two scripts that run before a page, and the icons. */
@@ -32,6 +33,8 @@ export interface ServerWindow {
   readonly kind: "server" | "capture";
   readonly server: Remembered;
   journey: Journey;
+  /** What a person has pressed in it: an address goes to the system's browser for that alone. */
+  readonly inputs: Inputs;
 }
 
 /** What a window is for. */
@@ -69,6 +72,23 @@ function sealed(preload: string, more: WebPreferences): WebPreferences {
   };
 }
 
+/**
+ * While a window is at another place, for a sign-in, its title is the shell's: whose page that is, and
+ * never what the page calls itself (`titleAt`). Nothing else in the window says where a person is.
+ */
+function ownTitle(window: BrowserWindow, what: Shown): string | null {
+  if (what.kind === "picker") return null;
+  const own = titleAt(what.journey, window.webContents.getURL());
+  if (own !== null) window.setTitle(own);
+  return own;
+}
+
+/** Says so as soon as the window has arrived there, before the page has named itself. */
+export function sayWhere(contents: WebContents): void {
+  const [window, what] = [BrowserWindow.fromWebContents(contents), whatIs(contents)];
+  if (window !== null && what !== null) ownTitle(window, what);
+}
+
 function open(options: BrowserWindowConstructorOptions, what: Shown): BrowserWindow {
   const window = new BrowserWindow({
     ...options,
@@ -79,6 +99,10 @@ function open(options: BrowserWindowConstructorOptions, what: Shown): BrowserWin
   const { id } = window.webContents;
   shown.set(id, what);
   window.webContents.once("destroyed", () => shown.delete(id));
+  window.on("page-title-updated", (event) => {
+    // The page has named itself, and that name is not taken while the window is away.
+    if (ownTitle(window, what) !== null) event.preventDefault();
+  });
   return window;
 }
 
@@ -117,7 +141,7 @@ function ofServer({ server, session, version }: ServerSeat): WebPreferences {
 export function openServer(seat: ServerSeat): BrowserWindow {
   return open(
     { width: 1280, height: 860, minWidth: 480, minHeight: 360, webPreferences: ofServer(seat) },
-    { kind: "server", server: seat.server, journey: "nowhere" },
+    { kind: "server", server: seat.server, journey: "nowhere", inputs: new Inputs() },
   );
 }
 
@@ -134,6 +158,6 @@ export function openCapture(seat: ServerSeat): BrowserWindow {
       fullscreenable: false,
       webPreferences: ofServer(seat),
     },
-    { kind: "capture", server: seat.server, journey: "nowhere" },
+    { kind: "capture", server: seat.server, journey: "nowhere", inputs: new Inputs() },
   );
 }

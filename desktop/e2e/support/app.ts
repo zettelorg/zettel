@@ -193,13 +193,26 @@ export class World {
 
   async end(): Promise<void> {
     const { status, expectedStatus } = test.info();
-    if (status !== expectedStatus && this.#said.length > 0) {
+    if (status !== expectedStatus) {
       // Beside the failure, where whoever reads the run finds it.
-      process.stdout.write(`what the app wrote:\n${this.#said.join("\n")}\n`);
+      const has = await Promise.all(this.#apps.map((app) => windowsOf(app).catch(() => [])));
+      process.stdout.write(`the windows at the end: ${JSON.stringify(has)}\n`);
+      if (this.#said.length > 0)
+        process.stdout.write(`what the app wrote:\n${this.#said.join("\n")}\n`);
     }
     await Promise.all(this.#apps.map((app) => leaveAndClose(app)));
     await Promise.all(this.#servers.map((server) => server.close()));
   }
+}
+
+/** Every window of an app as the app has it: whether it is on the screen, its title and its address. */
+function windowsOf(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map(
+      (window) =>
+        `${window.isVisible() ? "shown" : "hidden"} "${window.getTitle()}" at ${window.webContents.getURL()}`,
+    ),
+  );
 }
 
 /** The addresses that the app has handed to the system's browser. */
@@ -330,17 +343,37 @@ export async function choose(app: ElectronApplication, label: string): Promise<v
   if (!found) throw new Error(`the menu has no "${label}"`);
 }
 
-/** Puts a link on the page and presses it. */
+/**
+ * Presses what a selector finds on the page as a person does, with the mouse where it is on the screen:
+ * the app counts what a person presses. The tool's own click, and whatever else it does with a locator,
+ * waits for the end of a navigation that was begun, and it never hears of the end of one that the app has
+ * stopped. So the page itself says where the thing is.
+ */
+export async function pressOn(page: Page, selector: string): Promise<void> {
+  const at = await page.evaluate((wanted) => {
+    const found = document.querySelector(wanted);
+    if (found === null) return null;
+    found.scrollIntoView({ block: "center" });
+    const { x, y, width, height } = found.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  }, selector);
+  if (at === null) throw new Error(`nothing on the page is "${selector}"`);
+  await page.mouse.click(at.x, at.y);
+}
+
+/** Puts a link on the page and presses it: an address goes to the system's browser for a press alone. */
 export async function follow(page: Page, address: string, target = ""): Promise<void> {
-  await page.evaluate(
+  const id = await page.evaluate(
     ([href, where]) => {
       const link = document.createElement("a");
+      link.id = `link-${String(document.links.length)}`;
       link.href = href ?? "";
       link.target = where ?? "";
       link.textContent = "a link";
       document.body.append(link);
-      link.click();
+      return link.id;
     },
     [address, target],
   );
+  await pressOn(page, `#${id}`);
 }

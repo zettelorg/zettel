@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { PICKER_PAGE } from "../shared/picker.ts";
 
+import { Inputs } from "./inputs.ts";
 import { pickerPage, serverPage, type Sender } from "./sender.ts";
 import { ServerAddress } from "./server.ts";
 import { NONE, remember } from "./store.ts";
@@ -11,17 +12,28 @@ function windowOf(origin: string, kind: ServerWindow["kind"]): ServerWindow {
   const address = ServerAddress.remembered(origin);
   if (address === null) throw new Error(`${origin} is no origin`);
   const [, server] = remember(NONE, address);
-  return { kind, server, journey: "home" };
+  return { kind, server, journey: "home", inputs: new Inputs() };
 }
 
 const main = windowOf("https://notes.example.org", "server");
 const capture = windowOf("https://notes.example.org", "capture");
 const picker: Shown = { kind: "picker" };
-const top = (address: string): Sender["frame"] => ({ address, top: true });
-const inner = (address: string): Sender["frame"] => ({ address, top: false });
+/** A document whose origin is the one of its address, as most are. */
+const originOf = (address: string): string =>
+  URL.canParse(address) ? new URL(address).origin : "null";
+const top = (address: string, origin = originOf(address)): Sender["frame"] => ({
+  address,
+  origin,
+  top: true,
+});
+const inner = (address: string): Sender["frame"] => ({
+  address,
+  origin: originOf(address),
+  top: false,
+});
 
 describe("the page of a server", () => {
-  it("is the top frame of its window, at an address of that server", () => {
+  it("is the top frame of its window, at an address of that server and with its origin", () => {
     expect(serverPage({ window: main, frame: top("https://notes.example.org/w/family") })).toBe(
       main,
     );
@@ -42,10 +54,22 @@ describe("the page of a server", () => {
     ],
     ["the server over http", { window: main, frame: top("http://notes.example.org/") }],
     [
+      "a document that the server keeps in an origin of its own",
+      { window: main, frame: top("https://notes.example.org/api/files/1", "null") },
+    ],
+    [
+      "a document of another origin that says the server's address",
+      { window: main, frame: top("https://notes.example.org/", "https://example.com") },
+    ],
+    [
       "a page that the page put together",
-      { window: main, frame: top("blob:https://notes.example.org/1") },
+      { window: main, frame: top("blob:https://notes.example.org/1", "https://notes.example.org") },
     ],
     ["an empty page", { window: main, frame: top("about:blank") }],
+    [
+      "an empty page that has the origin of the server",
+      { window: main, frame: top("about:blank", "https://notes.example.org") },
+    ],
     ["a frame that is gone", { window: main, frame: null }],
     [
       "the screen that chooses a server",

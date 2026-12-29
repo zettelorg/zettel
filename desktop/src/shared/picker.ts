@@ -44,7 +44,8 @@ export type Checked =
       readonly kind: "found";
       readonly ticket: string;
       readonly origin: string;
-      readonly version: string;
+      /** `null`: it is a Zettel, and what it gives as its version is none. */
+      readonly version: string | null;
       readonly plain: boolean;
     };
 

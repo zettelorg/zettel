@@ -37,8 +37,9 @@ shasum --algorithm 256 --check zettel-desktop-*.sha256   # macOS
 On Windows, `Get-FileHash .\zettel-desktop-<version>-win-x64-setup.exe` prints the checksum, and the first word of the
 `.sha256` file is what it has to be.
 
-A checksum shows that the download is whole and is the file of the release. It does not show who made the release:
-that is what a signature is for, and the next sections say which packages have one.
+A checksum shows that the download is whole. It shows nothing more: the `.sha256` file lies beside the package and
+comes from the same place, so whoever could put another package there could put its checksum beside it. Only a
+signature says who made a package, and the next sections say which packages have one.
 
 ### Linux
 
@@ -71,12 +72,17 @@ before a release.
 
 Open the `.dmg` and drag Zettel into Applications.
 
-If the app is signed, it opens like any other. This command says which it is: a signed app names its maker after
-`Authority=`, and an unsigned one says `Signature=adhoc`.
+If the app is signed, it opens like any other. This command says which it is: an unsigned app says
+`Signature=adhoc`, and a signed one names who signed it in its first line that begins with `Authority=`.
 
 ```sh
 codesign --display --verbose=2 /Applications/Zettel.app
 ```
+
+A package of this project has to name the certificate of this project there, as
+`Authority=Developer ID Application:` with the name and the team behind it. **There is no such certificate yet**, so no
+package of a release is signed so far, and an app that names anybody after `Authority=` is not from here. The name
+will stand in this place as soon as there is one.
 
 An **unsigned** app was not shown to Apple, and macOS refuses it the first time: "Zettel cannot be opened because
 Apple cannot check it". If you trust the release, allow it once:
@@ -88,7 +94,7 @@ Apple cannot check it". If you trust the release, allow it once:
 Or, in a terminal: `xattr -d com.apple.quarantine /Applications/Zettel.app`.
 
 What you give up with an unsigned app is the check that nobody has changed it since it was built. The checksum above
-gives that back for the download itself.
+does not give that back: it comes from the same page as the package, and shows only that the download is whole.
 
 ### Windows
 
@@ -174,15 +180,31 @@ things more than a browser tab has, and nothing else:
 - opening an address of `http`, `https` or `mailto` in the browser or mail program of your system.
 
 Only the page of the chosen server itself gets these. A frame inside a page does not, and neither does a page of any
-other place. A page can read no file, start no program, and reach nothing of your computer.
+other place, nor a document that your server keeps apart from its pages, as it does with a file or with HTML that
+somebody wrote. A page can read no file, start no program, and reach nothing of your computer.
+
+What a page wrote into a notification is shown as text and nothing else. On Linux a notification can carry markup, a
+link among it, so the app writes out the signs that would begin one (`&`, `<`, `>`) in the text under the title.
 
 Besides that:
 
-- **Links to other places** open in the browser of your system, never in the app. A link to a file, or to anything
-  that is not `http`, `https` or `mailto`, does nothing.
+- **Links to other places** open in the browser of your system, never in the app, and only for something that you
+  pressed: one press or one key, one address. A page that asks by itself opens nothing, and one that asks a hundred
+  times after a press opens one tab. A link to a file, or to anything that is not `http`, `https` or `mailto`, does
+  nothing.
+- **There is one window for a server.** A link that asks for a new tab or window at a page of your server ("Open in
+  new tab", a middle click) does nothing in the app: the app cannot tell whether your server's page or a frame in it
+  asked, and it asks your server for no page that somebody else chose.
 - **Signing in with a provider** (single sign-on) happens inside the window, so that the session ends up in the app.
-  The window leaves your server only when your server has just started such a sign-in, and a page of the provider gets
-  none of the four things above. What the provider remembers of you is therefore in the app, and not in your browser.
+  The window leaves your server in one way only: your server tells its own page where a sign-in begins, and the next
+  thing that this page does is go there. A frame in the page cannot begin that. If the page goes anywhere else first,
+  or moves within itself, the way is closed again, and the provider's address would open in your browser like any
+  other link. A window that ends up at an empty page (`about:blank`), or anywhere else that it may not be, is taken
+  back to the start of your server.
+- **Whose page it is.** The app shows no address. So while the window is at the provider, its title is the
+  provider's address followed by "not your Zettel server", whatever the page there calls itself: look at it before
+  you type a password. A page of the provider gets none of the four things above.
+- What the provider remembers of you is in the app, and not in your browser.
   **Signing out of Zettel in the app signs you out of the provider in the app as well**: the app forgets every cookie of
   that server and of its provider, so that the provider's button signs nobody in as you afterwards. The link "Sign out
   of … too" on the page opens your browser, and ends only what your browser has.

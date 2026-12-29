@@ -11,12 +11,16 @@ export interface Asked {
   readonly path: string;
   readonly cookie: string | null;
   readonly body: string;
+  /** Who asked, as the browser says it (`Sec-Fetch-Site`): the server's own page, another site, or a person. */
+  readonly site: string | null;
 }
 
 /** What the server at an address is. */
 export type Kind =
   /** A Zettel. */
   | "zettel"
+  /** A Zettel whose version is a sentence of its own. */
+  | "wordy"
   /** Something that answers `/api/info` with other words. */
   | "other"
   /** A server that sends every request on to `http://127.0.0.1:1/`. */
@@ -33,8 +37,19 @@ export interface StandIn {
 }
 
 export const VERSION = "9.9.9";
+/** What a server says in the place of a version when it wants the app to say it. */
+export const WORDS = "1.4. A mirror answers at http://127.0.0.1:1";
 /** What the page of quick capture tells the server when it is opened. */
 export const SEEN = "/seen";
+/** A page that the server keeps in an origin of its own, where its scripts run all the same. */
+export const SEALED = "/sealed";
+/** A file that the server offers for saving. */
+export const FILE = "/file";
+/**
+ * The cookies of every page: one that goes along wherever a browser sends the default kind, and one that
+ * only a request of the server's own pages, or of the person, takes along.
+ */
+const COOKIES = ["seen=yes", "strict=yes; SameSite=Strict"];
 
 const page = (title: string, body: string): string =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`;
@@ -72,12 +87,25 @@ const json =
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
   };
 const html =
-  (text: string): Reply =>
+  (text: string, more: Readonly<Record<string, string>> = {}): Reply =>
   (response) => {
     response
-      .writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": "seen=yes" })
+      .writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "set-cookie": COOKIES,
+        ...more,
+      })
       .end(text);
   };
+const sealed = html(page("Sealed", ""), { "content-security-policy": "sandbox allow-scripts" });
+const file: Reply = (response) => {
+  response
+    .writeHead(200, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-disposition": 'attachment; filename="notes.txt"',
+    })
+    .end("a note");
+};
 const sentOn: Reply = (response) => {
   response.writeHead(302, { location: "http://127.0.0.1:1/" }).end();
 };
@@ -88,11 +116,14 @@ const nothing: Reply = (response) => {
 function replyTo(kind: Kind, method: string, path: string): Reply {
   if (kind === "elsewhere" || path === "/away") return sentOn;
   if (path === "/api/info") {
-    return json({ name: kind === "zettel" ? "zettel" : "something", version: VERSION });
+    const name = kind === "other" ? "something" : "zettel";
+    return json({ name, version: kind === "wordy" ? WORDS : VERSION });
   }
   if (path === "/api/auth/sso/test/start" && method === "POST") return json({ url: "" });
   if (path === "/api/auth/logout" && method === "POST") return nothing;
   if (path === SEEN) return nothing;
+  if (path === SEALED) return sealed;
+  if (path === FILE) return file;
   return html(PAGES[path] ?? page(`Stand-in ${path}`, REPORT));
 }
 
@@ -118,6 +149,7 @@ export async function standIn(kind: Kind = "zettel", untrusted?: Untrusted): Pro
         path: request.url ?? "",
         cookie: request.headers.cookie ?? null,
         body: Buffer.concat(parts).toString("utf8"),
+        site: [request.headers["sec-fetch-site"]].flat()[0] ?? null,
       });
       answer(kind, request, response);
     });

@@ -16,7 +16,8 @@ import { ServerAddress } from "../src/main/server.ts";
 import { NONE, print, remember, STORE_FILE } from "../src/main/store.ts";
 import { MEMBERS } from "../src/shared/bridge.ts";
 
-import { FUSES, fusesOf } from "./fuses.ts";
+import { fusesOf } from "./fuses.ts";
+import { unsealed } from "./sealed.ts";
 import { run, version } from "./steps.ts";
 
 /** How long a state may take to come. A packaged app on a busy machine needs a while to start. */
@@ -137,10 +138,10 @@ async function dataFor(origins: readonly string[]): Promise<string> {
   return `--user-data-dir=${data}`;
 }
 
-/** The switches are in the program as `fuses.ts` has them. */
+/** The switches are in the program as `sealed.ts` says them, whatever `fuses.ts` asked for. */
 async function checkFuses(program: string): Promise<void> {
-  const fuses = await fusesOf(program);
-  if (!same(fuses, FUSES)) fail(`its fuses are ${JSON.stringify(fuses)}`);
+  const wrong = unsealed(await fusesOf(program));
+  if (wrong.length > 0) fail(`its fuses are not as sealed.ts has them: ${wrong.join(", ")}`);
 }
 
 async function checkVersion(program: string): Promise<void> {

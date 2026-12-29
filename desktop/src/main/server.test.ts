@@ -5,7 +5,8 @@ import {
   PATIENCE_MS,
   ServerAddress,
   TypedAddress,
-  versionOf,
+  infoOf,
+  ServerVersion,
   type Answer,
   type Ask,
 } from "./server.ts";
@@ -67,7 +68,7 @@ describe("the check of an address", () => {
   it("takes a server that answers /api/info as a Zettel", async () => {
     const { ask, asked } = asking({ "https://notes.example.org/api/info": zettel });
     const found = await ServerAddress.check(typed("notes.example.org/w/family"), ask);
-    expect(found).toMatchObject({ version: "1.2.3" });
+    expect(found).toMatchObject({ version: { text: "1.2.3" } });
     expect(typeof found === "string" ? found : found.address.origin).toBe(
       "https://notes.example.org",
     );
@@ -157,18 +158,52 @@ describe("the check of an address", () => {
 });
 
 describe("the answer of /api/info", () => {
+  it("is a Zettel's, with its version", () => {
+    expect(infoOf(INFO)).toEqual({ version: { text: "1.2.3" } });
+  });
+
   it.each([
-    [INFO, "1.2.3"],
-    [`{"name":"zettel","version":""}`, null],
-    [`{"name":"zettel","version":"${"1".repeat(65)}"}`, null],
-    [`{"name":"zettel","version":7}`, null],
-    [`{"name":"Zettel","version":"1.2.3"}`, null],
-    [`{"version":"1.2.3"}`, null],
-    [`"zettel"`, null],
-    ["null", null],
-    ["", null],
-  ])("reads %j as %j", (answer, version) => {
-    expect(versionOf(answer)).toBe(version);
+    `{"name":"zettel","version":7}`,
+    `{"name":"Zettel","version":"1.2.3"}`,
+    `{"version":"1.2.3"}`,
+    `"zettel"`,
+    "null",
+    "",
+  ])("is no Zettel's: %j", (answer) => {
+    expect(infoOf(answer)).toBeNull();
+  });
+
+  it.each([
+    "",
+    "1".repeat(65),
+    "1.4. A mirror answers at http://127.0.0.1:34581",
+    "1.4 ",
+    "1.4.",
+    "v1.4",
+    "1..4",
+    "1.4-",
+    "1.4-rc..1",
+    "1.4+build",
+    "1.4\n2",
+    "1.4/../x",
+    "https://example.org",
+    "١.٤",
+  ])("is a Zettel's that does not say its version: %j", (version) => {
+    expect(infoOf(JSON.stringify({ name: "zettel", version }))).toEqual({ version: null });
+  });
+});
+
+describe("a version", () => {
+  it.each(["0", "1.4", "1.2.3", "0.0.0-dev", "0.2.0-main.57", "1.0.0-rc.1", "10.20.30-a-b.c"])(
+    "is %s",
+    (text) => {
+      expect(ServerVersion.read(text)?.text).toBe(text);
+    },
+  );
+
+  it("is at most 64 signs", () => {
+    expect(ServerVersion.read(`1.${"2".repeat(62)}`)?.text).toHaveLength(64);
+    expect(ServerVersion.read(`1.${"2".repeat(63)}`)).toBeNull();
   });
 });
 
