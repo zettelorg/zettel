@@ -42,7 +42,10 @@ describe("what whoever has a page open asks about its links", () => {
     links.ask(TRIP);
     const body = { code: "rate_limited", message: words, field: null, made: null } as const;
     asked[0]?.refused(new ApiError(429, "POST failed", body));
-    await waitFor(() => expect(links.tries.get().get(TRIP)).toEqual({ is: "refused", words }));
+    // It is a refusal about what the server had of the link then: nothing.
+    await waitFor(() =>
+      expect(links.tries.get().get(TRIP)).toEqual({ is: "refused", words, over: null }),
+    );
     links.ask(TRIP);
     expect(asked).toHaveLength(2);
   });

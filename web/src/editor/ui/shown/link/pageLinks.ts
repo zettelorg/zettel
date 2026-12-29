@@ -15,6 +15,10 @@ export function pageLinks({ find, ...known }: LinkSource): LinkShows {
     else next.set(href, outcome);
     tries.set(next);
   };
+  const stored = (href: string) => {
+    const now = known.previews.get();
+    return now.is === "here" ? (now.value.get(href) ?? null) : null;
+  };
   return {
     ...known,
     tries,
@@ -23,7 +27,8 @@ export function pageLinks({ find, ...known }: LinkSource): LinkShows {
       tried(href, { is: "asking" });
       find(href).then(
         () => tried(href, null),
-        (error: unknown) => tried(href, { is: "refused", words: errorMessage(error) }),
+        (error: unknown) =>
+          tried(href, { is: "refused", words: errorMessage(error), over: stored(href) }),
       );
     },
   };

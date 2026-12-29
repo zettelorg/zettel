@@ -74,6 +74,8 @@ describe("a card for a link", () => {
     );
     expect(card()).toHaveAttribute("href", "https://sender.example/x");
     expect(card()).toHaveTextContent("sender.example (sent on to bank.example)");
+    // Both names whole for whoever points at them, the one that a press leads to first.
+    expect(screen.getByTitle("sender.example (sent on to www.bank.example)")).toBeVisible();
   });
 
   it("says the address when nothing else is known, and has no picture then", () => {

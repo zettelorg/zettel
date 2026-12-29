@@ -41,14 +41,34 @@ export function previewState({ offers, previews, tries }: LinkNews, href: string
   if (offers.is === "failed" || previews.is === "failed") return { is: "unreachable" };
   if (offers.is === "loading" || previews.is === "loading") return { is: "loading" };
   const preview = previews.value.get(href);
-  const tried = tries.get(href);
-  if (tried !== undefined) return { ...tried, found: preview?.shown ?? null };
+  const tried = triedState(tries.get(href), preview ?? null);
+  if (tried !== null) return tried;
   return preview === undefined ? { is: "none" } : STORED[preview.state](preview);
 }
 
-/** What the server found behind the link, whatever became of it since, or `null`. */
-export const foundOf = ({ previews }: Pick<LinkNews, "previews">, href: string) =>
-  previews.is === "here" ? (previews.value.get(href)?.shown ?? null) : null;
+/**
+ * What a try of this reader makes of the block. A refusal is about the preview that was stored
+ * when it came: once another one is there, as when somebody else has asked, it says nothing more.
+ */
+function triedState(tried: Try | undefined, stored: LinkPreview | null): PreviewState | null {
+  const found = stored?.shown ?? null;
+  if (tried === undefined) return null;
+  if (tried.is === "asking") return { is: "asking", found };
+  return tried.over === stored ? { is: "refused", words: tried.words, found } : null;
+}
+
+/**
+ * What the server found behind the link, whatever became of it since, or `null`. Where previews
+ * are turned off nobody is shown a stored one, and nothing of it either.
+ */
+export function foundOf(
+  { offers, previews }: Pick<LinkNews, "offers" | "previews">,
+  href: string,
+): LinkPreviewContent | null {
+  const isOn = offers.is === "here" && offers.value.link_previews === "on";
+  if (!isOn || previews.is !== "here") return null;
+  return previews.value.get(href)?.shown ?? null;
+}
 
 /** What an embed shows, before its reader has said anything. */
 export type EmbedState =

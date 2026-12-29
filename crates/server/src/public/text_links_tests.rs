@@ -122,3 +122,34 @@ fn an_address_inside_this_server_is_text_and_no_link() {
     let content = shown(ShownAs::Embed, WORDS, &shared);
     assert_eq!(for_a_visitor(&known, content), line(WORDS, Some(&shared)));
 }
+
+/// A comment on some of the words changes nothing of what a visitor gets: not the card, and not where
+/// the comment begins and ends.
+#[test]
+fn a_comment_on_the_words_of_the_link_leaves_no_trace() {
+    let link = Mark::Link {
+        href: LinkHref::parse(TRIP).unwrap(),
+    };
+    let comment = Mark::Comment {
+        thread_id: zettel_api::ThreadId::generate(),
+    };
+    let piece = |text: &str, marks: Vec<Mark>| Inline::Text {
+        text: text.to_owned(),
+        marks,
+    };
+    let (before, after) = WORDS.split_at(4);
+    let commented = vec![
+        piece(before, vec![link.clone()]),
+        piece(after, vec![link, comment]),
+    ];
+    let found = vec![preview(TRIP, Some(("A trip", FileId::generate())))];
+    for previews in [found, Vec::new()] {
+        let known = Known::new(OWN, (&[], &[], &[]), previews).unwrap();
+        for as_what in ShownAs::ALL {
+            let content = as_what.around(commented.clone());
+            assert!(OneLink::shown(&content).is_some(), "{content:?}");
+            let plain = for_a_visitor(&known, shown(as_what, WORDS, TRIP));
+            assert_eq!(for_a_visitor(&known, content), plain);
+        }
+    }
+}

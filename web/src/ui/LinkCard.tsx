@@ -31,6 +31,11 @@ export function hostsShown(href: string, answered: string | null): string[] {
   return [...new Set(hosts)];
 }
 
+/** The same in whole names, for whoever points at the line: a long name is cut off at its end. */
+function hostsWhole(href: string, answered: string, isSentOn: boolean): string {
+  return isSentOn ? `${hostOf(href) ?? ""} (sent on to ${answered})` : answered;
+}
+
 /** An address without what every one of them has: its scheme, and a `/` at its end. */
 export const addressShown = (href: string): string =>
   href.replace(/^https?:\/\//i, "").replace(/\/$/, "");
@@ -76,7 +81,7 @@ export function LinkCard({ href, title, description, host, picture, rel }: LinkC
           </span>
         )}
         {host !== null && (
-          <span className="link-card-host" title={host}>
+          <span className="link-card-host" title={hostsWhole(href, host, answered !== undefined)}>
             <Icon icon={Globe} size="xs" />
             <bdi>{own}</bdi>
             {answered !== undefined && (

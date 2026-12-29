@@ -66,8 +66,8 @@ export interface BlockUiOptions {
    */
   loadHandle?: LoadHandle;
   /**
-   * Fetches what shows HTML and diagrams. It is a file of its own, which a page without such a block
-   * never asks for. Without it, the one every page fetches.
+   * Fetches what shows HTML and diagrams, and links as previews or players. It is a file of its own,
+   * which a page without such a block never asks for. Without it, the one every page fetches.
    */
   loadShown?: LoadShown;
   /**

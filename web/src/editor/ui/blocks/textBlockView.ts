@@ -123,6 +123,8 @@ export class TextBlockView extends BlockView {
     const isOpen = createStore(false);
     const part = mountPart(portals, partFor(this.editor, isOpen), this.partProps());
     part.element.classList.add("blk-link");
+    // Words of ours, which must not decide the side that the line itself begins on.
+    part.element.dir = "ltr";
     this.dom.insertBefore(part.element, this.contentDOM);
     const drawLine = () => this.dom.toggleAttribute("data-line-closed", !isOpen.get());
     const stops = [openWhileCaretIn(this.editor, this.getPos, isOpen), isOpen.subscribe(drawLine)];

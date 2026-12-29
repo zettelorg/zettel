@@ -94,6 +94,13 @@ export function linkSource(client: QueryClient, workspace: WorkspaceId, page: Pa
         "POST /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
         { path, body: { href } },
       );
+      if (client.getQueryData<LinkPreview[]>(key) === undefined) {
+        // One link is not the list: without the others it would say that nobody asked about them.
+        // A question that is on its way may have been asked before the server took this one on.
+        await client.cancelQueries({ queryKey: key });
+        await client.invalidateQueries({ queryKey: key });
+        return;
+      }
       client.setQueryData<LinkPreview[]>(key, (known) => withPreview(known, preview));
     },
     picture: (file) =>

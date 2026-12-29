@@ -56,7 +56,8 @@ describe("a link preview", () => {
     expect(within(link).getByTitle("www.example.org")).toBeVisible();
     // The picture is a file of this server.
     expect(link.querySelector("img")).toHaveAttribute("src", `/files/${FOUND.picture}`);
-    expect(screen.getByText("Link preview")).toBeVisible();
+    // Words of ours, which do not decide the side that the line of the block begins on.
+    expect(screen.getByText("Link preview").closest(".blk-link")).toHaveAttribute("dir", "ltr");
     expect(isLineClosed(blockOf(page))).toBe(true);
     expect(frames()).toEqual([]);
   });
@@ -93,7 +94,7 @@ describe("a link preview", () => {
     const { links, tries } = fakeLinks();
     openLinks(linkLine("p", "link_preview", TRIP), links);
     const words = "Too many previews were asked for. Try again in a moment.";
-    act(() => tries.set(new Map([[TRIP, { is: "refused", words }]])));
+    act(() => tries.set(new Map([[TRIP, { is: "refused", words, over: null }]])));
     expect(screen.getByText(words)).toBeVisible();
     expect(card()).toHaveAttribute("href", TRIP);
   });

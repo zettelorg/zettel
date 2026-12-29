@@ -200,7 +200,11 @@ export function demoLinks(mode: string | null): LinkShows {
       [at("asking"), { is: "asking" }],
       [
         at("refused"),
-        { is: "refused", words: "Too many previews were asked for. Try again in a minute." },
+        {
+          is: "refused",
+          words: "Too many previews were asked for. Try again in a minute.",
+          over: known.get(at("refused")) ?? null,
+        },
       ],
     ]),
   );

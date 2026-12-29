@@ -120,8 +120,9 @@ interface AskProps {
  */
 function Ask({ embed, part, why, onPress }: AskProps) {
   const { href, links } = part;
+  const offers = useFollowed(links.offers);
   const previews = useFollowed(links.previews);
-  const picture = foundOf({ previews }, href)?.picture ?? null;
+  const picture = foundOf({ offers, previews }, href)?.picture ?? null;
   const shape = SHAPES[embed.kind];
   return (
     <div className="blk-embed-room" data-shape={shape}>

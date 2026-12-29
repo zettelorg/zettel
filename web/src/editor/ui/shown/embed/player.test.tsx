@@ -4,7 +4,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EMBED_KINDS } from "./sites";
 import { caretAt, closePagesAfterEach, press } from "../../testing";
-import { fakeLinks, FRAME, linkLine, openLinks, VIDEO } from "../link/testing";
+import {
+  blockOf,
+  fakeLinks,
+  FOUND,
+  FRAME,
+  linkLine,
+  openLinks,
+  preview,
+  VIDEO,
+} from "../link/testing";
 import { NO_TABS, TOOK_KEYBOARD } from "./EmbedBlock";
 import { sandboxOf } from "./frame";
 
@@ -158,6 +167,20 @@ describe("what the frame of a player may do", () => {
     expect(link).toHaveAttribute("href", VIDEO);
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+});
+
+describe("the picture in the room of a player before the press", () => {
+  it("is the one that this server has of the link, and none where previews are turned off", () => {
+    const stored = [preview(VIDEO, "ready", FOUND)];
+    const on = openLinks(linkLine("e", "embed", VIDEO), fakeLinks(stored).links);
+    expect(blockOf(on).querySelector("img")).toHaveAttribute("src", `/files/${FOUND.picture}`);
+    // Where previews are off nobody is shown a stored one, and its picture is a part of it.
+    const off = fakeLinks(stored, { link_previews: "off" }).links;
+    expect(
+      blockOf(openLinks(linkLine("e", "embed", VIDEO), off, 101)).querySelector("img"),
+    ).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Show the video" })).toHaveLength(2);
   });
 });
 

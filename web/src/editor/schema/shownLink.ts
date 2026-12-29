@@ -10,7 +10,7 @@ const ONLY_SPACES = /^ *$/;
 /**
  * The address of a line that is one link to another site and nothing else: there is text, and every
  * letter of it is under that link, but for spaces beside it. What the text says and how it looks
- * does not matter. The server reads a line by the same rule (`only_link`), and the pages that both
+ * does not matter. The server reads a line by the same rule (`OneLink::of`), and the pages that both
  * are tested with hold lines of either sort.
  */
 export function onlyLink(line: Node): string | null {

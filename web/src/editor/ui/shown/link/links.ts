@@ -15,7 +15,10 @@ export const OFFER = {
 } as const satisfies Record<LinkShow, keyof Offers>;
 
 /** What became of asking the server to fetch what a link leads to. */
-export type Try = { is: "asking" } | { is: "refused"; words: string };
+export type Try =
+  | { is: "asking" }
+  /** `over`: what the server had of the link when it refused, the same object as in `previews`. */
+  | { is: "refused"; words: string; over: LinkPreview | null };
 
 /**
  * A value that is followed. The first to follow has the server asked, and `get` gives the same

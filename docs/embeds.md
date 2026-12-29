@@ -90,9 +90,9 @@ in Firefox, which lets a frame take the keyboard that nobody pressed in, can hav
   under another name, nothing would keep a tab that a player opens from your tab. So there **a player opens no tab at all**: its own "Watch
   on …" does nothing, and the block has a link of ours to the address beside the player, which opens it in a tab that knows nothing of
   yours.
-- **What it is allowed.** No frame gets the camera, the microphone or your place, and none reads the clipboard. A player that you have
-  pressed can **write** to the clipboard, in every browser: what you paste after using a player may be its text. A video may fill the
-  screen. Vimeo and
+- **What it is allowed.** No frame gets the camera, the microphone or your place. None reads the clipboard in Chromium and WebKit; Firefox
+  asks you first, and a player reads it there only if you agree. A player that you have pressed can **write** to the clipboard, in every
+  browser: what you paste after using a player may be its text. A video may fill the screen. Vimeo and
   Spotify may play what is protected against copying: Vimeo plays nothing without that, and Spotify plays whole songs that way for a
   listener who is signed in there.
 

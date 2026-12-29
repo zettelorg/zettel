@@ -59,6 +59,8 @@ test("a link alone on its line becomes a card with what the server found, and th
     // page and its picture alone: not for the script or the picture that the page names besides.
     await expectOwnPicture(block, OWN_FILE);
     expect(site.paths).toEqual(["/trip", "/coast.png"]);
+    // It was the server that asked, both times, and no browser.
+    expect(site.heard.map(({ by }) => by)).toEqual(["Zettel link preview", "Zettel link preview"]);
     await expectAccessibleAtEverySize(page);
 
     // Whoever opens the page later has the card from this server, and nothing is fetched again.
@@ -187,6 +189,23 @@ test("nothing of the other site is loaded until the reader asks, and then the on
   await settle(page);
   await expect(page.locator("iframe")).toHaveCount(0);
   expect(asked()).toEqual([VIDEO_FRAME, VIDEO_FRAME]);
+});
+
+test("the words of a link stay under what shows it, and are the link again", async ({ page }) => {
+  const address = "https://example.org/plan";
+  await openWith(page, [
+    { line: "above" },
+    { shows: "link_preview", href: address, words: "Our plan for June" },
+  ]);
+  const text = page.getByRole("textbox", { name: "Page text" });
+  await expect(shows(page, "link_preview")).toHaveCount(1);
+  await shows(page, "link_preview").getByRole("button", { name: "Link preview actions" }).click();
+  await page.getByRole("menuitem", { name: "Show as link" }).click();
+  await expect(shows(page, "link_preview")).toHaveCount(0);
+  const link = text.locator("a[href]");
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveText("Our plan for June");
+  await expect(link).toHaveAttribute("href", address);
 });
 
 test("a copy of an embed asks its reader anew", async ({ page, context }) => {

@@ -57,14 +57,32 @@ describe("what a preview shows", () => {
       { is: "asking", found },
     ],
     [
-      "the server refused",
-      news(preview("ready", found), [[TRIP, { is: "refused", words: "Too many." }]]),
-      { is: "refused", words: "Too many.", found },
+      "the server refused, and nothing was stored",
+      news(null, [[TRIP, { is: "refused", words: "Too many.", over: null }]]),
+      { is: "refused", words: "Too many.", found: null },
     ],
     ["a try for another link", news(null, [[VIDEO, { is: "asking" }]]), { is: "none" }],
     ["previews are off", news(preview("ready", found), [], offers("off", "on")), { is: "off" }],
   ] as const)("when %s", (_when, known, state) => {
     expect(previewState(known, TRIP)).toEqual(state);
+  });
+
+  it("keeps a refusal for as long as what the server has of the link is what it was then", () => {
+    const stored = preview("ready", found);
+    const refused: Try = { is: "refused", words: "Too many.", over: stored };
+    expect(previewState(news(stored, [[TRIP, refused]]), TRIP)).toEqual({
+      is: "refused",
+      words: "Too many.",
+      found,
+    });
+    // Somebody else asked meanwhile, and the server has another answer: the refusal says nothing more.
+    const newer = preview("ready", { ...found, title: "A trip, told anew" });
+    expect(previewState(news(newer, [[TRIP, refused]]), TRIP)).toEqual({
+      is: "ready",
+      found: newer.shown,
+    });
+    const nothing: Try = { is: "refused", words: "Too many.", over: null };
+    expect(previewState(news(stored, [[TRIP, nothing]]), TRIP)).toEqual({ is: "ready", found });
   });
 
   it("waits for both answers of the server, and says when one did not come", () => {

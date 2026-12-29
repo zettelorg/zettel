@@ -1,5 +1,5 @@
 // What a browser does with a frame whose page allows one path of another site, when the frame tries to be
-// somewhere else. `docs/embeds.md` has the answers of the three engines and says how to run this.
+// somewhere else. `docs/embeds.md` has the answers of the three engines.
 //
 // It needs the browsers of Playwright, which the image of the browser tests has, and no network:
 //

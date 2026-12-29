@@ -112,6 +112,26 @@ describe("what the server knows of the links of a page", () => {
     expect(api.calls(`GET ${PREVIEWS}`)).toHaveLength(1);
   });
 
+  it("reads the whole list when the server took a link on and the list had never come", async () => {
+    let isDown = true;
+    const all = [
+      preview(OTHER, "ready"),
+      { ...preview(TRIP, "waiting"), id: testId("LinkPreviewId", 2) },
+    ];
+    const api = mockApi({
+      [`GET ${PREVIEWS}`]: () => (isDown ? apiFailure("internal") : { previews: all, next: null }),
+      [`POST ${PREVIEWS}`]: () => preview(TRIP, "waiting"),
+    });
+    const links = linkSource(client, workspace, page);
+    const previews = follow(links.previews);
+    await waitFor(() => expect(linksOf(previews.get())).toEqual(["failed"]));
+    isDown = false;
+    await links.find(TRIP);
+    // One link is not the list: the other one is still known to the server.
+    await waitFor(() => expect(linksOf(previews.get())).toEqual([OTHER, TRIP]));
+    expect(api.calls(`GET ${PREVIEWS}`)).toHaveLength(2);
+  });
+
   it("fails with what the server said when it does not take a link on", async () => {
     const words = "Too many previews were asked for. Try again in a minute.";
     mockApi({ [`POST ${PREVIEWS}`]: () => apiFailure("rate_limited", { message: words }) });
