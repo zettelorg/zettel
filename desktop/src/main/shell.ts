@@ -25,6 +25,7 @@ import type { ForPages } from "./ipc.ts";
 import { setAppMenu, setTray, type Asks, type Facts } from "./menus.ts";
 import { dropNotices, showNotice, showUnread } from "./notices.ts";
 import { openOutside } from "./outside.ts";
+import { OwnScreen } from "./own-screen.ts";
 import { failedAt, problemOf, sendsOn, STOPPED, stoppedWorking } from "./problems.ts";
 import { complain, safely } from "./safely.ts";
 import { pickerSession, sessionOf } from "./sessions.ts";
@@ -47,11 +48,13 @@ const CAPTURE = "/capture";
 
 /** What the main window shows. */
 type Main =
-  | { readonly kind: "picker"; readonly window: BrowserWindow }
+  | { readonly kind: "picker"; readonly window: BrowserWindow; readonly screen: OwnScreen }
   | { readonly kind: "server"; readonly window: BrowserWindow; readonly server: Remembered };
 
-/** How often the app's own screen is loaded once more, when it did not load. */
-const PICKER_TRIES = 2;
+/** What the app says when its own screen did not come, after "Choose a server…" as the menu names it. */
+const NO_SCREEN = "Zettel could not show the screen that chooses a server.";
+const TRY_AGAIN =
+  "“Choose a server…” in the menu of Zettel, or of its icon in the tray, tries again.";
 
 function bringUp(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
@@ -118,8 +121,10 @@ export class Shell implements ForPages, Asks {
   }
 
   readonly show = (): void => {
-    if (this.#main !== null) {
-      bringUp(this.#main.window);
+    const main = this.#main;
+    if (main !== null) {
+      bringUp(main.window);
+      if (main.kind === "picker") main.screen.wanted();
       return;
     }
     const server = chosen(this.#servers);
@@ -142,8 +147,10 @@ export class Shell implements ForPages, Asks {
   readonly chooseServer = (): void => {
     const main = this.#main;
     if (main?.kind === "picker") {
-      // It is there already, as it is: somebody may be typing an address in it.
+      // It is there already, as it is: somebody may be typing an address in it. One that did not load is
+      // loaded now.
       bringUp(main.window);
+      main.screen.wanted();
       return;
     }
     this.#problem = null;
@@ -307,35 +314,35 @@ export class Shell implements ForPages, Asks {
     go(window, `${server.address.origin}${CAPTURE}`);
   }
 
+  /**
+   * The screen in a window of its own. A load of it that fails is answered by the screen itself
+   * (`OwnScreen`): once more, and then with words for the person.
+   */
   #showPicker(): void {
     this.#capture?.destroy();
     const window = openPicker(pickerSession());
-    this.#setMain({ kind: "picker", window });
-    this.#loadAgain(window);
-    window.show();
-    go(window, PICKER_PAGE);
-  }
-
-  /**
-   * The screen is a page of the app's own, and nothing is expected to stand between the two. If it does
-   * not load all the same, the window would show nothing, and nothing in it would lead on. So it is loaded
-   * once more, a few times at most, and the log names what was wrong.
-   */
-  #loadAgain(window: BrowserWindow): void {
-    let left = PICKER_TRIES;
+    const screen = new OwnScreen({
+      load: () => {
+        // Not from inside the event of the load that this follows.
+        setImmediate(() => {
+          if (!window.isDestroyed()) go(window, PICKER_PAGE);
+        });
+      },
+      gaveUp: (said) => {
+        tell(NO_SCREEN, `${TRY_AGAIN} (${said})`);
+      },
+    });
+    this.#setMain({ kind: "picker", window, screen });
     window.webContents.on(
       "did-fail-load",
       safely("a failed load of the app's own screen", (_event, code, said, _address, topFrame) => {
         if (!topFrame || code === STOPPED) return;
         complain("the screen that chooses a server was not loaded", said);
-        if (left === 0) return;
-        left -= 1;
-        // Not from inside the event of the load that this follows.
-        setImmediate(() => {
-          if (!window.isDestroyed()) go(window, PICKER_PAGE);
-        });
+        screen.failed(said);
       }),
     );
+    window.show();
+    go(window, PICKER_PAGE);
   }
 
   /** Puts a window in the place of the main one. What the one before it asked for goes with it. */

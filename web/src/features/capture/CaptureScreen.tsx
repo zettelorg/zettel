@@ -6,11 +6,11 @@ import { pageRef } from "@/api/page-ref";
 import { PAGE_TITLE_MAX } from "@/api/single-line";
 import type { UserId, WorkspaceSummary } from "@/api/types";
 import { useMe } from "@/app/session";
-import { closeDesktopWindow } from "@/lib/desktop";
 import { useOnePress } from "@/lib/one-press";
 import { PageHeading } from "@/lib/page-heading";
 import { modKey } from "@/lib/platform";
 import { textLink } from "@/lib/text-link";
+import { closeDesktopWindow } from "@/lib/windows";
 import { Button, FormError, Kbd, TextArea, TextField } from "@/ui";
 
 import { isEmpty, type Draft } from "./draft";

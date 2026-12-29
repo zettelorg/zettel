@@ -130,6 +130,8 @@ release() {
   git rev-parse HEAD
 }
 
+manifest_and_changelog=$'.release-please-manifest.json\nCHANGELOG.md'
+
 feature "one" >/dev/null
 # A release whose tag is not on its commit, but on the one after it.
 on_main "$(release 0.9.0)"
@@ -195,6 +197,72 @@ released 2.0.0
 untagged=$(release 2.1.0)
 on_main "$untagged"
 released 2.1.0
+# A release that brings a change of code with it in one commit, as the squashed pull request of somebody
+# who can make the tag and the release too.
+echo "something else" >build.sh
+git add build.sh
+riding=$(release 2.2.0)
+on_main "$riding"
+git tag 2.2.0
+released 2.2.0
+# The same in a pull request that is merged with a merge commit: the code in its first commit, the version
+# in its second, which changes nothing else.
+git switch --quiet --create with-code
+echo "more" >>build.sh
+git commit --quiet --all -m "feat: more"
+release 2.3.0 >/dev/null
+git switch --quiet main
+git merge --quiet --no-ff with-code -m "Merge pull request #9"
+carried=$(git rev-parse HEAD)
+on_main "$carried"
+git tag 2.3.0
+released 2.3.0
+# A release that moves a file to where the changelog is: taken for a move, only the changelog would be named.
+git mv build.sh CHANGELOG.md
+moving=$(release 2.4.0)
+on_main "$moving"
+git tag 2.4.0
+released 2.4.0
+# A release with a file whose name is both of the names that a release may change, one in each line.
+echo "anything" >"$manifest_and_changelog"
+git add -- "$manifest_and_changelog"
+named=$(release 2.5.0)
+on_main "$named"
+git tag 2.5.0
+released 2.5.0
+git rm --quiet -- "$manifest_and_changelog"
+git commit --quiet -m "chore: take it away"
+# And two with a file whose name begins as the name of one of the two does.
+mkdir .release-please-manifest.json.d
+echo "anything" >.release-please-manifest.json.d/build.sh
+git add .release-please-manifest.json.d
+on_main "$(release 2.5.1)"
+git tag 2.5.1
+released 2.5.1
+echo "anything" >CHANGELOG.md.sh
+git add CHANGELOG.md.sh
+on_main "$(release 2.5.2)"
+git tag 2.5.2
+released 2.5.2
+# A release that moves what a submodule points at, in a repository that tells git not to show such a change
+# (`ignore = all`): `git diff` then leaves the submodule out unless it is told otherwise. The file that
+# says so stays to the end, as it would be there in a checkout of the release.
+printf '[submodule "vendor"]\n\tpath = vendor\n\turl = ./vendor\n\tignore = all\n' >.gitmodules
+git add .gitmodules
+git update-index --add --cacheinfo "160000,${old},vendor"
+git commit --quiet -m "chore: a submodule"
+on_main "$(git rev-parse HEAD)"
+git update-index --cacheinfo "160000,${later},vendor"
+on_main "$(release 2.5.3)"
+git tag 2.5.3
+released 2.5.3
+# And the release that release-please makes: the version and the changelog.
+echo "## 2.6.0" >>CHANGELOG.md
+git add CHANGELOG.md
+whole=$(release 2.6.0)
+on_main "$whole"
+git tag 2.6.0
+released 2.6.0
 tip=$(feature "last")
 on_main "$tip"
 git update-ref refs/remotes/origin/main "$tip"
@@ -257,8 +325,29 @@ expect "a tag without a release" 1 "there is no release 1.2.0" \
   github env TAG=1.2.0 bash "$script" verify
 expect "a tag that is not there" 1 "there is no tag" \
   github env TAG=8.0.0 bash "$script" verify
+# 6. Nothing but the version and the changelog.
+expect "a release that brings a change of code with it" 1 "changes more than .release-please-manifest.json and CHANGELOG.md: build.sh." \
+  github env TAG=2.2.0 bash "$script" verify
+expect "the same, when CI has ended for it" 1 "changes more than" \
+  github env TESTED_SHA="$riding" bash "$script" verify
+expect "a merge that brings code and a version, of which only the last commit is the release" 1 ": build.sh." \
+  github env TESTED_SHA="$carried" bash "$script" verify
+expect "a release that moves a file to where the changelog is" 1 ": build.sh." \
+  github env TAG=2.4.0 bash "$script" verify
+expect "a file that is named as both of the two are" 1 "changes more than" \
+  github env TAG=2.5.0 bash "$script" verify
+expect "a file in a folder whose name begins as the one of the manifest" 1 ": .release-please-manifest.json.d/build.sh." \
+  github env TAG=2.5.1 bash "$script" verify
+expect "a file whose name begins as the one of the changelog" 1 ": CHANGELOG.md.sh." \
+  github env TAG=2.5.2 bash "$script" verify
+expect "a submodule that points elsewhere, of which git was told to say nothing" 1 ": vendor." \
+  github env TAG=2.5.3 bash "$script" verify
 : >"$work/output"
 expect "nothing of all that was handed on" 0 "" test ! -s "$work/output"
+expect "a release that changes the version and the changelog" 0 "2.6.0 is a release" \
+  github env TESTED_SHA="$whole" bash "$script" verify
+expect "which is handed on" 0 "sha=${whole}" cat "$work/output"
+: >"$work/output"
 
 for name in main somebody v1.1.0 1.1 1.1.0-rc.1 "1.1.0; id" "\$(id)" "../1.1.0" 01.1.0 1.01.0 1.1.00 $'1.1.0\n'; do
   expect "a name that is no release: \"${name}\"" 1 "is not the tag of a release" \
@@ -357,6 +446,23 @@ expect "an upload that ends after one file" 1 "HTTP 502" \
   github env GH_UPLOAD_ENDS_AFTER=1 TAG=5.5.0 bash "$script" attach "$fifth"
 expect "after which the run once more" 0 "has the 2 packages" attached 5.5.0 "$fifth"
 expect "leaves each package with its checksum" 0 "" agrees "$state/releases/5.5.0" "zettel-desktop-5.5.0-linux-amd64.deb.sha256"
+
+# A file under the name of a package that no run builds: it stays, and the run says that it is there.
+released 5.6.0
+sixth=$(built 5.6.0 "the build")
+arm=zettel-desktop-5.6.0-linux-arm64.deb
+echo "put there by hand" >"$state/releases/5.6.0/$arm"
+echo "of the server" >"$state/releases/5.6.0/zettel-5.6.0.tgz"
+expect "a package on the release that this run does not build" 0 "also has ${arm}, which this run did not build" \
+  attached 5.6.0 "$sixth"
+expect "which stays as it was" 0 "put there by hand" cat "$state/releases/5.6.0/$arm"
+expect "and is said of every run that finds it" 0 "also has ${arm}, which this run did not build" \
+  attached 5.6.0 "$sixth"
+said=$(attached 5.6.0 "$sixth" 2>&1)
+expect "nothing is said of a file of the release that is not of the desktop app" 1 "" \
+  grep --quiet --fixed-strings "zettel-5.6.0.tgz" <<<"$said"
+expect "nor of the packages of this run" 1 "" grep --quiet "which this run did not build" \
+  <<<"$(attached 5.5.0 "$fifth" 2>&1)"
 
 # What a run may bring: packages of this release, each with one line that is its own checksum.
 released 6.0.0

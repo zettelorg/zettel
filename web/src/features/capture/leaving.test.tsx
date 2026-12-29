@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { closeDesktopWindow } from "@/lib/desktop";
+import { closeDesktopWindow } from "@/lib/windows";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { aPageVersion } from "@/test/history";
@@ -11,7 +11,7 @@ import { renderApp } from "@/test/render-app";
 import { BODY, family, keptDraft, open, PAGES, saveButton, serve, SPACES } from "./capture-setup";
 
 // The desktop app is around the page when this says so: only `lib/desktop.ts` knows how it is asked.
-vi.mock("@/lib/desktop", () => ({ closeDesktopWindow: vi.fn(() => false) }));
+vi.mock("@/lib/windows", () => ({ closeDesktopWindow: vi.fn(() => false) }));
 
 /** The desktop app around the page, and how often its window was told to close. */
 function inDesktopApp() {

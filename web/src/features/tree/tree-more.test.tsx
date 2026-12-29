@@ -1,14 +1,26 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { hasTabs } from "@/lib/desktop";
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
 import { apiFailure } from "@/test/api-mock";
 import { setMediaQuery } from "@/test/dom";
 import { testId } from "@/test/ids";
 import { aWorkspace } from "@/test/people";
+import { addressOf } from "@/test/workspace";
 
 import { aChild, aDetached, aNode } from "./testing";
 import { aPage, engineering, mine, openApp, openTree, P, row, rowNames, W } from "./view-testing";
+
+// The desktop app is around the page when a test says so: only `lib/desktop.ts` knows how it is asked.
+vi.mock(import("@/lib/desktop"), async (real) => {
+  const desktop = await real();
+  return { ...desktop, hasTabs: vi.fn(desktop.hasTabs) };
+});
+afterEach(() => {
+  vi.mocked(hasTabs).mockReturnValue(true);
+  vi.restoreAllMocks();
+});
 
 const page = (n: number) => testId("PageId", n);
 
@@ -64,6 +76,36 @@ describe("the buttons of a row", () => {
     fireEvent.contextMenu(row("From Ana"));
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual(["Open in new tab", "Copy link"]);
+  });
+});
+
+describe("a page in a tab of its own", () => {
+  const open = async () => {
+    const app = await openTree({ pages: family });
+    fireEvent.contextMenu(row("Notes"));
+    return app;
+  };
+  const notes = addressOf(aNode(4, { title: "Notes" }));
+
+  it("is what the menu opens in a browser, at the whole address of the page", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const { user } = await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Open in new tab" }));
+    expect(opened).toHaveBeenCalledWith(
+      `${window.location.origin}${notes}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
+
+  it("is this window where there are no tabs, in the desktop app, and the menu says so", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    vi.mocked(hasTabs).mockReturnValue(false);
+    const { user, router } = await open();
+    expect(screen.queryByRole("menuitem", { name: "Open in new tab" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("menuitem", { name: "Open" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(notes));
+    expect(opened).not.toHaveBeenCalled();
   });
 });
 

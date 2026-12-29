@@ -1,7 +1,7 @@
 # CI
 
 CI runs on GitHub Actions, on GitHub's own runners (`ubuntu-24.04`: 4 processors, 16 GB of memory). The desktop app is
-also built and started on `macos-15` and `windows-2025`. The workflows are in `.github/workflows/`:
+also built and started on `macos-15` and `windows-2025`, for `main` and for a pull request that changes something of it. The workflows are in `.github/workflows/`:
 
 | File                   | What it does                                                              | Required |
 | ---------------------- | ------------------------------------------------------------------------- | -------- |
@@ -24,12 +24,13 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45   | 2:45 to 3:00 |
 | `build`          | compiles the Rust tests once                                                                                                               | 10:10          | 2:10         |
 | `test`           | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                                                             | 3:30 to 7:00   | the same     |
+| `changes`        | whether the pull request changes something that `desktop` tests. Always yes for `main`, a release and a run by hand                        | 0:10           | the same     |
 | `desktop`        | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | 3:30 to 6:00   | the same     |
 | `image`          | builds the container image and tries it                                                                                                    | 7:00 to 10:00  | 6:00         |
 | `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30   | the same     |
 | `operate`        | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20           | the same     |
 | `desktop-server` | after `image`: `test:desktop:server`, the desktop app against that image                                                                   | 1:30           | the same     |
-| `ci`             | fails unless every job above succeeded: the one required status check                                                                      | 0:05           | the same     |
+| `ci`             | fails unless every job above succeeded, or was rightly left out: the one required status check                                             | 0:05           | the same     |
 | `publish`        | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry                                                   | —              | —            |
 | `layers`         | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it                                            | 10:00          | 6:30         |
 |                  | **Until `ci` is there**                                                                                                                    | **17:00**      | **11:00**    |
@@ -46,11 +47,52 @@ steps only prepare the job. The tasks that do are `ci:*`, listed as `SETUP_TASKS
 change the list `part` in `ci.yaml` and nothing else. GitHub's free plan allows 20 jobs at once for
 the organisation, and the others wait. In its first hours this organisation got no more than 6 to 12.
 
-**The desktop app runs on all three systems for every pull request.** The repository is public, so the runners cost nothing, and a fault
-that only macOS or Windows has is found before it is merged and not at a release. On Linux the app runs in a container, on a screen that
-exists in memory only (`desktop/e2e/Dockerfile`). The packages of a run are kept for a week, under _Artifacts_: none of them is signed.
-GitHub has few Macs at times. A job that waits a quarter of an hour for one is ended by GitHub and not by a fault ("The job was not
-acquired by Runner of type hosted even after multiple attempts"), and the run fails with it: **Re-run failed jobs** is the answer.
+**The desktop app runs on all three systems, for `main` and for every pull request that changes something of it.** The repository is
+public, so the runners cost nothing, and a fault that only macOS or Windows has is found before it is merged and not at a release. On Linux
+the app runs in a container, on a screen that exists in memory only (`desktop/e2e/Dockerfile`). The packages of a run are kept for a week,
+under _Artifacts_: none of them is signed.
+
+**A pull request that changes nothing of the desktop app leaves the three jobs `desktop` out.** GitHub has few Macs at times, and a job
+that waits a quarter of an hour for one is ended by GitHub and not by a fault ("The job was not acquired by Runner of type hosted even
+after multiple attempts"). That turned pull requests red that had nothing to do with the app. So the job `changes` looks first, on Linux:
+
+- For a push to `main`, the tag of a release and a run by hand the answer is always yes. So `main` is tested on all three systems after
+  every merge, whatever the pull request was.
+- For a pull request GitHub checks out a commit of its own, the merge of the branch into `main` as `main` is now. `changes` compares
+  that commit with its first parent, which is `main`. That is what the pull request changes, and nothing that a merge of `main` into
+  the branch has brought along. If one of those files is on the list `TESTED` in `desktop/scripts/tested.ts`, the answer is yes.
+- For a pull request into another branch than `main` the answer is yes. Such a branch has not been tested as `main` has, and a pull
+  request that is pointed at `main` afterwards does not run again.
+- If anything is not as expected (another commit is checked out, or one that is no merge), the answer is yes.
+
+The list has everything that the three jobs read: `desktop/`, this workflow, the action that each job begins with, the tasks and the
+versions of the tools (the whole folder `.mise/`), the files of `web/` that the app is built with or compared with,
+`api/openapi.json`, and the files that its tests read. A `.gitattributes` counts in whatever folder it is: it says how git hands out
+the files beside it, line endings among that. And a file of mise counts by how its path begins (`OF_MISE`: `mise`, `.mise`,
+`.config/mise`, `.tool-versions`), since mise looks for a task, a version or a setting in many more places than `.mise/`, and a task
+of the same name in some of them wins over ours: `mise.toml`, `.config/mise/`, `mise-tasks/`, and a `.miserc.toml` that names an
+environment, with the `mise.<name>.toml` that mise then reads. None of those is there today, and a pull request that makes one is
+tested. `desktop/tooling/tested.test.ts` holds the list against what the package reaches for outside of itself: the paths that are
+written in its files, what goes into its container, and the tasks of the jobs. A test there reads a file of the repository through
+`desktop/tooling/repo.ts`, which gives none that is not on the list. `desktop-server` is not among the three: it tests the app with
+the server and the pages of `web/`, and runs for every pull request.
+
+**`changes` does not take its own word for a change to itself.** What makes the answer is the script with the folder that it is in,
+this workflow and its action, and every file of mise (`DECIDES`, beside the list). A pull request that changes one of them could
+make the answer "no", and the tests that would notice are in the jobs that "no" leaves out. So after a "no" the job asks git once
+more, in a step that uses nothing of the repository: `git diff --quiet` of the merge against `main`, for those paths. If one of them
+differs the job fails, the three jobs are skipped for no excuse, and the pull request is red. A true "no" is never about such a
+change, since each of those paths is on the list. `ci:parity` holds every line of the job `changes`, and its task, which is one
+command in one folder ([ratchets.md](ratchets.md#ciparity)).
+
+The `ci` job takes `desktop` for passed when the run is for a pull request **and** `desktop` was skipped **and** `changes` has
+succeeded **and** has said no. Skipped for any other reason, or after a `changes` that failed or said nothing, it is a failure like
+any other, and for `main`, a release and a run by hand a `desktop` that did not run is always one: whatever is merged is tested
+whole. `ci:parity` holds the one form in which `ci.yaml` may say that
+([ratchets.md](ratchets.md#ciparity)). GitHub's own `paths` filter could not do this: it is for a whole
+workflow, and the required check of a workflow that did not run never arrives, so the pull request would wait for ever. Nothing tries
+a job again that got no runner. When that happens to a pull request that does change the app, or on `main`, **Re-run failed jobs** is
+still the answer.
 
 **What went wrong** is in the log of the job. When a browser test fails, its screenshots and traces are kept for a week: they are
 at the bottom of the page of the run, under _Artifacts_. A failed test of the desktop app leaves what its window showed there too, and its
@@ -137,7 +179,9 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    and Windows from that commit, with its version, installs one on each system and starts it once, and puts them on the
    release with a checksum beside each ([desktop.md](desktop.md#install-it) has their names). The app for macOS is
    signed and notarized if [Apple's secrets](#settings) are set. With none of them it is built unsigned, the run says so
-   in a notice, and nothing fails. With some of them and not the others the job fails and names those that are missing.
+   in a notice, and nothing fails: that is so as long as nobody is named who signs (`SIGNER` in
+   `desktop/scripts/signing.ts`). Once somebody is, a release without the secrets fails and builds nothing for macOS. With
+   some of them and not the others the job fails and names those that are missing.
    The packages for Linux and Windows are never signed.
    These are not the files that the run of CI built: that run has no version to give them and nothing to sign with. They
    are built by the same task (`build:desktop`) from the same commit.
@@ -147,6 +191,8 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    running it again. A package that the release has with its checksum is left if both are the very bytes that this run has
    built. If either is anything else, the run fails and changes nothing: two builds of a package are seldom the same
    bytes, so **delete every package of the desktop app from the release first**, and their checksums.
+   A file on the release that is named like a package of the desktop app and that the run did not build is left there,
+   and the run says so in a warning: somebody put it there, and somebody has to look at it.
 
 For another version than the one it proposes, put `Release-As: 1.0.0` into the body of a commit on `main`. To see
 what the next release would have without waiting for a push, start the workflow by hand: **Actions → Release Please →
@@ -206,15 +252,22 @@ that commit:
 1. **It is one of `main`'s own commits**, the line of first parents. A commit that came to `main` inside a merged branch is in its history
    too, but `main` never was that commit, and nobody looked at it as a state of the code.
 2. **It made the release:** `.release-please-manifest.json` names the version at that commit, and something else in the commit before it.
-   So an older commit cannot be built as a new version, and no commit but the one that changed the version can be built at all.
+   So an older commit cannot be built as a new version, and no commit that does not change the version can be built at all. If the
+   manifest goes back to a version later, as with a revert, that commit names the version anew, and only the tag says which of the
+   two is the release.
 3. **`main` stood there**, by GitHub's own list of what was pushed to `main`. A commit that a rebase put on the line of point 1 fails here.
 4. **`ci.yaml` has passed for a push to `main` at that commit.** The run of CI for the tag is not asked: for a tag GitHub takes the workflow
    from the tagged commit, which says what its author wants it to say.
 5. **The tag of that version is at that commit**, and the release is there to put the packages on.
+6. **It changes nothing but `.release-please-manifest.json` and `CHANGELOG.md`**, compared with the commit before it on `main`. Those are
+   the two files that release-please writes. So the code that is built is the code of a commit that `main` was before, and no change of
+   code comes in with a version, in a pull request where nobody looks for one. A submodule that points at another commit is such a
+   change, also where the repository tells git to say nothing of its submodules.
 
-So what is built and signed is a commit at which `main` stood with its gates passed, and which changed the version. No setting of the
-repository is needed for that, and it is all that the rule says. It does not say who may merge such a commit: whoever can merge a change of
-the manifest into `main` makes a release, which is why `main` has rules ([Settings](#settings)). The jobs after `verify` check out the commit
+So what is built and signed is a commit at which `main` stood with its gates passed, and which changed the version and nothing else. No
+setting of the repository is needed for that, and it is all that the rule says. It does not say who may merge such a commit: whoever can
+merge a change of the manifest into `main` makes a release, of the code that `main` has, once the tag and the release are there. That is
+why `main` and the tags have rules ([Settings](#settings)). The jobs after `verify` check out the commit
 by its hash, so moving a tag in between changes nothing. They take nothing from the run that started them: no artifact, no cache.
 `mise run test:desktop:release` tries the script with a repository and a GitHub of its own, each rule with a commit that breaks only that one,
 and is a gate.
@@ -257,8 +310,8 @@ is what somebody has to set once who owns the organisation:
    it, and its subject is the title that `pr-title.yaml` has checked.
 4. **`main` is protected:** the repository → **Settings → Rules → Rulesets → New branch ruleset**, _Active_, for _the default branch_,
    with nobody on the bypass list, and these rules: _Restrict deletions_, _Block force pushes_, _Require a pull request before merging_
-   with _Squash_ as the one allowed way to merge, and _Require status checks to pass_ with `CI` and `Conventional Commits`. As soon as a
-   second person may merge, _Required approvals_ is 1.
+   with _Squash_ as the one allowed way to merge, and _Require status checks to pass_ with `CI` and `Conventional Commits`. _Required
+   approvals_ is 1: more than one person can merge here, and what one of them merges is what is released and signed.
 5. **So are the tags of releases:** a _New tag ruleset_ in the same place, _Active_, for the pattern `*.*.*`, with _Restrict creations_,
    _Restrict updates_ and _Restrict deletions_. The app of the next point is on its bypass list, alone, or it cannot tag.
 6. **The app that makes releases.** The organisation → **Settings → Developer settings → GitHub Apps → New GitHub App**: any name, any
@@ -270,10 +323,12 @@ is what somebody has to set once who owns the organisation:
    does nothing.
 7. **Renovate**, if somebody is to propose updates: install [the app](https://github.com/apps/renovate) for this repository. It reads
    `.renovaterc.json5`, needs the issues of the repository for its dashboard, and makes its labels by itself. Some of what it proposes
-   it merges by itself when the gates pass. Nothing under `desktop/` is among that, and no action of `desktop-release.yaml`: those run
-   beside the certificate, so a person reads each of them.
+   it merges by itself when the gates pass. Nothing under `desktop/` is among that, and no action of `desktop-release.yaml` or of
+   `release-please.yaml`: those run beside the certificate or beside the key of the app of point 6, so a person reads each of them.
 8. **Signing the desktop app for macOS**, if it is to open without a warning. It needs a membership of the
-   [Apple Developer Program](https://developer.apple.com/programs/), which costs money every year. Do these three in this order.
+   [Apple Developer Program](https://developer.apple.com/programs/), which costs money every year. **No secret of Apple exists before
+   `main` has its ruleset** (point 4): without it, whoever may write pushes the workflow and the script that decide what is signed. Then
+   do these four in this order.
 
    **First, try whether an environment keeps a branch out.** Both workflows with secrets name their environment with `deployment: false`,
    so that no deployment is written down for every run. GitHub's pages say that the reviewers of an environment still hold then. They do
@@ -326,9 +381,20 @@ is what somebody has to set once who owns the organisation:
    **Then the environment:** **Settings → Environments → New environment**, with the name `signing`. _Deployment branches and tags_:
    _Selected branches and tags_, with `main` alone. _Required reviewers_: on, with whoever may sign in the name of the project, so
    that the job `mac` waits until one of them has looked at the run. _Prevent self-review_ stays off while there is one such person, or
-   nobody could approve the release that they merged. _Allow administrators to bypass configured protection rules_: off. Make it by hand
-   and before the first release after this workflow is on `main`: a job that names an environment which is not there makes GitHub
-   create one, without any rule. Such a one holds no secret, and the app is built unsigned.
+   nobody could approve the release that they merged. _Allow administrators to bypass configured protection rules_: off. **Make it now**,
+   by hand, also if signing is for later: the workflow is on `main`, and a job that names an environment which is not there makes
+   GitHub create one, without any rule. The next release does that, and so can any branch with a workflow of its own. Such an
+   environment holds no secret, and the app is built unsigned. **If `signing` is there already when you come to this, it was made that
+   way: look at its rules first**, and set them as above before anything goes into it.
+
+   **Then the name of the certificate**, in a pull request of its own: `SIGNER` in `desktop/scripts/signing.ts`, and the sentence in
+   [desktop.md](desktop.md#macos) that says what a signed app has to name. It is what Keychain Access shows behind "Developer ID
+   Application: ", such as `Example Person (ABCDE12345)`, and it is no secret: every signed app shows it. A build signs as the one who
+   is named there or not at all. With the secrets and without the name, the job `mac` fails and says so. With the name, it signs with
+   a certificate of that name only, and **the release of an app that has a name is never built unsigned**: if none of the five
+   secrets arrives, as when the environment was renamed or deleted or the secrets were taken out, the job fails. That is how a build
+   knows that the app was signed before. It needs no secret and no setting for it: no release is signed before `main` has the name,
+   and every commit of `main` after that has it. Only a commit that takes the name out makes the app one that nobody signs again.
 
    **Then the five secrets**, in that environment and nowhere else: not in the secrets of the repository, which every branch reads, and
    not in `release`.
@@ -353,27 +419,32 @@ is what somebody has to set once who owns the organisation:
    Team Keys → +**, with the access _Developer_. The page shows the _Issuer ID_ above the list and the _Key ID_ in it, and lets you download the
    `.p8` file once.
 
-   With none of the five the app is built unsigned, and the run says so in a notice. With the first two alone it is signed and not
-   notarized, macOS still asks before it opens it, and the run says so in a warning. Every other mix is a mistake: the job `mac` fails
-   before it builds, and names the secrets that are missing. To sign a release that is out already, delete every package of the desktop
-   app from the release, with the checksums, and start the workflow by hand ([A release](#a-release)). Then write the name of the
-   certificate into [desktop.md](desktop.md#macos), where it says what a signed app has to name.
+   With none of the five and nobody named, the app is built unsigned, and the run says so in a notice. With none of them and a name,
+   a release fails, and a pull request is still built unsigned: it has no secret and is no release. With the first two alone the app
+   is signed and not notarized, macOS still asks before it opens it, and the run says so in a warning. Every other mix is a mistake:
+   the job `mac` fails before it builds, and names the secrets that are missing. A release that is out already can be signed later if
+   its commit has the name: delete every package of the desktop app from the release, with the checksums, and start the workflow by
+   hand ([A release](#a-release)). A release from before the name cannot: its commit names nobody, so make a new release.
 
 9. **Actions are named by their hash:** **Settings → Actions → General**, _Require actions to be pinned to a full-length commit SHA_: on.
 10. **Secrets are looked for:** **Settings → Advanced Security**, _Secret Protection_ and, under it, _Push protection_: both on. A push
     with a key in it is refused then.
+11. **A release still takes files:** **Settings → General → Releases**, _Enable release immutability_: off, as it is. With it on, a
+    release takes no file once it is published. release-please publishes the release at the merge, and the packages of the desktop
+    app come a quarter of an hour later, when the gates of `main` have passed: the job `attach` would fail for every release.
 
 **What a signed release rests on.** The rule of the job `verify` ([Trust](#trust)) holds without any of these. This is what each of them
 adds to it, and whether what is signed is still only a release of `main` without it:
 
-| Setting                           | Without it                                                                                                                        |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 3, squashed pull requests         | still safe: a commit from inside a merged or rebased branch is refused by the rule                                                |
-| 4, the rules of `main`            | **not safe**: whoever may write pushes to `main`, and with it the workflow and the script that decide                             |
-| 5, the rules of tags              | still safe for the desktop app, where a tag chooses nothing. The image is published for any such tag: for that it is the one hold |
-| 8, the probe                      | **not known**: if an environment lets a branch in, every branch reads the secrets                                                 |
-| 8, `signing` for `main` alone     | **not safe**: a branch names the environment in a workflow of its own                                                             |
-| 8, its reviewers, and no bypass   | still safe. With them a person sees each run before the certificate is used, also when `main` itself is at fault                  |
-| 8, the secrets in `signing` alone | **not safe** anywhere else: every branch reads a secret of the repository                                                         |
-| 9, actions by their hash          | still safe: every action of the workflows with secrets has one, and a test fails for one without                                  |
-| 10, secret scanning               | still safe: it has no part in the rule, and stops a key that is committed by mistake                                              |
+| Setting                           | Without it                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3, squashed pull requests         | still safe: a commit from inside a merged or rebased branch is refused by the rule                                                                                                                                                                                                                                                                                            |
+| 4, the rules of `main`            | **not safe**: whoever may write pushes to `main`, and with it the workflow and the script that decide                                                                                                                                                                                                                                                                         |
+| 5, the rules of tags              | still safe for the desktop app: a tag brings no code. Without them whoever may write makes the tag and the release for a commit of `main` that changed the version and nothing else, which is a release that release-please did not make, and after a revert chooses which of two such commits is built. The image is published for any such tag: for that it is the one hold |
+| 8, the probe                      | **not known**: if an environment lets a branch in, every branch reads the secrets                                                                                                                                                                                                                                                                                             |
+| 8, `signing` for `main` alone     | **not safe**: a branch names the environment in a workflow of its own                                                                                                                                                                                                                                                                                                         |
+| 8, its reviewers, and no bypass   | still safe. With them a person sees each run before the certificate is used, also when `main` itself is at fault                                                                                                                                                                                                                                                              |
+| 8, the secrets in `signing` alone | **not safe** anywhere else: every branch reads a secret of the repository                                                                                                                                                                                                                                                                                                     |
+| 9, actions by their hash          | still safe: every action of the workflows with secrets has one, and a test fails for one without                                                                                                                                                                                                                                                                              |
+| 10, secret scanning               | still safe: it has no part in the rule, and stops a key that is committed by mistake                                                                                                                                                                                                                                                                                          |
+| 11, releases that take files      | still safe. With immutable releases no package of the desktop app reaches a release, signed or not                                                                                                                                                                                                                                                                            |
