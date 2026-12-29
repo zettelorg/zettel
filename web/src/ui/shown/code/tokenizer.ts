@@ -25,8 +25,6 @@ import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { createLowlight } from "lowlight";
 
-import "./tokens.css";
-
 import type { Grammar } from "./languages";
 import { kindOf, type Token, type TokenKind, type Tokenize } from "./tokens";
 

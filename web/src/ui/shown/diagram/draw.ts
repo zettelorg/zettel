@@ -1,10 +1,11 @@
 import type { ResolvedTheme } from "../../theme";
 
-import { Drawer } from "./drawer";
+import type { Told } from "../worker/turns";
+
+import { drawer } from "./drawer";
 import { inert } from "./inert";
 import type { Mistake } from "./mistake";
-import type { Raw } from "./protocol";
-import { spawn } from "./spawn";
+import type { Answer, Raw } from "./protocol";
 
 /** A diagram as a picture: a file that stands for itself, without anything it would load. */
 export interface Drawing {
@@ -64,8 +65,11 @@ function finished(source: string, { svg, width, height, kind }: Raw): Drawn {
   }
 }
 
-/** Every diagram of this tab is drawn by one worker, in turn (`drawer.ts`). */
-const drawer = new Drawer(spawn);
+/** What the page shows for what the door to the worker tells. */
+function shown(source: string, told: Told<Answer>): Drawn {
+  if (told.is !== "done") return { is: "mistaken", mistake: { is: told.is } };
+  return told.done.is === "drawn" ? finished(source, told.done.raw) : told.done;
+}
 
 export interface Asked {
   drawn: Promise<Drawn>;
@@ -79,16 +83,13 @@ export interface Asked {
  */
 export function draw(source: string, theme: ResolvedTheme): Asked {
   const { answer, drop } = drawer.ask({ source, variables: themeVariables(theme) });
-  return {
-    drawn: answer.then((got) => (got.is === "drawn" ? finished(source, got.raw) : got)),
-    drop,
-  };
+  return { drawn: answer.then((told) => shown(source, told)), drop };
 }
 
 /**
  * The address of the picture. Only as an image is it ever shown: there nothing in it runs, loads or
- * leads anywhere, whatever the source has smuggled into it. What is copied is the same picture, which
- * names no other site and has nothing in it that runs (`inert.ts`).
+ * leads anywhere, whatever the source has smuggled into it. What is copied is the same picture, out
+ * of which `inert.ts` has taken what it knows of that runs or leads away.
  */
 export const addressOf = ({ svg }: Drawing): string =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

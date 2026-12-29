@@ -6,12 +6,17 @@ import { mockApi } from "@/test/api-mock";
 
 import { open, S, secret, shared } from "./testing";
 
-/** How often the file that reads code was asked for. */
+/** How often the worker that reads code was started. */
 const asked = vi.hoisted(() => ({ times: 0 }));
 
-vi.mock("@/ui/shown/code/tokenizer", (original) => {
-  asked.times += 1;
-  return original();
+vi.mock("@/ui/shown/code/spawn", async () => {
+  const { spawn } = await import("@/test/code-reader");
+  return {
+    spawn: () => {
+      asked.times += 1;
+      return spawn();
+    },
+  };
 });
 
 const code = (language: string | null, text: string): PublicBlock => ({
@@ -19,8 +24,8 @@ const code = (language: string | null, text: string): PublicBlock => ({
   content: { type: "code", language, text },
 });
 
-// By itself in this file: once what reads code has come, nobody can tell who asked for it.
-it("code in no language, or in one without a grammar, fetches nothing; the first code that can be read does", async () => {
+// By itself in this file: once the worker is there, it reads all code that comes.
+it("code in no language, or in one without a grammar, starts no worker; the first code that can be read does", async () => {
   const blocks = [code(null, "a = 1"), code("klingon", "a = 1")];
   let served = blocks;
   mockApi({ [`GET ${S}`]: () => shared({ shows: "page", blocks: served }) });

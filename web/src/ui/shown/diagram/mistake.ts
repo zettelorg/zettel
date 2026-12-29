@@ -4,7 +4,7 @@ export type Mistake =
   | { is: "source"; words: string }
   /** What draws it could not be fetched. */
   | { is: "lost" }
-  /** It kept what draws it busy for too long, and that was ended (`drawer.ts`). */
+  /** It kept what draws it busy for too long, and that was ended (`drawer.ts`, `worker/turns.ts`). */
   | { is: "slow" };
 
 /** Said of a diagram that was ended, wherever one is shown. */

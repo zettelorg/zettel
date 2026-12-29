@@ -1,7 +1,7 @@
 import type * as Library from "mermaid";
 
 import type { Mistake } from "./mistake";
-import type { FromDrawer, Wanted } from "./protocol";
+import type { Answer, Wanted } from "./protocol";
 
 /**
  * The library that draws, and the one file that has it. **It runs in the worker (`worker.ts`) and
@@ -42,7 +42,7 @@ function mistakeOf(error: unknown, { MermaidError }: typeof Library): Told {
 }
 
 /** Draws a source, or says why there is no picture of it. It never fails. */
-export async function answer({ source, variables }: Wanted): Promise<FromDrawer> {
+export async function answer({ source, variables }: Wanted): Promise<Answer> {
   let mermaid: typeof Library;
   try {
     mermaid = await load();

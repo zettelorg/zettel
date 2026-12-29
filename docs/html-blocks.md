@@ -26,6 +26,9 @@ A diagram is drawn by the browser of whoever reads it, beside the page and never
 source can be written so that drawing it takes minutes. Such a diagram is given up after a few seconds: the reader sees its source and the
 line "This diagram takes too long to draw.", and the diagrams after it are drawn as usual. That is the same in the editor.
 
+Code gets its colours in the same way on a public page and in an older version: beside the page. It is there at once, as it was typed, and its
+colours come a moment later. Code that takes too long to read stays as it was typed, and nothing is said about it: all of it is there.
+
 An older version of a page shows both in the same way. Where it is compared with another version, a block or a diagram that is not the same in
 both is its source, before and after, so that you see what changed in it. A button under each shows what it shows.
 

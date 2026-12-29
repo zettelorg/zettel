@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,53 @@ const all = sources(src);
 /** The files in which `pattern` is found. */
 const naming = (pattern: RegExp, among: string[] = all): string[] =>
   among.filter((path) => pattern.test(read(path))).sort();
+
+/** A name that a file is taken by, as its path from `src` without an ending. A package is its own name. */
+function fileOf(name: string, by: string): string {
+  const bare = name.replace(/\?.*$/, "").replace(/\.[cm]?[jt]sx?$/, "");
+  if (bare.startsWith("@/")) return bare.slice(2);
+  return bare.startsWith(".") ? posix.join(posix.dirname(by), bare) : bare;
+}
+
+/**
+ * The files that a text takes: whatever stands after `from`, after `import` with or without a
+ * bracket, and in the address of a worker. In any quotes, with or without the ending of the file,
+ * by whichever road to it.
+ */
+function taken(text: string, by: string): string[] {
+  const named = /(?:\bfrom\s*|\bimport\s*\(?\s*|\bnew URL\(\s*)(["'`])([^"'`\n]+)\1/g;
+  return [...text.matchAll(named)].map(([, , name = ""]) => fileOf(name, by));
+}
+
+/** The files that take this one, or anything of this package. */
+const takers = (file: string, among: string[] = all): string[] =>
+  among
+    .filter((path) =>
+      taken(read(path), path).some((name) => name === file || name.startsWith(`${file}/`)),
+    )
+    .sort();
+
+describe("what a file takes", () => {
+  // Every rule below that says who takes a file asks this. A search for `"./answer"` would not see
+  // the first of these.
+  it("is seen with the ending of the file, in other quotes, by another road, and when it is handed on", () => {
+    for (const line of [
+      'import { answer } from "./answer.ts";',
+      "import { answer } from './answer';",
+      'const { answer } = await import("./answer.js");',
+      "const { answer } = await import(`./answer`);",
+      'import {\n  answer,\n} from "./answer";',
+      'import type { Answer } from "./answer";',
+      'import "./answer";',
+      'export * from "../diagram/answer";',
+      'import { answer } from "@/ui/shown/diagram/answer.ts";',
+      'new Worker(new URL("./answer.ts", import.meta.url));',
+    ]) {
+      expect(taken(line, "ui/shown/diagram/other.ts"), line).toEqual(["ui/shown/diagram/answer"]);
+    }
+    expect(taken('import mermaid from "mermaid";', "ui/any.ts")).toEqual(["mermaid"]);
+  });
+});
 
 /** What shows a block where both the editor and a reader take it, and the reader's own side. */
 const shown = all.filter((path) => /^(ui\/shown|features\/blocks)\//.test(path));
@@ -55,16 +102,54 @@ describe("what draws a diagram", () => {
   // holds because the library is in a worker and nowhere else. One file has the library, only the
   // worker's own file takes that one, and one place starts the worker.
   it("has the library in one file, which only the worker takes, and one place starts the worker", () => {
-    expect(naming(/from "mermaid"|import\("mermaid"\)/)).toEqual(["ui/shown/diagram/answer.ts"]);
-    const diagram = all.filter((path) => path.startsWith("ui/shown/diagram/"));
-    const elsewhere = all.filter((path) => !path.startsWith("ui/shown/diagram/"));
-    expect(naming(/["(]\.\/answer"/, diagram)).toEqual(["ui/shown/diagram/worker.ts"]);
+    expect(takers("mermaid")).toEqual(["ui/shown/diagram/answer.ts"]);
     // A test has no workers: its stand-in runs the worker's code in the thread of the test.
-    expect(naming(/diagram\/answer"/, elsewhere)).toEqual(["test/drawer.ts"]);
-    expect(naming(/\.\/worker(\.ts)?"/, diagram)).toEqual(["ui/shown/diagram/spawn.ts"]);
-    expect(naming(/diagram\/worker/, elsewhere)).toEqual([]);
+    expect(takers("ui/shown/diagram/answer")).toEqual([
+      "test/drawer.ts",
+      "ui/shown/diagram/worker.ts",
+    ]);
+    expect(takers("ui/shown/diagram/worker")).toEqual(["ui/shown/diagram/spawn.ts"]);
+  });
+});
+
+describe("what reads code", () => {
+  // Some code keeps a grammar busy for seconds. The editor reads the code of its own page, which a
+  // member wrote, in the page's thread. A text that is only read (the page of a public link, an
+  // older version) never does: there the grammars are in a worker. So one file has the grammars,
+  // and only the editor and the worker's own file take that one.
+  it("has the grammars in one file, which only the editor and the worker take, and one place starts the worker", () => {
+    expect(takers("lowlight")).toEqual(["ui/shown/code/tokenizer.ts"]);
+    expect(takers("highlight.js")).toEqual(["ui/shown/code/tokenizer.ts"]);
+    expect(takers("ui/shown/code/tokenizer")).toEqual([
+      "editor/ui/code/highlight.ts",
+      "ui/shown/code/answer.ts",
+    ]);
+    expect(takers("ui/shown/code/answer")).toEqual([
+      "test/code-reader.ts",
+      "ui/shown/code/worker.ts",
+    ]);
+    expect(takers("ui/shown/code/worker")).toEqual(["ui/shown/code/spawn.ts"]);
+    // The colours of the pieces come with the rule for what is read, to the editor and to a reader.
+    expect(takers("ui/shown/code/tokens.css")).toEqual(["ui/shown/code/read.ts"]);
+  });
+});
+
+describe("a worker", () => {
+  // The search for titles has one of its own. The other two do what a stranger's text asks for.
+  it("is started in three places", () => {
     expect(naming(/new Worker\(/)).toEqual([
       "lib/title-index/index.ts",
+      "ui/shown/code/spawn.ts",
+      "ui/shown/diagram/spawn.ts",
+    ]);
+  });
+
+  // Nothing that shows a block fetches a file by a name that a text gave it.
+  it("or any other file is fetched by a name that is written down", () => {
+    expect(naming(/\bimport\(\s*[^"\s]/, shown)).toEqual([]);
+    // An address beside the file itself is one of a worker: only what starts one makes such an address.
+    expect(naming(/import\.meta/, shown)).toEqual([
+      "ui/shown/code/spawn.ts",
       "ui/shown/diagram/spawn.ts",
     ]);
   });
@@ -105,8 +190,8 @@ describe("what shows a block that somebody wrote", () => {
 
   // A reader fetches what shows such a block only for a text that has one. The files that every
   // reader has take nothing of it but types, and ask for one file (`written.tsx`) when a text has
-  // code in a language or HTML. That one asks for what draws and frames, and for what reads code,
-  // when a block needs them.
+  // code in a language or HTML. That one asks for what draws and frames when a block needs them,
+  // and for the worker that reads code.
   it("is not a part of what every reader fetches", () => {
     const later = [
       "features/blocks/written.tsx",
@@ -126,14 +211,6 @@ describe("what shows a block that somebody wrote", () => {
     expect(naming(takesLater, first)).toEqual([]);
     expect(naming(/import\("\.\/written"\)/, blocks)).toEqual(["features/blocks/shown.tsx"]);
     expect(naming(/import\("\.\/shownParts"\)/, blocks)).toEqual(["features/blocks/written.tsx"]);
-    expect(naming(/import\("[^"]*tokenizer"\)/)).toEqual([
-      "editor/ui/code/highlight.ts",
-      "features/blocks/coloured.tsx",
-    ]);
-    expect(naming(/^import [^;]*tokenizer";/m)).toEqual([]);
-    // Nothing but what reads code takes the grammars, or the colours of its pieces.
-    expect(naming(/from "highlight\.js|from "lowlight"|tokens\.css"/)).toEqual([
-      "ui/shown/code/tokenizer.ts",
-    ]);
+    expect(takers("ui/shown/code/colours")).toEqual(["features/blocks/coloured.tsx"]);
   });
 });

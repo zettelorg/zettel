@@ -21,8 +21,9 @@ import { mockSockets } from "./socket-mock";
 installDom();
 
 // A test has no workers. The diagrams of every test are drawn by the worker's own code, in the
-// thread of the test.
+// thread of the test, and so is the code of a text that is only read.
 vi.mock("../ui/shown/diagram/spawn", () => import("./drawer"));
+vi.mock("../ui/shown/code/spawn", () => import("./code-reader"));
 
 // How long `findBy…` and `waitFor` wait. They end as soon as what they wait for is there, so a generous
 // limit costs passing tests nothing. A screen's code is fetched when it is first shown, so the first

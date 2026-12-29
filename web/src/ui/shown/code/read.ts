@@ -1,3 +1,5 @@
+import "./tokens.css";
+
 import { type Grammar, languageOf } from "./languages";
 import type { TokenKind } from "./tokens";
 
@@ -12,5 +14,8 @@ export const LONGEST_HIGHLIGHTED = 20_000;
 export const readBy = (language: unknown, length: number): Grammar | null =>
   length > LONGEST_HIGHLIGHTED ? null : (languageOf(language)?.grammar ?? null);
 
-/** The class a piece of a kind is drawn with. `tokens.css` has the colour of each. */
+/**
+ * The class a piece of a kind is drawn with. `tokens.css` has the colour of each, and comes with this
+ * file to whoever draws code: the editor, and a text that is only read.
+ */
 export const tokenClass = (kind: TokenKind): string => `tok-${kind}`;

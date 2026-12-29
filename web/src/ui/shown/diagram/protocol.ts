@@ -1,8 +1,8 @@
 import type { Mistake } from "./mistake";
 
 /**
- * What the page and the worker that draws say to each other. The page has the source and the
- * colours; the library that makes a picture of them is in the worker and nowhere else.
+ * What the page asks of the worker that draws, and what that answers. The page has the source and
+ * the colours; the library that makes a picture of them is in the worker and nowhere else.
  */
 
 /** What a picture is asked of. */
@@ -21,23 +21,7 @@ export interface Raw {
   kind: string;
 }
 
-export type ToDrawer =
-  | ({ is: "draw" } & Wanted)
-  /** Asks whether the worker is there. One that is busy with a source does not answer. */
-  | { is: "ping" };
-
-export type FromDrawer =
-  /** It has the source now. Until then its own file may still be on its way. */
-  | { is: "begun" }
-  | { is: "here" }
+/** What the worker makes of a source. That it took too long is said by the page, which ended it. */
+export type Answer =
   | { is: "drawn"; raw: Raw }
   | { is: "mistaken"; mistake: Exclude<Mistake, { is: "slow" }> };
-
-/** A worker as the page has it. A test has one of its own making. */
-export interface DrawerPort {
-  post: (message: ToDrawer) => void;
-  /** `failed`: its file did not load, or an error that nothing caught. */
-  listen: (on: (said: FromDrawer) => void, failed: () => void) => void;
-  /** Ends it, whatever it is doing. */
-  close: () => void;
-}
