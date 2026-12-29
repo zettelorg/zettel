@@ -46,9 +46,12 @@ export const onPage = (page: Page) => page.getByRole("region", { name: "Comments
 /** The panel with all comments of the open page, beside it or as a sheet under it. */
 export const panel = (page: Page) => page.getByRole("complementary", { name: "Comments" });
 
-/** Opens that panel with the button of the top bar, whatever number the button shows. */
+/**
+ * Opens that panel with its button, whatever number the button shows: "Comments, 2 open" in the
+ * top bar, and "Comments 2 open" under the title of a narrow screen, where it shows its word.
+ */
 export async function openPanel(page: Page) {
-  await page.getByRole("button", { name: /^Comments(,|$)/ }).click();
+  await page.getByRole("button", { name: /^Comments(,? \d|$)/ }).click();
   await expect(panel(page).getByRole("tab", { name: "Open" })).toBeVisible();
   return panel(page);
 }

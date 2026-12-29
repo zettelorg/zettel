@@ -58,9 +58,11 @@ describe("the button of the top bar", () => {
   it("stands under the title on a narrow screen, where the bar has no room, with its word", async () => {
     setMediaQuery(NARROW_QUERY, true);
     const { user } = await openPlan(threadServer([question()]));
-    const button = await screen.findByRole("button", { name: "Comments, 1 open" });
+    const button = await screen.findByRole("button", { name: "Comments 1 open" });
     expect(button.closest("header")).toBeNull();
-    expect(button).toHaveTextContent("Comments1");
+    // Its name is what it shows and one word more: no label says something else than the screen.
+    expect(button).not.toHaveAttribute("aria-label");
+    expect(within(button).getByText("1")).toBeVisible();
     await user.click(button);
     expect(await panel()).toBeInTheDocument();
     expect(button).toHaveAttribute("aria-pressed", "true");

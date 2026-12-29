@@ -10,7 +10,7 @@ import { type CommentFieldProps, loadCommentField } from "@/editor";
 import { atLeastLevel } from "@/features/sharing";
 import { fetched } from "@/lib/fetched-code";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { Button, Icon, IconButton } from "@/ui";
+import { Button, Icon, IconButton, VisuallyHidden } from "@/ui";
 
 import { threadsQuery, type Where } from "./queries";
 import { countWords } from "./words";
@@ -54,7 +54,7 @@ interface OpenerProps extends CommentsButtonProps {
 
 /**
  * The button that shows all comments of a page, with the number of its open threads if there
- * are any: "Comments, 3 open" for a screen reader.
+ * are any: "Comments, 3 open" for a screen reader, or "Comments 3 open" where it shows its word.
  */
 function Opener({ page, open, onOpenChange, withWord }: OpenerProps) {
   const asked = useInfiniteQuery(threadsQuery(useWhere(page), "open"));
@@ -67,7 +67,8 @@ function Opener({ page, open, onOpenChange, withWord }: OpenerProps) {
   return (
     <Button
       variant="ghost"
-      aria-label={count?.said ?? "Comments"}
+      // With its word the button is named by what it shows, and what it does not show.
+      aria-label={withWord ? undefined : count?.said}
       aria-pressed={open}
       iconStart={<Icon icon={MessageSquare} />}
       // The fill of a button that is pressed, as an `IconButton` has it.
@@ -75,8 +76,23 @@ function Opener({ page, open, onOpenChange, withWord }: OpenerProps) {
       {...ways}
     >
       {withWord && "Comments"}
-      {count !== null && <span>{count.shown}</span>}
+      {count !== null && <Count shown={count.shown} isNamed={!withWord} />}
     </Button>
+  );
+}
+
+/**
+ * The number on that button. Beside the word it is read out as "Comments 3 open". The spaces
+ * stand between the pieces and in none of them: at the edge of a piece not every reader keeps
+ * one, and some put one around a piece that is hidden, which a comma would not stand.
+ */
+function Count({ shown, isNamed }: { shown: string; isNamed: boolean }) {
+  if (isNamed) return shown;
+  return (
+    <>
+      {" "}
+      <span>{shown}</span> <VisuallyHidden>open</VisuallyHidden>
+    </>
   );
 }
 
