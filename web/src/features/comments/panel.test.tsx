@@ -1,6 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { NARROW_QUERY } from "@/lib/useMediaQuery";
+import { setMediaQuery } from "@/test/dom";
+
 import {
   aComment,
   ana,
@@ -50,6 +53,17 @@ describe("the button of the top bar", () => {
       expect(screen.queryByRole("complementary", { name: "Comments" })).not.toBeInTheDocument(),
     );
     expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("stands under the title on a narrow screen, where the bar has no room, with its word", async () => {
+    setMediaQuery(NARROW_QUERY, true);
+    const { user } = await openPlan(threadServer([question()]));
+    const button = await screen.findByRole("button", { name: "Comments, 1 open" });
+    expect(button.closest("header")).toBeNull();
+    expect(button).toHaveTextContent("Comments1");
+    await user.click(button);
+    expect(await panel()).toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-pressed", "true");
   });
 });
 

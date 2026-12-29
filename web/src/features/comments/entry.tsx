@@ -9,6 +9,7 @@ import { useWorkspace } from "@/app/session";
 import { type CommentFieldProps, loadCommentField } from "@/editor";
 import { atLeastLevel } from "@/features/sharing";
 import { fetched } from "@/lib/fetched-code";
+import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { Button, Icon, IconButton } from "@/ui";
 
 import { threadsQuery, type Where } from "./queries";
@@ -46,31 +47,46 @@ export interface CommentsButtonProps {
   onOpenChange: (open: boolean) => void;
 }
 
+interface OpenerProps extends CommentsButtonProps {
+  /** Under the title there is room for the word beside the picture. */
+  withWord: boolean;
+}
+
 /**
- * The button of the top bar that shows all comments of a page, with the number of its open
- * threads if there are any: "Comments, 3 open" for a screen reader.
+ * The button that shows all comments of a page, with the number of its open threads if there
+ * are any: "Comments, 3 open" for a screen reader.
  */
-export function CommentsButton({ page, open, onOpenChange }: CommentsButtonProps) {
+function Opener({ page, open, onOpenChange, withWord }: OpenerProps) {
   const asked = useInfiniteQuery(threadsQuery(useWhere(page), "open"));
   const known = asked.data?.pages.reduce((sum, part) => sum + part.threads.length, 0) ?? 0;
   const count = countWords(known, asked.hasNextPage);
   const ways = { onPointerEnter: prepare, onFocus: prepare, onClick: () => onOpenChange(!open) };
-  if (count === null) {
+  if (count === null && !withWord) {
     return <IconButton icon={MessageSquare} label="Comments" pressed={open} {...ways} />;
   }
   return (
     <Button
       variant="ghost"
-      aria-label={count.said}
+      aria-label={count?.said ?? "Comments"}
       aria-pressed={open}
       iconStart={<Icon icon={MessageSquare} />}
       // The fill of a button that is pressed, as an `IconButton` has it.
       className="aria-pressed:bg-selected aria-pressed:text-selected-ink"
       {...ways}
     >
-      {count.shown}
+      {withWord && "Comments"}
+      {count !== null && <span>{count.shown}</span>}
     </Button>
   );
+}
+
+/**
+ * That button in the top bar. Where the sidebar is a drawer the bar is full: the button stands
+ * under the title then, with the comments of the page (`PageComments`).
+ */
+export function CommentsButton(props: CommentsButtonProps) {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  return narrow ? null : <Opener {...props} withWord={false} />;
 }
 
 interface LoadFailureProps {
@@ -104,9 +120,29 @@ export interface PageCommentsProps {
 /**
  * The comments of a page: under its title the threads about the page as a whole and the quiet
  * line that begins one, and, while `panel` says so, all of its threads in the panel of the shell.
- * Whoever may only read gets no line and no field.
+ * Whoever may only read gets no line and no field. On a narrow screen the button that shows the
+ * panel is here, above them, because the top bar has no room for it.
  */
 export function PageComments(props: PageCommentsProps) {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  return (
+    <>
+      {narrow && (
+        <p className="cm-opener">
+          <Opener
+            page={props.node.id}
+            open={props.panel}
+            onOpenChange={props.onPanelChange}
+            withWord
+          />
+        </p>
+      )}
+      <UnderTitle {...props} />
+    </>
+  );
+}
+
+function UnderTitle(props: PageCommentsProps) {
   const { node, trashed, panel } = props;
   const asked = useInfiniteQuery(threadsQuery(useWhere(node.id), "open"));
   // The line was pressed: the field opens as soon as its code is there.

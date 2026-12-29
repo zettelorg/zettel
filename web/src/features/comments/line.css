@@ -36,6 +36,18 @@
     cursor: default;
   }
 
+  /* The button that shows all comments, where it stands under the title: its picture is in line
+     with the text under it, and the number is quieter than the word. */
+  .cm-opener {
+    display: flex;
+    margin-block-start: 0.5rem;
+    margin-inline-start: -0.375rem;
+  }
+
+  .cm-opener span {
+    color: var(--ink-muted);
+  }
+
   .cm-load-failure {
     display: flex;
     flex-wrap: wrap;
