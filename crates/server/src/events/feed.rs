@@ -219,12 +219,13 @@ pub(super) fn tell(
     others.access = !after.is_the_same_as(before) || may_be_stale;
     let mut events = pages.events();
     let values = values.sorted();
-    // Too many to name, or one that must not be named: ask again for what is on the screen.
-    others.properties |= values.is_none();
+    // Too many to name, or one that must not be named: ask again for what is on the screen. Whoever is told
+    // that access changed does that anyway, and is not told how many they were: they may have been gone
+    // before the reader could see the list they were on.
+    others.properties |= values.is_none() && !others.access;
     events.extend(values.and_then(Named::values_changed));
     if others.access {
-        // The client fetches the tree anyway. This would only tell that there were many pages, which may
-        // have been gone before the reader could see the list they were on.
+        // The client fetches the tree anyway, and this would tell the same of the pages of the tree.
         events.retain(|event| *event != WorkspaceEvent::TreeChanged);
     }
     events.extend(others.events());

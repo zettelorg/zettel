@@ -81,6 +81,12 @@ describe("what is kept about properties, live", () => {
     expect(stale()).toEqual(all);
   });
 
+  // The server counts on this: with a change of access it does not say that many values changed as well.
+  it("asks for everything when access changed", async () => {
+    await say({ type: "access_changed" });
+    expect(stale()).toEqual(all);
+  });
+
   // A row is a page that the tree does not hold: the event about it is all that says so.
   it("asks for the rows again when a page changed, which may be a row", async () => {
     await say({ type: "pages_changed", page_ids: [page(7)] });

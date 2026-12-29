@@ -136,6 +136,45 @@ async fn more_than_100_values_are_properties_that_changed() -> Result<()> {
     rig.test_db.close().await
 }
 
+/// How many pages had values on a list, and how often, before its reader got the list: they hear the same
+/// whatever it was, because they saw none of it.
+#[tokio::test]
+async fn whoever_gets_a_list_later_hears_nothing_of_what_had_left_it() -> Result<()> {
+    let rig = Rig::new().await?;
+    let pages = |count| (0..count).map(|_| PageId::generate()).collect::<Vec<_>>();
+    let (later, never) = (Some(List::AfterOnly), Some(List::Never));
+    let left = |page_ids: Vec<PageId>, times: usize| {
+        let mut commits = vec![vec![rig.valued(List::AfterOnly, page_ids.clone())]; times];
+        commits.push(vec![rig.moved(later, never, page_ids)]);
+        commits.push(vec![touching(&rig)]);
+        rig.told_after(commits)
+    };
+    let only_access = [WorkspaceEvent::AccessChanged];
+    assert_eq!(left(pages(100), 1), only_access);
+    assert_eq!(left(pages(101), 1), only_access, "more than an event names");
+    assert_eq!(left(pages(1), 2), only_access, "a page that changed twice");
+    // What they can read by now is asked for again with their access, so it needs no second word either.
+    let stayed = vec![
+        vec![rig.valued(List::AfterOnly, pages(101))],
+        vec![touching(&rig)],
+    ];
+    assert_eq!(rig.told_after(stayed), only_access);
+    // A property that is another one is still told with it: that is no count of pages.
+    let column = WorkspaceSignal::PropertiesChanged {
+        known: KnownTo::Readers,
+        lists: vec![rig.id(List::AfterOnly)],
+    };
+    let told = rig.told_after(vec![vec![column], vec![touching(&rig)]]);
+    assert_eq!(
+        told,
+        [
+            WorkspaceEvent::AccessChanged,
+            WorkspaceEvent::PropertiesChanged
+        ]
+    );
+    rig.test_db.close().await
+}
+
 #[tokio::test]
 async fn other_properties_are_told_to_whoever_knows_them() -> Result<()> {
     let rig = Rig::new().await?;
