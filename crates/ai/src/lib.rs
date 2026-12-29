@@ -18,7 +18,9 @@ mod events;
 mod key;
 mod network;
 
-pub use address::{Address, BadAddress, Place};
+pub use address::{Address, BadAddress};
 pub use broken::{Broken, Trouble};
 pub use endpoint::{Endpoint, FoundModel, Protocol};
 pub use key::ProviderKey;
+/// On which side of the network of the server a provider is: `zettel-reach` says it, and has the one type for it.
+pub use zettel_reach::Side;

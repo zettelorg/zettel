@@ -38,7 +38,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
   has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
-  connects to such an address takes a `Reachable` and nothing else. An address of IPv4 that is written as one of IPv6
+  connects to such an address takes a `Reachable` and nothing else. The address of a provider of language models, which an admin of the server enters, has a door of
+  its own there, by the same tables and `MANY`: `Provider::read` judges a number, `Provider::admit` what a name leads to, and what it gives is an `AtProvider`, which is no `Reachable` and which `zettel-ai` alone connects to. An address of IPv4 that is written as one of IPv6
   is judged as the one it is (`unwrapped`). The list of an admin (`Allowed`) is read once, and one wrong entry is no
   list.
 - `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
@@ -61,7 +62,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
-  it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
+  it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
   (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
