@@ -10,8 +10,8 @@ use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
     DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageId,
     PageOrder, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestorePage,
-    RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, VersionId,
-    VersionList, WriteMarkdown, WrittenMarkdown,
+    RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, UserId,
+    VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
     Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
@@ -34,10 +34,11 @@ pub(crate) enum Fate {
 #[derive(Debug)]
 pub(crate) struct Writer {
     member: Member,
+    id: UserId,
     /// Their id, as the database writes it.
     user: String,
-    /// The same person as the admin of the server, for whoever is that as well.
-    root: Option<Person>,
+    /// The admin of the server, for whoever is that as well, and the id of that account.
+    root: Option<(Person, UserId)>,
     /// Of a token for their AI assistant, which makes their changes then.
     secret: Option<String>,
     /// While it is connected. It may make only so many changes in a row, and then they go on by themselves.
@@ -81,7 +82,8 @@ impl Writer {
                 writer.book = Book::of(writer.book.name(), Notes::of_the_owner(*connection));
             } else if actor.id == workspace.admin.id {
                 writer.book = Book::of(writer.book.name(), Notes::of_an_admin_of_the_server());
-                writer.root = Some(Person::signed_in(server.clone(), &world.instance_admin)?);
+                let root = &world.instance_admin;
+                writer.root = Some((Person::signed_in(server.clone(), root)?, root.id));
             }
             writers.push(writer);
         }
@@ -103,6 +105,7 @@ impl Writer {
         tree.grant(space.list, user, AccessLevel::Full).await?;
         Ok(Self {
             member: Person::signed_in(server, actor)?.member_of(workspace.id),
+            id: actor.id,
             user: actor.id.0.to_string(),
             root: None,
             secret: None,
@@ -155,12 +158,21 @@ impl Writer {
     }
 
     /// Makes a change of every kind while `lose_answer` sees to it that the server never learns how its
-    /// `COMMIT` went. Returns what became of each.
+    /// `COMMIT` went. It is given what the transaction of each change says: the id of whoever asks for it,
+    /// as it is sent to Postgres. Returns what became of each.
+    ///
+    /// Not every transaction says who asks: one that makes a tag for somebody at a browser does not. One
+    /// of a change that has a name stores that name first, with the id. So they name their changes from
+    /// here on, as the web page does.
     pub(crate) async fn lose_every_answer(
         &mut self,
         db: &TestDb,
-        lose_answer: impl Fn(),
+        lose_answer: impl Fn(&[u8]),
     ) -> Result<Vec<Fate>> {
+        self.member.name_changes();
+        if let Some((root, _)) = &mut self.root {
+            root.name_changes();
+        }
         self.connect().await?;
         let mut dice = dice(0);
         let mut fates = Vec::new();
@@ -175,17 +187,25 @@ impl Writer {
                 if let Some(change) = self.book.think_of(kind, &mut dice) {
                     break change;
                 }
-                // The next `COMMIT` that is lost has to be that of the change.
+                // The next `COMMIT` of theirs that is lost has to be that of the change.
                 let other = self.book.change(Book::OVER_WITH_THE_ANSWER, &mut dice);
                 self.book = self.book.after(other, self.send(other).await?);
             };
-            lose_answer();
+            lose_answer(self.asks_for(change).0.as_bytes());
             let code = refused(self.send(change).await)?;
             ensure!(code == ApiErrorCode::OutcomeUnknown, "{change:?}: {code:?}");
             self.unanswered = Some((change, self.book.after(change, None)));
             fates.extend(self.compare(db).await?);
         }
         Ok(fates)
+    }
+
+    /// Who asks the server for a change: the admin of the server for a connection to a provider, which is the
+    /// server's, and they themselves for everything else, also through their assistant.
+    fn asks_for(&self, change: Change) -> UserId {
+        let by_root = matches!(change, Change::Assistant(change) if change.is_of_the_server());
+        let root = self.root.as_ref().filter(|_| by_root);
+        root.map_or(self.id, |(_, id)| *id)
     }
 
     /// Makes a token for their assistant.
@@ -298,7 +318,7 @@ impl Writer {
             Change::Assistant(change) => {
                 let hands = Hands {
                     member: &self.member,
-                    root: self.root.as_ref(),
+                    root: self.root.as_ref().map(|(root, _)| root),
                     space: self.space.id,
                 };
                 let made = assistant::send(self.book.assistant(), change, &hands, &title);
