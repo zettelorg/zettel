@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageEdit,
-    PageId, PageOrder, PageTitle, TokenScope, WorkspaceRole,
+    PageId, PageOrder, PageTitle, TokenScope, TrashPages, WorkspaceRole,
 };
 use zettel_db::approval::{Deed, Hidden, Mark, Place, Readers, Thing};
 use zettel_db::{DbError, Intent, Refusal, Scope};
@@ -177,6 +177,12 @@ async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
     let leaf = stage
         .create(&program, below(pages.child), PageOrder::Last, "Leaf")
         .await?;
+    let together = TrashPages {
+        page_ids: vec![leaf.node.id, pages.child],
+    };
+    let refusal =
+        refusal(db.trash_pages(&program, &together).await).context("they were trashed")?;
+    assert_eq!(refusal.code, ApiErrorCode::Forbidden);
     db.trash_page(&program, leaf.node.id).await?;
     db.trash_page(&stage.member, pages.child).await?;
     stage.close().await
@@ -273,8 +279,11 @@ async fn whatever_looks_the_same_is_marked() -> Result<()> {
         let member = stage.member.clone().asking(approver.clone());
         assert!(stage.db.trash_page(&member, page).await.is_err());
         let deed = approver.asked().pop().context("not asked")?;
-        let Deed::Trash { page, .. } = deed else {
+        let Deed::Trash { pages, .. } = deed else {
             anyhow::bail!("{deed:?}");
+        };
+        let [page] = pages.as_slice() else {
+            anyhow::bail!("{pages:?}");
         };
         let marks = page.place.titles.iter().map(|title| match title.mark {
             Some(Mark::Twin { nth, of, .. }) => (nth, of),

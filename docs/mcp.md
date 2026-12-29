@@ -173,6 +173,7 @@ or was not allowed to read, is not in the list. The API has it as
 | Made a page                    | put it in the trash                                                     |
 | Copied a page                  | put the copy in the trash: the list names the copy, not the original    |
 | Put a page in the trash        | restore it, as long as nobody has deleted it for good                   |
+| Put several pages in the trash | restore them there: the list says that it was done, and not which       |
 | Moved a page                   | the list says where it was; its position among its siblings is not kept |
 | **Changed a title or an icon** | **not at all: the old one is not kept**                                 |
 | Shared or restricted a page    | in the share dialog. Whoever has read it meanwhile has read it          |

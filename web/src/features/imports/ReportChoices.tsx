@@ -70,7 +70,7 @@ function Place({ parent, lost, onParent }: PlaceProps) {
           description="Choose a space or a page. A new page “Imported from Trilium” is made there, with everything under it."
         >
           <PagePicker
-            exclude={null}
+            exclude={[]}
             onPick={(place) => {
               onParent(place);
               setChoosing(false);

@@ -216,7 +216,7 @@ describe("move", () => {
     await expect(actions.move.mutateAsync(move)).rejects.toThrow();
     expect(titles(1)).toEqual(["Page 4"]);
     const question: MoveQuestion = {
-      move,
+      moves: [move],
       about: "access_change",
       agreed: { access_change: "ask", public: "ask" },
     };
@@ -239,7 +239,7 @@ describe("move", () => {
     await expect(actions.move.mutateAsync(move)).rejects.toThrow();
     expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
     const question: MoveQuestion = {
-      move,
+      moves: [move],
       about: "public",
       agreed: { access_change: "ask", public: "ask" },
     };
@@ -260,13 +260,13 @@ describe("move", () => {
   it("keeps the first yes when the server asks the second question", async () => {
     const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("would_be_public") });
     const first: MoveQuestion = {
-      move,
+      moves: [move],
       about: "access_change",
       agreed: { access_change: "ask", public: "ask" },
     };
     await expect(actions.accept(first)).rejects.toThrow();
     const second: MoveQuestion = {
-      move,
+      moves: [move],
       about: "public",
       agreed: { access_change: "accept", public: "ask" },
     };

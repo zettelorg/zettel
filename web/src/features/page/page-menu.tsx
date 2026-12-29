@@ -73,7 +73,7 @@ function MoveTo({ node, move, onClose }: MoveToProps) {
       description="Choose the space or the page to put it in."
     >
       <PagePicker
-        exclude={node.id}
+        exclude={[node.id]}
         onPick={(parent) => {
           move.mutate({ page: node.id, parent, order: { to: "last" } });
           onClose();

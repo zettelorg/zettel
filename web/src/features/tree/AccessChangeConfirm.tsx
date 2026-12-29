@@ -3,7 +3,7 @@ import { unknownOutcome } from "@/api/outcome";
 import type { ParentRef } from "@/api/types";
 import { AlertDialog } from "@/ui";
 
-import { UNTITLED } from "./names";
+import { countedPages, UNTITLED } from "./names";
 import { usePlace, type Place } from "./places";
 
 const words = {
@@ -82,6 +82,43 @@ export function AccessChangeConfirm({
       onConfirm={onConfirm}
       // An answer that never came is not a refusal: the page may be where it was to go.
       failureMessage={(error) => unknownOutcome(error) ?? `${failed} ${errorMessage(error)}`}
+    />
+  );
+}
+
+export interface AccessChangeConfirmSeveralProps extends Pick<
+  AccessChangeConfirmProps,
+  "destination" | "onConfirm" | "onClose"
+> {
+  /** How many pages go there. */
+  count: number;
+}
+
+/** The same question about several pages that go to one place together. */
+export function AccessChangeConfirmSeveral({
+  count,
+  destination,
+  onConfirm,
+  onClose,
+}: AccessChangeConfirmSeveralProps) {
+  const place = usePlace(destination);
+  const separately = "the people they are shared with separately";
+  const who = place.onlyMine
+    ? `Only you and ${separately} will be able to open these pages.`
+    : `Everyone who can open ${place.name} will be able to open these pages, and so will ${separately}.`;
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={`Move ${countedPages(count)} to ${place.name}?`}
+      description={`${who} People who can open them only because of where they are now will lose them.`}
+      confirmLabel="Move"
+      onConfirm={onConfirm}
+      failureMessage={(error) =>
+        unknownOutcome(error) ?? `Not every page was moved. ${errorMessage(error)}`
+      }
     />
   );
 }

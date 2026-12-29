@@ -89,6 +89,7 @@ pages recovery <PAGE>
 pages restore <PAGE> [--public <ask|accept>] --to <original|into> [--access-change <ask|accept>] [--parent.in <space|page>] [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
 pages search [--after <AFTER>] [--filters <JSON>...] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] --text <TEXT> [--typing <in_progress|complete>]
 pages trash <PAGE>
+pages trash-several --page-ids <ID>...
 pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --no-expected] [--markdown <MARKDOWN>] [--pieces <JSON>...]
 pages write-blocks <PAGE> --mode <append|replace> --blocks <JSON>... [--expected <EXPECTED> | --no-expected]
 previews fetch <PAGE> --href <HREF>

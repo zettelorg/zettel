@@ -83,6 +83,7 @@ export type { TokenReads } from "../generated/TokenReads";
 export type { TokenScope } from "../generated/TokenScope";
 export type { TokenVia } from "../generated/TokenVia";
 export type { TrashCursor } from "../generated/TrashCursor";
+export type { TrashPages } from "../generated/TrashPages";
 export type { TrashPart } from "../generated/TrashPart";
 export type { TrashedPage } from "../generated/TrashedPage";
 export type { TreePage } from "../generated/TreePage";

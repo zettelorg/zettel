@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { behaviourOf, errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
+import { limits } from "@/api/limits";
 import { wasRefused, withCode } from "@/api/outcome";
 import { request } from "@/api/request";
 import type {
@@ -22,6 +23,7 @@ import type {
 
 import { subtreeOf } from "./model";
 import { placeholder, type PendingOp } from "./pending";
+import { asError } from "./reading";
 import type { TreeStore } from "./store";
 
 /**
@@ -58,9 +60,10 @@ export interface MoveConsent {
   public: PublicConsent;
 }
 
-/** A move that the server refused because the person has to agree to something first. */
+/** Moves that the server refused because the person has to agree to something first. */
 export interface MoveQuestion {
-  move: MoveInput;
+  /** One, or those that were sent together: they are asked about once, and all go to one place. */
+  moves: readonly MoveInput[];
   /** What is asked now. */
   about: keyof MoveConsent;
   /** What was agreed to before this was asked. */
@@ -89,15 +92,25 @@ export interface TreeActions {
    * Moves a page. When that would change who can open it, or put it where a public link shows
    * it, the server refuses, the person is asked, and `accept` sends the move they agreed to.
    */
-  move: TreeAction<MoveInput, Page>;
+  move: TreeAction<MoveInput, readonly Page[]>;
+  /**
+   * Moves several pages to one place, in the order given. Each is a move of its own, and one that is
+   * refused keeps none of the others: only what the server asks about them, it asks once.
+   */
+  moveAll: TreeAction<readonly MoveInput[], readonly Page[]>;
   /** Moves a page to the trash, with every page below it. */
   trash: TreeAction<{ page: PageId }, null>;
+  /**
+   * Moves several pages to the trash together: all of them, or none. Of more than the server takes
+   * at once, as many go together as it takes.
+   */
+  trashAll: TreeAction<readonly PageId[], null>;
   duplicate: TreeAction<{ page: PageId; subpages: SubpageCopy }, DuplicatedPage>;
   /**
    * The move with the person's yes to what was asked. The server may then ask the other thing:
    * that is a question again, and no failure.
    */
-  accept: (question: MoveQuestion) => Promise<Page>;
+  accept: (question: MoveQuestion) => Promise<readonly Page[]>;
 }
 
 /** What the actions need of the app around them. */
@@ -139,6 +152,29 @@ const onePage = (page: Page): Landed => ({ changed: [page.node], removed: [] });
 function action<Input, Output>(send: (input: Input) => Promise<Output>): TreeAction<Input, Output> {
   // A failure is shown by the query client, or by `refused`: here it only must not go unheard.
   return { mutateAsync: send, mutate: (input) => void send(input).catch(() => undefined) };
+}
+
+/** The moves that need the person's yes, by what they are asked. */
+type Asked = Record<keyof MoveConsent, MoveInput[]>;
+
+const questions = (asked: Asked, agreed: MoveConsent): MoveQuestion[] =>
+  (["access_change", "public"] as const).flatMap((about) =>
+    asked[about].length === 0 ? [] : [{ moves: asked[about], about, agreed }],
+  );
+
+/**
+ * The answers to changes that were sent together, once all of them are there. It fails if one of
+ * them did: a failure says more than a question, which is put to the person anyway.
+ */
+async function together<Output>(sent: readonly Promise<Output>[]): Promise<Output[]> {
+  const answers: Output[] = [];
+  const errors: unknown[] = [];
+  for (const one of await Promise.allSettled(sent)) {
+    if (one.status === "fulfilled") answers.push(one.value);
+    else errors.push(one.reason);
+  }
+  if (errors.length === 0) return answers;
+  throw asError(errors.find((error) => !isMoveQuestion(error)) ?? errors[0]);
 }
 
 /**
@@ -221,7 +257,11 @@ export function treeActions(context: ActionContext): TreeActions {
       say,
     );
 
-  const move = (input: MoveInput, agreed: MoveConsent) =>
+  const moveOne = (
+    input: MoveInput,
+    agreed: MoveConsent,
+    asked: (about: keyof MoveConsent) => void,
+  ) =>
     run(
       {
         name: "move",
@@ -238,9 +278,21 @@ export function treeActions(context: ActionContext): TreeActions {
       (error) => {
         const about = asksAbout(error);
         if (about === null) say(error);
-        else context.ask({ move: input, about, agreed });
+        else asked(about);
       },
     );
+
+  const move = async (moves: readonly MoveInput[], agreed: MoveConsent) => {
+    const asked: Asked = { access_change: [], public: [] };
+    try {
+      return await together(
+        moves.map((input) => moveOne(input, agreed, (about) => asked[about].push(input))),
+      );
+    } finally {
+      // Once every answer is there: a question does not change while somebody reads it.
+      for (const question of questions(asked, agreed)) context.ask(question);
+    }
+  };
 
   const create = async ({ parent, order, title = "" }: CreateInput) => {
     const node = placeholder(store.view().tree, parent, title);
@@ -267,7 +319,7 @@ export function treeActions(context: ActionContext): TreeActions {
       {
         name: "trash",
         queue: structure,
-        op: { op: "trash", page },
+        op: { op: "trash", pages: [page] },
         send: () =>
           request("POST /api/workspaces/{workspace_id}/pages/{page_id}/trash", {
             path: { ...path, page_id: page },
@@ -277,6 +329,33 @@ export function treeActions(context: ActionContext): TreeActions {
       },
       say,
     );
+
+  const trashTogether = (pages: readonly PageId[]) =>
+    run(
+      {
+        name: "trash",
+        queue: structure,
+        op: { op: "trash", pages },
+        send: () =>
+          request("POST /api/workspaces/{workspace_id}/trash", {
+            path,
+            body: { page_ids: [...pages] },
+          }),
+        landed: () => {
+          const { tree } = store.view();
+          return { changed: [], removed: pages.flatMap((page) => subtreeOf(tree, page)) };
+        },
+      },
+      say,
+    );
+
+  const trashAll = async (pages: readonly PageId[]) => {
+    const parts = Array.from({ length: Math.ceil(pages.length / limits.trash_pages) }, (_, at) =>
+      pages.slice(at * limits.trash_pages, (at + 1) * limits.trash_pages),
+    );
+    await Promise.all(parts.map(trashTogether));
+    return null;
+  };
 
   const duplicate = ({ page, subpages }: { page: PageId; subpages: SubpageCopy }) =>
     run(
@@ -306,9 +385,11 @@ export function treeActions(context: ActionContext): TreeActions {
     clearIcon: action(({ page }) =>
       edit(page, "icon", { op: "icon", page, icon: null }, { edit: "clear_icon" }),
     ),
-    move: action((input) => move(input, unasked)),
+    move: action((input) => move([input], unasked)),
+    moveAll: action((moves) => move(moves, unasked)),
     trash: action(trash),
+    trashAll: action(trashAll),
     duplicate: action(duplicate),
-    accept: ({ move: input, about, agreed }) => move(input, { ...agreed, [about]: "accept" }),
+    accept: ({ moves, about, agreed }) => move(moves, { ...agreed, [about]: "accept" }),
   };
 }

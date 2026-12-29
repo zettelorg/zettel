@@ -70,7 +70,7 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
     let answer = send(sweep, &token, sweep.params(), &sweep.world).await?;
     // Below the page of this case is a restricted one, which would go along: see the test below.
     let expected = match sweep.case.op {
-        TRASH => StatusCode::FORBIDDEN,
+        TRASH | TRASH_SEVERAL => StatusCode::FORBIDDEN,
         _ => sweep.case.success,
     };
     let is_right = answer.status == expected || sweep.is_stub(&answer);
@@ -201,6 +201,7 @@ async fn rows_outside(sweep: &Sweep<'_>) -> Result<Vec<Option<String>>> {
 }
 
 const TRASH: &str = "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash";
+const TRASH_SEVERAL: &str = "POST /api/workspaces/{workspace_id}/trash";
 
 /// Everything below a page goes into the trash with it. So such a token can do that only where it sees all
 /// of it.

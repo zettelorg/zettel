@@ -94,7 +94,7 @@ export function ChoosePlace({ page, why, restore, onClose }: ChoosePlaceProps) {
       }
     >
       <form id={formId} noValidate onSubmit={submit} className="flex flex-col gap-4">
-        <PagePicker onPick={setParent} exclude={page.id} />
+        <PagePicker onPick={setParent} exclude={[page.id]} />
         <p role="status" className="text-sm text-ink-muted">
           {picked === null
             ? "Pick a space or a page. Enter or a click picks it."

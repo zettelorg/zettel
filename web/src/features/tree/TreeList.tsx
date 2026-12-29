@@ -16,7 +16,9 @@ import { cx } from "@/ui";
 
 import type { RowList } from "./drop-target";
 import type { ItemRow, Row } from "./rows";
+import { clickPick, isSelectable, selectIntent } from "./selection";
 import { keyIntent, typeAhead, type KeyIntent } from "./tree-keys";
+import type { Selecting } from "./use-selecting";
 
 /** Rows are taller where a finger has to hit them: the same rule as `--row-h` in the tokens. */
 export function useRowHeight(): number {
@@ -62,6 +64,8 @@ export interface TreeListProps {
    * same as Enter on it: the owner does it.
    */
   onIntent: (intent: Exclude<KeyIntent, { do: "focus" | "toggle" }>) => void;
+  /** Lets several rows be selected. Without it a click with Ctrl or Shift is the link's. */
+  selecting?: Selecting;
   /** Whenever this number changes, the row of `focused` takes focus and is scrolled into view. */
   take?: number;
   /** A row to scroll into view whenever `token` changes, once the row is there. */
@@ -91,14 +95,13 @@ function keyAt(target: EventTarget): string | null {
   return row?.getAttribute("data-row") ?? null;
 }
 
-/**
- * Whether a click is left to what was clicked: a button or a field on the row, and a link that is
- * to open somewhere else, in a new tab or window.
- */
-function hasOwnAnswer(event: MouseEvent): boolean {
-  const own = event.target instanceof Element && event.target.closest("button, input") !== null;
-  return own || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
-}
+/** Whether a button or a field on a row was clicked, which answers by itself. */
+const isOnControl = ({ target }: MouseEvent): boolean =>
+  target instanceof Element && target.closest("button, input") !== null;
+
+/** Whether a click is left to the link: it is to open somewhere else, in a new tab or window. */
+const isForLink = (event: MouseEvent): boolean =>
+  event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
 
 function rowElement(tree: HTMLElement | null, key: string): HTMLElement | null {
   return tree?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
@@ -154,7 +157,7 @@ function firstItem(list: RowList): string | null {
  * with focus stays in the document when it is scrolled away, so the keys go on from there.
  */
 export function TreeList(props: TreeListProps) {
-  const { list, onFocus, onToggle, onIntent, reveal = null, take = 0 } = props;
+  const { list, onFocus, onToggle, onIntent, selecting, reveal = null, take = 0 } = props;
   const rowHeight = useRowHeight();
   const tree = useRef<HTMLDivElement>(null);
   const focused =
@@ -229,8 +232,19 @@ export function TreeList(props: TreeListProps) {
     if (found !== null) moveTo(found);
   }
 
+  /** Whether the key was one that selects rows, or lets go of them. */
+  function onSelectKey(event: KeyboardEvent, from: string): boolean {
+    const intent = selecting === undefined ? null : selectIntent(list, from, event);
+    if (intent === null || selecting?.select(intent, from) !== true) return false;
+    event.preventDefault();
+    // Escape would close what the tree is in as well, as the sidebar is on a narrow screen.
+    event.stopPropagation();
+    if (intent.do === "range") moveTo(intent.key);
+    return true;
+  }
+
   function onKeyDown(event: KeyboardEvent) {
-    if (focused === null || !isOnRow(event)) return;
+    if (focused === null || !isOnRow(event) || onSelectKey(event, focused)) return;
     // A space belongs to the name that is being typed. By itself it is the row's own key.
     const typing = typed.current.text !== "" && Date.now() - typed.current.at <= TYPING_PAUSE;
     if (isTyped(event) || (event.key === " " && typing)) {
@@ -248,7 +262,15 @@ export function TreeList(props: TreeListProps) {
 
   function onClick(event: MouseEvent) {
     const row = list.rows[list.index.get(keyAt(event.target) ?? "") ?? -1];
-    if (row === undefined || row.kind === "label" || hasOwnAnswer(event)) return;
+    if (row === undefined || row.kind === "label" || isOnControl(event)) return;
+    const pick = clickPick(event);
+    if (selecting !== undefined && pick !== null && isSelectable(row)) {
+      event.preventDefault();
+      moveTo(row.key);
+      selecting.select({ do: pick, key: row.key }, null);
+      return;
+    }
+    if (isForLink(event)) return;
     // A link on the row says where it leads, for the browser's own ways of opening it. A plain
     // click is the owner's to carry out, as Enter is.
     event.preventDefault();
@@ -270,11 +292,16 @@ export function TreeList(props: TreeListProps) {
         ref={tree}
         role="tree"
         aria-label={props.label}
+        aria-multiselectable={selecting !== undefined || undefined}
         style={{ height: totalHeight }}
         className="relative outline-none"
         // Tab stops on one row, never on the tree around the rows.
         tabIndex={-1}
         onKeyDown={onKeyDown}
+        // With Shift the browser would select text as well, from wherever that began.
+        onMouseDown={(event) => {
+          if (selecting !== undefined && event.shiftKey) event.preventDefault();
+        }}
         onClick={onClick}
         onFocus={onFocusIn}
         onBlur={(event) => {
