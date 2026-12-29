@@ -11,15 +11,6 @@ use crate::previews::PreviewRow;
 use crate::previews::life::link_key;
 use crate::{Db, DbError};
 
-/// Whether this server shows the previews of links that it has stored. Where previews are turned off it shows
-/// them to nobody, and a visitor is nobody else: neither what was found behind a link nor its picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum StoredPreviews {
-    #[default]
-    Shown,
-    Hidden,
-}
-
 /// Whether the settled text `$t` (a row of `page_projection`) has a block that shows the link of `$v` (a row of
 /// `link_previews`) as a preview: SQL that is true or false. Such a block has a line that is that link and
 /// nothing else, so one piece of it under the link says it all. A link in a line, or one that is shown as a
@@ -54,7 +45,7 @@ impl Db {
         page: PageId,
         links: &BTreeSet<WebLink>,
     ) -> Result<Vec<LinkPreview>, DbError> {
-        if links.is_empty() || self.stored_previews == StoredPreviews::Hidden {
+        if links.is_empty() || !self.stored_previews.are_given() {
             return Ok(Vec::new());
         }
         let sql = concat!(

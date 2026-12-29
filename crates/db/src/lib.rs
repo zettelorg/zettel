@@ -73,8 +73,8 @@ use zettel_api::PublicLinksSwitch;
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
+use crate::previews::StoredPreviews;
 use crate::public::Opened;
-use crate::public::StoredPreviews;
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
@@ -109,7 +109,7 @@ pub struct Db {
     opened: Opened,
     /// Whether they open anything on this server, whatever the workspaces say.
     public_links: PublicLinksSwitch,
-    /// Whether a visitor is shown what was found behind a link.
+    /// Whether anybody is shown what was found behind a link.
     stored_previews: StoredPreviews,
     told: Told,
     new_workspaces: NewWorkspaceRules,
@@ -157,7 +157,8 @@ impl Db {
         }
     }
 
-    /// The same handle for a server that shows the previews of links that are stored, or does not.
+    /// The same handle for a server that shows the previews of links that are stored, or shows them to nobody.
+    /// Hidden, they are kept.
     #[must_use]
     pub fn with_stored_previews(self, stored_previews: StoredPreviews) -> Self {
         Self {

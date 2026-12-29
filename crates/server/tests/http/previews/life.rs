@@ -28,7 +28,12 @@ impl Stage {
     }
 
     /// One answer of the database, as soon as it is `expected`.
-    async fn until(&self, sql: &'static str, values: &[&str], expected: &str) -> Result<()> {
+    pub(super) async fn until(
+        &self,
+        sql: &'static str,
+        values: &[&str],
+        expected: &str,
+    ) -> Result<()> {
         for _ in 0..1500 {
             let found = self.db.texts(sql, values).await?;
             if found == [Some(expected.to_owned())] {

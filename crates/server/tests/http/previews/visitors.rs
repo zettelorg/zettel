@@ -122,6 +122,21 @@ async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()
     let kept = format!("/api/shared/{secret}{rest}");
     let kept = off.call(Method::GET, &kept).send().await?;
     assert_eq!(kept.status, StatusCode::NOT_FOUND);
+    // The people of the workspace are shown none either, nor is a program of theirs: the page has no previews
+    // there, and the picture is no file of it. Nothing is removed for that: where previews are on, both are there
+    // as before.
+    let member = &stage.world.a.member;
+    let stored = stage.seen(member, page).await?;
+    assert!(stored.iter().any(|it| it.href.as_str() == LINK));
+    let list = off.call(Method::GET, &stage.address(page, "link-previews"));
+    let list: LinkPreviewList = list.cookie(member).send().await?.json()?;
+    assert_eq!((list.previews, list.next), (Vec::new(), None));
+    let theirs = stage.address(page, &format!("files/{}?disposition=inline", picture.0));
+    let refused = off.call(Method::GET, &theirs).cookie(member).send().await?;
+    assert_eq!(refused.refused_as()?, (404, ApiErrorCode::NotFound));
+    assert_eq!(stage.seen(member, page).await?, stored);
+    let given = stage.app.call(Method::GET, &theirs).cookie(member);
+    assert_eq!(given.send().await?.status, StatusCode::OK);
 
     // The card becomes a line of text again, and its picture is no longer a visitor's.
     let line = format!("Read [this]({LINK}) first.");

@@ -11,7 +11,7 @@ use zettel_api::{
     PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
 };
 
-use super::previews::{StoredPreviews, shows_preview};
+use super::previews::shows_preview;
 use super::shown::{shown_cte, visited_cte};
 use crate::access::as_person;
 use crate::body::read_blocks;
@@ -411,7 +411,7 @@ impl Db {
         let row = as_visitor::<ServedRow>(sql, visitor)
             .bind(page.0)
             .bind(file.0)
-            .bind(self.stored_previews == StoredPreviews::Shown)
+            .bind(self.stored_previews.are_given())
             .fetch_optional(&self.pool)
             .await?;
         row.ok_or(Refusal::NO_FILE)?

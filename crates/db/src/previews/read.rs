@@ -56,7 +56,7 @@ impl PreviewRow {
 
 impl Db {
     /// A part of the previews of a page, oldest first, from the one after `after` on. One whose link the text of
-    /// the page has no more is not among them.
+    /// the page has no more is not among them. None on a server that shows no stored preview.
     ///
     /// # Errors
     ///
@@ -66,6 +66,10 @@ impl Db {
         page: &PageAccess,
         after: Option<LinkPreviewId>,
     ) -> Result<LinkPreviewList, DbError> {
+        if !self.stored_previews.are_given() {
+            let (previews, next) = (Vec::new(), None);
+            return Ok(LinkPreviewList { previews, next });
+        }
         let rows: Vec<PreviewRow> = sqlx::query_as(concat!(
             "SELECT v.id, v.href, v.state, v.fetched_at, v.host, v.title, v.description, v.picture_id
                FROM link_previews v

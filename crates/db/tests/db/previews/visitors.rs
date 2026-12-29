@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use zettel_api::{Block, BlockContent, Inline, Mark};
-use zettel_db::public::StoredPreviews;
+use zettel_db::previews::StoredPreviews;
 use zettel_test_support::fixtures::Bodies;
 
 use super::*;
@@ -92,6 +92,22 @@ async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Resul
     assert!(is_no_page(
         hidden.visited_file(&visitor, page, picture).await
     ));
+    // Nor the people of the workspace, nor a program of theirs: the page has no previews then, and the picture is
+    // no file of it. Nothing is removed for that: the server that shows them has all of them as before.
+    let reader = stage
+        .db
+        .page_access(&stage.guest, page, AccessLevel::View)
+        .await?;
+    let stored = stage.db.page_previews(&reader, None).await?;
+    assert_eq!(stored.previews.len(), 4);
+    let nothing = hidden.page_previews(&reader, None).await?;
+    assert_eq!((nothing.previews, nothing.next), (Vec::new(), None));
+    assert!(is_no_page(hidden.file_on_page(&reader, picture).await));
+    assert_eq!(stage.db.page_previews(&reader, None).await?, stored);
+    assert_eq!(
+        stage.db.file_on_page(&reader, picture).await?.size,
+        file.size
+    );
 
     // The card becomes a line again: the people of the workspace still have its preview, a visitor has not.
     let line = "UPDATE page_projection SET blocks = '[]'::jsonb WHERE page_id = $1::uuid";
@@ -99,10 +115,6 @@ async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Resul
     assert_eq!(stage.db.visited_previews(&visitor, page, &links).await?, []);
     let refused = stage.db.visited_file(&visitor, page, picture);
     assert!(is_no_page(refused.await));
-    let reader = stage
-        .db
-        .page_access(&stage.guest, page, AccessLevel::View)
-        .await?;
     assert_eq!(
         stage.db.file_on_page(&reader, picture).await?.size,
         file.size

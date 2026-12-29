@@ -254,7 +254,8 @@ async fn an_admin_can_turn_it_off() -> Result<()> {
     let refused = stage.ask(&stage.world.a.member, page, LINK).await?;
     assert_eq!(refused.refused_as()?, (403, ApiErrorCode::Forbidden));
 
-    // What somebody has asked for before is not left waiting.
+    // What somebody has asked for before is not left waiting. Nobody is shown a preview on this server, so the
+    // database says what became of it.
     let member = &stage.world.a.member;
     stage
         .db
@@ -269,10 +270,9 @@ async fn an_admin_can_turn_it_off() -> Result<()> {
             ],
         )
         .await?;
-    assert_eq!(
-        stage.done(page, LINK).await?.state,
-        LinkPreviewState::Failed
-    );
+    let state = "SELECT state FROM link_previews WHERE page_id = $1::uuid";
+    stage.until(state, &[&page.0.to_string()], "failed").await?;
+    assert_eq!(stage.seen(member, page).await?, []);
     assert!(stage.internet.requests().is_empty());
     stage.close().await
 }

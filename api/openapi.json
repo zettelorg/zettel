@@ -18474,7 +18474,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/link-previews": {
       "get": {
-        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over.",
+        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over. Where previews are turned off on this server the list is empty, and no\npicture of one is given out.",
         "operationId": "list_previews",
         "parameters": [
           {

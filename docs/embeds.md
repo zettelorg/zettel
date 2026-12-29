@@ -161,8 +161,8 @@ video that fills the screen, or Spotify for a listener who is signed in there.
 
 - `ZETTEL_EMBEDS=off`: no page shows a frame of another site, the policy names none, and such a block is its link and says so.
 - `ZETTEL_LINK_PREVIEWS=off`: nobody can have a link fetched, and nobody is shown a preview that is stored: such a block is its link, in
-  the editor and on a public page alike, and a visitor is not given its picture either. What is stored stays, and is shown again when
-  previews are turned on.
+  the editor and on a public page alike. Nobody is given its picture either, and the API and a program with a token get an empty list
+  of previews for every page. Nothing is removed for that: what is stored stays, and is shown again when previews are turned on.
 - [configuration.md](configuration.md#what-comes-from-other-sites) has both, and what the server reaches when it fetches.
 - A proxy must not take away or replace `Content-Security-Policy` on the pages of Zettel: it is what names the five addresses.
 

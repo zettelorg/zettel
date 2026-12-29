@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use zettel_db::public::StoredPreviews;
+use zettel_db::previews::StoredPreviews;
 use zettel_db::{Db, NewWorkspaceRules};
 use zettel_fetch::Fetcher;
 
