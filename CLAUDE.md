@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-Zettel is a self-hosted, multi-user notes app: a Rust (axum) API with a React/Vite UI in `web/`.
+Zettel is a self-hosted, multi-user notes app: a Rust (axum) API with a React/Vite UI in `web/`, and an app for the
+desktop in `desktop/` that shows it.
 Tools and tasks all come from mise (`.mise/config.toml`).
 
 ## Definition of done
@@ -94,6 +95,19 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `web/` (`zettel-web`): React, TanStack Router and Query. In `web/src/`: `lib`, `ui` (primitives),
   `api`, `editor` (the text of a page), `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
   lint and compiler settings, `web/e2e/` holds the browser tests, `web/scripts/` the bundle check.
+- `desktop/` (`zettel-desktop`): the app for Linux, macOS and Windows, with Electron: a window for the server that a
+  person chose, and nothing of its own but the tray icon, the key for quick capture and the screen that chooses a
+  server (`src/picker/`). It is a package of its own, with its lockfile, and shares with `web/` only
+  `web/eslint.base.js`, `web/tsconfig.base.json` and the colours. `docs/desktop.md` says it for people. A page is an enemy
+  there. `src/main/windows.ts` makes every window, sealed; `ipc.ts` hears every message and asks `sender.ts` who sent
+  it; `navigation.ts` says where a window may go, `permissions.ts` what a page may ask for, `outside.ts` opens an
+  `ExternalLink` and nothing else, and `ask.ts` sends the app's one request of its own. eslint keeps each part of
+  Electron to its module (`eslint.config.js`), so a second way around one of them does not lint.
+  **The bridge is `ZettelDesktop` in `src/shared/bridge.ts`: four members, and never a fifth.** `web/` may use it and
+  must work without it. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. The
+  version of a build is `ZETTEL_VERSION`. Its icons are files of the one drawing (`web/scripts/icons/desktop.ts`).
+  Whatever starts the app opens windows and takes a key of the desktop it runs on: on Linux only in the container of
+  `scripts/run.ts`, and never on a desktop that somebody sits at.
 - `deploy/`: the Helm chart `helm/zettel` (values only: its templates are bjw-s' common library, in `charts/`) and
   `examples/`. A new variable of the server gets its line in the chart's `values.yaml`, too.
 - `api/openapi.json`, `web/src/api/generated/` and `web/src/editor/contract/generated/` (what the tests of the
@@ -101,29 +115,33 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 ## Tasks
 
-| Task                                                                    | Purpose                                        |
-| ----------------------------------------------------------------------- | ---------------------------------------------- |
-| `dev:db`, `dev:server`, `dev:ui`                                        | Postgres (Docker) / API (:8080) / Vite         |
-| `fmt`, `fmt:check`                                                      | cargo fmt + oxfmt                              |
-| `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                        |
-| `lint:helm`                                                             | the Helm chart and deploy/examples             |
-| `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift |
-| `check:docs`                                                            | rustdoc without warnings, doc examples         |
-| `check:bundle`                                                          | gzipped size caps of the built UI              |
-| `test`, `test:rust`, `test:ui`                                          | nextest / vitest                               |
-| `test:rust:e2e`                                                         | only the journeys of `crates/e2e`              |
-| `test:leaks`                                                            | random requests by everybody, for long         |
-| `test:e2e`                                                              | Playwright against the container image         |
-| `test:restore`                                                          | a backup of a busy server, put back and tested |
-| `bench:ui`                                                              | how long a person waits in a large workspace   |
-| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
-| `gen`                                                                   | regenerate OpenAPI + TS types                  |
-| `gen:icons`                                                             | every file of the icon, from its one drawing   |
-| `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
-| `build:find`                                                            | title search as WebAssembly, for `web/`        |
-| `pr:title`                                                              | PR title check                                 |
-| `ci`, `ci:parity`                                                       | the full gate / CI-list parity                 |
-| the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)       |
+| Task                                                                    | Purpose                                         |
+| ----------------------------------------------------------------------- | ----------------------------------------------- |
+| `dev:db`, `dev:server`, `dev:ui`                                        | Postgres (Docker) / API (:8080) / Vite          |
+| `fmt`, `fmt:check`                                                      | cargo fmt + oxfmt                               |
+| `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                         |
+| `lint:helm`                                                             | the Helm chart and deploy/examples              |
+| `lint:desktop`, `check:desktop`, `test:desktop`                         | the desktop app: eslint, tsc, vitest            |
+| `test:desktop:app`                                                      | the desktop app, started and driven             |
+| `test:desktop:release`                                                  | the script that lets a release be signed        |
+| `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift  |
+| `check:docs`                                                            | rustdoc without warnings, doc examples          |
+| `check:bundle`                                                          | gzipped size caps of the built UI               |
+| `test`, `test:rust`, `test:ui`                                          | nextest / vitest                                |
+| `test:rust:e2e`                                                         | only the journeys of `crates/e2e`               |
+| `test:leaks`                                                            | random requests by everybody, for long          |
+| `test:e2e`                                                              | Playwright against the container image          |
+| `test:restore`                                                          | a backup of a busy server, put back and tested  |
+| `bench:ui`                                                              | how long a person waits in a large workspace    |
+| `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)           |
+| `gen`                                                                   | regenerate OpenAPI + TS types                   |
+| `gen:icons`                                                             | every file of the icon, from its one drawing    |
+| `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image     |
+| `build:find`                                                            | title search as WebAssembly, for `web/`         |
+| `build:desktop`                                                         | the desktop packages, one installed and started |
+| `pr:title`                                                              | PR title check                                  |
+| `ci`, `ci:parity`                                                       | the full gate / CI-list parity                  |
+| the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)        |
 
 `mise install` also installs the git hooks (`.lefthook.toml`), which format what is committed. If your shell has only the shims of
 mise, run `mise x -- lefthook install` once.
@@ -180,10 +198,13 @@ mise, run `mise x -- lefthook install` once.
   names the tools of mise that it needs.
 - `test:rust`, `test:ui` and `test:e2e` are shared between jobs: `ZETTEL_SHARD=1/3` runs the second third. More or fewer jobs
   are more or fewer numbers in `matrix.part`.
+- The packages of the desktop app for a release are built by `desktop-release.yaml`, which the end of `ci.yaml` starts and which
+  is always the file of `main`. Its job for macOS has Apple's secrets: `scripts/ci/desktop-release.sh verify` decides before it
+  whether a tag is a release whose commit is in `main`, and nothing that a tag or a pull request brings may run before that.
 - `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
 - No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.
-- A release is the merge of the pull request that release-please keeps (`release-please.yaml`, the one workflow with a secret, which is in the
+- A release is the merge of the pull request that release-please keeps (`release-please.yaml`, which has a secret as `desktop-release.yaml` has: both are in the
   environment `release`, for `main` alone). It writes `CHANGELOG.md` and `.release-please-manifest.json`: never edit either. The version and the sections come
   from the commit subjects on `main`, by `release-please-config.json`, which is also where `pr:title` reads its types.
 

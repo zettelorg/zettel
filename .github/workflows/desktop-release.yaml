@@ -1,0 +1,206 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+#
+# The packages of the desktop app for a release: built, signed for macOS where the secrets are, and put on
+# the release. docs/ci.md says what the secrets are, and docs/desktop.md what the packages are.
+#
+# It starts when CI has ended, and goes on only for the tag of a release whose gates have passed. A run that
+# starts this way is a run of main: GitHub takes this file from the default branch, whatever the tag points at,
+# and its ref is main. So a tag that somebody pushes cannot bring a workflow of its own, and the environment
+# `release`, which GitHub gives to main alone, lets the job that signs in.
+#
+# What a tag can still choose is the code that is built. The first job is what stands between that and Apple's
+# secrets: it runs the script of main, and lets a tag through only if its commit is in the history of main, so
+# nothing is built with the secrets but code that was merged. The jobs after it build that commit by its hash
+# and not by the name of the tag, which somebody could move in between.
+#
+# Without Apple's secrets the app for macOS is built unsigned, with a notice, and nothing fails.
+name: Desktop release
+
+on:
+  # The one way to run after the gates of a tag with the workflow of main. It is safe here because nothing of
+  # the run that starts this is used but its tag, which the first job checks before any other job begins: no
+  # artifact of it, no cache, and no code that is not in main.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+  # Once more for a release that is out already, on main: after the secrets were set, or when a runner failed.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a release whose CI has passed, such as 1.2.3
+        required: true
+        type: string
+
+# Each job says what it needs. The token of the run gets nothing else.
+permissions: {}
+
+concurrency:
+  # One at a time for a release, and none is ended half way.
+  group: desktop-release-${{ github.event.workflow_run.head_branch || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  # A job names its tools. Without this, the first task would install all of them.
+  MISE_AUTO_INSTALL: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+jobs:
+  verify:
+    name: Whether this is a release
+    # CI ends for every pull request and every push to main, too: none of those is a release. The run of CI for
+    # a tag says the tag where others say their branch. Started by hand it is about main, whatever it is
+    # started on.
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'workflow_dispatch' || (
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch != 'main'
+        )
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # The history and the tags, the runs of CI, and whether the release is there.
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      # main, with the whole history and every tag: the script that decides is the one of main.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The name comes from outside, so it reaches the script as a value and never as a part of it.
+      - name: The tag, its commit, and whether CI has passed for it
+        id: release
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/desktop-release.sh verify
+
+  # Linux and Windows. Nothing is signed here, and the jobs have no secret.
+  packages:
+    name: Packages (${{ matrix.system }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: Windows
+            runner: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: node pnpm
+      # The gate of ci.yaml: it packages, installs a package and starts the app once.
+      - run: mise run build:desktop
+        env:
+          ZETTEL_VERSION: ${{ needs.verify.outputs.tag }}
+      - name: Hand the packages to the job that puts them on the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.system }}
+          path: desktop/release/zettel-desktop-*
+          if-no-files-found: error
+          # They are compressed.
+          compression-level: 0
+          retention-days: 3
+
+  # macOS, with Apple's secrets if they are set. They are in the environment `release`, which only main may
+  # use (docs/ci.md, Settings). Nothing is deployed here, so it leaves no deployment behind.
+  mac:
+    name: Packages (macOS)
+    needs: verify
+    environment:
+      name: release
+      deployment: false
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: node pnpm
+      # The tool that sends the app to Apple reads the key from a file. It is outside the checkout, for the
+      # owner alone, and gone with the runner.
+      - name: The key of App Store Connect, as a file
+        id: key
+        env:
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+        run: |
+          if [[ -n "$KEY" ]]; then
+            file="$RUNNER_TEMP/app-store-connect.p8"
+            (umask 077 && printf '%s\n' "$KEY" > "$file")
+            echo "file=$file" >> "$GITHUB_OUTPUT"
+          fi
+      # The names are the ones that electron-builder reads (desktop/scripts/signing.ts). A secret that is not
+      # set is empty here, and the app is then built without it and says so.
+      - run: mise run build:desktop
+        env:
+          ZETTEL_VERSION: ${{ needs.verify.outputs.tag }}
+          CSC_LINK: ${{ secrets.MACOS_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ steps.key.outputs.file }}
+          APPLE_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      - name: Hand the packages to the job that puts them on the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-macOS
+          path: desktop/release/zettel-desktop-*
+          if-no-files-found: error
+          # They are compressed.
+          compression-level: 0
+          retention-days: 3
+
+  # The only job that may write, and it has no secret but the token of the run. It builds nothing.
+  attach:
+    name: Put the packages on the release
+    needs: [verify, packages, mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # main, for the script.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the packages
+        # A download that hangs would otherwise use up the whole time of the job.
+        timeout-minutes: 10
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: target/desktop
+          merge-multiple: true
+      - name: Put them on the release
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/desktop-release.sh attach target/desktop

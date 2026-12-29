@@ -1,0 +1,59 @@
+/**
+ * Packages the app for the system this runs on, from what `scripts/build.ts` made: AppImage and `.deb`
+ * for Linux, `.dmg` for macOS, an installer for Windows. Beside each package it writes its SHA-256.
+ */
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
+
+import { Arch, build, Platform } from "electron-builder";
+
+import { configuration, packagesOf } from "./packaging.ts";
+import { noticeFor, signingFrom, type Signing } from "./signing.ts";
+import { DESKTOP, system, version } from "./steps.ts";
+
+const PACKAGES = /\.(?:AppImage|deb|dmg|exe)$/;
+
+function targets(): Map<Platform, Map<Arch, string[]>> {
+  switch (system()) {
+    case "linux":
+      return Platform.LINUX.createTarget(["AppImage", "deb"], Arch.x64, Arch.arm64);
+    case "darwin":
+      return Platform.MAC.createTarget(["dmg"], Arch.arm64, Arch.x64);
+    case "win32":
+      return Platform.WINDOWS.createTarget(["nsis"], Arch.x64);
+  }
+}
+
+/** Writes `<package>.sha256` as `sha256sum` does, so that `sha256sum --check` reads it. */
+async function writeChecksum(path: string): Promise<void> {
+  const sum = createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
+  await writeFile(`${path}.sha256`, `${sum}  ${basename(path)}\n`);
+  process.stdout.write(`${sum}  ${basename(path)}\n`);
+}
+
+const signing: Signing = process.platform === "darwin" ? signingFrom(process.env) : "unsigned";
+const made = await build({
+  projectDir: DESKTOP,
+  targets: targets(),
+  config: configuration(signing, version()),
+  publish: "never",
+});
+const packages = made.filter((candidate) => PACKAGES.test(candidate));
+// Each package that people are told of, and no other: a name that changes would be a link that is dead.
+const names = packages.map((path) => basename(path)).sort();
+const wanted = packagesOf(system(), version()).sort();
+if (names.join() !== wanted.join()) {
+  throw new Error(`the packages are ${names.join(", ")}, and not ${wanted.join(", ")}`);
+}
+for (const path of packages) {
+  await writeChecksum(path);
+}
+const notice = process.platform === "darwin" ? noticeFor(signing) : null;
+if (notice !== null) {
+  // GitHub shows a line of this form on the page of the run.
+  const mark = process.env["GITHUB_ACTIONS"] === "true" ? "::notice title=macOS::" : "notice: ";
+  process.stdout.write(`${mark}${notice}\n`);
+}

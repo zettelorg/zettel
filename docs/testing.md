@@ -113,6 +113,24 @@ is made, and goes on after it. The drill also has backups that are cut off, dama
 fails: each time what was good has to be left as it was. At the end a backup is compared with the database, every row of every table. The scripts of the Kubernetes examples run there too, on the same files. It takes
 a minute once the images are there. **Whoever changes a command in those two files looks for it in the drill as well.**
 
+## The desktop app
+
+`desktop/` has the same levels, in small:
+
+- **Unit** (`mise run test:desktop`): every rule about a page that the app does not trust, as a table: what the bridge takes, which address is
+  the server's, where a window may go, what a page may ask for, who sent a message, which files the app serves to itself.
+  `desktop/tooling/` shows each rule of eslint failing on an example, and compares what is packaged with what the app says of itself.
+- **The app, driven** (`mise run test:desktop:app`, `desktop/e2e/`): Playwright starts the app as it is built and plays a server
+  for it (`support/stand-in.ts`): the screen that chooses a server, the bridge for the page of that server and for nobody else, a link
+  to another place, a link to a file, a sign-in at a provider, a certificate that nobody trusts.
+- **The package** (`mise run build:desktop`, `desktop/scripts/smoke.ts`): nothing can drive a packaged app, because the switches
+  that would let a program do so are off in it. So the test installs the package, starts it, and looks from outside: the switches in
+  the program are what `fuses.ts` says, a stand-in server reports what its page saw, and a proxy writes down whom the app asked,
+  which is the server and nobody else.
+
+Whatever starts the app opens windows, shows an icon in the tray and takes a key. On Linux that happens in a container with a screen
+in memory, so it needs Docker and touches nothing of the desktop of whoever runs it. On macOS and Windows it runs in CI.
+
 ## Upgrades
 
 `crates/e2e/shipped/` has the checksum of every migration that has shipped, and the data of a small server for the

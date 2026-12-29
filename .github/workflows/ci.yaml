@@ -69,6 +69,7 @@ jobs:
       - run: mise run lint:workflows
       - run: mise run lint:shell
       - run: mise run lint:helm
+      - run: mise run test:desktop:release
       - run: mise run ratchet:lines
       - run: mise run ratchet:suppressions
       - run: mise run ratchet:complexity
@@ -328,11 +329,57 @@ jobs:
       - run: mise run test:publish
       - run: mise run test:restore
 
+  # The app of the desktop, on each system that it is for. On Linux the app runs in a container, on a screen
+  # that exists in memory only; the runners of macOS and Windows have a screen of their own, which is nobody's.
+  # The packages of a pull request are kept for a few days, for whoever wants to try one: nothing is signed here,
+  # and a release builds its own (desktop-release.yaml).
+  desktop:
+    name: Desktop app (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: macOS
+            runner: macos-15
+          - system: Windows
+            runner: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: node pnpm
+      - run: mise run lint:desktop
+      - run: mise run check:desktop
+      - run: mise run test:desktop
+      - run: mise run test:desktop:app
+      - run: mise run build:desktop
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.system }}
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.dmg
+            desktop/release/*.exe
+            desktop/release/*.sha256
+          if-no-files-found: error
+          # They are compressed.
+          compression-level: 0
+          retention-days: 7
   # The single required status check. `if: always()` so it reports (red) even when a dependency
   # failed or was cancelled: GitHub takes a required check that was skipped for one that has passed.
   ci:
     name: CI
-    needs: [lint, clippy, docs, build, test, web, web-test, image, browser, operate]
+    needs: [lint, clippy, docs, build, test, web, web-test, desktop, image, browser, operate]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -346,13 +393,14 @@ jobs:
           TEST: ${{ needs.test.result }}
           WEB: ${{ needs.web.result }}
           WEB_TEST: ${{ needs.web-test.result }}
+          DESKTOP: ${{ needs.desktop.result }}
           IMAGE: ${{ needs.image.result }}
           BROWSER: ${{ needs.browser.result }}
           OPERATE: ${{ needs.operate.result }}
         run: |
-          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST image=$IMAGE browser=$BROWSER operate=$OPERATE"
+          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST desktop=$DESKTOP image=$IMAGE browser=$BROWSER operate=$OPERATE"
           echo "$all"
-          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$IMAGE" "$BROWSER" "$OPERATE"; do
+          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$DESKTOP" "$IMAGE" "$BROWSER" "$OPERATE"; do
             if [ "$result" != "success" ]; then
               echo "::error::a CI job did not succeed ($all)"
               exit 1

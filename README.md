@@ -34,7 +34,8 @@ workspaces on one server know nothing of each other.
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
 notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
-with an icon and a window of its own.
+with an icon and a window of its own. For Linux, macOS and Windows there is an [app](docs/desktop.md) as well, with a key that
+opens quick capture from anywhere.
 
 ## How far it is
 
@@ -83,6 +84,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
+- [docs/desktop.md](docs/desktop.md): the app for Linux, macOS and Windows, with quick capture from anywhere, and what it stores.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.
@@ -105,7 +107,7 @@ mise run ci                  # everything that has to pass before a change goes 
 - [CLAUDE.md](CLAUDE.md): where everything is, every task, and the rules for code. It is for people as much as for programs.
 - [docs/testing.md](docs/testing.md): what is tested where, and what the tests need.
 - [docs/ratchets.md](docs/ratchets.md): the limits for files and functions, which only ever get tighter.
-- [docs/ci.md](docs/ci.md): what runs for each change, and what is published.
+- [docs/ci.md](docs/ci.md): what runs for each change, what is published, and how the desktop app is signed.
 
 ## License
 

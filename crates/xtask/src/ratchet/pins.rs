@@ -11,18 +11,21 @@
 //! - pnpm: `.mise/config.toml` `[tools].pnpm` ⇔ `web/package.json` `packageManager` ⇔
 //!   `web/package.json` `devEngines.packageManager` (which must also say `"onFail": "error"`, so
 //!   npm refuses to run in web/) ⇔ `Dockerfile` `ARG PNPM_VERSION`
-//! - node: `.mise/config.toml` `[tools].node` ⇔ `Dockerfile` `ARG NODE_VERSION`, and it must
-//!   satisfy the `>=` lower bound in `web/package.json` `engines.node`
+//! - node: `.mise/config.toml` `[tools].node` ⇔ `Dockerfile` `ARG NODE_VERSION` ⇔
+//!   `desktop/e2e/Dockerfile` `ARG NODE_VERSION`, and it must satisfy the `>=` lower bound in
+//!   `web/package.json` `engines.node`
 //! - playwright: `web/package.json` `devDependencies["@playwright/test"]` ⇔ `web/e2e/Dockerfile`
 //!   `FROM mcr.microsoft.com/playwright:v…` (the image holds the browsers of one Playwright version,
-//!   and another version does not find them)
+//!   and another version does not find them) ⇔ the same line of `desktop/e2e/Dockerfile`
+//! - `desktop/package.json` is not read here: `desktop/tooling/package.test.ts` compares its pnpm, its
+//!   node and every package that it shares with `web/package.json`, Playwright among them
 //! - postgres: `crates/test-support/src/container.rs` `POSTGRES_TAG` (tests and the scripts of CI) ⇔
 //!   `.mise/config.toml` `postgres:…` (the task `dev:db`) ⇔ `compose.yaml` `postgres:…` (what people run)
 //! - panic: no profile in `Cargo.toml` or `.cargo/config.toml` says `panic = "abort"`. The document engine
 //!   and the stemmer panic on some input, and the server catches that: with `abort`, one page would end it.
 //! - soak: every `minimumReleaseAge` in `.renovaterc.json5` ⇔ `web/pnpm-workspace.yaml`
-//!   `minimumReleaseAge` (minutes) — the supply-chain waiting period must be the same for both
-//!   bots that pick up new releases.
+//!   `minimumReleaseAge` (minutes) ⇔ `desktop/pnpm-workspace.yaml`: the supply-chain waiting period
+//!   must be the same for the bots that pick up new releases.
 //!
 //! A missing file or key is a layout error (exit 2), not a pass.
 
@@ -43,6 +46,9 @@ use crate::report::{Report, Section};
 const DOCKERFILE: &str = "Dockerfile";
 const BROWSER_DOCKERFILE: &str = "web/e2e/Dockerfile";
 const PNPM_WORKSPACE: &str = "web/pnpm-workspace.yaml";
+/// The image in which the desktop app is started for its tests, and the settings of pnpm for it.
+const DESKTOP_DOCKERFILE: &str = "desktop/e2e/Dockerfile";
+const DESKTOP_WORKSPACE: &str = "desktop/pnpm-workspace.yaml";
 const RENOVATE: &str = ".renovaterc.json5";
 
 /// Every pinned value, as found. Built by [`collect`], judged by [`evaluate`].
@@ -68,6 +74,9 @@ pub(crate) struct Pins {
     pub(crate) aborting_profiles: Vec<String>,
     pub(crate) renovate_ages: Vec<String>,
     pub(crate) pnpm_min_age: String,
+    pub(crate) desktop_node: Vec<String>,
+    pub(crate) desktop_playwright: Vec<String>,
+    pub(crate) desktop_min_age: String,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -131,11 +140,15 @@ fn node_section(pins: &Pins) -> Section {
         &format!("{DOCKERFILE} ARG NODE_VERSION"),
         &pins.docker_node,
     ));
+    entries.extend(located(
+        &format!("{DESKTOP_DOCKERFILE} ARG NODE_VERSION"),
+        &pins.desktop_node,
+    ));
     agreement(
         "node pin(s) disagree",
         &entries,
-        "Set .mise/config.toml [tools].node and every Dockerfile ARG NODE_VERSION to the same \
-         version in one commit.",
+        "Set .mise/config.toml [tools].node and every ARG NODE_VERSION of Dockerfile and of \
+         desktop/e2e/Dockerfile to the same version in one commit.",
     )
 }
 
@@ -205,11 +218,16 @@ fn playwright_section(pins: &Pins) -> Section {
         &format!("{BROWSER_DOCKERFILE} FROM {PLAYWRIGHT_IMAGE}"),
         &pins.docker_playwright,
     ));
+    entries.extend(located(
+        &format!("{DESKTOP_DOCKERFILE} FROM {PLAYWRIGHT_IMAGE}"),
+        &pins.desktop_playwright,
+    ));
     agreement(
         "playwright pin(s) disagree",
         &entries,
-        "Set the exact version X.Y.Z in web/package.json and the image tag vX.Y.Z-noble in \
-         web/e2e/Dockerfile in one commit. If the image is not published yet, wait for it.",
+        "Set the exact version X.Y.Z in web/package.json and in desktop/package.json, and the image \
+         tag vX.Y.Z-noble in web/e2e/Dockerfile and in desktop/e2e/Dockerfile, in one commit. If the \
+         image is not published yet, wait for it.",
     )
 }
 
@@ -271,25 +289,33 @@ fn soak_section(pins: &Pins) -> Section {
         .iter()
         .filter_map(|age| duration_minutes(age))
         .collect();
-    let pnpm = pins.pnpm_min_age.parse::<u64>().ok();
-    let consistent =
-        !minutes.is_empty() && minutes.iter().all(|m| Some(*m) == pnpm) && pnpm.is_some();
+    let workspaces = [
+        (PNPM_WORKSPACE, &pins.pnpm_min_age),
+        (DESKTOP_WORKSPACE, &pins.desktop_min_age),
+    ];
+    let waited = |wanted: u64| {
+        let same = |age: &String| age.parse::<u64>().ok() == Some(wanted);
+        minutes.iter().all(|m| *m == wanted) && workspaces.iter().all(|(_, age)| same(age))
+    };
+    let consistent = minutes.first().is_some_and(|first| waited(*first));
     if items.is_empty() && !consistent {
         items.extend(
             pins.renovate_ages
                 .iter()
                 .map(|age| format!("{RENOVATE} minimumReleaseAge = {age:?}")),
         );
-        items.push(format!(
-            "{PNPM_WORKSPACE} minimumReleaseAge = {} (minutes)",
-            pins.pnpm_min_age
-        ));
+        items.extend(
+            workspaces
+                .iter()
+                .map(|(file, age)| format!("{file} minimumReleaseAge = {age} (minutes)")),
+        );
     }
     Section::new(
         "supply-chain soak setting(s) disagree",
         items,
         "Renovate and pnpm must wait the same time before adopting a release: \"3 days\" in \
-         .renovaterc.json5 is 4320 in web/pnpm-workspace.yaml (minutes). Make every value match.",
+         .renovaterc.json5 is 4320 in web/pnpm-workspace.yaml and in desktop/pnpm-workspace.yaml \
+         (minutes). Make every value match.",
     )
 }
 
@@ -330,11 +356,17 @@ fn non_empty(values: Vec<String>, what: &str) -> Result<Vec<String>> {
     Ok(values)
 }
 
+/// How long pnpm waits before it takes a release, as the settings at `file` say it.
+fn min_age(root: &Path, file: &str) -> Result<String> {
+    yaml_top_scalar(&repo::read(root, file)?, "minimumReleaseAge")
+        .ok_or_else(|| anyhow!("{file} has no top-level `minimumReleaseAge:`"))
+}
+
 fn collect(root: &Path) -> Result<Pins> {
     let mise = repo::read(root, MISE)?;
     let dockerfile = repo::read(root, DOCKERFILE)?;
     let package = package_json(&repo::read(root, PACKAGE_JSON)?)?;
-    let workspace = repo::read(root, PNPM_WORKSPACE)?;
+    let desktop = repo::read(root, DESKTOP_DOCKERFILE)?;
     Ok(Pins {
         mise_rust: mise_tool(&mise, &["rust"])?,
         locked_rust: non_empty(
@@ -383,8 +415,16 @@ fn collect(root: &Path) -> Result<Pins> {
             renovate_ages(&repo::read(root, RENOVATE)?),
             ".renovaterc.json5 `minimumReleaseAge`",
         )?,
-        pnpm_min_age: yaml_top_scalar(&workspace, "minimumReleaseAge")
-            .ok_or_else(|| anyhow!("{PNPM_WORKSPACE} has no top-level `minimumReleaseAge:`"))?,
+        pnpm_min_age: min_age(root, PNPM_WORKSPACE)?,
+        desktop_node: non_empty(
+            docker_args(&desktop, "NODE_VERSION"),
+            "desktop/e2e/Dockerfile `ARG NODE_VERSION=...`",
+        )?,
+        desktop_playwright: non_empty(
+            playwright_images(&desktop),
+            "desktop/e2e/Dockerfile `FROM mcr.microsoft.com/playwright:v...`",
+        )?,
+        desktop_min_age: min_age(root, DESKTOP_WORKSPACE)?,
     })
 }
 
