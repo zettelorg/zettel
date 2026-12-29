@@ -35,6 +35,7 @@ import type { CopyFiles } from "./CopyFiles";
 import type { CopyableLink } from "./CopyableLink";
 import type { CreatedApiToken } from "./CreatedApiToken";
 import type { CreatedInvite } from "./CreatedInvite";
+import type { CreatedPage } from "./CreatedPage";
 import type { CreatedPublicLink } from "./CreatedPublicLink";
 import type { CurrentToken } from "./CurrentToken";
 import type { DuplicatePage } from "./DuplicatePage";
@@ -303,7 +304,7 @@ export type ApiRoutes = {
   "POST /api/workspaces/{workspace_id}/invites": { path: { workspace_id: WorkspaceId }; query: null; body: NewInvite; response: CreatedInvite };
   "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": { path: { workspace_id: WorkspaceId; invite_id: InviteId }; query: null; body: null; response: CopyableLink };
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": { path: { workspace_id: WorkspaceId; access_list_id: AccessListId }; query: null; body: Takeover; response: null };
-  "POST /api/workspaces/{workspace_id}/pages": { path: { workspace_id: WorkspaceId }; query: null; body: NewPage; response: Page };
+  "POST /api/workspaces/{workspace_id}/pages": { path: { workspace_id: WorkspaceId }; query: null; body: NewPage; response: CreatedPage };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { public: PublicConsent | null }; body: null; response: null };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: RestrictPage; response: null };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: RecoverBody; response: WrittenBody };

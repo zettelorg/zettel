@@ -28,7 +28,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/pages",
             path: in_workspace,
             query: no_query,
-            body: |w| json!({ "parent": { "in": "page", "page_id": w.pages.root }, "order": { "to": "last" }, "title": "New", "icon": null }),
+            body: |w| json!({ "parent": { "in": "page", "page_id": w.pages.root }, "order": { "to": "last" }, "title": "New", "icon": null, "markdown": "Its text" }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },

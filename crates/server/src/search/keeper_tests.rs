@@ -56,6 +56,7 @@ async fn change(
                 order: PageOrder::Last,
                 title: title(format!("New {number}")),
                 icon: None,
+                markdown: None,
             };
             let made = db.create_page(owner, &new).await;
             made.map(|page| pages.push(page.node.id))

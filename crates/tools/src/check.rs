@@ -9,7 +9,8 @@ use serde_json::{Map, Value};
 use crate::approval::LINES;
 use crate::failure::Failure;
 
-/// The longest text where the definition names no limit, in characters: ids and cursors.
+/// The longest text where the definition names no limit, in characters: ids and cursors. Whatever somebody writes
+/// has a limit in the document: `every_text_that_somebody_writes_says_how_long_it_may_be` looks for one that has not.
 const TEXT: usize = 1000;
 
 /// The longest line that says what a call does. It can name a hundred pages, each with where it is. Whatever else is

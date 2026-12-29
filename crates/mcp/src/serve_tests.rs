@@ -270,7 +270,7 @@ async fn a_refusal_is_an_answer_and_an_unknown_tool_is_an_error() {
         assert_eq!(answer["isError"], true);
         assert_eq!(answer["structuredContent"]["code"], "bad_request");
         assert_eq!(answer["structuredContent"]["field"], "workspace_id");
-        for name in ["create_token", "upload_file", "nothing"] {
+        for name in ["create_token", "download_file", "nothing"] {
             let (status, _, body) = send(&app, call(era, name)).await;
             assert_eq!(
                 (status.as_u16(), &body["error"]["code"]),

@@ -4,4 +4,12 @@ import type { PageOrder } from "./PageOrder";
 import type { PageTitle } from "./PageTitle";
 import type { ParentRef } from "./ParentRef";
 
-export type NewPage = { parent: ParentRef, order: PageOrder, title: PageTitle, icon: Icon | null, };
+export type NewPage = { parent: ParentRef, 
+/**
+ * Left out, it goes to the end.
+ */
+order: PageOrder, title: PageTitle, icon: Icon | null, 
+/**
+ * The text of the page, as Markdown. Left out, the page is empty.
+ */
+markdown?: string, };

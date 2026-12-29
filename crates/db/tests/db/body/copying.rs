@@ -225,6 +225,7 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
         order: PageOrder::Last,
         title: PageTitle::try_from("Flight".to_owned())?,
         icon: None,
+        markdown: None,
     };
 
     let plan = db.plan_copy(scope, trip, SubpageCopy::All).await?;

@@ -27,6 +27,7 @@ async fn search(who: &Member, text: &str) -> Result<SearchResponse> {
         filters: Vec::new(),
         sort: SearchSort::Best,
         after: None,
+        limit: None,
     };
     Ok(who.call("search_pages", &[]).body(&request).get().await?)
 }
@@ -87,7 +88,7 @@ async fn what_somebody_types_is_found_by_others_until_it_is_taken_away() -> Resu
     };
     let told = &told["hits"][0];
     ensure!(
-        told["page"]["title"] == "Plan" && told["url"] == url.as_str(),
+        told["title"] == "Plan" && told["url"] == url.as_str() && told["page"].is_null(),
         "{told}"
     );
 

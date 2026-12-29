@@ -5,7 +5,7 @@ import type { SearchCursor } from "./SearchCursor";
 import type { SearchHit } from "./SearchHit";
 
 /**
- * Up to 20 pages. There is no total: it would count pages that the reader cannot see.
+ * Up to 20 pages, or as many as were asked for. There is no total: it would count pages that the reader cannot see.
  */
 export type SearchResponse = { hits: Array<SearchHit>, read_as: Array<ReadAs>, index: IndexState, 
 /**

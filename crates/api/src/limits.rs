@@ -115,7 +115,28 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
 
 #[cfg(test)]
 mod tests {
+    use utoipa::PartialSchema as _;
+
     use super::*;
+
+    /// No text in a request is longer than the request, and a program is refused one that is longer than the
+    /// document says. The attribute takes a number only.
+    #[test]
+    fn a_text_of_a_page_may_be_as_long_as_the_request_that_brings_it() {
+        let longest = |schema: &serde_json::Value| schema["maxLength"].as_u64();
+        let schema = |of| serde_json::to_value(of).unwrap();
+        let exchange = schema(crate::TextExchange::schema());
+        let write = schema(crate::WriteMarkdown::schema());
+        let most = u64::try_from(WIRE_LIMITS.body_request_bytes).unwrap();
+        assert_eq!(longest(&exchange["properties"]["new"]), Some(most));
+        assert_eq!(
+            longest(&write["oneOf"][0]["properties"]["markdown"]),
+            Some(most)
+        );
+        // The request that makes a page is one of the usual size, which the server says to be 1 MiB.
+        let new = schema(crate::NewPage::schema());
+        assert_eq!(longest(&new["properties"]["markdown"]), Some(1 << 20));
+    }
 
     #[test]
     fn the_numbers_are_the_published_ones() {

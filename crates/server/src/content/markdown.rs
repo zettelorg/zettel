@@ -148,12 +148,27 @@ async fn append(
     page: &Writing<'_>,
     markdown: String,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
+    let Parsed { blocks, lost } = parsed(state, page.scope(), markdown).await?;
+    let version = page.version(page.append(blocks).await?);
+    Ok(Json(WrittenMarkdown {
+        version: MarkdownVersion::unread(version),
+        lost: lost.into_iter().collect(),
+    }))
+}
+
+/// New Markdown as blocks. The memory for reading it is given back: what comes next asks again, by what the text has
+/// become.
+pub(super) async fn parsed(
+    state: &AppState,
+    scope: &Scope,
+    markdown: String,
+) -> Result<Parsed, AppError> {
     let takes = weigh_markdown(&markdown);
     check_new(state, takes)?;
-    let claim: Claim = claim(state, whose(page.scope()), takes).await?;
+    let claim: Claim = claim(state, whose(scope), takes).await?;
     let markdown: Arc<str> = markdown.into();
-    let mut book = NameBook::new(state.db(), page.scope());
-    let Parsed { blocks, lost } = loop {
+    let mut book = NameBook::new(state.db(), scope);
+    loop {
         let (text, names) = (Arc::clone(&markdown), book.names().clone());
         let claim = claim.clone();
         let parsed = state.cpu().run(Lane::Interactive, move || {
@@ -163,16 +178,9 @@ async fn append(
         let parsed = parsed.await?.map_err(|error| unreadable(&error))?;
         // Until all that it names is known.
         if !book.learn(&parsed.blocks).await? {
-            break parsed;
+            return Ok(parsed);
         }
-    };
-    // It is asked for again, by what the text has become.
-    drop(claim);
-    let version = page.version(page.append(blocks).await?);
-    Ok(Json(WrittenMarkdown {
-        version: MarkdownVersion::unread(version),
-        lost: lost.into_iter().collect(),
-    }))
+    }
 }
 
 /// What is to become of the Markdown of a page.

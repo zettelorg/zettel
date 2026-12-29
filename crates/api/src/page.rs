@@ -10,8 +10,8 @@ use uuid::Uuid;
 use crate::lists::a_few;
 use crate::newtypes::branded;
 use crate::{
-    AccessLevel, Icon, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef, Person,
-    Timestamp,
+    AccessLevel, Icon, MarkdownLoss, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef,
+    Person, Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -38,9 +38,49 @@ pub struct Page {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewPage {
     pub parent: ParentRef,
+    /// Left out, it goes to the end.
+    #[serde(default)]
     pub order: PageOrder,
     pub title: PageTitle,
     pub icon: Option<Icon>,
+    /// The text of the page, as Markdown. Left out, the page is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, max_length = 1_048_576)]
+    #[ts(optional)]
+    pub markdown: Option<String>,
+}
+
+/// A page that was made just now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct CreatedPage {
+    pub node: PageNode,
+    pub state: PageState,
+    pub created_by: Option<Person>,
+    pub created_at: Timestamp,
+    /// What the `markdown` said and a page cannot hold. Only there if the page was made with some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub lost: Option<Vec<MarkdownLoss>>,
+}
+
+impl CreatedPage {
+    #[must_use]
+    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>) -> Self {
+        let Page {
+            node,
+            state,
+            created_by,
+            created_at,
+        } = page;
+        Self {
+            node,
+            state,
+            created_by,
+            created_at,
+            lost,
+        }
+    }
 }
 
 /// One change to a page.
@@ -175,6 +215,8 @@ pub enum AccessChangeConsent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct MovePage {
     pub parent: ParentRef,
+    /// Left out, it goes to the end.
+    #[serde(default)]
     pub order: PageOrder,
     pub access_change: AccessChangeConsent,
 }
@@ -323,6 +365,7 @@ pub enum RestorePage {
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     NewPage::export_all(config)?;
+    CreatedPage::export_all(config)?;
     PageEdit::export_all(config)?;
     MovePage::export_all(config)?;
     DuplicatePage::export_all(config)?;
