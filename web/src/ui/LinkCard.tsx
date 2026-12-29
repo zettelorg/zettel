@@ -31,9 +31,24 @@ export function hostsShown(href: string, answered: string | null): string[] {
   return [...new Set(hosts)];
 }
 
-/** The same in whole names, for whoever points at the line: a long name is cut off at its end. */
+/** The same in whole names, for whoever points at the line: a long name is cut off at its beginning. */
 function hostsWhole(href: string, answered: string, isSentOn: boolean): string {
   return isSentOn ? `${hostOf(href) ?? ""} (sent on to ${answered})` : answered;
+}
+
+/**
+ * The name of a host, in the room that the card has for it. Whose a name is stands at its end:
+ * `accounts.example.com.sign-in.other.example` is a name of `other.example`. So where the room is
+ * shorter than the name, the stylesheet cuts off the beginning, and the end is always there: as many
+ * letters of it as there is room for, with nothing taken out between them. A card does not know
+ * which of the last parts are one owner's, so it leaves none of them out to make room.
+ */
+function Name({ children }: { children: string | undefined }) {
+  return (
+    <span className="link-card-name">
+      <bdi>{children}</bdi>
+    </span>
+  );
 }
 
 /** An address without what every one of them has: its scheme, and a `/` at its end. */
@@ -82,13 +97,15 @@ export function LinkCard({ href, title, description, host, picture, rel }: LinkC
         )}
         {host !== null && (
           <span className="link-card-host" title={hostsWhole(href, host, answered !== undefined)}>
-            <Icon icon={Globe} size="xs" />
-            <bdi>{own}</bdi>
+            <span className="link-card-names">
+              <Icon icon={Globe} size="xs" />
+              <Name>{own}</Name>
+            </span>
             {answered !== undefined && (
-              <>
+              <span className="link-card-names">
                 {" "}
-                (sent on to <bdi>{answered}</bdi>)
-              </>
+                (sent on to <Name>{answered}</Name>)
+              </span>
             )}
           </span>
         )}

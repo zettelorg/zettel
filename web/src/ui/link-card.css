@@ -64,20 +64,42 @@
     color: var(--ink-muted);
   }
 
+  /* The host that a press leads to and, where it is another, the one that answered. Each has a
+     line to itself where both do not fit on one. */
   .link-card-host {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.3125rem;
+    column-gap: 0.3125rem;
     margin-block-start: 0.125rem;
     font-size: 0.75rem;
     line-height: 1.5;
     color: var(--ink-muted);
   }
 
-  .link-card-host > bdi {
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .link-card-names {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     white-space: nowrap;
+  }
+
+  /* Whose a name is stands at its end. A name that is longer than its room is held by its end, so
+     its beginning is what is cut off, and the letters fade out where that is. The room before a
+     name, which is empty when all of it is there, is where they fade. */
+  .link-card-name {
+    display: flex;
+    justify-content: flex-end;
+    min-inline-size: 0;
+    overflow: hidden;
+    direction: ltr;
+    mask-image: linear-gradient(to right, transparent, #000 0.75em);
+  }
+
+  .link-card-name > bdi {
+    flex: none;
+    padding-inline-start: 0.75em;
   }
 
   /* As high as the words beside it, and never the shape that the other site gave it. */
