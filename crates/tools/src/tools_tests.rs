@@ -93,22 +93,23 @@ async fn a_change_takes_the_line_that_is_true() {
         ("delete_page", "consequence", json!({ "page_id": id })),
     ] {
         let fake = FakeApi::default();
-        let call = async |line: Value| {
+        let call = async |line: Option<Value>| {
             let mut arguments = arguments.clone();
-            if !line.is_null() {
+            if let Some(line) = line {
                 arguments[argument] = line;
             }
             run(&tools(), (name, arguments), &caller, &fake).await
         };
         for wrong in [
-            json!(null),
-            json!("?"),
-            json!(""),
-            json!(format!("{LINE} ")),
+            None,
+            Some(json!(null)),
+            Some(json!("?")),
+            Some(json!("")),
+            Some(json!(format!("{LINE} "))),
         ] {
             let failure = call(wrong.clone()).await.unwrap_err();
             // Whoever asks for the line, or does not know of it, has done nothing wrong.
-            let code = match wrong.as_str() {
+            let code = match wrong.as_ref().and_then(Value::as_str) {
                 None | Some("?") => "destination_needed",
                 Some(_) => "destination_changed",
             };
@@ -116,14 +117,14 @@ async fn a_change_takes_the_line_that_is_true() {
             assert_eq!(failure.into_body()[argument], LINE, "the answer has it");
         }
         for wrong in [json!([LINE]), json!("x".repeat(1001))] {
-            let failure = call(wrong).await.unwrap_err();
+            let failure = call(Some(wrong)).await.unwrap_err();
             assert_eq!(
                 (failure.code(), failure.field()),
                 ("bad_request", Some(argument))
             );
         }
         assert_eq!(fake.got(), [], "{name}");
-        call(json!(LINE)).await.unwrap();
+        call(Some(json!(LINE))).await.unwrap();
         let got = fake.got().pop().unwrap();
         assert!(!got.body.to_string().contains(LINE), "{got:?}");
     }

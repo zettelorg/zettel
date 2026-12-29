@@ -72,7 +72,12 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     let id = json!({ "page_id": made["node"]["id"] });
     let read = scene.assistant.call("read_page", id).await?.done()?;
     assert_eq!(read["markdown"], text);
-    // It is the last one below its parent, and what comes next can be written without asking.
+    // It is the last one below its parent.
+    let sibling = json!({ "page_id": scene.pages.extended });
+    let sibling = scene.assistant.call("get_page", sibling).await?.done()?;
+    let position = |page: &Value| page["node"]["position"].as_str().map(str::to_owned);
+    ensure!(position(&made) > position(&sibling), "{made} {sibling}");
+    // What comes next can be written without asking.
     assert_eq!(read["destination"], made["destination"]);
     scene.close().await
 }

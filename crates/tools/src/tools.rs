@@ -292,9 +292,11 @@ impl Tool {
         let line = approval::argument(self.effect);
         if let Some(line) = line {
             // Without the line nothing is changed, and the answer says it. So it is no error of its own.
-            arguments
-                .entry(line)
-                .or_insert_with(|| approval::ASK.into());
+            // Many programs send what they leave out as `null`.
+            let said = arguments.entry(line).or_insert(Value::Null);
+            if said.is_null() {
+                *said = approval::ASK.into();
+            }
         }
         let mut arguments = Value::Object(arguments);
         // Of several wrong ones the first is named, by the order of their names.

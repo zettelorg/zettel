@@ -6835,7 +6835,7 @@
           },
           "markdown": {
             "description": "The text of the page, as Markdown. Left out, the page is empty.",
-            "maxLength": 8388608,
+            "maxLength": 1048576,
             "type": "string"
           },
           "order": {

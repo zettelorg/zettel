@@ -950,7 +950,7 @@ It takes `edit` on the page or the space it goes in. The page and its text are s
     },
     "markdown": {
       "description": "The text of the page, as Markdown. Left out, the page is empty.",
-      "maxLength": 8388608,
+      "maxLength": 1048576,
       "type": "string"
     },
     "order": {

@@ -45,7 +45,7 @@ pub struct NewPage {
     pub icon: Option<Icon>,
     /// The text of the page, as Markdown. Left out, the page is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false, max_length = 8_388_608)]
+    #[schema(nullable = false, max_length = 1_048_576)]
     #[ts(optional)]
     pub markdown: Option<String>,
 }

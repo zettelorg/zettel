@@ -2,8 +2,8 @@
 
 use anyhow::Context as _;
 use zettel_api::{Block, CreatedPage, NewPage};
-use zettel_db::Scope;
 use zettel_db::body::{FirstBody, NewBody, PageContent};
+use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
 use zettel_doc::markdown::Parsed;
@@ -45,8 +45,23 @@ pub(crate) async fn create(
     let first = first.await??;
     let spent = state.collab().spend(scope.user_id(), first.bytes());
     spent.map_err(|wait| AppError::RateLimited { wait })?;
-    let page = db.create_page_with(scope, &new, (writer, &first)).await?;
-    Ok(CreatedPage::new(page, Some(lost.into_iter().collect())))
+    let made = db.create_page_with(scope, &new, (writer, &first)).await;
+    // A page that was not made costs nothing. That is how every program begins: it asks what the change would do.
+    if made.as_ref().is_err_and(is_certain) {
+        state.collab().give_back(scope.user_id(), first.bytes());
+    }
+    Ok(CreatedPage::new(made?, Some(lost.into_iter().collect())))
+}
+
+/// Whether nothing was stored for sure.
+fn is_certain(error: &DbError) -> bool {
+    match error {
+        DbError::OutcomeUnknown(_) => false,
+        DbError::Unavailable(_)
+        | DbError::Constraint { .. }
+        | DbError::Refused(_)
+        | DbError::Internal(_) => true,
+    }
 }
 
 /// The first document of a page. It is read again, as whoever opens the page first will do: so a page that
@@ -64,3 +79,7 @@ pub(crate) fn first_document(blocks: &[Block]) -> anyhow::Result<NewBody> {
         snapshot,
     })
 }
+
+#[cfg(test)]
+#[path = "first_tests.rs"]
+mod tests;
