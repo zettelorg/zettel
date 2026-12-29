@@ -68,18 +68,27 @@ after multiple attempts"). That turned pull requests red that had nothing to do 
 The list has everything that the three jobs read: `desktop/`, this workflow, the action that each job begins with, the tasks and the
 versions of the tools (the whole folder `.mise/`), the files of `web/` that the app is built with or compared with,
 `api/openapi.json`, and the files that its tests read. A `.gitattributes` counts in whatever folder it is: it says how git hands out
-the files beside it, line endings among that. Beside the list there is a second one, `IF_MADE`, of what the jobs would read if
-somebody made it: every other place where mise looks for a task or a version, where a task of the same name wins over ours. None of
-those is there today, and a pull request that makes one is tested. `desktop/tooling/tested.test.ts` holds the list against what the
-package reaches for outside of itself: the paths that are written in its files, what goes into its container, and the tasks of the
-jobs. A test there reads a file of the repository through `desktop/tooling/repo.ts`, which gives none that is not on the list.
-`desktop-server` is not among the three: it tests the app with the server and the pages of `web/`, and runs for every pull request.
+the files beside it, line endings among that. And a file of mise counts by how its path begins (`OF_MISE`: `mise`, `.mise`,
+`.config/mise`, `.tool-versions`), since mise looks for a task, a version or a setting in many more places than `.mise/`, and a task
+of the same name in some of them wins over ours: `mise.toml`, `.config/mise/`, `mise-tasks/`, and a `.miserc.toml` that names an
+environment, with the `mise.<name>.toml` that mise then reads. None of those is there today, and a pull request that makes one is
+tested. `desktop/tooling/tested.test.ts` holds the list against what the package reaches for outside of itself: the paths that are
+written in its files, what goes into its container, and the tasks of the jobs. A test there reads a file of the repository through
+`desktop/tooling/repo.ts`, which gives none that is not on the list. `desktop-server` is not among the three: it tests the app with
+the server and the pages of `web/`, and runs for every pull request.
+
+**`changes` does not take its own word for a change to itself.** What makes the answer is the script with the folder that it is in,
+this workflow and its action, and every file of mise (`DECIDES`, beside the list). A pull request that changes one of them could
+make the answer "no", and the tests that would notice are in the jobs that "no" leaves out. So after a "no" the job asks git once
+more, in a step that uses nothing of the repository: `git diff --quiet` of the merge against `main`, for those paths. If one of them
+differs the job fails, the three jobs are skipped for no excuse, and the pull request is red. A true "no" is never about such a
+change, since each of those paths is on the list. `ci:parity` holds every line of the job `changes`, and its task, which is one
+command in one folder ([ratchets.md](ratchets.md#ciparity)).
 
 The `ci` job takes `desktop` for passed when the run is for a pull request **and** `desktop` was skipped **and** `changes` has
 succeeded **and** has said no. Skipped for any other reason, or after a `changes` that failed or said nothing, it is a failure like
 any other, and for `main`, a release and a run by hand a `desktop` that did not run is always one: whatever is merged is tested
-whole, also if a pull request has changed how `changes` answers. `ci:parity` holds the one form in which
-`ci.yaml` may say that, and that `changes` hands on the answer of its one step, which is one task
+whole. `ci:parity` holds the one form in which `ci.yaml` may say that
 ([ratchets.md](ratchets.md#ciparity)). GitHub's own `paths` filter could not do this: it is for a whole
 workflow, and the required check of a workflow that did not run never arrives, so the pull request would wait for ever. Nothing tries
 a job again that got no runner. When that happens to a pull request that does change the app, or on `main`, **Re-run failed jobs** is

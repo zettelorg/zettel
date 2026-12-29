@@ -8,7 +8,8 @@
  *
  * `TESTED` is the one list. `tooling/tested.test.ts` holds it against what this package reaches for outside
  * of itself, and a test of `tooling/` reads a file of the repository through `tooling/repo.ts`, which gives
- * none that is not on it.
+ * none that is not on it. A file of mise counts by how its path begins (`OF_MISE`), and what makes the
+ * answer itself is `DECIDES`.
  */
 import { execFileSync } from "node:child_process";
 
@@ -22,8 +23,6 @@ export const TESTED = [
   // What starts the jobs and says what they run: the workflow and the action that each job begins with.
   ".github/workflows/ci.yaml",
   ".github/actions/setup/",
-  // The tasks, and the versions of Node and pnpm with their checksums.
-  ".mise/",
   // What is built into the app, or packed beside it.
   "LICENSE",
   "web/src/ui/styles/tokens.css",
@@ -41,30 +40,35 @@ export const TESTED = [
 ] as const;
 
 /**
- * Names that the repository does not have, and that the jobs would read if somebody made them: mise takes
- * a task or a tool from more files than the two in `.mise/`, and from some of them before those two.
+ * How the path of a file of mise begins, from the root of the repository. The tasks of the jobs and the
+ * versions of Node and pnpm with their checksums are in `.mise/`, and mise takes a task, a tool or a
+ * setting from many more places, from some of them before those: a pull request that makes one of them
+ * changes what the jobs run.
  *
- * These are the names that mise 2026.11.16 was seen to read in the folder that it is run in, each tried in
- * a folder of its own with a task of the same name in it, and the folders in which mise looks for tasks
- * that are files. A name that a later mise reads and that is not here has to be added: nothing finds that
- * but whoever reads what a new mise brings.
+ * Seen with mise 2026.11.16, each in a folder of its own with a task of the same name in it:
+ * `mise.toml`, `.mise.toml`, their `.local` forms, `mise/`, `.mise/`, `.config/mise.toml`, `.config/mise/`,
+ * `.tool-versions`, the folders of tasks that are files (`mise-tasks/`, `.mise-tasks/`), and the files that
+ * tell mise to read more of them: `.miserc.toml`, `.miserc.local.toml` and `.config/miserc.toml` name an
+ * environment, for which `mise.<name>.toml` and its like are read as well. Every one of these begins in
+ * one of four ways, and so does whatever else is named like them. A file of mise that begins in another
+ * way has to be added: nothing finds that but whoever reads what a new mise brings.
  */
-export const IF_MADE = [
-  "mise/",
-  ".config/mise/",
-  ".config/mise.toml",
-  ".config/mise.local.toml",
-  "mise.toml",
-  ".mise.toml",
-  "mise.local.toml",
-  ".mise.local.toml",
-  ".tool-versions",
-  "mise-tasks/",
-  ".mise-tasks/",
-] as const;
+export const OF_MISE = ["mise", ".mise", ".config/mise", ".tool-versions"] as const;
 
-/** Everything that a change is looked for in. */
-const ALL: readonly string[] = [...TESTED, ...IF_MADE];
+/**
+ * What makes the answer, as git is asked for it (each one a pathspec): this script with what it imports,
+ * the workflow and the action that its jobs begin with, and every file of mise. A "no" for a pull request
+ * that changes one of these is the word of what it changes about itself. The job that asks does not take
+ * it: after this script it asks git itself, with these paths written in the workflow, and fails if one of
+ * them differs (`changes` in ci.yaml; `ci:parity` holds that step, and `tooling/tested.test.ts` that its
+ * paths are these).
+ */
+export const DECIDES: readonly string[] = [
+  "desktop/scripts",
+  ".github/workflows/ci.yaml",
+  ".github/actions/setup",
+  ...OF_MISE.map((begins) => `'${begins}*'`),
+];
 
 /**
  * A file that says how git hands out the files of the folder that it is in: with which ends of line, and
@@ -73,8 +77,9 @@ const ALL: readonly string[] = [...TESTED, ...IF_MADE];
 const HANDS_OUT = ".gitattributes";
 
 /** Whether a change to this file is one that the jobs have to see. */
-export function tested(path: string, list: readonly string[] = ALL): boolean {
+export function tested(path: string, list: readonly string[] = TESTED): boolean {
   if (path === HANDS_OUT || path.endsWith(`/${HANDS_OUT}`)) return true;
+  if (OF_MISE.some((begins) => path.startsWith(begins))) return true;
   return list.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry));
 }
 
@@ -129,7 +134,11 @@ const yes = (why: string): Decision => ({ answer: "yes", why });
  * A list that does not have this file is no list, and ends the step: the tests that hold the list are in
  * the jobs that it would leave out.
  */
-export function decide(run: Run, repository: Repository, list: readonly string[] = ALL): Decision {
+export function decide(
+  run: Run,
+  repository: Repository,
+  list: readonly string[] = TESTED,
+): Decision {
   if (!tested(ITSELF, list)) throw new Error(`the list of what is tested does not have ${ITSELF}`);
   const event = run.GITHUB_EVENT_NAME ?? "";
   if (event !== "pull_request") return yes(`the run is not for a pull request (${event})`);

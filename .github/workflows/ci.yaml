@@ -352,6 +352,14 @@ jobs:
           tools: node
       - id: desktop
         run: mise run ci:desktop:changed
+      # A "no" is the word of the files that make it, and about a pull request that changes one of them it is
+      # the word of that change about itself. So git is asked once more, by nothing of the repository, for
+      # what makes the answer: the script and what is beside it, this workflow and its action, and every file
+      # of mise (`DECIDES` in desktop/scripts/tested.ts). If one of them differs this job fails, the jobs of
+      # the desktop app are skipped for no excuse, and `ci` fails. `ci:parity` holds every line of this job.
+      - name: Refuse a no for a change to what decides it
+        if: steps.desktop.outputs.desktop == 'no'
+        run: git diff --quiet HEAD^1 HEAD -- desktop/scripts .github/workflows/ci.yaml .github/actions/setup 'mise*' '.mise*' '.config/mise*' '.tool-versions*'
 
   # The app of the desktop, on each system that it is for. On Linux the app runs in a container, on a screen
   # that exists in memory only; the runners of macOS and Windows have a screen of their own, which is nobody's.

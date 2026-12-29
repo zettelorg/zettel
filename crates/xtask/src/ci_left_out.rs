@@ -3,9 +3,9 @@
 //! for no other. So the workflow says it in one form, and any other condition on such a job is refused:
 //!
 //! - one job, [`DECIDER`], says of each such job whether it has something to test, in an output that is
-//!   named as the job is: `yes` or `no`. It has no condition itself. That output is what one step says, the
-//!   step is one task ([`asking`]) and nothing else, and no other step has its name ([`wrong_answer`]): a
-//!   workflow that wrote the answer itself would turn the job off, and nothing that still runs would say so;
+//!   named as the job is: `yes` or `no`. It has no condition itself, and all of it is held to the letter
+//!   (`ci_decider`): a workflow that wrote the answer itself would turn the job off, and nothing that
+//!   still runs would say so;
 //! - the job needs [`DECIDER`], and its condition is [`condition`];
 //! - the `ci` job needs [`DECIDER`], and reads the result of the job as [`excuse`] writes it: "success" if
 //!   the run is for a pull request, [`DECIDER`] has succeeded, has said `no`, and the job was skipped, and
@@ -15,10 +15,12 @@
 //!
 //! Whether the task says the right thing is not for this file: the script that it runs has the list of
 //! what the jobs test, and tests of its own (desktop/scripts/tested.ts). Those tests are in the jobs that
-//! it can leave out, which is why a wrong `no` counts for nothing but a pull request.
+//! it can leave out, which is why a wrong `no` counts for nothing but a pull request, and why the decider
+//! itself doubts a `no` about a change to what makes it (`ci_decider`).
 
 use std::collections::BTreeSet;
 
+use crate::ci_decider::{self, Asked};
 use crate::ci_jobs::{self, CI_JOB, Jobs};
 
 /// The job that says which jobs have something to test.
@@ -39,75 +41,6 @@ pub(crate) fn excuse(job: &str) -> String {
          needs.{DECIDER}.outputs.{job} == 'no' && needs.{job}.result == 'skipped' && 'success' || \
          needs.{job}.result"
     )
-}
-
-/// The task by which [`DECIDER`] finds out whether a job has something to test.
-pub(crate) fn asking(job: &str) -> String {
-    format!("ci:{job}:changed")
-}
-
-/// The line by which [`DECIDER`] hands on what its step said of a job.
-fn output(job: &str) -> String {
-    format!("      {job}: ${{{{ steps.{job}.outputs.{job} }}}}")
-}
-
-/// The lines of the `outputs:` of a job.
-fn outputs<'a>(body: &[&'a str]) -> Vec<&'a str> {
-    body.iter()
-        .copied()
-        .skip_while(|line| line.trim_end() != "    outputs:")
-        .skip(1)
-        .take_while(|line| line.starts_with("      "))
-        .collect()
-}
-
-/// Whether the lines from the one that names a step are that step alone, with the one task for `job`.
-fn is_the_step(from: &[&str], job: &str) -> bool {
-    let run = format!("        run: mise run {}", asking(job));
-    let mut rest = from
-        .iter()
-        .skip(1)
-        .filter(|line| !line.trim().is_empty() && !ci_jobs::is_comment(line));
-    // Whatever is further in than the name of the step is of the step: a second command, a setting of it.
-    rest.next().copied() == Some(run.as_str())
-        && rest.next().is_none_or(|line| !line.starts_with("        "))
-}
-
-/// What is wrong with how [`DECIDER`] says whether `job` has something to test.
-fn wrong_answer(job: &str, body: &[&str]) -> Vec<String> {
-    let mut wrong = Vec::new();
-    let wanted = output(job);
-    let said: Vec<&str> = outputs(body)
-        .into_iter()
-        .filter(|line| line.trim_start().starts_with(&format!("{job}:")))
-        .collect();
-    if said != [wanted.as_str()] {
-        wrong.push(format!(
-            "{DECIDER}: its output for `{job}` is the one line `{}`",
-            wanted.trim()
-        ));
-    }
-    let named = format!("id: {job}");
-    let steps: Vec<usize> = body
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| line.trim_start().trim_start_matches("- ") == named)
-        .map(|(at, _)| at)
-        .collect();
-    let alone = match steps.as_slice() {
-        [at] => {
-            body.get(*at) == Some(&format!("      - {named}").as_str())
-                && is_the_step(body.get(*at..).unwrap_or_default(), job)
-        }
-        _ => false,
-    };
-    if !alone {
-        wrong.push(format!(
-            "{DECIDER}: one step is `- {named}`, and it is `run: mise run {}` and nothing else",
-            asking(job)
-        ));
-    }
-    wrong
 }
 
 /// The job that `expression` is the [`excuse`] of. Anything that is not that text to the letter is none.
@@ -141,7 +74,7 @@ fn wrong_job(id: &str, body: &[&str], jobs: &Jobs, publishing: &BTreeSet<String>
         if !needs.contains(DECIDER) {
             wrong.push(format!("{id}: does not need `{DECIDER}`"));
         }
-    } else if id == DECIDER || (jobs.gated.contains(id) && !publishing.contains(id)) {
+    } else if jobs.gated.contains(id) && !publishing.contains(id) {
         wrong.extend(found.iter().map(|line| {
             format!(
                 "{id}: has `{}`, and `{CI_JOB}` fails whenever it does not run",
@@ -153,8 +86,14 @@ fn wrong_job(id: &str, body: &[&str], jobs: &Jobs, publishing: &BTreeSet<String>
 }
 
 /// What is wrong with the jobs that may be left out, and with every other condition on a job with a gate,
-/// as `<job>: <what>`. `publishing` has the jobs that come after the verdict, whose condition is theirs.
-pub(crate) fn wrong(text: &str, jobs: &Jobs, publishing: &BTreeSet<String>) -> Vec<String> {
+/// as `<job>: <what>`. `publishing` has the jobs that come after the verdict, whose condition is theirs,
+/// and `asked` says how each job that may be left out is asked.
+pub(crate) fn wrong(
+    text: &str,
+    jobs: &Jobs,
+    publishing: &BTreeSet<String>,
+    asked: &[Asked],
+) -> Vec<String> {
     let bodies = ci_jobs::job_bodies(text);
     let mut wrong: Vec<String> = bodies
         .iter()
@@ -165,9 +104,7 @@ pub(crate) fn wrong(text: &str, jobs: &Jobs, publishing: &BTreeSet<String>) -> V
         return wrong;
     }
     match bodies.iter().find(|(id, _)| *id == DECIDER) {
-        Some((_, body)) => {
-            wrong.extend(jobs.left_out.iter().flat_map(|job| wrong_answer(job, body)))
-        }
+        Some((_, body)) => wrong.extend(ci_decider::wrong(body, &jobs.left_out, asked)),
         None => wrong.push(format!("{DECIDER}: there is no such job")),
     }
     let needed = jobs
@@ -188,17 +125,26 @@ mod tests {
         items.iter().map(|s| (*s).to_owned()).collect()
     }
 
+    /// How the job `app` of these tests is asked.
+    const ASKED: Asked = Asked {
+        job: "app",
+        dir: "app",
+        run: "node changed.ts",
+        tools: "node",
+        decides: "app/scripts",
+    };
+
     /// A workflow with a job `app` that may be left out. `app` and `ci` are given as their lines.
     fn workflow(app: &str, ci_needs: &str, read: &str) -> String {
         format!(
-            "jobs:\n  changes:\n    outputs:\n      app: ${{{{ steps.app.outputs.app }}}}\n    steps:\n\
-             \x20     - id: app\n        run: mise run ci:app:changed\n  app:\n{app}    steps:\n\
+            "jobs:\n{decider}  app:\n{app}    steps:\n\
              \x20     - run: mise run test\n  ci:\n    needs: {ci_needs}\n    if: always()\n    steps:\n\
              \x20     - env:\n          CHANGES: ${{{{ needs.changes.result }}}}\n\
              \x20         APP: ${{{{ {read} }}}}\n        run: |\n\
              \x20         for result in \"$CHANGES\" \"$APP\"; do\n\
              \x20           if [ \"$result\" != \"success\" ]; then\n              exit 1\n            fi\n\
-             \x20         done\n"
+             \x20         done\n",
+            decider = ci_decider::written(&[ASKED]),
         )
     }
 
@@ -209,7 +155,7 @@ mod tests {
 
     fn found(text: &str) -> Vec<String> {
         let jobs = ci_jobs::read(text, &set(&SETUP));
-        wrong(text, &jobs, &BTreeSet::new())
+        wrong(text, &jobs, &BTreeSet::new(), &[ASKED])
     }
 
     #[test]
@@ -315,8 +261,11 @@ mod tests {
                     \x20     - run: mise run prepare\n  publish:\n    if: github.event_name == 'push'\n\
                     \x20   steps:\n      - run: mise run publish\n  ci:\n    needs: [a]\n";
         let jobs = ci_jobs::read(text, &set(&["prepare"]));
-        assert_eq!(wrong(text, &jobs, &set(&["publish"])), Vec::<String>::new());
-        assert_eq!(wrong(text, &jobs, &BTreeSet::new()).len(), 1);
+        assert_eq!(
+            wrong(text, &jobs, &set(&["publish"]), &[]),
+            Vec::<String>::new()
+        );
+        assert_eq!(wrong(text, &jobs, &BTreeSet::new(), &[]).len(), 1);
     }
 
     #[test]
@@ -326,70 +275,13 @@ mod tests {
             "  changes:\n",
             "  changes:\n    if: github.event_name == 'pull_request'\n",
         );
-        assert_eq!(
-            found(&conditional),
-            [
-                "changes: has `if: github.event_name == 'pull_request'`, and `ci` fails whenever it does not run"
-            ]
-        );
+        assert_eq!(found(&conditional).len(), 1, "{conditional}");
+        assert!(found(&conditional)[0].starts_with("changes: has `if:`, and its keys are"));
 
         let unneeded = workflow(APP, "[app]", &excuse("app"));
         assert_eq!(found(&unneeded), ["ci: does not need `changes`"]);
 
         let missing = text.replace("  changes:\n", "  other:\n");
         assert_eq!(found(&missing), ["changes: there is no such job"]);
-    }
-
-    /// The workflow with other lines in the place of some of the decider's.
-    fn decider(from: &str, to: &str) -> Vec<String> {
-        let text = workflow(APP, NEEDS, &excuse("app"));
-        assert!(text.contains(from), "{from}");
-        found(&text.replacen(from, to, 1))
-    }
-
-    const OUTPUT: &str =
-        "changes: its output for `app` is the one line `app: ${{ steps.app.outputs.app }}`";
-    const STEP: &str = "changes: one step is `- id: app`, and it is `run: mise run ci:app:changed` and nothing else";
-
-    #[test]
-    fn the_decider_hands_on_what_its_one_step_said() {
-        let line = "      app: ${{ steps.app.outputs.app }}\n";
-        for other in [
-            "      app: \"no\"\n".to_owned(),
-            "      app: no\n".to_owned(),
-            "      app: ${{ steps.other.outputs.app }}\n".to_owned(),
-            "      app: ${{ steps.app.outputs.app || 'no' }}\n".to_owned(),
-            "      other: ${{ steps.app.outputs.app }}\n".to_owned(),
-            format!("{line}      app: no\n"),
-            String::new(),
-        ] {
-            assert_eq!(decider(line, &other), [OUTPUT], "{other}");
-        }
-        // An output for something else is its own affair.
-        let more = format!("{line}      web: ${{{{ steps.web.outputs.web }}}}\n");
-        assert_eq!(decider(line, &more), Vec::<String>::new());
-    }
-
-    #[test]
-    fn the_step_of_the_decider_is_one_task_and_no_other_step_has_its_name() {
-        let step = "      - id: app\n        run: mise run ci:app:changed\n";
-        for other in [
-            // Another step writes the answer under that name as well, before or after.
-            format!("{step}      - id: app\n        run: echo app=no >> \"$GITHUB_OUTPUT\"\n"),
-            format!("      - run: echo app=no >> \"$GITHUB_OUTPUT\"\n        id: app\n{step}"),
-            // The step does something else, or something more, or is told where to write.
-            "      - id: app\n        run: echo app=no >> \"$GITHUB_OUTPUT\"\n".to_owned(),
-            "      - id: app\n        run: mise run prepare\n".to_owned(),
-            "      - id: app\n        run: |\n          mise run ci:app:changed\n          echo app=no >> \"$GITHUB_OUTPUT\"\n".to_owned(),
-            format!("{step}        env:\n          GITHUB_OUTPUT: /dev/null\n"),
-            format!("{step}        if: github.event_name == 'push'\n"),
-            "      - id: app\n        if: false\n        run: mise run ci:app:changed\n".to_owned(),
-            "      - run: mise run ci:app:changed\n".to_owned(),
-        ] {
-            assert_eq!(decider(step, &other), [STEP], "{other}");
-        }
-        // A comment and an empty line are no part of a step, and another step may follow.
-        let fine = format!("{step}\n      # Then something else.\n      - run: mise run prepare\n");
-        assert_eq!(decider(step, &fine), Vec::<String>::new());
     }
 }

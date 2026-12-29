@@ -7,15 +7,19 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { IF_MADE, tested, TESTED } from "../scripts/tested.ts";
+import { Folder } from "../scripts/folder.ts";
+import { DECIDES, OF_MISE, tested, TESTED } from "../scripts/tested.ts";
 
 import { fromRepo, job, REPO } from "./repo.ts";
 
 const PACKAGE = "desktop/";
 const WORKFLOW = ".github/workflows/ci.yaml";
 const TASKS = ".mise/config.toml";
+
+// One test here has a repository of its own, and starts git some forty times (`scripts/tested.test.ts`).
+vi.setConfig({ testTimeout: 60_000 });
 
 /** What a path from the root of the repository is: a file or a folder that is there, or nothing. */
 function kind(path: string): "file" | "folder" | "nothing" {
@@ -43,13 +47,15 @@ describe("the list", () => {
     expect(tested(`${PACKAGE}package.json`)).toBe(true);
   });
 
-  it("names what the jobs would read if somebody made it, and none of that is there", () => {
-    expect(new Set([...TESTED, ...IF_MADE]).size).toBe(TESTED.length + IF_MADE.length);
-    for (const entry of IF_MADE) {
-      // One that is there belongs with the others, where a test asks that it stays there.
-      expect(kind(entry), entry).toBe("nothing");
-      expect(tested(entry.endsWith("/") ? `${entry}any` : entry), entry).toBe(true);
-    }
+  it("takes a file of mise by how its path begins, and the repository has such files in .mise/ alone", () => {
+    const likeMise = (folder: string): string[] =>
+      readdirSync(new URL(folder, REPO))
+        .map((name) => `${folder}${name}`)
+        .filter((path) => OF_MISE.some((begins) => path.startsWith(begins)));
+    // What mise reads today. Whatever else begins like these would be read as well, or looks as if.
+    expect(likeMise("")).toEqual([".mise"]);
+    expect(likeMise(".config/")).toEqual([]);
+    for (const begins of OF_MISE) expect(tested(begins), begins).toBe(true);
   });
 
   it("is the only way to a file of the repository for a test of this folder", () => {
@@ -114,14 +120,63 @@ describe("the jobs", () => {
     }
   });
 
-  // What `changes` hands on, its one step and the condition of the jobs are held where every commit is
-  // checked, and not here, in a job that `changes` can leave out: `ci:parity` (crates/xtask/src/ci_left_out.rs).
-  it("are asked for by a job that sees the commit with its parents, and runs the script of this list", () => {
-    const changes = job(workflow, "changes");
-    expect(changes).toContain("          fetch-depth: 2");
-    const lines = task("ci:desktop:changed").split("\n");
-    expect(lines).toContain('dir = "desktop"');
-    expect(lines).toContain('run = "node scripts/changed.ts"');
+  // Every line of the job `changes`, the task that it runs and the condition of the jobs are held where
+  // every commit is checked, and not here, in a job that `changes` can leave out: `ci:parity`
+  // (crates/xtask/src/ci_decider.rs, ci_left_out.rs). What is held here is that the paths which that job
+  // asks git for are the ones that make the answer, which only this package knows.
+  const doubt = /^ {8}run: (?<command>git diff --quiet HEAD\^1 HEAD -- (?<paths>.+))$/m.exec(
+    job(workflow, "changes"),
+  )?.groups;
+
+  it("are left out by a no that git is asked about once more, for everything that makes the answer", () => {
+    expect(doubt?.["paths"]).toBe(DECIDES.join(" "));
+    // Each of them is on the list, so a true answer about a change to one is never "no".
+    for (const path of DECIDES) {
+      const plain = /^'(?<begins>.+)\*'$/.exec(path)?.groups?.["begins"];
+      expect(plain === undefined ? covered(path) : tested(plain), path).toBe(true);
+    }
+    // The script, with what it imports, and the task that runs it.
+    const script = /^run = "node (?<path>\S+)"$/m.exec(task("ci:desktop:changed"))?.groups?.[
+      "path"
+    ];
+    expect(DECIDES).toContain(posix.dirname(`${PACKAGE}${script ?? ""}`));
+    const imported = [...fromRepo(`${PACKAGE}scripts/changed.ts`).matchAll(/from "(\.[^"]+)"/g)];
+    expect(imported.map(([, path]) => path)).toEqual(["./steps.ts", "./tested.ts"]);
+  });
+
+  it("are not left out by a no about a change to something that makes the answer", () => {
+    const [git, ...given] = (doubt?.["command"] ?? "").split(" ").map((word) => {
+      return word.replace(/^'(.*)'$/, "$1");
+    });
+    expect(git).toBe("git");
+    const folder = new Folder();
+    /** How the command ends for a commit that changes this file alone: 1 is "something differs". */
+    const endsFor = (path: string): number | null => {
+      folder.write(path, `${path}\n`);
+      folder.commit(path);
+      return folder.ends(...given);
+    };
+    for (const path of [
+      "desktop/scripts/changed.ts",
+      "desktop/scripts/tested.ts",
+      ".github/workflows/ci.yaml",
+      ".github/actions/setup/action.yml",
+      ".mise/config.toml",
+      ".miserc.toml",
+      "mise.quiet.toml",
+      "mise-tasks/ci/desktop/changed",
+      ".config/miserc.toml",
+      ".tool-versions",
+    ]) {
+      expect(endsFor(path), path).toBe(1);
+    }
+    for (const path of ["docs/notes.md", "web/mise.toml", "desktop/src/app.ts", "promise.toml"]) {
+      expect(endsFor(path), path).toBe(0);
+    }
+    // And for the commit that GitHub checks out for a pull request: the merge, against main.
+    folder.branch((work) => work.write("desktop/scripts/steps.ts", "second\n"));
+    folder.merged();
+    expect(folder.ends(...given)).toBe(1);
   });
 });
 

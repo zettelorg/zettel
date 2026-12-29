@@ -2,7 +2,7 @@
  * A repository of git for a test, as a pull request finds one: a first commit on main, a branch with the
  * work, and the merge of the two that GitHub checks out for a run.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -28,21 +28,26 @@ export class Folder {
     this.commit("first");
   }
 
-  git(...given: string[]): string {
+  get #env(): NodeJS.ProcessEnv {
     const who = { NAME: "Ana", EMAIL: "ana@example.org" };
-    return execFileSync("git", given, {
-      cwd: this.at,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GIT_CONFIG_GLOBAL: this.#settings,
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_AUTHOR_NAME: who.NAME,
-        GIT_AUTHOR_EMAIL: who.EMAIL,
-        GIT_COMMITTER_NAME: who.NAME,
-        GIT_COMMITTER_EMAIL: who.EMAIL,
-      },
-    }).trim();
+    return {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: this.#settings,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: who.NAME,
+      GIT_AUTHOR_EMAIL: who.EMAIL,
+      GIT_COMMITTER_NAME: who.NAME,
+      GIT_COMMITTER_EMAIL: who.EMAIL,
+    };
+  }
+
+  git(...given: string[]): string {
+    return execFileSync("git", given, { cwd: this.at, encoding: "utf8", env: this.#env }).trim();
+  }
+
+  /** The number that git ends with for a command that answers by it, as `diff --quiet` does. */
+  ends(...given: string[]): number | null {
+    return spawnSync("git", given, { cwd: this.at, env: this.#env }).status;
   }
 
   write(path: string, text: string): void {

@@ -24,6 +24,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 
+use crate::ci_decider;
 use crate::ci_jobs::{self, CI_JOB, Jobs};
 use crate::ci_left_out;
 use crate::ci_publish::{self, Publishing};
@@ -167,11 +168,11 @@ fn left_out_section(wrong: &[String]) -> Section {
             "A job with a gate has no `if:`, or `{CI_JOB}` fails for every commit that it does not run for. \
              Only a job that `{decider}` can leave out has one: it needs `{decider}`, its condition is \
              `{condition}`, and `{CI_JOB}` needs `{decider}` and reads the result as \
-             `NAME: ${{{{ {excuse} }}}}`. `{decider}` says it in an output named as the job is, which is what \
-             its one step of that name says, and that step is `run: mise run {asking}` and nothing else \
-             (crates/xtask/src/ci_left_out.rs).",
+             `NAME: ${{{{ {excuse} }}}}` (crates/xtask/src/ci_left_out.rs). `{decider}` itself is held to \
+             the letter: its keys, its outputs, its steps, and its task `{asking}` in {MISE}, which is one \
+             command in one folder (crates/xtask/src/ci_decider.rs).",
             decider = ci_left_out::DECIDER,
-            asking = ci_left_out::asking("<job>"),
+            asking = ci_decider::task("<job>"),
             condition = ci_left_out::condition("<job>").trim(),
             excuse = ci_left_out::excuse("<job>"),
         ),
@@ -290,9 +291,17 @@ fn read_workflow(root: &Path) -> Result<Workflow> {
     let text = repo::read(root, WORKFLOW)?;
     let jobs = ci_jobs::read(&text, &setup_tasks());
     let publishing = ci_publish::read(&text, &publish_tasks(), &setup_tasks());
+    let mise: toml::Table =
+        toml::from_str(&repo::read(root, MISE)?).with_context(|| format!("cannot parse {MISE}"))?;
+    let mut left_out = ci_left_out::wrong(&text, &jobs, &publishing.jobs, ci_decider::ASKED);
+    left_out.extend(
+        ci_decider::wrong_tasks(&mise, &jobs.left_out, ci_decider::ASKED)
+            .into_iter()
+            .map(|wrong| format!("{MISE} {wrong}")),
+    );
     Ok(Workflow {
         tasks: workflow_tasks(&text),
-        left_out: ci_left_out::wrong(&text, &jobs, &publishing.jobs),
+        left_out,
         jobs,
         publishing,
         misplaced: misplaced_workflows(&repo::listed_files(root)?),
