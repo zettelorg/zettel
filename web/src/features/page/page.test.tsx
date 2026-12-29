@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
-import { pause } from "@/test/rest";
+import { holdClock, passes, pause } from "@/test/rest";
 
 import { addressOf, edited, editing, open, P, plan, roadmap, serve, titleField } from "./testing";
 
@@ -105,10 +105,12 @@ describe("typing a title", () => {
     const served = editing();
     await open(addressOf(plan.node), served);
     const field = await titleField();
+    holdClock();
     fireEvent.compositionStart(field);
     fireEvent.change(field, { target: { value: "プラン" } });
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // Longer than a title waits before it is saved.
+    await passes(400);
     expect(served.titles()).toEqual([]);
     expect(field).toHaveValue("プラン");
     fireEvent.compositionEnd(field);

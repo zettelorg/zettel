@@ -40,7 +40,10 @@ test.describe("with answers that the test gives", () => {
     await page.reload();
     await expect(tree(page)).toBeVisible();
     const all = await nodes(page);
-    await answer(page, () => [hit(all.get("Minutes of May")), hit(all.get("Apple pie"))], 700);
+    const release = await holdAnswer(page, () => [
+      hit(all.get("Minutes of May")),
+      hit(all.get("Apple pie")),
+    ]);
 
     await openSwitcher(page);
     await page.keyboard.type("apple");
@@ -48,6 +51,7 @@ test.describe("with answers that the test gives", () => {
     await comeToRest(page);
     const before = await selected(page).boundingBox();
     // The answer arrives: one row below, the page found by its title not again, nothing moved.
+    release();
     await expect(inText(page)).toHaveText([/^Minutes of May/]);
     await expect(selected(page)).toHaveText(/^Apple pie/);
     expect(await selected(page).boundingBox()).toEqual(before);
@@ -60,10 +64,14 @@ test.describe("with answers that the test gives", () => {
     await signIn(page, ana);
     await expect(tree(page)).toBeVisible();
     const all = await nodes(page);
-    await answer(page, () => [hit(all.get("Annual leave")), hit(all.get("Minutes of May"))], 500);
+    const release = await holdAnswer(page, () => [
+      hit(all.get("Annual leave")),
+      hit(all.get("Minutes of May")),
+    ]);
     await openSwitcher(page);
     await page.keyboard.type("vacation");
     await page.keyboard.press("Enter");
+    release();
     await expect(heading(page, "Annual leave")).toBeFocused();
   });
 

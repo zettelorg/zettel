@@ -3,7 +3,7 @@
 //! `ZETTEL_E2E_ROUNDS` says how many times, for a long run by hand. Each round writes something else.
 
 use anyhow::{Context as _, Result, ensure};
-use zettel_e2e::{Settings, Stage, rounds};
+use zettel_e2e::{Rounds, Settings, Stage, rounds};
 use zettel_test_support::TestDb;
 
 use crate::writing::{Fate, Writer, everybody_writes};
@@ -22,7 +22,7 @@ const SECRET_KEY: &str = "9d2c5b7e1f4a60833ce8a1d47b06f5923ad1c4e87f0b6952d3e8a7
 /// A public link whose address is not stored with it, on a server that keeps addresses.
 const WITHOUT_ADDRESS: &str = "SELECT id::text FROM public_links WHERE address_sealed IS NULL";
 
-async fn is_killed(rounds: Vec<u32>) -> Result<()> {
+async fn is_killed(rounds: Rounds) -> Result<()> {
     let db = TestDb::new().await?;
     // With a key, so that the address of every public link that the writers make is stored as well.
     let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", SECRET_KEY);

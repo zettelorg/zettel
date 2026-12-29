@@ -6,6 +6,8 @@ import {
   type Cut,
   type Shape,
 } from "../../src/lib/app-icon/drawing.ts";
+import { desktopFiles } from "./desktop.ts";
+import { icns } from "./icns.ts";
 import { paint, type Colours, type Picture, type Rgb } from "./paint.ts";
 import { ico, png } from "./png.ts";
 
@@ -56,6 +58,7 @@ export type Made = { path: string } & (
   | { kind: "svg"; text: string }
   | { kind: "png"; picture: Picture }
   | { kind: "ico"; pictures: Picture[] }
+  | { kind: "icns"; pictures: Picture[] }
 );
 
 /**
@@ -91,6 +94,7 @@ export function made(tokens: string): Made[] {
     { path: "crates/server/src/docs/favicon-32x32.png", kind: "png", picture: rounded(full, 32) },
     // What an AI client shows next to the name of the server.
     { path: "crates/mcp/src/icon-64x64.png", kind: "png", picture: rounded(full, 64) },
+    ...desktopFiles(colours),
   ];
 }
 
@@ -103,5 +107,7 @@ export function bytesOf(file: Made): Buffer {
       return png(file.picture);
     case "ico":
       return ico(file.pictures);
+    case "icns":
+      return icns(file.pictures);
   }
 }

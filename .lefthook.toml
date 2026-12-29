@@ -49,6 +49,7 @@ exclude = [
   "Cargo.lock",
   ".mise/mise.lock",
   "web/pnpm-lock.yaml",
+  "desktop/pnpm-lock.yaml",
 ]
 run = "mise x -- oxfmt --no-error-on-unmatched-pattern {staged_files}"
 stage_fixed = true

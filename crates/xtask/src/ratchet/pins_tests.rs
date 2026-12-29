@@ -27,6 +27,10 @@ fn good() -> Pins {
         aborting_profiles: Vec::new(),
         renovate_ages: vec!["3 days".into(), "3 days".into()],
         pnpm_min_age: "4320".into(),
+        desktop_node: vec!["24.19.0".into()],
+        desktop_playwright: vec!["1.60.0".into()],
+        desktop_min_age: "4320".into(),
+        desktop_by_name_alone: Vec::new(),
     }
 }
 
@@ -116,6 +120,28 @@ fn playwright_images_cases() {
         vec!["1.60.0", "1.61.0", "1.62.0", "latest"]
     );
     assert!(playwright_images("FROM node:24\n").is_empty());
+}
+
+#[test]
+fn images_by_name_alone_cases() {
+    let digest = "a".repeat(64);
+    let text = format!(
+        "# FROM node:1\nFROM node:24-slim@sha256:{digest} AS node\nFROM node AS second\n\
+         from --platform=linux/amd64 ghcr.io/example/tool:1.2.3 as tool\nFROM scratch AS empty\n\
+         FROM tool\nFROM node:24@sha256:abc\nFROM node:24@sha256:{}\n\
+         FROM example.org:5000/a/b@sha256:{digest}\nFROM node:${{NODE_VERSION}}-slim\n",
+        "A".repeat(64)
+    );
+    assert_eq!(
+        images_by_name_alone(&text),
+        vec![
+            "ghcr.io/example/tool:1.2.3".to_owned(),
+            "node:24@sha256:abc".to_owned(),
+            format!("node:24@sha256:{}", "A".repeat(64)),
+            "node:${NODE_VERSION}-slim".to_owned(),
+        ]
+    );
+    assert!(images_by_name_alone("RUN echo FROM node:24\n").is_empty());
 }
 
 #[test]
@@ -284,11 +310,13 @@ fn every_mismatch_is_reported() {
         ("rust pin", |p| p.locked_rust.push("1.97.0".into())),
         ("rust pin", |p| p.cargo_rust_version = "1.98".into()),
         ("node pin", |p| p.docker_node[1] = "22.0.0".into()),
+        ("node pin", |p| p.desktop_node[0] = "26.15.1".into()),
         ("node engine", |p| p.engines_node = ">=25.0.0".into()),
         ("node engine", |p| p.engines_node = "^24".into()),
         ("node engine", |p| {
             p.mise_node = "lts".into();
             p.docker_node = vec!["lts".into()];
+            p.desktop_node = vec!["lts".into()];
         }),
         ("pnpm pin", |p| p.package_manager = "pnpm@10.0.0".into()),
         ("pnpm pin", |p| p.package_manager = "npm@10.0.0".into()),
@@ -299,6 +327,9 @@ fn every_mismatch_is_reported() {
         ("playwright pin", |p| p.npm_playwright = "^1.60.0".into()),
         ("playwright pin", |p| {
             p.docker_playwright.push("1.59.0".into());
+        }),
+        ("playwright pin", |p| {
+            p.desktop_playwright[0] = "1.61.0".into();
         }),
         ("postgres pin", |p| p.test_postgres = "19-alpine".into()),
         ("postgres pin", |p| p.mise_postgres.push("18".into())),
@@ -312,6 +343,11 @@ fn every_mismatch_is_reported() {
         ("soak", |p| p.renovate_ages[1] = "1 day".into()),
         ("soak", |p| p.renovate_ages[0] = "3d".into()),
         ("soak", |p| p.pnpm_min_age = "three days".into()),
+        ("soak", |p| p.desktop_min_age = "1440".into()),
+        ("soak", |p| p.desktop_min_age = "3 days".into()),
+        ("digest", |p| {
+            p.desktop_by_name_alone.push("node:24-slim".into());
+        }),
     ];
     for (want, mutate) in cases {
         let mut pins = good();

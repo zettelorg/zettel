@@ -112,7 +112,12 @@ async fn end_with_its_workspace(place: Place) -> Result<()> {
     };
     // Whoever deletes waits for the step that is under way.
     let go_on = async {
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        match place {
+            // There it waits for a lock of the database.
+            Place::InTheAnalysis => stage.db.until_waiting(1).await?,
+            // Here it waits for its turn inside the server, which nobody sees from outside.
+            Place::BetweenPages => tokio::time::sleep(Duration::from_millis(200)).await,
+        }
         gate::open(&stage).await
     };
     let (deleted, gone_on) = tokio::join!(delete, go_on);

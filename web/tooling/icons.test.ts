@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { coloursOf, made, type Made } from "../scripts/icons/files.ts";
+import { icns, inIcns, unicns } from "../scripts/icons/icns.ts";
 import { paint, type Picture } from "../scripts/icons/paint.ts";
 import { ico, pixelsOf, png, unico, unpng } from "../scripts/icons/png.ts";
 import { full, small, type Cut } from "../src/lib/app-icon/drawing.ts";
@@ -26,14 +27,30 @@ const SOCIAL_TOLERANCE = 0.3;
 
 /** The pictures in a file as it is in the repository. */
 function picturesOf(file: Made): Picture[] {
-  if (file.kind === "png") return [unpng(bytes(file.path))];
-  return file.kind === "ico" ? unico(bytes(file.path)) : [];
+  switch (file.kind) {
+    case "svg":
+      return [];
+    case "png":
+      return [unpng(bytes(file.path))];
+    case "ico":
+      return unico(bytes(file.path));
+    case "icns":
+      return unicns(bytes(file.path));
+  }
 }
 
 /** The pictures that the drawing makes for a file. */
 function drawn(file: Made): Picture[] {
-  if (file.kind === "png") return [file.picture];
-  return file.kind === "ico" ? file.pictures : [];
+  switch (file.kind) {
+    case "svg":
+      return [];
+    case "png":
+      return [file.picture];
+    case "ico":
+      return file.pictures;
+    case "icns":
+      return inIcns(file.pictures);
+  }
 }
 
 /** One pixel as `r,g,b,a`. */
@@ -69,10 +86,20 @@ describe("the files of the icon", () => {
     }
   });
 
-  it.each(files.filter(({ path }) => /-\d+(?:x\d+)?\.png$/.test(path)))(
+  it("has no picture for the app of the desktop that is made by hand", () => {
+    const pictures = readdirSync(new URL("desktop/build", root), { recursive: true })
+      .map((name) => String(name).replaceAll("\\", "/"))
+      .filter((name) => /\.(?:svg|png|ico|icns)$/.test(name));
+    expect(pictures.length).toBeGreaterThan(0);
+    for (const name of pictures) {
+      expect(fileAt(`desktop/build/${name}`), name).toBeDefined();
+    }
+  });
+
+  it.each(files.filter(({ path }) => /[-/]\d+(?:x\d+)?\.png$/.test(path)))(
     "has in $path the size that its name says",
     (file) => {
-      const named = /-(\d+)(?:x\d+)?\.png$/.exec(file.path)?.[1];
+      const named = /[-/](\d+)(?:x\d+)?\.png$/.exec(file.path)?.[1];
       expect(picturesOf(file).map(({ side }) => String(side))).toEqual([named]);
     },
   );
@@ -90,6 +117,18 @@ describe("the files of the icon", () => {
     const picture = paint(full, "rounded", 32, colours);
     expect(same(unpng(png(picture)), picture)).toBe(true);
     expect(unico(ico([picture, picture])).every((read) => same(read, picture))).toBe(true);
+    // A picture of 256 pixels has its side written as 0, and one of more has no place.
+    const widest = paint(full, "rounded", 256, colours);
+    expect(unico(ico([widest])).map(({ side }) => side)).toEqual([256]);
+    expect(() => ico([paint(full, "rounded", 257, colours)])).toThrow("257");
+    const apple = made(tokens).find((file) => file.kind === "icns");
+    if (apple?.kind !== "icns") throw new Error("no icon for Apple's systems");
+    const written = icns(apple.pictures);
+    expect(unicns(written).map(({ side }) => side)).toEqual(
+      inIcns(apple.pictures).map(({ side }) => side),
+    );
+    expect(() => unicns(written.subarray(0, written.length - 1))).toThrow("not an icon file");
+    expect(() => icns([picture])).toThrow("no picture of 128 pixels");
     const damaged = png(picture);
     damaged.writeUInt8(damaged.readUInt8(40) ^ 1, 40);
     expect(() => unpng(damaged)).toThrow("damaged");

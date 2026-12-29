@@ -24,7 +24,7 @@ sha2 = { workspace = true }
 sqlx = { workspace = true }
 testcontainers-modules = { workspace = true }
 # `test-util` for `passes`, which moves the clock that a test has stopped.
-tokio = { workspace = true, features = ["time", "io-util", "net", "process", "test-util"] }
+tokio = { workspace = true, features = ["time", "io-util", "net", "process", "sync", "test-util"] }
 tokio-tungstenite = { workspace = true }
 zettel-api = { workspace = true }
 zettel-collab = { workspace = true }

@@ -8,6 +8,7 @@ import { signOutOwed } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { aPerson, signedIn } from "@/test/people";
 import { freshQueryClient } from "@/test/render-app";
+import { settle } from "@/test/rest";
 
 import { claimBrowser } from "./erase";
 import { queryClient } from "./query-client";
@@ -79,8 +80,8 @@ describe("the note that the server has not heard of a sign-out", () => {
       });
       const signedOut = signOut();
       await waitFor(() => expect(api.calls("POST /api/auth/logout")).toHaveLength(1));
-      // As long as an announcement takes to arrive.
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      // An announcement would have arrived by now.
+      await settle();
       expect(order).toEqual([]);
       order.push("the server");
       answer(null);

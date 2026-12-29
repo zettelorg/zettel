@@ -63,14 +63,13 @@ export function door() {
   return { opened, open };
 }
 
-/** Answers every search of this page with `hits`, after `wait` milliseconds, and keeps what was asked. */
-export async function answer(page: Page, hits: (asked: unknown) => unknown[], wait = 0) {
+/** Answers every search of this page with `hits`, and keeps what was asked. */
+export async function answer(page: Page, hits: (asked: unknown) => unknown[]) {
   const asked: unknown[] = [];
   await page.unroute(SEARCH);
   await page.route(SEARCH, async (route) => {
     const sent: unknown = route.request().postDataJSON();
     asked.push(sent);
-    await new Promise((resolve) => setTimeout(resolve, wait));
     await route.fulfill({
       json: { hits: hits(sent), read_as: [], index: { index: "ready" }, next: null },
     });

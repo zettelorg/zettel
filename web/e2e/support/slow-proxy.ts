@@ -13,9 +13,9 @@ import { ORIGIN } from "./app.ts";
 /**
  * A line between the browser and the server on which answers can be late: a proxy in the test's
  * own process. A page opened at its `origin` talks to the server under test through it, and the
- * answer to a request that `hold` names stays on its way for as long as the test says, as on a
- * slow line. What the server did, it did at once; the browser hears of it later, or never, if it
- * has given the request up by then.
+ * answer to a request that `hold` names stays on its way until the test lets it go, as on a slow
+ * line. What the server did, it did at once; the browser hears of it later, or never, if it has
+ * given the request up by then.
  *
  * It can also break: the connection of a request that `cut` names ends once the server has done what it
  * asks for, and nothing of the answer arrives.
@@ -27,10 +27,12 @@ export interface SlowProxy {
   /** Where a browser finds the server through this proxy. */
   origin: string;
   /**
-   * Holds the answers to `POST path` for `ms` from now on, the next `count` of them. A new call
-   * for the same path replaces the rule; answers that are held already stay held.
+   * Holds the answers to `POST path` from now on, the next `count` of them, until `letGo`. A new
+   * call for the same path replaces the rule; answers that are held already stay held.
    */
-  hold: (path: string, ms: number, count?: number) => void;
+  hold: (path: string, count?: number) => void;
+  /** Passes on every answer that is held, and holds none from now on. */
+  letGo: () => void;
   /** Breaks the connection of the next request that changes something, to an address that ends with `path`. */
   cut: (path: string) => void;
   /** From now on a page whose address begins with `path` comes without the headers that lock it. */
@@ -66,43 +68,54 @@ function asText(request: IncomingMessage, headers: IncomingHttpHeaders): string 
 
 /** The answers that are held right now, and whoever waits for there to be none. */
 class Held {
-  #count = 0;
+  /** How to pass each of them on. */
+  readonly #held = new Set<() => void>();
   #waiting: (() => void)[] = [];
 
-  count = (): number => this.#count;
+  count = (): number => this.#held.size;
 
-  add(): void {
-    this.#count += 1;
+  add(pass: () => void): void {
+    this.#held.add(pass);
   }
 
-  done(): void {
-    this.#count -= 1;
-    if (this.#count > 0) return;
+  /** It was passed on, or its request was given up. */
+  done(pass: () => void): void {
+    this.#held.delete(pass);
+    if (this.#held.size > 0) return;
     for (const tell of this.#waiting.splice(0)) tell();
   }
 
+  letGo = (): void => {
+    for (const pass of [...this.#held]) pass();
+  };
+
   quiet = (): Promise<void> =>
-    this.#count === 0
+    this.#held.size === 0
       ? Promise.resolve()
       : new Promise<void>((resolve) => {
           this.#waiting.push(resolve);
         });
 }
 
-/** Which answers are held, and for how long. */
+/** Which answers are held: how many more, by the path they answer. */
 class Rules {
-  readonly #rules = new Map<string, { ms: number; left: number }>();
+  readonly #left = new Map<string, number>();
 
-  hold = (path: string, ms: number, count = Infinity): void => {
-    this.#rules.set(path, { ms, left: count });
+  hold = (path: string, count = Infinity): void => {
+    this.#left.set(path, count);
   };
 
-  /** How long the answer to this request is held. Asking uses the rule up by one. */
-  waitFor(request: IncomingMessage): number {
-    const rule = request.method === "POST" ? this.#rules.get(request.url ?? "") : undefined;
-    if (rule === undefined || rule.left <= 0) return 0;
-    rule.left -= 1;
-    return rule.ms;
+  none = (): void => {
+    this.#left.clear();
+  };
+
+  /** Whether the answer to this request is held. Asking uses the rule up by one. */
+  holds(request: IncomingMessage): boolean {
+    const path = request.url ?? "";
+    const left = request.method === "POST" ? (this.#left.get(path) ?? 0) : 0;
+    if (left <= 0) return false;
+    this.#left.set(path, left - 1);
+    return true;
   }
 }
 
@@ -155,11 +168,14 @@ class Unlocked {
   }
 }
 
-/** Passes the server's answer on to the browser, after `wait`, unless the browser has gone by then. */
+/**
+ * Passes the server's answer on to the browser: at once, or when the test lets it go if it `waits`,
+ * unless the browser has gone by then.
+ */
 function passOn(
   answer: IncomingMessage,
   response: ServerResponse,
-  wait: number,
+  waits: boolean,
   held: Held,
   headers: IncomingHttpHeaders,
 ): void {
@@ -167,22 +183,26 @@ function passOn(
     response.writeHead(answer.statusCode ?? 502, headers);
     answer.pipe(response);
   };
-  if (wait === 0) {
+  if (!waits) {
     pass();
     return;
   }
-  held.add();
+  // The browser gave the request up before the server answered: nobody waits for this one.
+  if (response.destroyed) {
+    answer.resume();
+    return;
+  }
   // The browser has given the request up: its answer is nobody's any more.
   const givenUp = () => {
-    clearTimeout(timer);
     answer.resume();
-    held.done();
+    held.done(late);
   };
-  const timer = setTimeout(() => {
+  const late = () => {
     response.off("close", givenUp);
     pass();
-    held.done();
-  }, wait);
+    held.done(late);
+  };
+  held.add(late);
   response.once("close", givenUp);
 }
 
@@ -219,7 +239,7 @@ export async function slowProxy(): Promise<SlowProxy> {
   };
 
   const proxy = createServer((request, response) => {
-    const wait = rules.waitFor(request);
+    const waits = rules.holds(request);
     const isCut = breaks.note(request);
     const sent = ask(
       {
@@ -232,7 +252,13 @@ export async function slowProxy(): Promise<SlowProxy> {
       (answer) => {
         if (isCut) request.socket.destroy();
         else
-          passOn(answer, response, wait, held, unlocked.headersOf(request, answer.headers, origin));
+          passOn(
+            answer,
+            response,
+            waits,
+            held,
+            unlocked.headersOf(request, answer.headers, origin),
+          );
       },
     );
     sent.on("error", () => response.destroy());
@@ -250,6 +276,10 @@ export async function slowProxy(): Promise<SlowProxy> {
   return {
     origin,
     hold: rules.hold,
+    letGo: () => {
+      rules.none();
+      held.letGo();
+    },
     cut: breaks.cut,
     unlock: unlocked.unlock,
     times: breaks.times,

@@ -1,0 +1,11 @@
+# The same waiting time as in web/pnpm-workspace.yaml and .renovaterc.json5: nothing that has been public for
+# less than 3 days (4320 minutes) is installed. `cargo xtask ratchet pins` compares the three.
+minimumReleaseAge: 4320
+
+# No package runs a script of its own when it is installed. Electron's would fetch the program itself: the
+# tasks that start or package the app fetch it (scripts/electron.ts, scripts/packaging.ts), with the checksums that the package
+# of npm brings along, so that a job which only reads the code does not download it.
+allowBuilds:
+  electron: false
+  electron-winstaller: false
+  esbuild: false

@@ -54,16 +54,13 @@ impl Hooks {
     }
 }
 
-/// Holds a table for as long as the group of workspace A is not called `done`, but not for ever.
+/// Holds a table until the door of the test opens.
 macro_rules! hold {
     ($table:literal) => {
         concat!(
             "DO $$ BEGIN LOCK TABLE ",
             $table,
-            "; FOR waited IN 1..1000 LOOP
-                 EXIT WHEN EXISTS (SELECT 1 FROM groups WHERE name = 'done');
-                 PERFORM pg_sleep(0.01);
-               END LOOP; END $$"
+            "; PERFORM wait_at_door(); END $$"
         )
     };
 }
@@ -173,8 +170,9 @@ impl Rig {
             "sessions" => hold!("sessions"),
             other => anyhow::bail!("nobody locks {other} yet"),
         };
+        self.test_db.shut_door().await?;
         let work = async {
-            self.until_locks(table, "true", 1).await?;
+            self.test_db.until_at_door(1).await?;
             work.await
         };
         let (_, done) = tokio::try_join!(self.test_db.run(hold, &[]), work)?;
@@ -182,8 +180,7 @@ impl Rig {
     }
 
     async fn release(&self) -> Result<()> {
-        let release = "UPDATE groups SET name = 'done' WHERE id = $1::uuid";
-        self.change(release, &[self.world.a.group.0]).await
+        self.test_db.open_door().await
     }
 
     /// How many transactions hold (`granted` is "true") or want a lock on a table that keeps others out,

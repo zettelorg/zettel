@@ -7,10 +7,11 @@
 # Merging it is the release: the run of this workflow for that merge puts the tag 1.2.3 on the commit and writes
 # the release on GitHub, and the tag starts ci.yaml, which publishes the image and the chart after its gates.
 #
-# This is the one workflow with a secret: the key of a GitHub App. Whatever a run does with GitHub's own token
-# starts no other workflow, so the pull request would get no checks and the tag would publish nothing. The key
-# is in the environment `release`, which GitHub gives to a job of main and to no other branch, so neither a pull
-# request nor a branch that somebody pushes with a workflow of its own can get at it.
+# This workflow has a secret: the key of a GitHub App. The only other one with secrets is desktop-release.yaml,
+# whose secrets are Apple's and in another environment, so that no job can read both. Whatever a run does with
+# GitHub's own token starts no other workflow, so the pull request would get no checks and the tag would publish
+# nothing. The key is in the environment `release`, which GitHub gives to a job of main and to no other branch,
+# so neither a pull request nor a branch that somebody pushes with a workflow of its own can get at it.
 name: Release Please
 
 on:

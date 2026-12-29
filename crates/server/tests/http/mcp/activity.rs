@@ -1,7 +1,5 @@
 //! What programs changed, for the person whose tokens they have, whichever way they came.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
@@ -295,6 +293,7 @@ async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
     let (a, admin) = (&scene.world.a, &scene.world.a.admin);
     let token = a.api_token(&scene.db, admin, TokenScope::Admin).await?;
     let role = uri(a, &format!("/members/{}", admin.id.0));
+    let app = App::apart(&scene.db).await?;
     for (method, uri, body) in [
         (Method::POST, uri(a, "/groups"), json!({ "name": "Cooks" })),
         (Method::PATCH, role, json!({ "role": "member" })),
@@ -302,7 +301,7 @@ async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
         let key = ChangeKey::generate();
         let bearer = format!("Bearer {token}");
         let send = || {
-            let call = scene.app.call(method.clone(), &uri).key(key);
+            let call = app.call(method.clone(), &uri).key(key);
             let call = call.header(header::AUTHORIZATION, bearer.clone());
             call.json(body.to_string()).send()
         };
@@ -311,18 +310,10 @@ async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
         let second = send().await?;
         assert_eq!(second.refused_as()?, (409, ApiErrorCode::AlreadyDone));
     }
-    // What is written after an answer is written in no order, so a line of the second could come last.
-    let mut lines = until_seen("both changes have their line", async || {
-        let lines = scene.activity(admin).await?;
-        Ok(if lines.len() == 2 {
-            Seen::Yes(lines)
-        } else {
-            Seen::NotYet(format!("{lines:?}"))
-        })
-    })
-    .await?;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    lines = scene.activity(admin).await.unwrap_or(lines);
+    // What is written after an answer is written in no order, so a line of the second could come last: all
+    // of it is written when that server has come to rest.
+    app.settled().await;
+    let lines = scene.activity(admin).await?;
     let found: Vec<_> = lines
         .iter()
         .map(|it| (it.operation.as_str(), it.outcome))
@@ -363,39 +354,37 @@ async fn what_cannot_be_written_down_does_not_happen() -> Result<()> {
     scene.db.close().await
 }
 
-/// Calls `trash_page` while every change in a workspace has to wait, and leaves once it is waiting.
+/// Nobody but the one who asks does anything in the database.
+const AT_REST: &str = "SELECT 'yes' WHERE NOT EXISTS (
+                         SELECT 1 FROM pg_stat_activity
+                          WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle')";
+
+/// Calls `trash_page` while every change in a workspace has to wait, leaves once it is waiting, and comes back
+/// when whatever it has left behind in the database is over.
 async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Result<()> {
-    let hold = "DO $$ BEGIN
-                  PERFORM 1 FROM workspaces FOR UPDATE;
-                  WHILE NOT EXISTS (SELECT FROM pg_class WHERE relname = 'has_left') LOOP
-                    PERFORM pg_sleep(0.01);
-                  END LOOP;
-                END $$";
-    let holds = "SELECT pid::text FROM pg_stat_activity
-                  WHERE datname = current_database() AND wait_event = 'PgSleep'";
-    let waits = "SELECT pid::text FROM pg_stat_activity
-                  WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    let hold = "DO $$ BEGIN PERFORM 1 FROM workspaces FOR UPDATE; PERFORM wait_at_door(); END $$";
+    scene.db.shut_door().await?;
+    let holding = async {
+        scene.db.run(hold, &[]).await?;
+        anyhow::Ok(())
+    };
     let leaves = async {
-        some(&scene.db, holds).await?;
+        scene.db.until_at_door(1).await?;
         tokio::select! {
             told = assistant.call("trash_page", page) => anyhow::bail!("it did not wait: {told:?}"),
-            waiting = some(&scene.db, waits) => waiting?,
+            waiting = scene.db.until_waiting(1) => waiting?,
         }
         // Dropped by now, as when a client closes its connection.
-        scene.db.run("CREATE TABLE has_left ()", &[]).await
+        scene.db.open_door().await
     };
-    tokio::try_join!(scene.db.run(hold, &[]), leaves)?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    tokio::try_join!(holding, leaves)?;
+    // What waited for the lock has it now, and goes on or gives up.
+    until_found(&scene.db, AT_REST).await?;
     let trashed = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NOT NULL";
     let child = scene.pages.child.0.to_string();
     let trashed = scene.db.texts(trashed, &[&child]).await?;
     assert_eq!(trashed, [], "it was done all the same");
     Ok(())
-}
-
-/// Returns once the question finds something, however slow the machine is.
-async fn some(db: &TestDb, question: &'static str) -> Result<()> {
-    until_found(db, question).await
 }
 
 /// A client that leaves half way has the line, and nobody says what became of it.
