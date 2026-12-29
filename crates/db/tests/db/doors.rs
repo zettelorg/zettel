@@ -8,18 +8,21 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
-/// The files of this crate without their tests, by their path in `src/`.
-pub(crate) fn sources() -> Result<Vec<(String, String)>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut open = vec![root.clone()];
+/// The files of Rust below `root` without their tests, by their path below `named_from`. One is left out only
+/// if it is certainly a test: one more that is read is a test that fails, one fewer is a rule with a hole.
+fn sources_below(root: &Path, named_from: &Path) -> Result<Vec<(String, String)>> {
+    let mut open = vec![root.to_path_buf()];
     let mut found = Vec::new();
     while let Some(at) = open.pop() {
         for entry in fs::read_dir(&at)? {
             let path = entry?.path();
-            let name = path.strip_prefix(&root)?.to_string_lossy().into_owned();
+            let name = path
+                .strip_prefix(named_from)?
+                .to_string_lossy()
+                .into_owned();
             if path.is_dir() {
                 open.push(path);
-            } else if !name.ends_with("tests.rs") {
+            } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
                 let text = fs::read_to_string(&path).with_context(|| name.clone())?;
                 let code = text.split("\nmod tests {").next().unwrap_or_default();
                 let code = code
@@ -29,7 +32,31 @@ pub(crate) fn sources() -> Result<Vec<(String, String)>> {
             }
         }
     }
+    Ok(found)
+}
+
+/// The files of this crate without their tests, by their path in `src/`.
+pub(crate) fn sources() -> Result<Vec<(String, String)>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let found = sources_below(&root, &root)?;
     assert!(found.len() > 60, "too few files: {}", found.len());
+    Ok(found)
+}
+
+/// The same of every crate, by their path in `crates/`. The tests of a crate that are beside its `src/` are
+/// not among them.
+pub(crate) fn sources_of_all() -> Result<Vec<(String, String)>> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .context("a crate is in a folder")?;
+    let mut found = Vec::new();
+    for entry in fs::read_dir(crates)? {
+        let src = entry?.path().join("src");
+        if src.is_dir() {
+            found.extend(sources_below(&src, crates)?);
+        }
+    }
+    assert!(found.len() > 600, "too few files: {}", found.len());
     Ok(found)
 }
 

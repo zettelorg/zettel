@@ -46,9 +46,17 @@ mod read;
 #[cfg(test)]
 mod replace;
 #[cfg(test)]
+mod shown_links;
+#[cfg(test)]
+mod shown_links_lines;
+#[cfg(test)]
+mod shown_links_markdown;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod text;
+#[cfg(test)]
+mod tidy;
 #[cfg(test)]
 mod weight;
 #[cfg(test)]

@@ -153,7 +153,7 @@ pub(super) fn spotify(link: &Url) -> Option<String> {
 }
 
 /// Links of every form, and some that only look like one.
-pub(super) const EXAMPLES: [&str; 56] = [
+pub(super) const EXAMPLES: [&str; 60] = [
     "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
     "http://youtube.com/watch?list=x&v=aqz-KE-bpKQ&t=90",
     "https://m.youtube.com/watch?v=aqz-KE-bpKQ&t=1h2m3s",
@@ -168,6 +168,7 @@ pub(super) const EXAMPLES: [&str; 56] = [
     "https://www.youtube.com/watch",
     "https://www.youtube.com/watch?v=short",
     "https://www.youtube.com/watch?v=aqz-KE-bpK%2F",
+    "https://www.youtube.com/watch?v=aqz-KE-bpKQ%3Fautoplay%3D1%26list%3Dx",
     "https://www.youtube.com/watch?v=aqz-KE-bpK\"",
     "https://www.youtube.com/@somebody",
     "https://www.youtube.com.example.org/watch?v=aqz-KE-bpKQ",
@@ -187,6 +188,11 @@ pub(super) const EXAMPLES: [&str; 56] = [
     "https://www.openstreetmap.org/?mlat=52.3702&mlon=4.8952#map=15/52.3702/4.8952&layers=T",
     "https://www.openstreetmap.org/#map=19/-84.9999/179.9999",
     "https://www.openstreetmap.org/?mlat=x&mlon=4#map=15/52.3702/4.8952",
+    // What the browser's own code has to write as this does: a number that lies between two, a zero below
+    // nothing, and a part of a step.
+    "https://www.openstreetmap.org/?mlat=0.015625&mlon=0.046875#map=15/52.3702/4.8952",
+    "https://www.openstreetmap.org/?mlat=-0&mlon=-0.000001#map=3/-0/0",
+    "https://www.openstreetmap.org/#map=15.5/52.3702/4.8952",
     "https://www.openstreetmap.org/#map=25/52.3702/4.8952",
     "https://www.openstreetmap.org/#map=15/95/4.8952",
     "https://www.openstreetmap.org/#map=15/nan/4.8952",

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
 
-use crate::doors::sources;
+use crate::doors::{sources, sources_of_all};
 
 /// How a statement names one of the two tables.
 const TABLES: [&str; 6] = [
@@ -84,5 +84,22 @@ fn one_function_writes_a_comment_and_makes_its_id() -> Result<()> {
     }
     assert_eq!(writers, ["comments/write.rs"]);
     assert_eq!(makers, ["comments/write.rs"]);
+    Ok(())
+}
+
+/// **A server has the clock of its machine.** `Db::with_clock` is for a test that needs a clock which is
+/// wrong, and what a handle with such a clock writes is in an order all the same. No source of any crate names
+/// it but the one that declares it, and none makes a `Clock`: only the tests beside the sources do.
+#[test]
+fn only_a_test_gives_a_server_another_clock() -> Result<()> {
+    let mut named = Vec::new();
+    for (name, code) in sources_of_all()? {
+        assert!(!code.contains("Clock::new("), "{name}");
+        named.extend(std::iter::repeat_n(
+            name,
+            code.matches("with_clock").count(),
+        ));
+    }
+    assert_eq!(named, ["db/src/lib.rs"]);
     Ok(())
 }

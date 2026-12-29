@@ -76,6 +76,7 @@ use zettel_api::PublicLinksSwitch;
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
+use crate::previews::StoredPreviews;
 use crate::public::Opened;
 use crate::queue::Queue;
 use crate::removal::Removals;
@@ -111,6 +112,8 @@ pub struct Db {
     opened: Opened,
     /// Whether they open anything on this server, whatever the workspaces say.
     public_links: PublicLinksSwitch,
+    /// Whether anybody is shown what was found behind a link.
+    stored_previews: StoredPreviews,
     told: Told,
     new_workspaces: NewWorkspaceRules,
     /// What time it is for the ids of comments.
@@ -143,6 +146,7 @@ impl Db {
             last_used: LastUsed::default(),
             opened: Opened::default(),
             public_links: PublicLinksSwitch::On,
+            stored_previews: StoredPreviews::Shown,
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
             clock: Clock::default(),
@@ -163,6 +167,16 @@ impl Db {
     #[must_use]
     pub fn with_clock(self, clock: Clock) -> Self {
         Self { clock, ..self }
+    }
+
+    /// The same handle for a server that shows the previews of links that are stored, or shows them to nobody.
+    /// Hidden, they are kept.
+    #[must_use]
+    pub fn with_stored_previews(self, stored_previews: StoredPreviews) -> Self {
+        Self {
+            stored_previews,
+            ..self
+        }
     }
 
     /// Asks the database to answer a trivial query. It can take as long as

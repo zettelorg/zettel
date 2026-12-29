@@ -102,7 +102,9 @@ impl List {
             | TextKind::Heading
             | TextKind::Toggle
             | TextKind::Quote
-            | TextKind::Callout => None,
+            | TextKind::Callout
+            | TextKind::LinkPreview
+            | TextKind::Embed => None,
         }
     }
 
@@ -228,6 +230,13 @@ impl Writer<'_, '_> {
             BlockContent::PageLink { page_id } => {
                 let title = self.doc.names.page(*page_id);
                 self.link("page", self.doc.page(*page_id), title);
+                self.below(below);
+            }
+            // Its line as somebody wrote it, and nothing that the other site has: no picture of it, and no frame.
+            BlockContent::LinkPreview { text } | BlockContent::Embed { text } => {
+                self.out.open("p", &[("class", "link")]);
+                line(self.out, self.doc, text);
+                self.out.close("p");
                 self.below(below);
             }
             BlockContent::Table { rows } => {

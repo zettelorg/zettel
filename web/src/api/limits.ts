@@ -5,7 +5,7 @@ import type { WireLimits } from "./types";
  * `tsc` fails on one that is wrong or missing here.
  */
 export const limits = {
-  doc_schema_version: 3,
+  doc_schema_version: 4,
   max_indent: 32,
   update_bytes: 8_388_608,
   document_bytes: 16_777_216,

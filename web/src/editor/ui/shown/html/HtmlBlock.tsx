@@ -1,10 +1,12 @@
 import { AppWindow, Code, MoveVertical, RotateCw } from "lucide-react";
 import { type CSSProperties, useRef } from "react";
+import { flushSync } from "react-dom";
 
 import { MenuItem } from "@/ui";
 
 import { HTML_HEIGHT } from "../../../schema/codeBlock";
 import { useCanEdit } from "../../useCanEdit";
+import { makeWay } from "../embed/pressed";
 import type { ShownProps } from "../Shown";
 import { backToText, showAsCode, ShownHead } from "../ShownHead";
 import { useSettled } from "../useSettled";
@@ -77,14 +79,17 @@ function Actions({ part, shown, reset }: { part: ShownProps; shown: Shown; reset
  * HTML that somebody wrote, shown as a page would show it, but for its scripts: nothing in it runs. It
  * stands in a frame that reaches nothing (`frame.ts`), in a box of ours with a head of ours, whatever
  * it looks like. A button of ours lies over it until the reader presses that: the keyboard is theirs,
- * and goes in only with them.
+ * and goes in only with them. That press makes a card of the player of another site that the page
+ * shows, at once: a frame that runs scripts could take the keyboard from this one, and nothing would
+ * tell the page.
  */
 export function HtmlBlock(part: ShownProps) {
   const { node, editor } = part;
   const room = useRef<HTMLDivElement>(null);
   const html = useSettled(node.textContent, QUIET);
   const onLeave = () => backToText(part);
-  const shown = useFrame(room, { html, onLeave });
+  const onEnter = () => flushSync(() => makeWay(editor));
+  const shown = useFrame(room, { html, onEnter, onLeave });
   const { isIn, isEmpty, enter } = shown;
   const { height, isDragged, reset, handle } = useHeight(part, room, shown.height);
   const mayEdit = useCanEdit(editor);

@@ -4,9 +4,10 @@ use proptest::prelude::*;
 use zettel_api::{Block, BlockContent};
 use zettel_doc::markdown::render;
 
-use crate::generate::{any_blocks, any_markdown, plain_blocks, tidy};
+use crate::generate::{any_blocks, any_markdown, plain_blocks};
 use crate::markdown_support::{names, parse};
 use crate::support::without_ids;
+use crate::tidy::tidy;
 
 /// Leaves out the numbers that an item has without them.
 fn without_needless_numbers(blocks: &[Block]) -> Vec<Block> {
