@@ -204,18 +204,20 @@ async fn a_question_ends_when_its_person_signs_out_or_the_assistant_is_another_o
 
     db.choose_assistant(&t.owner, None).await?;
     assert_eq!(t.ends(&turn).await?, switched_off);
-    // Whoever only looks whether it is over, while a provider is writing, is told the same and takes nothing.
-    let used = t.kept().await?;
+    // Whoever only looks whether it is over, while a provider is writing, is told the same.
     assert_eq!(
         db.is_ai_turn_over(&turn).await?,
         switched_off.map(Over::End)
     );
-    assert_eq!(t.kept().await?, used);
     // On again as it was, nobody has taken anything back.
     db.choose_assistant(&t.owner, Some(&choice(AssistantWorld::MODEL)?))
         .await?;
     assert_eq!(t.may_send(&turn).await?, everything());
+    // Looking takes nothing of the day, also while the turn may go on.
+    let counted = "SELECT counted::text FROM ai_usage ORDER BY day";
+    let used = t.test_db.texts(counted, &[]).await?;
     assert_eq!(db.is_ai_turn_over(&turn).await?, None);
+    assert_eq!(t.test_db.texts(counted, &[]).await?, used);
 
     db.end_session(&session_hash(&a.member)?).await?;
     let signed_out = AiTurnFailure::SignedOut;

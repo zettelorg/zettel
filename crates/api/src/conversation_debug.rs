@@ -188,7 +188,8 @@ mod tests {
             }),
         ];
         let turn = AiTurn {
-            id: AiTurnId::generate(),
+            // Not a random one: its digits are printed, and the text that is looked for has digits.
+            id: AiTurnId(uuid::Uuid::nil()),
             question: "Where is the hidden key?".to_owned().try_into().unwrap(),
             answer,
             state: AiTurnState::Done,

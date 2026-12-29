@@ -8,7 +8,7 @@ use zettel_db::assistant::{
 };
 
 use super::asked::{Asking, question, talk};
-use crate::support::scope;
+use crate::support::{scope, world};
 
 /// What a call that sends 1,000 tokens takes of the day beforehand.
 const ONE_CALL: u64 = 5_000;
@@ -439,4 +439,16 @@ async fn whoever_leaves_a_workspace_and_comes_back_has_the_day_that_they_had() -
     assert_eq!(t.test_db.run(gone, &[&ids[1]]).await?, 1);
     assert_eq!(t.counted().await?, []);
     t.test_db.close().await
+}
+
+/// The rows of an account go with it. They are found by the account then: the key of the table begins with the
+/// workspace, and the table has every day of 400 for everybody.
+#[tokio::test]
+async fn what_an_account_used_is_found_by_the_account() -> Result<()> {
+    let (test_db, ..) = world().await?;
+    let sql = "SELECT count(*)::text FROM pg_index i
+                 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+                WHERE i.indrelid = 'ai_usage'::regclass AND a.attname = 'user_id'";
+    assert_eq!(test_db.texts(sql, &[]).await?, [Some("1".to_owned())]);
+    test_db.close().await
 }

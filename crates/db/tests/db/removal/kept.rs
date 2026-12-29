@@ -4,7 +4,8 @@
 /// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
 pub(super) const UNTIL_REMOVED: [&str; 30] = [
     "ai_connection_workspaces",
-    // Numbers of days that are over, which are only read for a member who asks. `Db::clean_up` thins them.
+    // Numbers of tokens for each day, today among them. Only the limits of a member who asks read them, and
+    // `Db::clean_up` removes old ones.
     "ai_usage",
     "ai_workspaces",
     "access_grants",

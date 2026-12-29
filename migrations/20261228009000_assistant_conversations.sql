@@ -111,6 +111,8 @@ CREATE TABLE ai_usage (
     CONSTRAINT ai_usage_user_fkey FOREIGN KEY (user_id) REFERENCES users ON DELETE CASCADE
 );
 CREATE INDEX ai_usage_day ON ai_usage (day);
+-- The key begins with the workspace: this finds the rows of an account that goes.
+CREATE INDEX ai_usage_user ON ai_usage (user_id);
 
 ALTER TABLE done_changes
     DROP CONSTRAINT done_changes_made_kind_check,

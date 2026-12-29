@@ -92,9 +92,8 @@ impl Cited<'_> {
         let mut line = Line(Vec::new());
         // The text of the link that is being read, which can be in several pieces.
         let mut linked: Option<(LinkHref, String)> = None;
-        let mut inlines = inlines.into_iter().peekable();
-        while let Some(inline) = inlines.next() {
-            let href = link_at(&inline, inlines.peek()).cloned();
+        let links = links(&inlines);
+        for (inline, href) in inlines.into_iter().zip(links) {
             let ended = linked.take_if(|(before, _)| href.as_ref() != Some(&*before));
             if let Some((before, shown)) = ended {
                 self.after_link(&before, &shown, &mut line);
@@ -216,13 +215,19 @@ impl Cited<'_> {
     }
 }
 
-/// The address of the link that `inline` is in. A line break is in the link that goes on behind it: a link
-/// whose text has several lines is one link.
-fn link_at<'a>(inline: &'a Inline, next: Option<&'a Inline>) -> Option<&'a LinkHref> {
-    match inline {
-        Inline::LineBreak => next.and_then(link_of),
-        Inline::Text { .. } | Inline::Mention { .. } | Inline::PageLink { .. } => link_of(inline),
-    }
+/// The address of the link that each piece is in. A line break is in the link that goes on behind it, however
+/// many breaks there are in a row: a link whose text has several lines is one link.
+fn links(inlines: &[Inline]) -> Vec<Option<LinkHref>> {
+    let mut behind = None;
+    let from_the_end = inlines.iter().rev().map(|inline| {
+        if !matches!(inline, Inline::LineBreak) {
+            behind = link_of(inline);
+        }
+        behind.cloned()
+    });
+    let mut links: Vec<Option<LinkHref>> = from_the_end.collect();
+    links.reverse();
+    links
 }
 
 /// The address that a piece of text is a link to.

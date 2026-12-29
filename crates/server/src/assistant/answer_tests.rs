@@ -174,13 +174,20 @@ fn a_link_of_several_lines_is_one_link() {
     let known = PageId::generate();
     let sources = [(3, known)];
     let address = "https://example.org/plan";
-    for text in ["two<br>lines", "two  \nlines", "two\\\nlines"] {
+    let texts = [
+        ("two<br>lines", 1),
+        ("two  \nlines", 1),
+        ("two\\\nlines", 1),
+        ("two<br><br>lines", 2),
+        ("two<br><br><br>lines", 3),
+    ];
+    for (text, lines) in texts {
         let blocks = as_blocks(&format!("[{text}]({address}) and more"), &sources);
         let expected = format!("twolines ({address}) and more");
         assert_eq!(shown(&blocks), expected, "{text:?}");
         let breaks = pieces(&blocks).into_iter();
         let breaks = breaks.filter(|piece| matches!(piece, AiInline::LineBreak));
-        assert_eq!(breaks.count(), 1, "{text:?}");
+        assert_eq!(breaks.count(), lines, "{text:?}");
 
         let blocks = as_blocks(&format!("[{text}](zettel:page/{})", known.0), &sources);
         assert_eq!(cites(&blocks), [3], "{text:?}");
