@@ -54,6 +54,8 @@ mod support;
 #[cfg(test)]
 mod text;
 #[cfg(test)]
+mod tidy;
+#[cfg(test)]
 mod weight;
 #[cfg(test)]
 mod write;

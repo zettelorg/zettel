@@ -513,7 +513,7 @@ proptest! {
         prop_assert_eq!(replace(&after, &wanted).unwrap(), vec![], "{:?}", edits);
         prop_assert_eq!(
             without_ids(&read(&after)),
-            without_ids(&crate::generate::tidy(&wanted)),
+            without_ids(&crate::tidy::tidy(&wanted)),
             "{:?}", edits
         );
     }

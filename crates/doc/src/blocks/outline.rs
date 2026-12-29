@@ -74,9 +74,11 @@ fn canonical_content(content: &BlockContent) -> BlockContent {
         | BlockContent::Table { .. } => {}
     }
     // What shows a link as something else has a line that is that link. Any other line is a paragraph.
-    match content {
-        BlockContent::LinkPreview { text } => ShownAs::Preview.around(text),
-        BlockContent::Embed { text } => ShownAs::Embed.around(text),
-        content => content,
+    if let BlockContent::LinkPreview { text } = content {
+        return ShownAs::Preview.around(text);
     }
+    if let BlockContent::Embed { text } = content {
+        return ShownAs::Embed.around(text);
+    }
+    content
 }
