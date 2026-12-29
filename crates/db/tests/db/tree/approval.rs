@@ -188,6 +188,49 @@ async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
     stage.close().await
 }
 
+/// Whoever agrees to put several pages in the trash is told of everybody who reads one of them, once.
+#[tokio::test]
+async fn several_pages_have_the_readers_of_all_of_them() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
+    let tree = Tree::new(&stage.test_db, a);
+    let open = tree.page(below(pages.root), "Open").await?;
+    let closed = tree.page(below(pages.root), "Closed").await?;
+    let list = tree.restrict(closed).await?;
+    let person = |actor: &Actor| Grantee::User { user_id: actor.id };
+    tree.grant(list, person(&a.member), AccessLevel::Edit)
+        .await?;
+    tree.grant(list, person(&a.guest), AccessLevel::View)
+        .await?;
+    let asked = async |page_ids: Vec<PageId>| {
+        let approver = Always::new(false);
+        let member = stage.member.clone().asking(approver.clone());
+        let refused = db.trash_pages(&member, &TrashPages { page_ids }).await;
+        assert_eq!(refusal(refused), Some(Refusal::NOT_APPROVED));
+        let deed = approver.asked().pop().context("not asked")?;
+        let Deed::Trash { pages, readers } = deed else {
+            anyhow::bail!("{deed:?}");
+        };
+        let title = |page: &Thing| {
+            page.place
+                .titles
+                .last()
+                .map(|it| it.name.as_str().to_owned())
+        };
+        let mut titles: Vec<_> = pages.iter().filter_map(title).collect();
+        titles.sort();
+        anyhow::Ok((titles, readers))
+    };
+    let named = |titles: &[&str]| titles.iter().map(|&it| it.to_owned()).collect::<Vec<_>>();
+    assert_eq!(asked(vec![open]).await?, (named(&["Open"]), people(4, 0)));
+    let (_, of_closed) = asked(vec![closed]).await?;
+    assert_eq!(of_closed.guests, 1);
+    // The member reads both and is one person, and the guest reads only the second.
+    let both = asked(vec![open, closed]).await?;
+    assert_eq!(both, (named(&["Closed", "Open"]), people(5, 1)));
+    stage.close().await
+}
+
 /// What the deed counts is what `readable_lists` says of each person.
 #[tokio::test]
 async fn a_change_says_what_everybody_can_do_and_not_only_who_reads() -> Result<()> {

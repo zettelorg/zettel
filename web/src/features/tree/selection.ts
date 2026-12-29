@@ -34,6 +34,28 @@ export function toggled({ keys }: Selection, key: string): Selection {
   return { keys: next, anchor: key };
 }
 
+/** The selection without these rows. */
+export const without = ({ keys, anchor }: Selection, gone: ReadonlySet<string>): Selection => ({
+  keys: new Set([...keys].filter((key) => !gone.has(key))),
+  anchor: anchor !== null && gone.has(anchor) ? null : anchor,
+});
+
+/**
+ * Where a range begins. While something is selected it goes on from where that began, unless a key was
+ * pressed on a row that could be selected and is not: then it begins there. `focused` is the row that a key was
+ * pressed on, or `null` for a click, which begins a new range at the row `current`.
+ */
+export function rangeStart(
+  list: RowList,
+  { keys, anchor }: Selection,
+  focused: string | null,
+  current: string | null,
+): string | null {
+  const at = focused === null ? undefined : list.rows[list.index.get(focused) ?? -1];
+  const isGoingOn = keys.size > 0 && (at === undefined || keys.has(at.key) || !isSelectable(at));
+  return isGoingOn ? anchor : (focused ?? current);
+}
+
 /** The pages from the row `from` to the row `to`, whichever comes first. */
 export function ranged(list: RowList, from: string, to: string): Selection {
   const end = list.index.get(to);

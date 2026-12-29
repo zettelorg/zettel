@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest";
 
 import { apiFailure } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 
 import { drag } from "./drag-testing";
@@ -17,13 +18,14 @@ const page = (n: number) => testId("PageId", n);
 const moves = `POST ${P}/{page_id}/move` as const;
 const trash = `POST ${W}/trash` as const;
 
-// Engineering: One, Two > Inner, Three, Locked (view only).
+// Engineering: One, Two > Inner, Three, Locked (view only), Four.
 const pages = [
   aNode(1, { title: "One" }),
   aNode(2, { title: "Two" }),
   aChild(5, 2, { title: "Inner" }),
   aNode(3, { title: "Three" }),
   aNode(4, { title: "Locked", level: "view" }),
+  aNode(6, { title: "Four" }),
 ];
 
 async function open() {
@@ -107,6 +109,25 @@ describe("selecting pages in the sidebar", () => {
     expect(selected()).toEqual([]);
   });
 
+  it("goes on across a page that cannot be selected, one key at a time", async () => {
+    const { user } = await open();
+    act(() => row("Two").focus());
+    await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+    expect(document.activeElement).toBe(row("Locked"));
+    await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(selected()).toEqual(["Two", "Three", "Four"]);
+  });
+
+  it("leaves the text of a name that is typed to the browser, also with Shift", async () => {
+    const { user } = await open();
+    act(() => row("One").focus());
+    await user.keyboard("{F2}");
+    const field = await screen.findByRole("textbox", { name: "Title of the page" });
+    // `false`: somebody kept the browser from doing what it does.
+    expect(fireEvent.mouseDown(field, { shiftKey: true })).toBe(true);
+    expect(fireEvent.mouseDown(row("Two"), { shiftKey: true })).toBe(false);
+  });
+
   it("leaves a page that the person may not change out of it", async () => {
     const { click } = await open();
     await click("One", "Control");
@@ -138,6 +159,25 @@ describe("what is done with the selected pages", () => {
     await waitFor(() => expect(api.calls(trash)).toHaveLength(1));
     await waitFor(() => expect(row("One")).not.toHaveAttribute("aria-busy"));
     expect(selected()).toEqual(["One", "Three"]);
+  });
+
+  it("keeps what was selected while the server was asked", async () => {
+    const { click, choose, api } = await open();
+    const answer = deferred();
+    api.mock({
+      [trash]: async () => {
+        await answer.promise;
+        return null;
+      },
+    });
+    await click("One", "Control");
+    await click("Three", "Control");
+    await choose("One", "Move 2 pages to trash");
+    await waitFor(() => expect(api.calls(trash)).toHaveLength(1));
+    await click("Two", "Control");
+    answer.resolve();
+    await waitFor(() => expect(screen.queryByRole("treeitem", { name: "One" })).toBeNull());
+    expect(selected()).toEqual(["Two"]);
   });
 
   it("is about one page alone when its menu is opened and it is not selected", async () => {

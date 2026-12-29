@@ -15,7 +15,7 @@ import { parentKey } from "./model";
 import { leftOutOfCopy } from "./names";
 import type { MenuEvents } from "./row-menu";
 import { placeIn, type ItemRow, type PageRow } from "./rows";
-import { nothing } from "./selection";
+import { nothing, without } from "./selection";
 import type { RowEvents } from "./sidebar-rows";
 import type { KeyIntent } from "./tree-keys";
 import { useTreeActions } from "./use-tree-actions";
@@ -59,10 +59,17 @@ function move({ actions, ui }: Tools, rows: readonly PageRow[], drop: Drop | nul
   actions.moveAll.mutate(movesTo(idsOf(rows), drop));
 }
 
-/** Those that are gone are selected no more, also when somebody takes them out of the trash. */
-async function trashAll({ actions, ui }: Tools, rows: readonly PageRow[]): Promise<void> {
+/**
+ * Those that are gone are selected no more, also when somebody takes them out of the trash. What the
+ * person has selected while the server was asked stays.
+ */
+async function trashAll(
+  { actions, ui }: Tools,
+  rows: readonly PageRow[],
+  keys: ReadonlySet<string>,
+): Promise<void> {
   await actions.trashAll.mutateAsync(idsOf(rows));
-  ui.select(nothing);
+  ui.select((now) => without(now, keys));
 }
 
 async function duplicate({ actions }: Tools, row: PageRow): Promise<void> {
@@ -128,7 +135,7 @@ function menuEvents(tools: Tools): TreeCommands["menu"] {
     duplicate: (row) => void duplicate(tools, row).catch(() => undefined),
     moveTo: (rows) => ui.move(idsOf(rows)),
     trash: (row) => actions.trash.mutate({ page: row.node.id }),
-    trashAll: (rows) => void trashAll(tools, rows).catch(() => undefined),
+    trashAll: (rows, keys) => void trashAll(tools, rows, keys).catch(() => undefined),
     letGo: () => ui.select(nothing),
   };
 }

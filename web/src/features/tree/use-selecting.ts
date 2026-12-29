@@ -6,6 +6,7 @@ import {
   isSelectable,
   nothing,
   ranged,
+  rangeStart,
   selectedRows,
   toggled,
   topmost,
@@ -25,8 +26,8 @@ export interface Selecting {
 export interface Selected extends Selecting {
   /** Whether the row is selected. */
   has: (key: string) => boolean;
-  /** How many rows are. */
-  count: number;
+  /** The keys of all rows that are. */
+  keys: ReadonlySet<string>;
   /**
    * The pages that are meant by what is done with `row`: all that are selected if it is one of
    * several, without those below another one, and else the page itself.
@@ -45,13 +46,9 @@ export function useSelecting(
   return useMemo(() => {
     const rows = selectedRows(list, selection);
     const keys = new Set(rows.map(({ key }) => key));
-    const startFor = (focused: string | null, to: string) => {
-      const isGoingOn = focused === null ? keys.size > 0 : keys.has(focused);
-      return (isGoingOn ? selection.anchor : (focused ?? current)) ?? to;
-    };
     return {
       has: (key) => keys.has(key),
-      count: rows.length,
+      keys,
       meant: (row) => (keys.has(row.key) ? topmost(list.tree, rows) : [row]),
       leaveFor: (key) => {
         if (!keys.has(key)) select(nothing);
@@ -62,7 +59,14 @@ export function useSelecting(
             select(nothing);
             return rows.length > 0;
           case "range":
-            select(ranged(list, startFor(focused, intent.key), intent.key));
+            select(
+              ranged(
+                list,
+                rangeStart(list, { keys, anchor: selection.anchor }, focused, current) ??
+                  intent.key,
+                intent.key,
+              ),
+            );
             return true;
           case "toggle": {
             const row = list.rows[list.index.get(intent.key) ?? -1];

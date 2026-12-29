@@ -4,7 +4,7 @@ import type { ParentRef } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import type { RowList } from "./drop-target";
-import { dropAll, movesTo } from "./drop-several";
+import { besideTheOthers, dropAll, movesTo, standing } from "./drop-several";
 import { buildTree, parentKey } from "./model";
 import { flatten, indexRows, type ItemRow, type PageRow } from "./rows";
 import {
@@ -141,6 +141,8 @@ describe("several pages that are dropped", () => {
     expect(before).toMatchObject({ order: { to: "before", page_id: page(7) } });
     if (before === null) return;
     expect(movesTo([one, inner], before).map((move) => move.page)).toEqual([one, inner]);
+    for (const drop of [after, before])
+      expect(standing(movesTo([one, inner], drop))).toEqual([one, inner]);
   });
 
   it("do not go into, below or next to one of themselves", () => {
@@ -151,6 +153,34 @@ describe("several pages that are dropped", () => {
 
   it("do not go where the person may not put anything", () => {
     expect(drop(rowsOf(1, 7), 4, "into")).toBeNull();
+  });
+
+  it("stand in their order in the end, also those that the person was asked about first", () => {
+    const [one, two, three, four] = [page(1), page(2), page(7), page(8)];
+    const batch = [one, two, three, four];
+    const move = (id: typeof one) => ({
+      page: id,
+      parent: below(20),
+      order: { to: "last" } as const,
+    });
+    const there = (...ids: (typeof one)[]) =>
+      buildTree([aNode(20), ...ids.map((id, at) => ({ ...aChild(30 + at, 20), id }))]);
+    const sent = (tree: ReturnType<typeof there>, ...ids: (typeof one)[]) =>
+      besideTheOthers(tree, ids.map(move), batch).map(({ page: id, order }) => [id, order]);
+    expect(sent(there(one, four), two, three)).toEqual([
+      [three, { to: "after", page_id: one }],
+      [two, { to: "after", page_id: one }],
+    ]);
+    expect(sent(there(three), one, two, four)).toEqual([
+      [one, { to: "before", page_id: three }],
+      [two, { to: "before", page_id: three }],
+      [four, { to: "after", page_id: three }],
+    ]);
+    // Nothing is there yet, so they go where they were to go.
+    expect(sent(there(), one, two)).toEqual([
+      [one, { to: "last" }],
+      [two, { to: "last" }],
+    ]);
   });
 
   it("stay when they stand there already, and move when only some of them do", () => {

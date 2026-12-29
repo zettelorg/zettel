@@ -298,9 +298,10 @@ export function TreeList(props: TreeListProps) {
         // Tab stops on one row, never on the tree around the rows.
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        // With Shift the browser would select text as well, from wherever that began.
+        // With Shift the browser would select text as well, from wherever that began. In a field it should.
         onMouseDown={(event) => {
-          if (selecting !== undefined && event.shiftKey) event.preventDefault();
+          if (selecting !== undefined && event.shiftKey && !isOnControl(event))
+            event.preventDefault();
         }}
         onClick={onClick}
         onFocus={onFocusIn}

@@ -58,11 +58,42 @@ describe("several pages that are moved together", () => {
     await expect(actions.moveAll.mutateAsync([2, 3, 4, 5].map(into))).rejects.toThrow();
     expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(4);
     const agreed = { access_change: "ask", public: "ask" };
+    const batch = [2, 3, 4, 5].map(page);
     expect(ask.mock.calls).toEqual([
-      [{ moves: [into(2), into(3)], about: "access_change", agreed }],
-      [{ moves: [into(4)], about: "public", agreed }],
+      [{ moves: [into(2), into(3)], batch, about: "access_change", agreed }],
+      [{ moves: [into(4)], batch, about: "public", agreed }],
     ]);
     expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("stand in the order they had, also when one of them had to wait for a yes", async () => {
+    await start(4);
+    const landed = (id: PageId) =>
+      aPage({ ...aNode(9), id, placement: { at: "child", parent_id: page(1) } });
+    const api = mockApi({
+      [`POST ${P}/{page_id}/move`]: ({ path, body }) =>
+        path.page_id === page(3) && body.access_change === "ask"
+          ? apiFailure("access_would_change")
+          : landed(path.page_id),
+    });
+    await expect(actions.moveAll.mutateAsync([2, 3, 4].map(into))).rejects.toThrow();
+    const [question] = ask.mock.calls[0] ?? [];
+    if (question === undefined) throw new Error("nobody was asked");
+    await actions.accept(question);
+    expect(api.calls(`POST ${P}/{page_id}/move`).at(-1)).toMatchObject({
+      path: { page_id: page(3) },
+      body: { order: { to: "after", page_id: page(2) }, access_change: "accept" },
+    });
+  });
+
+  it("are said to be refused once, however many of them were for the same reason", async () => {
+    await start(4);
+    mockApi({
+      [`POST ${P}/{page_id}/move`]: ({ path }) =>
+        apiFailure(path.page_id === page(4) ? "page_trashed" : "forbidden"),
+    });
+    await expect(actions.moveAll.mutateAsync([2, 3, 4].map(into))).rejects.toThrow();
+    expect(refused).toHaveBeenCalledTimes(2);
   });
 
   it("are not said to be moved when one was refused, whatever else is asked", async () => {

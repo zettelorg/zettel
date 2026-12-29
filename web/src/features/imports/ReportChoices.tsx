@@ -5,6 +5,7 @@ import { ownSpace } from "@/api/spaces";
 import type {
   Import,
   ImportId,
+  PageId,
   ParentRef,
   StartImport,
   Timestamp,
@@ -31,6 +32,9 @@ import { readChoices, writeChoices } from "./choices";
 import { Discard } from "./Discard";
 import { Tags } from "./ReportLabels";
 import { useStart } from "./use-import";
+
+/** Every page can be chosen. */
+const NONE: readonly PageId[] = [];
 
 interface PlaceProps {
   parent: ParentRef | null;
@@ -70,7 +74,7 @@ function Place({ parent, lost, onParent }: PlaceProps) {
           description="Choose a space or a page. A new page “Imported from Trilium” is made there, with everything under it."
         >
           <PagePicker
-            exclude={[]}
+            exclude={NONE}
             onPick={(place) => {
               onParent(place);
               setChoosing(false);

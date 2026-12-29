@@ -10,7 +10,7 @@ import {
   TextCursorInput,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import type { PageNode } from "@/api/types";
 import { ExportMenu } from "@/features/export";
@@ -62,6 +62,7 @@ interface MoveToProps {
  * the tree asks before it moves anything.
  */
 function MoveTo({ node, move, onClose }: MoveToProps) {
+  const exclude = useMemo(() => [node.id], [node.id]);
   return (
     <Dialog
       open
@@ -73,7 +74,7 @@ function MoveTo({ node, move, onClose }: MoveToProps) {
       description="Choose the space or the page to put it in."
     >
       <PagePicker
-        exclude={[node.id]}
+        exclude={exclude}
         onPick={(parent) => {
           move.mutate({ page: node.id, parent, order: { to: "last" } });
           onClose();

@@ -30,7 +30,8 @@ export interface MenuEvents {
   moveTo: (rows: readonly PageRow[]) => void;
   step: (row: PageRow, step: Step) => void;
   trash: (row: PageRow) => void;
-  trashAll: (rows: readonly PageRow[]) => void;
+  /** `keys` are those of all rows that go, also of the selected ones below another one of them. */
+  trashAll: (rows: readonly PageRow[], keys: ReadonlySet<string>) => void;
   /** Selects nothing any more. */
   letGo: () => void;
 }
@@ -86,22 +87,22 @@ function PageItems({ row, on }: { row: PageRow; on: MenuEvents }) {
 }
 
 export interface SeveralMenuProps {
-  /** How many rows are selected. */
-  count: number;
+  /** The keys of the rows that are selected. */
+  keys: ReadonlySet<string>;
   /** The pages that go, with whatever is below them. */
   rows: readonly PageRow[];
   on: MenuEvents;
 }
 
 /** What can be done with all the pages that are selected, for the menu of any of them. */
-export function SeveralMenu({ count, rows, on }: SeveralMenuProps) {
+export function SeveralMenu({ keys, rows, on }: SeveralMenuProps) {
   return (
     <>
       <MenuItem icon={CornerUpRight} onClick={() => on.moveTo(rows)}>
-        Move {countedPages(count)} to…
+        Move {countedPages(keys.size)} to…
       </MenuItem>
-      <MenuItem icon={Trash2} tone="danger" onClick={() => on.trashAll(rows)}>
-        Move {countedPages(count)} to trash
+      <MenuItem icon={Trash2} tone="danger" onClick={() => on.trashAll(rows, keys)}>
+        Move {countedPages(keys.size)} to trash
       </MenuItem>
       <MenuSeparator />
       <MenuItem icon={X} shortcut="Esc" aria-keyshortcuts="Escape" onClick={on.letGo}>

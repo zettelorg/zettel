@@ -254,12 +254,12 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
 
   const events = { ...commands.menu, step };
   const asked = menu.row;
-  const isAboutAll = asked?.kind === "page" && selected.count > 1 && selected.has(asked.key);
+  const isAboutAll = asked?.kind === "page" && selected.keys.size > 1 && selected.has(asked.key);
   return (
     <ContextMenu
       menu={
         isAboutAll ? (
-          <SeveralMenu count={selected.count} rows={selected.meant(asked)} on={events} />
+          <SeveralMenu keys={selected.keys} rows={selected.meant(asked)} on={events} />
         ) : (
           <RowMenu row={asked} on={events} sharing={role !== "guest"} />
         )

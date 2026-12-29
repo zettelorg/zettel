@@ -217,6 +217,7 @@ describe("move", () => {
     expect(titles(1)).toEqual(["Page 4"]);
     const question: MoveQuestion = {
       moves: [move],
+      batch: [move.page],
       about: "access_change",
       agreed: { access_change: "ask", public: "ask" },
     };
@@ -240,6 +241,7 @@ describe("move", () => {
     expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
     const question: MoveQuestion = {
       moves: [move],
+      batch: [move.page],
       about: "public",
       agreed: { access_change: "ask", public: "ask" },
     };
@@ -261,12 +263,14 @@ describe("move", () => {
     const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("would_be_public") });
     const first: MoveQuestion = {
       moves: [move],
+      batch: [move.page],
       about: "access_change",
       agreed: { access_change: "ask", public: "ask" },
     };
     await expect(actions.accept(first)).rejects.toThrow();
     const second: MoveQuestion = {
       moves: [move],
+      batch: [move.page],
       about: "public",
       agreed: { access_change: "accept", public: "ask" },
     };

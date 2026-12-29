@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { AccessChangeConfirm, AccessChangeConfirmSeveral } from "./AccessChangeConfirm";
-import { isMoveQuestion } from "./actions";
+import { isMoveQuestion } from "./batch";
 import { parentKey } from "./model";
 import { called, countedPages } from "./names";
 import { belowPage, PublicConfirm } from "./PublicConfirm";
