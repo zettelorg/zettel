@@ -10,7 +10,8 @@ use zettel_db::Db;
 const EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// Goes on until `stop` is cancelled. A clean-up that is under way then is given up, which leaves nothing
-/// half done.
+/// half done. Postgres ends the statement that it was at, maybe after the next server has begun: every part of
+/// a clean-up stands another one beside it.
 pub(crate) async fn run(db: Db, stop: CancellationToken) {
     let work = async {
         let mut times = interval(EVERY);
