@@ -52,7 +52,7 @@ pub(crate) async fn add_column(
 
 /// Moves a column of a database among the others, for everybody.
 ///
-/// `bad_request`: `after` names no column of this database.
+/// `bad_request`: `after` names no column of this database. `page_trashed`: the database is in the trash.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
@@ -74,6 +74,7 @@ pub(crate) async fn add_column(
     responses(
         (status = 204, description = "The column is there"),
         Refusals,
+        (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn move_column(

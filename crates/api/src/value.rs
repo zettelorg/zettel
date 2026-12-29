@@ -1,12 +1,15 @@
 //! What a page has of a property: its value, and one change to it.
+//!
+//! Of what a change adds and what it removes, either list may be left out.
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::line::line_feeds;
 use crate::lists::a_few;
-use crate::newtypes::{composed, is_forbidden};
+use crate::newtypes::{composed, is_forbidden, is_invisible};
 use crate::text::wire_text;
 use crate::{
     Day, Icon, LinkHref, OptionId, PageId, PageTitle, Person, Property, PropertyHome, PropertyId,
@@ -14,25 +17,27 @@ use crate::{
 };
 
 wire_text! {
-    /// The text in a cell. It may have several lines. White space around it is removed, so that the first and
-    /// the last line are never blank. There is no empty one: a cell without text has no value.
+    /// The text in a cell. It may have several lines, each ended by a line feed, however it was sent. White
+    /// space around it is removed, so that the first and the last line are never blank. There is no empty one,
+    /// and none that shows nothing: a cell without text has no value.
     #[derive(Debug)]
     CellText {
         what: "text of a value",
         rule: "characters",
         format: "cell-text",
         chars: 1..=2000,
-        normalize: |raw| composed(&raw),
+        normalize: |raw| composed(&line_feeds(&raw)),
         accept: is_text,
         read: as_str,
         typescript: (type = "string"),
     }
 }
 
-/// Line breaks and tabs are text. Nothing else that cannot be seen is.
+/// Line breaks and tabs are text, and no other character that controls something is. Something of it is
+/// seen: a text of joiners and other characters that show nothing would be a value that looks like none.
 fn is_text(text: &str) -> bool {
-    let is_shown = |c: char| matches!(c, '\n' | '\t') || !is_forbidden(c);
-    text.chars().all(is_shown)
+    let is_allowed = |c: char| matches!(c, '\n' | '\t') || !is_forbidden(c);
+    text.chars().all(is_allowed) && !text.chars().all(is_invisible)
 }
 
 /// A number in a cell: a double of 64 bits, neither infinite nor "not a number". So about 15 digits of it
@@ -228,27 +233,27 @@ pub enum ValueEdit {
     /// Only what was added and what was removed is said, so that two people who change the same cell both
     /// keep their change. At most 100 of each, here and below.
     ChangeOptions {
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         add: Vec<OptionId>,
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         remove: Vec<OptionId>,
     },
     ChangeTags {
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         add: Vec<TagId>,
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         remove: Vec<TagId>,
     },
     ChangePeople {
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         add: Vec<UserId>,
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         remove: Vec<UserId>,
     },
     ChangePages {
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         add: Vec<PageId>,
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         remove: Vec<PageId>,
     },
     /// Takes the value away. Pages of a relation that the caller cannot open stay.
@@ -362,6 +367,25 @@ mod tests {
         assert!(CellText::try_from(String::new()).is_err());
         assert!(CellText::try_from("a\u{0}b".to_owned()).is_err());
         assert!(CellText::try_from("a".repeat(2001)).is_err());
+    }
+
+    /// What was written on Windows, or pasted from there, ends its lines with two characters.
+    #[test]
+    fn a_line_ends_however_it_was_written() {
+        let text = CellText::try_from("one\r\ntwo\rthree\n".to_owned()).unwrap();
+        assert_eq!(text.as_str(), "one\ntwo\nthree");
+    }
+
+    /// A cell with a text shows something: "is not empty" would find one that looks empty otherwise.
+    #[test]
+    fn a_text_shows_something() {
+        for unseen in ["\u{200b}", "\u{200b}\n\u{feff}", "\u{2060}\t\u{ad}"] {
+            assert!(CellText::try_from(unseen.to_owned()).is_err(), "{unseen:?}");
+        }
+        // Beside something that is seen they are part of the text, as a joiner in an emoji is.
+        assert!(CellText::try_from("a\u{200d}b".to_owned()).is_ok());
+        // A mark by itself is seen.
+        assert!(CellText::try_from("\u{301}".to_owned()).is_ok());
     }
 
     #[test]

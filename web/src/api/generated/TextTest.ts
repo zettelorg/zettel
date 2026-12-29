@@ -2,6 +2,8 @@
 import type { CellText } from "./CellText";
 
 /**
- * Texts are compared without regard to case and accents.
+ * Texts are compared without regard to case. A letter that Unicode composes of a letter and a mark is compared
+ * by the letter: `é` is `e`, and `й` is `и`. `ø`, `ł`, `đ` and `æ` are letters of their own. `empty` and
+ * `filled` ask whether there is a text at all.
  */
 export type TextTest = { "is": "contains", text: CellText, } | { "is": "lacks", text: CellText, } | { "is": "exactly", text: CellText, } | { "is": "not", text: CellText, } | { "is": "empty" } | { "is": "filled" };

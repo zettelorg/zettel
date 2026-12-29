@@ -8,6 +8,7 @@ import type { PageTitle } from "./PageTitle";
  */
 export type NewRow = { title: PageTitle, order: PageOrder, 
 /**
- * What it has from the start, at most 100: for a row that is made in a group or under a filter.
+ * What it has from the start, at most 100: for a row that is made in a group or under a filter. Left out,
+ * it has no value.
  */
 values: Array<NamedEdit>, };

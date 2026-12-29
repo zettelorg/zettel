@@ -78,8 +78,9 @@ pub(crate) async fn create_property(
 /// Gives a property another name, or has a relation offer other pages, wherever the property stands.
 ///
 /// For a column of a database it takes `edit` on the database. A property of the workspace is changed by
-/// everybody but guests. The tags of the workspace cannot be changed. `conflict`: its home has another
-/// one with this name, whatever its case, or it is of the workspace and the name is "Tags" (`field` is `name`).
+/// everybody but guests. `conflict`: its home has another one with this name, whatever its case, or it is
+/// of the workspace and the name is "Tags" (`field` is `name`); or it is the tags of the workspace, which
+/// cannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}",
@@ -152,8 +153,9 @@ pub(crate) async fn delete_property(
 
 /// Brings a deleted property back, with the values that the pages had of it.
 ///
-/// It takes what deleting it takes. `conflict`: its home has another one with this name by now (`field` is
-/// `name`). `not_found`: it was deleted more than 30 days ago, or never.
+/// It takes what deleting it takes. A column of a database comes back as its last one. `conflict`: its home
+/// has another one with this name by now (`field` is `name`), or as many as it can have: 500 properties in
+/// a workspace, 100 columns in a database. `not_found`: it was deleted more than 30 days ago, or never.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/restore",

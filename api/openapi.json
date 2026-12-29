@@ -2333,7 +2333,7 @@
         "type": "integer"
       },
       "CellText": {
-        "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
+        "description": "The text in a cell. It may have several lines, each ended by a line feed, however it was sent. White\nspace around it is removed, so that the first and the last line are never blank. There is no empty one,\nand none that shows nothing: a cell without text has no value.",
         "format": "cell-text",
         "maxLength": 2000,
         "minLength": 1,
@@ -3525,7 +3525,6 @@
             },
             "required": [
               "hold",
-              "tests",
               "part"
             ],
             "type": "object"
@@ -6835,7 +6834,7 @@
             "$ref": "#/components/schemas/PageTitle"
           },
           "values": {
-            "description": "What it has from the start, at most 100: for a row that is made in a group or under a filter.",
+            "description": "What it has from the start, at most 100: for a row that is made in a group or under a filter. Left out,\nit has no value.",
             "items": {
               "$ref": "#/components/schemas/NamedEdit"
             },
@@ -6844,8 +6843,7 @@
         },
         "required": [
           "title",
-          "order",
-          "values"
+          "order"
         ],
         "type": "object"
       },
@@ -7185,7 +7183,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -7207,7 +7204,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -7543,7 +7539,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -7565,7 +7560,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -8441,7 +8435,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -8463,7 +8456,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -8715,10 +8707,10 @@
         ]
       },
       "PropertyHome": {
-        "description": "Where a property belongs.",
+        "description": "Where a property belongs, as far as the reader is told. It is the same for one reader wherever the property\nstands.",
         "oneOf": [
           {
-            "description": "Any page of the workspace can have a value of it.",
+            "description": "Any page of the workspace can have a value of it. Said to members who are no guests, and to no program\nfor one space: they know every property of the workspace.",
             "properties": {
               "home": {
                 "enum": [
@@ -8733,7 +8725,7 @@
             "type": "object"
           },
           {
-            "description": "It is a column of this database.",
+            "description": "It belongs to this database, which the reader can open.",
             "properties": {
               "home": {
                 "enum": [
@@ -8752,11 +8744,11 @@
             "type": "object"
           },
           {
-            "description": "It is a column of a database that the reader cannot open.",
+            "description": "The reader knows the property by a page that has a value of it, and is not told where it belongs. A guest\nand a program for one space are told this of a property of the workspace as well, so that a page which\nwas shared with them alone does not say that it is a row of a database that they cannot open. A member\nknows that such a property belongs to no database of theirs and not to the workspace: whoever shares a\nrow with a member shares the names of its columns with it.",
             "properties": {
               "home": {
                 "enum": [
-                  "elsewhere"
+                  "not_told"
                 ],
                 "type": "string"
               }
@@ -10758,8 +10750,7 @@
           }
         },
         "required": [
-          "hold",
-          "parts"
+          "hold"
         ],
         "type": "object"
       },
@@ -10778,7 +10769,6 @@
           }
         },
         "required": [
-          "values",
           "order"
         ],
         "type": "object"
@@ -11328,7 +11318,6 @@
               }
             },
             "required": [
-              "page_ids",
               "wanted"
             ],
             "type": "object"
@@ -12862,7 +12851,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -12884,7 +12872,6 @@
               }
             },
             "required": [
-              "of",
               "is"
             ],
             "type": "object"
@@ -13057,7 +13044,7 @@
         "type": "object"
       },
       "TextTest": {
-        "description": "Texts are compared without regard to case and accents.",
+        "description": "Texts are compared without regard to case. A letter that Unicode composes of a letter and a mark is compared\nby the letter: `é` is `e`, and `й` is `и`. `ø`, `ł`, `đ` and `æ` are letters of their own. `empty` and\n`filled` ask whether there is a text at all.",
         "oneOf": [
           {
             "properties": {
@@ -14058,8 +14045,6 @@
               }
             },
             "required": [
-              "add",
-              "remove",
               "edit"
             ],
             "type": "object"
@@ -14086,8 +14071,6 @@
               }
             },
             "required": [
-              "add",
-              "remove",
               "edit"
             ],
             "type": "object"
@@ -14114,8 +14097,6 @@
               }
             },
             "required": [
-              "add",
-              "remove",
               "edit"
             ],
             "type": "object"
@@ -14142,8 +14123,6 @@
               }
             },
             "required": [
-              "add",
-              "remove",
               "edit"
             ],
             "type": "object"
@@ -14461,7 +14440,6 @@
             },
             "required": [
               "property_id",
-              "folded",
               "layout"
             ],
             "type": "object"
@@ -14571,9 +14549,7 @@
         },
         "required": [
           "layout",
-          "filter",
-          "sorts",
-          "shown"
+          "filter"
         ],
         "type": "object"
       },
@@ -18654,7 +18630,7 @@
         "x-token": "write"
       },
       "patch": {
-        "description": "`bad_request`: `after` names no column of this database.",
+        "description": "`bad_request`: `after` names no column of this database. `page_trashed`: the database is in the trash.",
         "operationId": "move_column",
         "parameters": [
           {
@@ -26777,7 +26753,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "For a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. The tags of the workspace cannot be changed. `conflict`: its home has another\none with this name, whatever its case, or it is of the workspace and the name is \"Tags\" (`field` is `name`).",
+        "description": "For a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. `conflict`: its home has another one with this name, whatever its case, or it is\nof the workspace and the name is \"Tags\" (`field` is `name`); or it is the tags of the workspace, which\ncannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).",
         "operationId": "change_property",
         "parameters": [
           {
@@ -27150,7 +27126,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/restore": {
       "post": {
-        "description": "It takes what deleting it takes. `conflict`: its home has another one with this name by now (`field` is\n`name`). `not_found`: it was deleted more than 30 days ago, or never.",
+        "description": "It takes what deleting it takes. A column of a database comes back as its last one. `conflict`: its home\nhas another one with this name by now (`field` is `name`), or as many as it can have: 500 properties in\na workspace, 100 columns in a database. `not_found`: it was deleted more than 30 days ago, or never.",
         "operationId": "restore_property",
         "parameters": [
           {

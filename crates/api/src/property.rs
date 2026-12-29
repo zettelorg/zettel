@@ -56,16 +56,22 @@ pub enum PropertyKind {
     Url,
 }
 
-/// Where a property belongs.
+/// Where a property belongs, as far as the reader is told. It is the same for one reader wherever the property
+/// stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "home", rename_all = "snake_case")]
 pub enum PropertyHome {
-    /// Any page of the workspace can have a value of it.
+    /// Any page of the workspace can have a value of it. Said to members who are no guests, and to no program
+    /// for one space: they know every property of the workspace.
     Workspace,
-    /// It is a column of this database.
+    /// It belongs to this database, which the reader can open.
     Database { page_id: PageId },
-    /// It is a column of a database that the reader cannot open.
-    Elsewhere,
+    /// The reader knows the property by a page that has a value of it, and is not told where it belongs. A guest
+    /// and a program for one space are told this of a property of the workspace as well, so that a page which
+    /// was shared with them alone does not say that it is a row of a database that they cannot open. A member
+    /// knows that such a property belongs to no database of theirs and not to the workspace: whoever shares a
+    /// row with a member shares the names of its columns with it.
+    NotTold,
 }
 
 /// Which pages a relation offers first. Any page can be chosen all the same.

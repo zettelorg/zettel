@@ -90,13 +90,22 @@ function pathTo(byId: ReadonlyMap<PageId, PageNode>, id: PageId): PageNode[] {
 
 const none: readonly PageNode[] = [];
 
-/** `id` and every page below it that the tree holds, the page itself first. */
+/**
+ * `id` and every page below it that the tree holds, the page itself first. The rows of a database
+ * are among them, which `childrenOf` does not list: whatever is moved or goes to the trash takes
+ * them along.
+ */
 export function subtreeOf(tree: Tree, id: PageId): PageId[] {
+  const below = new Map<PageId, PageId[]>();
+  for (const node of tree.byId.values()) {
+    if (node.placement.at !== "child") continue;
+    const siblings = below.get(node.placement.parent_id);
+    if (siblings === undefined) below.set(node.placement.parent_id, [node.id]);
+    else siblings.push(node.id);
+  }
   const ids = [id];
   // The list grows while it is read: each page adds the pages below it.
-  for (const page_id of ids) {
-    for (const child of tree.childrenOf({ in: "page", page_id })) ids.push(child.id);
-  }
+  for (const page_id of ids) ids.push(...(below.get(page_id) ?? []));
   return ids;
 }
 

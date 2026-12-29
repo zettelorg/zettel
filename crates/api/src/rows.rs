@@ -1,4 +1,6 @@
 //! Asking for the rows of a database: which of them, in what order, and what comes back.
+//!
+//! A list that may be empty may be left out, here and in a view: a filter without tests, a row without values.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
@@ -25,7 +27,7 @@ pub enum Hold {
 pub struct RowFilter {
     pub hold: Hold,
     /// At most 50 tests in all, those in groups counted.
-    #[serde(deserialize_with = "some_parts")]
+    #[serde(default, deserialize_with = "some_parts")]
     pub parts: Vec<FilterPart>,
 }
 
@@ -49,7 +51,7 @@ pub enum FilterPart {
     },
     Group {
         hold: Hold,
-        #[serde(deserialize_with = "some_tests")]
+        #[serde(default, deserialize_with = "some_tests")]
         tests: Vec<RowTest>,
     },
 }
@@ -125,7 +127,9 @@ pub enum RowTest {
     },
 }
 
-/// Texts are compared without regard to case and accents.
+/// Texts are compared without regard to case. A letter that Unicode composes of a letter and a mark is compared
+/// by the letter: `é` is `e`, and `й` is `и`. `ø`, `ł`, `đ` and `æ` are letters of their own. `empty` and
+/// `filled` ask whether there is a text at all.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub enum TextTest {
@@ -194,12 +198,12 @@ macro_rules! among {
         pub enum $name {
             /// At most 100. Of none, no row passes.
             AnyOf {
-                #[serde(deserialize_with = "some_of")]
+                #[serde(default, deserialize_with = "some_of")]
                 of: Vec<$thing>,
             },
             /// At most 100. Of none, every row passes.
             NoneOf {
-                #[serde(deserialize_with = "some_of")]
+                #[serde(default, deserialize_with = "some_of")]
                 of: Vec<$thing>,
             },
             Empty,
@@ -351,7 +355,7 @@ pub enum RowsWanted {
     /// Those of these that are in the list, at most 100: whoever hears that rows changed asks whether they
     /// still belong.
     Only {
-        #[serde(deserialize_with = "some_of")]
+        #[serde(default, deserialize_with = "some_of")]
         page_ids: Vec<PageId>,
     },
 }
@@ -437,8 +441,9 @@ pub enum RowCount {
 pub struct NewRow {
     pub title: PageTitle,
     pub order: PageOrder,
-    /// What it has from the start, at most 100: for a row that is made in a group or under a filter.
-    #[serde(deserialize_with = "some_edits")]
+    /// What it has from the start, at most 100: for a row that is made in a group or under a filter. Left out,
+    /// it has no value.
+    #[serde(default, deserialize_with = "some_edits")]
     pub values: Vec<NamedEdit>,
 }
 
@@ -454,7 +459,7 @@ pub enum RowOrder {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RowMove {
     /// At most 100.
-    #[serde(deserialize_with = "some_edits")]
+    #[serde(default, deserialize_with = "some_edits")]
     pub values: Vec<NamedEdit>,
     pub order: RowOrder,
 }

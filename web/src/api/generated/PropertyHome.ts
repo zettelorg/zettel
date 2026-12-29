@@ -2,6 +2,7 @@
 import type { PageId } from "./PageId";
 
 /**
- * Where a property belongs.
+ * Where a property belongs, as far as the reader is told. It is the same for one reader wherever the property
+ * stands.
  */
-export type PropertyHome = { "home": "workspace" } | { "home": "database", page_id: PageId, } | { "home": "elsewhere" };
+export type PropertyHome = { "home": "workspace" } | { "home": "database", page_id: PageId, } | { "home": "not_told" };

@@ -1,4 +1,6 @@
 //! The views of a database: a table, a board or a calendar over the same rows.
+//!
+//! A list that may be empty may be left out: a view without sorts shows the rows in the order made by hand.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
@@ -81,7 +83,7 @@ pub enum ViewLayout {
     Board {
         property_id: PropertyId,
         /// The columns that are folded away, at most 100.
-        #[serde(deserialize_with = "some_keys")]
+        #[serde(default, deserialize_with = "some_keys")]
         folded: Vec<GroupKey>,
     },
     /// By a date.
@@ -97,10 +99,10 @@ pub struct ViewSetup {
     pub layout: ViewLayout,
     pub filter: RowFilter,
     /// At most 3. Without one, the rows are in the order that people gave them by hand.
-    #[serde(deserialize_with = "some_sorts")]
+    #[serde(default, deserialize_with = "some_sorts")]
     pub sorts: Vec<RowSort>,
     /// At most 100.
-    #[serde(deserialize_with = "some_columns")]
+    #[serde(default, deserialize_with = "some_columns")]
     pub shown: Vec<ShownColumn>,
 }
 

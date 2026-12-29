@@ -114,3 +114,24 @@ fn some_rows_change_together_and_not_none() {
         );
     }
 }
+
+/// A flag of `ztl` cannot say "none of them", so whatever list may be empty may be left out.
+#[test]
+fn a_list_that_may_be_empty_may_be_left_out() {
+    let row = json!({ "title": "Order seeds", "order": { "to": "last" } });
+    let row: NewRow = serde_json::from_value(row).unwrap();
+    assert!(row.values.is_empty());
+    let dragged: RowMove = serde_json::from_value(json!({ "order": { "order": "keep" } })).unwrap();
+    assert!(dragged.values.is_empty());
+    let added = json!({ "edit": "change_options", "add": [OptionId::generate()] });
+    let added: crate::ValueEdit = serde_json::from_value(added).unwrap();
+    assert!(matches!(added, crate::ValueEdit::ChangeOptions { remove, .. } if remove.is_empty()));
+    let filter: RowFilter = serde_json::from_value(json!({ "hold": "all" })).unwrap();
+    assert_eq!(filter, RowFilter::none());
+    let table = json!({ "layout": "table", "group": { "group": "none" } });
+    let plain = json!({ "layout": table, "filter": { "hold": "all" } });
+    let plain: ViewSetup = serde_json::from_value(plain).unwrap();
+    assert_eq!(plain, ViewSetup::table());
+    // One that needs something is still refused without it.
+    assert!(serde_json::from_value::<RowsChange>(json!({})).is_err());
+}
