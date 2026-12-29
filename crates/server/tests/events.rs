@@ -190,10 +190,10 @@ async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_e
         page_ids.sort();
         Heard::Event(WorkspaceEvent::PagesChanged { page_ids })
     };
-    let forever = |shows: &str| json!({ "shows": shows, "ends_at": null });
+    let forever = |shows: &str| json!({ "name": null, "shows": shows, "ends_at": null });
 
     // Only the member can open this one. Whoever hears nothing of it hears the next thing first.
-    let link = format!("/pages/{}/public-link", pages.restricted.0);
+    let link = format!("/pages/{}/public-links", pages.restricted.0);
     for (method, body) in [
         (Method::POST, forever("page_and_below")),
         (Method::DELETE, Value::Null),
@@ -209,14 +209,26 @@ async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_e
     }
 
     // With the pages below it: each of them to whoever can open that one.
-    let link = format!("/pages/{}/public-link", pages.root.0);
+    let links = format!("/pages/{}/public-links", pages.root.0);
     let shown = [pages.root, pages.child, pages.extended];
-    for (method, body, heard) in [
-        (Method::POST, forever("page_and_below"), &shown[..]),
-        (Method::PUT, forever("page"), &shown[..]),
-        (Method::DELETE, Value::Null, &shown[..1]),
+    let made = forever("page_and_below");
+    rig.send_in(&a.owner, Method::POST, &links, made).await?;
+    let made = "SELECT id::text FROM public_links WHERE page_id = $1::uuid";
+    let root = pages.root.0.to_string();
+    let made = rig.server.db.texts(made, &[&root]).await?;
+    let made = made.into_iter().next().flatten().context("no link")?;
+    for client in [&mut member, &mut owner] {
+        assert_eq!(client.next().await?, changed(&shown));
+    }
+    // A second link that shows less is told for what it shows, although the first shows that already: nobody
+    // asks what the other links of a page show, because one of them may be ending at that moment.
+    let link = format!("{links}/{made}");
+    for (method, at, body, heard) in [
+        (Method::POST, &links, forever("page"), &shown[..1]),
+        (Method::PUT, &link, forever("page"), &shown[..]),
+        (Method::DELETE, &links, Value::Null, &shown[..1]),
     ] {
-        rig.send_in(&a.owner, method, &link, body).await?;
+        rig.send_in(&a.owner, method, at, body).await?;
         for client in [&mut member, &mut owner] {
             assert_eq!(client.next().await?, changed(heard));
         }

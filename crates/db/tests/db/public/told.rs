@@ -8,22 +8,34 @@ use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
 use zettel_api::{
     AccessChangeConsent, AccessListId, MovePage, PageId, PageOrder, ParentRef, PublicConsent,
-    PublicLinkSettings, PublicLinksSwitch, PublicReach,
+    PublicLinkSettings, PublicLinksSwitch,
 };
 use zettel_db::{Committed, Db, PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
 
-use super::{FOR_EVER, publish, secret};
+use super::{ALONE, FOR_EVER, address, end_all, publish, publish_as};
 use crate::tree::support::Stage;
+
+pub(super) type Told = BTreeMap<AccessListId, BTreeSet<PageId>>;
 
 /// The pages that each list's readers were told to read again and that keep their list, by all commits since the
 /// last time. Whatever else was announced is not in here.
-fn told(signals: &mut Receiver<Arc<Committed>>) -> BTreeMap<AccessListId, BTreeSet<PageId>> {
-    let mut told: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+pub(super) fn told(signals: &mut Receiver<Arc<Committed>>) -> Told {
+    let mut told = Told::new();
+    for (list, pages) in told_by_each(signals).into_iter().flatten() {
+        told.entry(list).or_default().extend(pages);
+    }
+    told
+}
+
+/// The same for each of those commits that told anybody, the first one first.
+pub(super) fn told_by_each(signals: &mut Receiver<Arc<Committed>>) -> Vec<Told> {
+    let mut each = Vec::new();
     while let Ok(committed) = signals.try_recv() {
         let Committed::Workspace { signals, .. } = committed.as_ref() else {
             continue;
         };
+        let mut told = Told::new();
         for signal in signals {
             if let WorkspaceSignal::Pages(PageSet::Changed {
                 before,
@@ -35,13 +47,19 @@ fn told(signals: &mut Receiver<Arc<Committed>>) -> BTreeMap<AccessListId, BTreeS
                 told.entry(*before).or_default().extend(page_ids);
             }
         }
+        if !told.is_empty() {
+            each.push(told);
+        }
     }
-    told
+    each
 }
 
-fn lists<const N: usize>(
-    lists: [(AccessListId, &[PageId]); N],
-) -> BTreeMap<AccessListId, BTreeSet<PageId>> {
+/// Whether somebody was told to read this page again.
+pub(super) fn names(told: &Told, page: PageId) -> bool {
+    told.values().any(|pages| pages.contains(&page))
+}
+
+pub(super) fn lists<const N: usize>(lists: [(AccessListId, &[PageId]); N]) -> Told {
     let lists = lists.map(|(list, pages)| (list, pages.iter().copied().collect()));
     lists.into()
 }
@@ -64,35 +82,32 @@ async fn a_link_that_comes_shows_other_pages_or_goes_is_told_to_the_readers_of_t
         (pages.team.list, &[pages.root, pages.child]),
         (pages.extended_list, &[pages.extended]),
     ]);
-    let alone = PublicLinkSettings {
-        shows: PublicReach::Page,
-        ..FOR_EVER
-    };
     let dated = PublicLinkSettings {
         ends_at: Some(serde_json::from_value("2126-12-25T00:00:00Z".into())?),
-        ..alone
+        ..ALONE
     };
     let mut signals = db.signals();
 
-    db.create_public_link(owner, pages.root, FOR_EVER, &secret())
-        .await?;
+    let (link, _) = publish(db, owner, pages.root).await?;
+    let it = (pages.root, link.id);
     assert_eq!(told(&mut signals), all, "made");
     // The pages below lose it, and get it back.
-    db.change_public_link(owner, pages.root, alone).await?;
+    db.change_public_link(owner, it, &ALONE).await?;
     assert_eq!(told(&mut signals), all, "for the page alone");
-    // Neither another day nor another address makes a page public that was not.
-    db.change_public_link(owner, pages.root, dated).await?;
-    db.renew_public_link(owner, pages.root, &secret()).await?;
+    // Neither another day nor another address changes what the link shows.
+    db.change_public_link(owner, it, &dated).await?;
+    let another = address(owner, link.id).0;
+    db.renew_public_link(owner, pages.root, &another).await?;
     assert_eq!(told(&mut signals), lists([]), "the same pages as before");
-    db.change_public_link(owner, pages.root, FOR_EVER).await?;
+    db.change_public_link(owner, it, &FOR_EVER).await?;
     assert_eq!(told(&mut signals), all, "with the pages below again");
 
-    db.change_public_link(owner, pages.root, alone).await?;
+    db.change_public_link(owner, it, &ALONE).await?;
     told(&mut signals);
-    db.revoke_public_link(owner, pages.root).await?;
+    end_all(db, owner, pages.root).await?;
     let only_the_page = lists([(pages.team.list, &[pages.root])]);
     assert_eq!(told(&mut signals), only_the_page, "ended");
-    db.revoke_public_link(owner, pages.root).await?;
+    end_all(db, owner, pages.root).await?;
     assert_eq!(told(&mut signals), lists([]), "there was none to end");
     stage.close().await
 }
@@ -104,15 +119,11 @@ async fn everybody_is_told_of_exactly_the_pages_that_they_see_marked_otherwise()
     let stage = Stage::new().await?;
     let (db, pages) = (&stage.db, &stage.pages);
     let people = [&stage.owner, &stage.admin, &stage.member, &stage.guest];
-    let alone = PublicLinkSettings {
-        shows: PublicReach::Page,
-        ..FOR_EVER
-    };
     let mut signals = db.signals();
     let mut seen_marked = 0;
     for (keeper, page, settings) in [
         (&stage.owner, pages.root, FOR_EVER),
-        (&stage.owner, pages.child, alone),
+        (&stage.owner, pages.child, ALONE),
         // Restricted, below a page whose link shows what is below it, with a link of its own.
         (&stage.member, pages.restricted, FOR_EVER),
         (&stage.member, pages.diary, FOR_EVER),
@@ -123,10 +134,9 @@ async fn everybody_is_told_of_exactly_the_pages_that_they_see_marked_otherwise()
                 before.push(marked(db, who).await?);
             }
             if is_made {
-                db.create_public_link(keeper, page, settings, &secret())
-                    .await?;
+                publish_as(db, keeper, page, &settings).await?;
             } else {
-                db.revoke_public_link(keeper, page).await?;
+                end_all(db, keeper, page).await?;
             }
             let told = told(&mut signals);
             for (who, before) in people.into_iter().zip(before) {

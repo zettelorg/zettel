@@ -3,5 +3,7 @@
 /**
  * Which pages a public link shows. Of the pages below only those that are shared like the page, or with more
  * people. A restricted one is not shown, nor is anything below that.
+ *
+ * They are in order: the later one shows more.
  */
 export type PublicReach = "page" | "page_and_below";

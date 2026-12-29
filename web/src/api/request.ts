@@ -1,8 +1,8 @@
 import { fetched } from "@/lib/fetched-code";
 
 import { createRequest } from "./client";
-import type { Ask } from "./find-again";
 import { ApiError } from "./errors";
+import type { Ask } from "./found-again";
 import { AnswerLost } from "./outcome";
 import type { JsonRoutes, RouteInput } from "./route";
 import type { ApiRoutes } from "./types";
@@ -54,7 +54,10 @@ export function holdSignIns(around: AroundSignIn): void {
 
 const ask: Ask = (route, input) => send(route, input);
 
-/** No page needs it to be shown: it is fetched when the server first says that a change was made before. */
+/**
+ * What answers a change that was made before, for every route. No first page needs it: it is
+ * fetched when a server first says so, which is after an answer got lost.
+ */
 const doneBefore = fetched(() => import("./done-before"));
 
 /**
@@ -66,12 +69,14 @@ const sendOnce: typeof send = async (route, input, signal, options) => {
     return await send(route, input, signal, options);
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
-    const answer = await doneBefore()
-      .then(({ answerAgain }) => answerAgain(ask, route, input, error))
-      .catch(
-        // The change is there, and nobody can say now what it looks like.
-        (why: unknown) => new AnswerLost(why),
-      );
+    const code = await doneBefore().catch(() => null);
+    // The code did not arrive. The server has said that the change is done, and what it made: a
+    // secret that nobody has seen is taken back by that, so its words are not replaced by fewer.
+    if (code === null) throw error;
+    const answer = await code.answerAgain(ask, route, input, error).catch(
+      // The change is there, and nobody can say now what it looks like.
+      (why: unknown) => new AnswerLost(why),
+    );
     if (answer instanceof ApiError) throw answer;
     return answer;
   }

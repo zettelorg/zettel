@@ -16,6 +16,7 @@ use zettel_test_support::TestDb;
 use super::archives;
 use super::complete::complete;
 use super::known::{Known, has_secret, ids_in, marks};
+use super::links;
 use super::people::{Caller, Stage};
 use super::said::{self, Thread};
 use super::truth::{File, Truth};
@@ -447,9 +448,10 @@ async fn read_as(
     };
     for operation in described::catalog()?.operations() {
         // A socket has no answer to read here, and what it sends has a test of its own. So have the routes for
-        // visitors, who are nobody of those here: see `visitors.rs`.
+        // visitors, who are nobody of those here: see `visitors.rs`. And the address of a link: see `links.rs`.
         let is_read = operation.effect == Effect::Read
             && !operation.path.as_str().starts_with(visitors::ROUTES)
+            && !links::shows_address(operation)
             && !matches!(operation.answer, Documented::Socket | Documented::Redirect);
         if is_read && let Err(problem) = reading.read(operation).await {
             problems.push(format!("{}: {problem:#}", operation.path));

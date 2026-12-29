@@ -1,19 +1,18 @@
 import { ApiError, DoneBefore, type Lost } from "./errors";
-import {
-  type Ask,
-  comment,
-  connection,
-  conversation,
-  group,
-  linkPreview,
-  page,
-  space,
-  tag,
-  thread,
-  workspace,
-} from "./find-again";
+import { comment, linkPreview, linksOf, linkWithAddress, thread, type Ask } from "./found-again";
 import type { RequestInput, RouteKey } from "./request";
-import type { ApiRoutes, LoginRequest, Made, PageId, WorkspaceId } from "./types";
+import type {
+  ApiRoutes,
+  AiConnectionId,
+  AiConversationId,
+  GroupId,
+  LoginRequest,
+  Made,
+  PageId,
+  SpaceId,
+  TagId,
+  WorkspaceId,
+} from "./types";
 
 /**
  * What to answer for a change that the server has made already. A browser sends a request again by
@@ -64,7 +63,54 @@ const idOf = {
     made?.kind === "ai_conversation" ? made.conversation_id : undefined,
   thread: (made: Made | null) => (made?.kind === "thread" ? made.thread_id : undefined),
   comment: (made: Made | null) => (made?.kind === "comment" ? made.comment_id : undefined),
+  link: (made: Made | null) => (made?.kind === "public_link" ? made.public_link_id : undefined),
 };
+
+async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
+  if (workspace_id === undefined) return undefined;
+  return ask("GET /api/workspaces/{workspace_id}", { path: { workspace_id } });
+}
+
+async function connection(ask: Ask, connection_id: AiConnectionId | undefined) {
+  const { connections } = await ask("GET /api/admin/assistant", {});
+  return connections.find(({ id }) => id === connection_id);
+}
+
+/** A conversation with the assistant, in the list of the caller's own. */
+async function conversation(
+  ask: Ask,
+  workspace_id: WorkspaceId,
+  conversation_id: AiConversationId | undefined,
+) {
+  const all = await ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
+    path: { workspace_id },
+  });
+  return all.find(({ id }) => id === conversation_id);
+}
+
+async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undefined) {
+  if (page_id === undefined) return undefined;
+  const path = { workspace_id, page_id };
+  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}", { path });
+}
+
+async function space(ask: Ask, workspace_id: WorkspaceId, space_id: SpaceId | undefined) {
+  const all = await ask("GET /api/workspaces/{workspace_id}/spaces", { path: { workspace_id } });
+  return all.find(({ id }) => id === space_id);
+}
+
+async function group(ask: Ask, workspace_id: WorkspaceId, group_id: GroupId | undefined) {
+  const all = await ask("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id } });
+  return all.find(({ id }) => id === group_id);
+}
+
+async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefined) {
+  const all = await ask("GET /api/workspaces/{workspace_id}/tags", {
+    path: { workspace_id },
+    query: { name: null },
+  });
+  return all.find(({ id }) => id === tag_id);
+}
 
 /** The page that a request names in its address. */
 const samePage = ({
@@ -131,7 +177,8 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-link": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
@@ -213,9 +260,19 @@ const answers: { [Route in Change]: Again<Route> } = {
     input: { path, body },
   }) => linkPreview(ask, path, body.href),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
-  // Its page has one, and a new address takes the place of the one that got lost.
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link": link,
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": link,
+  // The server shows the address again if it keeps it. If not, the one that got lost is gone:
+  // the link is taken back, or a new address takes its place.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links": ({ ask, input, made }) =>
+    linkWithAddress(ask, input.path, idOf.link(made), "secret"),
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address": ({
+    ask,
+    input: { path },
+  }) => linkWithAddress(ask, path, path.link_id, "link"),
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read": never,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": async ({
+    ask,
+    input: { path },
+  }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads": async ({ ask, input, made }) =>
     (await thread(ask, input.path, idOf.thread(made)))?.thread,
@@ -245,13 +302,10 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": never,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-link": async ({ ask, input }) => {
-    const { path } = input;
-    const now = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/public-link", {
-      path,
-    });
-    return now.link ?? undefined;
-  },
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": async ({
+    ask,
+    input: { path },
+  }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": ({
     ask,

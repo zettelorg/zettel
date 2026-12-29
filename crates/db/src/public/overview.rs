@@ -4,11 +4,13 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, PageId, PagePublicLink, PublicAbove, PublicLink, PublicLinkId, PublicLinkPage,
-    PublicLinkSettings, WorkspacePublicLink, WorkspacePublicLinks, WorkspaceRole,
+    PageId, PagePublicLinks, PublicAbove, PublicLink, PublicLinkEnding, PublicLinkId,
+    PublicLinkPage, PublicLinkSettings, WorkspacePublicLink, WorkspacePublicLinks, WorkspaceRole,
 };
 
-use super::shown::shows_page_cte;
+use super::address::AddressKeeping;
+use super::manage::manages;
+use super::{not_over, shows_page_cte};
 use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
@@ -21,8 +23,11 @@ const PART: u16 = 100;
 /// What [`LinkRow`] reads from `public_links l`, with the two joins that it needs.
 macro_rules! link_columns {
     () => {
-        "l.id, l.shows, l.ends_at, l.made_at, l.opened, l.last_opened_at,
-         l.made_by, maker.display_name AS maker_name, l.kept_by, keeper.display_name AS keeper_name"
+        concat!(
+            "l.id, l.name, l.shows, l.ends_at, l.made_at, l.opened, l.last_opened_at,
+             l.made_by, maker.display_name AS maker_name, l.kept_by, keeper.display_name AS keeper_name, ",
+            $crate::public::address::is_sealed!()
+        )
     };
 }
 macro_rules! link_people {
@@ -35,6 +40,7 @@ pub(super) use {link_columns, link_people};
 #[derive(FromRow)]
 pub(super) struct LinkRow {
     id: Uuid,
+    name: Option<String>,
     shows: String,
     ends_at: Option<OffsetDateTime>,
     made_at: OffsetDateTime,
@@ -44,19 +50,22 @@ pub(super) struct LinkRow {
     maker_name: Option<String>,
     kept_by: Uuid,
     keeper_name: String,
+    is_sealed: bool,
 }
 
-impl TryFrom<LinkRow> for PublicLink {
-    type Error = DbError;
-
-    fn try_from(row: LinkRow) -> Result<Self, DbError> {
+impl LinkRow {
+    /// The link for somebody who may know everything about it, on a server that keeps addresses or does not.
+    pub(super) fn read(self, addresses: AddressKeeping) -> Result<PublicLink, DbError> {
+        let row = self;
         let kept_by = person(Some(row.kept_by), Some(row.keeper_name))?;
-        Ok(Self {
+        Ok(PublicLink {
             id: PublicLinkId(row.id),
             settings: PublicLinkSettings {
+                name: row.name.map(decode).transpose()?,
                 shows: decode(row.shows.as_str())?,
                 ends_at: row.ends_at.map(Into::into),
             },
+            address: addresses.of(row.is_sealed),
             made_by: person(row.made_by, row.maker_name)?,
             made_at: row.made_at.into(),
             kept_by: kept_by.ok_or_else(|| {
@@ -100,33 +109,40 @@ struct ListedRow {
     level: Option<i16>,
 }
 
-impl TryFrom<ListedRow> for WorkspacePublicLink {
-    type Error = DbError;
-
-    fn try_from(row: ListedRow) -> Result<Self, DbError> {
-        Ok(Self {
-            page: match (row.title, row.level) {
-                (Some(title), Some(level)) => PublicLinkPage::Page {
-                    page_id: PageId(row.page_id),
-                    title: decode(title)?,
-                    icon: row.icon.map(decode).transpose()?,
-                    level: decode(level)?,
+impl ListedRow {
+    /// The link as an admin sees it. Of a page that they cannot open they learn neither what it is called nor
+    /// what its link is called: somebody who can open it chose both.
+    fn read(self, addresses: AddressKeeping) -> Result<WorkspacePublicLink, DbError> {
+        let row = self;
+        let mut link = row.link.read(addresses)?;
+        let page = match (row.title, row.level) {
+            (Some(title), Some(level)) => PublicLinkPage::Page {
+                page_id: PageId(row.page_id),
+                title: decode(title)?,
+                icon: row.icon.map(decode).transpose()?,
+                ending: if manages(decode(level)?) {
+                    PublicLinkEnding::Allowed
+                } else {
+                    PublicLinkEnding::TakesFullAccess
                 },
-                (None, _) | (_, None) => PublicLinkPage::HiddenPage,
             },
-            link: row.link.try_into()?,
-        })
+            (None, _) | (_, None) => {
+                link.settings.name = None;
+                PublicLinkPage::HiddenPage
+            }
+        };
+        Ok(WorkspacePublicLink { page, link })
     }
 }
 
 impl Db {
-    /// How a page can be read without an account: by its own link, and by those of pages above it.
+    /// How a page can be read without an account: by its own links, and by those of pages above it.
     ///
     /// # Errors
     ///
     /// [`Refusal::LEVEL_TOO_LOW`] below full access. Otherwise fails if a query fails.
-    pub async fn page_public_link(&self, page: &PageAccess) -> Result<PagePublicLink, DbError> {
-        if page.level() < AccessLevel::Full {
+    pub async fn page_public_links(&self, page: &PageAccess) -> Result<PagePublicLinks, DbError> {
+        if !manages(page.level()) {
             return Err(Refusal::LEVEL_TOO_LOW.into());
         }
         let workspace = page.scope().workspace_id();
@@ -136,7 +152,9 @@ impl Db {
             link_columns!(),
             " FROM public_links l ",
             link_people!(),
-            "WHERE l.workspace_id = $1 AND l.page_id = $2 AND (l.ends_at IS NULL OR l.ends_at > now())"
+            "WHERE l.workspace_id = $1 AND l.page_id = $2 AND ",
+            not_over!("l"),
+            " ORDER BY l.id DESC"
         ))
         .bind(workspace.0)
         .bind(page.page_id().0);
@@ -152,12 +170,13 @@ impl Db {
         let above = as_reader::<AboveRow>(sql, page.scope()).bind(page.page_id().0);
         let (allowed, own, above) = tokio::try_join!(
             self.public_links_allowed(workspace),
-            async { Ok(own.fetch_optional(&self.pool).await?) },
+            async { Ok(own.fetch_all(&self.pool).await?) },
             async { Ok(above.fetch_all(&self.pool).await?) },
         )?;
-        Ok(PagePublicLink {
+        let links = own.into_iter().map(|row| row.read(self.addresses));
+        Ok(PagePublicLinks {
             allowed,
-            link: own.map(PublicLink::try_from).transpose()?,
+            links: links.collect::<Result<_, _>>()?,
             above: read_all(above)?,
         })
     }
@@ -187,8 +206,9 @@ impl Db {
             " END AS level
                FROM public_links l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id ",
             link_people!(),
-            "WHERE l.workspace_id = $1 AND l.id < $5 AND (l.ends_at IS NULL OR l.ends_at > now())
-              ORDER BY l.id DESC LIMIT $6"
+            "WHERE l.workspace_id = $1 AND l.id < $5 AND ",
+            not_over!("l"),
+            " ORDER BY l.id DESC LIMIT $6"
         );
         let rows = as_reader::<ListedRow>(sql, scope)
             .bind(before.map_or(Uuid::max(), |link| link.0))
@@ -197,7 +217,8 @@ impl Db {
             tokio::try_join!(self.public_links_allowed(scope.workspace_id()), async {
                 Ok(rows.fetch_all(&self.pool).await?)
             },)?;
-        let links: Vec<WorkspacePublicLink> = read_all(rows)?;
+        let links = rows.into_iter().map(|row| row.read(self.addresses));
+        let links: Vec<WorkspacePublicLink> = links.collect::<Result<_, _>>()?;
         let (links, next) = part::cut(links, PART, |listed| listed.link.id);
         Ok(WorkspacePublicLinks {
             allowed,

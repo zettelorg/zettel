@@ -1,9 +1,10 @@
 //! Public links: pages that anybody with the address can read.
 //!
-//! `manage.rs` and `workspace.rs` are for members. `read.rs` is for visitors, and the only place that takes a
+//! `manage.rs` and `workspace.rs` are for members, and `address.rs` makes and opens the addresses. `read.rs` is for visitors, and the only place that takes a
 //! [`Visiting`](visitor::Visiting): somebody who has shown the secret of a link, and nothing else. They ask for no
 //! cookie and no token, and answer everybody alike.
 
+mod address;
 mod answer;
 mod manage;
 mod read;
@@ -11,6 +12,7 @@ mod text;
 mod visitor;
 mod workspace;
 
+pub(crate) use address::Addresses;
 pub(crate) use answer::Unread;
 
 use utoipa_axum::router::OpenApiRouter;
@@ -21,12 +23,17 @@ use crate::AppState;
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(
-            manage::get_public_link,
+            manage::list_page_public_links,
             manage::create_public_link,
+            manage::revoke_page_public_links
+        ))
+        .routes(routes!(
             manage::change_public_link,
             manage::revoke_public_link
         ))
         .routes(routes!(manage::renew_public_link))
+        .routes(routes!(manage::read_public_link_address))
+        .routes(routes!(manage::take_public_link))
         .routes(routes!(
             workspace::list_public_links,
             workspace::set_public_links

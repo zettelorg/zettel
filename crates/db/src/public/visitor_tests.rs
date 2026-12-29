@@ -1,6 +1,7 @@
+use crate::public::{KeptAddress, LinkPlace, LinksOfPage, NewAddress};
 use anyhow::{Context as _, Result};
 use serde_json::Value;
-use zettel_api::{ParentRef, PublicLinkSettings};
+use zettel_api::{ParentRef, PublicLinkId, PublicLinkSettings};
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
 use super::*;
@@ -36,13 +37,19 @@ async fn hidden_pages_below_a_page_are_not_even_looked_at() -> Result<()> {
         .execute(&db.pool)
         .await?;
     let settings = PublicLinkSettings {
+        name: None,
         shows: PublicReach::PageAndBelow,
         ends_at: None,
     };
     let mut work = Vec::new();
     for (number, root) in (1..).zip(roots) {
         let secret = SecretHash::of(&PublicLinkSecret::from_bytes(&[number; 32]));
-        db.create_public_link(&owner, root, settings, &secret)
+        let place = LinkPlace {
+            workspace: owner.workspace_id(),
+            link: PublicLinkId::generate(),
+        };
+        let address = NewAddress::new(place, secret, KeptAddress::ShownOnce);
+        db.create_public_link(&owner, root, &settings, &address)
             .await?;
         let visitor = db.visitor(&secret).await?;
         let list = db.visited_below(&visitor, root, None).await?;
@@ -56,7 +63,8 @@ async fn hidden_pages_below_a_page_are_not_even_looked_at() -> Result<()> {
         let (plan,) = plan.fetch_one(&db.pool).await?;
         work.push(looked_at(plan.pointer("/0/Plan").context("no plan")?));
         // The next one is not to find another number of links.
-        db.revoke_public_link(&owner, root).await?;
+        db.revoke_public_links(&owner, root, LinksOfPage::All)
+            .await?;
     }
     assert_eq!(work[0], work[1]);
     // The number is a real one, and not one of a plan that this does not understand.

@@ -8,7 +8,7 @@
 /// the one question that the assistant is answering (`ai_turns_one_running`), which is looked for under the
 /// workspace's lock before another one begins, or the one number of a page in a conversation
 /// (`ai_sources_numbers`), which a question gives only to a page that it found none for under that lock.
-pub(super) const ONLY_A_BUG: [&str; 120] = [
+pub(super) const ONLY_A_BUG: [&str; 119] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -109,7 +109,6 @@ pub(super) const ONLY_A_BUG: [&str; 120] = [
     "public_links.public_links_kept_by_fkey",
     "public_links.public_links_made_by_fkey",
     "public_links.public_links_page_fkey",
-    "public_links.public_links_page_key",
     "public_links.public_links_secret_key",
     "public_links.public_links_workspace_id_fkey",
     "sessions.sessions_token_key",
