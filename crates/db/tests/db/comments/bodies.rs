@@ -162,12 +162,14 @@ async fn a_body_that_cannot_be_read_spoils_nothing_but_itself() -> Result<()> {
     assert_eq!(said(&healed), Some(&again));
     // Its author deletes it, and so does whoever has full access.
     assert_eq!(spoil(comments.answer, "[]").await?, 1);
-    db.delete_comment(&stage.guest, (page, comments.open, comments.answer))
+    let _ = db
+        .delete_comment(&stage.guest, (page, comments.open, comments.answer))
         .await?;
     assert_eq!(spoil(comments.question, "{}").await?, 1);
     db.set_thread_state(&stage.guest, at, ThreadState::Resolved)
         .await?;
-    db.delete_comment(&stage.owner, (page, comments.open, comments.question))
+    let _ = db
+        .delete_comment(&stage.owner, (page, comments.open, comments.question))
         .await?;
     stage.close().await
 }

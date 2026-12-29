@@ -201,8 +201,11 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "assistant/turns.rs: interrupt_ai_turns",
         // What a call to a provider took beforehand is put right once, by a value that only that call has.
         "assistant/usage.rs: settle_ai_usage",
+        // That the mark of a deleted thread is off the text of its page, which its room has stored: the second
+        // time finds nothing written down.
+        "comments/gone.rs: mark_taken_off",
         // A thread about words that were never marked: nobody could read it, and the second time finds none.
-        "comments/place.rs: drop_unplaced",
+        "comments/place.rs: tidy_placings",
         "comments/place.rs: withdraw_thread",
         // The bytes of a file on its way, or of one that is gone. They count for nothing before
         // `finish_upload`, which is the change and has its name.
@@ -225,6 +228,8 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "imports/record.rs: clear_import_record",
         "imports/upload.rs: end_interrupted_uploads",
         // The server thins what people were told long ago. Nobody asks for it, and the second time finds less.
+        // The same for what one writer told somebody, once a thread about words is there.
+        "inbox/notify.rs: thin_told_of",
         "inbox/thin.rs: thin_by",
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",

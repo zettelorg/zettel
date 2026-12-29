@@ -5,76 +5,71 @@
 //! No transaction holds both. So the thread is made in two steps that count as one change:
 //!
 //! 1. [`Db::place_thread`] writes the thread with its first comment, and whom to tell of it, as one that is
-//!    **not there yet**: nobody reads it, answers in it or hears of it (`there!` in `read.rs`), and what
-//!    there is to announce is held back. This step has no name of its own.
+//!    **not there yet**: nobody reads it, answers in it or hears of it (`there!` in `read.rs`), nothing in
+//!    anybody's inbox changes because of it, and what there is to announce is held back. This step has no name
+//!    of its own.
 //! 2. The room marks the words, and the transaction that stores the mark makes the thread be there
 //!    ([`confirm_marks`]), with the one statement that can, and stores the name of the change with it. So
 //!    **a thread about words is there exactly if its mark was stored**, whatever becomes of the server, of the
-//!    database or of whoever asked in between.
+//!    database or of whoever asked in between. Whoever stored it announces it then ([`Db::tell_placed`]):
+//!    nobody else can, and nobody has to wait for whoever asked.
 //!
-//! What step 1 leaves behind when step 2 never comes is taken away: at once by [`Db::withdraw_thread`] if the
-//! room has refused the mark, and otherwise by [`Db::clean_up`] once the server that wrote it is no more, and
-//! with it every room that could still store the mark.
+//! This server knows each thread that it is making (`under_way.rs`). A row that is not there and is not one of
+//! those is nobody's: it takes no room on its page, and [`Db::tidy_placings`] takes it away, as soon as the
+//! room has refused the mark ([`Db::withdraw_thread`]) and otherwise within the hour, also what a server
+//! before this one left.
+
+use std::collections::HashSet;
 
 use sqlx::PgConnection;
-use zettel_api::{
-    AccessLevel, BodyPoint, CommentBody, PageId, Thread, ThreadAnchor, ThreadId, WorkspaceId,
-};
+use uuid::Uuid;
+use zettel_api::{AccessLevel, CommentBody, PageId, Thread, ThreadId, WorkspaceId};
 use zettel_collab::{BodyId, LogSeq, ThreadMark};
 
-use super::read::{Said, not_there, people_of, thread_of, unplaced_thread};
+use super::read::{Said, not_there, people_of, there, this_thread, thread_of, unplaced_thread};
 use super::told::{Written, tell_people};
+use super::under_way::{Confirmed, UnderWay};
 use super::write::{add, room_for_thread, to_store, vanished};
-use crate::approval::{CommentDeed, NewComment};
-use crate::body::{BodyRef, generation_column, seq_column};
+use crate::approval::{CommentDeed, Marked, NewComment};
+use crate::body::{Writer, generation_column, seq_column};
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
 use crate::tree::announce_changed;
 use crate::write::retry;
-use crate::{Committed, Db, DbError, Scope, WorkspaceSignal};
+use crate::{Committed, Db, DbError, Scope};
 
 /// A thread about words of a page whose rows are written and whose words are not marked yet: it is not there.
 ///
 /// Only [`Db::place_thread`] makes one. Whoever has it asks the page's room for the mark of [`Self::id`], and
-/// then ends it in one of two ways: [`Db::tell_placed`] once the mark is stored, or [`Db::withdraw_thread`] if
-/// it is certain that it never will be. One that is only dropped is cleaned up later.
+/// then ends it in one of two ways: [`Db::marked`] gives the thread once the mark is stored, and
+/// [`Db::withdraw_thread`] takes it away if it is certain that it never will be. One that is only dropped
+/// stays as it is: if its mark is stored after all it is there, and if not it goes with this server.
 #[derive(Debug)]
-#[must_use = "a thread that is placed is to be marked, and then told or withdrawn"]
+#[must_use = "a thread that is placed is to be marked, and then given or withdrawn"]
 pub struct PlacedThread {
     workspace: WorkspaceId,
     /// As it is once it is there.
-    made: Thread,
-    /// What its rows are to be announced with.
-    signals: Vec<WorkspaceSignal>,
-}
-
-/// What a thread that was deleted leaves in the text of its page. Its rows are gone, and a mark without them
-/// is the mark of no thread, which nobody is shown anything for: it is taken off so that the words are as
-/// they were.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LeftInText {
-    /// It was about the page, or it is still there.
-    Nothing,
-    /// Its mark, unless its words are gone as well.
-    Mark { body: BodyRef, thread: ThreadId },
+    made: Box<Thread>,
+    under: UnderWay,
 }
 
 impl PlacedThread {
     /// The thread whose mark is to be put on.
     #[must_use]
-    pub fn id(&self) -> ThreadId {
-        self.made.id
+    pub const fn id(&self) -> ThreadId {
+        self.under.thread()
     }
 
     #[must_use]
-    pub fn page(&self) -> PageId {
-        self.made.page_id
+    pub const fn page(&self) -> PageId {
+        self.under.page()
     }
 }
 
 impl Db {
     /// Writes a thread about words of a page with its first comment, for whoever may comment there, as one
     /// that is not there yet: see the module. The change that the caller has named is the mark, so this stores
-    /// no name, and whoever has to approve what a program does is asked here.
+    /// no name, and whoever has to approve what a program does is asked here, and told how much of the text
+    /// is `marked`.
     ///
     /// # Errors
     ///
@@ -83,28 +78,31 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        says: &CommentBody,
+        (says, marked): (&CommentBody, Marked),
     ) -> Result<PlacedThread, DbError> {
-        retry(|| self.place_thread_once(scope, page, says)).await
+        retry(|| self.place_thread_once(scope, page, (says, marked))).await
     }
 
     async fn place_thread_once(
         &self,
         scope: &Scope,
         page: PageId,
-        says: &CommentBody,
+        (says, marked): (&CommentBody, Marked),
     ) -> Result<PlacedThread, DbError> {
         let body = to_store(says)?;
+        // Before anything of it is written, so that no row is ever nobody's while it is on its way.
+        let under = self.placings.start(page);
+        let thread = under.thread();
         let mut tx = self.write_in(&scope.beforehand()).await?;
         // That it was done is written down with the mark.
         tx.only_asks();
         let live = tx.live_page(page, AccessLevel::Comment).await?;
-        room_for_thread(&mut tx, &live).await?;
-        let thread = ThreadId::generate();
-        // Not there: `not_there!`.
+        let beside = self.placings.on_their_way(page, Some(thread));
+        room_for_thread(&mut tx, &live, beside).await?;
+        // The one statement that writes a thread which is not there.
         sqlx::query(
             "INSERT INTO comment_threads (workspace_id, id, page_id, anchor, created_by)
-             VALUES ($1, $2, $3, 'detached', $4)",
+             VALUES ($1, $2, $3, 'placing', $4)",
         )
         .bind(scope.workspace_id().0)
         .bind(thread.0)
@@ -113,9 +111,9 @@ impl Db {
         .execute(tx.conn())
         .await?;
         let comment = add(&mut tx, &live, thread, &body, self.clock).await?;
-        let wrote = Written::Said { says };
+        let wrote = Written::SaidUnplaced { says };
         let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
-        let new = NewComment::Thread;
+        let new = NewComment::ThreadOnWords(marked);
         tx.tell_comments(&live, CommentDeed::Write { new, told })
             .await?;
         let reader = tx.scope().clone();
@@ -123,81 +121,163 @@ impl Db {
         let found = thread_of(tx.conn(), &reader, (page, thread), said).await?;
         let found = found.ok_or_else(vanished)?;
         let names = people_of(tx.conn(), &reader, std::slice::from_ref(&found)).await?;
-        let made = Thread {
-            // What it is as soon as it is there, until the page is read with the mark.
-            anchor: ThreadAnchor::Text { quote: None },
-            ..found.thread(&names)?
-        };
+        let made = found.thread(&names)?;
         live.belongs_to(&tx)?;
         announce_changed(&mut tx, [(page, live.list().effective())]);
         let signals = tx.commit_unannounced().await?;
+        let workspace = scope.workspace_id();
+        under.written(workspace, signals);
         Ok(PlacedThread {
-            workspace: scope.workspace_id(),
-            made,
-            signals,
+            workspace,
+            made: Box::new(made),
+            under,
         })
     }
 
-    /// Announces a thread whose mark is stored, which is what made it be there, and gives it for the answer.
-    /// `stored_at` is the version of the page that the room has stored the mark as: nobody has one who was not
-    /// told by the room that it is stored.
-    pub fn tell_placed(&self, placed: PlacedThread, stored_at: BodyPoint) -> (Thread, BodyPoint) {
-        let PlacedThread {
-            workspace,
-            made,
-            signals,
-        } = placed;
-        self.hub.announce(Committed::Workspace {
-            id: workspace,
-            signals,
-        });
-        (made, stored_at)
-    }
-
-    /// Takes a thread away that is not there and never will be, because the room has refused its mark. Twice,
-    /// or for one that is there after all, it does nothing.
+    /// The threads whose marks count as lying on words of this page when the mark of `placed` is put on: those
+    /// that are there and about words, and those that this server is making. The answer is asked once the
+    /// room comes to the mark, and has by then every thread that was made in between. The mark of any other
+    /// thread is the mark of none, and takes no room.
     ///
     /// # Errors
     ///
-    /// Fails if the query fails. The thread then stays as it is, not there, until it is cleaned up.
+    /// Fails if the query fails.
+    pub async fn threads_beside(
+        &self,
+        placed: &PlacedThread,
+    ) -> Result<impl FnOnce() -> Vec<ThreadId> + Send + 'static + use<>, DbError> {
+        let page = placed.page();
+        let there: Vec<Uuid> = sqlx::query_scalar(concat!(
+            "SELECT t.id FROM comment_threads t
+              WHERE t.workspace_id = $1 AND t.page_id = $2 AND t.marked_seq IS NOT NULL AND ",
+            there!("t"),
+        ))
+        .bind(placed.workspace.0)
+        .bind(page.0)
+        .fetch_all(&self.pool)
+        .await?;
+        let placings = self.placings.clone();
+        Ok(move || {
+            let mut beside: Vec<ThreadId> = there.into_iter().map(ThreadId).collect();
+            beside.extend(placings.live_on(page));
+            beside
+        })
+    }
+
+    /// The thread, if its mark is stored and it is there, as the transaction that stored the mark has said:
+    /// nobody else can say so. Otherwise it comes back as it was.
+    ///
+    /// # Errors
+    ///
+    /// The same `placed`, whose mark is not known to be stored.
+    pub fn marked(&self, placed: PlacedThread) -> Result<Thread, PlacedThread> {
+        if placed.under.is_there() {
+            Ok(*placed.made)
+        } else {
+            Err(placed)
+        }
+    }
+
+    /// Takes a thread away that is not there and never will be, because the room has refused its mark. For
+    /// one that is there after all, it does nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails. The thread then stays as it is, not there and nobody's, until
+    /// [`Db::tidy_placings`] takes it away.
     pub async fn withdraw_thread(&self, placed: PlacedThread) -> Result<(), DbError> {
         let gone = sqlx::query(concat!(
             "DELETE FROM comment_threads t WHERE ",
             unplaced_thread!("t", "$2", "$3"),
         ))
         .bind(placed.workspace.0)
-        .bind(placed.made.page_id.0)
-        .bind(placed.made.id.0)
+        .bind(placed.page().0)
+        .bind(placed.id().0)
         .execute(&self.pool);
-        gone.await?;
+        let gone = gone.await;
+        placed.under.give_up();
+        gone?;
         Ok(())
     }
 
-    /// Deletes the threads that are not there and were written before this server, or a later one, became the
-    /// one that writes: no room is left that could still store their marks, because whoever stores one has to
-    /// be that server. Returns how many went. Their comments, and what was to be told of them, go with them.
-    pub(crate) async fn drop_unplaced(&self) -> anyhow::Result<u64> {
+    /// Announces the threads that are there now because their marks were stored, each once, and has the
+    /// inboxes of those who are told of them thinned.
+    pub(crate) fn tell_placed(&self, there: impl IntoIterator<Item = Confirmed>) {
+        for confirmed in there {
+            let db = self.clone();
+            self.commits.spawn(async move {
+                if let Err(error) = db.thin_told_of(confirmed.at()).await {
+                    let error = anyhow::Error::from(error);
+                    tracing::warn!(?error, "an inbox is thinned with the next comment");
+                }
+            });
+            if let Some((id, signals)) = self.placings.stored(confirmed) {
+                self.hub.announce(Committed::Workspace { id, signals });
+            }
+        }
+    }
+
+    /// Takes away the threads that are not there and are nobody's: this server is not making them, and no
+    /// other server can store their marks, because whoever stores one has to be the server that writes, which
+    /// `writer` is, or nothing goes. Returns how many went. Their comments, and what was to be told of them,
+    /// go with them. A thread that this server has lost sight of, and that is there after all, is announced.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a statement fails, or takes longer than a clean-up may.
+    pub async fn tidy_placings(&self, writer: &Writer) -> anyhow::Result<u64> {
+        self.tell_lost().await?;
         let mut deleted = 0;
         for _ in 0..BATCHES {
-            let batch = sqlx::query(concat!(
-                "DELETE FROM comment_threads t WHERE ",
+            let kept: Vec<Uuid> = self.placings.kept().iter().map(|it| it.0).collect();
+            let found = sqlx::query_scalar(concat!(
+                "SELECT t.id FROM comment_threads t WHERE ",
                 not_there!("t"),
-                " AND (t.workspace_id, t.id) IN (
-                   SELECT o.workspace_id, o.id FROM comment_threads o
-                    WHERE ",
-                not_there!("o"),
-                " AND o.created_at < (SELECT started_at FROM server_writer)
-                    LIMIT $1 FOR UPDATE SKIP LOCKED)",
+                " AND NOT (t.id = ANY($1)) LIMIT $2",
             ))
+            .bind(kept)
             .bind(BATCH)
+            .fetch_all(&self.pool);
+            let found: Vec<Uuid> = tokio::time::timeout(LIMIT, found).await??;
+            // Asked again, after the rows were read: one of this server that was written meanwhile had begun
+            // before that, so it is among these or has ended.
+            let kept: HashSet<ThreadId> = self.placings.kept().into_iter().collect();
+            let nobodys = found.iter().filter(|id| !kept.contains(&ThreadId(**id)));
+            let nobodys: Vec<Uuid> = nobodys.copied().collect();
+            let gone = sqlx::query(concat!(
+                "DELETE FROM comment_threads t WHERE t.id = ANY($1) AND ",
+                not_there!("t"),
+                " AND EXISTS (SELECT 1 FROM server_writer w WHERE w.epoch = $2)",
+            ))
+            .bind(nobodys)
+            .bind(writer.epoch().0)
             .execute(&self.pool);
-            let batch = tokio::time::timeout(LIMIT, batch).await??.rows_affected();
-            deleted += batch;
-            if batch < BATCH.unsigned_abs() {
+            deleted += tokio::time::timeout(LIMIT, gone).await??.rows_affected();
+            if found.len() < usize::try_from(BATCH)? {
                 break;
             }
         }
         Ok(deleted)
+    }
+
+    /// Announces the threads whose makers have stopped waiting and whose marks were stored all the same.
+    async fn tell_lost(&self) -> anyhow::Result<()> {
+        let lost: Vec<Uuid> = self.placings.lost().iter().map(|it| it.0).collect();
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let found = sqlx::query_as(concat!(
+            "SELECT t.workspace_id, t.id FROM comment_threads t WHERE t.id = ANY($1) AND ",
+            there!("t"),
+        ))
+        .bind(lost)
+        .fetch_all(&self.pool);
+        let found: Vec<(Uuid, Uuid)> = tokio::time::timeout(LIMIT, found).await??;
+        let there = found
+            .into_iter()
+            .map(|(workspace, thread)| Confirmed::read(WorkspaceId(workspace), ThreadId(thread)));
+        self.tell_placed(there);
+        Ok(())
     }
 }
 
@@ -227,4 +307,26 @@ pub(crate) async fn confirm_marks(
         .await?;
     }
     Ok(())
+}
+
+/// Which of the threads whose marks a save has stored, now or at a try whose answer was lost, are there with
+/// them. Each is a [`Confirmed`] once the save is committed, and nothing else makes one.
+pub(crate) async fn confirmed(
+    conn: &mut PgConnection,
+    marks: &[(BodyId, ThreadMark)],
+) -> Result<Vec<Confirmed>, DbError> {
+    let mut there = Vec::new();
+    for (body, mark) in marks {
+        let found: Option<Uuid> = sqlx::query_scalar(concat!(
+            "SELECT t.id FROM comment_threads t WHERE t.marked_seq IS NOT NULL AND ",
+            this_thread!("t", "$2", "$3"),
+        ))
+        .bind(body.workspace.0)
+        .bind(body.page.0)
+        .bind(mark.thread().0)
+        .fetch_optional(&mut *conn)
+        .await?;
+        there.extend(found.map(|thread| Confirmed::read(body.workspace, ThreadId(thread))));
+    }
+    Ok(there)
 }

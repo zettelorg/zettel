@@ -20,7 +20,7 @@ fn marking(key: u8) -> (Plan, ThreadId) {
         }),
         ..Receipt::default()
     };
-    let plan = Plan::mark(thread, TextRange::everything(), receipt, drop);
+    let plan = Plan::mark(thread, TextRange::everything(), Vec::new, receipt, drop);
     (plan, thread)
 }
 
@@ -116,4 +116,23 @@ fn a_mark_on_no_text_is_refused_and_nothing_says_that_it_is_there() {
     let refused = EditRefused::Refused(EditRefusal::EmptyRange);
     assert_eq!(answers(&mut rig), [(1, Err(refused))]);
     assert!(!rig.has_unsaved(), "no batch is left that could say so");
+}
+
+/// Whoever is to agree to a mark is told how many words get it. The room says which text that is, also of
+/// what nobody has stored yet, and nobody is answered anything because of it.
+#[test]
+fn a_room_says_which_text_a_mark_would_lie_on() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let nothing = rig.room.words_between(&TextRange::everything());
+    assert_eq!(nothing, Err(EditRefused::Refused(EditRefusal::EmptyRange)));
+    let update = ana.editor.add_block(0, "a", "two words");
+    rig.send(&ana, update);
+    rig.save_all();
+    let update = ana.editor.add_block(1, "b", "more");
+    rig.send(&ana, update);
+
+    let words = rig.room.words_between(&TextRange::everything());
+    assert_eq!(words.unwrap(), ["two words", "more"]);
+    assert_eq!(answers(&mut rig), []);
 }

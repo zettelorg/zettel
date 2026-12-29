@@ -69,12 +69,22 @@ fn a_body_is_stored_in_its_one_form() -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
+/// A count has room below its limit only, and whoever is refused is told the limit as it is, not as somebody
+/// wrote it down once more.
 #[test]
 fn a_count_has_room_below_its_limit_only() {
-    let full = Refusal::new(ApiErrorCode::Conflict, "full");
+    let full = &TOO_MANY_THREADS;
     assert!(room(0, 2, full).is_ok());
     assert!(room(1, 2, full).is_ok());
     for count in [2, 3, i64::MAX, -1] {
         assert!(room(count, 2, full).is_err(), "{count}");
     }
+    let Err(DbError::Refused(refusal)) = room(2, 2, full) else {
+        panic!("no refusal");
+    };
+    assert_eq!(refusal.code, ApiErrorCode::Conflict);
+    let limit = WIRE_LIMITS.page_threads.to_string();
+    assert!(refusal.message.contains(&limit), "{}", refusal.message);
+    let limit = WIRE_LIMITS.thread_comments.to_string();
+    assert!(TOO_MANY_COMMENTS.contains(&limit));
 }

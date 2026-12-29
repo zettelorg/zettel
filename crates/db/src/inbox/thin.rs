@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::Db;
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
+use crate::comments::there;
 
 /// How many notifications a person keeps in one workspace: the newest, read or not. Of one writer they are
 /// never more than [`KEPT_OF_ONE`](super::KEPT_OF_ONE) of these, so no one writer fills this room.
@@ -19,8 +20,10 @@ const TOO_OLD: &str = "WITH old AS MATERIALIZED (
         LIMIT $1 FOR UPDATE SKIP LOCKED
      ) DELETE FROM notifications WHERE (workspace_id, id) IN (SELECT workspace_id, id FROM old)";
 
-/// Up to `$1` notifications that `$2` newer ones of the same person in the same workspace come after.
-const TOO_MANY: &str = "WITH crowded AS (
+/// Up to `$1` notifications that `$2` newer ones of the same person in the same workspace come after. One of
+/// a thread that is not there yet is none of the `$2`: it is in nobody's inbox, and takes nothing out of one.
+const TOO_MANY: &str = concat!(
+    "WITH crowded AS (
        SELECT workspace_id, user_id FROM notifications
         GROUP BY workspace_id, user_id HAVING count(*) > $2
      ), old AS MATERIALIZED (
@@ -28,12 +31,17 @@ const TOO_MANY: &str = "WITH crowded AS (
         CROSS JOIN LATERAL (
           SELECT k.id FROM notifications k
            WHERE k.workspace_id = crowded.workspace_id AND k.user_id = crowded.user_id
+             AND EXISTS (SELECT 1 FROM comment_threads t
+                          WHERE t.workspace_id = k.workspace_id AND t.id = k.thread_id AND ",
+    there!("t"),
+    ")
            ORDER BY k.id DESC OFFSET $2 LIMIT 1
         ) first_to_go
          JOIN notifications n ON n.workspace_id = crowded.workspace_id AND n.user_id = crowded.user_id
                              AND n.id <= first_to_go.id
         LIMIT $1 FOR UPDATE OF n SKIP LOCKED
-     ) DELETE FROM notifications WHERE (workspace_id, id) IN (SELECT workspace_id, id FROM old)";
+     ) DELETE FROM notifications WHERE (workspace_id, id) IN (SELECT workspace_id, id FROM old)"
+);
 
 impl Db {
     /// Deletes what `sql` finds for `number`, in parts, and returns how many rows went.

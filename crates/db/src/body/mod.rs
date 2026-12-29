@@ -105,6 +105,11 @@ pub struct BodyRef {
 }
 
 impl BodyRef {
+    /// Of a page that a row of the workspace names.
+    pub(crate) const fn of(workspace: WorkspaceId, page: PageId) -> Self {
+        Self { workspace, page }
+    }
+
     /// Of a page that a query for `scope` has found.
     pub(crate) fn found(scope: &Scope, page: PageId) -> Self {
         Self {

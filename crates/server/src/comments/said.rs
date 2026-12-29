@@ -124,6 +124,6 @@ pub(crate) async fn delete_comment(
 ) -> Result<StatusCode, AppError> {
     let at = (path.page_id, path.thread_id, path.comment_id);
     let left = state.db().delete_comment(&scope, at).await?;
-    take_off(&state, &scope, left).await;
+    take_off(&state, left).await;
     Ok(StatusCode::NO_CONTENT)
 }

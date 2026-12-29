@@ -1,5 +1,6 @@
 //! Work that a server which stopped has left undone, or a room that had to go in a hurry, and the log that nobody
-//! needs any more, and versions of pages that are too many for their age.
+//! needs any more, and versions of pages that are too many for their age, and what is left of comments that
+//! are gone or never were there.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use zettel_db::DbError;
 use zettel_db::body::{Behind, Needs};
 
 use super::Rooms;
+use super::marks;
 use super::settle::{self, Work};
 
 const EVERY: Duration = Duration::from_hours(1);
@@ -40,6 +42,15 @@ pub(super) async fn run(rooms: Arc<Rooms>, stop: CancellationToken) {
             }
             if let Err(error) = thin(&rooms).await {
                 tracing::warn!(error = ?anyhow::Error::from(error), "versions of pages are thinned out later");
+            }
+            if let Err(error) = marks::left_behind(&rooms).await {
+                tracing::warn!(error = ?anyhow::Error::from(error), "marks of deleted comments go later");
+            }
+            if let Err(error) = rooms.store.tidy_placings().await {
+                tracing::warn!(
+                    ?error,
+                    "comment threads that are not there are taken away later"
+                );
             }
         }
     };

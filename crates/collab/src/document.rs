@@ -4,10 +4,11 @@ use std::time::Instant;
 
 use bytes::Bytes;
 use zettel_api::BodyPoint;
+use zettel_doc::blocks::COMMENT_RANGE;
 use zettel_doc::engine::lib0::Reader;
 use zettel_doc::engine::{
     AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
-    LoadError, Remains, Stored, Tree, WireError, written,
+    LoadError, Remains, Stored, TextRange, Tree, WireError, written,
 };
 
 use crate::note::Note;
@@ -141,6 +142,11 @@ impl<E: DocEngine> Document<E> {
         let state_vector = self.engine.state_vector()?;
         let clients = clients_in(&state_vector).map_err(|e| Fault::Failed(e.to_string()))?;
         Ok(clients.contains(&client.get()))
+    }
+
+    /// The text that the mark of a comment thread between two places would lie on.
+    pub(crate) fn words_between(&self, range: &TextRange) -> Result<Vec<String>, EditError> {
+        self.engine.text_to_mark(range, COMMENT_RANGE)
     }
 
     /// Makes several edits, one after the other.

@@ -101,7 +101,7 @@ pub use anchor::{Anchor, RangeLimit, TextRange};
 pub use awareness::{Awareness, AwarenessEntry, AwarenessUpdate};
 pub use client::ClientId;
 pub use config::{Config, MarkHolders, TextHolders};
-pub use edit::{Edit, NodePath};
+pub use edit::{Beside, Edit, NodePath};
 pub use error::{
     ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,
 };
@@ -228,6 +228,14 @@ pub trait DocEngine: Sized + Send {
     ///
     /// Only for a fault in the engine.
     fn tree(&self) -> Result<Tree, Fault>;
+
+    /// The text that a mark between the two ends of `range` would lie on, piece by piece in the order of
+    /// the document. It changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// An [`EditRefusal`] as [`Edit::AddMark`] has it for such a range and `most`, whatever marks are there.
+    fn text_to_mark(&self, range: &TextRange, most: RangeLimit) -> Result<Vec<String>, EditError>;
 
     /// Makes one change and returns the update to store and broadcast, or `None` when the document
     /// already was as asked.

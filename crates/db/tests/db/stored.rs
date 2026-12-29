@@ -158,7 +158,8 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         )?,
         // Only a thread about words has them.
         column::<CommentQuote>(
-            "UPDATE comment_threads SET anchor = 'detached', quote = $1",
+            "UPDATE comment_threads
+                SET anchor = 'detached', marked_generation = 0, marked_seq = 0, quote = $1",
             wide(CommentQuote::MAX_CHARS),
         )?,
     ];
@@ -264,7 +265,12 @@ async fn enums_have_the_same_words_in_both_places() -> Result<()> {
         ),
         (
             "comment_threads_anchor_check",
-            ThreadAnchor::KINDS.map(str::to_owned).into(),
+            // And what a thread is while it is not there, which nobody is given.
+            ThreadAnchor::KINDS
+                .into_iter()
+                .chain(["placing"])
+                .map(str::to_owned)
+                .collect(),
         ),
         ("comments_via_check", known(TokenVia::ALL, TokenVia::as_str)),
     ] {

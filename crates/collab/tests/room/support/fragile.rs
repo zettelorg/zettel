@@ -4,7 +4,8 @@ use std::ops::Range;
 
 use zettel_doc::engine::{
     AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
-    LoadError, OctoEngine, Pays, Revision, Snapshot, SnapshotError, Stored, Tree, Written,
+    LoadError, OctoEngine, Pays, RangeLimit, Revision, Snapshot, SnapshotError, Stored, TextRange,
+    Tree, Written,
 };
 
 /// Whoever types this breaks the document, as some crafted updates do.
@@ -74,6 +75,10 @@ impl DocEngine for Fragile {
 
     fn tree(&self) -> Result<Tree, Fault> {
         self.engine().tree()
+    }
+
+    fn text_to_mark(&self, range: &TextRange, most: RangeLimit) -> Result<Vec<String>, EditError> {
+        self.engine().text_to_mark(range, most)
     }
 
     fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {

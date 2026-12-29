@@ -19,9 +19,10 @@ const TABLES: [&str; 6] = [
 
 /// `read.rs` has the one piece of SQL that says which threads somebody reads, and whoever shows a thread or a
 /// comment to anybody takes it from there. The others here read for nobody: they write under the lock of the
-/// workspace after `live_page`, make a thread about words be there with its mark or take it away without one
-/// (`place.rs`), say which threads stand on words of their page (`standing.rs`), look through everything for
-/// `zettel verify`, or remove a workspace.
+/// workspace after `live_page` (`write.rs`, and `gone.rs` for what goes), make a thread about words be there
+/// with its mark or take it away without one (`place.rs`), say which threads stand on words of their page
+/// (`standing.rs`), look through everything for `zettel verify`, leave what is told of a thread that is not
+/// there out of an inbox that is thinned (`inbox/`), or remove a workspace.
 #[test]
 fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
     let mut found = BTreeSet::new();
@@ -31,11 +32,14 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
         }
     }
     let listed = [
+        "comments/gone.rs",
         "comments/inspect.rs",
         "comments/place.rs",
         "comments/read.rs",
         "comments/standing.rs",
         "comments/write.rs",
+        "inbox/notify.rs",
+        "inbox/thin.rs",
         "removal.rs",
     ];
     assert_eq!(found, listed.map(str::to_owned).into());
@@ -50,7 +54,8 @@ fn what_changes_a_thread_or_a_comment_names_it_by_its_page() -> Result<()> {
     // A thread that is there is named as one that is, and one that is not as one that is not: so nothing that
     // changes threads which people read can touch the half of a change that is being made, and the other way.
     let files = [
-        ("comments/write.rs", &["this_thread!(", "said_in!("][..], 4),
+        ("comments/write.rs", &["this_thread!(", "said_in!("][..], 2),
+        ("comments/gone.rs", &["this_thread!(", "said_in!("][..], 2),
         (
             "comments/place.rs",
             &["unplaced_thread!(", "not_there!("][..],
@@ -64,7 +69,12 @@ fn what_changes_a_thread_or_a_comment_names_it_by_its_page() -> Result<()> {
             .find(|(name, _)| name == file)
             .context("no such file")?;
         let mut statements = 0;
-        for begin in ["UPDATE comment", "DELETE FROM comment"] {
+        for begin in [
+            "UPDATE comment_threads",
+            "UPDATE comments",
+            "DELETE FROM comment_threads",
+            "DELETE FROM comments",
+        ] {
             for (at, _) in code.match_indices(begin) {
                 let statement = &code[at..];
                 let end = statement

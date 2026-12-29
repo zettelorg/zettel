@@ -18,7 +18,7 @@ mod thin;
 
 pub(crate) use forget::{Gone, forget};
 pub use notify::KEPT_OF_ONE;
-pub(crate) use notify::notify;
+pub(crate) use notify::{Thinning, notify};
 pub(crate) use recipients::{Wrote, recipients};
 pub(crate) use retell::retell;
 pub use thin::{KEPT, KEPT_FOR};

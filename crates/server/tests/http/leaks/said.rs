@@ -1,5 +1,7 @@
 //! What is said about pages: two threads on each, with a word in every comment that is in no other. Whoever can
-//! open a page reads all of it, and nobody else a word, a thread or a comment.
+//! open a page reads all of it, and nobody else a word, a thread or a comment. One of the two is about words of
+//! the page, and shows them. Some pages have a third that is not there: its words were never marked, and nobody
+//! reads it at all.
 
 use std::collections::BTreeSet;
 
@@ -15,10 +17,15 @@ use super::people::Caller;
 use super::truth::{EDIT, Page, Truth, VIEW};
 use crate::support::Answer;
 
-/// On every page of every workspace, also in the trash: one that is open and one that somebody resolved.
+/// On every page of every workspace, also in the trash: one that is open and one that somebody resolved. The
+/// open one is about words of the page, which it quotes: the mark that is the title, so whoever is shown them
+/// and cannot open the page is found out.
 const THREADS: &str = "
-    INSERT INTO comment_threads (workspace_id, id, page_id, anchor, created_by, state, resolved_by, resolved_at)
-    SELECT p.workspace_id, uuidv7(), p.id, 'page', m.first, state,
+    INSERT INTO comment_threads (workspace_id, id, page_id, anchor, marked_generation, marked_seq, quote,
+                                 created_by, state, resolved_by, resolved_at)
+    SELECT p.workspace_id, uuidv7(), p.id, CASE state WHEN 'open' THEN 'text' ELSE 'page' END,
+           CASE state WHEN 'open' THEN 1 END, CASE state WHEN 'open' THEN 1 END,
+           CASE state WHEN 'open' THEN p.title END, m.first, state,
            CASE state WHEN 'resolved' THEN m.last END, CASE state WHEN 'resolved' THEN now() END
       FROM pages p
       JOIN (SELECT workspace_id, min(user_id::text)::uuid AS first, max(user_id::text)::uuid AS last
@@ -48,6 +55,27 @@ const WORDS: &str = "
            (SELECT id, row_number() OVER (ORDER BY id) AS number FROM comment_threads) t
      WHERE n.id = c.id AND t.id = c.thread_id";
 
+/// On every fifth page a thread about words that were never marked, with what its writer said. It is not
+/// there. Each is asked for by everybody, which takes its time: so not on every page.
+const NOT_THERE: &str = "
+    WITH t AS (
+      INSERT INTO comment_threads (workspace_id, id, page_id, anchor, created_by)
+      SELECT p.workspace_id, uuidv7(), p.id, 'placing',
+             (SELECT min(m.user_id::text)::uuid FROM memberships m WHERE m.workspace_id = p.workspace_id)
+        FROM (SELECT workspace_id, id, row_number() OVER (ORDER BY id) AS number FROM pages) p
+       WHERE p.number % 5 = 0
+      RETURNING workspace_id, id, page_id, created_by
+    ) INSERT INTO comments (workspace_id, id, page_id, thread_id, author_id, body)
+      SELECT t.workspace_id, uuidv7(), t.page_id, t.id, t.created_by, jsonb_build_array(jsonb_build_object(
+               'type', 'text', 'text', 'SAID-' || 900000 + row_number() OVER () || '.', 'marks', '[]'::jsonb))
+        FROM t";
+
+/// After everybody was told of what is said: nobody is told of these.
+pub(super) async fn mark_not_there(db: &TestDb) -> Result<()> {
+    ensure!(db.run(NOT_THERE, &[]).await? > 0, "every thread is there");
+    Ok(())
+}
+
 pub(super) async fn mark(db: &TestDb) -> Result<()> {
     for sql in [THREADS, COMMENTS, WORDS] {
         ensure!(db.run(sql, &[]).await? > 0, "nothing is said: {sql}");
@@ -64,11 +92,14 @@ pub(super) struct Thread {
     comments: usize,
     /// What the token is called that wrote them. Empty for what somebody wrote at a browser.
     token: String,
+    /// Whether anybody reads it: one about words that were never marked is at no address.
+    is_there: bool,
 }
 
 /// Every thread there is, at this moment.
 pub(super) async fn threads(db: &TestDb) -> Result<Vec<Thread>> {
-    let rows = "SELECT concat_ws(' ', t.page_id, t.id, t.state, count(*), coalesce(min(c.token_name), ''))
+    let rows = "SELECT concat_ws(' ', t.page_id, t.id, t.state, count(*), t.anchor <> 'placing',
+                                 coalesce(min(c.token_name), ''))
                   FROM comment_threads t JOIN comments c ON c.thread_id = t.id GROUP BY t.workspace_id, t.id ORDER BY t.id";
     let rows = db.texts(rows, &[]).await?.into_iter().flatten();
     let threads = rows.map(|row| {
@@ -79,6 +110,7 @@ pub(super) async fn threads(db: &TestDb) -> Result<Vec<Thread>> {
             id: part()?.parse()?,
             is_resolved: part()? == ThreadState::Resolved.as_str(),
             comments: part()?.parse()?,
+            is_there: part()? == "t",
             token: part()?.to_owned(),
         })
     });
@@ -148,7 +180,10 @@ pub(super) fn all_there(
         );
         return Ok(());
     }
-    let on_page = || threads.iter().filter(|thread| thread.page == page);
+    let on_page = || {
+        let there = threads.iter().filter(|thread| thread.is_there);
+        there.filter(move |thread| thread.page == page)
+    };
     if lists(operation) {
         let list: ThreadList = answer
             .json()

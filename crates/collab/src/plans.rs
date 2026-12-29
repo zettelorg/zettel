@@ -11,7 +11,7 @@ use zettel_api::{Block, BlockId, BodyPoint, ThreadId, WIRE_LIMITS};
 use zettel_doc::blocks::{
     COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write,
 };
-use zettel_doc::engine::{Edit, NodePath, TextRange, Tree};
+use zettel_doc::engine::{Beside, Edit, NodePath, TextRange, Tree};
 
 use crate::batch::ThreadMark;
 use crate::{EditRefused, Plan, Receipt};
@@ -37,10 +37,15 @@ impl Plan {
     /// that have as many threads as words may have. `receipt` is stored with the mark, and says that it is the
     /// mark of `thread` ([`Receipt::marks`]): so the thread is marked exactly if that is stored. `tell` hears
     /// that the room has come to make the plan: a room that ends before that has stored nothing of it.
+    ///
+    /// `beside` is asked at that moment for the threads of the page that are there, or on their way to be:
+    /// only their marks count as lying on the words already. The mark of no thread is nothing, and takes no
+    /// room from this one.
     #[must_use]
     pub fn mark(
         thread: ThreadId,
         range: TextRange,
+        beside: impl FnOnce() -> Vec<ThreadId> + Send + 'static,
         receipt: Receipt,
         tell: impl FnOnce(Planned) + Send + 'static,
     ) -> Self {
@@ -51,8 +56,15 @@ impl Plan {
         };
         let most = COMMENT_RANGE;
         let plan = Self::new(0, move |_, _| {
+            let beside = beside().into_iter().map(|other| comment_mark(other).name);
+            let beside = Beside::Only(beside.collect());
             tell(Planned::Made);
-            Ok(vec![Edit::AddMark { range, mark, most }])
+            Ok(vec![Edit::AddMark {
+                range,
+                mark,
+                most,
+                beside,
+            }])
         });
         plan.as_server().with(Arc::new(receipt))
     }

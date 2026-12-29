@@ -187,8 +187,6 @@ impl Db {
         let reports = self.drop_old_reports().await;
         report("imports that nobody started", reports.map_err(Into::into));
         report("old notifications", self.thin_inboxes().await);
-        let unplaced = self.drop_unplaced().await;
-        report("comment threads whose words were never marked", unplaced);
         self.clean_up_dropped().await
     }
 

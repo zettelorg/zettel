@@ -8,6 +8,7 @@ use zettel_api::{
     CommentId, CommentQuote, PageId, ThreadAnchor, ThreadId, ThreadState, WorkspaceId,
 };
 
+use super::read::PLACING;
 use super::rows::read_body;
 use crate::inspect::{Walk, Way, count_blocks, in_block};
 use crate::{Db, DbError};
@@ -103,8 +104,10 @@ impl Keyed for CommentRow {
 
 impl ThreadRow {
     fn damage(&self) -> Option<CommentDamage> {
-        let is_known = ThreadAnchor::KINDS.contains(&self.anchor.as_str())
-            && ThreadState::try_from(self.state.as_str()).is_ok();
+        // A thread whose words were never marked is not there, and is taken away in time: no damage.
+        let is_about =
+            ThreadAnchor::KINDS.contains(&self.anchor.as_str()) || self.anchor == PLACING;
+        let is_known = is_about && ThreadState::try_from(self.state.as_str()).is_ok();
         let quote = self.quote.clone().map(CommentQuote::try_from);
         if !is_known {
             Some(CommentDamage::Word)
@@ -113,7 +116,6 @@ impl ThreadRow {
         } else if quote.is_some_and(|quote| quote.is_err()) {
             Some(CommentDamage::Quote)
         } else {
-            // Also a thread about words that were never marked: it is not there, and is taken away in time.
             None
         }
     }

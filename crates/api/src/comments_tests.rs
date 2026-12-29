@@ -278,8 +278,7 @@ fn a_thread_is_about_the_whole_page_or_about_words_of_it() {
     let ThreadTarget::Text { start, end } = &text else {
         panic!("{text:?}");
     };
-    assert_eq!(start.bytes(), [0, 1, 5]);
-    assert_eq!(end.bytes(), [0, 1, 11, 0]);
+    assert_eq!((start.as_str(), end.as_str()), ("000105", "00010b00"));
     assert_eq!(serde_json::to_value(text).unwrap(), sent);
 }
 

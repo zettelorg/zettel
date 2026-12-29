@@ -49,15 +49,6 @@ wire_text! {
     }
 }
 
-impl DocAnchor {
-    /// The bytes that the digits stand for.
-    #[must_use]
-    pub fn bytes(&self) -> Vec<u8> {
-        // The type has taken nothing but pairs of hex digits.
-        hex::decode(self.as_str()).unwrap_or_default()
-    }
-}
-
 /// What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.
 /// Its author replaces it whole.
 ///

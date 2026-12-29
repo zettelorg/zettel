@@ -1,6 +1,6 @@
 //! Changes the server makes itself.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::anchor::{RangeLimit, TextRange};
@@ -81,10 +81,33 @@ pub enum Edit {
         mark: Mark,
         /// More text than this is refused with [`EditRefusal::RangeTooLong`](super::EditRefusal::RangeTooLong).
         most: RangeLimit,
+        /// Which marks of its type count against [`RangeLimit::overlap`].
+        beside: Beside,
     },
     /// Takes the mark with this name off the text, wherever in the range it is. Nothing is written into a
     /// text that does not have it, so [`TextRange::everything`] takes it off a whole document.
     RemoveMark { range: TextRange, name: MarkName },
+}
+
+/// The marks of the type of a new one that count as lying on the same letter with it. Whoever puts the mark on
+/// knows which of them stand for something: one that stands for nothing is in the text until it is taken off,
+/// and takes no room from one that does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Beside {
+    /// Each of them.
+    Every,
+    /// Those with these names, and no other.
+    Only(BTreeSet<MarkName>),
+}
+
+impl Beside {
+    /// Whether the mark with this name counts.
+    pub(super) fn counts(&self, name: &str) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Only(names) => names.contains(name),
+        }
+    }
 }
 
 impl Edit {

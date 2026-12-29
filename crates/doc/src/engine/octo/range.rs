@@ -7,8 +7,9 @@ use y_octo::{
 
 use super::read::TOO_DEEP;
 use super::write::{Parent, TextPart};
-use crate::engine::anchor::{Anchor, AnchorTarget, Side, TextRange};
+use crate::engine::anchor::{Anchor, AnchorTarget, RangeLimit, Side, TextRange};
 use crate::engine::config::MarkHolders;
+use crate::engine::edit::Beside;
 use crate::engine::error::EditRefusal;
 use crate::engine::mark::MarkName;
 use crate::engine::update::{ROOT, utf16_len};
@@ -96,6 +97,34 @@ pub(super) fn texts_in(
         return Err(EditRefusal::EmptyRange);
     }
     Ok(parts)
+}
+
+/// The characters that a mark between the two ends of `range` would lie on, text by text, if so much text may
+/// have one mark.
+pub(super) fn text_to_mark(
+    doc: &Doc,
+    root: &XMLFragment,
+    range: &TextRange,
+    most: RangeLimit,
+    holders: &MarkHolders,
+) -> Result<Vec<String>, EditRefusal> {
+    let parts = texts_in(doc, root, range, &Texts::ToMark(holders))?;
+    if !most.allows(parts.iter().map(|part| part.len)) {
+        return Err(EditRefusal::RangeTooLong { most });
+    }
+    let characters = |part: &TextPart| {
+        let ends = part.start..part.start + part.len;
+        let mut at = 0;
+        let mut inside = String::new();
+        for character in content(&part.text)?.chars() {
+            if ends.contains(&at) {
+                inside.push(character);
+            }
+            at += character.len_utf16() as u64;
+        }
+        Ok(inside)
+    };
+    parts.iter().map(characters).collect()
 }
 
 /// Where an anchor is by now: in which element or text, and behind how many of the things that show in
@@ -263,10 +292,14 @@ fn characters(text: &XMLText, other: Option<char>) -> Result<String, EditRefusal
     }
 }
 
-/// The most marks of the type of `name` that one place in `parts` has, without the mark `name` itself.
-pub(super) fn most_marks_like(parts: &[TextPart], name: &MarkName) -> usize {
+/// The most marks of the type of `name` that one place in `parts` has, of those that count `beside` it,
+/// without the mark `name` itself.
+pub(super) fn most_marks_like(parts: &[TextPart], name: &MarkName, beside: &Beside) -> usize {
     let like = |(key, value): (&String, &Any)| {
-        *value != Any::Null && key != name.as_str() && MarkName::type_of(key) == name.mark_type()
+        *value != Any::Null
+            && key != name.as_str()
+            && MarkName::type_of(key) == name.mark_type()
+            && beside.counts(key)
     };
     let most_in = |part: &TextPart| {
         let mut at = 0;

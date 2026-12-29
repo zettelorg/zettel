@@ -552,7 +552,7 @@ pub(super) const PICTURE: &str = "
     SELECT 'comment ' || (c.body -> 0 ->> 'text') || ' on ' || p.title || ', told '
         || (SELECT count(*) FROM notifications n WHERE n.workspace_id = c.workspace_id AND n.comment_id = c.id)
         || CASE WHEN t.anchor = 'page' THEN ''
-                WHEN t.marked_seq IS NULL THEN ', not there, with a mark'
+                WHEN t.anchor = 'placing' THEN ', not there, with a mark'
                 WHEN mark.is_stored THEN ', on its words' ELSE ', on words without a mark' END
       FROM comments c JOIN pages p ON p.id = c.page_id
       JOIN comment_threads t ON t.workspace_id = c.workspace_id AND t.id = c.thread_id
@@ -564,7 +564,7 @@ pub(super) const PICTURE: &str = "
                        SELECT FROM page_doc_update u
                         WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq
                           AND position(t.id::text IN encode(u.data, 'escape')) > 0))) AS is_stored) mark
-     WHERE p.space_id = $1::uuid AND (t.anchor = 'page' OR t.marked_seq IS NOT NULL OR mark.is_stored)
+     WHERE p.space_id = $1::uuid AND (t.anchor <> 'placing' OR mark.is_stored)
     UNION ALL
     -- A document has the words as they are, between other bytes.
     SELECT 'text ' || line[1] || ' on ' || p.title

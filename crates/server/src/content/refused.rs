@@ -1,9 +1,11 @@
 //! Why the text of a page was not changed, in the words of the API.
 
+use std::sync::LazyLock;
+
 use zettel_api::ApiErrorCode;
 use zettel_collab::{CloseReason, EditRefused};
 use zettel_db::{DbError, Refusal};
-use zettel_doc::blocks::WriteError;
+use zettel_doc::blocks::{COMMENT_RANGE, WriteError};
 use zettel_doc::engine::EditRefusal;
 
 use super::stored::PAGE_DAMAGED;
@@ -39,10 +41,11 @@ const WORDS_GONE: Refusal = Refusal::new(
     "the words to comment on are not on the page: read it again and select them once more",
 );
 
-const WORDS_FULL: Refusal = Refusal::new(
-    ApiErrorCode::Conflict,
-    "some of these words have 20 comment threads, which is the most",
-);
+/// The words of a limit, with the number that the limit is.
+static WORDS_FULL: LazyLock<String> = LazyLock::new(|| {
+    let most = COMMENT_RANGE.overlap;
+    format!("some of these words have {most} comment threads, which is the most")
+});
 
 /// What is wrong with the words that somebody wants to comment on.
 fn about_target(message: &str) -> AppError {
@@ -64,13 +67,17 @@ pub(super) fn no_place() -> AppError {
 pub(super) fn not_marked(why: EditRefused) -> AppError {
     let about_words = match &why {
         EditRefused::Refused(EditRefusal::RangeGone) => Some(WORDS_GONE.into()),
-        EditRefused::Refused(EditRefusal::TooManyMarks { .. }) => Some(WORDS_FULL.into()),
+        EditRefused::Refused(EditRefusal::TooManyMarks { .. }) => Some(AppError::refused(
+            ApiErrorCode::Conflict,
+            WORDS_FULL.as_str(),
+        )),
         EditRefused::Refused(EditRefusal::EmptyRange) => Some(about_target(
             "there is no text between `start` and `end` that takes a comment",
         )),
-        EditRefused::Refused(EditRefusal::RangeTooLong { .. }) => Some(about_target(
-            "a comment is about at most 5,000 characters in 100 pieces of text: select less",
-        )),
+        EditRefused::Refused(EditRefusal::RangeTooLong { most }) => Some(about_target(&format!(
+            "a comment is about at most {} characters in {} pieces of text: select less",
+            most.units, most.texts,
+        ))),
         // What a mark is refused for as any other edit is.
         EditRefused::Refused(
             EditRefusal::NoSuchElement

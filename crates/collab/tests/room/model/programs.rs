@@ -109,7 +109,12 @@ impl World {
         let mark = comment_mark(ThreadId(Uuid::from_u128(ticket.0.into())));
         let plan = Plan::new(0, move |_, _| {
             let (range, most) = (TextRange::everything(), COMMENT_RANGE);
-            Ok(vec![Edit::AddMark { range, mark, most }])
+            Ok(vec![Edit::AddMark {
+                range,
+                mark,
+                most,
+                beside: zettel_doc::engine::Beside::Every,
+            }])
         });
         self.count("comments");
         self.ask_for(commenter(), ticket, plan.as_server())

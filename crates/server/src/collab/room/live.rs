@@ -305,6 +305,13 @@ impl Live {
                 drop(loads);
                 Ok(())
             }
+            ToRoom::Words { range, reply } => {
+                let room = self.room.as_ref();
+                let words = room.map_or(Err(EditRefused::Busy), |room| room.words_between(&range));
+                // Whoever asked may have stopped waiting.
+                let _ = reply.send(words);
+                Ok(())
+            }
             ToRoom::HowFar {
                 point,
                 weight,

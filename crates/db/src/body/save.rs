@@ -18,7 +18,7 @@ use super::rows::{ClientColumns, RowColumns};
 use super::writer::Fenced;
 use super::{Damage, Writer};
 use crate::codec::decode;
-use crate::comments::confirm_marks;
+use crate::comments::{Confirmed, confirm_marks, confirmed};
 use crate::error::is_undone;
 use crate::once::store_receipts;
 use crate::{Db, DbError};
@@ -119,10 +119,12 @@ impl Db {
     ) -> Result<Vec<BatchOutcome>, SaveError> {
         let writing = self.write_batches(writer, batches);
         let written = tokio::time::timeout(LIMIT_BEFORE_COMMIT, writing).await;
-        let (tx, results) =
+        let (tx, results, there) =
             written.map_err(|late| SaveError::Failed(DbError::Unavailable(late.into())))??;
         if results.contains(&SaveResult::Saved) {
             commit(tx).await?;
+            // Whoever asked for a comment about words may be gone: the save says that it is there.
+            self.tell_placed(there);
         }
         let outcomes = batches.iter().zip(results);
         Ok(outcomes
@@ -134,7 +136,14 @@ impl Db {
         &self,
         writer: &Writer,
         batches: &[Arc<Batch>],
-    ) -> Result<(Transaction<'static, Postgres>, Vec<SaveResult>), DbError> {
+    ) -> Result<
+        (
+            Transaction<'static, Postgres>,
+            Vec<SaveResult>,
+            Vec<Confirmed>,
+        ),
+        DbError,
+    > {
         let mut tx = self.body_pool.begin().await?;
         writer.hold(&mut tx).await?;
         let mut save = Save {
@@ -142,7 +151,8 @@ impl Db {
             results: vec![SaveResult::Locked; batches.len()],
         };
         save.write(&mut tx, writer).await?;
-        Ok((tx, save.results))
+        let there = save.marked(&mut tx).await?;
+        Ok((tx, save.results, there))
     }
 }
 
@@ -176,6 +186,19 @@ impl<'a> Save<'a> {
             };
         }
         store(conn, writer, &free).await
+    }
+
+    /// The comment threads that are there with the marks of what is stored, by this transaction or by one
+    /// before it whose answer was lost.
+    async fn marked(&self, conn: &mut PgConnection) -> Result<Vec<Confirmed>, DbError> {
+        let saved = self.batches.iter().zip(&self.results);
+        let saved = saved.filter(|(_, result)| **result == SaveResult::Saved);
+        let marks = saved.flat_map(|(batch, _)| {
+            let body = batch.body();
+            batch.marks().map(move |(mark, _)| (body, mark))
+        });
+        let marks: Vec<_> = marks.collect();
+        confirmed(conn, &marks).await
     }
 
     /// Locks those pages that nobody else has locked.

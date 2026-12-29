@@ -196,13 +196,18 @@ pub(super) fn plan<'e>(
             name,
             value,
         } => attribute(root, element, name, value),
-        Edit::AddMark { range, mark, most } => {
+        Edit::AddMark {
+            range,
+            mark,
+            most,
+            beside,
+        } => {
             check_mark(mark)?;
             let parts = texts_in(doc, root, range, &Texts::ToMark(&config.mark_holders))?;
             if !most.allows(parts.iter().map(|part| part.len)) {
                 return Err(EditRefusal::RangeTooLong { most: *most });
             }
-            if most_marks_like(&parts, &mark.name) >= most.overlap {
+            if most_marks_like(&parts, &mark.name, beside) >= most.overlap {
                 return Err(EditRefusal::TooManyMarks { most: *most });
             }
             Ok(Plan::Marks {

@@ -105,6 +105,7 @@ async fn mark(stage: &Stage) -> Result<()> {
     }
     said::mark(db).await?;
     inbox::mark(db).await?;
+    said::mark_not_there(db).await?;
     // What the server writes when a space is made. Nobody is named as the one who did it.
     db.run(
         "INSERT INTO audit_log (workspace_id, id, action, subject_id, detail, via)

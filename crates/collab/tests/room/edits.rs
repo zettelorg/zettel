@@ -319,7 +319,12 @@ fn comment(ticket: u64, who: u128, bytes: usize) -> (Input, MarkName) {
     let name = mark.name.clone();
     let plan = Plan::new(bytes, move |_, _| {
         let (range, most) = (TextRange::everything(), COMMENT_RANGE);
-        Ok(vec![Edit::AddMark { range, mark, most }])
+        Ok(vec![Edit::AddMark {
+            range,
+            mark,
+            most,
+            beside: zettel_doc::engine::Beside::Every,
+        }])
     });
     let input = Input::Edit {
         plan: plan.as_server(),

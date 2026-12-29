@@ -3,16 +3,37 @@
 use std::sync::Arc;
 
 use zettel_api::UserId;
-use zettel_doc::engine::{DocEngine, EditRefusal};
+use zettel_doc::engine::{DocEngine, EditError, EditRefusal, TextRange};
 
-use super::Room;
 use super::io::{Allowance, EditRefused, Plan, ReloadReason, Signed};
 use super::log::{Along, NewRow};
+use super::{Body, Room};
 use crate::batch::{EditTicket, Origin, Receipt};
 use crate::document::EditFailure;
 use crate::position::LogSeq;
 
 impl<E: DocEngine> Room<E> {
+    /// The text between two places that [`Plan::mark`] would put the mark of a comment thread on, piece by
+    /// piece, as the document is at this moment, with what nobody has stored yet. It changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// The engine's [`EditRefusal`] for a place that the page does not have, for a range without text that
+    /// takes a mark and for more text than one thread may be about. [`EditRefused::Busy`] while the document
+    /// is read again, and [`EditRefused::Ended`] once the room is over.
+    pub fn words_between(&self, range: &TextRange) -> Result<Vec<String>, EditRefused> {
+        let document = match &self.body {
+            Body::Open(document) => document,
+            Body::Reloading(_) => return Err(EditRefused::Busy),
+            Body::Over(why) => return Err(EditRefused::Ended(*why)),
+        };
+        document.words_between(range).map_err(|error| match error {
+            EditError::Refused(why) => EditRefused::Refused(why),
+            // The next change finds it, and loads the document again.
+            EditError::Fault(_) => EditRefused::Busy,
+        })
+    }
+
     /// Makes all edits of the plan. Nobody hears of any before all are stored in one transaction, so
     /// if one is refused, the document is loaded again and the change has never happened.
     pub(super) fn edit(&mut self, plan: Plan, author: UserId, ticket: EditTicket) {
