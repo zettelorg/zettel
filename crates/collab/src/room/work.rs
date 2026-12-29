@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use zettel_api::UserId;
+use zettel_doc::engine::Pays;
 
+use super::LARGE_FRAME;
+use super::io::Output;
 use crate::policy::Policy;
 
 #[derive(Debug, Default)]
@@ -47,6 +50,58 @@ impl Work {
     /// The memory that this takes.
     pub(crate) fn held(&self) -> usize {
         self.0.len() * 2 * size_of::<(UserId, usize, Instant)>()
+    }
+}
+
+/// An account that is charged for what it makes the server read.
+pub(super) struct Payer<'a> {
+    pub(super) account: UserId,
+    pub(super) work: &'a mut Work,
+    pub(super) policy: &'a Policy,
+    pub(super) now: Instant,
+    pub(super) out: &'a mut Vec<Output>,
+}
+
+impl<'a> Payer<'a> {
+    /// Counts what a small update has made the server read.
+    pub(super) fn charge(&mut self, bytes: usize) {
+        if bytes == 0 {
+            return;
+        }
+        self.work.add(self.account, bytes, self.now, self.policy);
+        if bytes > LARGE_FRAME {
+            let account = self.account;
+            self.out.push(Output::Repeated { account, bytes });
+        }
+    }
+
+    fn has_to_wait(&self) -> bool {
+        self.work.is_too_much(self.account, self.now, self.policy)
+    }
+
+    /// For each time the document is read for an update of this account, which has so many bytes.
+    pub(super) fn for_looks(self, document_bytes: usize) -> ForLooks<'a> {
+        ForLooks {
+            payer: self,
+            document_bytes,
+        }
+    }
+}
+
+/// Pays for the looks at a document that an update makes necessary: each is charged as the whole
+/// document before it is taken, and none is taken once the account has to wait.
+pub(crate) struct ForLooks<'a> {
+    payer: Payer<'a>,
+    document_bytes: usize,
+}
+
+impl Pays for ForLooks<'_> {
+    fn look(&mut self) -> Option<()> {
+        if self.payer.has_to_wait() {
+            return None;
+        }
+        self.payer.charge(self.document_bytes);
+        Some(())
     }
 }
 
