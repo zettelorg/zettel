@@ -93,14 +93,14 @@ impl<'a> Databases<'a> {
     ///
     /// # Errors
     ///
-    /// Fails if it is a column there already.
+    /// Fails if it is a column there already, or a property of another database.
     pub async fn column(&self, database: PageId, property: PropertyId) -> anyhow::Result<()> {
         let others = self
             .count("SELECT count(*) FROM database_columns WHERE workspace_id = $1 AND database_id = $2", database.0)
             .await?;
-        sqlx::query(
-            "INSERT INTO database_columns (workspace_id, database_id, property_id, position)
-             VALUES ($1, $2, $3, $4)",
+        let made = sqlx::query(
+            "INSERT INTO database_columns (workspace_id, database_id, property_id, home, position)
+             SELECT $1, $2, id, home, $4 FROM properties WHERE workspace_id = $1 AND id = $3",
         )
         .bind(self.workspace.0)
         .bind(database.0)
@@ -108,6 +108,7 @@ impl<'a> Databases<'a> {
         .bind(position(others))
         .execute(self.pool)
         .await?;
+        ensure!(made.rows_affected() == 1, "no such property");
         Ok(())
     }
 

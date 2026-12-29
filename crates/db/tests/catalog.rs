@@ -251,7 +251,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first, as
 /// they find the property, the person and the database that a value or a column names.
-const ONLY_A_BUG: [&str; 120] = [
+const ONLY_A_BUG: [&str; 122] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -339,6 +339,8 @@ const ONLY_A_BUG: [&str; 120] = [
     "password_resets.password_resets_created_by_fkey",
     "password_resets.password_resets_user_id_fkey",
     "password_resets.password_resets_user_key",
+    "properties.properties_home_fkey",
+    "properties.properties_id_home_key",
     "properties.properties_id_type_key",
     "properties.properties_name_key",
     "properties.properties_points_fkey",

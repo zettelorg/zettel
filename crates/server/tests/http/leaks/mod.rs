@@ -28,11 +28,11 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, PublicReach};
+use zettel_api::{AccessLevel, ApiErrorCode, Grantee, PublicReach};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
     AssistantWorld, BodyWorld, DatabaseWorld, Fixture, ImportWorld, PageWorld, PublicLinks,
-    PublicWorld, TagWorld,
+    PublicWorld, TagWorld, Tree,
 };
 
 use self::people::Stage;
@@ -117,7 +117,15 @@ async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     let pages = PageWorld::create(db, workspace).await?;
     BodyWorld::create(db, workspace, &pages).await?;
     TagWorld::create(db, workspace, &pages).await?;
-    DatabaseWorld::create(db, workspace, &pages).await?;
+    let made = DatabaseWorld::create(db, workspace, &pages).await?;
+    // The guest gets one row of a database that they cannot open. It stays in their tree, where a page is that
+    // was shared with them alone: without such a reader nothing here would ask for that.
+    let guest = Grantee::User {
+        user_id: workspace.guest.id,
+    };
+    let tree = Tree::new(db, workspace);
+    tree.grant(made.payroll_list, guest, AccessLevel::View)
+        .await?;
     AssistantWorld::create(db, workspace).await?;
     PublicWorld::create(db, workspace, &pages).await?;
     let links = PublicLinks::new(db, workspace);
@@ -144,6 +152,7 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     truth.properties.is_marked()?;
+    truth.databases.has_a_row_alone(&truth, &stage.callers)?;
     let mut tally = Tally::default();
     let workspace = [stage.world.a.id.0, stage.world.b.id.0][workspace];
     everything(&stage, workspace, &truth, &mut tally).await?;

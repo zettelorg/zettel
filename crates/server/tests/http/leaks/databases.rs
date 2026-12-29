@@ -1,6 +1,6 @@
 //! Databases: which pages are one, what they are made of, and what the tree leaves out because of them.
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use uuid::Uuid;
 use zettel_test_support::TestDb;
@@ -43,6 +43,24 @@ impl Stored {
         let database = above.filter(|above| self.pages.contains(above));
         let database = database.and_then(|database| truth.page(database));
         database.is_some_and(|database| truth.on_page(caller, database) > 0)
+    }
+
+    /// Fails unless somebody reads a row of a database that they cannot open. Only such a reader shows that the
+    /// tree leaves out no more than the rows that a database lists for them.
+    pub(super) fn has_a_row_alone(&self, truth: &Truth, callers: &[Caller]) -> Result<()> {
+        let is_row = |page: &&super::truth::Page| {
+            let above = page.parent.filter(|above| self.pages.contains(above));
+            above.is_some() && page.trash_root.is_none()
+        };
+        let reads_alone = |row: &super::truth::Page| {
+            let alone = |caller: &Caller| {
+                truth.on_page(caller, row) > 0 && !self.lists(truth, caller, row.id)
+            };
+            callers.iter().any(alone)
+        };
+        let found = truth.pages.iter().filter(is_row).any(reads_alone);
+        ensure!(found, "nobody reads a row without its database");
+        Ok(())
     }
 
     /// Whether a question that names a view is asked about this page. A database is asked for every view there is,

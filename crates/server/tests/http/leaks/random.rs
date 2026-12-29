@@ -188,6 +188,7 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
         ..steps
     };
     let mut truth = Truth::read(&stage.db).await?;
+    truth.databases.has_a_row_alone(&truth, &stage.callers)?;
     let mut tally = Tally::default();
     for number in 0..count {
         let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2, 3, 4]).copied();
