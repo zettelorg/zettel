@@ -5,18 +5,11 @@ use super::frozen::Frozen;
 /// Waits that stay. Each is here because the real passing of time is what is tested and nothing else can
 /// stand in for it, or because it is the one helper that looks again after a pause. The reason says what it
 /// buys, and what it would cost to remove it.
-pub(super) const ALLOWED: &[Frozen] = &[
-    Frozen {
-        key: "crates/test-support/src/until.rs",
-        value: 3,
-        reason: "the one helper that looks again: a moment of 2 ms between two looks, with and without a runtime, and `passes`, which only runs on a clock that a test has stopped. Without it every thing waited for needs an event of its own",
-    },
-    Frozen {
-        key: "crates/test-support/src/door.rs",
-        value: 1,
-        reason: "the door looks every 10 ms whether it is open, inside Postgres. A lock would be shorter, but a server's lock_timeout ends that wait, and plpgsql has nothing else to wait with",
-    },
-];
+pub(super) const ALLOWED: &[Frozen] = &[Frozen {
+    key: "crates/test-support/src/until.rs",
+    value: 3,
+    reason: "the one helper that looks again: a moment of 2 ms between two looks, with and without a runtime, and `passes`, which only runs on a clock that a test has stopped. Without it every thing waited for needs an event of its own",
+}];
 
 /// Waits that have not been turned into a wait for the thing itself yet. Nothing is added here: take a file
 /// out when it has none left, and lower its number in the commit that removes one. The reason says what the

@@ -46,8 +46,10 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   writer waits behind the first" is a fact and not a hope.
 - **In the middle of something:** the moment has a name. `TestDb::shut_door()` and a trigger that calls
   `wait_at_door()` hold a statement or a `COMMIT` exactly there, `until_at_door(1)` says that it has arrived, and
-  `open_door()` lets it go on. A journey has the gate of `journeys/imports/gate.rs`, and a browser test a route that
-  it holds until it opens it (`door()` in `web/e2e/support/search.ts`).
+  `open_door()` lets it go on. The door is a lock that only the test holds, so nobody looks again and again, and
+  whoever waits at it is not among those that `until_waiting` counts. A journey has the gate of
+  `journeys/imports/gate.rs`, and a browser test a route that it holds until it opens it (`door()` in
+  `web/e2e/support/search.ts`).
 - **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
   `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
 - **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
