@@ -8,9 +8,9 @@ use zettel_api::{FileName, Import, ImportStatus, ImportWarning, StartImport, Unl
 use zettel_db::body::{ServerLock, Started};
 use zettel_db::files::CHUNK_BYTES;
 use zettel_db::{ClientInfo, Scope, SecretHash, SessionSecret};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 use zettel_test_support::trilium::{TriliumNote, export};
+use zettel_test_support::{TestDb, until_found};
 
 use super::*;
 use crate::Memory;
@@ -442,32 +442,28 @@ async fn a_text_that_cannot_be_read_now_is_read_again() -> Result<()> {
     rig.turn().await;
     assert!(rig.between.kept.is_some());
     // Nobody gets at the bytes until whoever reads there is cut off.
-    let cut = "DO $$ DECLARE reader INT; BEGIN
+    let hold = "DO $$ BEGIN
            LOCK TABLE blob_chunks IN ACCESS EXCLUSIVE MODE;
-           PERFORM pg_notify('locked', '');
-           FOR moment IN 1..2000 LOOP
-             PERFORM pg_sleep(0.005), pg_stat_clear_snapshot();
-             SELECT pid INTO reader FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock'
-                AND query LIKE '%SELECT%FROM blob_chunks%';
-             EXIT WHEN reader IS NOT NULL;
-           END LOOP;
-           IF reader IS NULL THEN RAISE 'nobody reads'; END IF;
-           PERFORM pg_terminate_backend(reader);
+           PERFORM wait_at_door();
          END $$";
-    let is_locked = "SELECT count(*)::text FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
-                      WHERE c.relname = 'blob_chunks' AND l.mode = 'AccessExclusiveLock' AND l.granted";
-    let cutting = async {
-        rig.test_db.run(cut, &[]).await?;
+    let cut = "SELECT pg_terminate_backend(pid)::text FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+                  AND query LIKE '%SELECT%FROM blob_chunks%'";
+    rig.test_db.shut_door().await?;
+    let holding = async {
+        rig.test_db.run(hold, &[]).await?;
         anyhow::Ok(())
     };
+    let cutting = async {
+        rig.test_db.until_at_door(1).await?;
+        until_found(&rig.test_db, cut).await?;
+        rig.test_db.open_door().await
+    };
     let turning = async {
-        while rig.test_db.texts(is_locked, &[]).await?.first() != Some(&Some("1".to_owned())) {
-            tokio::task::yield_now().await;
-        }
+        rig.test_db.until_at_door(1).await?;
         anyhow::Ok(rig.worker.turn(&mut rig.between).await)
     };
-    let ((), next) = tokio::try_join!(cutting, turning)?;
+    let ((), (), next) = tokio::try_join!(holding, cutting, turning)?;
     assert_eq!(next, Next::Wait);
     assert_eq!(rig.done(id).await?, 25);
     let outcome = rig.outcome(id).await?;

@@ -7,15 +7,9 @@ import { signInPrompt } from "../app/sign-in-prompt";
 import { dismissToast } from "../ui/Toast";
 import { runErasers } from "../lib/erasers";
 import { allFetched } from "../lib/fetched-code";
-import {
-  installServer,
-  requestsSoFar,
-  startServer,
-  stopServer,
-  takeUnmockedCalls,
-} from "./api-mock";
+import { installServer, startServer, stopServer, takeUnmockedCalls } from "./api-mock";
 import { installDom, resetDom } from "./dom";
-import { clearTimers, pause, restTimers, runEndings, watchTimers } from "./rest";
+import { askNothingMore, clearTimers, restTimers, runEndings, watchTimers } from "./rest";
 import { mockSockets } from "./socket-mock";
 
 installDom();
@@ -37,22 +31,6 @@ beforeEach(() => {
   mockSockets();
 });
 
-/** No request for this long, three times in a row, and the code of a test has come to rest. */
-const QUIET_MS = 2;
-
-/**
- * Waits until the code of the test that has ended asks nothing more. Its server refuses everything
- * by now, so each chain of requests ends at its next link; this is the time that takes.
- */
-async function comeToRest(): Promise<void> {
-  let quiet = 0;
-  for (let turn = 0; quiet < 3 && turn < 200; turn += 1) {
-    const before = requestsSoFar();
-    await pause(QUIET_MS);
-    quiet = requestsSoFar() === before ? quiet + 1 : 0;
-  }
-}
-
 /**
  * A test ends only when what it started is at rest: its screens are gone, its server answers
  * nothing more, its caches and sockets are closed, the code that it has asked for is there, its
@@ -69,7 +47,7 @@ afterEach(async () => {
   // The code of a screen that was asked for and is not there yet. It goes on when it arrives, and
   // after the last test of a file that would be when the page is gone.
   await allFetched();
-  await comeToRest();
+  await askNothingMore();
   restTimers(true);
   clearTimers();
   resetDom();

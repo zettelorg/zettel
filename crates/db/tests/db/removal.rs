@@ -436,11 +436,12 @@ async fn a_step_is_small_and_followed_by_a_pause() -> Result<()> {
         &[
             "UPDATE pages p SET parent_id = r.id FROM pages r WHERE r.title = 'Plan' AND p.title LIKE 'Page %'
                 AND r.workspace_id = p.workspace_id",
-            "CREATE TABLE steps (pages BIGINT, at TIMESTAMPTZ)",
+            "CREATE TABLE steps (pages BIGINT, began TIMESTAMPTZ, noted TIMESTAMPTZ)",
+            // Work that takes a while on any machine, so that a step is long beside what lies between two.
             "CREATE FUNCTION note_step() RETURNS trigger LANGUAGE plpgsql AS $$
              BEGIN
-                 PERFORM pg_sleep(0.1);
-                 INSERT INTO steps SELECT count(*), clock_timestamp() FROM gone;
+                 PERFORM sum(n) FROM generate_series(1, 200000) AS n;
+                 INSERT INTO steps SELECT count(*), now(), clock_timestamp() FROM gone;
                  RETURN NULL;
              END $$",
             "CREATE TRIGGER note_step AFTER DELETE ON pages REFERENCING OLD TABLE AS gone
@@ -453,12 +454,16 @@ async fn a_step_is_small_and_followed_by_a_pause() -> Result<()> {
     assert_eq!(db.remove_deleted().await?.again, None);
     let most = "SELECT max(pages)::text FROM steps";
     ensure!(count(&test_db, most).await? <= 200, "too many at once");
-    // The 0.1 s of the step before, and as long again.
-    let quick =
-        "SELECT count(*)::text FROM (SELECT at - lag(at) OVER (ORDER BY at) AS gap FROM steps
-                                              WHERE pages > 0) s WHERE gap < interval '0.2 s'";
+    // By the clock of Postgres: a step began with its transaction, and the next one begins no sooner after it
+    // than it took until then. Whoever removes has measured a little more, from before to after.
+    let quick = "SELECT count(*)::text
+                   FROM (SELECT began - lag(noted) OVER (ORDER BY began) AS pause,
+                                lag(noted - began) OVER (ORDER BY began) AS took
+                           FROM (SELECT began, max(noted) AS noted FROM steps WHERE pages > 0 GROUP BY began) s
+                        ) gaps
+                  WHERE pause < took";
     assert_eq!(count(&test_db, quick).await?, 0);
-    let steps = "SELECT count(*)::text FROM steps WHERE pages > 0";
+    let steps = "SELECT count(DISTINCT began)::text FROM steps WHERE pages > 0";
     ensure!(count(&test_db, steps).await? > 4, "there was only one step");
     test_db.close().await
 }

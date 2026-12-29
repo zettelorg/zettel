@@ -350,10 +350,9 @@ pub(crate) enum Trigger {
     Fail,
     /// As when the disk does not say whether it has written the record of the commit.
     DiskError,
-    /// Waits at the door of the test (`TestDb::open_door`), which is shut from then on.
+    /// Waits at the door of the test (`TestDb::open_door`), which is shut from then on: for longer than
+    /// anybody waits for a `COMMIT`, if the test says so.
     Held,
-    /// For 4 seconds, longer than [`COMMIT_LIMIT`] in tests.
-    Stall,
 }
 
 /// Adds a deferred trigger, which runs inside `COMMIT`.
@@ -371,10 +370,6 @@ pub(crate) async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
             db.shut_door().await?;
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
              $$ BEGIN PERFORM wait_at_door(); RETURN NULL; END $$"
-        }
-        Trigger::Stall => {
-            "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
-             $$ BEGIN PERFORM pg_sleep(4); RETURN NULL; END $$"
         }
     };
     let trigger = "CREATE CONSTRAINT TRIGGER slow AFTER UPDATE OF name ON workspaces

@@ -10,6 +10,7 @@ use zettel_api::{
 use zettel_e2e::{CallError, Member, Stage, rounds};
 
 use super::{at, lines};
+use crate::imports::gate;
 use crate::typing::typist::{Typist, expect_once};
 
 /// What a program that adds lines knows of each: it was told that it is there, or it never got an answer.
@@ -157,6 +158,7 @@ async fn what_a_program_was_told_is_written_is_there_after_a_crash() -> Result<(
     let mut unanswered = 0;
     for rounds in rounds(8)? {
         let mut stage = Stage::new().await?;
+        gate::install_everywhere(&stage).await?;
         let (a, page) = (stage.world.a.clone(), stage.pages.root);
         let mut book = Book::default();
         let start = WriteMarkdown::Append {
@@ -187,11 +189,11 @@ async fn what_a_program_was_told_is_written_is_there_after_a_crash() -> Result<(
             let typing = typists.iter_mut().zip(open);
             let typing = typing.map(|(typist, open)| typist.type_at_ease(open, usual));
             let typing = futures_util::future::try_join_all(typing);
-            let server = &mut stage.server;
             let kill = async {
-                let moment = Duration::from_millis(250 + u64::from(round % 8) * 41);
-                tokio::time::sleep(moment.max(usual * (16 + round % 8))).await;
-                server.kill().await
+                // While the server stores what a program has sent under a name, after another number of them each
+                // time. That program has no answer then.
+                gate::close(&stage, "done_changes INSERT", 2 + round % 4).await?;
+                gate::kill_there(&mut stage).await
             };
             tokio::try_join!(
                 typing,
