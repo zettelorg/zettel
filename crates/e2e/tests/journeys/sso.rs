@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
     ApiErrorCode, InstanceRole, Me, NewWorkspace, NewWorkspaces, SessionState, SsoFailure,
-    SsoRedirect, StartSso, WorkspaceRole, WorkspaceSummary,
+    WorkspaceRole, WorkspaceSummary,
 };
 use zettel_e2e::{Person, Provider, Settings, refused, typed};
 use zettel_test_support::TestDb;
@@ -11,10 +11,7 @@ use zettel_test_support::fixtures::{Actor, World};
 
 /// What the provider's button does, up to the provider.
 async fn press_the_button(browser: &Person) -> Result<String, zettel_e2e::CallError> {
-    let return_to = typed("/w/a")?;
-    let start = StartSso::SignIn { return_to };
-    let start = browser.call("start_sso_sign_in", &[&"oidc"]).body(&start);
-    Ok(start.get::<SsoRedirect>().await?.url)
+    Provider::button(browser, "/w/a").await
 }
 
 /// Whoever the browser is signed in as.
@@ -31,12 +28,7 @@ pub(crate) async fn sign_in(
     server: String,
     name: &str,
 ) -> Result<(Person, String)> {
-    let browser = Person::stranger(server.clone())?;
-    let address = press_the_button(&browser).await?;
-    let landed = provider.log_in(&browser, &address, name).await?;
-    let path = landed.strip_prefix(&server);
-    let path = path.with_context(|| format!("another server: {landed}"))?;
-    Ok((browser, path.to_owned()))
+    provider.sign_in(server, name, "/w/a").await
 }
 
 #[tokio::test]

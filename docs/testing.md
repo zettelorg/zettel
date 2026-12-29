@@ -115,14 +115,45 @@ a minute once the images are there. **Whoever changes a command in those two fil
 
 ## Upgrades
 
-`crates/e2e/shipped/` has the checksum of every migration that has shipped, and the data of a small server for the
-schema of a version. The tests in `upgrade.rs` fail when such a migration is edited, and start the server of today on that
-data and on a database as each migration leaves it. When a release is out:
+`crates/e2e/shipped/` has the checksum of every migration that has shipped, and for the schema of each release the data
+of a small server. The tests in `upgrade.rs` fail when such a migration is edited. They start the server of today on
+each data file, and on a database as each migration leaves it, and its people find what they had: the text of a page
+and its history, a file, a tag, comments, a public link, an import, the preview of a link, the assistant with a key that
+still opens, somebody who came through a sign-in provider, a page that was recovered, and words that the old server was
+about to put back when it was killed.
+
+**What a release owes this test.** Once a release is out, and before the next migration is merged:
 
 ```sh
 bash scripts/dev/ship-migrations.sh release
 ```
 
-Then add the new file to `DATA` in `upgrade.rs`. Nothing has shipped yet, so the list of checksums is empty. If you change a
-migration until then and its data no longer fits, `ship-migrations.sh data` writes it anew. If a new table has no rows in
-it, the test says so: fill it in `crates/e2e/src/bin/shipped-data.rs`.
+It needs Docker and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
+file with the name of the last migration. Give that file a variant of `Shipped` in `upgrade.rs`, the last of them,
+run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
+on those migrations cannot change, and that file is never made again or edited: it is what a server of that release
+left. A release without a new migration needs no new file and no new variant: the script finds that the newest
+migration has shipped, checks the list, and leaves everything as it is.
+
+The script fills the server of the checkout, so the checkout has to have the schema of the release. If a migration has
+landed since, run it in a checkout of the release's tag and bring `crates/e2e/shipped/` over.
+
+**Where the data comes from.** `crates/e2e/src/bin/shipped-data/` starts the real server with the people and pages of
+the fixtures, and they use it through its routes as people do. So the rows are those that the server writes. A few
+things no route can do, and SQL does them, each with its reason beside it: damage on the disk (`text.rs`), and in
+`rest.rs` a session that lasts for years, a public link with a secret that the test knows, the bytes of a file that
+is gone, and an account that is halfway connected to a provider. The server is killed at the end, a moment after
+somebody deleted words unseen, because only then are they still noted.
+
+- The words that the program writes and the test looks for are in `crates/e2e/src/shipped.rs`, the key that seals the
+  provider's key (`SECRET_KEY`) among them: both sides start the server with it. Add to that file and never change a
+  line of it, since the data files that exist have the old words.
+- **A new table.** When a data file is made, every table has to have rows: the test names those that have none. Have
+  somebody use the new feature in `shipped-data`, and add a check to `upgrade/there.rs` that reads it back through a
+  route. The check names the new variant of `Shipped`, and so does the title of a new page in `TITLES`: the older files
+  never get those rows, and are not asked for them. A check has to fail on a server without those rows: try it once
+  with the variant of the file before.
+- **A table that no server of the release writes** goes into `NEVER_WRITTEN` in `upgrade.rs`, with the variant of its
+  file and the reason. The test fails on a listed table that has rows after all. When a later release begins to write
+  there, its file gets no entry, and the entries of the older files stay: those never get rows.
+- `ship-migrations.sh data` writes only the data file anew, for a migration that has not shipped yet.
