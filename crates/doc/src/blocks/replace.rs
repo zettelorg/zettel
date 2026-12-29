@@ -7,8 +7,9 @@ use zettel_api::{Block, BlockContent, BlockId, Indent};
 use super::align::{Alignment, adopt_mention_ids, align};
 use super::change_line::{Changes, MAX_STEPS, is_sound_code};
 use super::change_table::NewRows;
+use super::one_link::{OneLink, ShownAs};
 use super::outline::canonical;
-use super::read::{placed, stored_indent};
+use super::read::{placed, stored_indent, stored_kind};
 use super::sequence::Pair;
 use super::write::{ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads};
 use crate::engine::{AttrValue, Attributes, Edit, Element, Node, NodePath, Tree};
@@ -363,9 +364,14 @@ fn changed_attributes(
     // What the other attributes mean depends on the kind, so with another one they are compared
     // with what is in the document: a paragraph can have a `level` that nobody sees.
     let same_kind = value(&read, attribute::KIND) == value(&wanted, attribute::KIND);
+    // A kind that shows a link reads as a paragraph while its line is more than that link, and would show the
+    // link again as soon as the line is no more than it. So what is written over such a line says its kind.
+    let shows = stored_kind(&element.attributes).and_then(ShownAs::of_kind);
+    let is_asleep = shows.is_some() && OneLink::shown(have).is_none();
     let change = |name: &'static str| {
         let new = value(&wanted, name);
-        let is_right = same_kind && value(&read, name) == new;
+        let is_right =
+            same_kind && value(&read, name) == new && !(is_asleep && name == attribute::KIND);
         (!is_right && value(&element.attributes, name) != new).then_some((name, new))
     };
     let names = NodeKind::from_name(&element.name).map(own_attribute_names);

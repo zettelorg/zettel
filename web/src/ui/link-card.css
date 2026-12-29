@@ -1,0 +1,128 @@
+/* What a link leads to, as a card. It stands on a tinted ground, or on the one that whoever draws
+   it around something else gives it with `--link-card-ground`. */
+@layer components {
+  /* It is a link in texts that have a look for their links: this is the stronger rule. */
+  a.link-card:any-link {
+    display: flex;
+    flex: 1;
+    align-items: stretch;
+    min-inline-size: 0;
+    gap: 0.875rem;
+    min-block-size: 4.5rem;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    background: var(--link-card-ground, var(--sunken));
+    font-family: var(--font-ui);
+    color: var(--ink);
+    text-decoration: none;
+    cursor: pointer;
+    transition: box-shadow var(--dur-fast) var(--easing);
+  }
+
+  .link-card:hover {
+    box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  }
+
+  .link-card:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+  }
+
+  .link-card-words {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.125rem;
+    min-inline-size: 0;
+    padding: 0.625rem 0 0.625rem 0.875rem;
+  }
+
+  .link-card-words:last-child {
+    padding-inline-end: 0.875rem;
+  }
+
+  .link-card-title,
+  .link-card-description {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .link-card-title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .link-card-description {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--ink-muted);
+  }
+
+  /* The host that a press leads to and, where it is another, the one that answered. Each has a
+     line to itself where both do not fit on one. */
+  .link-card-host {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.3125rem;
+    margin-block-start: 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--ink-muted);
+  }
+
+  .link-card-names {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: nowrap;
+  }
+
+  /* Whose a name is stands at its end. A name that is longer than its room is held by its end, so
+     its beginning is what is cut off, and the letters fade out where that is. The room before a
+     name, which is empty when all of it is there, is where they fade. */
+  .link-card-name {
+    display: flex;
+    justify-content: flex-end;
+    min-inline-size: 0;
+    overflow: hidden;
+    direction: ltr;
+    mask-image: linear-gradient(to right, transparent, #000 0.75em);
+  }
+
+  .link-card-name > bdi {
+    flex: none;
+    padding-inline-start: 0.75em;
+  }
+
+  /* As high as the words beside it, and never the shape that the other site gave it. */
+  .link-card-picture {
+    position: relative;
+    flex: none;
+    inline-size: 9.5rem;
+    max-inline-size: 34%;
+    min-block-size: 6.5rem;
+    background: var(--hover);
+  }
+
+  .link-card-picture > img {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .link-card {
+      transition: none;
+    }
+  }
+}

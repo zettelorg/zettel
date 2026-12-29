@@ -14,7 +14,7 @@ use zettel_api::{
 
 use super::fence::Fence;
 use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_icon};
-use super::{Losses, Names, SEPARATOR, toggle};
+use super::{Losses, Names, SEPARATOR, shown, toggle};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
 /// The most blocks in one text, which are all that a page may have. Table cells count too.
@@ -395,21 +395,25 @@ impl<'a> Builder<'a> {
         };
         match destination {
             Destination::Paragraph => {
-                let ReadLine { text, alone } = read_line(pieces, &mut self.state);
-                self.add(match alone {
+                let ReadLine { text, alone, shows } = read_line(pieces, &mut self.state);
+                let content = match alone {
                     Some(alone) => block_of(alone),
-                    None => BlockContent::Paragraph { text },
-                })?;
+                    None => shown::paragraph(text, shows, &mut self.state.lost),
+                };
+                self.add(content)?;
             }
             Destination::Host(host) => {
                 self.waiting = None;
                 self.set_icon(host, &mut pieces);
-                let ReadLine { text, alone } = read_line(pieces, &mut self.state);
+                let ReadLine { text, alone, shows } = read_line(pieces, &mut self.state);
                 // There are no pictures within text, but there is a place for them right below.
                 if let Some(image @ Alone::Image { .. }) = alone {
                     self.add(block_of(image))?;
                     return Ok(());
                 }
+                self.state
+                    .lost
+                    .extend(shows.map(|_| MarkdownLoss::LinkTitle));
                 let content = self.blocks.get_mut(host).map(|block| &mut block.content);
                 let line = content.and_then(|content| lines_mut(content).into_iter().next());
                 if let Some(line) = line {
@@ -430,10 +434,13 @@ impl<'a> Builder<'a> {
 
     /// A line that is text whatever it consists of.
     fn read_text(&mut self, pieces: Vec<Piece<'_>>) -> Vec<Inline> {
-        let ReadLine { text, alone } = read_line(pieces, &mut self.state);
+        let ReadLine { text, alone, shows } = read_line(pieces, &mut self.state);
         if matches!(alone, Some(Alone::Image { .. })) {
             self.state.lost.insert(MarkdownLoss::Image);
         }
+        self.state
+            .lost
+            .extend(shows.map(|_| MarkdownLoss::LinkTitle));
         text
     }
 

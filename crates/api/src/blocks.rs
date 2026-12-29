@@ -204,6 +204,19 @@ pub enum BlockContent {
     PageLink {
         page_id: PageId,
     },
+    /// A line that is one link to another site, shown as a card with what the server has fetched from its
+    /// address: the title, the description and a picture. The card is in the answer of `list_previews`, not here.
+    /// The text is the line as somebody wrote it, all of it under that one link: with anything else in it, the
+    /// block is a paragraph.
+    LinkPreview {
+        text: Vec<Inline>,
+    },
+    /// A line that is one link to a video, a map or a recording, which a reader can have played in the page.
+    /// Nothing is loaded from the other site before the reader asks for it. A link that no player is known for is
+    /// shown as a link. The text is as for a link preview.
+    Embed {
+        text: Vec<Inline>,
+    },
     Table {
         rows: Vec<TableRow>,
     },
@@ -214,7 +227,8 @@ pub enum BlockContent {
     },
 }
 
-/// The kinds of blocks that are a line of text.
+/// The kinds of blocks that are a line of text. The last two are a line that is one link, and are shown as
+/// something else than their text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TextKind {
@@ -226,6 +240,8 @@ pub enum TextKind {
     Toggle,
     Quote,
     Callout,
+    LinkPreview,
+    Embed,
 }
 words!(TextKind {
     Paragraph = "paragraph",
@@ -236,6 +252,8 @@ words!(TextKind {
     Toggle = "toggle",
     Quote = "quote",
     Callout = "callout",
+    LinkPreview = "link_preview",
+    Embed = "embed",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -412,6 +430,8 @@ impl BlockContent {
             Self::Toggle { text } => Some((TextKind::Toggle, text)),
             Self::Quote { text } => Some((TextKind::Quote, text)),
             Self::Callout { text, .. } => Some((TextKind::Callout, text)),
+            Self::LinkPreview { text } => Some((TextKind::LinkPreview, text)),
+            Self::Embed { text } => Some((TextKind::Embed, text)),
             Self::Code { .. }
             | Self::Html { .. }
             | Self::Divider

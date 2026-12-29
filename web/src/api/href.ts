@@ -24,3 +24,14 @@ export const parseHref = (raw: unknown): string | null =>
   allowed.some((form) => form.test(raw))
     ? raw
     : null;
+
+const web = /^https?:/i;
+
+/**
+ * The address when it is one of the web, which a preview or a player can be shown of. The server
+ * has the same rule (`WebLink`), tested with the same cases.
+ */
+export function parseWebLink(raw: unknown): string | null {
+  const href = parseHref(raw);
+  return href !== null && web.test(href) ? href : null;
+}

@@ -93,8 +93,11 @@ interface LineProps {
 function LineBlock({ content, number, level, names }: LineProps) {
   const line = <Line text={content.text} names={names} />;
   switch (content.type) {
+    // A link that is shown as a preview or a player is its line: nothing here leads anywhere.
     case "paragraph":
     case "toggle":
+    case "link_preview":
+    case "embed":
       return <p>{line}</p>;
     case "heading":
       return (

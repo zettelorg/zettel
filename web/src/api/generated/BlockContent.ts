@@ -31,4 +31,4 @@ file_id: FileId | null, alt: string, width: ImageWidth | null, } | { "type": "fi
 /**
  * `null` while the file is uploaded, or when it is lost.
  */
-file_id: FileId | null, name: string, } | { "type": "page_link", page_id: PageId, } | { "type": "table", rows: Array<TableRow>, } | { "type": "unsupported", name: string, text: string, };
+file_id: FileId | null, name: string, } | { "type": "page_link", page_id: PageId, } | { "type": "link_preview", text: Array<Inline>, } | { "type": "embed", text: Array<Inline>, } | { "type": "table", rows: Array<TableRow>, } | { "type": "unsupported", name: string, text: string, };

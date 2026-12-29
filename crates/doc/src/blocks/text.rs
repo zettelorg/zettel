@@ -83,6 +83,8 @@ impl Draft {
             | BlockContent::Todo { text, .. }
             | BlockContent::Toggle { text }
             | BlockContent::Quote { text }
+            | BlockContent::LinkPreview { text }
+            | BlockContent::Embed { text }
             | BlockContent::Callout { text, .. } => self.add_line(&plain(text), BlockKind::Text),
             BlockContent::Code { text, .. }
             | BlockContent::Unsupported { text, .. }
