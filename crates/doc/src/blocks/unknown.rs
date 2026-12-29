@@ -59,6 +59,23 @@ impl<'a> Unknown<'a> {
         Some(same.remove(at).1)
     }
 
+    /// Sets aside each block that is left and has one of these ids, which wanted blocks have. Such a block is
+    /// the wanted one with its id or none: [`replace`](super::replace()) gives it to no other one that reads the
+    /// same.
+    pub(super) fn set_aside<'b>(&mut self, wanted: impl Iterator<Item = &'b BlockId>) {
+        for id in wanted {
+            let Some(same) = self.by_id.get_mut(id) else {
+                continue;
+            };
+            // The one that the page knows by this id: a later one with it counts as having none.
+            let Some(at) = same.iter().position(|(_, stays)| stays.id == Some(id)) else {
+                continue;
+            };
+            let (content, _) = same.remove(at);
+            self.take_one(content);
+        }
+    }
+
     /// Whether the page has a block left that reads as this, whatever is written on it as its id.
     pub(super) fn take_alike(&mut self, content: &BlockContent) -> bool {
         self.take_one(content).is_some()

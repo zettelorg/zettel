@@ -93,25 +93,27 @@ pub fn write(blocks: &[Block]) -> Result<Vec<Node>, WriteError> {
 ///
 /// The page has each block once. So of the blocks that read the same and can only be read, no more may be wanted
 /// than are there: one more would have to be written. A block that the page has under the same id is that one,
-/// before any other that reads the same.
+/// before any other that reads the same. And a block of the page whose id another wanted block has is given to
+/// none that reads the same: it is the one with its id, or it goes.
 ///
 /// # Errors
 ///
-/// For the first block with such content.
+/// For the first block with such content for which the page has none left. Of two that read the same,
+/// [`replace`](super::replace()) can name the other one as new: it looks at the ends of a page first.
 pub fn check_new(current: &[Block], wanted: &[Block]) -> Result<(), WriteError> {
     let threads_there = threads(current);
-    let is_new = |block: &&Block| {
-        let has_comments = !threads(slice::from_ref(*block)).is_subset(&threads_there);
+    // As they would be on the page: a comment on no text is none, and an id is that of the first block with it.
+    let wanted = canonical(wanted);
+    let is_new = |block: &Block| {
+        let has_comments = !threads(slice::from_ref(block)).is_subset(&threads_there);
         has_comments || unknown_name(block).is_some()
     };
-    // As each would be on the page: a comment on no text is none.
-    let as_written = |block: &Block| canonical(slice::from_ref(block)).into_iter().next();
-    let looked_at = wanted.iter().enumerate().filter(|(_, block)| is_new(block));
-    let looked_at = looked_at.filter_map(|(place, block)| Some((place, as_written(block)?)));
-    let looked_at: Vec<(usize, Block)> = looked_at.collect();
+    let looked_at = wanted.iter().enumerate();
+    let looked_at: Vec<(usize, &Block)> = looked_at.filter(|(_, block)| is_new(block)).collect();
     let mut unknown = Unknown::on(current);
     let stays = looked_at.iter().map(|(_, block)| unknown.take(block));
     let stays: Vec<bool> = stays.map(|stays| stays.is_some()).collect();
+    unknown.set_aside(wanted.iter().filter_map(|block| block.id.as_ref()));
     for ((place, block), stays) in looked_at.iter().zip(stays) {
         let is_there = stays || unknown.take_alike(&block.content);
         if let Some(name) = unknown_name(block).filter(|_| !is_there) {
