@@ -51,7 +51,8 @@ that only macOS or Windows has is found before it is merged and not at a release
 exists in memory only (`desktop/e2e/Dockerfile`). The packages of a run are kept for a week, under _Artifacts_: none of them is signed.
 
 **What went wrong** is in the log of the job. When a browser test fails, its screenshots and traces are kept for a week: they are
-at the bottom of the page of the run, under _Artifacts_.
+at the bottom of the page of the run, under _Artifacts_. A failed test of the desktop app leaves what its window showed there too, and its
+log has the lines that the app itself wrote about what went wrong.
 
 **The tests run on dependencies that are optimized a little** (`scripts/ci/nextest-archive.sh`). They take half the time so. The own crates are compiled
 as on your machine, and the image as `[profile.release]` says, no different from one that you build.
@@ -198,7 +199,7 @@ jobs after it check out that commit by its hash, so moving the tag in between ch
 them: no artifact, no cache. `mise run test:desktop:release` tries that script with a repository and a GitHub of its own, and is a gate.
 Two steps of the job `mac` get the secrets: the one that writes the API key to a file, and the one that runs `build:desktop`. The packages of
 npm are installed in a step before them, so the install that `build:desktop` begins with finds nothing left to do. Of what it runs after that, the
-tool that packages and signs has the secrets in its environment, and the script that builds the app and the app that is started afterwards have not. The one permission to write, `contents: write`,
+tool that packages and signs has the secrets in its environment, and the script that builds the app and the app that is started afterwards have not. The one permission to write in `desktop-release.yaml`, `contents: write`,
 is in the job `attach`, which has no secret and builds nothing.
 
 **Whoever can push a branch to this repository can publish from it**, because they can edit the workflow and ask for the permission. So
@@ -209,7 +210,7 @@ jobs of `main` too, and what writes a cache could put something into it. So the 
 what the lockfiles name, and `publish` has only tools that were compared with `.mise/mise.lock`. The layers for the branches are made by a
 job of their own, `layers`.
 
-The one permission to write, `packages: write`, is in the job `publish`, and only the two steps that push get the token.
+The one permission to write in `ci.yaml`, `packages: write`, is in the job `publish`, and only the two steps that push get the token.
 
 ## Settings
 

@@ -5,10 +5,10 @@
  */
 import { app, session, type Session } from "electron";
 
-import { beginsSignIn } from "./navigation.ts";
+import { beginsSignIn, endsSession, SIGN_OUT } from "./navigation.ts";
 import { servePages } from "./pages.ts";
 import { allowed, mayDownload } from "./permissions.ts";
-import { safely } from "./safely.ts";
+import { complain, safely } from "./safely.ts";
 import type { Remembered } from "./store.ts";
 import { whatIs } from "./windows.ts";
 
@@ -43,11 +43,29 @@ function limit(place: Session, server: Remembered): void {
   });
 }
 
-/** Notices that the server has begun a sign-in at a provider: `navigation.ts` says what follows from it. */
+/**
+ * Takes away every cookie of this place: those of the server, which has just ended its session, and
+ * those of a provider that signed the person in here, in this window. Without that the provider's button
+ * would sign the next person in as the one before, and nothing in the app could end it.
+ */
+function forgetWhoSignedIn(place: Session): void {
+  place.clearStorageData({ storages: ["cookies"] }).catch((error: unknown) => {
+    complain("the cookies of a session that has ended", error);
+  });
+}
+
+/**
+ * Notices that the server has begun a sign-in at a provider (`navigation.ts` says what follows from it),
+ * and that it has signed somebody out. A session takes one such listener, so both are in this one.
+ */
 function watchSignIn(place: Session, server: Remembered): void {
   place.webRequest.onCompleted(
-    { urls: ["*://*/api/auth/sso/*"] },
+    { urls: ["*://*/api/auth/sso/*", `*://*${SIGN_OUT}`] },
     safely("a finished request", (request) => {
+      if (endsSession(request, server.address)) {
+        forgetWhoSignedIn(place);
+        return;
+      }
       if (request.webContents === undefined || !beginsSignIn(request, server.address)) return;
       const window = whatIs(request.webContents);
       if (window !== null && window.kind !== "picker" && window.journey === "home") {

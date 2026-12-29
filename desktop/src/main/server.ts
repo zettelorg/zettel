@@ -154,7 +154,8 @@ export class ServerAddress {
     const secure = typed.withHttps;
     if (found !== "elsewhere" || secure === null) return found;
     const again = await ServerAddress.#probe(secure, ask);
-    return typeof again === "string" ? "elsewhere" : again;
+    // A certificate that is not trusted is what stands in the way then, and not where the server sends.
+    return typeof again === "string" && again !== "certificate" ? "elsewhere" : again;
   }
 
   /** Reads an address that this app wrote down after a check. Anything else in its place is refused. */

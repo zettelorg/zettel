@@ -91,6 +91,7 @@ function replyTo(kind: Kind, method: string, path: string): Reply {
     return json({ name: kind === "zettel" ? "zettel" : "something", version: VERSION });
   }
   if (path === "/api/auth/sso/test/start" && method === "POST") return json({ url: "" });
+  if (path === "/api/auth/logout" && method === "POST") return nothing;
   if (path === SEEN) return nothing;
   return html(PAGES[path] ?? page(`Stand-in ${path}`, REPORT));
 }

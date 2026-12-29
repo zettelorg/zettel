@@ -23,8 +23,8 @@ it("takes a secret that is not set, which is empty in a workflow, for none", () 
   expect(signingFrom(notary)).toBe("unsigned");
 });
 
-it("says what a build without a secret is, and nothing of one that has them all", () => {
-  expect(noticeFor("notarized")).toBeNull();
+it("says which of the three a build is", () => {
+  expect(noticeFor("notarized")).toBe("The app for macOS is signed and notarized.");
   expect(noticeFor("signed")).toContain("not notarized");
   expect(noticeFor("unsigned")).toContain("not signed");
 });

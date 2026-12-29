@@ -43,6 +43,8 @@ const LOST: Step = { kind: "lost" };
 
 /** The path that begins a sign-in at a provider, as `crates/server/src/sso/start.rs` has it. */
 const START = /^\/api\/auth\/sso\/[^/]+\/start$/;
+/** `end_current_session` of the server. */
+export const SIGN_OUT = "/api/auth/logout";
 
 /** Whether the server has just said where to send the browser for a sign-in. */
 export function beginsSignIn(
@@ -53,6 +55,21 @@ export function beginsSignIn(
     return false;
   }
   return START.test(new URL(request.url).pathname);
+}
+
+/**
+ * Whether the server has just signed somebody out. A sign-in at a provider happened in this window, so
+ * what the provider remembers is in the app too, and has to go with it: the page for signing out there
+ * opens in the system's browser, which ends nothing in here.
+ */
+export function endsSession(
+  request: { readonly method: string; readonly statusCode: number; readonly url: string },
+  server: ServerAddress,
+): boolean {
+  if (request.method !== "POST" || request.statusCode !== 204 || !server.holds(request.url)) {
+    return false;
+  }
+  return new URL(request.url).pathname === SIGN_OUT;
 }
 
 /** An address that a provider may have: `https`, or `http` on this machine, as the web app has it. */

@@ -12,7 +12,7 @@
  * this is for the machines of CI, whose screens are nobody's. `--here` says that this machine is one of
  * those; it is how the container runs this script, too.
  */
-import { mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -150,6 +150,12 @@ async function inContainer(what: Contained): Promise<void> {
         `${container}:/repo/desktop/release/.`,
         join(DESKTOP, "release"),
       ]);
+    }
+    if (code !== 0 && what === "app") {
+      // What the tests kept of what failed, out of the container that is about to go.
+      const kept = join(DESKTOP, "test-results");
+      await rm(kept, { recursive: true, force: true });
+      await run("docker", ["cp", `${container}:/repo/desktop/test-results`, kept]);
     }
     if (code !== 0) throw new Error(`the container ended with ${String(code)}`);
   } finally {

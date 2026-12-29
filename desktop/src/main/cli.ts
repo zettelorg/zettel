@@ -39,6 +39,8 @@ export function startHandedOver(given: unknown): Start {
  */
 const WALLS = [
   "no-sandbox",
+  "disable-seccomp-filter-sandbox",
+  "disable-gpu-sandbox",
   "disable-web-security",
   "ignore-certificate-errors",
   "ignore-certificate-errors-spki-list",

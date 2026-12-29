@@ -53,6 +53,21 @@ describe("eslint refuses", () => {
     expect(await broken(other, typed), "the type").not.toContain(IMPORTS);
   });
 
+  it.each(["electron/main", "electron/common", "electron/renderer"])(
+    "Electron by its other name %s, which no ban reads",
+    async (module) => {
+      for (const [name, home] of [
+        ["ipcMain", "src/main/ipc.ts"],
+        ["shell", SHELL],
+        ["ipcRenderer", BRIDGE],
+        ["app", "src/main/main.ts"],
+      ] as const) {
+        const taken = `import { ${name} } from "${module}"; void ${name}; export {};`;
+        expect(await broken(home, taken), `${name} in ${home}`).toContain(IMPORTS);
+      }
+    },
+  );
+
   it.each(NOBODYS)("%s of Electron everywhere", async (name) => {
     for (const path of [SHELL, OUTSIDE, "src/main/windows.ts", "src/main/ask.ts", BRIDGE]) {
       expect(await broken(path, takes(name)), path).toContain(IMPORTS);

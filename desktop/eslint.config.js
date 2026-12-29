@@ -83,6 +83,15 @@ const noWaysOut = {
   regex: `^(?:node:)?(?:${waysOut.join("|")})(?:$|/)`,
   message: "The app asks nobody but the chosen server, and starts no other program.",
 };
+/**
+ * Electron has other names for itself (`electron/main`, `electron/common`), and every ban below is on the
+ * one name. So the others are no names at all here.
+ * @type {ImportBan}
+ */
+const oneName = {
+  regex: "^electron/",
+  message: "Electron is imported as `electron`, the one name that this configuration reads.",
+};
 /** @type {ImportBan} */
 const noNode = {
   regex: "^(?:node:|electron$)",
@@ -129,15 +138,11 @@ const restrict = (file, more) => ({
               ? `Nothing in the app uses \`${name}\` of Electron.`
               : `Only ${files.join(" and ")} may use \`${name}\` of Electron.`,
         })),
-      patterns: [noWaysOut, ...more],
+      patterns: [noWaysOut, oneName, ...more],
     },
   ],
 });
 
-/**
- * Type-aware flat config, with the rules of `web/` (`strictRules`) and the same presets.
- * `tooling/eslint.test.ts` shows each rule named here failing on a bad example.
- */
 /**
  * The properties that no file of the app uses. `opening` are those that open something outside the app,
  * which differ for the one module that opens addresses.
@@ -155,6 +160,10 @@ const properties = (opening, why) => [
   })),
 ];
 
+/**
+ * Type-aware flat config, with the rules of `web/` (`strictRules`) and the same presets.
+ * `tooling/eslint.test.ts` shows each rule named here failing on a bad example.
+ */
 export default defineConfig(
   { ignores: ["dist/**", "release/**", "node_modules/**"] },
   // Comments in the code cannot turn a rule off, or on.

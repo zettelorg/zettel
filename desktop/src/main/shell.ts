@@ -49,6 +49,9 @@ type Main =
   | { readonly kind: "picker"; readonly window: BrowserWindow }
   | { readonly kind: "server"; readonly window: BrowserWindow; readonly server: Remembered };
 
+/** How often the app's own screen is loaded once more, when it did not load. */
+const PICKER_TRIES = 2;
+
 function bringUp(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
   window.show();
@@ -136,9 +139,14 @@ export class Shell implements ForPages, Asks {
   };
 
   readonly chooseServer = (): void => {
-    this.#problem = null;
     const main = this.#main;
-    if (main?.kind !== "server") {
+    if (main?.kind === "picker") {
+      // It is there already, as it is: somebody may be typing an address in it.
+      bringUp(main.window);
+      return;
+    }
+    this.#problem = null;
+    if (main === null) {
       this.#showPicker();
       return;
     }
@@ -286,8 +294,31 @@ export class Shell implements ForPages, Asks {
     this.#capture?.destroy();
     const window = openPicker(pickerSession());
     this.#setMain({ kind: "picker", window });
+    this.#loadAgain(window);
     window.show();
     go(window, PICKER_PAGE);
+  }
+
+  /**
+   * The screen is a page of the app's own, and nothing is expected to stand between the two. If it does
+   * not load all the same, the window would show nothing, and nothing in it would lead on. So it is loaded
+   * once more, a few times at most, and the log names what was wrong.
+   */
+  #loadAgain(window: BrowserWindow): void {
+    let left = PICKER_TRIES;
+    window.webContents.on(
+      "did-fail-load",
+      safely("a failed load of the app's own screen", (_event, code, said, _address, topFrame) => {
+        if (!topFrame || code === STOPPED) return;
+        complain("the screen that chooses a server was not loaded", said);
+        if (left === 0) return;
+        left -= 1;
+        // Not from inside the event of the load that this follows.
+        setImmediate(() => {
+          if (!window.isDestroyed()) go(window, PICKER_PAGE);
+        });
+      }),
+    );
   }
 
   /** Puts a window in the place of the main one. What the one before it asked for goes with it. */

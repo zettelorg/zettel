@@ -125,6 +125,14 @@ describe("the check of an address", () => {
     );
   });
 
+  it("says that it is the certificate, when https at the same host has one that is not trusted", async () => {
+    const { ask } = asking({
+      "http://notes.example.org/api/info": { kind: "sent_on" },
+      "https://notes.example.org/api/info": new Error("net::ERR_CERT_AUTHORITY_INVALID"),
+    });
+    expect(await ServerAddress.check(typed("http://notes.example.org"), ask)).toBe("certificate");
+  });
+
   it("gives up after the time that an address has", async () => {
     const { signal } = new AbortController();
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);

@@ -7,10 +7,10 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { _electron, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
 import { ServerAddress } from "../../src/main/server.ts";
 import { NONE, parse, print, remember, STORE_FILE } from "../../src/main/store.ts";
@@ -19,8 +19,15 @@ import { PICKER_PAGE } from "../../src/shared/picker.ts";
 
 import { standIn, type Kind, type StandIn, type Untrusted } from "./stand-in.ts";
 
-/** The folder of the package, which Electron is started with. */
-const DESKTOP = fileURLToPath(new URL("../..", import.meta.url));
+/**
+ * The folder of the package, which Electron is started with. Without the stroke at its end: on Windows the
+ * test's tool puts each argument between quotes for a shell, where a backslash before the closing quote
+ * takes the quote for itself, and everything after it would be one argument with the folder.
+ */
+const DESKTOP = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+/** How a line begins that the app writes itself, about something that went wrong (`complain`). */
+const OWN_LINE = "zettel-desktop: ";
 
 /** A name that is no machine. The app is told to find the stand-in there (`NAMED`). */
 export const NAME = "notes.test";
@@ -117,6 +124,8 @@ async function leaveAndClose(app: ElectronApplication): Promise<void> {
 export class World {
   readonly #apps: ElectronApplication[] = [];
   readonly #servers: StandIn[] = [];
+  /** What the apps wrote of what went wrong in them: their own lines, which name no address. */
+  readonly #said: string[] = [];
 
   async server(kind: Kind = "zettel", untrusted?: Untrusted): Promise<StandIn> {
     const server = await standIn(kind, untrusted);
@@ -130,6 +139,13 @@ export class World {
     // the app refuses to start like that.
     const app = await _electron.launch({ args: argumentsFor(data, more), chromiumSandbox: true });
     this.#apps.push(app);
+    app.process().stderr?.on("data", (part: Buffer) => {
+      const own = part
+        .toString()
+        .split("\n")
+        .filter((line) => line.startsWith(OWN_LINE));
+      this.#said.push(...own);
+    });
     await app.evaluate(({ app: electron, dialog, shell, Notification }) => {
       const kept: Kept = {
         opened: [],
@@ -176,6 +192,11 @@ export class World {
   }
 
   async end(): Promise<void> {
+    const { status, expectedStatus } = test.info();
+    if (status !== expectedStatus && this.#said.length > 0) {
+      // Beside the failure, where whoever reads the run finds it.
+      process.stdout.write(`what the app wrote:\n${this.#said.join("\n")}\n`);
+    }
     await Promise.all(this.#apps.map((app) => leaveAndClose(app)));
     await Promise.all(this.#servers.map((server) => server.close()));
   }
@@ -236,6 +257,15 @@ export function visible(app: ElectronApplication): Promise<boolean[]> {
 export async function closeWindows(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ BrowserWindow }) => {
     for (const window of BrowserWindow.getAllWindows()) window.close();
+  });
+}
+
+/** The places that have a cookie in the app, over all of its windows. */
+export function cookiesOf(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(async ({ BrowserWindow }) => {
+    const places = BrowserWindow.getAllWindows().map(({ webContents }) => webContents.session);
+    const found = await Promise.all(places.map((place) => place.cookies.get({})));
+    return [...new Set(found.flat().map(({ domain }) => domain ?? ""))].sort();
   });
 }
 

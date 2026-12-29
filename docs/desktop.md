@@ -131,7 +131,10 @@ the screen `/capture` of your server, and [capture.md](capture.md) says what tha
 
 - with **Alt+Shift+N** on Linux and Windows, and **Control+Option+N** on macOS, from any program,
 - from the menu of the tray icon,
-- and with the command `zettel-desktop --capture`, which hands over to the app that runs already.
+- and with the command `zettel-desktop --capture`, which hands over to the app that runs already. Only the `.deb` puts
+  that name where a shell finds it. Elsewhere, give `--capture` to the program itself: the AppImage file,
+  `/Applications/Zettel.app/Contents/MacOS/Zettel` on macOS, or `zettel-desktop.exe` in the folder where Windows
+  installed it.
 
 A program cannot always take a key for itself. Another program may have it, and on Linux with Wayland the desktop
 decides, and does not say what it decided. So the screen that chooses a server tells you whether the key was taken,
@@ -178,7 +181,10 @@ Besides that:
   that is not `http`, `https` or `mailto`, does nothing.
 - **Signing in with a provider** (single sign-on) happens inside the window, so that the session ends up in the app.
   The window leaves your server only when your server has just started such a sign-in, and a page of the provider gets
-  none of the four things above.
+  none of the four things above. What the provider remembers of you is therefore in the app, and not in your browser.
+  **Signing out of Zettel in the app signs you out of the provider in the app as well**: the app forgets every cookie of
+  that server and of its provider, so that the provider's button signs nobody in as you afterwards. The link "Sign out
+  of … too" on the page opens your browser, and ends only what your browser has.
 - **What a page may ask for:** the whole screen, for a video, and writing to the clipboard, for "Copy link". Camera,
   microphone, your place, the screen of other programs, devices and everything else are refused without a question.
 - **Downloads** are files of your server only.

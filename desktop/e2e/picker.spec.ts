@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   choose,
+  closeWindows,
   dataWith,
   follow,
   NAME,
@@ -10,6 +11,7 @@ import {
   picker,
   remembered,
   showing,
+  visible,
   windowAt,
   World,
 } from "./support/app.ts";
@@ -173,4 +175,34 @@ test("the screen says which version this is, and where the newest one is", async
   await expect
     .poll(() => opened(app))
     .toEqual(["https://github.com/zettelorg/zettel/releases/latest"]);
+});
+
+test("“Choose a server…” brings back the screen that is there, with what was typed in it", async () => {
+  const app = await world.start(await dataWith([]));
+  const screen = await picker(app);
+  await screen.getByLabel(ADDRESS).fill("notes.example");
+  await closeWindows(app);
+  await expect.poll(() => visible(app)).toEqual([false]);
+
+  await choose(app, "Choose a server…");
+  await expect.poll(() => visible(app)).toEqual([true]);
+  await expect(screen.getByLabel(ADDRESS)).toHaveValue("notes.example");
+  expect(app.windows()).toHaveLength(1);
+});
+
+test("the screen that chooses a server is loaded once more when it did not load", async () => {
+  const app = await world.start(await dataWith([]));
+  const screen = await picker(app);
+  // An address at which nobody answers, in the place of the screen: a load that fails.
+  const failed = await app.evaluate(async ({ BrowserWindow }) => {
+    const [window] = BrowserWindow.getAllWindows();
+    if (window === undefined) return "no window";
+    return window.webContents.loadURL("http://127.0.0.1:1/").then(
+      () => "loaded",
+      () => "failed",
+    );
+  });
+  expect(failed).toBe("failed");
+  await picker(app);
+  await expect(screen.getByRole("heading", { level: 1 })).toHaveText("Choose your server");
 });

@@ -35,6 +35,12 @@ async function writeChecksum(path: string): Promise<void> {
 }
 
 const signing: Signing = process.platform === "darwin" ? signingFrom(process.env) : "unsigned";
+// In a pull request electron-builder signs nothing unless it is told to, not even as nobody (`-`), and the
+// app that is tried there would not be the one that a release without a certificate has. No secret is used
+// for that signature.
+if (process.platform === "darwin" && signing === "unsigned") {
+  process.env["CSC_FOR_PULL_REQUEST"] = "true";
+}
 const made = await build({
   projectDir: DESKTOP,
   targets: targets(),
@@ -57,9 +63,8 @@ if (names.join() !== wanted.join()) {
 for (const path of packages) {
   await writeChecksum(path);
 }
-const notice = process.platform === "darwin" ? noticeFor(signing) : null;
-if (notice !== null) {
+if (process.platform === "darwin") {
   // GitHub shows a line of this form on the page of the run.
   const mark = process.env["GITHUB_ACTIONS"] === "true" ? "::notice title=macOS::" : "notice: ";
-  process.stdout.write(`${mark}${notice}\n`);
+  process.stdout.write(`${mark}${noticeFor(signing)}\n`);
 }

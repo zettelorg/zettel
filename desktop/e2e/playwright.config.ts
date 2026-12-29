@@ -15,5 +15,8 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   timeout: 60_000,
+  // When the app does not start at all, every test waits for it to the end of its time, and the job would
+  // end before anything is said. A few failures tell as much as all of them.
+  maxFailures: 5,
   reporter: [["list"]],
 });

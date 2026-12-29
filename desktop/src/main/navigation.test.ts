@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   arrivedAt,
   beginsSignIn,
+  endsSession,
   decide,
   decideNewWindow,
   type Journey,
@@ -141,6 +142,28 @@ describe("the beginning of a sign-in at a provider", () => {
     ["no address", { ...start, url: "" }],
   ])("is not %s", (_what, request) => {
     expect(beginsSignIn(request, SERVER)).toBe(false);
+  });
+});
+
+describe("the end of a session", () => {
+  const out = { method: "POST", statusCode: 204, url: "https://notes.example.org/api/auth/logout" };
+
+  it("is the server's own answer to the one route", () => {
+    expect(endsSession(out, SERVER)).toBe(true);
+    expect(endsSession({ ...out, url: `${out.url}?from=menu` }, SERVER)).toBe(true);
+  });
+
+  it.each([
+    ["another method", { ...out, method: "GET" }],
+    ["a refusal", { ...out, statusCode: 403 }],
+    ["a failure", { ...out, statusCode: 503 }],
+    ["another server", { ...out, url: "https://example.com/api/auth/logout" }],
+    ["a longer path", { ...out, url: "https://notes.example.org/api/auth/logout/x" }],
+    ["the route of a provider", { ...out, url: "https://notes.example.org/api/auth/sso/a/logout" }],
+    ["the path in a query", { ...out, url: "https://notes.example.org/x?/api/auth/logout" }],
+    ["no address", { ...out, url: "" }],
+  ])("is not %s", (_what, request) => {
+    expect(endsSession(request, SERVER)).toBe(false);
   });
 });
 

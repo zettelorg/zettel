@@ -2,7 +2,17 @@ import { expect, test } from "@playwright/test";
 
 import { PICKER_PAGE } from "../src/shared/picker.ts";
 
-import { dataWith, follow, NAME, NAMED, opened, showing, windowAt, World } from "./support/app.ts";
+import {
+  cookiesOf,
+  dataWith,
+  follow,
+  NAME,
+  NAMED,
+  opened,
+  showing,
+  windowAt,
+  World,
+} from "./support/app.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -67,8 +77,9 @@ test("a page of the server that asks for a new window gets the main one", async 
   const server = await world.server();
   const app = await world.start(await dataWith([server.origin]));
   const page = await windowAt(app, server.origin);
+  // A moment later, so that the page has answered the test before the app takes it elsewhere.
   await page.evaluate(() => {
-    window.open("/w/family?tab=notes", "_blank");
+    setTimeout(() => window.open("/w/family?tab=notes", "_blank"), 0);
   });
   await expect(page.getByRole("heading")).toHaveText("Stand-in /w/family");
   expect(page.url()).toBe(`${server.origin}/w/family?tab=notes`);
@@ -103,6 +114,42 @@ test("the window leaves for a sign-in only when the server has begun one", async
   await follow(page, `${provider.origin}/again`);
   await expect.poll(() => opened(app)).toHaveLength(3);
   expect(page.url()).toBe(`${server.origin}/back`);
+});
+
+test("signing out of the server ends what a provider remembers in the app", async () => {
+  // The server under a name, so that its cookies are not those of the provider on the same machine.
+  const [server, provider] = [await world.server(), await world.server()];
+  const home = server.named(NAME);
+  const app = await world.start(await dataWith([home]), [NAMED]);
+  const page = await windowAt(app, home);
+
+  await page.evaluate(async (address) => {
+    await fetch("/api/auth/sso/test/start", { method: "POST" });
+    window.location.href = address;
+  }, `${provider.origin}/sign-in`);
+  await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
+  await follow(page, `${home}/back`);
+  await expect(page.getByRole("heading")).toHaveText("Stand-in /back");
+  expect(await cookiesOf(app)).toEqual(["127.0.0.1", NAME]);
+
+  // Something else that the server answers changes nothing, and neither does a page at the same path.
+  await page.evaluate(() => fetch("/api/auth/sso/test/start", { method: "POST" }).then(() => null));
+  await page.evaluate(() => fetch("/api/auth/logout").then(() => null));
+  expect(await cookiesOf(app)).toEqual(["127.0.0.1", NAME]);
+
+  await page.evaluate(() => fetch("/api/auth/logout", { method: "POST" }).then(() => null));
+  await expect.poll(() => cookiesOf(app)).toEqual([]);
+  // The provider is asked as by somebody it has never seen.
+  await page.evaluate(async (address) => {
+    await fetch("/api/auth/sso/test/start", { method: "POST" });
+    window.location.href = address;
+  }, `${provider.origin}/again`);
+  await expect(page.getByRole("heading")).toHaveText("Stand-in /again");
+  const pages = provider.asked.filter(({ path }) => path === "/sign-in" || path === "/again");
+  expect(pages.map(({ path, cookie }) => [path, cookie])).toEqual([
+    ["/sign-in", null],
+    ["/again", null],
+  ]);
 });
 
 test("a page is refused what it asks the browser for", async () => {

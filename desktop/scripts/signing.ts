@@ -34,11 +34,11 @@ export function withoutSecrets<Value>(env: Readonly<Record<string, Value>>): Rec
   return Object.fromEntries(Object.entries(env).filter(([name]) => !secret.includes(name)));
 }
 
-/** What to tell whoever reads the log of a build, or `null` if there is nothing to tell. */
-export function noticeFor(signing: Signing): string | null {
+/** What to tell whoever reads the log of a build: which of the three it was. */
+export function noticeFor(signing: Signing): string {
   switch (signing) {
     case "notarized":
-      return null;
+      return "The app for macOS is signed and notarized.";
     case "signed":
       return "The app for macOS is signed but not notarized: the secrets of App Store Connect are not set. macOS asks before it opens it for the first time.";
     case "unsigned":

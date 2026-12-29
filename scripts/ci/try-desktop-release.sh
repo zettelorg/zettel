@@ -31,6 +31,9 @@ git init --quiet --initial-branch=main "$repo"
 cd "$repo"
 git config user.name "A test"
 git config user.email "test@example.org"
+# Whoever runs this may sign everything by their own settings, and this repository has no key.
+git config commit.gpgSign false
+git config tag.gpgSign false
 git commit --quiet --allow-empty -m "feat: one"
 git tag 1.0.0
 git commit --quiet --allow-empty -m "feat: two"
