@@ -79,16 +79,12 @@ async fn an_account_reads_for_two_of_its_tabs_at_a_time() -> Result<()> {
     for client in 1..=8 {
         tabs.push(join(&a.member, client).await?);
     }
-    while rig.store.readers() < 2 {
-        tokio::time::sleep(ms(5)).await;
-    }
+    zettel_test_support::until("two of them read", async || Ok(rig.store.readers() >= 2)).await?;
     tokio::time::sleep(ms(300)).await;
     assert_eq!(rig.store.readers(), 2);
     tabs.push(join(&a.admin, 9).await?);
     // Somebody else does not wait for them.
-    while rig.store.readers() < 3 {
-        tokio::time::sleep(ms(5)).await;
-    }
+    zettel_test_support::until("she reads as well", async || Ok(rig.store.readers() >= 3)).await?;
     rig.store.hold_reads(false);
     for tab in &mut tabs {
         until_ready(tab).await?;
@@ -171,9 +167,10 @@ async fn whoever_types_waits_for_one_document_and_not_for_all() -> Result<()> {
     // Each has claimed the memory for its document when it waits for its turn.
     let moving = &rooms.pools.moving;
     let typing = async {
-        while moving.taken(Owner::All) < 6 * MIB {
-            tokio::time::sleep(ms(5)).await;
-        }
+        zettel_test_support::until("each has claimed its memory", async || {
+            Ok(moving.taken(Owner::All) >= 6 * MIB)
+        })
+        .await?;
         for number in 0..10 {
             ana.browser.type_line(&format!("in between {number}"))?;
             ana.send_all().await?;
@@ -333,9 +330,7 @@ async fn only_whoever_has_more_open_is_told_to_close_something() -> Result<()> {
         rooms.registry.close_page(&closes, a.member.id);
         assert_eq!(his.end().await?, Gone::Closed(code));
         assert_eq!(hers.end().await?, Gone::Closed(1013));
-        while room().is_some() {
-            tokio::time::sleep(ms(5)).await;
-        }
+        zettel_test_support::until("the room is gone", async || Ok(room().is_none())).await?;
     }
     rig.stop().await
 }

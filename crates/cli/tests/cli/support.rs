@@ -9,6 +9,7 @@ use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use zettel_test_support::wait_until;
 
 use axum::Router;
 use axum::body::{Bytes, to_bytes};
@@ -370,11 +371,11 @@ impl Terminal<'_> {
     /// Waits until this is on the screen.
     #[track_caller]
     pub(crate) fn wait_for(&self, text: &str) {
-        let until = Instant::now() + PATIENCE;
-        while !self.screen().contains(text) {
-            assert!(Instant::now() < until, "no {text:?} in {:?}", self.screen());
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(
+            &format!("{text:?} is on the screen"),
+            || self.screen().contains(text),
+            || self.screen(),
+        );
     }
 
     /// What the program is doing, for whoever reads why it did not end: what is on the screen, whether it runs,

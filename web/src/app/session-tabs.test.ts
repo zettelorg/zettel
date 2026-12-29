@@ -12,7 +12,7 @@ import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aPerson, signedIn } from "@/test/people";
 import { freshQueryClient } from "@/test/render-app";
-import { pause } from "@/test/rest";
+import { pause, settle } from "@/test/rest";
 
 import { claimBrowser, diskOwner } from "./erase";
 import { queryClient } from "./query-client";
@@ -383,7 +383,7 @@ describe("an answer that is out of date when it arrives", () => {
     const api = mockApi({ "GET /api/session": bobsSession });
     queryClient.query(sessionQuery).catch(() => undefined);
     await waitFor(() => expect(api.calls("GET /api/session")).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(queryClient.getQueryData(keys.session)).toBeUndefined();
     expect(diskOwner()).toBeNull();
     expect(heard).not.toHaveBeenCalled();

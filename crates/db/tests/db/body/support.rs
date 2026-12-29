@@ -1,7 +1,6 @@
 //! A server that may write bodies, and what its rooms would do.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{AccessLevel, BodyPoint, PageId, UserId};
@@ -137,12 +136,7 @@ impl Server {
 
     /// Waits until a session waits for a lock that another one has.
     pub(super) async fn until_somebody_waits(&self) -> Result<()> {
-        let waiting = "SELECT 1 FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'";
-        while self.test_db.run(waiting, &[]).await? == 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        Ok(())
+        self.test_db.until_waiting(1).await
     }
 
     /// Runs a statement about one page, which has to change something.

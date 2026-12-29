@@ -6,7 +6,7 @@ use anyhow::Result;
 use tokio::time::{Instant, timeout};
 use zettel_api::{EditRefusal, UserId};
 use zettel_collab::CloseReason;
-use zettel_test_support::Browser;
+use zettel_test_support::{Browser, passes};
 
 use super::limits::refusal;
 use super::rig::{Rig, Tab, ms, stored};
@@ -51,7 +51,7 @@ async fn nobody_waits_for_pages_that_nobody_has_open() -> Result<()> {
         let mut tab = rig.join(page, ana, Browser::new(1)?).await?;
         fill(&mut tab, 2).await?;
         drop(tab);
-        tokio::time::sleep(ms(2)).await;
+        passes(ms(2)).await;
     }
     for page in 0..12 {
         let before = Instant::now();
@@ -59,7 +59,7 @@ async fn nobody_waits_for_pages_that_nobody_has_open() -> Result<()> {
         assert_eq!(tab.lines().len(), 2 * LINES);
         assert!(before.elapsed() < ms(300), "{:?}", before.elapsed());
         drop(tab);
-        tokio::time::sleep(ms(2)).await;
+        passes(ms(2)).await;
     }
     let there = (0..12).filter(|page| rig.rooms().registry.has(rig.bodies[*page]));
     let there: Vec<_> = there.collect();
@@ -82,7 +82,7 @@ async fn what_others_have_left_open_closes_the_server_to_nobody() -> Result<()> 
         let mut tab = rig.open(page, 1).await?;
         fill(&mut tab, 2).await?;
         drop(tab);
-        tokio::time::sleep(ms(2)).await;
+        passes(ms(2)).await;
     }
     let is_there = |page: &usize| rig.rooms().registry.has(rig.bodies[*page]);
     let gone: Vec<_> = (0..12).filter(|page| !is_there(page)).collect();
@@ -176,7 +176,7 @@ async fn what_somebody_writes_counts_for_them_and_not_for_who_opened_the_page() 
     rig.join(4, ana, Browser::new(1)?).await?;
     // What the pages had when they were opened counts for whoever stays, and what he wrote stays with him.
     drop(hers);
-    tokio::time::sleep(ms(1)).await;
+    passes(ms(1)).await;
     let rooms = 4 * 48 * 1024;
     assert!(of(ana) < rooms, "{}", of(ana));
     drop(his);
@@ -258,7 +258,7 @@ async fn what_is_made_of_a_page_is_made_though_it_had_to_go() -> Result<()> {
     let rig = Rig::with_memory(2, SMALL).await?;
     let ana = UserId::generate();
     // What it does when it starts is over.
-    tokio::time::sleep(ms(10)).await;
+    passes(ms(10)).await;
     let mut tab = rig.join(0, ana, Browser::new(1)?).await?;
     tab.write("quickly").await?;
     tab.saved().await?;
@@ -276,10 +276,10 @@ async fn what_is_made_of_a_page_is_made_though_it_had_to_go() -> Result<()> {
     });
     rig.rooms().registry.send_away(&room[0].who);
     drop(room);
-    tokio::time::sleep(ms(10)).await;
+    passes(ms(10)).await;
     assert!(!rig.rooms().registry.has(body));
     assert_eq!(projected(), 0);
-    tokio::time::sleep(Duration::from_secs(12)).await;
+    passes(Duration::from_secs(12)).await;
     assert_eq!(projected(), 1);
     Ok(())
 }
@@ -310,7 +310,7 @@ async fn a_page_that_has_to_go_stays_if_somebody_comes() -> Result<()> {
     );
     // Nobody needs its memory any more, so it is there for a while after him, as any other.
     drop(ben);
-    tokio::time::sleep(Duration::from_secs(10)).await;
+    passes(Duration::from_secs(10)).await;
     assert!(rig.rooms().registry.has(rig.bodies[0]));
     Ok(())
 }
@@ -341,7 +341,7 @@ async fn what_waits_to_be_saved_leaves_room_for_others() -> Result<()> {
     // Only what he has not read is left.
     let is_saved = async {
         while moving(&rig).taken(Owner::Account(mallory)) > 1_000 {
-            tokio::time::sleep(ms(1)).await;
+            passes(ms(1)).await;
         }
     };
     timeout(Duration::from_secs(10), is_saved).await?;
@@ -362,14 +362,14 @@ async fn what_waits_for_whoever_reads_slowly_is_counted() -> Result<()> {
         ana.write(&"x".repeat(300_000)).await?;
         ana.saved().await?;
     }
-    tokio::time::sleep(ms(200)).await;
+    passes(ms(200)).await;
     let his = moving(&rig).taken(Owner::Account(ben.account));
     let all = moving(&rig).taken(Owner::All);
     assert!((900_000..950_000).contains(&his), "{his}");
     // Everybody waits for the same bytes, so they are there once.
     assert!((900_000..950_000).contains(&all), "{all}");
     drop(ben);
-    tokio::time::sleep(ms(200)).await;
+    passes(ms(200)).await;
     assert!(moving(&rig).taken(Owner::All) > 900_000);
     Ok(())
 }
@@ -395,11 +395,11 @@ async fn what_rooms_take_is_counted_and_comes_back() -> Result<()> {
         let cursor = tabs[0].browser.move_cursor(clock, &"x".repeat(900))?;
         tabs[0].send(cursor).await?;
     }
-    tokio::time::sleep(Duration::from_secs(20)).await;
+    passes(Duration::from_secs(20)).await;
     let now = open(&rig).taken(Owner::Account(tabs[0].account));
     assert!(now <= before + 5_000, "{now} instead of {before}");
     drop(tabs);
-    tokio::time::sleep(Duration::from_secs(120)).await;
+    passes(Duration::from_secs(120)).await;
     let taken = [open(&rig), moving(&rig)].map(|ledger| ledger.taken(Owner::All));
     assert_eq!(taken, [0, 0]);
     Ok(())
@@ -489,7 +489,7 @@ async fn nobody_with_a_small_page_is_closed_for_somebody_new() -> Result<()> {
     }
     let coming = rig.open(8, 1);
     let relief = async {
-        tokio::time::sleep(ms(1_000)).await;
+        passes(ms(1_000)).await;
         opening.clear();
     };
     let (ana, ()) = tokio::join!(coming, relief);

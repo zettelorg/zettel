@@ -11,16 +11,22 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, UserId, WorkspaceId, WorkspaceRole};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
+use zettel_test_support::{TestDb, until};
 
 use super::*;
 use crate::connect::connect;
 use crate::once::Unnamed;
 use crate::{ClientInfo, Db, SecretHash, SessionSecret};
 
-/// Long enough for a statement to reach a lock and wait for it.
-pub(crate) const A_MOMENT: Duration = Duration::from_millis(150);
+/// Waits until so many wait for their turn in a workspace, behind whoever writes there. That is in this process:
+/// for one that waits in Postgres, because it came from another server, there is `TestDb::until_waiting`.
+pub(crate) async fn until_queued(db: &Db, workspace: WorkspaceId, waiting: usize) -> Result<()> {
+    until("writers wait for their turn", async || {
+        Ok(db.queue.places(workspace) > waiting)
+    })
+    .await
+}
 pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 
 pub(crate) async fn world() -> Result<(TestDb, World, Db)> {
@@ -129,7 +135,7 @@ async fn the_role_is_the_one_after_the_wait_for_the_lock() -> Result<()> {
         let db = db.clone();
         async move { db.write_in(&admin).await.map(|tx| tx.scope().shown_role()) }
     });
-    tokio::time::sleep(A_MOMENT).await;
+    until_queued(&db, world.a.id, 1).await?;
     assert!(waiting.try_join_next().is_none(), "it did not wait");
     set_role(&db, &world.a.admin, "guest").await?;
     first.commit().await?;
@@ -155,7 +161,7 @@ async fn a_second_writer_sees_what_the_first_stored() -> Result<()> {
             anyhow::Ok(count)
         }
     });
-    tokio::time::sleep(A_MOMENT).await;
+    until_queued(&db, world.a.id, 1).await?;
     sqlx::query("INSERT INTO groups (workspace_id, id, name) VALUES ($1, uuidv7(), 'New')")
         .bind(world.a.id.0)
         .execute(first.conn())
@@ -249,7 +255,7 @@ async fn a_blocked_workspace_leaves_the_connections_to_the_others() -> Result<()
         let (db, owner) = (db.clone(), owner.clone());
         waiting.spawn(async move { db.write_in(&owner).await?.commit().await });
     }
-    tokio::time::sleep(A_MOMENT).await;
+    until_queued(&db, world.a.id, 20).await?;
     assert!(waiting.try_join_next().is_none(), "they did not wait");
     let elsewhere = async {
         let other = scope(&db, &world.b.owner, world.b.id).await?;
@@ -270,7 +276,7 @@ async fn a_commit_that_has_started_is_announced_even_if_the_caller_goes_away() -
     let (test_db, world, db) = world().await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let mut signals = db.signals();
-    on_commit(&test_db, Trigger::Slow).await?;
+    on_commit(&test_db, Trigger::Held).await?;
     let mut tx = db.write_in(&owner).await?;
     rename(&mut tx, "Kept").await?;
     tx.signal(mark(1));
@@ -288,6 +294,7 @@ async fn a_commit_that_has_started_is_announced_even_if_the_caller_goes_away() -
     assert!(signals.try_recv().is_err());
     assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a");
 
+    test_db.open_door().await?;
     assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
     assert_eq!(workspace_name(&db, world.a.id).await?, "Kept");
     test_db.close().await
@@ -343,8 +350,8 @@ pub(crate) enum Trigger {
     Fail,
     /// As when the disk does not say whether it has written the record of the commit.
     DiskError,
-    /// For half a second.
-    Slow,
+    /// Waits at the door of the test (`TestDb::open_door`), which is shut from then on.
+    Held,
     /// For 4 seconds, longer than [`COMMIT_LIMIT`] in tests.
     Stall,
 }
@@ -360,9 +367,10 @@ pub(crate) async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
              $$ BEGIN RAISE EXCEPTION 'fdatasync' USING ERRCODE = 'io_error'; END $$"
         }
-        Trigger::Slow => {
+        Trigger::Held => {
+            db.shut_door().await?;
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
-             $$ BEGIN PERFORM pg_sleep(0.5); RETURN NULL; END $$"
+             $$ BEGIN PERFORM wait_at_door(); RETURN NULL; END $$"
         }
         Trigger::Stall => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
@@ -381,20 +389,22 @@ pub(crate) async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
 async fn closing_waits_for_a_running_commit() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
-    on_commit(&test_db, Trigger::Slow).await?;
+    on_commit(&test_db, Trigger::Held).await?;
     let mut tx = db.write_in(&owner).await?;
     rename(&mut tx, "Slow").await?;
     tx.signal(mark(1));
     let mut signals = db.signals();
     let mut commits = JoinSet::new();
     commits.spawn(tx.commit());
+    test_db.until_at_door(1).await?;
     let mut closing = JoinSet::new();
     closing.spawn({
         let db = db.clone();
         async move { db.close().await }
     });
-    tokio::time::sleep(A_MOMENT).await;
+    until("it begins to close", async || Ok(db.commits.is_closed())).await?;
     assert!(!db.pool.is_closed(), "it did not wait");
+    test_db.open_door().await?;
     closing.join_next().await.context("no task")??;
     assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
     assert!(db.pool.is_closed());

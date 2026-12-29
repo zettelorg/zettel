@@ -54,6 +54,8 @@ enum Ratchet {
     Pins,
     /// Runtime strings may become SQL in named files only.
     Sql,
+    /// A test waits for what it waits for, not for an amount of time.
+    Waits,
 }
 
 fn run_gate(command: &Command, root: &Path) -> Result<Report> {
@@ -63,6 +65,7 @@ fn run_gate(command: &Command, root: &Path) -> Result<Report> {
         Command::Ratchet(Ratchet::Suppressions) => ratchet::suppressions::run(root),
         Command::Ratchet(Ratchet::Pins) => ratchet::pins::run(root),
         Command::Ratchet(Ratchet::Sql) => ratchet::sql::run(root),
+        Command::Ratchet(Ratchet::Waits) => ratchet::waits::run(root),
         Command::CiParity => ci_parity::run(root),
     }
 }

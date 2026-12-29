@@ -95,7 +95,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
   (content, files and links on those), `TagWorld`, `ImportWorld`, and what tests of several crates share: the
-  client of an event socket, a shell for `ztl`, a browser's cookies. It uses `sqlx` directly.
+  client of an event socket, a shell for `ztl`, a browser's cookies, and how a test waits: for a thing with
+  `until`, on a stopped clock with `passes`, in the middle of a statement at a door (`docs/testing.md`), and
+  never for an amount of time (`ratchet:waits`). It uses `sqlx` directly.
 - `crates/e2e` (`zettel-e2e`): tests only. It starts the real programs and drives them from outside, and
   knows nothing of what they are made of but `zettel-api` and `zettel-ops`. No app crate depends on it.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
@@ -127,6 +129,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `test:restore`                                                          | a backup of a busy server, put back and tested |
 | `bench:ui`                                                              | how long a person waits in a large workspace   |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
+| `ratchet:waits`                                                         | no test waits a fixed time (docs/testing.md)   |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `gen:icons`                                                             | every file of the icon, from its one drawing   |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |

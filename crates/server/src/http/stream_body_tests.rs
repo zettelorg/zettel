@@ -1,11 +1,12 @@
 use std::io;
 
 use futures_util::{StreamExt as _, TryStreamExt as _};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, timeout};
 
 use sha2::{Digest as _, Sha256};
 use zettel_db::files::Sha256Hash;
 use zettel_doc::media::MediaType;
+use zettel_test_support::passes;
 
 use super::*;
 
@@ -20,7 +21,7 @@ fn body(content: &[u8], size: usize, pause: Duration) -> Body {
     let parts: Vec<Bytes> = content.chunks(size).map(Bytes::copy_from_slice).collect();
     Body::from_stream(stream::iter(parts).then(move |part| async move {
         if !pause.is_zero() {
-            sleep(pause).await;
+            passes(pause).await;
         }
         io::Result::Ok(part)
     }))
@@ -152,7 +153,7 @@ async fn a_slow_store_does_not_count() {
     let mut pieces = Box::pin(chunks.pieces());
     while let Some(piece) = pieces.next().await {
         piece.unwrap();
-        sleep(Duration::from_secs(300)).await;
+        passes(Duration::from_secs(300)).await;
     }
 }
 

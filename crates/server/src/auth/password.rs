@@ -112,7 +112,6 @@ impl PasswordHasher {
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
-    use std::time::Duration;
 
     use tokio::task::JoinSet;
 
@@ -154,9 +153,11 @@ mod tests {
                 hasher.queue(work).await
             });
         }
-        while hasher.places.available_permits() > 0 || hasher.workers.available_permits() > 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        zettel_test_support::until("every place is taken", async || {
+            Ok(hasher.places.available_permits() == 0 && hasher.workers.available_permits() == 0)
+        })
+        .await
+        .unwrap();
         let refused = hasher.queue(|| ()).await;
         assert!(matches!(refused, Err(HashError::Busy)), "{refused:?}");
 
@@ -177,9 +178,11 @@ mod tests {
             let hasher = hasher.clone();
             jobs.spawn(async move { hasher.queue(|| ()).await });
         }
-        while hasher.places.available_permits() > 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        zettel_test_support::until("every place is taken", async || {
+            Ok(hasher.places.available_permits() == 0)
+        })
+        .await
+        .unwrap();
         jobs.shutdown().await;
         drop(all);
         assert_eq!(hasher.places.available_permits(), RUNNING + WAITING);
