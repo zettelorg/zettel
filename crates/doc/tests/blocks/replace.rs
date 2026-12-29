@@ -408,6 +408,61 @@ fn a_new_block_that_can_only_be_read_is_refused() {
     assert!(replace(&page.tree().unwrap(), &wanted).is_ok());
 }
 
+/// The page has such a block once. Whoever wants it twice wants a new one, wherever the second one is and
+/// whatever id it has. And whoever gives its id to another block wants a new one as well: the block of the page
+/// is the one with its id, or it goes.
+#[test]
+fn a_block_that_can_only_be_read_is_on_the_page_once() {
+    let canvas_node = || {
+        Element::new("canvas")
+            .with_attribute("id", "c")
+            .with_child(TextRun::new("x"))
+    };
+    let ends_with_it = page(vec![node("a", "a").into(), canvas_node().into()]);
+    let page = page(vec![canvas_node().into(), node("a", "a").into()]);
+    let there = read(&page.tree().unwrap());
+    let (canvas, line) = (&there[0], &there[1]);
+    let other = Block {
+        id: Some(block_id("d")),
+        ..canvas.clone()
+    };
+    let unnamed = Block {
+        id: None,
+        ..canvas.clone()
+    };
+    let renamed = Block {
+        id: canvas.id.clone(),
+        ..line.clone()
+    };
+    for (wanted, second) in [
+        (vec![canvas.clone(), line.clone(), canvas.clone()], 2),
+        (vec![canvas.clone(), line.clone(), other], 2),
+        (vec![unnamed.clone(), canvas.clone(), line.clone()], 0),
+        (vec![renamed.clone(), unnamed.clone()], 1),
+        (vec![renamed, canvas.clone()], 1),
+    ] {
+        let error = replace(&page.tree().unwrap(), &wanted).unwrap_err();
+        let name = "canvas".to_owned();
+        assert_eq!(
+            error,
+            WriteError::Unsupported {
+                block: second,
+                name
+            }
+        );
+        assert_eq!(check_new(&there, &wanted), Err(error), "{wanted:?}");
+    }
+    // A page that has it twice may keep both.
+    let twice = [canvas.clone(), canvas.clone()];
+    assert_eq!(check_new(&twice, &twice), Ok(()));
+    // Which of two that read the same is the new one, the two can say differently: both refuse.
+    let wanted = [unnamed.clone(), line.clone(), unnamed];
+    let is_refused = |answer: Result<(), WriteError>| matches!(answer, Err(WriteError::Unsupported { name, .. }) if name == "canvas");
+    let tree = ends_with_it.tree().unwrap();
+    assert!(is_refused(replace(&tree, &wanted).map(drop)));
+    assert!(is_refused(check_new(&read(&tree), &wanted)));
+}
+
 /// The engine makes no change next to such content but to replace everything.
 #[test]
 fn a_page_with_content_that_no_editor_writes_can_still_be_changed() {
