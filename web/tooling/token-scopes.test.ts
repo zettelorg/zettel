@@ -45,6 +45,8 @@ const writtenFrom = {
     "rename_version",
     "restore_page",
     "restore_version",
+    "set_notification_state",
+    "set_notifications_read",
     "set_thread_state",
     "tag_page",
     "trash_page",

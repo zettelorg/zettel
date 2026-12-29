@@ -304,7 +304,7 @@ Only what fails a gate is listed. The gate is in brackets.
 - Hooks follow the rules of hooks, and JSX passes the strict accessibility rules (`lint:ui`).
 - Outside `src/api/client.ts`, UI code does not name `fetch`, `XMLHttpRequest`, `WebSocket`,
   `EventSource`, `WebTransport` or `sendBeacon`, as a global or as a property of any object, and no UI
-  code imports one of the HTTP client packages listed in `web/eslint.config.js` (`lint:ui`). This
+  code imports one of the HTTP client packages listed in `web/tooling/http-clients.js` (`lint:ui`). This
   stops the usual ways, not every way: a package that is not on the list, a computed property name or
   a URL in markup gets through.
 - `request` takes only the routes of the API, each with its own path, query, body and answer

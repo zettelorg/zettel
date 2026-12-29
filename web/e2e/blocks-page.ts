@@ -318,19 +318,50 @@ export async function dragHasBegun(page: Page): Promise<void> {
   await expect(page.locator("[data-drop-zone]")).toBeVisible();
 }
 
+/** A place on the page, or how far something is moved, in pixels. */
+interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * Brings the pointer to the middle of a handle and presses it there. `hover` waits until the handle
+ * stands still and is what the pointer meets, so a handle is never pressed where it stood a moment
+ * ago. What moves it later, as a block that has yet to say how high it is, has a name, and whoever
+ * calls this has waited for that.
+ */
+async function take(page: Page, handle: Locator): Promise<Point> {
+  await handle.hover();
+  const box = await handle.boundingBox();
+  if (!box) throw new Error("The handle is not drawn");
+  await page.mouse.down();
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Takes a handle, pulls it by each of these in turn, and lets it go. */
+export async function pull(
+  page: Page,
+  handle: Locator,
+  ...by: readonly Partial<Point>[]
+): Promise<void> {
+  let { x, y } = await take(page, handle);
+  for (const step of by) {
+    [x, y] = [x + (step.x ?? 0), y + (step.y ?? 0)];
+    await page.mouse.move(x, y, { steps: 4 });
+  }
+  await page.mouse.up();
+}
+
 /** Takes the block at `index` by its grip and lets it go at the top of the block at `above`. */
 export async function dragBlock(page: Page, index: number, above: number): Promise<void> {
   await blocks(page).nth(index).hover();
-  const grip = await page.getByRole("button", { name: "Block actions" }).boundingBox();
+  const grip = await take(page, page.getByRole("button", { name: "Block actions" }));
   const target = await blocks(page).nth(above).boundingBox();
-  if (!grip || !target) throw new Error("The blocks are not drawn");
+  if (!target) throw new Error("The blocks are not drawn");
   // Straight up or down, beside the text: the pointer never has to be over the words.
-  const x = grip.x + grip.width / 2;
-  await page.mouse.move(x, grip.y + grip.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(x, grip.y + grip.height / 2 + 12, { steps: 3 });
+  await page.mouse.move(grip.x, grip.y + 12, { steps: 3 });
   await dragHasBegun(page);
-  await page.mouse.move(x, target.y + 2, { steps: 8 });
+  await page.mouse.move(grip.x, target.y + 2, { steps: 8 });
   await expect(page.locator("[data-drop-line]")).toBeVisible();
   await page.mouse.up();
 }

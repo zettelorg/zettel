@@ -8,12 +8,15 @@ const API = "src/api/keys.ts";
 const EDITOR = "src/editor/schema/nodes.ts";
 const FEATURE = "src/features/account/index.ts";
 const APP = "src/app/router.tsx";
+const BARREL = "src/api/types.ts";
+const BARREL_PART = "src/api/wire/a-h.ts";
 const everywhere = [
   LIB,
   PRIMITIVE,
   API,
   "src/api/client.ts",
   "src/api/boundary.ts",
+  BARREL,
   EDITOR,
   FEATURE,
   APP,
@@ -47,7 +50,8 @@ describe("layers", () => {
     [EDITOR, ["@/features/auth", "@/app/session", "../../app/session"]],
     ["src/api/client.ts", ["@/ui", "@/app/session"]],
     ["src/api/boundary.ts", ["@/ui", "@/app/session"]],
-    ["src/api/types.ts", ["@/ui", "@/app/session"]],
+    [BARREL, ["@/ui", "@/app/session"]],
+    [BARREL_PART, ["@/ui", "@/app/session"]],
   ])("%s may not import a layer above it", async (path, imports) => {
     for (const from of imports) await expectRefused(path, from);
   });
@@ -125,6 +129,16 @@ describe("the quick note", () => {
 describe("in every layer", () => {
   it.each(everywhere)("%s may not import generated/", async (path) => {
     await expectRefused(path, "@/api/generated/Info");
+  });
+
+  it("but the parts of the barrel of wire types, which nobody but the barrel imports", async () => {
+    await expectAllowed(BARREL_PART, "../generated/Info");
+    await expectAllowed(BARREL, "./wire/a-h");
+    for (const path of everywhere.filter((path) => path !== BARREL)) {
+      await expectRefused(path, "@/api/wire/a-h");
+    }
+    await expectRefused(API, "./wire/a-h");
+    await expectRefused(BARREL_PART, "../wire/i-o");
   });
 
   it.each(everywhere)("%s may not leave src/ through the alias", async (path) => {

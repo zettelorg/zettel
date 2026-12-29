@@ -1,4 +1,5 @@
-//! Whether what is stored of comments can be read, for whoever looks through all of them.
+//! Whether what is stored of comments can be read, and whether what people were told of them is about a comment
+//! that is there, for whoever looks through all of them.
 
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, Postgres};
@@ -18,6 +19,9 @@ pub enum CommentDamage {
     Word,
     /// What a comment says is no body of a comment.
     Body,
+    /// Somebody was told of a comment in a thread of a page, and it is not there: it is in another thread, or
+    /// on another page. Nobody is shown such a notification.
+    Told,
 }
 
 /// A thread, or one comment of it, that is damaged.
@@ -60,6 +64,24 @@ struct CommentRow {
     page_id: Uuid,
     thread_id: Uuid,
     body: String,
+}
+
+/// A notification about a comment.
+#[derive(FromRow)]
+struct ToldRow {
+    workspace_id: Uuid,
+    id: Uuid,
+    page_id: Uuid,
+    thread_id: Uuid,
+    comment_id: Uuid,
+    /// Whether the comment is in that thread of that page.
+    is_there: bool,
+}
+
+impl Keyed for ToldRow {
+    fn key(&self) -> (Uuid, Uuid) {
+        (self.workspace_id, self.id)
+    }
 }
 
 impl Keyed for ThreadRow {
@@ -111,6 +133,19 @@ macro_rules! comments {
     };
 }
 
+macro_rules! told {
+    ($($which:tt)+) => {
+        concat!(
+            "SELECT n.workspace_id, n.id, n.page_id, n.thread_id, n.comment_id,
+                    EXISTS (SELECT 1 FROM comments c
+                             WHERE c.workspace_id = n.workspace_id AND c.page_id = n.page_id
+                               AND c.thread_id = n.thread_id AND c.id = n.comment_id) AS is_there
+               FROM notifications n WHERE n.comment_id IS NOT NULL AND ",
+            $($which)+
+        )
+    };
+}
+
 /// The rows after a key: `$1` and `$2` are the key, `$3` the last workspace and `$4` how many.
 macro_rules! after_key {
     ($row:literal) => {
@@ -147,6 +182,12 @@ const COMMENTS: Ways = Ways {
     by_key: comments!(after_key!("c")),
     by_block: comments!(in_block!("c.ctid"), " AND c.workspace_id BETWEEN $2 AND $3"),
     blocks: count_blocks!("comments"),
+};
+
+const TOLD: Ways = Ways {
+    by_key: told!(after_key!("n")),
+    by_block: told!(in_block!("n.ctid"), " AND n.workspace_id BETWEEN $2 AND $3"),
+    blocks: count_blocks!("notifications"),
 };
 
 impl Db {
@@ -248,6 +289,38 @@ impl Db {
                     thread: ThreadId(row.thread_id),
                     comment: Some(CommentId(row.id)),
                     damage: CommentDamage::Body,
+                });
+            }
+        }
+        Ok(Some(found))
+    }
+
+    /// Looks at the next notifications about comments on this way, up to `limit` of them, or those of one
+    /// block: whether the comment of each is in the thread and on the page that the notification names. `None`
+    /// at the end of the way.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn inspect_notifications(
+        &self,
+        walk: &mut Walk,
+        limit: u32,
+    ) -> Result<Option<InspectedComments>, DbError> {
+        let Some(rows) = self.next_rows::<ToldRow>(walk, limit, &TOLD).await? else {
+            return Ok(None);
+        };
+        let mut found = InspectedComments {
+            looked_at: rows.len() as u64,
+            damaged: Vec::new(),
+        };
+        for row in rows {
+            if !row.is_there && self.stays(row.workspace_id, row.page_id).await? {
+                found.damaged.push(DamagedComment {
+                    page: PageId(row.page_id),
+                    thread: ThreadId(row.thread_id),
+                    comment: Some(CommentId(row.comment_id)),
+                    damage: CommentDamage::Told,
                 });
             }
         }

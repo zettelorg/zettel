@@ -188,6 +188,8 @@ async fn rows_outside(sweep: &Sweep<'_>) -> Result<Vec<Option<String>>> {
               WHERE page_id IN (SELECT id FROM hidden)
              UNION ALL SELECT to_jsonb(f)::text FROM page_favorites f
               WHERE page_id IN (SELECT id FROM hidden)
+             UNION ALL SELECT to_jsonb(n)::text FROM notifications n
+              WHERE page_id IN (SELECT id FROM hidden)
               ORDER BY 1",
             &[
                 &pages.team.list.0.to_string(),

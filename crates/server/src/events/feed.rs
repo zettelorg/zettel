@@ -137,6 +137,7 @@ impl Listener {
                 | WorkspaceSignal::Pages(_)
                 | WorkspaceSignal::BodyProjected(_)
                 | WorkspaceSignal::FavoritesChanged(_)
+                | WorkspaceSignal::InboxChanged(_)
                 | WorkspaceSignal::TagsChanged(_) => {}
             }
         }
@@ -187,6 +188,11 @@ pub(super) fn tell(
             WorkspaceSignal::FavoritesChanged(user) => {
                 others.favorites |= *user == before.scope.user_id() && !is_confined;
             }
+            // Only to those whom it names, and each of them could read the page when it was written. A
+            // program for one space is told nothing of what is outside of it, and so not this.
+            WorkspaceSignal::InboxChanged(people) => {
+                others.inbox |= people.contains(&before.scope.user_id()) && !is_confined;
+            }
             WorkspaceSignal::TagsChanged(lists) => {
                 let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
                 // Whoever has lost a page with it since is told that access changed, and fetches the tags too.
@@ -224,6 +230,7 @@ struct Others {
     members: bool,
     workspace: bool,
     favorites: bool,
+    inbox: bool,
     tags: bool,
 }
 
@@ -235,6 +242,7 @@ impl Others {
             (self.members, WorkspaceEvent::MembersChanged),
             (self.workspace, WorkspaceEvent::WorkspaceChanged),
             (self.favorites, WorkspaceEvent::FavoritesChanged),
+            (self.inbox, WorkspaceEvent::InboxChanged),
             (self.tags, WorkspaceEvent::TagsChanged),
         ]
         .into_iter()

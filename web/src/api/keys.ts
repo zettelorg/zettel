@@ -75,5 +75,7 @@ export const keys = {
   trash: (w: WorkspaceId) => ["w", w, "trash"] as const,
   orphans: (w: WorkspaceId) => ["w", w, "orphans"] as const,
   favorites: (w: WorkspaceId) => ["w", w, "favorites"] as const,
+  /** What a person was told in a workspace: the list and the count of what is unread. */
+  inbox: (w: WorkspaceId) => ["w", w, "inbox"] as const,
   recent: (w: WorkspaceId) => ["w", w, "recent"] as const,
 } as const;

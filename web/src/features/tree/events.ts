@@ -83,6 +83,15 @@ function handlers(
     askFavorites();
     askRecent();
   };
+  /**
+   * What the person was told here is different, or may be: whoever shows a count or a list asks
+   * for it again. `inbox_changed` says nothing else. A notification about a page that its person
+   * cannot open is neither listed nor counted, and no `inbox_changed` says so when a page goes,
+   * comes back or is closed to them. A page that comes back, out of the trash or to where they
+   * read, is told as a page that changed, and so is a new title, which the inbox shows. So the
+   * events about pages ask for it as well.
+   */
+  const inboxOutdated = () => outdated(keys.inbox(workspace));
   let connected = false;
   return {
     // The connection is new: nothing was heard before it, and what was asked over the old one is
@@ -106,14 +115,17 @@ function handlers(
         outdated(keys.pageTags(workspace, id));
       }
       outdated(keys.tagged(workspace));
+      inboxOutdated();
     },
     pages_removed: ({ page_ids }) => {
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
       outdated(keys.tagged(workspace));
+      inboxOutdated();
     },
     tree_changed: () => {
       store.changedMuch();
+      inboxOutdated();
     },
     // What the reader may open has changed, and maybe their role with it. The tree, the spaces
     // and the session are asked for at the same time and put on screen in one step: a space and
@@ -123,6 +135,7 @@ function handlers(
       // A guest knows the tags of the pages they can read, so theirs come and go with those pages,
       // and no `tags_changed` says so.
       outdated(keys.tags(workspace));
+      inboxOutdated();
     },
     spaces_changed: () => {
       store.spacesChanged();
@@ -143,6 +156,7 @@ function handlers(
       outdated(keys.favorites(workspace));
       askFavorites();
     },
+    inbox_changed: inboxOutdated,
     tags_changed: () => {
       outdated(keys.tags(workspace));
     },
@@ -178,6 +192,7 @@ function alsoTelling(own: EventHandlers, heard: (event: WorkspaceEvent) => void)
     members_changed: then(own.members_changed),
     workspace_changed: then(own.workspace_changed),
     favorites_changed: then(own.favorites_changed),
+    inbox_changed: then(own.inbox_changed),
     tags_changed: then(own.tags_changed),
     closed: (why) => own.closed(why),
   };

@@ -252,6 +252,7 @@ fn line(deed: &Deed) -> String {
             tag_on_page("Take a tag off a page", tag, from, *readers)
         }
         Deed::Comments { on, what, readers } => comments::comments(*what, *readers, &place(on)),
+        Deed::Inbox(what) => comments::inbox(*what),
     }
 }
 

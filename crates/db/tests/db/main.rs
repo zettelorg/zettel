@@ -13,6 +13,7 @@ mod errors;
 mod files;
 mod identity;
 mod imports;
+mod inbox;
 mod once;
 mod personal;
 #[cfg(test)]

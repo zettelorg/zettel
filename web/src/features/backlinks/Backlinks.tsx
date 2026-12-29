@@ -35,6 +35,7 @@ function changesLinks({ type }: WorkspaceEvent): boolean {
     case "workspace_changed":
     case "favorites_changed":
     case "tags_changed":
+    case "inbox_changed":
       return false;
   }
 }

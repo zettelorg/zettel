@@ -577,6 +577,17 @@ Copies a page with its text and files next to the original, with or without the 
   "type": "object"
 }
 
+=== get_notification_count
+Gets how many notifications the caller has not read in the workspace. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+
 === get_page_access
 Tells who has access to a page, and why. `find_tools` with this name has the rest.
 
@@ -910,6 +921,35 @@ The people in the workspace, by name.
   "properties": {
     "continue": {
       "description": "The `more` of an answer.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_notifications
+Lists what the caller was told in the workspace, newest first and 50 at a time. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "before": {
+      "description": "The `next` of the part before this one; left out for the newest",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "state": {
+      "description": "Only those in this state; all if left out",
+      "enum": [
+        "unread",
+        "read"
+      ],
       "type": "string"
     }
   },
@@ -1495,6 +1535,61 @@ Gives a page an access list that stands alone, so that access to what is above i
     "page_id",
     "consequence",
     "keep"
+  ],
+  "type": "object"
+}
+
+=== set_notification_state
+Sets whether the caller has read one of their notifications, and answers how many are unread then. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "notification_id": {
+      "type": "string"
+    },
+    "state": {
+      "description": "Whether its person has seen a notification.",
+      "enum": [
+        "unread",
+        "read"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "notification_id",
+    "destination",
+    "state"
+  ],
+  "type": "object"
+}
+
+=== set_notifications_read
+Sets a notification of the caller and every older one as read, and answers how many are unread then. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "through": {
+      "description": "Something that one person was told in a workspace. Later ones have greater ids.",
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "through"
   ],
   "type": "object"
 }
