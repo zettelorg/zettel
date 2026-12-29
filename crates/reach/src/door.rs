@@ -117,6 +117,11 @@ impl Target {
         self.scheme
     }
 
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     fn name(&self) -> Option<&str> {
         match &self.host {
             Host::Domain(name) => Some(name),
@@ -134,11 +139,18 @@ pub enum Whereabouts {
     Ask(String),
 }
 
-/// An address that this server may connect to. Only [`Rules::admit`] makes one, after it has looked at it.
+/// An address that this server may connect to. Only a door of this crate makes one, after it has looked at it:
+/// [`Rules::admit`] for an address that a stranger chose, and [`Provider::admit`](crate::Provider::admit) for the
+/// address of a provider, which an admin of the server entered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Reachable(SocketAddr);
 
 impl Reachable {
+    /// For the doors of this crate alone.
+    pub(crate) fn looked_at(to: SocketAddr) -> Self {
+        Self(to)
+    }
+
     #[must_use]
     pub fn address(self) -> SocketAddr {
         self.0
@@ -223,7 +235,7 @@ impl Rules {
             return Ok(Vec::new());
         };
         self.check(target, verdict, trail)?;
-        Ok(found.into_iter().map(Reachable).collect())
+        Ok(found.into_iter().map(Reachable::looked_at).collect())
     }
 
     /// What may be done at `to`, which is unwrapped. An address of IPv6 that holds one of IPv4, as a network takes

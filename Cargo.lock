@@ -5715,6 +5715,7 @@ dependencies = [
  "tokio",
  "url",
  "zettel-ai-mock",
+ "zettel-reach",
  "zettel-tls",
 ]
 

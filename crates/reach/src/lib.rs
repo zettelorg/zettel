@@ -1,12 +1,14 @@
 //! Whose an address is, and whether this server may connect to it. The only place that decides either, for everything
-//! on this server that connects to an address which a member or another site has chosen. The address of a provider of
-//! language models, which an admin of the server enters, is judged by `crates/ai/src/address.rs`.
+//! on this server that connects to an address which a member or another site has chosen, and for the address of a
+//! provider of language models, which an admin of the server enters.
 //!
 //! - [`Place`] says whose an address is. Whoever has rules of its own about that, such as the client of the sign-in
 //!   provider, asks it.
 //! - [`Rules::admit`] is the door for addresses of strangers. It makes a [`Reachable`], which is the only thing that
 //!   `zettel-fetch` connects to, out of every address that a name has turned out to have. [`Allowed`] is what the
 //!   admin of a server has opened beside what is public.
+//! - [`Provider::admit`] is the door for the address of a provider. It makes a [`Reachable`] by the same tables, and
+//!   `provider.rs` says the three things that are different for an address which an admin of the server chose.
 //!
 //! An address of IPv6 can stand for one of IPv4, and a number can be written in many ways (`0x7f.1`, `017700000001`,
 //! `2130706433`). [`url`] reads all of those as the browser does, so whoever asks has a [`Url`] or an [`IpAddr`], and
@@ -14,6 +16,7 @@
 
 mod allowed;
 mod door;
+mod provider;
 mod range;
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -22,6 +25,7 @@ use url::{Host, Url};
 
 pub use allowed::{Allowed, BadEntry};
 pub use door::{Own, Reachable, Refusal, Rules, Scheme, Schemes, Target, Trail, Whereabouts};
+pub use provider::{NoProvider, Provider, Side};
 pub use range::{BadRange, Range, ranges};
 
 /// Where an address leads.
@@ -254,6 +258,16 @@ pub fn inside(ip: IpAddr) -> Vec<IpAddr> {
     all
 }
 
+/// Where no machine of anybody is: the address that stands for none (`0.0.0.0`, `::`), and those at which many
+/// answer at once (multicast, and the broadcast of IPv4).
+const NOBODY: [Block; 5] = [
+    Block::v4([0, 0, 0, 0], 32),
+    Block::v4([224, 0, 0, 0], 4),
+    Block::v4([255, 255, 255, 255], 32),
+    Block::v6([0; 8], 128),
+    Block::v6([0xff00, 0, 0, 0, 0, 0, 0, 0], 8),
+];
+
 fn is_in(blocks: &[Block], ip: IpAddr) -> bool {
     let mut held = inside(ip).into_iter();
     held.any(|ip| blocks.iter().any(|block| block.has(ip)))
@@ -263,6 +277,15 @@ fn is_in(blocks: &[Block], ip: IpAddr) -> bool {
 #[must_use]
 pub fn gives_out_credentials(ip: IpAddr) -> bool {
     is_in(&CREDENTIALS, ip)
+}
+
+/// Whether no machine of anybody is at an address: it stands for none, or for many at once. By the address as the
+/// system connects to it, and not by what it holds: a network that reaches IPv4 through a prefix of its own
+/// (`64:ff9b:1::/48`) has addresses with nothing but zeros where another prefix would have the address inside.
+#[must_use]
+pub fn is_nobodys(ip: IpAddr) -> bool {
+    let ip = unwrapped(ip);
+    NOBODY.iter().any(|block| block.has(ip))
 }
 
 /// Whether an address is this machine's, whatever else it has. In any form.

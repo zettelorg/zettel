@@ -55,6 +55,10 @@ fn plain_http_stays_in_the_own_network() {
         "http://[::1]/v1",
         "http://[fd12::1]/v1",
         "http://[::ffff:192.168.1.5]/v1",
+        // No name of the internet ends like these either.
+        "http://models.corp:11434/v1",
+        "http://box.localdomain/v1",
+        "http://box.test/v1",
     ] {
         let (_, _, place) = parsed(own).unwrap();
         assert_eq!(place, Place::OwnNetwork, "{own}");
@@ -66,6 +70,10 @@ fn plain_http_stays_in_the_own_network() {
         "http://100.128.0.1/v1",
         "http://[2001:db8::1]/v1",
         "http://[64:ff9b::5db8:d822]/v1",
+        // A private address inside of another one is not the address that the system connects to.
+        "http://[64:ff9b::192.168.1.5]/v1",
+        "http://[2002:c0a8:105::1]/v1",
+        "http://[::192.168.1.5]/v1",
     ] {
         assert_eq!(parsed(outside), Err(BadAddress::NeedsHttps), "{outside}");
     }
@@ -91,6 +99,12 @@ fn nobody_reaches_where_clouds_give_out_credentials() {
         "http://[fd20:ce::254]/",
         "https://[fd20:ce:0:0:0:0:0:254]:8443/v1",
         "http://100.100.100.200/",
+        "http://168.63.129.16/",
+        "http://192.0.0.192/",
+        "http://[fd00:42::42]/",
+        "http://[fd00:ec2::23]/",
+        "http://[64:ff9b:1::a9fe:a9fe]/",
+        "http://[2001:0:a9fe:a9fe::1]/",
         "http://0.0.0.0:8080/",
         "http://0/",
         "http://[::]/",

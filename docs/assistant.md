@@ -43,6 +43,12 @@ cannot reach themselves. For the same reason the admins of a workspace see where
 
 An address without `https` is taken for your own network only. Anywhere else people on the way could read the key and the text.
 
+Your own network is this machine, a private address, a name of one word such as `ollama`, or a name that ends as no name of the internet does, such as `.lan`, `.home`,
+`.internal`, `.local`, `.corp` or `.test`. Such a name has to lead to machines of your own network, every time the server connects, and no address or name leads to
+where a cloud gives out the credentials of a machine. The server judges the address by the same lists as a link that it fetches a preview of, with three differences,
+because a server admin chose it: a name of the internet may lead to a machine in your own network over `https`, any port will do, and `ZETTEL_LINK_PREVIEWS_ALLOW` is
+neither needed nor asked.
+
 **Which workspaces may use it:** at first only those that you choose by name. _All that a server admin made_ means every workspace that a server admin made, also
 the ones that they make later. A workspace that somebody else made gets a connection only when you choose it by name, and stays what it is if its maker becomes a
 server admin afterwards. The list marks those workspaces. So nobody uses a key that you pay for by making a workspace of their own.

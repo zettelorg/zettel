@@ -141,6 +141,53 @@ async fn whatever_a_provider_does_there_is_an_end_and_a_word_for_it() {
     assert!(elsewhere.got().is_empty(), "a redirect was followed");
 }
 
+/// The mock is on this machine. By the name `localhost` it is found through the lookup, whose addresses the door
+/// for providers has looked at.
+#[tokio::test]
+async fn a_provider_that_was_entered_by_a_name_is_reached_through_the_door() {
+    let provider = MockModels::start().await.unwrap();
+    for protocol in BOTH {
+        let numbered = match protocol {
+            Protocol::Claude => provider.origin(),
+            Protocol::Compatible => provider.address(),
+        };
+        let named = numbered.replacen("127.0.0.1", "localhost", 1);
+        assert_ne!(named, numbered);
+        let address = Address::parse(&named).unwrap();
+        let key = ProviderKey::new(KEY.to_owned());
+        let endpoint = Endpoint::new(protocol, &address, Some(key)).unwrap();
+        check(&endpoint, MODEL, None, 0).await.answer.unwrap();
+    }
+    assert!(!provider.got().is_empty());
+}
+
+/// An answer that sends on is the answer, wherever it sends: to another machine of the own network, or to where a
+/// cloud gives out the credentials of this one. Nothing goes there, so the trouble is the answer and not a
+/// connection that came to nothing.
+#[tokio::test]
+async fn a_provider_that_sends_on_is_not_followed_into_the_network() {
+    let (provider, elsewhere) = (
+        MockModels::start().await.unwrap(),
+        MockModels::start().await.unwrap(),
+    );
+    for to in [
+        format!("{}/chat/completions", elsewhere.address()),
+        format!("{}/v1/messages", elsewhere.origin()),
+        "http://169.254.169.254/latest/meta-data/".to_owned(),
+        "http://[fd00:ec2::254]/latest/meta-data/".to_owned(),
+    ] {
+        provider.misbehave(Misbehaviour::Redirect(to.clone()));
+        for protocol in BOTH {
+            let endpoint = endpoint(&provider, protocol, Some(KEY));
+            let checked = check(&endpoint, MODEL, None, 0);
+            let checked = tokio::time::timeout(Duration::from_secs(60), checked);
+            let broken = checked.await.unwrap().answer.unwrap_err();
+            assert_eq!(broken.trouble, Trouble::BadAnswer, "{protocol:?} {to}");
+        }
+    }
+    assert!(elsewhere.got().is_empty(), "a redirect was followed");
+}
+
 #[tokio::test]
 async fn a_failure_in_the_middle_is_one() {
     let provider = MockModels::start().await.unwrap();

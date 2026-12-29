@@ -1,18 +1,21 @@
 //! The connection to a provider: straight to it, and only where a provider may be.
 //!
-//! [`Address`] looks at a number that somebody has entered. A name is looked up here, and what it turns out to be is
-//! what is connected to, so a name that leads elsewhere the next time is looked at the next time as well.
+//! The door for providers of `zettel-reach` has read the address ([`Address`]) and judged a number in it. A name is
+//! looked up here, each time somebody connects, and every address that it turns out to have is shown to that door:
+//! the client is given what came back as a `Reachable`, and nothing else. So a name that leads elsewhere the next
+//! time is looked at the next time as well, and an answer that sends on to another address is not followed.
 
 use std::error::Error;
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{RequestBuilder, Response, redirect, retry};
 use url::Url;
+use zettel_reach::{Provider, Reachable};
 
-use crate::address::{Address, Place, is_never_a_provider, is_private};
+use crate::address::{Address, Place};
 use crate::{Broken, Trouble};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -23,32 +26,19 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 struct NotAllowed;
 
 struct Lookup {
-    place: Place,
+    door: Provider,
 }
 
 impl Resolve for Lookup {
     fn resolve(&self, name: Name) -> Resolving {
-        let place = self.place;
+        let door = self.door.clone();
         Box::pin(async move {
             let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
-            let found: Vec<SocketAddr> = found.collect();
-            // One that is not allowed spoils all: whoever answers decides which is taken.
-            if !found.iter().all(|address| is_allowed(*address, place)) {
-                return Err(NotAllowed.into());
-            }
-            Ok(Box::new(found.into_iter()) as Addrs)
+            let found: Vec<IpAddr> = found.map(|address| address.ip()).collect();
+            let open = door.admit(&found).map_err(|_refused| NotAllowed)?;
+            Ok(Box::new(open.into_iter().map(Reachable::address)) as Addrs)
         })
     }
-}
-
-/// People were told that a [`Place::OwnNetwork`] is one, and `http://` is only for there.
-fn is_allowed(address: SocketAddr, place: Place) -> bool {
-    let ip = address.ip();
-    !is_never_a_provider(ip)
-        && match place {
-            Place::OwnNetwork => is_private(ip),
-            Place::Outside => true,
-        }
 }
 
 /// The way to one provider.
@@ -58,13 +48,13 @@ pub(crate) struct Network(reqwest::Client);
 impl Network {
     pub(crate) fn new(address: &Address) -> Result<Self, Broken> {
         zettel_tls::use_ring();
-        let place = address.place();
+        let (place, door) = (address.place(), address.door().clone());
         let client = reqwest::Client::builder()
             .user_agent("zettel")
             .connect_timeout(CONNECT_TIMEOUT)
             // A proxy would look names up by itself, and read what is not encrypted.
             .no_proxy()
-            .dns_resolver(Arc::new(Lookup { place }))
+            .dns_resolver(Arc::new(Lookup { door }))
             // The key and the text would go along to wherever the first address says.
             .redirect(redirect::Policy::none())
             // Whoever asks knows what a second time costs.
@@ -109,23 +99,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_has_to_lead_to_where_it_seems_to() {
-        let at = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 0);
-        for (ip, own, outside) in [
-            ("127.0.0.1", true, true),
-            ("192.168.1.5", true, true),
-            ("93.184.216.34", false, true),
-            ("2606:2800:220:1::1", false, true),
-            ("169.254.169.254", false, false),
-            ("::ffff:169.254.169.254", false, false),
-            ("0.0.0.0", false, false),
-        ] {
-            assert_eq!(is_allowed(at(ip), Place::OwnNetwork), own, "{ip}");
-            assert_eq!(is_allowed(at(ip), Place::Outside), outside, "{ip}");
-        }
-    }
-
-    #[test]
     fn a_refused_address_is_found_below_other_errors() {
         #[derive(Debug, thiserror::Error)]
         #[error("around it")]
@@ -137,11 +110,37 @@ mod tests {
         assert_eq!(why(&gone), Trouble::NotReached);
     }
 
-    /// `localhost` is a name, so this goes through the lookup.
+    fn lookup(address: &str, name: &str) -> Resolving {
+        let door = Address::parse(address).unwrap().door().clone();
+        Lookup { door }.resolve(name.parse().unwrap())
+    }
+
+    /// `localhost` is a name, so this goes through the lookup, and what comes back has the port that was entered.
     #[tokio::test]
-    async fn a_name_is_looked_up_here() {
-        let lookup = |place| Lookup { place }.resolve("localhost".parse().unwrap());
-        assert!(lookup(Place::OwnNetwork).await.unwrap().count() > 0);
-        assert!(lookup(Place::Outside).await.is_ok());
+    async fn a_name_is_looked_up_here_and_shown_to_the_door() {
+        let found: Vec<_> = lookup("http://localhost:11434/v1", "localhost")
+            .await
+            .unwrap()
+            .collect();
+        assert!(!found.is_empty());
+        for address in found {
+            assert!(address.ip().is_loopback(), "{address}");
+            assert_eq!(address.port(), 11434);
+        }
+        // A name of the internet may lead to this machine: its certificate says who answers.
+        let outside = lookup("https://llm.example.org/v1", "localhost").await;
+        assert!(outside.unwrap().count() > 0);
+    }
+
+    /// The system knows this name and says a public address for it, without asking anybody. A name that was entered
+    /// as one of the own network does not lead there.
+    #[tokio::test]
+    async fn a_name_of_the_own_network_that_leads_outside_is_refused() {
+        let refused = lookup("http://ollama.lan:11434/v1", "93.184.216.34").await;
+        let refused = refused.err().expect("a public address");
+        assert_eq!(why(refused.as_ref()), Trouble::AddressNotAllowed);
+        let refused = lookup("https://llm.example.org/v1", "169.254.169.254").await;
+        let refused = refused.err().expect("where clouds give out credentials");
+        assert_eq!(why(refused.as_ref()), Trouble::AddressNotAllowed);
     }
 }

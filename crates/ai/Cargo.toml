@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["net", "time"] }
 url = { workspace = true }
+zettel-reach = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]
