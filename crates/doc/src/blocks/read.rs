@@ -13,6 +13,7 @@ use zettel_api::{
 
 use super::comment::comment_mark;
 use super::line::{Line, canonical_marks, clean, single_line};
+use super::one_link::ShownAs;
 use super::outline::Outline;
 use crate::engine::{AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Tree};
 use crate::schema::{AS_HTML, MarkKind, NodeKind, attribute};
@@ -169,7 +170,16 @@ fn text_block(element: &Element, attributes: Reader<'_>) -> BlockContent {
                 .unwrap_or(BlockColor::Grey),
             text,
         },
+        // A line that is more than its link is a line.
+        TextKind::LinkPreview => ShownAs::Preview.around(text),
+        TextKind::Embed => ShownAs::Embed.around(text),
     }
+}
+
+/// The kind of line that the document says a block is, which is not always what it reads as: one that shows a
+/// link is a paragraph while there is more in its line.
+pub(super) fn stored_kind(attributes: &Attributes) -> Option<TextKind> {
+    Reader(attributes).word(attribute::KIND)
 }
 
 /// A row of a table. Text that is not in a cell gets one.

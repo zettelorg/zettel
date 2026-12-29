@@ -106,6 +106,21 @@ describe("a page as plain text", () => {
     expect(asText([block(table)])).toBe("Day\tSoup\nMon\tLeek");
   });
 
+  it("has the words of a link that is shown as a preview or a player, as of any other line", () => {
+    const words = (text: string, href: string): Inline[] => [
+      { type: "text", text, marks: [{ type: "link", href }] },
+    ];
+    expect(
+      asText([
+        block({
+          type: "link_preview",
+          text: words("Our plan for June", "https://example.org/trip"),
+        }),
+        block({ type: "embed", text: words("The film", "https://vimeo.com/76979871") }),
+      ]),
+    ).toBe("Our plan for June\nThe film");
+  });
+
   it("keeps the text of what Zettel has no block for", () => {
     expect(asText([block({ type: "unsupported", name: "embed", text: "a video" })])).toBe(
       "a video",

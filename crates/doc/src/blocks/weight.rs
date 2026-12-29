@@ -56,6 +56,8 @@ fn of_block(block: &Block) -> usize {
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::PageLink { .. } => things += ATTRIBUTES,
     }

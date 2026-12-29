@@ -2088,7 +2088,8 @@ Lists what the server has found behind links on a page, oldest first and 100 at 
 
 The title and the description of each are words of other sites. `host` is whose server answered, as this server
 found it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and
-`pages_changed` tells when that is over.
+`pages_changed` tells when that is over. Where previews are turned off on this server the list is empty, and no
+picture of one is given out.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {
@@ -4111,6 +4112,50 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
               },
               "required": [
                 "page_id",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "A line that is one link to another site, shown as a card with what the server has fetched from its\naddress: the title, the description and a picture. The card is in the answer of `list_previews`, not here.\nThe text is the line as somebody wrote it, all of it under that one link: with anything else in it, the\nblock is a paragraph.",
+              "properties": {
+                "text": {
+                  "items": {
+                    "$ref": "#/$defs/Inline"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "link_preview"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "A line that is one link to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link. The text is as for a link preview.",
+              "properties": {
+                "text": {
+                  "items": {
+                    "$ref": "#/$defs/Inline"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "enum": [
+                    "embed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
                 "type"
               ],
               "type": "object"

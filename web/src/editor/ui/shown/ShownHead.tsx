@@ -2,7 +2,7 @@ import { type LucideIcon, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button, IconButton, Menu } from "@/ui";
-import { Head } from "@/ui/shown/Head";
+import { Head as Bar } from "@/ui/shown/Head";
 
 import { indexAt } from "../../flat/model";
 import { CopyCode } from "../code/CopyCode";
@@ -12,8 +12,11 @@ import { useCanEdit } from "../useCanEdit";
 import type { ShownProps } from "./Shown";
 import { isCaretIn } from "./source";
 
+/** A block as what it shows reaches it: the editor it is in, and where it is now. */
+export type Reached = Pick<ShownProps, "editor" | "getPos">;
+
 /** Chooses the block as a whole in the text. Enter leads from there into its source. */
-function choose({ editor, getPos }: ShownProps): void {
+function choose({ editor, getPos }: Reached): void {
   const pos = editor.isDestroyed ? undefined : getPos();
   if (pos === undefined) return;
   const { state, view } = editor;
@@ -21,7 +24,7 @@ function choose({ editor, getPos }: ShownProps): void {
 }
 
 /** Gives the keyboard back to the text, with the block chosen. */
-export function backToText(part: ShownProps): void {
+export function backToText(part: Reached): void {
   if (part.editor.isDestroyed) return;
   choose(part);
   part.editor.view.focus();
@@ -34,10 +37,14 @@ function close(part: ShownProps): void {
 }
 
 /**
- * Shows a block as code again. The head goes with that, and its menu, which would give the keyboard
- * back to a button that is gone: it goes to the code, now and once the menu has closed.
+ * Shows a block as code again, or as the line that it is. The head goes with that, and its menu,
+ * which would give the keyboard back to a button that is gone: it goes to the code, now and once
+ * the menu has closed.
  */
-export function showAsCode({ editor, onCode }: ShownProps, change: () => void): void {
+export function showAsCode(
+  { editor, onCode }: Pick<ShownProps, "editor" | "onCode">,
+  change: () => void,
+): void {
   change();
   onCode();
   requestAnimationFrame(() => {
@@ -66,28 +73,47 @@ function SourceButton(part: ShownProps) {
   );
 }
 
-interface ShownHeadProps {
-  part: ShownProps;
+export interface HeadProps {
   icon: LucideIcon;
   /** What kind of block it is. It is always there: what stands below can look like anything. */
   label: string;
   /** What is said beside that, also to a screen reader, for as long as it holds. */
   status?: string;
+  /** What stands between that and the menu. */
+  tools?: ReactNode;
+  /** The entries of the menu. */
   children: ReactNode;
 }
 
-/** What stands above what a block shows, with what somebody can do with it in the editor. */
-export function ShownHead({ part, icon, label, status, children }: ShownHeadProps) {
-  const isOpen = useStore(part.isOpen);
+/**
+ * What stands above what a block shows in the editor, whatever it shows: its kind, in words of ours,
+ * and its menu. The head itself is the one that a reader of a page has too (`ui/shown/Head.tsx`).
+ */
+export function Head({ icon, label, status, tools, children }: HeadProps) {
   return (
-    <Head icon={icon} label={label} status={status}>
+    <Bar icon={icon} label={label} status={status}>
+      {tools}
+      <Menu align="end" trigger={<IconButton icon={Ellipsis} label={`${label} actions`} />}>
+        {children}
+      </Menu>
+    </Bar>
+  );
+}
+
+interface ShownHeadProps extends Omit<HeadProps, "tools"> {
+  part: ShownProps;
+}
+
+/** The head of code that is shown as what it makes: with the way to its source. */
+export function ShownHead({ part, ...head }: ShownHeadProps) {
+  const isOpen = useStore(part.isOpen);
+  const tools = (
+    <>
       {isOpen && (
         <CopyCode editor={part.editor} code={part.node.textContent} onSelect={part.onSelect} />
       )}
       <SourceButton {...part} />
-      <Menu align="end" trigger={<IconButton icon={Ellipsis} label={`${label} actions`} />}>
-        {children}
-      </Menu>
-    </Head>
+    </>
   );
+  return <Head {...head} tools={tools} />;
 }

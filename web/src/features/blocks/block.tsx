@@ -6,11 +6,16 @@ import { Icon } from "@/ui";
 
 import { InlineText } from "./inline";
 import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
+import { PreviewLeaf, type Card } from "./link-leaves";
 import type { Look } from "./looks";
 import { CodeOrDiagram, type First, ShownHtml } from "./shown";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
-type TextContent = Extract<ReadContent, { type: TextKind }>;
+/**
+ * A line of text. One that the editor shows as a preview or a player is its line here, with its words and
+ * its link. Only a visitor is given a card instead of such a line, which is a leaf.
+ */
+type TextContent = Exclude<Extract<ReadContent, { type: TextKind }>, Card>;
 type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
@@ -111,6 +116,8 @@ function mark(content: TextContent, fold: Fold | undefined): ReactNode {
     case "bulleted":
     case "numbered":
     case "quote":
+    case "link_preview":
+    case "embed":
       return null;
   }
 }
@@ -166,6 +173,8 @@ function leaf(content: LeafContent, sources: BlockSources, first: First): ReactN
       return <FileLeaf content={content} sources={sources} />;
     case "page_link":
       return <PageLeaf content={content} sources={sources} />;
+    case "link_preview":
+      return <PreviewLeaf content={content} sources={sources} />;
     case "table":
       return <TableLeaf content={content} sources={sources} />;
     case "unsupported":

@@ -439,7 +439,9 @@ fn change(content: &mut BlockContent, what: u8, place: &prop::sample::Index, new
         | BlockContent::Todo { text, .. }
         | BlockContent::Toggle { text }
         | BlockContent::Quote { text }
-        | BlockContent::Callout { text, .. } => vec![text],
+        | BlockContent::Callout { text, .. }
+        | BlockContent::LinkPreview { text }
+        | BlockContent::Embed { text } => vec![text],
         BlockContent::Table { rows } => {
             if what == 0 && !rows.is_empty() {
                 let row = rows[place.index(rows.len())].clone();
@@ -511,7 +513,7 @@ proptest! {
         prop_assert_eq!(replace(&after, &wanted).unwrap(), vec![], "{:?}", edits);
         prop_assert_eq!(
             without_ids(&read(&after)),
-            without_ids(&crate::generate::tidy(&wanted)),
+            without_ids(&crate::tidy::tidy(&wanted)),
             "{:?}", edits
         );
     }

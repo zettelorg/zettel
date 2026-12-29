@@ -29,8 +29,12 @@ const shown = all.filter((path) => /^(ui\/shown|features\/blocks)\//.test(path))
 describe("what a diagram is shown as", () => {
   // The picture of a stranger's source is only ever an image. That holds because one function
   // makes its address, and nothing else reads the picture but what copies it for the writer.
+  // The gallery has a picture of its own making for the card of a link, which nobody wrote.
   it("is an address that one function makes", () => {
-    expect(naming(/data:image\/svg/)).toEqual(["ui/shown/diagram/draw.ts"]);
+    expect(naming(/data:image\/svg/)).toEqual([
+      "gallery/editor-host.ts",
+      "ui/shown/diagram/draw.ts",
+    ]);
   });
 
   // `svg` is what a drawing has its picture in. Whoever reads that could make elements of it.
@@ -55,8 +59,15 @@ describe("what shows a block that somebody wrote", () => {
     expect(naming(/DOMParser|parseFromString/, shown)).toEqual(["ui/shown/diagram/inert.ts"]);
   });
 
+  // The other frame that the app has is the player of another site, which shows nothing that
+  // somebody wrote and is the editor's alone: where a text is only read, there is none.
   it("has one frame, at one address, and one file that makes it", () => {
-    expect(naming(/createElement\("iframe"\)|<iframe/)).toEqual(["ui/shown/html/frame.ts"]);
+    const frames = /createElement\("iframe"\)|<iframe/;
+    expect(naming(frames)).toEqual([
+      "editor/ui/shown/embed/EmbedBlock.tsx",
+      "ui/shown/html/frame.ts",
+    ]);
+    expect(naming(frames, shown)).toEqual(["ui/shown/html/frame.ts"]);
     expect(naming(/["\x27`]\/sandbox\//)).toEqual(["ui/shown/html/frame.ts"]);
     const frame = read("ui/shown/html/frame.ts");
     expect(/setAttribute\("sandbox", "([^"]*)"\)/.exec(frame)?.[1]).toBe("allow-scripts");

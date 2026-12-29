@@ -14,7 +14,8 @@ They do not run." There is no way to let them.
 
 A block cannot read or change the page around it, other pages or your account. It gets no key that you type into the page: the keys go into a
 block only after you have pressed the button that lies over it, and Escape leads back to the text. A source cannot name a key of its own
-(`accesskey`) that would take the keyboard there.
+(`accesskey`) that would take the keyboard there. That press also closes the player of another site that the page shows, if it shows one,
+so that nothing with a script of its own is beside what you type ([embeds.md](embeds.md#the-keyboard-stays-yours)).
 
 ## On a public page
 

@@ -24,6 +24,14 @@ function useOwnHeight(said: number | null): number {
 }
 
 /**
+ * In the editor the press that lets the keyboard into this frame closes the player of another site
+ * first, so that no frame of another site stands beside the one that the reader is in. Where a text
+ * is only read there is no such player: a link that the editor shows in one is a link here
+ * (`block.tsx`). Whoever brings players here closes them at this place.
+ */
+const nothingToClose = (): void => undefined;
+
+/**
  * HTML that somebody wrote, shown as the editor shows it and by the same code: in the frame that
  * reaches nothing (`ui/shown/html/frame.ts`), where no script of it runs, below a head of ours that
  * says what it is, whatever it looks like. A button of ours lies over it until the reader presses
@@ -37,7 +45,7 @@ export function Framed({ content }: LeafProps<"html">) {
   const onLeave = () => {
     isBack.current = true;
   };
-  const shown = useFrame(room, { html: content.text, onLeave });
+  const shown = useFrame(room, { html: content.text, onEnter: nothingToClose, onLeave });
   const { isIn } = shown;
   useEffect(() => {
     if (isIn || !isBack.current) return;
