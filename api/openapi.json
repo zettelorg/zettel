@@ -26602,7 +26602,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "Everybody in the workspace but guests can see its name. `conflict`: there is one with this name,\nwhatever its case (`field` is `name`), or the workspace has 500 properties, which is the most.",
+        "description": "Everybody in the workspace but guests can see its name. `conflict`: there is one with this name,\nwhatever its case, or the name is \"Tags\", which the tags of the workspace have (`field` is `name`), or\nthe workspace has 500 properties, which is the most.",
         "operationId": "create_property",
         "parameters": [
           {
@@ -26757,7 +26757,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "For a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. The tags of the workspace cannot be changed. `conflict`: its home has another\none with this name, whatever its case (`field` is `name`).",
+        "description": "For a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. The tags of the workspace cannot be changed. `conflict`: its home has another\none with this name, whatever its case, or it is of the workspace and the name is \"Tags\" (`field` is `name`).",
         "operationId": "change_property",
         "parameters": [
           {
