@@ -13,8 +13,8 @@ use uuid::Uuid;
 use zettel_api::{
     AccessListId, AiAddress, AiConnectionId, AiConnectionName, AiModelName, ApiTokenId,
     AuditAction, AuditEntryId, GroupFill, GroupId, GroupName, GroupRule, InviteId, InviteRole,
-    PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope,
-    TokenVia, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    PageId, PublicLinkId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason,
+    TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 use zettel_collab::Through;
 
@@ -175,16 +175,27 @@ pub enum WorkspaceAudit<'a> {
         list: AccessListId,
         reason: &'a TakeoverReason,
     },
+    /// The lines about a link say what it shows and until when, and not its name: somebody with full access
+    /// to a page chose that, and the admins who read the log need not be able to open the page.
     PublicLinkCreated {
         page: PageId,
-        settings: PublicLinkSettings,
+        settings: &'a PublicLinkSettings,
     },
     PublicLinkChanged {
         page: PageId,
-        settings: PublicLinkSettings,
+        settings: &'a PublicLinkSettings,
     },
+    /// A link got a new address, which whoever asked for it has now. The line says which link, as the one after
+    /// it does.
     PublicLinkRenewed {
         page: PageId,
+        link: PublicLinkId,
+    },
+    /// Somebody had the address of a link shown again. A page has several links, and this hands out the secret
+    /// of one: the line says which, by its id, which gives nothing away. The name of a link is in no line.
+    PublicLinkAddressShown {
+        page: PageId,
+        link: PublicLinkId,
     },
     PublicLinkEnded {
         page: PageId,
@@ -234,7 +245,7 @@ impl LinkEnd {
 }
 
 /// `page_and_below, until 2027-01-31T23:00:00.000000Z`
-fn described(settings: PublicLinkSettings) -> String {
+fn described(settings: &PublicLinkSettings) -> String {
     let shows = settings.shows.as_str();
     let ends_at = settings
         .ends_at
@@ -457,7 +468,12 @@ impl WorkspaceAudit<'_> {
             Self::PublicLinkChanged { page, settings } => {
                 detailed(A::PublicLinkChanged, page.0, &described(settings))
             }
-            Self::PublicLinkRenewed { page } => plain(A::PublicLinkRenewed, page.0),
+            Self::PublicLinkRenewed { page, link } => {
+                detailed(A::PublicLinkRenewed, page.0, &link.0.to_string())
+            }
+            Self::PublicLinkAddressShown { page, link } => {
+                detailed(A::PublicLinkAddressShown, page.0, &link.0.to_string())
+            }
             Self::PublicLinkEnded { page, why } => {
                 detailed(A::PublicLinkEnded, page.0, why.as_str())
             }

@@ -339,6 +339,15 @@ impl Scope {
         }
     }
 
+    /// Whether a person at a browser asks. Public links are for nobody else: no program makes a page public,
+    /// and none is handed the address of one.
+    pub(crate) fn require_person(&self) -> Result<(), Refusal> {
+        match self.authority() {
+            Authority::Session => Ok(()),
+            Authority::Token(_) | Authority::Assistant => Err(self.authority().too_weak()),
+        }
+    }
+
     /// Whether the credential may change anything. `write_in` asks this itself; a write that needs no
     /// lock has to. The assistant never may: whatever it would change, a person does at a browser.
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {

@@ -150,8 +150,7 @@ const lostSecrets: Record<Made["kind"], string | null> = {
   tag: null,
   import: null,
   ai_connection: null,
-  // The words for a link say what to do.
-  public_link: null,
+  public_link: "The public link was made,",
   thread: null,
   comment: null,
 };

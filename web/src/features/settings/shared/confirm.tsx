@@ -23,6 +23,8 @@ export interface ConfirmProps<Input> extends Question {
   /** What to change. */
   input: Input;
   onClose: () => void;
+  /** Where the focus goes afterwards, if the change takes away what had it: see `AlertDialog`. */
+  finalFocus?: () => HTMLElement | null | true;
 }
 
 /**

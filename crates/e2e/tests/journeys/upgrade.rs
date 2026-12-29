@@ -8,8 +8,11 @@ mod there;
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, ensure};
-use zettel_api::InstanceRole;
-use zettel_e2e::{Settings, shipped};
+use zettel_api::{
+    ApiErrorCode, CreatedPublicLink, InstanceRole, PagePublicLinks, PublicLinkAddress,
+    PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, ShownAddress,
+};
+use zettel_e2e::{CallError, Person, Settings, shipped, typed};
 use zettel_test_support::{TestDb, migrations};
 
 use there::There;
@@ -317,5 +320,103 @@ async fn an_older_server_has_let_in_whom_it_would_let_in_today() -> Result<()> {
         .texts("SELECT made_by_admin::text FROM workspaces", &[])
         .await?;
     assert_eq!(made, [Some("true".to_owned())]);
+    db.close().await
+}
+
+/// One more link for the page that has one, beside it and the same otherwise.
+const SECOND_LINK: &str = "
+    INSERT INTO public_links (workspace_id, id, page_id, secret_sha256, shows, made_by, kept_by)
+    SELECT workspace_id, gen_random_uuid(), page_id, sha256('a second one'), shows, made_by, kept_by
+      FROM public_links";
+
+/// A server of 0.1 gave a page one link and kept nothing of its address. That link is listed as shown once, which
+/// `there.rs` looks at with everything else. Here its person takes what its row offers: a new address, which is
+/// kept from then on, and a second link beside it.
+#[tokio::test]
+async fn a_link_of_an_older_server_gets_an_address_that_is_kept() -> Result<()> {
+    let small = Shipped::V0_1;
+    let db = TestDb::left_at(Some(small.last())).await?;
+    db.load(small.data()).await?;
+    // It is the schema of then: a page has one link, and no second one.
+    let refused = db.run(SECOND_LINK, &[]).await.err();
+    let refused = refused.context("the page of an older server took two")?;
+    let refused = format!("{refused:#}");
+    ensure!(refused.contains("public_links_page_key"), "{refused}");
+
+    let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
+    let server = settings.start().await?;
+    let secret = shipped::link();
+    let visitor = Person::stranger(server.url())?;
+    let seen: PublicPage = visitor.call("open_public_link", &[&secret]).get().await?;
+    ensure!(seen.page.title.as_str() == "Plan", "{seen:?}");
+
+    let (owner, me) = there::sign_in(&server, "owner-a").await?;
+    let [workspace] = &me.workspaces[..] else {
+        anyhow::bail!("{me:?}");
+    };
+    let owner = owner.member_of(workspace.id);
+    let page = seen.page.page_id;
+    let listed: PagePublicLinks = owner.call("list_page_public_links", &[&page]).get().await?;
+    let [link] = &listed.links[..] else {
+        anyhow::bail!("{listed:?}");
+    };
+    ensure!(
+        link.address == PublicLinkAddress::ShownOnce,
+        "an address that nobody kept is said to be kept: {link:?}"
+    );
+    ensure!(link.settings.name.is_none(), "{link:?}");
+    let asked: ShownAddress = owner
+        .call("read_public_link_address", &[&page, &link.id])
+        .get()
+        .await?;
+    ensure!(matches!(asked, ShownAddress::ShownOnce), "it was shown");
+
+    // The offer of the menu: a new address, which is kept. The old one opens nothing any more.
+    let renew = owner.call("renew_public_link", &[&page, &link.id]);
+    let renewed: CreatedPublicLink = renew.get().await?;
+    ensure!(
+        renewed.link.address == PublicLinkAddress::Kept,
+        "{renewed:?}"
+    );
+    let again: ShownAddress = owner
+        .call("read_public_link_address", &[&page, &link.id])
+        .get()
+        .await?;
+    ensure!(
+        matches!(&again, ShownAddress::Address { address } if address.expose() == renewed.address.expose()),
+        "the new address is not the one that is kept"
+    );
+    let old = visitor.call("open_public_link", &[&secret]);
+    let Err(CallError::Refused(old)) = old.get::<PublicPage>().await else {
+        anyhow::bail!("the old address still opens the page");
+    };
+    ensure!(old.code == ApiErrorCode::LinkInvalid, "{old:?}");
+    let (_, fresh) = renewed
+        .address
+        .expose()
+        .split_once("/shared/")
+        .context("no link")?;
+    let fresh: PublicLinkSecret = fresh.to_owned().try_into()?;
+    visitor
+        .call("open_public_link", &[&fresh])
+        .get::<PublicPage>()
+        .await?;
+
+    // And the page takes a second link now.
+    let wish = PublicLinkSettings {
+        name: Some(typed("Press")?),
+        shows: PublicReach::Page,
+        ends_at: None,
+    };
+    let make = owner.call("create_public_link", &[&page]).body(&wish);
+    make.get::<CreatedPublicLink>().await?;
+    // Both are sealed with the key of the server, and `zettel verify` opens them.
+    let verified = server.settings().run(&["verify"]).await?;
+    let open = "Addresses of public links that are kept: 2. All of them open.";
+    ensure!(
+        verified.code == 0 && verified.out.contains(open),
+        "{verified:?}"
+    );
+    server.stop().await?;
     db.close().await
 }

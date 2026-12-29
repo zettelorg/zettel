@@ -10,13 +10,13 @@ use url::Url;
 use zettel_api::{PasswordSignIn, PublicLinksSwitch};
 use zettel_db::WorkspaceMakers;
 
-use crate::assistant::SecretKey;
 use crate::memory::Memory;
 use crate::previews::{self, LinkPreviews};
 use crate::redacted::Redacted;
 use crate::secret_setting::secret_setting;
 use crate::setting_names;
 use crate::sso::{SsoConfig, read_config};
+use crate::vault::SecretKey;
 
 /// Default listen address when `ZETTEL_BIND` is unset.
 const DEFAULT_BIND: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
@@ -46,7 +46,8 @@ pub struct Config {
     pub embeds: Embeds,
     /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
     pub public_links: PublicLinks,
-    /// What keys of providers are sealed with (`ZETTEL_SECRET_KEY`). Without it the server keeps none.
+    /// What keys of providers and the addresses of public links are sealed with (`ZETTEL_SECRET_KEY`). Without it
+    /// the server keeps neither.
     pub secret_key: Option<SecretKey>,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.

@@ -25,17 +25,32 @@ impl<'a> PublicLinks<'a> {
         }
     }
 
-    /// The link of a page, kept by `keeper`, whatever they may do with it. Returns its secret.
+    /// A link of a page, kept by `keeper`, whatever they may do with it. Returns its secret.
     ///
     /// # Errors
     ///
-    /// Fails if the page has one.
+    /// Fails if the statement does.
     pub async fn publish(
         &self,
         page: PageId,
         keeper: &Actor,
         shows: PublicReach,
     ) -> anyhow::Result<String> {
+        Ok(self.publish_link(page, keeper, shows).await?.secret)
+    }
+
+    /// The same, with its id. Nothing is kept of its address, as on a server without a secret key: only a
+    /// server can seal one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn publish_link(
+        &self,
+        page: PageId,
+        keeper: &Actor,
+        shows: PublicReach,
+    ) -> anyhow::Result<Published> {
         let id = PublicLinkId::generate();
         let secret = PublicLinkSecret::from_bytes(&random_bytes(id.0));
         sqlx::query(
@@ -50,8 +65,16 @@ impl<'a> PublicLinks<'a> {
         .bind(keeper.id.0)
         .execute(self.db.pool())
         .await?;
-        Ok(secret.into())
+        let secret = secret.into();
+        Ok(Published { id, secret })
     }
+}
+
+/// A link that was made, and the secret in its address.
+#[derive(Debug, Clone)]
+pub struct Published {
+    pub id: PublicLinkId,
+    pub secret: String,
 }
 
 /// Pages that anybody can read, beside those of a [`PageWorld`].
@@ -63,7 +86,8 @@ impl<'a> PublicLinks<'a> {
 ///     last           the same
 /// ```
 ///
-/// The owner keeps the link of `open`, which shows the two below as well, and the member that of `restricted`.
+/// The owner keeps the links of `open`: one that shows the two below as well, and a newer one for the page alone.
+/// The member keeps that of `restricted`.
 #[derive(Debug, Clone)]
 pub struct PublicWorld {
     pub open: PageId,
@@ -71,10 +95,16 @@ pub struct PublicWorld {
     pub last: PageId,
     /// In the text of `open`.
     pub picture: FileId,
-    /// The secret of the link of `open`.
+    /// The secret of the link of `open` that shows the pages below it.
     pub secret: String,
+    /// That link.
+    pub link: PublicLinkId,
+    /// The secret of the link of `open` that is for the page alone.
+    pub alone_secret: String,
     /// The secret of the link of `restricted`.
     pub restricted_secret: String,
+    /// That link.
+    pub restricted_link: PublicLinkId,
 }
 
 /// The first bytes of a picture.
@@ -145,15 +175,22 @@ impl PublicWorld {
         bodies.link(open, &[inside, pages.restricted]).await?;
         let links = PublicLinks::new(db, workspace);
         let shows = PublicReach::PageAndBelow;
+        let with_below = links.publish_link(open, &workspace.owner, shows).await?;
+        let alone = PublicReach::Page;
+        let alone = links.publish(open, &workspace.owner, alone).await?;
+        let restricted = links
+            .publish_link(pages.restricted, &workspace.member, shows)
+            .await?;
         Ok(Self {
             open,
             inside,
             last,
             picture,
-            secret: links.publish(open, &workspace.owner, shows).await?,
-            restricted_secret: links
-                .publish(pages.restricted, &workspace.member, shows)
-                .await?,
+            secret: with_below.secret,
+            link: with_below.id,
+            alone_secret: alone,
+            restricted_secret: restricted.secret,
+            restricted_link: restricted.id,
         })
     }
 }
