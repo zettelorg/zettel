@@ -1,0 +1,384 @@
+//! What the people of the small server find on a later one. Each kind of thing is read as they would read it, through
+//! a route, and none of these checks holds on a server that does not have what `shipped-data` wrote.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+
+use anyhow::{Context as _, Result, ensure};
+use zettel_api::{
+    AiAgreement, AiKeyState, AiOverview, AiStanding, Block, BlockContent, CommentSaid, FileList,
+    Import, ImportStatus, Inline, KeptVersion, LinkPreviewList, LinkPreviewState, LoginRequest,
+    MarkdownBody, Me, PageBody, PageId, PageList, PreviewTitle, PublicBlock, PublicContent,
+    PublicInline, PublicPage, SearchRequest, SearchResponse, SearchSort, SessionKind, Tag,
+    ThreadList, ThreadWithComments, Typing, VersionList, VersionMarkdown, VersionName,
+    WorkspaceRole,
+};
+use zettel_e2e::{Member, Person, Server, Site, shipped, typed, until};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{PASSWORD, words};
+
+use super::Shipped;
+
+/// Somebody of the fixtures signs in with their password, at a new browser.
+pub(super) async fn sign_in(server: &Server, name: &str) -> Result<(Person, Me)> {
+    let person = Person::stranger(server.url())?;
+    let login = LoginRequest {
+        email: typed(&format!("{name}@example.org"))?,
+        password: typed(PASSWORD)?,
+        kind: SessionKind::Browser,
+    };
+    let me: Me = person.call("start_session", &[]).body(&login).get().await?;
+    Ok((person, me))
+}
+
+/// Bytes that no file has any more. The small server was killed with some of them left, which the data has to have
+/// like a row in every other table, and the next server takes them away.
+const LEFT_OVER: &str = "SELECT blob_id::text FROM dropped_blobs
+     UNION ALL
+     SELECT c.blob_id::text FROM blob_chunks c
+      WHERE NOT EXISTS (SELECT 1 FROM blobs b WHERE b.workspace_id = c.workspace_id AND b.id = c.blob_id)";
+
+/// The name that somebody gave a version.
+fn name(version: &KeptVersion) -> Option<&str> {
+    version.name.as_ref().map(VersionName::as_str)
+}
+
+/// A line for each paragraph of a page.
+fn lines(markdown: &str) -> Vec<&str> {
+    markdown.lines().filter(|line| !line.is_empty()).collect()
+}
+
+/// The people of the first workspace on a later server, and its pages by their titles.
+pub(super) struct There<'a> {
+    server: &'a Server,
+    db: &'a TestDb,
+    root: Person,
+    owner: Member,
+    member: Member,
+    guest: Member,
+    guest_is: Me,
+    pages: BTreeMap<String, PageId>,
+}
+
+type Check<'a> = Pin<Box<dyn Future<Output = Result<()>> + 'a>>;
+
+impl<'a> There<'a> {
+    pub(super) async fn new(server: &'a Server, db: &'a TestDb) -> Result<Self> {
+        let (member, me) = sign_in(server, "member-a").await?;
+        let [workspace] = &me.workspaces[..] else {
+            anyhow::bail!("{me:?}");
+        };
+        let member = member.member_of(workspace.id);
+        let pages = member.tree().await?.into_iter();
+        let (guest, guest_is) = sign_in(server, "guest-a").await?;
+        Ok(Self {
+            server,
+            db,
+            root: sign_in(server, "root").await?.0,
+            owner: sign_in(server, "owner-a").await?.0.member_of(workspace.id),
+            guest: guest.member_of(workspace.id),
+            guest_is,
+            pages: pages.map(|page| (page.title.into(), page.id)).collect(),
+            member,
+        })
+    }
+
+    fn page(&self, title: &str) -> Result<PageId> {
+        let page = self.pages.get(title).copied();
+        page.with_context(|| format!("the member sees no page {title}"))
+    }
+
+    async fn read(&self, title: &str) -> Result<String> {
+        let read = self.member.call("read_page", &[&self.page(title)?]);
+        Ok(read.get::<MarkdownBody>().await?.markdown)
+    }
+
+    /// Every check with what it is about and the first data file that has it: an older file is not asked, since
+    /// it never gets those rows. All the others run, so that one run says everything that is gone.
+    pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
+        let checks: [(Shipped, &str, Check<'_>); 15] = [
+            (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
+            (Shipped::V0_1, "its history", Box::pin(self.history())),
+            (Shipped::V0_1, "its file", Box::pin(self.file())),
+            (Shipped::V0_1, "its tag", Box::pin(self.tag())),
+            (Shipped::V0_1, "the comments", Box::pin(self.comments())),
+            (
+                Shipped::V0_1,
+                "the public link",
+                Box::pin(self.public_link()),
+            ),
+            (Shipped::V0_1, "the assistant", Box::pin(self.assistant())),
+            (Shipped::V0_1, "search", Box::pin(self.search())),
+            (Shipped::V0_1, "the import", Box::pin(self.import())),
+            (
+                Shipped::V0_1,
+                "the preview of a link",
+                Box::pin(self.preview()),
+            ),
+            (
+                Shipped::V0_1,
+                "who came by a provider",
+                Box::pin(self.newcomer()),
+            ),
+            (
+                Shipped::V0_1,
+                "the page that was recovered",
+                Box::pin(self.recovered()),
+            ),
+            (
+                Shipped::V0_1,
+                "what a program wrote",
+                Box::pin(self.by_a_program()),
+            ),
+            (
+                Shipped::V0_1,
+                "the words deleted unseen",
+                Box::pin(self.unseen_words()),
+            ),
+            (Shipped::V0_1, "what is stored", Box::pin(self.sound())),
+        ];
+        let mut missing = Vec::new();
+        for (since, what, check) in checks {
+            if since > small {
+                continue;
+            }
+            if let Err(error) = check.await {
+                missing.push(format!("{what}: {error:#}"));
+            }
+        }
+        missing
+    }
+
+    /// The words, the mention of the guest and the link to another page, which knows of it.
+    async fn text(&self) -> Result<()> {
+        let (plan, notes) = (self.page("Plan")?, self.page("Notes for Gus")?);
+        let read = self.read("Plan").await?;
+        ensure!(read.contains(shipped::PLAN), "it says {read:?}");
+        let body: PageBody = self.member.call("get_page_blocks", &[&plan]).get().await?;
+        let guest = self.guest_is.user_id;
+        let asks = |block: &Block| {
+            let BlockContent::Paragraph { text } = &block.content else {
+                return false;
+            };
+            let mentions = |piece: &Inline| matches!(piece, Inline::Mention { user_id, .. } if *user_id == guest);
+            text.iter().any(mentions) && text.contains(&Inline::PageLink { page_id: notes })
+        };
+        ensure!(body.blocks.iter().any(asks), "{:?}", body.blocks);
+        let linked = self.member.call("list_page_backlinks", &[&notes]);
+        let linked = linked.get::<PageList>().await?.pages;
+        ensure!(linked.iter().any(|page| page.id == plan), "{linked:?}");
+        Ok(())
+    }
+
+    /// The version with a name still has the first plan in it.
+    async fn history(&self) -> Result<()> {
+        let plan = self.page("Plan")?;
+        let list = self.member.call("list_versions", &[&plan]);
+        let versions = list.get::<VersionList>().await?.versions;
+        let mut kept = versions
+            .iter()
+            .filter(|version| name(version) == Some(shipped::VERSION));
+        let kept = kept
+            .next()
+            .with_context(|| format!("no version has the name: {versions:?}"))?
+            .id;
+        let read = self.member.call("read_version", &[&plan, &kept]);
+        let read = read.get::<VersionMarkdown>().await?.markdown;
+        ensure!(lines(&read) == shipped::FIRST_PLAN, "it says {read:?}");
+        Ok(())
+    }
+
+    async fn file(&self) -> Result<()> {
+        let plan = self.page("Plan")?;
+        let (name, bytes) = shipped::FILE;
+        let files: FileList = self.member.call("list_files", &[&plan]).get().await?;
+        let mut tickets = files.files.iter().filter(|file| file.name.as_str() == name);
+        let tickets = tickets
+            .next()
+            .with_context(|| format!("it is not among {files:?}"))?
+            .id;
+        let download = self.member.call("download_file", &[&plan, &tickets]);
+        ensure!(download.bytes().await? == bytes, "it has other bytes");
+        Ok(())
+    }
+
+    async fn tag(&self) -> Result<()> {
+        let tags = self
+            .member
+            .call("list_tags_on_page", &[&self.page("Plan")?]);
+        let tags: Vec<Tag> = tags.get().await?;
+        let names: Vec<&str> = tags.iter().map(|tag| tag.name.as_str()).collect();
+        ensure!(names == [shipped::TAG], "the page has {names:?}");
+        Ok(())
+    }
+
+    /// The guest reads the thread that they answered in.
+    async fn comments(&self) -> Result<()> {
+        let page = self.page("Notes for Gus")?;
+        let threads: ThreadList = self.guest.call("list_threads", &[&page]).get().await?;
+        let [thread] = &threads.threads[..] else {
+            anyhow::bail!("{threads:?}");
+        };
+        let thread = self.guest.call("get_thread", &[&page, &thread.id]);
+        let thread: ThreadWithComments = thread.get().await?;
+        let said: Vec<&CommentSaid> = thread.comments.iter().map(|it| &it.said).collect();
+        let [question, answer] = shipped::THREAD.map(words);
+        let expected =
+            [question, answer].map(|line| line.try_into().map(|text| CommentSaid::Text { text }));
+        let [question, answer] = expected;
+        ensure!(said == [&question?, &answer?], "{said:?}");
+        Ok(())
+    }
+
+    /// Somebody without an account opens the link that they were sent.
+    async fn public_link(&self) -> Result<()> {
+        let visitor = Person::stranger(self.server.url())?;
+        let open = visitor.call("open_public_link", &[&shipped::link()]);
+        let page: PublicPage = open.get().await?;
+        ensure!(page.page.title.as_str() == "Plan", "{page:?}");
+        let is_the_plan = |block: &PublicBlock| {
+            let PublicContent::Paragraph { text } = &block.content else {
+                return false;
+            };
+            let says = |piece: &PublicInline| matches!(piece, PublicInline::Text { text, .. } if text == shipped::PLAN);
+            text.iter().any(says)
+        };
+        ensure!(page.blocks.iter().any(is_the_plan), "{:?}", page.blocks);
+        Ok(())
+    }
+
+    /// The connection is there with a key that the server can open, and the member's consent stands.
+    async fn assistant(&self) -> Result<()> {
+        let overview: AiOverview = self.root.call("get_assistant_overview", &[]).get().await?;
+        let [connection] = &overview.connections[..] else {
+            anyhow::bail!("{overview:?}");
+        };
+        ensure!(
+            connection.name.as_str() == shipped::CONNECTION,
+            "{connection:?}"
+        );
+        let (_, end) = shipped::PROVIDER_KEY.split_at(shipped::PROVIDER_KEY.len() - 4);
+        let opens = AiKeyState::Set {
+            last_four: Some(end.to_owned()),
+        };
+        ensure!(connection.key == opens, "{:?}", connection.key);
+        let standing: AiStanding = self.member.call("get_assistant", &[]).get().await?;
+        let AiStanding::On {
+            model, agreement, ..
+        } = standing
+        else {
+            anyhow::bail!("it is off");
+        };
+        ensure!(model.as_str() == shipped::MODEL, "{model:?}");
+        ensure!(
+            matches!(agreement, AiAgreement::Given { .. }),
+            "{agreement:?}"
+        );
+        Ok(())
+    }
+
+    /// The index is made anew by a server that has none, which takes a moment.
+    async fn search(&self) -> Result<()> {
+        let plan = self.page("Plan")?;
+        let request = SearchRequest {
+            text: typed(shipped::WORD)?,
+            typing: Typing::Complete,
+            filters: Vec::new(),
+            sort: SearchSort::Best,
+            after: None,
+        };
+        until("search finds the plan by a word of its text", async || {
+            let search = self.member.call("search_pages", &[]).body(&request);
+            let found: SearchResponse = search.get().await?;
+            Ok(found
+                .hits
+                .iter()
+                .any(|hit| hit.page.id == plan && hit.snippet.is_some()))
+        })
+        .await
+    }
+
+    /// The owner sees how it ended, and the member reads the note.
+    async fn import(&self) -> Result<()> {
+        let imports: Vec<Import> = self.owner.call("list_imports", &[]).get().await?;
+        let imported = |import: &Import| {
+            let ImportStatus::Done { outcome, .. } = &import.status else {
+                return None;
+            };
+            Some(outcome.imported)
+        };
+        let ended: Vec<u32> = imports.iter().filter_map(imported).collect();
+        ensure!(ended == [2], "{imports:?}");
+        let (title, text) = shipped::NOTE;
+        let read = self.read(title).await?;
+        ensure!(lines(&read) == [text], "it says {read:?}");
+        Ok(())
+    }
+
+    async fn preview(&self) -> Result<()> {
+        let plan = self.page("Plan")?;
+        let list = self.member.call("list_previews", &[&plan]);
+        let previews = list.get::<LinkPreviewList>().await?.previews;
+        let [preview] = &previews[..] else {
+            anyhow::bail!("{previews:?}");
+        };
+        ensure!(preview.state == LinkPreviewState::Ready, "{preview:?}");
+        let shown = preview.shown.as_ref().context("nothing to show")?;
+        let title = shown.title.as_ref().map(PreviewTitle::as_str);
+        ensure!(title == Some(Site::TITLE), "{shown:?}");
+        let picture = shown.picture.context("no picture")?;
+        let picture = self.member.call("download_file", &[&plan, &picture]);
+        ensure!(picture.bytes().await? == Site::PICTURE, "another picture");
+        Ok(())
+    }
+
+    /// She is a member as the rule for her group made her.
+    async fn newcomer(&self) -> Result<()> {
+        let members: Vec<zettel_api::Member> = self.owner.call("list_members", &[]).get().await?;
+        let mut she = members
+            .iter()
+            .filter(|member| member.email.as_str() == shipped::NEWCOMER);
+        let she = she
+            .next()
+            .with_context(|| format!("she is not among {members:?}"))?;
+        ensure!(she.role == WorkspaceRole::Member, "{she:?}");
+        Ok(())
+    }
+
+    async fn recovered(&self) -> Result<()> {
+        let read = self.read("Budget").await?;
+        ensure!(lines(&read) == shipped::BUDGET, "it says {read:?}");
+        Ok(())
+    }
+
+    async fn by_a_program(&self) -> Result<()> {
+        let (title, line) = shipped::LIST;
+        let read = self.read(title).await?;
+        ensure!(lines(&read) == [line], "it says {read:?}");
+        Ok(())
+    }
+
+    /// The server that noted them was killed. This one puts them back.
+    async fn unseen_words(&self) -> Result<()> {
+        until("the words are back on the page", async || {
+            Ok(self.read("Minutes").await?.contains(shipped::UNSEEN.trim()))
+        })
+        .await
+    }
+
+    /// The bytes of the file that was gone go, and `zettel verify` finds nothing damaged and opens the key.
+    async fn sound(&self) -> Result<()> {
+        until("the bytes that no file has are gone", async || {
+            Ok(self.db.texts(LEFT_OVER, &[]).await?.is_empty())
+        })
+        .await?;
+        let verified = self.server.settings().run(&["verify"]).await?;
+        let opens = "Keys of connections to providers: 1. All of them open.";
+        ensure!(
+            verified.code == 0 && verified.out.contains(opens),
+            "{verified:?}"
+        );
+        Ok(())
+    }
+}
