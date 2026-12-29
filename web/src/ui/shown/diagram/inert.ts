@@ -30,11 +30,20 @@ function leads(element: Element, { localName, value }: Attr): boolean {
 }
 
 /**
- * Makes a picture inert. **A drawing has nothing in it that runs or holds another document, and
- * names no address but its own parts**, whatever its source says and whatever the library writes
- * one day: no script, no handler, no frame, no object, no HTML of its own, no link and nothing to
- * fetch. Shown as an image none of that would do anything. The same picture, copied or opened by
- * itself, is a document, and there it would.
+ * Takes out of a picture what runs or leads away, as far as it is listed here. **This is not what
+ * keeps a drawing harmless. That it is only ever shown as an image is** (`addressOf` in `draw.ts`):
+ * there nothing in it runs, loads or leads anywhere, whatever it has in it.
+ *
+ * What this adds is for the same picture where it is no image: copied out and opened by itself it
+ * is a document. Out of it go scripts, frames, objects and HTML of its own, every handler, every
+ * `href` and `src` that is neither a part of the picture nor a picture written out in full,
+ * `target`, a style with `@import` or a `url(` to elsewhere as they are plainly spelled, and what
+ * would write an `href` later.
+ *
+ * It is a list of what to take out, and such a list is never whole. These pass, among others: an
+ * address in a style that is spelled with escapes or as `image-set`, a stylesheet that is named
+ * before the picture begins, and what HTML fetches by other names than `src`. Nothing that the
+ * library writes today has any of them.
  */
 export function inert(svg: string): string {
   const picture = new DOMParser().parseFromString(svg, "image/svg+xml");
