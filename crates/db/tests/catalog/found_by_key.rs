@@ -16,9 +16,10 @@ const READ_WHOLE: [&str; 3] = [
 ];
 
 /// Foreign keys whose rows no index finds. An index finds them if it begins with all columns of the key, in any
-/// order, or with one of them that is not `workspace_id`, which alone says little. And it has to hold every row
-/// that can point somewhere: all rows, or all in which a column of the key is not null. An index for the rows
-/// that are not deleted, for one, does not find the others.
+/// order, or with one of them that is not `workspace_id`, which alone says little, or with `workspace_id` and one
+/// of the others (`ai_sources_turn_fkey`: its rows are found by their turn, in the primary key). And it has to
+/// hold every row that can point somewhere: all rows, or all in which a column of the key is not null. An index
+/// for the rows that are not deleted, for one, does not find the others.
 pub(crate) async fn key_without_index(pool: &PgPool) -> Result<Vec<String>> {
     let keys: Vec<(String, String)> = sqlx::query_as(
         "SELECT k.conrelid::regclass::text, k.conname::text
@@ -28,6 +29,7 @@ pub(crate) async fn key_without_index(pool: &PgPool) -> Result<Vec<String>> {
               SELECT 1 FROM pg_index i
                WHERE i.indrelid = k.conrelid AND i.indisvalid
                  AND ((i.indkey::int2[])[0:cardinality(k.conkey) - 1] @> k.conkey
+                      OR (i.indnkeyatts >= 2 AND i.indkey[0] = ANY (k.conkey) AND i.indkey[1] = ANY (k.conkey))
                       OR EXISTS (
                         SELECT 1 FROM pg_attribute a
                          WHERE a.attrelid = k.conrelid AND a.attnum = i.indkey[0]
