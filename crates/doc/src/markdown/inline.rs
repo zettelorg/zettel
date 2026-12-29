@@ -6,8 +6,8 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId};
 
-use super::{ICON, Losses, Names, SEPARATOR, USER};
-use crate::blocks::{Line, single_line};
+use super::{ICON, Losses, Names, SEPARATOR, USER, shown};
+use crate::blocks::{Line, ShownAs, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
 /// long text would take thousands of times the memory of its Markdown, and no document could hold
@@ -38,7 +38,27 @@ pub(super) enum Style {
 pub(super) struct OpenLink<'a> {
     is_image: bool,
     address: CowStr<'a>,
-    has_title: bool,
+    title: Title,
+}
+
+/// What stands behind the address of a link, in quotes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Title {
+    None,
+    /// One of our words: the link is shown as this, if its paragraph is nothing else.
+    Shows(ShownAs),
+    /// What a link shows when the pointer is over it. No link of a page has that.
+    Other,
+}
+
+impl Title {
+    fn of(title: &str) -> Self {
+        match shown::read(title) {
+            Some(shown) => Self::Shows(shown),
+            None if title.is_empty() => Self::None,
+            None => Self::Other,
+        }
+    }
 }
 
 impl<'a> Piece<'a> {
@@ -70,14 +90,14 @@ impl<'a> Piece<'a> {
                     true => format!("mailto:{dest_url}").into(),
                     false => dest_url,
                 },
-                has_title: !title.is_empty(),
+                title: Title::of(&title),
             }),
             Event::Start(Tag::Image {
                 dest_url, title, ..
             }) => Self::OpenLink(OpenLink {
                 is_image: true,
                 address: dest_url,
-                has_title: !title.is_empty(),
+                title: Title::of(&title),
             }),
             Event::End(TagEnd::Link | TagEnd::Image) => Self::CloseLink,
             Event::Start(_)
@@ -112,6 +132,8 @@ pub(super) struct ReadLine {
     pub(super) text: Vec<Inline>,
     /// The block that the line stands for if it has a paragraph of its own.
     pub(super) alone: Option<Alone>,
+    /// As what the word behind the address of its links says that the line is shown.
+    pub(super) shows: Option<ShownAs>,
 }
 
 /// A link or an image that is the whole line.
@@ -134,6 +156,7 @@ pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLi
         open: Open::default(),
         link: None,
         alone: None,
+        shows: None,
         state,
     };
     let underlines = underlines(&pieces);
@@ -150,8 +173,11 @@ pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLi
     if text.iter().all(|inline| *inline == Inline::LineBreak) {
         text.pop();
     }
-    let alone = reader.alone;
-    ReadLine { text, alone }
+    ReadLine {
+        text,
+        alone: reader.alone,
+        shows: reader.shows,
+    }
 }
 
 /// Takes the icon off the beginning of a callout's text.
@@ -250,6 +276,8 @@ struct Link {
     has_own_text: bool,
     /// How many links and images are open inside.
     inside: usize,
+    /// As what its title says that it is shown.
+    shows: Option<ShownAs>,
 }
 
 enum Target {
@@ -309,6 +337,8 @@ struct Reader<'s, 'n> {
     open: Open,
     link: Option<Link>,
     alone: Option<Alone>,
+    /// What the first link with such a title says.
+    shows: Option<ShownAs>,
     state: &'s mut State<'n>,
 }
 
@@ -369,7 +399,13 @@ impl Reader<'_, '_> {
     }
 
     fn open_link(&mut self, link: &OpenLink<'_>, is_first: bool) {
-        if link.has_title {
+        // Inside another link no title says anything.
+        let is_lost = match link.title {
+            Title::None => false,
+            Title::Shows(_) => self.link.is_some(),
+            Title::Other => true,
+        };
+        if is_lost {
             self.state.lost.insert(MarkdownLoss::LinkTitle);
         }
         // Of an image inside a link only the outer one can be kept, and the text of both.
@@ -388,6 +424,10 @@ impl Reader<'_, '_> {
             text: Line::default(),
             has_own_text: false,
             inside: 0,
+            shows: match link.title {
+                Title::Shows(shown) => Some(shown),
+                Title::None | Title::Other => None,
+            },
         });
     }
 
@@ -403,6 +443,14 @@ impl Reader<'_, '_> {
         link.has_own_text |= !is_title(&link, &text, self.state.names);
         if link.is_first && is_last {
             self.alone = alone(&link, &text);
+        }
+        // One of our words says something of a link to another site. A second link says the same or nothing.
+        if let Some(shown) = link.shows {
+            let is_web = link.target.href().is_some_and(|href| href.web().is_some());
+            let is_kept = is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown;
+            if !is_kept {
+                self.state.lost.insert(MarkdownLoss::LinkTitle);
+            }
         }
         if link.is_image && self.alone.is_none() {
             self.state.lost.insert(MarkdownLoss::Image);

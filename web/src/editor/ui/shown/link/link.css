@@ -1,0 +1,131 @@
+/* A link that is shown as something else: what is known of where it leads, or what the other site
+   shows of it. In the design "Still": the box of a code block, with a ground of its own below a
+   head of ours. */
+@layer components {
+  .blk-link:has(> .blk-link-drawn) {
+    --link-card-ground: var(--canvas);
+    overflow: clip;
+    border-radius: var(--radius-md);
+    background: var(--sunken);
+  }
+
+  .blk-link-card {
+    margin: 0 0.375rem 0.375rem;
+  }
+
+  .blk-link-card > .link-card {
+    border-radius: var(--radius-sm);
+  }
+
+  /* Why a link is not shown as what its block says, below the line that is the link. */
+  .blk-link-why {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--ink-muted);
+  }
+
+  /* The room of a frame. It is there before the frame is, so that nothing moves when that comes,
+     and high enough on a narrow screen for the words that stand in it until then. Its shape is
+     made by what stands in it and not by `aspect-ratio`, which would make it wider than its block
+     where it is held to a least height. */
+  .blk-embed-room {
+    position: relative;
+    display: grid;
+    min-block-size: 13rem;
+    margin: 0 0.375rem 0.375rem;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
+  }
+
+  .blk-embed-room::before {
+    content: "";
+  }
+
+  .blk-embed-room[data-shape="video"]::before {
+    padding-block-start: 56.25%;
+  }
+
+  .blk-embed-room[data-shape="map"] {
+    max-block-size: 28rem;
+  }
+
+  .blk-embed-room[data-shape="map"]::before {
+    padding-block-start: 75%;
+  }
+
+  .blk-embed-room[data-shape="player"] {
+    block-size: 22rem;
+  }
+
+  .blk-embed-frame,
+  .blk-embed-picture {
+    position: absolute;
+    inset: 0;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    border: 0;
+  }
+
+  .blk-embed-picture {
+    object-fit: cover;
+  }
+
+  /* The reader is in the player: the keyboard is the player's, or the player may take it and stays.
+     The ring lies over the edge of the frame, which is another site's, and takes no press. */
+  .blk-embed-room[data-reader="inside"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border: 2px solid var(--accent-text);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  /* Over the frame while the reader is elsewhere on the page: a press there is ours first, and the
+     wheel moves the page. The script that watches the frame takes it away and puts it back. */
+  .blk-embed-shield {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    inline-size: 100%;
+    block-size: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  /* Over the picture, which is another site's: the words are ours, and are read on our ground. */
+  .blk-embed-ask {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.75rem;
+    padding: 1rem;
+    background: color-mix(in srgb, var(--canvas) 88%, transparent);
+    font-family: var(--font-ui);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-align: center;
+    color: var(--ink);
+  }
+
+  .blk-embed-ask > p {
+    max-inline-size: 34rem;
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  @media print {
+    .blk-embed-frame {
+      display: none;
+    }
+  }
+}

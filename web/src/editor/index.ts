@@ -25,6 +25,7 @@ export type { SaveState } from "./session/save-state";
 export type { PageBodyProps } from "./PageBody";
 export type { Maker } from "./session/view";
 export type { PageDirectory, PageEntry } from "./ui/pages/directory";
+export type { Asked as AskedOfServer, Followed, LinkSource } from "./ui/shown/link/links";
 
 type Chunk = typeof Code;
 

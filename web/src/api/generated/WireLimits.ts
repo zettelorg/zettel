@@ -11,7 +11,7 @@ export type WireLimits = {
   comment_people: 20;
   comment_range_texts: 100;
   comment_range_units: 5000;
-  doc_schema_version: 3;
+  doc_schema_version: 4;
   document_bytes: 16777216;
   file_name_chars: 255;
   id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";

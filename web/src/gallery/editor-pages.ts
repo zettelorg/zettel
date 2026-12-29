@@ -91,6 +91,38 @@ export const samplePage: JSONContent[] = [
   block("paragraph", ""),
 ];
 
+/** A line that is one link, shown as a preview or as an embed. */
+const shownLink = (kind: "link_preview" | "embed", href: string): JSONContent =>
+  block(kind, [text(href, [{ type: "link", attrs: { href } }])]);
+
+const preview = (word: string): JSONContent[] => [
+  block("heading", word, { level: 3 }),
+  shownLink("link_preview", `https://example.org/${word}`),
+];
+
+/** Every state of a link that is shown as something else. `demoLinks` knows them by their last word. */
+export const linksPage: JSONContent[] = [
+  block("heading", "Link previews", { level: 2 }),
+  ...[
+    "trip",
+    "plain",
+    "bare",
+    "waiting",
+    "asking",
+    "failed",
+    "stale",
+    "refused",
+    "never-asked",
+  ].flatMap(preview),
+  block("heading", "Embeds", { level: 2 }),
+  shownLink("embed", "https://vimeo.com/76979871"),
+  shownLink("embed", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
+  shownLink("embed", "https://www.openstreetmap.org/#map=15/52.3702/4.8952"),
+  shownLink("embed", "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"),
+  shownLink("embed", "https://example.org/no-site-of-ours"),
+  block("paragraph", "A line of text below."),
+];
+
 const KINDS = ["paragraph", "paragraph", "bulleted", "todo", "paragraph", "heading"] as const;
 
 /** A page as long as a book chapter, for measuring a key press. */

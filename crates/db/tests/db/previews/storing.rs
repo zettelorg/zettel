@@ -1,18 +1,13 @@
 //! What was found, its picture, and when both go. How a preview goes with its link, and what a copy has, is tested
 //! with a server that reads the text of pages: `crates/server/tests/http/previews/life.rs`.
 
-use zettel_api::{ApiErrorCode, FileId, LinkPreviewContent, LinkPreviewState, PreviewDescription};
+use zettel_api::{ApiErrorCode, LinkPreviewContent, LinkPreviewState, PreviewDescription};
 use zettel_db::files::ByteRange;
 
 use super::*;
 use crate::support::{eventually, refused_as};
 
 const LINK: &str = "https://example.org/a";
-
-fn picture_of(preview: &LinkPreview) -> FileId {
-    let shown = preview.shown.as_ref().and_then(|shown| shown.picture);
-    shown.unwrap()
-}
 
 impl Stage {
     async fn pictures(&self) -> Result<i64> {

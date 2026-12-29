@@ -224,6 +224,7 @@ export type { PublicInline } from "./generated/PublicInline";
 export type { PublicLink } from "./generated/PublicLink";
 export type { PublicLinkId } from "./generated/PublicLinkId";
 export type { PublicLinkPage } from "./generated/PublicLinkPage";
+export type { PublicLinkPreview } from "./generated/PublicLinkPreview";
 export type { PublicLinkSecret } from "./generated/PublicLinkSecret";
 export type { PublicLinkSettings } from "./generated/PublicLinkSettings";
 export type { PublicLinksAllowed } from "./generated/PublicLinksAllowed";

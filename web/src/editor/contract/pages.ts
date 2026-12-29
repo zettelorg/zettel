@@ -30,6 +30,10 @@ const words = (value: string, ...marks: Required<JSONContent>["marks"]): JSONCon
 const block = (id: string, indent: number, content: object) => ({ id, indent, content });
 const plain = (value: string) => [{ type: "text", text: value, marks: [] }];
 
+const trip = "https://example.org/trip";
+const video = "https://vimeo.com/76979871";
+const to = (href: string) => ({ type: "link", attrs: { href } });
+
 const everyBlock: PageCase = {
   name: "every-block",
   content: [
@@ -65,6 +69,17 @@ const everyBlock: PageCase = {
         { type: "tableRow", content: [{ type: "tableCell", attrs: { colspan: 2 } }] },
       ],
     },
+    // A line that is one link, whatever it says and however it looks, and the space behind it.
+    text(
+      "r",
+      { kind: "link_preview" },
+      words("The trip ", to(trip)),
+      words("there", { type: "bold" }, to(trip)),
+      words(" "),
+    ),
+    text("s", { kind: "embed", indent: 1 }, words(video, to(video))),
+    // One that is more than its link is a line like any other.
+    text("t", { kind: "link_preview" }, words("See "), words(trip, to(trip))),
   ],
   blocks: [
     block("a", 0, { type: "paragraph", text: plain("A paragraph with an emoji 👩‍💻") }),
@@ -88,6 +103,25 @@ const everyBlock: PageCase = {
       rows: [
         { cells: [{ kind: "header", columns: 1, rows: 1, text: plain("Name") }] },
         { cells: [{ kind: "data", columns: 2, rows: 1, text: [] }] },
+      ],
+    }),
+    block("r", 0, {
+      type: "link_preview",
+      text: [
+        { type: "text", text: "The trip ", marks: [{ type: "link", href: trip }] },
+        { type: "text", text: "there", marks: [{ type: "bold" }, { type: "link", href: trip }] },
+        { type: "text", text: " ", marks: [] },
+      ],
+    }),
+    block("s", 1, {
+      type: "embed",
+      text: [{ type: "text", text: video, marks: [{ type: "link", href: video }] }],
+    }),
+    block("t", 0, {
+      type: "paragraph",
+      text: [
+        { type: "text", text: "See ", marks: [] },
+        { type: "text", text: trip, marks: [{ type: "link", href: trip }] },
       ],
     }),
   ],

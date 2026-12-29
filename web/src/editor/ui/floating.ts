@@ -124,8 +124,13 @@ function follow(editor: Editor, element: HTMLElement, where: Where, side: Side):
   // A scroll does not bubble: only on its way down is it seen here, whatever scrolls.
   document.addEventListener("scroll", moved.ask, { capture: true, passive: true });
   window.addEventListener("resize", moved.ask);
+  // What a block draws can come after the change that made it, as a picture or a card does: the
+  // text below it is then elsewhere, and has not changed.
+  const grown = new ResizeObserver(moved.ask);
+  grown.observe(editor.view.dom);
   return () => {
     moved.stop();
+    grown.disconnect();
     editor.off("transaction", moved.ask);
     document.removeEventListener("scroll", moved.ask, { capture: true });
     window.removeEventListener("resize", moved.ask);

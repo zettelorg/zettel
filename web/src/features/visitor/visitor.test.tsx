@@ -224,6 +224,40 @@ describe("a page of a public link", () => {
     expect(container.querySelector("article")?.querySelector("img, svg, a")).toBeNull();
   });
 
+  it("shows a preview from what came with the page, a link without one as its line, and asks for nothing more", async () => {
+    const found = { title: "A trip", description: null, host: "www.example.org", picture: photo };
+    const video = "https://vimeo.com/76979871";
+    const watch = {
+      type: "text" as const,
+      text: "Watch it",
+      marks: [{ type: "link" as const, href: video }],
+    };
+    // A request that this does not answer fails the test: a visitor starts no fetch, of anything.
+    mockApi({
+      [`GET ${S}`]: () =>
+        shared({
+          shows: "page",
+          blocks: [
+            {
+              indent: 0,
+              content: { type: "link_preview", href: "https://example.org/trip", shown: found },
+            },
+            { indent: 0, content: { type: "paragraph", text: [watch] } },
+          ],
+        }),
+    });
+    const { container } = open(`/shared/${secret}`);
+    const card = await screen.findByRole("link", { name: /A trip/ });
+    expect(card).toHaveAttribute("href", "https://example.org/trip");
+    expect(card).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    // The picture is not among the files of the page, and is fetched by the link all the same.
+    expect(card.querySelector("img")?.getAttribute("src")).toBe(
+      `/api/shared/${secret}/pages/${plan}/files/${photo}?disposition=inline`,
+    );
+    expect(screen.getByRole("link", { name: /Watch it/ })).toHaveAttribute("href", video);
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
   it("says that a page without a title has none, and that an empty one is empty", async () => {
     mockApi({ [`GET ${S}`]: () => shared({ page: ref(plan, ""), shows: "page", blocks: [] }) });
     open(`/shared/${secret}`);

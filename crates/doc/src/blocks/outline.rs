@@ -6,6 +6,7 @@ use zettel_api::{Block, BlockContent, BlockId, Indent};
 
 use super::line::{canonical_line, clean, single_line};
 use super::lines::lines_mut;
+use super::one_link::ShownAs;
 
 /// Follows the indents of a page from the top and says how deep each block is shown.
 #[derive(Debug, Default)]
@@ -68,7 +69,16 @@ fn canonical_content(content: &BlockContent) -> BlockContent {
         | BlockContent::Callout { .. }
         | BlockContent::Divider
         | BlockContent::PageLink { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Table { .. } => {}
+    }
+    // What shows a link as something else has a line that is that link. Any other line is a paragraph.
+    if let BlockContent::LinkPreview { text } = content {
+        return ShownAs::Preview.around(text);
+    }
+    if let BlockContent::Embed { text } = content {
+        return ShownAs::Embed.around(text);
     }
     content
 }
