@@ -62,13 +62,16 @@
     padding: 0 1px;
   }
 
-  /* Motion is brief everywhere; here it is removed. The spinner turns into a slow pulse, since a
-     frozen spinner reads as a hang. */
+  /* Motion is brief everywhere; here it is removed. A transition gets no time at all, and not a
+     very short one: with any time, whatever changes keeps its old value until the next frame, and
+     where nothing names a property that is every property of everything. A box that is measured
+     in between is the old one. The spinner turns into a slow pulse, since a frozen spinner reads
+     as a hang. */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
-      transition-duration: 0.01ms !important;
+      transition-duration: 0s !important;
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       scroll-behavior: auto !important;
