@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
@@ -225,14 +225,19 @@ it("leaves to an input method the keys it takes, and the one that ends a composi
   }
   render(<Composing />);
   const field = await box();
+  /** The event as if it happened so many ms after the page began. */
+  const at = <Happened extends Event>(ms: number, event: Happened): Happened => {
+    Object.defineProperty(event, "timeStamp", { value: ms });
+    return event;
+  };
   fireEvent.keyDown(field, { key: "Process", code: "Enter" });
   fireEvent.keyDown(field, { key: "Enter", isComposing: true });
-  fireEvent.compositionEnd(field);
+  fireEvent(field, at(5000, createEvent.compositionEnd(field)));
   // Safari: after the composition has ended, and not composing any more.
-  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent(field, at(5001, createEvent.keyDown(field, { key: "Enter" })));
   expect(entered).not.toHaveBeenCalled();
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  fireEvent.keyDown(field, { key: "Enter" });
+  // A moment later it is the person's own key again.
+  fireEvent(field, at(5150, createEvent.keyDown(field, { key: "Enter" })));
   expect(entered).toHaveBeenCalledOnce();
 });
 

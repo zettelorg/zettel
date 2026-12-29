@@ -291,93 +291,23 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "a second press of a key counts only a moment after the first: `page.clock` could let that moment pass",
     },
     Frozen {
-        key: "web/src/app/session-tabs.test.ts",
-        value: 3,
-        reason: "20 and 100 ms for a message between two tabs to arrive: a channel delivers in order, so a mark sent after it could say so",
-    },
-    Frozen {
-        key: "web/src/app/shell/page-intent.test.tsx",
-        value: 3,
-        reason: "how long a pointer rests on a row before the page is fetched: fake timers",
-    },
-    Frozen {
-        key: "web/src/app/sign-in-again.test.ts",
-        value: 7,
-        reason: "20 and 50 ms for a message between two tabs to arrive, and the time after which a tab counts as having stayed",
-    },
-    Frozen {
-        key: "web/src/app/sign-out-note.test.ts",
-        value: 1,
-        reason: "20 ms, as long as a message between two tabs takes to arrive",
-    },
-    Frozen {
-        key: "web/src/app/tabs.test.ts",
-        value: 2,
-        reason: "20 ms for a message between two tabs to arrive, and the time after which a mark is taken away",
-    },
-    Frozen {
         key: "web/src/editor/session/testing/fake-server.ts",
         value: 1,
-        reason: "the fake server of the editor rests 10 ms longer than the browser collects changes before it sends them: fake timers",
+        reason: "the fake server of the editor rests 10 ms longer than the browser collects changes before it sends them. On a clock that the tests hold, four of the 1700 tests around it fail for reasons of their own",
     },
     Frozen {
         key: "web/src/editor/session/testing/fake-site.ts",
         value: 1,
-        reason: "the fake site of the editor rests 10 ms longer than the browser collects changes before it sends them: fake timers",
-    },
-    Frozen {
-        key: "web/src/features/page/body.test.tsx",
-        value: 1,
-        reason: "1.3 s, longer than the address waits for a title to rest: fake timers",
-    },
-    Frozen {
-        key: "web/src/features/page/page.test.tsx",
-        value: 1,
-        reason: "0.4 s, longer than a title waits before it is saved: fake timers",
-    },
-    Frozen {
-        key: "web/src/features/page/unseen.test.tsx",
-        value: 3,
-        reason: "0.5 s, longer than a title waits before it is saved: fake timers",
-    },
-    Frozen {
-        key: "web/src/features/switcher/switcher-search.test.tsx",
-        value: 2,
-        reason: "150 ms, longer than the moment after which a question is sent: fake timers",
-    },
-    Frozen {
-        key: "web/src/features/tree/tree-details.test.tsx",
-        value: 1,
-        reason: "0.7 s, longer than the tree keeps typed letters in mind: fake timers",
-    },
-    Frozen {
-        key: "web/src/lib/fetched-code.test.ts",
-        value: 1,
-        reason: "a module that takes a while to arrive: a promise that the test resolves",
+        reason: "the fake site of the editor rests 10 ms longer than the browser collects changes before it sends them: it goes with the fake server",
     },
     Frozen {
         key: "web/src/test/rest.test.ts",
         value: 2,
-        reason: "longer than a timer that a test left behind, to see that it never runs, and code that arrives 300 ms after its test, to see that the end of the test waits for it: the watch could say that it holds none, and a promise that the end of a test lets go",
+        reason: "longer than a timer that a test left behind, to see that it never runs, and code that arrives 300 ms after its test, to see that the end of the test waits for it: both are about the clock of the system, and without it the test would read what the watch counts, or pass with nothing that waits",
     },
     Frozen {
         key: "web/src/test/rest.ts",
         value: 1,
-        reason: "`pause`, the moment of real time that the tests above call: it goes with the last of them",
-    },
-    Frozen {
-        key: "web/src/test/setup.ts",
-        value: 1,
-        reason: "between two tests, until nothing was asked for 2 ms three times: the rest that `settle` waits for, by turns of the event loop",
-    },
-    Frozen {
-        key: "web/src/ui/Palette.test.tsx",
-        value: 1,
-        reason: "150 ms: Enter counts again a moment after a composition has ended: fake timers",
-    },
-    Frozen {
-        key: "web/tooling/title-index.test.ts",
-        value: 1,
-        reason: "5 ms for a worker to answer and the page to send its next part: the fake worker could say that it has answered",
+        reason: "`pause`, the moment of real time that the fake server and the tests of the watch call: it goes with the last of them",
     },
 ];

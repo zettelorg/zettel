@@ -6,6 +6,7 @@ import { keys } from "@/api/keys";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
+import { holdClock, passes } from "@/test/rest";
 import { aPage } from "@/test/sharing";
 
 import { addressOf, budget, editing, open, plan, roadmap, serve, titleField, W } from "./testing";
@@ -100,6 +101,7 @@ describe("the address of a page", () => {
   });
 
   it("does not pull back somebody who is on their way to another screen", async () => {
+    holdClock();
     const served = serve();
     const { router, queryClient } = await open(addressOf(plan.node, "an-older-title"), served);
     await titleField();
@@ -115,7 +117,7 @@ describe("the address of a page", () => {
     await queryClient.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
     const going = router.navigate({ to: "/w/$slug/trash", params: { slug: "family" } });
     // Longer than the address waits for a title to rest.
-    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await passes(1300);
     answer.resolve();
     await going;
     expect(await screen.findByRole("heading", { level: 1, name: "Trash" })).toBeInTheDocument();

@@ -52,6 +52,9 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   `web/e2e/support/search.ts`).
 - **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
   `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
+  In vitest `holdClock()` gives the test the clock of the page before the code under test starts to wait, and
+  `passes(ms)` puts it forward and lets what that sets off come to rest. That clock also goes by itself, so the rest
+  of the app is as ever. A rule that reads the time of an event gets events with a time that the test wrote.
 - **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
   `settle()`: it waits for code that is being fetched, and then lets the event loop turn until no request was made or
   answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
