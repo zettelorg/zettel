@@ -41,4 +41,4 @@ rows=$(ZETTEL_E2E_PROGRAMS="$programs" "${programs}/shipped-data")
   # psql's own commands, such as `\restrict`, are not SQL.
   grep -Ev '^(\\(un)?restrict |--|$)' <<<"$rows"
 } >"$data"
-echo "wrote ${data}: add it to DATA in crates/e2e/tests/journeys/upgrade.rs"
+echo "wrote ${data}: give it a variant of Shipped in crates/e2e/tests/journeys/upgrade.rs"

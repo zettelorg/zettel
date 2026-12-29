@@ -14,74 +14,67 @@ use zettel_test_support::{TestDb, migrations};
 
 use there::There;
 
-/// How much of a server the program had filled when it wrote a data file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Filled {
+/// A data file of a small server, in the order in which they were made. A later one has what the earlier ones have
+/// and more, and none of them ever gets more: whatever is looked for names the first file that has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Shipped {
     /// People, workspaces and the tree of pages: the tables that there were when pages had no text yet.
     Tree,
-    /// Everything that a server of that version writes, as `zettel_e2e::shipped` names it.
-    Everything,
+    /// Releases 0.1.0 and 0.1.1: everything that a server of them writes, as `zettel_e2e::shipped` names it.
+    V0_1,
 }
 
-impl Filled {
-    /// The titles of the pages that the member of the first workspace sees, sorted.
-    fn titles(self) -> &'static [&'static str] {
+impl Shipped {
+    /// Every file. The one of the last migration that has shipped is among them: the first test says so.
+    const ALL: [Self; 2] = [Self::Tree, Self::V0_1];
+
+    /// The last migration that its server had.
+    const fn last(self) -> i64 {
         match self {
-            Self::Tree => &[
-                "Budget",
-                "Diary",
-                "Minutes",
-                "Notes for Gus",
-                "Plan",
-                "Salaries",
-            ],
-            Self::Everything => &[
-                "Budget",
-                "Diary",
-                "Imported from Trilium",
-                "Minutes",
-                "Notes for Gus",
-                "Packing list",
-                "Pancakes",
-                "Plan",
-                "Recipes",
-                "Salaries",
-            ],
+            Self::Tree => 20_261_226_000_400,
+            Self::V0_1 => 20_261_228_008_000,
         }
+    }
+
+    const fn data(self) -> &'static str {
+        match self {
+            Self::Tree => include_str!("../../shipped/20261226000400.sql"),
+            Self::V0_1 => include_str!("../../shipped/20261228008000.sql"),
+        }
+    }
+
+    /// The titles of the pages that the member of the first workspace sees, sorted.
+    fn titles(self) -> Vec<&'static str> {
+        let there = TITLES.iter().filter(|(since, _)| *since <= self);
+        there.map(|(_, title)| *title).collect()
     }
 }
 
-/// The data of a small server.
-struct Shipped {
-    /// The last migration that it had.
-    last: i64,
-    data: &'static str,
-    filled: Filled,
-}
-
-const DATA: &[Shipped] = &[
-    Shipped {
-        last: 20_261_226_000_400,
-        data: include_str!("../../shipped/20261226000400.sql"),
-        filled: Filled::Tree,
-    },
-    Shipped {
-        last: 20_261_228_008_000,
-        data: include_str!("../../shipped/20261228008000.sql"),
-        filled: Filled::Everything,
-    },
+/// The pages that the member of the first workspace sees, sorted by title, each with the first file that has it.
+const TITLES: &[(Shipped, &str)] = &[
+    (Shipped::Tree, "Budget"),
+    (Shipped::Tree, "Diary"),
+    (Shipped::V0_1, "Imported from Trilium"),
+    (Shipped::Tree, "Minutes"),
+    (Shipped::Tree, "Notes for Gus"),
+    (Shipped::V0_1, "Packing list"),
+    (Shipped::V0_1, "Pancakes"),
+    (Shipped::Tree, "Plan"),
+    (Shipped::V0_1, "Recipes"),
+    (Shipped::Tree, "Salaries"),
 ];
 
-/// Tables of a data file that have no rows, by its last migration, each with why no server of that version can have
-/// one there. Every other table has rows, and a table that is here has none: the test fails both ways.
-const NEVER_WRITTEN: &[(i64, &str, &str)] = &[
+/// Tables of a data file that have no rows, each with why no server of that version can have one there. Every other
+/// table of that file has rows, and a table that is here has none: the test fails both ways. An entry stays for
+/// good, as its file does. When a later server begins to write there, the file of that one gets no entry.
+const NEVER_WRITTEN: &[(Shipped, &str, &str)] = &[
     (
-        20_261_228_008_000,
+        Shipped::V0_1,
         "notifications",
         "the table is there since 0.1.0, and up to 0.1.1 nothing tells anybody of a comment or a mention",
     ),
     (
-        20_261_228_008_000,
+        Shipped::V0_1,
         "page_mentions",
         "the table is there since 0.1.0, and up to 0.1.1 nothing reads the mentions out of the text of a page",
     ),
@@ -115,7 +108,7 @@ fn a_migration_that_has_shipped_is_never_edited() -> Result<()> {
     );
     let last = SHIPPED.lines().count().checked_sub(1);
     if let Some((version, _)) = last.and_then(|last| today.iter().nth(last)) {
-        let kept = DATA.iter().any(|kept| kept.last == *version);
+        let kept = Shipped::ALL.iter().any(|kept| kept.last() == *version);
         assert!(kept, "there is no data for {version}, which has shipped");
     }
 
@@ -132,12 +125,12 @@ fn a_migration_that_has_shipped_is_never_edited() -> Result<()> {
     Ok(())
 }
 
-/// The people of `World` find what they had: passwords, sessions, tokens and pages, and what is on the pages if the
-/// data has that.
+/// The people of `World` find what they had: passwords, sessions, tokens and pages, and whatever else that file
+/// has.
 async fn everything_is_there(
     server: &zettel_e2e::Server,
     db: &TestDb,
-    filled: Filled,
+    small: Shipped,
 ) -> Result<()> {
     let (member, me) = there::sign_in(server, "member-a").await?;
     ensure!(me.instance_role == InstanceRole::User, "{me:?}");
@@ -145,20 +138,15 @@ async fn everything_is_there(
         anyhow::bail!("{me:?}");
     };
     let titles = member.member_of(workspace.id).titles().await?;
-    ensure!(titles == filled.titles(), "{titles:?}");
+    ensure!(titles == small.titles(), "{titles:?}");
     let sessions = "SELECT id::text FROM sessions WHERE expires_at = '2100-01-01'";
     let sessions = db.texts(sessions, &[]).await?;
     ensure!(!sessions.is_empty(), "everybody was signed out");
     let wrong = "SELECT id::text FROM pages_with_wrong_list";
     ensure!(db.texts(wrong, &[]).await?.is_empty(), "wrong access lists");
-    match filled {
-        Filled::Tree => Ok(()),
-        Filled::Everything => {
-            let missing = There::new(server, db).await?.missing().await;
-            ensure!(missing.is_empty(), "not as it was: {missing:#?}");
-            Ok(())
-        }
-    }
+    let missing = There::new(server, db).await?.missing(small).await;
+    ensure!(missing.is_empty(), "not as it was: {missing:#?}");
+    Ok(())
 }
 
 /// The names of the tables with nothing in them, sorted.
@@ -172,9 +160,9 @@ async fn empty_tables(db: &TestDb) -> Result<Vec<String>> {
 
 /// What a data file has before any server reads it: rows in every table but those that [`NEVER_WRITTEN`] names for
 /// it.
-async fn expect_filled(db: &TestDb, small: &Shipped) -> Result<()> {
-    let version = small.last;
-    let listed = NEVER_WRITTEN.iter().filter(|(of, ..)| *of == version);
+async fn expect_filled(db: &TestDb, small: Shipped) -> Result<()> {
+    let version = small.last();
+    let listed = NEVER_WRITTEN.iter().filter(|(of, ..)| *of == small);
     let mut listed: Vec<&str> = listed.map(|(_, table, _)| *table).collect();
     listed.sort_unstable();
     let empty = empty_tables(db).await?;
@@ -187,21 +175,21 @@ async fn expect_filled(db: &TestDb, small: &Shipped) -> Result<()> {
 
 #[tokio::test]
 async fn data_of_every_shipped_version_is_still_there_after_an_upgrade() -> Result<()> {
-    for small in DATA {
-        let version = small.last;
+    for small in Shipped::ALL {
+        let version = small.last();
         let db = TestDb::left_at(Some(version)).await?;
-        db.load(small.data).await?;
+        db.load(small.data()).await?;
         expect_filled(&db, small).await?;
         // The key that the small server sealed with: without it nobody can say whether what is sealed still opens.
         let settings =
             || anyhow::Ok(Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY));
         let server = settings()?.start().await?;
-        let there = everything_is_there(&server, &db, small.filled).await;
+        let there = everything_is_there(&server, &db, small).await;
         there.with_context(|| format!("from {version}"))?;
         // It is as good as new: the next start finds nothing to do.
         server.stop().await?;
         let server = settings()?.start().await?;
-        everything_is_there(&server, &db, small.filled).await?;
+        everything_is_there(&server, &db, small).await?;
         server.stop().await?;
         db.close().await?;
     }

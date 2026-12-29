@@ -18,6 +18,8 @@ use zettel_e2e::{Member, Person, Server, Site, shipped, typed, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PASSWORD, words};
 
+use super::Shipped;
+
 /// Somebody of the fixtures signs in with their password, at a new browser.
 pub(super) async fn sign_in(server: &Server, name: &str) -> Result<(Person, Me)> {
     let person = Person::stranger(server.url())?;
@@ -92,27 +94,55 @@ impl<'a> There<'a> {
         Ok(read.get::<MarkdownBody>().await?.markdown)
     }
 
-    /// Every check with what it is about. All of them run, so that one run says everything that is gone.
-    pub(super) async fn missing(&self) -> Vec<String> {
-        let checks: [(&str, Check<'_>); 15] = [
-            ("the text of the plan", Box::pin(self.text())),
-            ("its history", Box::pin(self.history())),
-            ("its file", Box::pin(self.file())),
-            ("its tag", Box::pin(self.tag())),
-            ("the comments", Box::pin(self.comments())),
-            ("the public link", Box::pin(self.public_link())),
-            ("the assistant", Box::pin(self.assistant())),
-            ("search", Box::pin(self.search())),
-            ("the import", Box::pin(self.import())),
-            ("the preview of a link", Box::pin(self.preview())),
-            ("who came by a provider", Box::pin(self.newcomer())),
-            ("the page that was recovered", Box::pin(self.recovered())),
-            ("what a program wrote", Box::pin(self.by_a_program())),
-            ("the words deleted unseen", Box::pin(self.unseen_words())),
-            ("what is stored", Box::pin(self.sound())),
+    /// Every check with what it is about and the first data file that has it: an older file is not asked, since
+    /// it never gets those rows. All the others run, so that one run says everything that is gone.
+    pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
+        let checks: [(Shipped, &str, Check<'_>); 15] = [
+            (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
+            (Shipped::V0_1, "its history", Box::pin(self.history())),
+            (Shipped::V0_1, "its file", Box::pin(self.file())),
+            (Shipped::V0_1, "its tag", Box::pin(self.tag())),
+            (Shipped::V0_1, "the comments", Box::pin(self.comments())),
+            (
+                Shipped::V0_1,
+                "the public link",
+                Box::pin(self.public_link()),
+            ),
+            (Shipped::V0_1, "the assistant", Box::pin(self.assistant())),
+            (Shipped::V0_1, "search", Box::pin(self.search())),
+            (Shipped::V0_1, "the import", Box::pin(self.import())),
+            (
+                Shipped::V0_1,
+                "the preview of a link",
+                Box::pin(self.preview()),
+            ),
+            (
+                Shipped::V0_1,
+                "who came by a provider",
+                Box::pin(self.newcomer()),
+            ),
+            (
+                Shipped::V0_1,
+                "the page that was recovered",
+                Box::pin(self.recovered()),
+            ),
+            (
+                Shipped::V0_1,
+                "what a program wrote",
+                Box::pin(self.by_a_program()),
+            ),
+            (
+                Shipped::V0_1,
+                "the words deleted unseen",
+                Box::pin(self.unseen_words()),
+            ),
+            (Shipped::V0_1, "what is stored", Box::pin(self.sound())),
         ];
         let mut missing = Vec::new();
-        for (what, check) in checks {
+        for (since, what, check) in checks {
+            if since > small {
+                continue;
+            }
             if let Err(error) = check.await {
                 missing.push(format!("{what}: {error:#}"));
             }

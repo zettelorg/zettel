@@ -129,9 +129,10 @@ bash scripts/dev/ship-migrations.sh release
 ```
 
 It needs Docker and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
-file with the name of the last migration. Add that file to `DATA` in `upgrade.rs` as `Filled::Everything`, run the
-tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the entry together. From then on those
-migrations cannot change, and that file is never made again or edited: it is what a server of that release left.
+file with the name of the last migration. Give that file a variant of `Shipped` in `upgrade.rs`, the last of them,
+run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
+on those migrations cannot change, and that file is never made again or edited: it is what a server of that release
+left.
 
 The script fills the server of the checkout, so the checkout has to have the schema of the release. If a migration has
 landed since, run it in a checkout of the release's tag and bring `crates/e2e/shipped/` over.
@@ -148,7 +149,10 @@ somebody deleted words unseen, because only then are they still noted.
   line of it, since the data files that exist have the old words.
 - **A new table.** When a data file is made, every table has to have rows: the test names those that have none. Have
   somebody use the new feature in `shipped-data`, and add a check to `upgrade/there.rs` that reads it back through a
-  route. A check has to fail on a server without those rows: try it on the data file before.
-- **A table that no server of the release writes** goes into `NEVER_WRITTEN` in `upgrade.rs`, with the reason. The
-  test fails on a listed table that has rows after all, so the entry goes when something begins to write there.
+  route. The check names the new variant of `Shipped`, and so does the title of a new page in `TITLES`: the older files
+  never get those rows, and are not asked for them. A check has to fail on a server without those rows: try it once
+  with the variant of the file before.
+- **A table that no server of the release writes** goes into `NEVER_WRITTEN` in `upgrade.rs`, with the variant of its
+  file and the reason. The test fails on a listed table that has rows after all. When a later release begins to write
+  there, its file gets no entry, and the entries of the older files stay: those never get rows.
 - `ship-migrations.sh data` writes only the data file anew, for a migration that has not shipped yet.
