@@ -2,7 +2,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 
 import { FRAME, goInto, openWith, result, STILL, type Written } from "./blocks-html-page.ts";
 import { P, path, visitor, write } from "./public-links-page.ts";
-import { call, ORIGIN, pathOf, read } from "./support/app.ts";
+import { call, ORIGIN, pathOf, read, whoAmI } from "./support/app.ts";
 import { pageIdOf } from "./support/pages.ts";
 import { Sink } from "./support/sink.ts";
 
@@ -197,6 +197,12 @@ function keyboard(): void {
     await expect(frame).not.toBeFocused();
     await theirs.keyboard.type("past");
     await expect(field).toHaveValue("");
+    // Backwards from that button is where a browser has the block: Tab does not go into it that way either.
+    await enter.focus();
+    await theirs.keyboard.press("Shift+Tab");
+    await expect(frame).not.toBeFocused();
+    await theirs.keyboard.type("back");
+    await expect(field).toHaveValue("");
 
     // In by that button, with the keyboard alone.
     await enter.focus();
@@ -245,9 +251,43 @@ function sight(): void {
   });
 }
 
+/** What a frame is asked that only a page of this server could answer. */
+const OURS = ["document.cookie", "localStorage", "parent.document.title"];
+
+function signedIn(): void {
+  test("a reader who is signed in to this server has the same frame, which is nobody's and cannot see their page", async ({
+    page,
+    browser,
+  }) => {
+    const { page: theirs } = await visitBlocks(page, browser, [
+      { html: `<p id="said">still</p><script>${say("a script")}</script>` },
+    ]);
+    // The member, in the browser in which they are signed in, opens the address that the visitor has.
+    await page.goto(theirs.url());
+    expect((await whoAmI(page)).id).not.toBe("");
+    const block = result(page);
+    await expect(block.locator("#said")).toHaveText("still");
+    await expect(page.getByText(STILL)).toBeVisible();
+    await expect(block.locator("script")).toHaveCount(0);
+    // The frame is the empty page, in an origin of its own: no cookie, nothing kept, and no way to the
+    // page around it, in which the reader is signed in.
+    const [, frame] = page.frames();
+    if (frame === undefined) throw new Error("There is no frame");
+    expect(page.frames()).toHaveLength(2);
+    expect(frame.url()).toBe(`${ORIGIN}/sandbox/still`);
+    expect(await frame.evaluate("self.origin")).toBe("null");
+    for (const asked of OURS) {
+      await expect(frame.evaluate(asked)).rejects.toThrow(
+        /sandboxed|denied|SecurityError|cross-origin|insecure/i,
+      );
+    }
+  });
+}
+
 /** Declares all of them for the engine of the file that calls this. */
 export function framed(): void {
   shownAndHeld();
+  signedIn();
   keyboard();
   sight();
 }
