@@ -188,3 +188,29 @@ test("where what draws a diagram cannot be fetched, the visitor has its source a
   await expect(picture(theirs)).toBeVisible();
   await expect(text.locator("pre")).toHaveCount(0);
 });
+
+test("the file of each worker comes with the policy of the app's own pages", async ({
+  page,
+  browser,
+}) => {
+  // A worker has no policy but the one that its own file is served with. A page with a diagram and
+  // with code starts both: the one that draws and the one that reads code.
+  const markdown = [fence(FLOW), "```js\nlet a = 1\n```"].join("\n\n");
+  const { page: theirs } = await visitMarkdown(page, browser, markdown);
+  await expect(picture(theirs)).toBeVisible();
+  await expect(theirs.getByRole("main").locator("pre code .tok-keyword")).toHaveText("let");
+  const files = theirs.workers().map((worker) => new URL(worker.url()).pathname);
+  expect(new Set(files).size).toBe(2);
+
+  const policyOf = async (path: string): Promise<string | undefined> => {
+    const answer = await theirs.request.get(path);
+    expect(answer.status(), path).toBe(200);
+    return answer.headers()["content-security-policy"];
+  };
+  const ours = await policyOf(new URL(theirs.url()).pathname);
+  expect(ours).toContain("default-src 'self'");
+  for (const file of files) {
+    expect(file).toMatch(/^\/assets\/worker-/);
+    expect(await policyOf(file), file).toBe(ours);
+  }
+});
