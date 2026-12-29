@@ -199,6 +199,27 @@ async fn data_of_every_shipped_version_is_still_there_after_an_upgrade() -> Resu
     Ok(())
 }
 
+/// Chunks of a blob that is gone and on no list. Up to 0.1.1 a server could leave such behind when it was killed
+/// while it deleted the bytes of files, and nothing ever looked for them.
+const LOST: &str = "INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
+                    SELECT lost.workspace_id, lost.blob_id, seq, 'bytes'
+                      FROM (SELECT workspace_id, gen_random_uuid() AS blob_id FROM blobs LIMIT 1) lost,
+                           generate_series(0, 2) seq";
+
+/// The next server finds them, deletes them, and keeps every file.
+#[tokio::test]
+async fn bytes_that_an_older_server_lost_sight_of_are_deleted() -> Result<()> {
+    let small = Shipped::V0_1;
+    let db = TestDb::left_at(Some(small.last())).await?;
+    db.load(small.data()).await?;
+    assert_eq!(db.run(LOST, &[]).await?, 3);
+    let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
+    let server = settings.start().await?;
+    everything_is_there(&server, &db, small).await?;
+    server.stop().await?;
+    db.close().await
+}
+
 /// Whichever migration was the last one, also when an upgrade was interrupted between two.
 #[tokio::test]
 async fn a_server_goes_on_from_every_migration() -> Result<()> {
