@@ -189,7 +189,8 @@ mise, run `mise x -- lefthook install` once.
   `zettel` and `ztl` as processes: from the setup link to a full workspace, stopping, SIGKILL in the middle
   of writes, Postgres gone, a broken network, upgrades, settings, single sign-on, an AI assistant. Begin with
   `Stage::new()`, call routes by operation id with `member.call("trash_page", &[&page])`, wait with
-  `until(…)`, and end with `stage.end()`.
+  `until(…)`, and end with `stage.end()`. At the gate of `journeys/imports/gate.rs`, a statement on `imports`
+  that changes no row is not counted: a server looks for work with such a statement whenever it likes.
 - A feature with a new way in, or with something new that is stored, adds its journey. Whatever is stored
   also becomes a `Change` of `Writer` (`journeys/writing/`), so that it is written while the server is
   killed. A new setting, in the environment or in `instance_settings`, needs its section in
@@ -369,7 +370,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request
-  without a handler fails the test. `apiFailure("slug_taken")`, `testId("PageId", 3)`, `mockSockets()`.
+  without a handler fails the test. `apiFailure("slug_taken")`, `testId("PageId", 3)`, `mockSockets()`. The app's
+  router for a test comes from `renderApp` or `appRouterAt` (`web/src/test/render-app.tsx`): what a route catches
+  fails the test (`test/route-errors.ts`) unless the test takes it with `takeRouteErrors()`.
 - **Browser tests:** `web/e2e/<name>.spec.ts`; each file gets a server and an empty database of its own.
   `claim`, `signIn`, `newPerson` in `support/app.ts`, `expectAccessible` in `support/axe.ts`. After
   `build:image`, `bash scripts/ci/e2e.sh <name>` runs one file. A skipped test fails the run.
