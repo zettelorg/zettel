@@ -1,12 +1,10 @@
 //! Several links of one page: what each of them shows, how each ends, how many there may be, and who gets an
 //! address again.
 
-use std::collections::BTreeSet;
-
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, GrantChange, Grantee, PageId, PublicLinkAddress, PublicLinkId,
-    PublicLinkSettings, SetGrant, TokenScope,
+    PublicLinkSettings, PublicLinksSwitch, SetGrant, TokenScope,
 };
 use zettel_db::public::{AddressKeeping, KeptAddress, LinksOfPage, SealedAddress};
 use zettel_db::{Db, DbError, Refusal, Scope};
@@ -14,7 +12,7 @@ use zettel_test_support::fixtures::AssistantWorld;
 
 use super::consent::{is_public, is_shown};
 use super::kept::full;
-use super::told::{lists, told};
+use super::told::{lists, names, told};
 use super::{
     ALONE, FOR_EVER, address, address_with, end, end_all, log, new_address, publish, publish_as,
     visitor,
@@ -55,10 +53,12 @@ async fn each_link_of_a_page_shows_what_it_says_and_ends_alone() -> Result<()> {
     assert!(is_shown(db, &of_all, pages.child).await?);
     assert!(is_public(db, owner, pages.child).await?);
 
-    // A third one that shows nothing new is told to nobody, and neither is its end.
+    // A third one shows nothing new. Its readers are told all the same, and of its end as well: nobody asks what
+    // the other links show, because one of them may be ending at that moment (`beside.rs`).
     let (third, of_third) = publish(db, owner, pages.root).await?;
+    assert_eq!(told(&mut signals), below, "a third one");
     end(db, owner, pages.root, &third).await?;
-    assert_eq!(told(&mut signals), lists([]));
+    assert_eq!(told(&mut signals), below, "its end");
     assert!(visitor(db, &of_third).await?.is_none());
     assert!(is_shown(db, &of_all, pages.child).await?);
 
@@ -80,9 +80,9 @@ async fn each_link_of_a_page_shows_what_it_says_and_ends_alone() -> Result<()> {
     stage.close().await
 }
 
-/// Changing one of two links tells the readers only if the two show something else together.
+/// Changing what one of two links shows tells the readers of what it showed, whatever the other one shows.
 #[tokio::test]
-async fn a_change_of_one_link_is_told_when_the_page_shows_something_else() -> Result<()> {
+async fn a_change_of_what_one_link_shows_is_told_whatever_the_other_shows() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
     let (first, _) = publish(db, owner, pages.root).await?;
@@ -90,11 +90,12 @@ async fn a_change_of_one_link_is_told_when_the_page_shows_something_else() -> Re
     let mut signals = db.signals();
     let it = (pages.root, second.id);
     db.change_public_link(owner, it, &ALONE).await?;
-    assert_eq!(told(&mut signals), lists([]), "the other shows them still");
+    let below = told(&mut signals);
+    assert!(names(&below, pages.child), "the other shows them still");
     assert!(is_public(db, owner, pages.child).await?);
     db.change_public_link(owner, (pages.root, first.id), &ALONE)
         .await?;
-    assert!(!told(&mut signals).is_empty());
+    assert_eq!(told(&mut signals), below);
     assert!(!is_public(db, owner, pages.child).await?);
 
     // A link is changed and ended by the page that it is of, and by no other.
@@ -149,9 +150,9 @@ async fn a_link_ends_with_its_own_keeper_and_the_others_of_the_page_stay() -> Re
     assert!(is_public(db, owner, page).await?);
     let lines = log(&stage.test_db).await?.split_off(before);
     assert_eq!(lines, ["owner-a public_link_ended keeper_lost_access"]);
-    // What the page shows is the same as before, so nobody reads it again for that.
-    let again: BTreeSet<_> = told(&mut signals).into_values().flatten().collect();
-    assert!(!again.contains(&page), "{again:?}");
+    // What the page shows is the same as before. Its readers are told of the end all the same: nobody asks what
+    // the links that stay show (`beside.rs`).
+    assert!(names(&told(&mut signals), page));
     assert_eq!(links_of(db, owner, page).await?.len(), 2);
     stage.close().await
 }
@@ -237,6 +238,8 @@ async fn no_program_makes_changes_or_ends_a_link_or_gets_its_address() -> Result
         assert_eq!(refusal(made)?, *said);
         let changed = db.change_public_link(program, it, &ALONE).await;
         assert_eq!(refusal(changed)?, *said);
+        let taken = db.keep_public_link(program, it).await;
+        assert_eq!(refusal(taken)?, *said);
         let another = address(program, link.id).0;
         let renewed = db.renew_public_link(program, page, &another).await;
         assert_eq!(refusal(renewed)?, *said);
@@ -444,5 +447,34 @@ async fn a_link_that_is_over_goes_when_its_address_is_asked_for() -> Result<()> 
     assert_eq!(stage.test_db.texts(ROWS, &[&page]).await?.len(), 0);
     let lines = log(&stage.test_db).await?.split_off(before);
     assert_eq!(lines, ["- public_link_ended expired"]);
+    stage.close().await
+}
+
+/// While the server has public links turned off, no address works, and nobody gets one again either: it would be
+/// good for the day on which they are turned on. No line says that somebody got one.
+#[tokio::test]
+async fn no_address_is_handed_out_while_the_server_has_links_turned_off() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (pages, a) = (&stage.pages, &stage.world.a);
+    let db = stage.db.clone().with_link_addresses(AddressKeeping::Kept);
+    let owner = &stage.owner;
+    let (address, _) = address_with(owner, PublicLinkId::generate(), sealed(7));
+    let link = db
+        .create_public_link(owner, pages.root, &ALONE, &address)
+        .await?;
+    let before = log(&stage.test_db).await?;
+
+    let without = db.clone().with_public_links(PublicLinksSwitch::Off);
+    let resting = scope(&without, &a.owner, a.id).await?;
+    let shown = without
+        .show_public_link_address(&resting, pages.root, link.id)
+        .await;
+    assert_eq!(refusal(shown)?, Refusal::PUBLIC_LINKS_OFF);
+    assert_eq!(log(&stage.test_db).await?, before);
+    // The link is there all the time, and its address is handed out when they are on again.
+    let shown = db
+        .show_public_link_address(owner, pages.root, link.id)
+        .await?;
+    assert!(matches!(shown.kept, KeptAddress::Sealed(_)));
     stage.close().await
 }

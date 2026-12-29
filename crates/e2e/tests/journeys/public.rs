@@ -228,6 +228,14 @@ async fn an_address_is_kept_for_its_people_by_a_server_with_a_key_and_by_no_othe
     let asked = member.call("read_public_link_address", &[&pages.root, &alone.link.id]);
     let asked = refused(asked.get::<ShownAddress>().await)?;
     ensure!(asked == ApiErrorCode::Forbidden, "{asked:?}");
+    // Nor do they take the link over. Whoever keeps it is told what it is, as it is stored.
+    let taken = member.call("take_public_link", &[&pages.root, &alone.link.id]);
+    let taken = refused(taken.get::<PublicLink>().await)?;
+    ensure!(taken == ApiErrorCode::Forbidden, "{taken:?}");
+    let mine = owner.call("take_public_link", &[&pages.root, &alone.link.id]);
+    let mine: PublicLink = mine.get().await?;
+    let same = (mine.id, &mine.settings) == (alone.link.id, &alone.link.settings);
+    ensure!(same && mine.kept_by == alone.link.kept_by, "{mine:?}");
 
     // The twenty-first link of a page is refused, and says what to do.
     for _ in 2..20 {

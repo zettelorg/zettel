@@ -233,3 +233,54 @@ async fn links_can_be_turned_off_for_a_workspace_and_for_the_server() -> Result<
     assert_eq!(b.allowed, PublicLinksAllowed::Yes);
     stage.db.close().await
 }
+
+/// "Keep it yourself" names a link and says nothing else. The dialog reads its list every few seconds, and
+/// somebody narrows the link between that and the click: the click changes who keeps the link, and what was
+/// decided about it meanwhile stays.
+#[tokio::test]
+async fn taking_a_link_over_leaves_what_was_decided_about_it_meanwhile() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (app, a) = (&stage.app, &stage.world.a);
+    let root = stage.pages.root;
+    let all = links(a, root, None);
+    let wide = settings(json!("For the club"), "page_and_below", Value::Null);
+    let made = send(app, &a.owner, Method::POST, &all, wide).await?;
+    let made: CreatedPublicLink = made.json()?;
+    let secret = secret_in(made.address.expose())?.to_owned();
+    let child = page(stage.pages.child);
+    assert!(visit(app, &secret, &child).await?.status.is_success());
+
+    // The member has full access to the page too, and has the dialog open: its row says "with the pages below".
+    let access = uri(a, &format!("/pages/{}/access", root.0));
+    let full = json!({ "grantee": { "kind": "user", "user_id": a.member.id.0 },
+                       "change": { "change": "set", "level": "full" } });
+    let granted = send(app, &a.owner, Method::PUT, &access, full).await?;
+    assert!(granted.status.is_success(), "{granted:?}");
+    let listed = send(app, &a.member, Method::GET, &all, Value::Null).await?;
+    let listed: PagePublicLinks = listed.json()?;
+    assert_eq!(listed.links[0].settings.shows, PublicReach::PageAndBelow);
+
+    // The owner decides that the pages below are not for everybody after all.
+    let one = links(a, root, Some((made.link.id, "")));
+    let narrow = settings(json!("For the club"), "page", Value::Null);
+    let narrowed = send(app, &a.owner, Method::PUT, &one, narrow).await?;
+    assert_eq!(narrowed.status, StatusCode::OK);
+    let hidden = StatusCode::NOT_FOUND;
+    assert_eq!(visit(app, &secret, &child).await?.status, hidden);
+
+    let keeper = links(a, root, Some((made.link.id, "/keeper")));
+    let kept = send(app, &a.member, Method::POST, &keeper, Value::Null).await?;
+    assert_eq!(kept.status, StatusCode::OK, "{kept:?}");
+    let kept: PublicLink = kept.json()?;
+    assert_eq!(kept.kept_by.user_id, a.member.id);
+    assert_eq!(kept.settings.shows, PublicReach::Page);
+    assert_eq!(visit(app, &secret, &child).await?.status, hidden);
+    assert!(visit(app, &secret, "").await?.status.is_success());
+    // Whoever cannot do everything with the page takes nothing over.
+    let other = send(app, &a.guest, Method::POST, &keeper, Value::Null).await?;
+    assert!(other.status.is_client_error(), "{other:?}");
+    let now = send(app, &a.owner, Method::GET, &all, Value::Null).await?;
+    let now: PagePublicLinks = now.json()?;
+    assert_eq!(now.links[0].kept_by.user_id, a.member.id);
+    stage.db.close().await
+}

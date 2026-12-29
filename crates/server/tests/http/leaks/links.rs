@@ -147,7 +147,7 @@ async fn asks(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller) ->
 
 impl Steps {
     /// What somebody does with the public links of a page: makes one, or changes one that it has, gives it a new
-    /// address or ends it.
+    /// address, takes it over or ends it.
     pub(super) fn on_links(&mut self, truth: &Truth, page: &Page) -> Step {
         let shows = self
             .chance
@@ -162,13 +162,17 @@ impl Steps {
             .of(&own)
             .map(|link| format!("{all}/{}", link.id));
         let nobody = Gain::Nobody;
-        match (one, self.chance.below(6)) {
+        match (one, self.chance.below(7)) {
             (None, _) | (Some(_), 0 | 1) => self.step("publish", Method::POST, &all, wish, nobody),
             // Whoever changes it keeps it from then on.
             (Some(one), 2 | 3) => self.step("change a link", Method::PUT, &one, wish, nobody),
             (Some(one), 4) => {
                 let address = format!("{one}/address");
                 self.step("renew a link", Method::POST, &address, Value::Null, nobody)
+            }
+            (Some(one), 5) => {
+                let keeper = format!("{one}/keeper");
+                self.step("keep a link", Method::POST, &keeper, Value::Null, nobody)
             }
             (Some(one), _) => self.step("end a link", Method::DELETE, &one, Value::Null, nobody),
         }

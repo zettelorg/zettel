@@ -16,7 +16,7 @@ use crate::output::Form;
 use crate::problem::Problem;
 
 /// Routes without a command of their own, and why. A redirect is for browsers only, so it is not here.
-pub(crate) const INSTEAD: [(&str, Instead); 23] = [
+pub(crate) const INSTEAD: [(&str, Instead); 24] = [
     ("change_public_link", Instead::Browser),
     ("create_public_link", Instead::Browser),
     ("download_file", Instead::Nothing),
@@ -37,6 +37,7 @@ pub(crate) const INSTEAD: [(&str, Instead); 23] = [
     ("revoke_public_link", Instead::Browser),
     ("set_public_links", Instead::Browser),
     ("start_session", Instead::Command("login")),
+    ("take_public_link", Instead::Browser),
     ("upload_file", Instead::Nothing),
     ("upload_import", Instead::Nothing),
     ("watch_events", Instead::Nothing),

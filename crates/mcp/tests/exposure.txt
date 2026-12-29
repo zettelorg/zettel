@@ -112,6 +112,7 @@ change_public_link               Refused  share    no: RefusesTokens  -
 revoke_public_link               Refused  share    no: RefusesTokens  -
 renew_public_link                Refused  share    no: RefusesTokens  -
 read_public_link_address         Refused  read     no: RefusesTokens  -
+take_public_link                 Refused  share    no: RefusesTokens  -
 get_page_recovery                Read     read     listed             in a space
 restore_page                     Write    change   listed             in a space
 open_page_socket                 Read     read     no: Socket         in a space

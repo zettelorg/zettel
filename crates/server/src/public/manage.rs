@@ -206,6 +206,42 @@ pub(crate) async fn change_public_link(
     Ok(Json(link.await?))
 }
 
+/// Takes a public link over, so that the caller keeps it from now on.
+///
+/// It works for as long as they have full access to the page, and no longer by the right of whoever kept it
+/// before. Nothing else about the link changes, and the request says nothing else: what the link shows and when
+/// it ends are what the server has, not what the caller last saw. `not_found` also for a link that the page does
+/// not have.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper",
+    tag = "sharing",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("link_id" = PublicLinkId, Path),
+    ),
+    responses(
+        (status = 200, description = "The link", body = PublicLink),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn take_public_link(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
+) -> Result<Json<PublicLink>, AppError> {
+    let link = state.db().keep_public_link(&scope, (page_id, link_id));
+    Ok(Json(link.await?))
+}
+
 /// Ends one public link of a page, at once.
 ///
 /// It is done as well if the page has no such link. The other links of the page go on, and so do links of

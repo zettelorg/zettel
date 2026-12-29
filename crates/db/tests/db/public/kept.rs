@@ -13,8 +13,8 @@ use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::{PageWorld, PublicLinks, Tree};
 
 use super::{
-    FOR_EVER, address, end, end_all, is_no_page, log, new_address, publish, publish_as, title,
-    visitor,
+    ALONE, FOR_EVER, address, end, end_all, is_no_page, log, new_address, publish, publish_as,
+    title, visitor,
 };
 use crate::approver::Always;
 use crate::support::{eventually, refused_as, scope, token_scope, world};
@@ -56,6 +56,59 @@ async fn whoever_changes_a_link_answers_for_it_from_then_on() -> Result<()> {
         "owner-a public_link_changed page_and_below",
     ];
     assert_eq!(log(&test_db).await?, expected);
+    test_db.close().await
+}
+
+/// Taking a link over says nothing about what it shows: that stays as it is stored, whatever the one who takes
+/// it saw of it last.
+#[tokio::test]
+async fn whoever_takes_a_link_over_answers_for_it_and_changes_nothing_else() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let page = pages.restricted;
+    let (link, address) = publish(&db, &member, page).await?;
+    db.set_page_grant(&member, page, full(&owner)).await?;
+    let it = (page, link.id);
+    let narrowed = db.change_public_link(&member, it, &ALONE).await?;
+
+    let taken = db.keep_public_link(&owner, it).await?;
+    assert_eq!(taken.kept_by.user_id, owner.user_id());
+    assert_eq!(taken.settings, ALONE);
+    assert_eq!((taken.id, taken.made_by), (link.id, narrowed.made_by));
+    // Once more changes nothing, and is not logged.
+    db.keep_public_link(&owner, it).await?;
+    db.remove_member(&owner, member.user_id()).await?;
+    assert!(visitor(&db, &address).await?.is_some(), "nobody kept it");
+    let expected = [
+        "member-a public_link_created page_and_below",
+        "member-a public_link_changed page",
+        "owner-a public_link_changed page",
+    ];
+    assert_eq!(log(&test_db).await?, expected);
+    let other = (pages.root, link.id);
+    let elsewhere = db.keep_public_link(&owner, other).await;
+    assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
+    test_db.close().await
+}
+
+/// A new address is for whoever makes it, and for nobody who had the one before. So the link is theirs from then
+/// on, and stays when the one who kept it goes.
+#[tokio::test]
+async fn whoever_gives_a_link_a_new_address_answers_for_it_from_then_on() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let page = pages.restricted;
+    let (link, _) = publish(&db, &member, page).await?;
+    db.set_page_grant(&member, page, full(&owner)).await?;
+    let (new, opens) = address(&owner, link.id);
+    let renewed = db.renew_public_link(&owner, page, &new).await?;
+    assert_eq!(renewed.kept_by.user_id, owner.user_id());
+    db.remove_member(&owner, member.user_id()).await?;
+    assert!(visitor(&db, &opens).await?.is_some(), "nobody kept it");
     test_db.close().await
 }
 

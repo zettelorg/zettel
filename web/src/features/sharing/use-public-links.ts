@@ -115,10 +115,11 @@ export function usePublicLinks(page_id: PageId, { show }: PublicLinksOptions) {
     notDone: ({ link }) => `Nothing was changed about ${called(link)}.`,
     known,
   });
-  // The same request as a change, with other words: it changes who answers for the link.
+  // It names the link and says nothing else: who answers for it changes. What the link shows and
+  // when it ends are what the server has, and never what this row said when it was read.
   const keep = useSureChange({
     send: (link: PublicLink) =>
-      request(`PUT ${L}`, { path: { ...path, link_id: link.id }, body: link.settings }),
+      request(`POST ${L}/keeper`, { path: { ...path, link_id: link.id } }),
     lists,
     row,
     notDone: (link) => `You do not keep ${called(link)}.`,

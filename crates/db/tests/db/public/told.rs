@@ -16,16 +16,26 @@ use zettel_test_support::fixtures::Tree;
 use super::{ALONE, FOR_EVER, address, end_all, publish, publish_as};
 use crate::tree::support::Stage;
 
+pub(super) type Told = BTreeMap<AccessListId, BTreeSet<PageId>>;
+
 /// The pages that each list's readers were told to read again and that keep their list, by all commits since the
 /// last time. Whatever else was announced is not in here.
-pub(super) fn told(
-    signals: &mut Receiver<Arc<Committed>>,
-) -> BTreeMap<AccessListId, BTreeSet<PageId>> {
-    let mut told: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+pub(super) fn told(signals: &mut Receiver<Arc<Committed>>) -> Told {
+    let mut told = Told::new();
+    for (list, pages) in told_by_each(signals).into_iter().flatten() {
+        told.entry(list).or_default().extend(pages);
+    }
+    told
+}
+
+/// The same for each of those commits that told anybody, the first one first.
+pub(super) fn told_by_each(signals: &mut Receiver<Arc<Committed>>) -> Vec<Told> {
+    let mut each = Vec::new();
     while let Ok(committed) = signals.try_recv() {
         let Committed::Workspace { signals, .. } = committed.as_ref() else {
             continue;
         };
+        let mut told = Told::new();
         for signal in signals {
             if let WorkspaceSignal::Pages(PageSet::Changed {
                 before,
@@ -37,13 +47,19 @@ pub(super) fn told(
                 told.entry(*before).or_default().extend(page_ids);
             }
         }
+        if !told.is_empty() {
+            each.push(told);
+        }
     }
-    told
+    each
 }
 
-pub(super) fn lists<const N: usize>(
-    lists: [(AccessListId, &[PageId]); N],
-) -> BTreeMap<AccessListId, BTreeSet<PageId>> {
+/// Whether somebody was told to read this page again.
+pub(super) fn names(told: &Told, page: PageId) -> bool {
+    told.values().any(|pages| pages.contains(&page))
+}
+
+pub(super) fn lists<const N: usize>(lists: [(AccessListId, &[PageId]); N]) -> Told {
     let lists = lists.map(|(list, pages)| (list, pages.iter().copied().collect()));
     lists.into()
 }
@@ -78,7 +94,7 @@ async fn a_link_that_comes_shows_other_pages_or_goes_is_told_to_the_readers_of_t
     // The pages below lose it, and get it back.
     db.change_public_link(owner, it, &ALONE).await?;
     assert_eq!(told(&mut signals), all, "for the page alone");
-    // Neither another day nor another address makes a page public that was not.
+    // Neither another day nor another address changes what the link shows.
     db.change_public_link(owner, it, &dated).await?;
     let another = address(owner, link.id).0;
     db.renew_public_link(owner, pages.root, &another).await?;

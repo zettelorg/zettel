@@ -87,6 +87,14 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::OK,
         },
         Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper",
+            path: link,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "GET /api/workspaces/{workspace_id}/public-links",
             path: in_workspace,
             query: before_the_end,

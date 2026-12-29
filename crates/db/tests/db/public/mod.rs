@@ -1,6 +1,7 @@
 //! Public links: how they end, who answers for them, and what the people of a workspace see of them. What a
 //! visitor reads is tested where they ask for it, in `crates/server/tests/http/public`.
 
+mod beside;
 mod consent;
 mod ends;
 mod kept;

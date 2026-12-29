@@ -295,6 +295,7 @@ export type ApiRoutes = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: PublicLinkSettings; response: CreatedPublicLink };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address": { path: { workspace_id: WorkspaceId; page_id: PageId; link_id: PublicLinkId }; query: null; body: null; response: CreatedPublicLink };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read": { path: { workspace_id: WorkspaceId; page_id: PageId; link_id: PublicLinkId }; query: null; body: null; response: ShownAddress };
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": { path: { workspace_id: WorkspaceId; page_id: PageId; link_id: PublicLinkId }; query: null; body: null; response: PublicLink };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { public: PublicConsent | null }; body: RestorePage; response: Page };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: NewThread; response: Thread };
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments": { path: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId }; query: null; body: CommentInput; response: Comment };

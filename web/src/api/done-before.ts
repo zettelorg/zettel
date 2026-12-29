@@ -247,6 +247,10 @@ const answers: { [Route in Change]: Again<Route> } = {
     input: { path },
   }) => linkWithAddress(ask, path, path.link_id, "link"),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read": never,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": async ({
+    ask,
+    input: { path },
+  }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads": async ({ ask, input, made }) =>
     (await thread(ask, input.path, idOf.thread(made)))?.thread,

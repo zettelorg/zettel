@@ -220,11 +220,11 @@ async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_e
     for client in [&mut member, &mut owner] {
         assert_eq!(client.next().await?, changed(&shown));
     }
-    // A second link that shows less is told to nobody: whoever hears nothing of it hears the next thing first.
-    rig.send_in(&a.owner, Method::POST, &links, forever("page"))
-        .await?;
+    // A second link that shows less is told for what it shows, although the first shows that already: nobody
+    // asks what the other links of a page show, because one of them may be ending at that moment.
     let link = format!("{links}/{made}");
     for (method, at, body, heard) in [
+        (Method::POST, &links, forever("page"), &shown[..1]),
         (Method::PUT, &link, forever("page"), &shown[..]),
         (Method::DELETE, &links, Value::Null, &shown[..1]),
     ] {

@@ -288,7 +288,8 @@ ends for good as soon as nobody with full access answers for it: a transaction t
 (`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
 in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
 told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
-themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`).
+themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`), always: a page has
+several links, and nobody asks first what the others show, because one of them may be ending at that moment.
 
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address sealed, so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and

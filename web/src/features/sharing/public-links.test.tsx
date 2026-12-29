@@ -232,19 +232,25 @@ describe("the public links of a page, for somebody with full access", () => {
     expect(api.calls(`PUT ${L}`)).toHaveLength(0);
   });
 
-  it("lets somebody keep a link that another person keeps, with what it says now", async () => {
+  it("lets somebody keep a link that another person keeps, and sends nothing about it", async () => {
     let now = asked([press]);
+    // Somebody else has narrowed it since this row was read: the server answers with what it has.
+    const mine = aPublicLink({ id: press.id, settings: { ...press.settings, name: "Press only" } });
     const { api, act, row } = await open(() => now, {
-      [`PUT ${L}`]: ({ body }) => {
-        now = asked([aPublicLink({ id: press.id, settings: body })]);
-        return aPublicLink({ id: press.id, settings: body });
+      [`POST ${L}/keeper`]: () => {
+        now = asked([mine]);
+        return mine;
       },
     });
     await row("Press");
     await act("the link “Press”", "Keep it yourself");
-    await waitFor(async () => expect(await row("Press")).toHaveTextContent("Kept by you."));
-    // The settings are sent as they are: only who answers for the link changes.
-    expect(api.calls(`PUT ${L}`)[0]?.body).toEqual(press.settings);
+    await waitFor(async () => expect(await row("Press only")).toHaveTextContent("Kept by you."));
+    // The request names the link and nothing else. What the row said of it a moment ago does not
+    // go along, so it cannot undo what somebody decided meanwhile.
+    const [sent, ...more] = api.calls(`POST ${L}/keeper`);
+    expect(sent?.path).toMatchObject({ link_id: press.id });
+    expect([sent?.body, sent?.query, more]).toEqual([null, {}, []]);
+    expect(api.calls(`PUT ${L}`)).toHaveLength(0);
   });
 
   it("ends one link after a question, and the others stay", async () => {

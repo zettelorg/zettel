@@ -34,6 +34,7 @@ const ana = { name: "Ana", email: "ana@example.org", password: "correct horse ba
 const bob = { name: "Bob", email: "bob@example.org", password: "correct horse battery" };
 const gus = { name: "Gus", email: "gus@example.org", password: "correct horse battery" };
 const dan = { name: "Dan", email: "dan@example.org", password: "correct horse battery" };
+const eva = { name: "Eva", email: "eva@example.org", password: "correct horse battery" };
 
 // Each test goes on where the last one ended, so after a failure the rest would say nothing.
 test.describe.configure({ mode: "serial" });
@@ -53,7 +54,7 @@ async function shows(page: Page, page_id: string, reach: Reach): Promise<void> {
 }
 
 /** Shares a page with one person by name. */
-async function share(admin: Page, page_id: string, other: Page, level: "view" | "edit") {
+async function share(admin: Page, page_id: string, other: Page, level: "view" | "edit" | "full") {
   const shared = await call(admin, `PUT ${P}/access`, {
     path: await path(admin, page_id),
     body: {
@@ -293,4 +294,37 @@ test("6. the address of a new link stays on the screen, unasked, while the addre
     .getByRole("dialog", { name: "Share “Letters to Lisbon”" })
     .getByRole("region", { name: "Public links" });
   await expect(part.getByRole("listitem")).toHaveCount(1);
+});
+
+test("7. somebody else with full access takes a link over, and it shows what was last decided about it", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  const minutes = await makePage(page, "Minutes", general);
+  const { id: link_id } = await link(page, minutes, "page_and_below", "Board");
+  const evas = await join(page, browser, eva, "member");
+  await share(page, minutes, evas, "full");
+  await evas.goto(pageAddress(minutes));
+  await expect(heading(evas, "Minutes")).toBeVisible();
+  const part = await publicPart(evas, "Minutes");
+  await expect(linkRow(part, "Board")).toContainText("Kept by Ana.");
+
+  // Ana decides meanwhile that the pages below are not for everybody. Eva's row may say so or not yet.
+  const on = await path(page, minutes);
+  const narrowed = await call(page, `PUT ${P}/public-links/{link_id}`, {
+    path: { ...on, link_id },
+    body: { name: "Board", shows: "page", ends_at: null },
+  });
+  expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
+  const sent = evas.waitForRequest((request) => request.url().endsWith("/keeper"));
+  await linkAction(evas, part, "the link “Board”", "Keep it yourself");
+  // The click names the link and says nothing else about it, so it cannot widen it again.
+  expect((await sent).postData()).toBeNull();
+  await expect(linkRow(part, "Board")).toContainText("Kept by you.");
+  const now = await call(page, `GET ${P}/public-links`, { path: on });
+  expect(read(now.body, "links", "0", "settings", "shows")).toBe("page");
+  expect(read(now.body, "links", "0", "kept_by", "display_name")).toBe("Eva");
+  await evas.context().close();
 });

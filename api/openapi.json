@@ -19455,6 +19455,94 @@
         "x-token": "none"
       }
     },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": {
+      "post": {
+        "description": "It works for as long as they have full access to the page, and no longer by the right of whoever kept it\nbefore. Nothing else about the link changes, and the request says nothing else: what the link shows and when\nit ends are what the server has, not what the caller last saw. `not_found` also for a link that the page does\nnot have.",
+        "operationId": "take_public_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLink"
+                }
+              }
+            },
+            "description": "The link"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes a public link over, so that the caller keeps it from now on.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
     "/api/workspaces/{workspace_id}/pages/{page_id}/recovery": {
       "get": {
         "description": "`conflict`: the page is not damaged. `not_found`: also when nothing readable is left. Then the page can only\nbegin again without text, by `null` as `from` in `recover`.",

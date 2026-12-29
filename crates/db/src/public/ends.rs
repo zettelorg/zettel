@@ -13,9 +13,10 @@
 //! An account is disabled, and gets a new password, outside of any workspace. That ends its links by itself
 //! ([`end_links_of`]).
 //!
-//! Whichever way a link ends, the readers of the pages that it showed are told to read them again, unless another
-//! link of its page goes on showing them (`marks.rs`). A page can have several links, each with a keeper of its own:
-//! the rule is asked of each link, and one of them ends without the others.
+//! Whichever way a link ends, the readers of the pages that it showed are told to read them again, also when another
+//! link of its page goes on showing them: nobody here asks what the other links show (`marks.rs` says why). A page
+//! can have several links, each with a keeper of its own: the rule is asked of each link, and one of them ends
+//! without the others.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -24,7 +25,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{AccessLevel, PageId, PublicReach, UserId, WorkspaceId};
 
-use super::marks::{marks_changed, shown_less};
+use super::marks::marks_changed;
 use super::shown::good_links_cte;
 use crate::access::as_person;
 use crate::audit::{LinkEnd, record_apart};
@@ -130,15 +131,16 @@ pub(crate) async fn end_dead_links(
         let (page, _) = shown;
         WorkspaceAudit::PublicLinkEnded { page, why }
     });
-    let less = shown_less(conn, workspace, &shown).await?;
+    // A link that was over already showed nothing any more. It is told like the others, because nobody was told
+    // when its date came.
     Ok(Ended {
         log: log.collect(),
-        signals: marks_changed(conn, workspace, &less).await?,
+        signals: marks_changed(conn, workspace, &shown).await?,
     })
 }
 
 /// Writes down that somebody has ended these links, each with its page and what it showed, and tells the readers
-/// of what no other link of its page shows any more.
+/// of all that they showed.
 pub(super) async fn log_ends(
     tx: &mut WorkspaceTx,
     ended: Vec<(Uuid, String)>,
@@ -151,9 +153,7 @@ pub(super) async fn log_ends(
         tx.audit(&WorkspaceAudit::PublicLinkEnded { page, why })
             .await?;
     }
-    let workspace = tx.scope().workspace_id();
-    let less = shown_less(tx.conn(), workspace, &shown).await?;
-    tx.tell_marks(&less).await
+    tx.tell_marks(&shown).await
 }
 
 /// Ends the links that `user` keeps in any workspace. Like the end of their invites, this holds no lock of a workspace:
@@ -161,9 +161,9 @@ pub(super) async fn log_ends(
 /// can make another link in its name.
 ///
 /// Which pages a link showed is read without that lock too. That decides nothing: a page that is put below at this
-/// moment is announced by whoever puts it there. Whether another link of the page goes on showing it does decide
-/// whether anybody is told, and somebody else may be ending that one at this moment: [`shown_less`] reads it so
-/// that one of the two tells.
+/// moment is announced by whoever puts it there. And whether another link of the page goes on showing it is not
+/// asked at all: somebody may be making, changing or ending that one at this moment, so every link that ends
+/// here is told.
 pub(crate) async fn end_links_of(
     tx: &mut WriteTx,
     user: UserId,
@@ -184,10 +184,8 @@ pub(crate) async fn end_links_of(
         let shown = shown.entry(workspace).or_default();
         shown.push((page, decode(shows.as_str())?));
     }
-    // Somebody else may keep another link of the same page, which goes on showing it.
     for (workspace, shown) in shown {
-        let less = shown_less(tx.conn(), workspace, &shown).await?;
-        for signal in marks_changed(tx.conn(), workspace, &less).await? {
+        for signal in marks_changed(tx.conn(), workspace, &shown).await? {
             tx.signal_in(workspace, signal);
         }
     }

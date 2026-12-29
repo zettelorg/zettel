@@ -8,7 +8,6 @@ use zettel_api::{
 
 use super::address::{self, AddressKeeping, NO_LINK, NewAddress};
 use super::ends::{end_dead_links, log_ends};
-use super::marks::shown_by;
 use super::not_over;
 use super::overview::{LinkRow, link_columns, link_people};
 use super::switch::require_on;
@@ -154,8 +153,8 @@ impl Db {
         tx.audit(&WorkspaceAudit::PublicLinkCreated { page, settings })
             .await?;
         let now = links_of(&mut tx, page, self.addresses).await?;
-        tx.tell_shown(page, shown_by(&before), shown_by(&now))
-            .await?;
+        // Always, also beside a link that shows the same: that one may be ending at this moment (`marks.rs`).
+        tx.tell_marks(&[(page, settings.shows)]).await?;
         tx.tell_made(Made::PublicLink { public_link_id: id });
         let made = one_of(&now, id)?.clone();
         tx.commit().await?;
@@ -193,16 +192,67 @@ impl Db {
             tx.commit().await?;
             return Ok(same);
         }
+        // What this link showed or shows, the most of the two, whenever the two differ. That is read of its own
+        // row under the lock, and never of the other links of the page: one of them may be ending at this
+        // moment (`marks.rs`).
+        let (showed, shows) = (was.settings.shows, settings.shows);
         take_over(&mut tx, (page, link), settings).await?;
         tx.audit(&WorkspaceAudit::PublicLinkChanged { page, settings })
             .await?;
+        if showed != shows {
+            tx.tell_marks(&[(page, showed.max(shows))]).await?;
+        }
         let now = links_of(&mut tx, page, self.addresses).await?;
-        // The pages below are public now, or are not any more, unless another link of the page says the same.
-        tx.tell_shown(page, shown_by(&before), shown_by(&now))
-            .await?;
         let changed = one_of(&now, link)?.clone();
         tx.commit().await?;
         Ok(changed)
+    }
+
+    /// Puts a public link into the hands of the caller, and changes nothing else about it. It takes no settings:
+    /// what the link shows and when it ends stay as they are stored, whatever the caller last saw of them.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::change_public_link`].
+    pub async fn keep_public_link(
+        &self,
+        scope: &Scope,
+        (page, link): (PageId, PublicLinkId),
+    ) -> Result<PublicLink, DbError> {
+        self.end_dead_links_of(scope.workspace_id()).await;
+        retry(|| self.keep_public_link_once(scope, (page, link))).await
+    }
+
+    async fn keep_public_link_once(
+        &self,
+        scope: &Scope,
+        (page, link): (PageId, PublicLinkId),
+    ) -> Result<PublicLink, DbError> {
+        let mut tx = managing(self, scope, page).await?;
+        let before = good_links(&mut tx, page, self.addresses).await?;
+        let was = one_of(&before, link)?;
+        if was.kept_by.user_id == scope.user_id() {
+            let same = was.clone();
+            tx.commit().await?;
+            return Ok(same);
+        }
+        sqlx::query(
+            "UPDATE public_links SET kept_by = $4 WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(page.0)
+        .bind(link.0)
+        .bind(scope.user_id().0)
+        .execute(tx.conn())
+        .await?;
+        // The line of a change, with the settings as they are: who answers for the link is what changed.
+        let settings = &was.settings;
+        tx.audit(&WorkspaceAudit::PublicLinkChanged { page, settings })
+            .await?;
+        let now = links_of(&mut tx, page, self.addresses).await?;
+        let kept = one_of(&now, link)?.clone();
+        tx.commit().await?;
+        Ok(kept)
     }
 
     /// Gives the public link that `address` was made for another address: that one. The one before stops

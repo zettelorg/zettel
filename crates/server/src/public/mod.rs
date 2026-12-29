@@ -33,6 +33,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(manage::renew_public_link))
         .routes(routes!(manage::read_public_link_address))
+        .routes(routes!(manage::take_public_link))
         .routes(routes!(
             workspace::list_public_links,
             workspace::set_public_links
