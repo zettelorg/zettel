@@ -9,7 +9,7 @@ import { posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { OUTPUT, tested, TESTED } from "../scripts/tested.ts";
+import { IF_MADE, tested, TESTED } from "../scripts/tested.ts";
 
 import { fromRepo, job, REPO } from "./repo.ts";
 
@@ -41,6 +41,24 @@ describe("the list", () => {
       expect(kind(entry), entry).toBe(entry.endsWith("/") ? "folder" : "file");
     }
     expect(tested(`${PACKAGE}package.json`)).toBe(true);
+  });
+
+  it("names what the jobs would read if somebody made it, and none of that is there", () => {
+    expect(new Set([...TESTED, ...IF_MADE]).size).toBe(TESTED.length + IF_MADE.length);
+    for (const entry of IF_MADE) {
+      // One that is there belongs with the others, where a test asks that it stays there.
+      expect(kind(entry), entry).toBe("nothing");
+      expect(tested(entry.endsWith("/") ? `${entry}any` : entry), entry).toBe(true);
+    }
+  });
+
+  it("is the only way to a file of the repository for a test of this folder", () => {
+    expect(fromRepo("LICENSE").length).toBeGreaterThan(0);
+    // A file that is there, and that the jobs are not run for.
+    for (const path of ["README.md", "web/src/main.tsx", "crates/api/src/lib.rs"]) {
+      expect(kind(path), path).toBe("file");
+      expect(() => fromRepo(path), path).toThrow(`${path} is not in TESTED`);
+    }
   });
 });
 
@@ -96,18 +114,14 @@ describe("the jobs", () => {
     }
   });
 
+  // What `changes` hands on, its one step and the condition of the jobs are held where every commit is
+  // checked, and not here, in a job that `changes` can leave out: `ci:parity` (crates/xtask/src/ci_left_out.rs).
   it("are asked for by a job that sees the commit with its parents, and runs the script of this list", () => {
     const changes = job(workflow, "changes");
-    expect(changes).toContain(`      ${OUTPUT}: \${{ steps.${OUTPUT}.outputs.${OUTPUT} }}`);
-    expect(changes).toContain(`      - id: ${OUTPUT}\n        run: mise run ci:desktop:changed`);
     expect(changes).toContain("          fetch-depth: 2");
-    expect(changes).not.toMatch(/^ {4}(?:if|needs):/m);
     const lines = task("ci:desktop:changed").split("\n");
     expect(lines).toContain('dir = "desktop"');
     expect(lines).toContain('run = "node scripts/changed.ts"');
-    expect(desktop).toContain(
-      `    needs: changes\n    if: needs.changes.outputs.${OUTPUT} == 'yes'`,
-    );
   });
 });
 

@@ -257,9 +257,12 @@ the same pin:
 - **A job that is left out:** a job with a gate has no `if:` of its own, because `ci` fails for every commit that such a
   job does not run for. The one exception has one form (`crates/xtask/src/ci_left_out.rs`): the job `changes` says in an
   output named as the job whether there is something for it to test, the job needs `changes` and has the condition
-  `needs.changes.outputs.<job> == 'yes'`, and `ci` needs `changes` too and takes the job for passed only if `changes` has
-  succeeded, has said `no`, and the job was skipped. Any other text for that is no check of the job at all. So a job that
-  should have run and did not fails `ci`, like one that failed. [ci.md](ci.md#jobs) says which jobs these are.
+  `needs.changes.outputs.<job> == 'yes'`, and `ci` needs `changes` too and takes the job for passed only if the run is for
+  a pull request, `changes` has succeeded, has said `no`, and the job was skipped. Any other text for that is no check of
+  the job at all. So a job that should have run and did not fails `ci`, like one that failed, and on `main` every job that
+  did not run does. The output of `changes` is what its one step of that name said and nothing else, and that step is the
+  one task `ci:<job>:changed`: a second step with its name, or a line of shell beside the task, fails.
+  [ci.md](ci.md#jobs) says which jobs these are.
 - **Publishing:** a job with one of `PUBLISH_TASKS` needs `ci`, has the condition for `main` and releases, and
   runs no gate. No other job has a permission to write.
 - **Misplaced workflows:** a file in `.github/workflows/` that is not `*.yaml` fails, because `lint:workflows` would

@@ -477,8 +477,9 @@ jobs:
           WEB: ${{ needs.web.result }}
           WEB_TEST: ${{ needs.web-test.result }}
           CHANGES: ${{ needs.changes.result }}
-          # Left out is passed if `changes` has said that there is nothing to test, and only then.
-          DESKTOP: ${{ needs.changes.result == 'success' && needs.changes.outputs.desktop == 'no' && needs.desktop.result == 'skipped' && 'success' || needs.desktop.result }}
+          # Left out is passed for a pull request of which `changes` has said that there is nothing to test, and
+          # only then: whatever is merged is tested whole.
+          DESKTOP: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.desktop == 'no' && needs.desktop.result == 'skipped' && 'success' || needs.desktop.result }}
           DESKTOP_ASKED: ${{ needs.changes.outputs.desktop }}
           IMAGE: ${{ needs.image.result }}
           BROWSER: ${{ needs.browser.result }}

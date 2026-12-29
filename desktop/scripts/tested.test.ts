@@ -1,11 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-
 import { expect, it, vi } from "vitest";
 
-import { decide, type Repository, repositoryIn, type Run, tested, TESTED } from "./tested.ts";
+import { Folder } from "./folder.ts";
+import { decide, type Repository, tested, TESTED } from "./tested.ts";
 
 // A test with a repository of its own starts git a dozen times, and a machine of Windows takes a tenth of a
 // second for each start. So such a test has one repository, and far more time than it needs.
@@ -22,9 +18,37 @@ it("takes a folder with all that is in it, and a file by its whole name", () => 
   ]) {
     expect(tested(path), path).toBe(true);
   }
+  // Whatever mise takes a task or a tool from, and what says how git hands a file out, in any folder.
+  for (const path of [
+    ".mise/config.toml",
+    ".mise/mise.lock",
+    ".mise/config.local.toml",
+    ".mise/tasks/ci/desktop/changed",
+    "mise.toml",
+    ".mise.toml",
+    "mise.local.toml",
+    ".mise.local.toml",
+    "mise/config.toml",
+    ".config/mise.toml",
+    ".config/mise.local.toml",
+    ".config/mise/conf.d/more.toml",
+    ".tool-versions",
+    "mise-tasks/ci",
+    ".mise-tasks/ci/desktop/changed",
+    ".gitattributes",
+    "web/.gitattributes",
+    "web/src/ui/.gitattributes",
+  ]) {
+    expect(tested(path), path).toBe(true);
+  }
   for (const path of [
     "desktop",
     "desktop.md",
+    "web/mise.toml",
+    "docs/mise.toml.md",
+    ".config/nextest.toml",
+    ".gitattributes.md",
+    "web/gitattributes",
     "desktops/package.json",
     "docs/desktop/notes.md",
     ".github/actions/setup.yml",
@@ -40,6 +64,14 @@ it("takes a folder with all that is in it, and a file by its whole name", () => 
   }
 });
 
+/** What GitHub says of a run for a pull request for main. */
+const PULL = {
+  GITHUB_EVENT_NAME: "pull_request",
+  GITHUB_REF: "refs/pull/7/merge",
+  GITHUB_SHA: "0",
+  GITHUB_BASE_REF: "main",
+};
+
 /** A repository that nobody may ask: the answer is known without it. */
 const unasked: Repository = {
   head() {
@@ -52,7 +84,7 @@ const unasked: Repository = {
 
 it("runs the jobs for whatever is not a pull request, without a look at what changed", () => {
   for (const event of ["push", "workflow_dispatch", "schedule", "pull_request_target", ""]) {
-    const run = { GITHUB_EVENT_NAME: event, GITHUB_REF: "refs/pull/7/merge", GITHUB_SHA: "0" };
+    const run = { ...PULL, GITHUB_EVENT_NAME: event };
     expect(decide(run, unasked).answer, event).toBe("yes");
   }
   expect(decide({}, unasked).answer).toBe("yes");
@@ -62,7 +94,7 @@ it("says nothing by a list that does not have itself, for any run", () => {
   const without = TESTED.filter((entry) => entry !== "desktop/");
   expect(without).toHaveLength(TESTED.length - 1);
   for (const event of ["push", "pull_request"]) {
-    const run = { GITHUB_EVENT_NAME: event, GITHUB_REF: "refs/pull/7/merge", GITHUB_SHA: "0" };
+    const run = { ...PULL, GITHUB_EVENT_NAME: event };
     expect(() => decide(run, unasked, without)).toThrow("does not have desktop/scripts/tested.ts");
     expect(() => decide(run, unasked, [])).toThrow("does not have desktop/scripts/tested.ts");
   }
@@ -75,11 +107,7 @@ it("goes by the list that it is given", () => {
     changedSince: (parent) =>
       parent === "2" ? ["docs/notes.md", "web/src/app.ts"] : ["desktop/a"],
   };
-  const run = {
-    GITHUB_EVENT_NAME: "pull_request",
-    GITHUB_REF: "refs/pull/7/merge",
-    GITHUB_SHA: "1",
-  };
+  const run = { ...PULL, GITHUB_SHA: "1" };
   expect(decide(run, changed).answer).toBe("no");
   expect(decide(run, changed, ["desktop/", "web/src/app.ts"]).why).toBe(
     "the pull request changes web/src/app.ts",
@@ -90,97 +118,20 @@ it("goes by the list that it is given", () => {
 
 it("runs them for a pull request of which it is not the merge that is checked out", () => {
   for (const ref of ["refs/heads/main", "refs/pull/7/head", "refs/pull/x/merge", undefined]) {
-    const run = { GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: ref, GITHUB_SHA: "0" };
+    const run = { ...PULL, GITHUB_REF: ref };
     expect(decide(run, unasked).answer, String(ref)).toBe("yes");
   }
 });
 
-/** A repository in a folder of its own, with nothing of the settings of whoever runs the tests. */
-class Folder {
-  readonly at = mkdtempSync(join(tmpdir(), "zettel-desktop-tested-"));
-  readonly #settings = join(mkdtempSync(join(tmpdir(), "zettel-desktop-git-")), "config");
-
-  constructor() {
-    writeFileSync(this.#settings, "");
-    this.git("init", "--quiet", "--initial-branch=main");
-    for (const path of [
-      "crates/db/lib.rs",
-      "desktop/src/app.ts",
-      "desktop/old.ts",
-      "docs/notes.md",
-    ]) {
-      this.write(path, "first\n");
-    }
-    this.commit("first");
+it("runs them for a pull request that is for another branch than main, without a look at what changed", () => {
+  for (const base of ["release", "main2", "refs/heads/main", "", undefined]) {
+    const run = { ...PULL, GITHUB_BASE_REF: base };
+    expect(decide(run, unasked).answer, String(base)).toBe("yes");
   }
-
-  git(...given: string[]): string {
-    const who = { NAME: "Ana", EMAIL: "ana@example.org" };
-    return execFileSync("git", given, {
-      cwd: this.at,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GIT_CONFIG_GLOBAL: this.#settings,
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_AUTHOR_NAME: who.NAME,
-        GIT_AUTHOR_EMAIL: who.EMAIL,
-        GIT_COMMITTER_NAME: who.NAME,
-        GIT_COMMITTER_EMAIL: who.EMAIL,
-      },
-    }).trim();
-  }
-
-  write(path: string, text: string): void {
-    mkdirSync(dirname(join(this.at, path)), { recursive: true });
-    writeFileSync(join(this.at, path), text);
-  }
-
-  move(from: string, to: string): void {
-    mkdirSync(dirname(join(this.at, to)), { recursive: true });
-    renameSync(join(this.at, from), join(this.at, to));
-  }
-
-  remove(path: string): void {
-    rmSync(join(this.at, path));
-  }
-
-  commit(what: string): void {
-    this.git("add", "--all");
-    this.git("commit", "--quiet", "--message", what);
-  }
-
-  /** A branch from main with one commit, as somebody opens a pull request. */
-  branch(change: (folder: this) => void): void {
-    this.git("checkout", "--quiet", "-b", "work", "main");
-    change(this);
-    this.commit("the work");
-  }
-
-  /** Main goes on meanwhile. */
-  main(change: (folder: this) => void): void {
-    this.git("checkout", "--quiet", "main");
-    change(this);
-    this.commit("main goes on");
-    this.git("checkout", "--quiet", "work");
-  }
-
-  /** What GitHub checks out for the pull request: the merge of the branch into main as it is now. */
-  merged(): Run {
-    this.git("checkout", "--quiet", "--detach", "main");
-    this.git("merge", "--quiet", "--no-ff", "--message", "merge", "work");
-    return {
-      GITHUB_EVENT_NAME: "pull_request",
-      GITHUB_REF: "refs/pull/7/merge",
-      GITHUB_SHA: this.git("rev-parse", "HEAD"),
-    };
-  }
-
-  decide(run: Run): string {
-    const { answer, why } = decide(run, repositoryIn(this.at));
-    return `${answer}: ${why}`;
-  }
-}
+  expect(decide({ ...PULL, GITHUB_BASE_REF: "work" }, unasked).why).toBe(
+    "the pull request is for another branch than main (work)",
+  );
+});
 
 it("leaves the jobs out for a pull request that changes nothing of theirs", () => {
   const folder = new Folder();

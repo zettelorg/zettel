@@ -19,12 +19,11 @@ import { execFileSync } from "node:child_process";
 export const TESTED = [
   // The package, with this list.
   "desktop/",
-  // What starts the jobs and says what they run: the workflow, the action that each job begins with, the
-  // tasks, and the versions of Node and pnpm with their checksums.
+  // What starts the jobs and says what they run: the workflow and the action that each job begins with.
   ".github/workflows/ci.yaml",
   ".github/actions/setup/",
-  ".mise/config.toml",
-  ".mise/mise.lock",
+  // The tasks, and the versions of Node and pnpm with their checksums.
+  ".mise/",
   // What is built into the app, or packed beside it.
   "LICENSE",
   "web/src/ui/styles/tokens.css",
@@ -41,8 +40,41 @@ export const TESTED = [
   "web/src/lib/desktop.ts",
 ] as const;
 
+/**
+ * Names that the repository does not have, and that the jobs would read if somebody made them: mise takes
+ * a task or a tool from more files than the two in `.mise/`, and from some of them before those two.
+ *
+ * These are the names that mise 2026.11.16 was seen to read in the folder that it is run in, each tried in
+ * a folder of its own with a task of the same name in it, and the folders in which mise looks for tasks
+ * that are files. A name that a later mise reads and that is not here has to be added: nothing finds that
+ * but whoever reads what a new mise brings.
+ */
+export const IF_MADE = [
+  "mise/",
+  ".config/mise/",
+  ".config/mise.toml",
+  ".config/mise.local.toml",
+  "mise.toml",
+  ".mise.toml",
+  "mise.local.toml",
+  ".mise.local.toml",
+  ".tool-versions",
+  "mise-tasks/",
+  ".mise-tasks/",
+] as const;
+
+/** Everything that a change is looked for in. */
+const ALL: readonly string[] = [...TESTED, ...IF_MADE];
+
+/**
+ * A file that says how git hands out the files of the folder that it is in: with which ends of line, and
+ * what is text. It counts in every folder, since a file of the list may be in any.
+ */
+const HANDS_OUT = ".gitattributes";
+
 /** Whether a change to this file is one that the jobs have to see. */
-export function tested(path: string, list: readonly string[] = TESTED): boolean {
+export function tested(path: string, list: readonly string[] = ALL): boolean {
+  if (path === HANDS_OUT || path.endsWith(`/${HANDS_OUT}`)) return true;
   return list.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry));
 }
 
@@ -64,6 +96,8 @@ export interface Run {
   readonly GITHUB_EVENT_NAME?: string | undefined;
   readonly GITHUB_REF?: string | undefined;
   readonly GITHUB_SHA?: string | undefined;
+  /** Of a pull request: the branch that it is to be merged into. */
+  readonly GITHUB_BASE_REF?: string | undefined;
 }
 
 /** The commit that is checked out, and what it has changed since one of its parents. */
@@ -79,25 +113,30 @@ export interface Repository {
  */
 const MERGED = /^refs\/pull\/\d+\/merge$/;
 
+/**
+ * The branch that everything is merged into. A pull request for another branch is compared with that
+ * branch, and may be pointed at this one later without a new run: what it then brings to this branch was
+ * never compared with it. So nothing is left out for such a pull request.
+ */
+const MAIN = "main";
+
 const yes = (why: string): Decision => ({ answer: "yes", why });
 
 /**
- * Whether the jobs run. "no" is said of one thing only: the merge that GitHub made of a pull request, with no
- * file of the list among what it changes. Whatever else a run is, and whatever is not as expected, is "yes".
+ * Whether the jobs run. "no" is said of one thing only: the merge that GitHub made of a pull request for
+ * `main`, with no file of the list among what it changes. Whatever else a run is, and whatever is not as expected, is "yes".
  *
  * A list that does not have this file is no list, and ends the step: the tests that hold the list are in
  * the jobs that it would leave out.
  */
-export function decide(
-  run: Run,
-  repository: Repository,
-  list: readonly string[] = TESTED,
-): Decision {
+export function decide(run: Run, repository: Repository, list: readonly string[] = ALL): Decision {
   if (!tested(ITSELF, list)) throw new Error(`the list of what is tested does not have ${ITSELF}`);
   const event = run.GITHUB_EVENT_NAME ?? "";
   if (event !== "pull_request") return yes(`the run is not for a pull request (${event})`);
   if (!MERGED.test(run.GITHUB_REF ?? ""))
     return yes("the run is not for the merge of a pull request");
+  const into = run.GITHUB_BASE_REF ?? "";
+  if (into !== MAIN) return yes(`the pull request is for another branch than ${MAIN} (${into})`);
   const { id, parents } = repository.head();
   if (id !== run.GITHUB_SHA) return yes("another commit is checked out than the one of the run");
   const [base] = parents;

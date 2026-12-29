@@ -167,8 +167,11 @@ fn left_out_section(wrong: &[String]) -> Section {
             "A job with a gate has no `if:`, or `{CI_JOB}` fails for every commit that it does not run for. \
              Only a job that `{decider}` can leave out has one: it needs `{decider}`, its condition is \
              `{condition}`, and `{CI_JOB}` needs `{decider}` and reads the result as \
-             `NAME: ${{{{ {excuse} }}}}` (crates/xtask/src/ci_left_out.rs).",
+             `NAME: ${{{{ {excuse} }}}}`. `{decider}` says it in an output named as the job is, which is what \
+             its one step of that name says, and that step is `run: mise run {asking}` and nothing else \
+             (crates/xtask/src/ci_left_out.rs).",
             decider = ci_left_out::DECIDER,
+            asking = ci_left_out::asking("<job>"),
             condition = ci_left_out::condition("<job>").trim(),
             excuse = ci_left_out::excuse("<job>"),
         ),
@@ -498,9 +501,11 @@ mod tests {
         };
         let text = failure(&workflow, &["a"], &[]);
         assert!(text.contains("  a: does not need `changes`"), "{text}");
+        let read = format!("`NAME: ${{{{ {} }}}}`", ci_left_out::excuse("<job>"));
+        assert!(text.contains(&read), "{text}");
         assert!(
-            text.contains("`NAME: ${{ needs.changes.result == 'success' && needs.changes.outputs.<job> == 'no' && needs.<job>.result == 'skipped' && 'success' || needs.<job>.result }}`"),
-            "{text}"
+            read.contains("github.event_name == 'pull_request' && "),
+            "{read}"
         );
     }
 
