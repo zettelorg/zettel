@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { errorCode } from "@/api/errors";
+import { ownSpace } from "@/api/spaces";
 import type {
   Import,
   ImportId,
@@ -11,11 +12,9 @@ import type {
 } from "@/api/types";
 import { useMe } from "@/app/session";
 import { When } from "@/features/settings";
-import { atLeastLevel } from "@/features/sharing";
 import {
   asksToPublish,
   belowPage,
-  isOwnSpace,
   PagePicker,
   PublicConfirm,
   usePlace,
@@ -158,7 +157,7 @@ function Unlinked({ count, choice, onChoice }: UnlinkedProps) {
 function useOwnSpace(): ParentRef | null {
   const spaces = useSpaces();
   const me = useMe().user_id;
-  const own = spaces?.find((space) => isOwnSpace(space, me) && atLeastLevel(space.level, "edit"));
+  const own = spaces === undefined ? undefined : ownSpace(spaces, me);
   return own === undefined ? null : { in: "space", space_id: own.id };
 }
 

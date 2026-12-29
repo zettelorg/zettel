@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { settle } from "@/test/rest";
 
 import { aChild, aNode } from "./testing";
 import { addressOf, aPage, engineering, mine, openTree, P, row, rowNames } from "./view-testing";
@@ -51,7 +52,7 @@ describe("two moves that both change who can open a page", () => {
     const first = await screen.findByRole("alertdialog", { name: /^Move “Plan” to/ });
     replies[1]?.release(apiFailure("access_would_change"));
     await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     // The question on screen is still the first one, whatever was refused after it.
     expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/^Move “Plan” to/);
 
@@ -106,7 +107,7 @@ describe("a question about a move", () => {
     });
     replies[1]?.release(apiFailure("access_would_change"));
     await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
     expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
       "Move “Plan” to your private space?",
     );

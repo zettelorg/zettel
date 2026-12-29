@@ -54,6 +54,15 @@ export const hit = (node: unknown, more: object = {}) => ({
   ...more,
 });
 
+/** A door for answers: what a route holds at it goes on when the test opens it, and not after some time. */
+export function door() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open };
+}
+
 /** Answers every search of this page with `hits`, after `wait` milliseconds, and keeps what was asked. */
 export async function answer(page: Page, hits: (asked: unknown) => unknown[], wait = 0) {
   const asked: unknown[] = [];

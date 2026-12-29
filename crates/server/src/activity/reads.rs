@@ -268,9 +268,7 @@ mod tests {
             .count(key, Count::of("read_page").unwrap());
         let mut jobs = JoinSet::new();
         jobs.spawn(keep_token_reads(state.clone()));
-        while test_db.texts(COUNTS, &[]).await?.is_empty() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        zettel_test_support::until_found(&test_db, COUNTS).await?;
         assert!(jobs.try_join_next().is_none(), "it ended");
         state.shutdown().cancel();
         tokio::time::timeout(Duration::from_secs(5), jobs.join_next()).await?;

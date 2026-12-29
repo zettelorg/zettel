@@ -8,7 +8,7 @@ use zettel_api::{AccessLevel, PageServerMessage, VersionCause};
 use zettel_collab::{CloseReason, Generation, LogEntry, LogSeq, Note, Policy, StoredBody};
 use zettel_db::body::{Behind, Damage, Needs};
 use zettel_doc::engine::{ClientId, UnseenText};
-use zettel_test_support::{Browser, lines};
+use zettel_test_support::{Browser, lines, passes};
 
 use super::rig::{Rig, Tab, ms};
 use crate::collab::settle::load;
@@ -135,7 +135,7 @@ async fn a_page_with_many_clients_gets_a_new_document_when_nobody_is_there() -> 
     for client in 1..=4 {
         drop(type_as(&rig, client).await?);
     }
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    passes(Duration::from_secs(5)).await;
     page(&rig, 0, |page| {
         assert_eq!(page.generation, Generation::new(2));
         assert_eq!(
@@ -160,7 +160,7 @@ async fn a_page_that_starts_over_without_an_answer_finds_out() -> Result<()> {
     for client in 1..=4 {
         drop(type_as(&rig, client).await?);
     }
-    tokio::time::sleep(Duration::from_secs(5)).await;
+    passes(Duration::from_secs(5)).await;
     assert!(
         !rig.rooms().registry.has(rig.bodies[0]),
         "the old room goes on"
@@ -230,13 +230,13 @@ async fn a_new_server_finishes_what_the_last_one_has_left() -> Result<()> {
     ]);
     let next = rig.next_server();
     let _open = next.open(2, 2).await?;
-    tokio::time::sleep(ms(500)).await;
+    passes(ms(500)).await;
     page(&next, 0, |page| {
         assert_eq!(page.projections.len(), 1);
         assert_eq!((page.snapshot_at.seq.get(), page.revisions.len()), (1, 1));
     });
     assert!(next.rooms().registry.has(rig.bodies[1]));
-    tokio::time::sleep(Duration::from_secs(90)).await;
+    passes(Duration::from_secs(90)).await;
     page(&next, 1, |page| {
         assert!(page.notes.is_empty());
         assert_eq!(page.projections.last().unwrap().at.seq, page.last().seq);
@@ -282,7 +282,7 @@ async fn the_sweep_goes_on_after_a_page_that_fails() -> Result<()> {
     rig.store
         .owe(bodies.map(|body| Behind { body, needs }).to_vec());
     let next = rig.next_server();
-    tokio::time::sleep(ms(500)).await;
+    passes(ms(500)).await;
     assert_eq!(page(&next, 1, |page| page.projections.len()), 1);
     assert!(page(&next, 0, |page| page.damage.is_some()));
     Ok(())

@@ -8,6 +8,7 @@ import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
+import { settle } from "@/test/rest";
 
 import { aGroup, anaAs, family, findToast, queryToast } from "../test-data";
 import { ana, cy, design, path, serve, W, workspace_id } from "./groups-setup";
@@ -146,7 +147,7 @@ describe("who is in a group", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: "Ben" }));
     stale.resolve();
     // Give the old answer every chance to arrive.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
 
     expect(within(dialog).getByRole("checkbox", { name: "Ben" })).toBeChecked();
   });

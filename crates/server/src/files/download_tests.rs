@@ -3,8 +3,8 @@ use std::net::{IpAddr, Ipv6Addr};
 use anyhow::{Context as _, Result};
 use zettel_api::{AccessLevel, PublicLinkSecret, UserId};
 use zettel_db::{ClientInfo, SecretHash, SessionSecret};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, PublicWorld, World};
+use zettel_test_support::{TestDb, passes};
 
 use super::super::{Files, PATIENCE, TOTAL, VISITS};
 use super::*;
@@ -230,7 +230,7 @@ async fn thirty_people_open_a_page_with_sixty_pictures() -> Result<()> {
             .download(*person)
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        passes(Duration::from_millis(500)).await;
         anyhow::Ok(())
     });
     let began = Instant::now();

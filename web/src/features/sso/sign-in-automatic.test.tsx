@@ -7,6 +7,7 @@ import { keys } from "@/api/keys";
 import { markSignedOut } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { settle } from "@/test/rest";
 
 import { leaveForProvider, stopLeaving } from "./leave";
 import {
@@ -217,7 +218,7 @@ describe("going to the provider, decided once for a visit", () => {
     api.mock({ [METHODS]: () => methods({ redirect_to: "oidc" }) });
     await queryClient.invalidateQueries({ queryKey: keys.signInMethods });
     await waitFor(() => expect(api.calls(METHODS)).toHaveLength(2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
 
     expect(api.calls(START)).toEqual([]);
     expect(await providerButton()).toBeEnabled();

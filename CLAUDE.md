@@ -85,7 +85,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
   (content, files and links on those), `TagWorld`, `ImportWorld`, and what tests of several crates share: the
-  client of an event socket, a shell for `ztl`, a browser's cookies. It uses `sqlx` directly.
+  client of an event socket, a shell for `ztl`, a browser's cookies, and how a test waits: for a thing with
+  `until`, on a stopped clock with `passes`, in the middle of a statement at a door (`docs/testing.md`), and
+  never for an amount of time (`ratchet:waits`). It uses `sqlx` directly.
 - `crates/e2e` (`zettel-e2e`): tests only. It starts the real programs and drives them from outside, and
   knows nothing of what they are made of but `zettel-api` and `zettel-ops`. No app crate depends on it.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
@@ -117,6 +119,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `test:restore`                                                          | a backup of a busy server, put back and tested |
 | `bench:ui`                                                              | how long a person waits in a large workspace   |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
+| `ratchet:waits`                                                         | no test waits a fixed time (docs/testing.md)   |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `gen:icons`                                                             | every file of the icon, from its one drawing   |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
@@ -307,6 +310,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
+- **The quick note** (`features/capture`, `/capture`) is shown without the shell, and loads nothing of the editor or of another feature:
+  eslint refuses the import, and `web/scripts/bundle-size.ts` has its cap. Only `lib/desktop.ts` names what the desktop app puts into the
+  window (`zettelDesktop`).
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request

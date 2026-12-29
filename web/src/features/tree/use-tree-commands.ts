@@ -2,6 +2,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
+import { pagePath, pageRef } from "@/api/page-ref";
 import type { ParentRef } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { showToast } from "@/ui";
@@ -10,7 +11,6 @@ import type { TreeActions } from "./actions";
 import type { Drop } from "./drop-target";
 import { parentKey } from "./model";
 import { leftOutOfCopy } from "./names";
-import { pagePath, pageRef } from "./page-ref";
 import type { MenuEvents } from "./row-menu";
 import { placeIn, type ItemRow, type PageRow } from "./rows";
 import type { RowEvents } from "./sidebar-rows";
