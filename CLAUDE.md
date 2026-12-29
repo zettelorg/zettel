@@ -203,14 +203,15 @@ mise, run `mise x -- lefthook install` once.
   names the tools of mise that it needs.
 - `test:rust`, `test:ui` and `test:e2e` are shared between jobs: `ZETTEL_SHARD=1/3` runs the second third. More or fewer jobs
   are more or fewer numbers in `matrix.part`.
-- The packages of the desktop app for a release are built by `desktop-release.yaml`, which the end of `ci.yaml` starts and which
+- The packages of the desktop app for a release are built by `desktop-release.yaml`, which the end of `ci.yaml` for `main` starts and which
   is always the file of `main`. Its job for macOS has Apple's secrets: `scripts/ci/desktop-release.sh verify` decides before it
-  whether a tag is a release whose commit is in `main`, and nothing that a tag or a pull request brings may run before that.
+  whether the commit is the one that made a release on `main`, with the gates of `main` passed, and nothing that a tag or a pull request
+  brings may run before that.
 - `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
 - No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.
-- A release is the merge of the pull request that release-please keeps (`release-please.yaml`, which has a secret as `desktop-release.yaml` has: both are in the
-  environment `release`, for `main` alone). It writes `CHANGELOG.md` and `.release-please-manifest.json`: never edit either. The version and the sections come
+- A release is the merge of the pull request that release-please keeps (`release-please.yaml`, which has a secret in the environment `release`, as
+  `desktop-release.yaml` has Apple's in the environment `signing`: each for `main` alone, and no job names both). It writes `CHANGELOG.md` and `.release-please-manifest.json`: never edit either. The version and the sections come
   from the commit subjects on `main`, by `release-please-config.json`, which is also where `pr:title` reads its types.
 
 ## Writing in a workspace
