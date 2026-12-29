@@ -38,3 +38,11 @@ export function fitted(text: string, max: number): { text: string; cut: number }
   if (characters.length <= max) return { text, cut: 0 };
   return { text: characters.slice(0, max).join(""), cut: characters.length - max };
 }
+
+/**
+ * `text` as the title of a page that is made with it: on one line, without the white space around
+ * it, and no longer than a title may be.
+ */
+export function asPageTitle(text: string): string {
+  return fitted(onOneLine(text).trim(), PAGE_TITLE_MAX).text;
+}

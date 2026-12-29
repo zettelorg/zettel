@@ -1,5 +1,5 @@
-import { parseId } from "@/api/boundary";
-import type { PageId, PageNode } from "@/api/types";
+import { parseId } from "./boundary";
+import type { PageId, PageNode } from "./types";
 
 /** How much of a title an address shows. */
 const LONGEST_SLUG = 60;

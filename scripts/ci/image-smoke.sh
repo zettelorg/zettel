@@ -44,12 +44,18 @@ health=$(fetch "$run" "http://${server}:8080/api/health")
 index=$(fetch "$run" "http://${server}:8080/")
 grep --quiet --ignore-case '<!doctype html' <<<"$index" || fail "/ did not serve the embedded web UI"
 
-script=$(grep --only-matching --max-count=1 '/assets/[^"]*\.js' <<<"$index") ||
+# The page names its entry, which is a few bytes that import the rest, and the file with the rest. What is
+# smaller than a packet is sent as it is, so one of them has to come compressed, and not each.
+scripts=$(grep --only-matching '/assets/[^"]*\.js' <<<"$index") ||
   fail "/ names no script under /assets/"
-headers=$(docker exec "${run}-pg" wget --server-response --output-document /dev/null \
-  --header 'Accept-Encoding: br' "http://${server}:8080${script}" 2>&1)
-grep --quiet --ignore-case 'content-encoding: br' <<<"$headers" ||
-  fail "${script} was not compressed: ${headers}"
+compressed=""
+for script in $scripts; do
+  headers=$(docker exec "${run}-pg" wget --server-response --output-document /dev/null \
+    --header 'Accept-Encoding: br' "http://${server}:8080${script}" 2>&1) ||
+    fail "${script} was not served: ${headers}"
+  if grep --quiet --ignore-case 'content-encoding: br' <<<"$headers"; then compressed=$script; fi
+done
+[[ -n "$compressed" ]] || fail "no script of / was compressed: ${scripts//$'\n'/ }"
 
 # says NAME TEXT: the log of this server says so, in one line and not again and again.
 says() {

@@ -13,6 +13,8 @@ const BOUNDARY = "src/api/boundary.ts";
 const CLIENT = "src/api/client.ts";
 /** The one module that may import the generated files, to re-export them. */
 const BARREL = "src/api/types.ts";
+/** The one module that may name what the desktop app puts into the window. */
+const DESKTOP = "src/lib/desktop.ts";
 
 const USE_API_CLIENT = `Talk to the server through ${CLIENT} only.`;
 const networkApis = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"];
@@ -139,6 +141,15 @@ const appInternals = {
   message: "Of the app, a feature may import only session, sidebar-slot and topbar-slot.",
 };
 /**
+ * The quick note is there at once, in a small window: the bundle check holds how little it loads,
+ * and this says which import would break that.
+ * @type {ImportBan}
+ */
+const heavyCode = {
+  regex: "^@/(?:editor|features)(?:/|$)",
+  message: "The quick note loads neither the editor nor another feature: use lib, ui and api.",
+};
+/**
  * A relative import that leaves the feature, in a file `depth` folders below `src/features/`.
  * @param {number} depth
  * @returns {ImportBan}
@@ -157,6 +168,15 @@ const brands = {
   selector:
     ":matches(Identifier[name='__brand'], Literal[value='__brand'], TemplateElement[value.cooked='__brand'])",
   message: `Get ids from a response, or from parseId in ${BOUNDARY}.`,
+};
+/**
+ * What the desktop app puts into the window, by any way of naming it. One module reads it, so that
+ * whatever the app gives a page is used in one place.
+ */
+const desktopName = {
+  selector:
+    ":matches(Identifier[name='zettelDesktop'], Literal[value='zettelDesktop'], TemplateElement[value.cooked='zettelDesktop'])",
+  message: `Ask ${DESKTOP} whether the desktop app is around the page.`,
 };
 /** The code of a screen, fetched so that no test can wait for it when it ends. */
 const unwatchedCode = {
@@ -197,8 +217,9 @@ const restrict = (imports, syntax) => ({
  */
 const everywhereBut = (...exceptions) => everywhere.filter((ban) => !exceptions.includes(ban));
 
-const claims = [typePredicates, brands];
+const claims = [typePredicates, brands, desktopName];
 const aboveApi = noImportsOf("ui", "editor", "features", "app");
+const belowUi = noImportsOf("ui", "api", "editor", "features", "app");
 /**
  * On any object, so that `const w = window` changes nothing.
  * @param {string[]} names
@@ -256,7 +277,7 @@ export default defineConfig(
           ],
         },
       ],
-      ...restrictSyntax(brands),
+      ...restrictSyntax(brands, desktopName),
     },
   },
   {
@@ -274,7 +295,12 @@ export default defineConfig(
   },
   {
     files: ["src/lib/**"],
-    rules: restrict([...everywhere, noImportsOf("ui", "api", "editor", "features", "app")], claims),
+    rules: restrict([...everywhere, belowUi], claims),
+  },
+  {
+    // It alone names what the desktop app puts into the window, and its test plays the app.
+    files: [DESKTOP, "src/lib/desktop.test.ts"],
+    rules: restrict([...everywhere, belowUi], [typePredicates, brands]),
   },
   {
     files: ["src/ui/**"],
@@ -301,14 +327,21 @@ export default defineConfig(
     rules: restrict([...everywhere, appInternals, climbing(depth)], claims),
   })),
   {
+    files: ["src/features/capture/*"],
+    rules: restrict([...everywhere, appInternals, climbing(1), heavyCode], claims),
+  },
+  {
     // Where the code of each screen is fetched.
-    files: ["src/app/routes.tsx"],
+    files: ["src/app/code.ts", "src/app/routes.tsx"],
     rules: restrict(everywhere, [...claims, unwatchedCode]),
   },
   {
     files: [CLIENT],
     rules: {
-      ...restrict([...everywhereBut(networkImports, responseBodyImports), aboveApi], [brands]),
+      ...restrict(
+        [...everywhereBut(networkImports, responseBodyImports), aboveApi],
+        [brands, desktopName],
+      ),
       "no-restricted-globals": "off",
       // `navigator.sendBeacon` has no global form to use instead.
       ...restrictProperties(networkApis),
@@ -321,7 +354,7 @@ export default defineConfig(
   {
     files: [BOUNDARY],
     rules: {
-      ...restrict([...everywhereBut(networkImports), aboveApi], []),
+      ...restrict([...everywhereBut(networkImports), aboveApi], [desktopName]),
       "@typescript-eslint/consistent-type-assertions": [
         "error",
         { assertionStyle: "as", objectLiteralTypeAssertions: "never" },

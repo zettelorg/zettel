@@ -1,16 +1,14 @@
 import type { Me, WorkspaceSummary } from "@/api/types";
 import { onErase } from "@/lib/erasers";
 import { isInstalled } from "@/lib/installed";
+import { lastWorkspace, rememberWorkspace } from "@/lib/last-workspace";
 import { LocalPath } from "@/lib/local-path";
 import { readStored, writeStored } from "@/lib/storage";
 
-const lastWorkspace = "last-workspace";
 const lastPlace = "last-place";
 
 /** Makes `/` lead to this workspace from now on. */
-export function rememberWorkspace({ slug }: WorkspaceSummary): void {
-  writeStored(lastWorkspace, slug);
-}
+export { rememberWorkspace };
 
 /**
  * Whether the shell has shown a screen since this window was opened. Until then `/` is what the
@@ -37,8 +35,7 @@ export function rememberPlace(href: string): void {
 
 /** The workspace used last if the person is still in it, else their first one, if they have any. */
 export function homeWorkspace({ workspaces }: Me): WorkspaceSummary | undefined {
-  const last = readStored(lastWorkspace);
-  return workspaces.find(({ slug }) => slug === last) ?? workspaces[0];
+  return lastWorkspace(workspaces);
 }
 
 /**
