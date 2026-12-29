@@ -9,6 +9,7 @@ also built and started on `macos-15` and `windows-2025`, for `main` and for a pu
 | `pr-title.yaml`        | the pull request title is a Conventional Commit (`pr:title`)              | yes      |
 | `release-please.yaml`  | keeps the pull request of the next release, and tags it when it is merged | no       |
 | `desktop-release.yaml` | after the gates of `main`, for the commit of a release: the desktop app   | no       |
+| `cli-release.yaml`     | the same for the command line, `ztl`                                      | no       |
 
 `ci.yaml` runs for every pull request, for a push to `main`, for the tag of a release, and when somebody starts it by hand.
 A new push to a pull request ends the run of the one before it. Each push to `main` keeps its own.
@@ -30,6 +31,7 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30   | the same     |
 | `operate`        | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20           | the same     |
 | `desktop-server` | after `image`: `test:desktop:server`, the desktop app against that image                                                                   | 1:30           | the same     |
+| `cli`            | `build:cli`: packs `ztl` for Linux as a release does, and starts it                                                                        | 3:40           | the same     |
 | `ci`             | fails unless every job above succeeded, or was rightly left out: the one required status check                                             | 0:05           | the same     |
 | `publish`        | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry                                                   | —              | —            |
 | `layers`         | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it                                            | 10:00          | 6:30         |
@@ -193,6 +195,16 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    bytes, so **delete every package of the desktop app from the release first**, and their checksums.
    A file on the release that is named like a package of the desktop app and that the run did not build is left there,
    and the run says so in a warning: somebody put it there, and somebody has to look at it.
+
+6. **The command line**, `ztl`, follows in the same way, by `cli-release.yaml`: for Linux and macOS, each for processors of Intel's
+   kind and of ARM's, with a checksum beside each ([ztl.md](ztl.md#1-install) has their names). The files are on the release and
+   nowhere in the repository. It is a workflow of its own, so neither waits for the other, and it has no secret: `ztl` is not
+   signed. It begins with the same `verify`, and puts its files there by the same rules as the desktop app.
+   If one system fails, as when GitHub has no Mac, the others are put on the release all the same and the run is red.
+   **Re-run failed jobs** adds what is missing, within three days. After that, delete the packages of `ztl` from the release and
+   start it by hand: **Actions → Command line release → Run workflow**, on `main`, with the tag. A release up to 0.2.0
+   cannot get `ztl` that way, because its commit has no `build:cli`.
+   Pull requests and `main` build `ztl` for Linux only, so a fault that only macOS has shows at the release.
 
 For another version than the one it proposes, put `Release-As: 1.0.0` into the body of a commit on `main`. To see
 what the next release would have without waiting for a push, start the workflow by hand: **Actions → Release Please →

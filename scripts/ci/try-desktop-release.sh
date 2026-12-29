@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `mise run test:desktop:release`: tries scripts/ci/desktop-release.sh, the door between a release and the
-# job that signs the desktop app, with a repository and a GitHub that exist only as long as this runs. The
+# jobs that build the desktop app, sign it and build `ztl`, with a repository and a GitHub that exist only as long as this runs. The
 # GitHub is a program called `gh` that answers from files. It answers with everything it knows, also what
 # was not asked for, so that it is the script that has to pick the one line that counts.
 set -euo pipefail
@@ -385,7 +385,7 @@ agrees() {
   (cd "$1" && sha256sum --check --strict --quiet "$2")
 }
 attached() {
-  github env TAG="$1" bash "$script" attach "$2"
+  github env TAG="$1" bash "$script" attach desktop "$2"
 }
 
 released 5.0.0
@@ -443,7 +443,7 @@ expect "and the other with its own" 0 "" agrees "$state/releases/5.4.0" "$deb.sh
 released 5.5.0
 fifth=$(built 5.5.0 "the build")
 expect "an upload that ends after one file" 1 "HTTP 502" \
-  github env GH_UPLOAD_ENDS_AFTER=1 TAG=5.5.0 bash "$script" attach "$fifth"
+  github env GH_UPLOAD_ENDS_AFTER=1 TAG=5.5.0 bash "$script" attach desktop "$fifth"
 expect "after which the run once more" 0 "has the 2 packages" attached 5.5.0 "$fifth"
 expect "leaves each package with its checksum" 0 "" agrees "$state/releases/5.5.0" "zettel-desktop-5.5.0-linux-amd64.deb.sha256"
 
@@ -493,6 +493,33 @@ expect "a release that is no version" 1 "is not the tag of a release" attached 0
 expect "after all of which the release has nothing" 0 "" test -z "$(ls "$state/releases/6.0.0")"
 mkdir "$work/empty"
 expect "no packages at all" 1 "there are no packages" attached 6.0.0 "$work/empty"
+
+# `ztl` goes on a release by the same rules, under its own name, and neither of the two minds the other.
+attached_ztl() {
+  github env TAG="$1" bash "$script" attach ztl "$2"
+}
+released 7.0.0
+desktop=$(built 7.0.0 "the build")
+ztl="$work/ztl"
+mkdir "$ztl"
+linux="ztl-7.0.0-linux-x86_64.tar.gz"
+mac="ztl-7.0.0-mac-arm64.tar.gz"
+echo "for Linux" >"$ztl/$linux"
+(cd "$ztl" && sha256sum "$linux" >"$linux.sha256")
+expect "ztl beside a release without the desktop app" 0 "has the 1 packages of ztl" attached_ztl 7.0.0 "$ztl"
+said=$(attached 7.0.0 "$desktop" 2>&1)
+expect "the desktop app beside ztl, of which nothing is said" 1 "" grep --quiet "which this run did not build" <<<"$said"
+expect "and it is there" 0 "zettel-desktop-7.0.0-linux-amd64.deb" ls "$state/releases/7.0.0"
+# The Mac came later than the rest: the run once more has both, and leaves the one that is there.
+echo "for macOS" >"$ztl/$mac"
+(cd "$ztl" && sha256sum "$mac" >"$mac.sha256")
+: >"$state/uploads"
+expect "ztl once more, with a system that was missing" 0 "has the 2 packages of ztl" attached_ztl 7.0.0 "$ztl"
+expect "of which only the new one is put there" 0 "plain ${mac} ${mac}.sha256" cat "$state/uploads"
+expect "a package of ztl as one of the desktop app" 1 "is not a package of 7.0.0" attached 7.0.0 "$ztl"
+expect "a package of the desktop app as one of ztl" 1 "is not a package of 7.0.0" attached_ztl 7.0.0 "$desktop"
+expect "a package of something else" 1 "is nothing that is put on a release" \
+  github env TAG=7.0.0 bash "$script" attach server "$ztl"
 
 if [[ "$failed" -ne 0 ]]; then
   exit 1
