@@ -110,7 +110,10 @@ macro_rules! said_columns {
 pub(crate) use said_columns;
 
 /// Who wrote in a thread of a page before one of its comments, as it is under the lock: at most as many as
-/// a thread has comments. The comments of a thread are in the order of their ids.
+/// a thread has comments. The comments of a thread are in the order of their ids, which the one function that
+/// writes a comment holds (`add` in `write.rs`). So for a comment that was just written these are all who
+/// wrote in the thread, and for an older one that is changed those who wrote before it, and nobody who
+/// answered it.
 pub(crate) async fn writers_before(
     tx: &mut WorkspaceTx,
     page: &LivePage,

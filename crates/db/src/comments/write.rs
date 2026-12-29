@@ -25,7 +25,7 @@ use crate::codec::decode;
 use crate::inbox::{Gone, forget};
 use crate::tree::{LivePage, announce_changed};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, PageAccess, Refusal, Scope, WorkspaceAudit};
+use crate::{Clock, Db, DbError, PageAccess, Refusal, Scope, WorkspaceAudit};
 
 const TOO_MANY_THREADS: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
@@ -157,13 +157,33 @@ async fn remove_thread(
     one_row(&gone)
 }
 
-/// Writes down a new comment of the caller, with the program that they came by.
+/// Writes down a new comment of the caller in a thread, with the program that they came by, and returns its
+/// id. The only statement that makes a comment, and the only place that makes the id of one.
+///
+/// **Within a thread a later comment has the greater id.** The order in which a thread is shown is that of
+/// its ids, and so is who wrote before a comment, by which people are told of it. The id is made here, under
+/// the lock of the workspace, after the newest one that the thread has at this moment
+/// ([`CommentId::after`]): a clock that is behind what is stored changes neither.
 async fn add(
     tx: &mut WorkspaceTx,
     page: &LivePage,
-    (thread, comment): (ThreadId, CommentId),
+    thread: ThreadId,
     body: &str,
-) -> Result<(), DbError> {
+    clock: Clock,
+) -> Result<CommentId, DbError> {
+    page.belongs_to(tx)?;
+    let newest: Option<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT c.id FROM comments c WHERE ",
+        said_in!("c", "$2", "$3"),
+        " ORDER BY c.id DESC LIMIT 1",
+    ))
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.page_id().0)
+    .bind(thread.0)
+    .fetch_optional(tx.conn())
+    .await?;
+    let comment = CommentId::after(newest.map(CommentId), clock.now())
+        .ok_or_else(|| DbError::Internal(anyhow!("no id is left after the newest of a thread")))?;
     let through = tx.scope().through();
     sqlx::query(
         "INSERT INTO comments (workspace_id, id, page_id, thread_id, author_id, via, token_name, body)
@@ -180,7 +200,7 @@ async fn add(
     .bind(body)
     .execute(tx.conn())
     .await?;
-    Ok(())
+    Ok(comment)
 }
 
 fn vanished() -> DbError {
@@ -268,7 +288,7 @@ impl Db {
         let anchor = match new.target {
             ThreadTarget::Page => ThreadAnchor::Page,
         };
-        let (thread, comment) = (ThreadId::generate(), CommentId::generate());
+        let thread = ThreadId::generate();
         sqlx::query(
             "INSERT INTO comment_threads (workspace_id, id, page_id, anchor, created_by)
              VALUES ($1, $2, $3, $4, $5)",
@@ -280,7 +300,7 @@ impl Db {
         .bind(scope.user_id().0)
         .execute(tx.conn())
         .await?;
-        add(&mut tx, &live, (thread, comment), &body).await?;
+        let comment = add(&mut tx, &live, thread, &body, self.clock).await?;
         let says = &new.text;
         let wrote = Written::Said { says };
         let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
@@ -323,8 +343,7 @@ impl Db {
             ThreadState::Resolved => return Err(RESOLVED.into()),
         }
         room(comments, WIRE_LIMITS.thread_comments, TOO_MANY_COMMENTS)?;
-        let comment = CommentId::generate();
-        add(&mut tx, &live, (thread, comment), &body).await?;
+        let comment = add(&mut tx, &live, thread, &body, self.clock).await?;
         let wrote = Written::Said { says };
         let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         let new = NewComment::Answer;

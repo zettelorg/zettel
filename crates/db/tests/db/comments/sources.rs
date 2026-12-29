@@ -65,3 +65,24 @@ fn what_changes_a_thread_or_a_comment_names_it_by_its_page() -> Result<()> {
     assert_eq!(statements, 4, "each of them was looked at");
     Ok(())
 }
+
+/// **Within a thread a later comment has the greater id.** One function writes a comment, and makes its id
+/// after the newest of its thread, which it reads under the lock. Nobody else here makes the id of a comment.
+#[test]
+fn one_function_writes_a_comment_and_makes_its_id() -> Result<()> {
+    let (mut writers, mut makers) = (Vec::new(), Vec::new());
+    for (name, code) in sources()? {
+        assert!(!code.contains("CommentId::generate"), "{name}");
+        writers.extend(std::iter::repeat_n(
+            name.clone(),
+            code.matches("INTO comments").count(),
+        ));
+        makers.extend(std::iter::repeat_n(
+            name,
+            code.matches("CommentId::after(").count(),
+        ));
+    }
+    assert_eq!(writers, ["comments/write.rs"]);
+    assert_eq!(makers, ["comments/write.rs"]);
+    Ok(())
+}

@@ -12,6 +12,7 @@ pub mod assistant;
 mod audit;
 pub mod body;
 mod cleanup;
+mod clock;
 mod codec;
 pub mod comments;
 mod connect;
@@ -46,6 +47,7 @@ mod write;
 
 pub use access::{PageList, ReadableLists, Standing, Visit};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
+pub use clock::Clock;
 pub use connect::{connect_and_migrate, connect_to_change, connect_to_inspect};
 pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
@@ -111,6 +113,8 @@ pub struct Db {
     public_links: PublicLinksSwitch,
     told: Told,
     new_workspaces: NewWorkspaceRules,
+    /// What time it is for the ids of comments.
+    clock: Clock,
     /// Running commits, and what is written after an answer. They finish even if the request that
     /// started them does not.
     commits: TaskTracker,
@@ -141,6 +145,7 @@ impl Db {
             public_links: PublicLinksSwitch::On,
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
+            clock: Clock::default(),
             commits: TaskTracker::new(),
         }
     }
@@ -152,6 +157,12 @@ impl Db {
             public_links,
             ..self
         }
+    }
+
+    /// The same handle for a server whose clock says something else.
+    #[must_use]
+    pub fn with_clock(self, clock: Clock) -> Self {
+        Self { clock, ..self }
     }
 
     /// Asks the database to answer a trivial query. It can take as long as
