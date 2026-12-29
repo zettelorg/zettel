@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { visitUnopened } from "./public-links-shown.ts";
-import { timeOf } from "./support/timing.ts";
+import { HELD_AT_MOST, longestHold, timeOf, watchHolds } from "./support/timing.ts";
 
 /**
  * Code on the page that somebody without an account reads by a public link. Some code keeps a grammar
@@ -36,24 +36,17 @@ const MARKDOWN = [
 ].join("\n\n");
 
 /** How long a press may take to be answered, in milliseconds, while a worker reads slow code. */
-const ANSWERED_WITHIN = 1_000;
+const ANSWERED_WITHIN = HELD_AT_MOST;
 
 /**
- * Run in the page, as text. From now on it knows the longest time in which the page's thread did
- * nothing that was asked of it, and at every press which code had its colours and how large each
- * block of code was.
+ * Run in the page, as text. From now on it knows at every press which code had its colours, and how
+ * large each block of code was.
  */
 const WATCH = `
   (() => {
     const codes = () => [...document.querySelectorAll("main pre")];
-    const watched = { longest: 0, presses: [] };
+    const watched = { presses: [] };
     window.watched = watched;
-    let last = performance.now();
-    setInterval(() => {
-      const now = performance.now();
-      watched.longest = Math.max(watched.longest, now - last);
-      last = now;
-    }, 10);
     addEventListener("click", () => {
       watched.presses.push(codes().map((code) => code.querySelector("[class^=tok-]") !== null));
     }, { capture: true });
@@ -84,6 +77,7 @@ export function reads(): void {
     // The first has its colours: the worker has the slow ones now.
     await expect(codes.first().locator(".tok-keyword")).toHaveText("let");
     await theirs.evaluate(WATCH);
+    await watchHolds(theirs);
 
     const twist = text.getByRole("button", { name: "Show what is below" });
     const waited = await timeOf(theirs, {
@@ -105,13 +99,14 @@ export function reads(): void {
     // The code of too many pieces had its turn before the last, and is as it was typed.
     await expect(codes.nth(SLOW + 1)).toHaveText(MANY);
     await expect(codes.nth(SLOW + 1).locator("span")).toHaveCount(0);
-    const watched = await theirs.evaluate<{ longest: number; sizes: number[][] }>("window.watched");
+    const held = await longestHold(theirs);
+    const watched = await theirs.evaluate<{ sizes: number[][] }>("window.watched");
     console.log(
       `a press was answered in ${waited.toFixed(0)} ms, and the page was never held longer than ` +
-        `${watched.longest.toFixed(0)} ms`,
+        `${held.toFixed(0)} ms`,
     );
     // In all that time the page's thread was never held for long.
-    expect(watched.longest).toBeLessThan(ANSWERED_WITHIN);
+    expect(held).toBeLessThan(HELD_AT_MOST);
     // Colours move nothing: each block of code is as large as it was plain.
     expect(await theirs.evaluate("window.sizes()")).toEqual(watched.sizes);
     // The page itself never had the grammars. They are in the file of a worker. On a slow machine
