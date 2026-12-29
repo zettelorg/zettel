@@ -1,15 +1,21 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
+import type { HTML_HEIGHT as SHOWN_HEIGHT } from "@/ui/shown/html/height";
+
 import { blockAttributes, choiceAttribute, numberAttribute, textAttribute } from "./attributes";
 
-/** How high an HTML block can be made, in pixels. */
-export const HTML_HEIGHT = { min: 40, max: 2000 };
+/**
+ * How high an HTML block can be made, in pixels. What shows one has the same numbers, and `tsc`
+ * fails when the two differ. They are written here once more because the editor itself would
+ * otherwise share a file with what is fetched for such a block alone.
+ */
+export const HTML_HEIGHT: typeof SHOWN_HEIGHT = { min: 40, max: 2000 };
 
 /** What the language and the `view` of an HTML block are: code that is shown as what it makes. */
 export const AS_HTML = "html";
 
-/** The language of code that is shown as the diagram it describes. */
-export const MERMAID = "mermaid";
+/** The language of code that is shown as the diagram it describes: one word for whoever draws one. */
+export { MERMAID } from "@/ui/shown/diagram/language";
 
 /**
  * A node of its own, because its text carries no marks. Not Tiptap's code block, whose shortcuts

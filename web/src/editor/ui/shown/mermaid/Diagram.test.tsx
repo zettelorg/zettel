@@ -2,13 +2,12 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { drawingOf, mistakeIn } from "@/test/diagrams";
+import { inert } from "@/ui/shown/diagram";
 import { setThemePreference } from "@/ui/theme";
 
 import { caretAt, closePagesAfterEach, typeText } from "../../testing";
 import { isSourceShown, mermaid, openShown } from "../testing";
-import { draw } from "./draw";
-import { inert } from "./inert";
-import { mistakeOf } from "./library";
 
 closePagesAfterEach();
 
@@ -75,13 +74,12 @@ describe("a diagram", () => {
 
 describe("what a source could smuggle in", () => {
   it("is not in the picture, whatever the source asks for", async () => {
-    const drawn = await draw(
+    const drawn = await drawingOf(
       `%%{init: {"securityLevel": "loose", "themeCSS": "@import url(https://evil.example)"}}%%
 flowchart LR
 A["<img src=x onerror=alert(1)>"] --> B["<script>alert(1)</script>"]
 click A call alert()
 click B href "javascript:alert(1)"`,
-      "light",
     );
     const svg = new DOMParser().parseFromString(drawn.svg, "image/svg+xml");
     expect(svg.querySelectorAll("script, foreignObject, image, style, parsererror")).toHaveLength(
@@ -96,11 +94,10 @@ click B href "javascript:alert(1)"`,
   });
 
   it("names no other site, shown or copied: no picture to fetch and no link to follow", async () => {
-    const drawn = await draw(
+    const drawn = await drawingOf(
       `flowchart LR
 A@{ img: "https://evil.example/a.png", label: "A" } --> B[there]
 click B href "https://evil.example/b" _blank`,
-      "light",
     );
     expect(drawn.svg).not.toMatch(/evil|target=/);
     expect(drawn.svg).toMatch(/^<svg /);
@@ -128,15 +125,35 @@ click B href "https://evil.example/b" _blank`,
     expect(() => inert("<svg><a></svg>")).toThrow();
   });
 
+  // By hand, since the library writes none of it today: what holds is not that it never will.
+  it("has nothing in it that runs or holds another document, whatever the library writes", () => {
+    const made = inert(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)">
+<script>alert(2)</script><script href="data:text/javascript,alert(3)"/>
+<g onclick="alert(4)" ONMOUSEOVER="alert(5)"><text id="kept">stays</text></g>
+<foreignObject width="10" height="10"><body xmlns="http://www.w3.org/1999/xhtml"><iframe src="/"></iframe><p id="inside">in</p></body></foreignObject>
+<iframe xmlns="http://www.w3.org/1999/xhtml" srcdoc="x"></iframe><object xmlns="http://www.w3.org/1999/xhtml" data="/"></object>
+<embed xmlns="http://www.w3.org/1999/xhtml" type="image/svg+xml"></embed>
+<a id="link"><animate attributeName="href" to="javascript:alert(6)"/><set attributeName="xlink:href" to="javascript:alert(7)"/><text>go</text></a>
+<rect id="moves"><animate attributeName="opacity" from="0" to="1" dur="1s"/></rect></svg>`,
+    );
+    expect(made).not.toMatch(/alert|script|foreignObject|iframe|object|embed|srcdoc/i);
+    const kept = new DOMParser().parseFromString(made, "image/svg+xml");
+    for (const element of kept.querySelectorAll("*")) {
+      for (const { name } of element.attributes) expect(name).not.toMatch(/^on/i);
+    }
+    // What only draws stays: the text, the link without its address, and what moves no address.
+    expect(kept.querySelector("#kept")?.textContent).toBe("stays");
+    expect(kept.querySelector("#inside")).toBeNull();
+    expect(kept.querySelector("#link")?.children).toHaveLength(1);
+    expect(kept.querySelector("#moves animate")?.getAttribute("attributeName")).toBe("opacity");
+  });
+
   it.each([
     ["not a diagram", /first line does not name a kind/],
     ["sequenceDiagram\nAna->>Bob Hi", /^Line 2: Expected a message text/],
   ])("%s is a mistake of the source", async (source, words) => {
-    const mistake = await draw(source, "light").then(() => null, mistakeOf);
-    expect(mistake?.is === "source" && mistake.words).toMatch(words);
-  });
-
-  it("another failure is none of the source", async () => {
-    expect(await mistakeOf(new TypeError("Failed to fetch"))).toEqual({ is: "lost" });
+    const mistake = await mistakeIn(source);
+    expect(mistake.is === "source" && mistake.words).toMatch(words);
   });
 });

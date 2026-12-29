@@ -1,115 +1,15 @@
 /* Blocks that show what their code makes, in the design "Still": the box of a code block, with a
    ground of its own for the picture. */
 @layer components {
-  /* It stays in sight for as long as anything of the block is: what stands below can look like
-     anything, and this says what it is. */
-  .blk-shown-head {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.375rem 0.5rem 0.375rem 0.75rem;
-    border-radius: var(--radius-md);
-    background: var(--sunken);
-    font-family: var(--font-ui);
-    color: var(--ink-muted);
-  }
-
-  .blk-shown-note {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 0.75rem;
-    margin: 0;
-    padding: 0.25rem 0.875rem 0.875rem;
-    font-family: var(--font-ui);
-    font-size: 0.875rem;
-    line-height: 1.5;
-    color: var(--ink-muted);
-  }
-
   .blk-diagram-mistake {
     color: var(--danger);
     overflow-wrap: anywhere;
   }
 
-  /* HTML. A source that says nothing of colours stands on white, in both themes. One that says it can
-     be dark has the ground of the page then: the browser gives white to a frame only where the two
-     differ. */
-  .blk-html-stage {
-    position: relative;
-    margin-inline: 0.375rem;
-  }
-
-  /* Never as high as the window: the page around it stays in sight, and it scrolls in itself. */
-  .blk-html-room {
-    position: relative;
-    max-block-size: 70vh;
-    overflow: hidden;
-    border-radius: var(--radius-sm);
-    background: var(--canvas);
-  }
-
+  /* HTML. The frame and what is around it have their rules where they are made, in
+     `ui/shown/html/html.css`. Here is what only the editor has: the handle that changes the height. */
   .blk-code:not(:has(.blk-html-resize)) .blk-html-stage {
     margin-block-end: 0.375rem;
-  }
-
-  .blk-html-frame {
-    position: absolute;
-    inset: 0;
-    display: block;
-    inline-size: 100%;
-    block-size: 100%;
-    border: 0;
-  }
-
-  /* A new frame is drawn behind the one that is shown. */
-  .blk-html-frame:not(:last-child) {
-    z-index: 1;
-  }
-
-  /* The pointer has to stay with the handle, and would be lost to the frame. */
-  .blk-html-stage[data-dragged] .blk-html-frame {
-    pointer-events: none;
-  }
-
-  /* The way in. */
-  .blk-html-enter {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    display: grid;
-    place-items: end center;
-    inline-size: 100%;
-    padding: 0.5rem;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    cursor: pointer;
-  }
-
-  .blk-html-enter > span {
-    padding: 0.125rem 0.625rem;
-    border-radius: 1rem;
-    background: var(--ink);
-    color: var(--canvas);
-    font-family: var(--font-ui);
-    font-size: 0.75rem;
-    line-height: 1.5;
-    opacity: 0;
-    transition: opacity var(--dur-fast) var(--easing);
-  }
-
-  .blk-html-enter:hover > span,
-  .blk-html-enter:focus-visible > span {
-    opacity: 1;
-  }
-
-  .blk-html-enter:focus-visible {
-    outline: 2px solid var(--accent-text);
-    outline-offset: -2px;
   }
 
   .blk-html-resize {
@@ -152,64 +52,15 @@
     }
   }
 
-  /* Diagrams. */
-  .blk-diagram {
-    display: grid;
-    place-items: center;
-    inline-size: calc(100% - 0.75rem);
-    margin: 0 0.375rem 0.375rem;
-    padding: 1rem;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: var(--canvas);
-    cursor: zoom-in;
-  }
-
-  .blk-diagram > img {
-    max-inline-size: 100%;
-    max-block-size: 80vh;
-    block-size: auto;
-    object-fit: contain;
-  }
-
-  .blk-diagram:focus-visible,
-  .blk-diagram-large:focus-visible {
-    outline: 2px solid var(--accent-text);
-    outline-offset: -2px;
-  }
-
-  .blk-diagram-large {
-    display: block;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    cursor: zoom-out;
-  }
-
-  .blk-diagram-large[data-whole] {
-    cursor: zoom-in;
-  }
-
-  .blk-diagram-large > img {
-    inline-size: 100%;
-    block-size: auto;
-  }
+  /* The picture of a diagram has its rules where it is drawn, in `ui/shown/diagram/diagram.css`. */
 
   @media (prefers-reduced-motion: reduce) {
-    .blk-html-resize::before,
-    .blk-html-enter > span {
+    .blk-html-resize::before {
       transition: none;
     }
   }
 
   @media print {
-    .blk-html-room {
-      block-size: var(--whole) !important;
-      max-block-size: none;
-    }
-
-    .blk-html-enter,
     .blk-html-resize {
       display: none;
     }
