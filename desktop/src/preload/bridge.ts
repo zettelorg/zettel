@@ -5,6 +5,9 @@
  * process asks too). Nothing else of this script reaches the page: no `ipcRenderer`, no Node, no file.
  * Such a page is also the only one that the main process can send on to another page of the server.
  *
+ * Whoever's page the top frame is, this script tells the main process what a person pressed on it
+ * (`presses.ts`). A frame runs no such script, so a press inside a frame is told by nobody.
+ *
  * What a page hands over is read here by the same rules as in the main process, which reads it again and
  * does not rely on this script having been here at all.
  */
@@ -21,6 +24,8 @@ import {
   type ZettelDesktop,
 } from "../shared/bridge.ts";
 import { isOwnPage } from "../shared/own.ts";
+
+import { PRESSES, pressedOn } from "./presses.ts";
 
 function given(name: string): string | null {
   const argument = process.argv.find((candidate) => candidate.startsWith(name));
@@ -55,6 +60,16 @@ const here = {
   origin: window.origin,
   address: window.location.href,
 };
+
+// The page of a window says what a person pressed on it, whoever's page it is: a frame is told nothing
+// of that, and gets nothing out of the app for it.
+if (here.top) {
+  const tell = (event: Event): void => {
+    const pressed = pressedOn(event);
+    if (pressed !== null) ipcRenderer.send(CHANNELS.pressed, pressed.link);
+  };
+  for (const press of PRESSES) window.addEventListener(press, tell, { capture: true });
+}
 
 if (origin !== null && version !== null && isOwnPage(here, origin)) {
   contextBridge.exposeInMainWorld("zettelDesktop", bridgeFor(origin, version));

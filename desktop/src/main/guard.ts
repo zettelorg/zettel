@@ -14,7 +14,7 @@ import {
   type WebContentsWillNavigateEventParams,
 } from "electron";
 
-import { isPress, type Input } from "./inputs.ts";
+import { isPress, type Asked, type Input } from "./inputs.ts";
 import {
   arrivedAt,
   asks,
@@ -22,6 +22,7 @@ import {
   type Asker,
   begun,
   moved,
+  pressed,
   sentOn,
   stopped,
   type Step,
@@ -43,13 +44,16 @@ function later(what: string, run: () => void): void {
   setImmediate(safely(what, run));
 }
 
-/** Does what a step says is done outside the page, and tells whether the page itself may go on. */
-function take(step: Step, window: ServerWindow, ways: Ways): "go on" | "stop" {
+/**
+ * Does what a step says is done outside the page, and tells whether the page itself may go on. An address
+ * goes to the system's browser for who asked, if a press of the person covers that (`inputs.ts`).
+ */
+function take(step: Step, window: ServerWindow, ways: Ways, asked: Asked): "go on" | "stop" {
   switch (step.kind) {
     case "stay":
       return "go on";
     case "outside":
-      openFor(window.inputs, step.link);
+      openFor(window.inputs, step.link, asked);
       return "stop";
     case "nothing":
       return "stop";
@@ -95,8 +99,10 @@ function leaving(
   let verdict: "go on" | "stop" = "stop";
   try {
     const window = serverWindow(contents);
-    const by = mover === "server" ? mover : askerOf(contents, details);
-    if (window !== null) verdict = take(judged(window, details.url, by), window, ways);
+    // A server that sends a navigation on has not begun it: whoever did is still who asks.
+    const asker = askerOf(contents, details);
+    const by = mover === "server" ? mover : asker;
+    if (window !== null) verdict = take(judged(window, details.url, by), window, ways, asker);
   } catch (error) {
     complain("a navigation could not be judged", error);
   }
@@ -105,7 +111,8 @@ function leaving(
 
 function asksForNew(contents: WebContents, target: string, ways: Ways): void {
   const window = serverWindow(contents);
-  if (window !== null) take(asksForWindow(target, window.server.address), window, ways);
+  // The browser says where a new window is to go, and not who asks for it.
+  if (window !== null) take(asksForWindow(target, window.server.address), window, ways, "unknown");
 }
 
 /** Keeps the window's place up to date, and judges where it is: see `Journey`. */
@@ -154,10 +161,17 @@ function watchJourney(contents: WebContents): void {
   contents.on("did-stop-loading", change("a window that has stopped loading", stopped));
 }
 
-/** Counts what a person presses in a window, wherever in it: the page, or a frame of another site. */
+/**
+ * Counts what a person presses in a window, wherever in it: the page, or a frame of another site. Whose
+ * press it was, the page says (`ipc.ts`). And whatever the person presses, they have gone on to something
+ * else: a word of the server for a sign-in that the page has not used by then is gone.
+ */
 function watchInputs(contents: WebContents): void {
   const saw = safely("an input", (input: Input) => {
-    if (isPress(input)) serverWindow(contents)?.inputs.saw();
+    const window = isPress(input) ? serverWindow(contents) : null;
+    if (window === null) return;
+    window.inputs.saw();
+    window.journey = pressed(window.journey);
   });
   contents.on("before-mouse-event", (_event, { type }) => {
     saw({ type, repeated: false });

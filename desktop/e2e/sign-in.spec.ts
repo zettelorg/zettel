@@ -4,8 +4,19 @@
  */
 import { expect, test } from "@playwright/test";
 
-import { dataWith, follow, opened, showing, windowAt, World } from "./support/app.ts";
-import { beginSignIn, frameIn, goTo, START, titles } from "./support/person.ts";
+import { dataWith, follow, opened, pressOn, showing, windowAt, World } from "./support/app.ts";
+import {
+  beginSignIn,
+  begun,
+  filled,
+  frameIn,
+  goTo,
+  left,
+  START,
+  tap,
+  titles,
+  watch,
+} from "./support/person.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -68,12 +79,11 @@ test("the word of the server is for the next navigation of its page, and for not
   const [server, provider] = [await world.server(), await world.server()];
   const app = await world.start(await dataWith([server.origin]));
   const page = await windowAt(app, server.origin);
-  const went: string[] = [];
-  /** A pressed link to the provider goes to the system's browser, and the window stays. */
+  await watch(app);
+  /** The page sends its window to the provider, and the window stays: the app has stopped that. */
   const staysFor = async (path: string): Promise<void> => {
-    await follow(page, `${provider.origin}${path}`);
-    went.push(`${provider.origin}${path}`);
-    await expect.poll(() => opened(app)).toEqual(went);
+    await goTo(page, `${provider.origin}${path}`);
+    await expect.poll(() => begun(app)).toContain(`${provider.origin}${path}`);
   };
 
   // The page moves within itself: a sign-in is not what comes next.
@@ -85,23 +95,57 @@ test("the word of the server is for the next navigation of its page, and for not
 
   // The page begins a navigation that goes nowhere in the window.
   await beginSignIn(page);
-  await follow(page, "mailto:ana@example.org");
-  went.push("mailto:ana@example.org");
-  await expect.poll(() => opened(app)).toEqual(went);
+  await goTo(page, "mailto:ana@example.org");
+  await expect.poll(() => begun(app)).toContain("mailto:ana@example.org");
   await staysFor("/after-a-letter");
 
   // The page goes to another page of the server.
   await beginSignIn(page);
-  await follow(page, `${server.origin}/w/next`);
+  await goTo(page, `${server.origin}/w/next`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /w/next");
   await staysFor("/after-a-page");
   expect(provider.asked).toEqual([]);
+  expect(page.url()).toBe(`${server.origin}/w/next`);
 
-  // And with the word, the same link is the sign-in.
+  // And with the word, the same step is the sign-in.
   await beginSignIn(page);
-  await follow(page, `${provider.origin}/sign-in`);
+  await goTo(page, `${provider.origin}/sign-in`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
-  expect(await opened(app)).toEqual(went);
+  // Nobody pressed anything in all of this, so nothing went to the system's browser either.
+  expect(await opened(app)).toEqual([]);
+});
+
+test("the word of the server ends with whatever the person presses next", async () => {
+  const [server, provider] = [await world.server(), await world.server()];
+  const app = await world.start(await dataWith([server.origin]));
+  const page = await windowAt(app, server.origin);
+  await watch(app);
+  // The frame is found by where the page has it: the tool of the test asks a frame nothing once the app
+  // has stopped a navigation of the page (`pressOn`).
+  await frameIn(page, "own", `${server.origin}/inner`);
+  const signIn = `${provider.origin}/sign-in`;
+
+  // A press on the page: the person has gone on to something else. What the page then does with the
+  // address is a link like any other, for the system's browser.
+  await beginSignIn(page);
+  await tap(page);
+  await goTo(page, signIn);
+  await expect.poll(() => opened(app)).toEqual([signIn]);
+
+  // A press inside a frame ends it as well, and is nothing that an address goes out for.
+  await beginSignIn(page);
+  await pressOn(page, "#own");
+  await goTo(page, `${signIn}?again`);
+  await expect.poll(() => begun(app)).toEqual([signIn, `${signIn}?again`]);
+  expect(await opened(app)).toEqual([signIn]);
+  expect(provider.asked).toEqual([]);
+  expect(page.url()).toBe(`${server.origin}/`);
+
+  // A press before the word takes nothing from it.
+  await pressOn(page, "#own");
+  await beginSignIn(page);
+  await goTo(page, signIn);
+  await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
 });
 
 test("a frame cannot use the word that the server gave its page", async () => {
@@ -131,7 +175,7 @@ test("while the window is at another place, its title says whose page that is", 
   await beginSignIn(page);
   await goTo(page, `${provider.origin}/sign-in`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
-  const whose = `${new URL(provider.origin).host} · not your Zettel server`;
+  const whose = `Not your Zettel server · ${new URL(provider.origin).host}`;
   await expect.poll(() => titles(app)).toEqual([whose]);
   // Whatever that page calls itself, and however often.
   for (const name of ["Zettel", `Sign in to ${server.origin}`]) {
@@ -145,4 +189,67 @@ test("while the window is at another place, its title says whose page that is", 
   await goTo(page, `${server.origin}/back`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /back");
   await expect.poll(() => titles(app)).toEqual(["Stand-in /back"]);
+});
+
+test("a page fills the screen at the server, and not while the window is at another place", async () => {
+  const [server, provider] = [await world.server(), await world.server()];
+  const app = await world.start(await dataWith([server.origin]));
+  const page = await windowAt(app, server.origin);
+  await watch(app);
+  const fills = (): Promise<boolean[]> =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((window) => window.isFullScreen()),
+    );
+  /** A person presses a button, and the page asks to fill the screen for that press. */
+  const asksToFill = async (): Promise<void> => {
+    await page.evaluate(() => {
+      const button = document.createElement("button");
+      button.id = "fill";
+      button.textContent = "Fill the screen";
+      button.addEventListener("click", () => void document.documentElement.requestFullscreen());
+      document.body.append(button);
+    });
+    await pressOn(page, "#fill");
+  };
+
+  /** A person has the window fill the screen themselves, with the menu or a key of the system. */
+  const fillsItThemselves = (): Promise<void> =>
+    app.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.setFullScreen(true);
+    });
+  const away = `${provider.origin}/sign-in`;
+
+  // A window that a person made fill the screen stays so from page to page, at the server.
+  await fillsItThemselves();
+  await expect.poll(fills).toEqual([true]);
+  await page.goto(`${server.origin}/w/family`);
+  expect(await fills()).toEqual([true]);
+
+  // The window leaves for a sign-in. Nothing but its title says where it is, so the title is back.
+  await beginSignIn(page);
+  await goTo(page, away);
+  await expect(page.getByRole("heading")).toHaveText("Stand-in /sign-in");
+  await expect.poll(() => left(app)).toEqual([away]);
+  expect(await fills()).toEqual([false]);
+
+  await asksToFill();
+  // The app has decided about that when the page goes on: a page waits for a new window that it asks
+  // for, and the browser hears of that after the other.
+  await page.evaluate(() => {
+    window.open("/w/nowhere");
+  });
+  expect(await filled(app)).toEqual([]);
+  expect(await fills()).toEqual([false]);
+
+  // The person's own asking ends there as soon as it has begun.
+  await fillsItThemselves();
+  await expect.poll(() => left(app)).toEqual([away, away]);
+  expect(await fills()).toEqual([false]);
+
+  // Back at the server, a page fills the screen for a press, as a video does.
+  await goTo(page, `${server.origin}/back`);
+  await expect(page.getByRole("heading")).toHaveText("Stand-in /back");
+  await asksToFill();
+  await expect.poll(() => filled(app)).toEqual([`${server.origin}/back`]);
+  await expect.poll(fills).toEqual([true]);
 });

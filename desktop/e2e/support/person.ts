@@ -10,6 +10,8 @@ import { pressOn } from "./app.ts";
 interface Watched {
   readonly begun: string[];
   readonly offered: string[];
+  readonly filled: string[];
+  readonly left: string[];
 }
 
 declare global {
@@ -35,20 +37,54 @@ export async function tap(page: Page, frame?: FrameLocator): Promise<void> {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
-/** Puts a frame into the page and waits until it shows its page. */
-export async function frameIn(page: Page, id: string, address: string): Promise<FrameLocator> {
+/**
+ * The most that a page gives a frame of another site, such as a player: its scripts, its own origin, and
+ * new windows that are held to nothing. What the app keeps from a frame, it keeps from this one.
+ */
+export const PLAYER = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+
+/**
+ * Puts a frame into the page and waits until it shows its page. With `sandbox` it is held to that, as
+ * the frame of a player is.
+ */
+export async function frameIn(
+  page: Page,
+  id: string,
+  address: string,
+  sandbox?: string,
+): Promise<FrameLocator> {
   await page.evaluate(
-    ([name, source]) => {
+    ([name, source, held]) => {
       const frame = document.createElement("iframe");
       frame.id = name ?? "";
+      if (held !== undefined) frame.setAttribute("sandbox", held);
       frame.src = source ?? "";
       document.body.append(frame);
     },
-    [id, address],
+    [id, address, sandbox],
   );
   const frame = page.frameLocator(`#${id}`);
   await expect(frame.getByRole("heading")).toBeVisible();
   return frame;
+}
+
+/**
+ * Puts a link into a frame and presses it where it is in the window. The frame's own tool for a click is
+ * not used: it waits for a navigation that the app may have stopped (`pressOn`).
+ */
+export async function followIn(page: Page, frame: FrameLocator, address: string): Promise<void> {
+  const link = frame.locator("a#pressed");
+  await frame.locator(":root").evaluate((_root, href) => {
+    const made = document.createElement("a");
+    made.id = "pressed";
+    made.href = href;
+    made.target = "_blank";
+    made.textContent = "a link of the frame";
+    document.body.prepend(made);
+  }, address);
+  const box = await link.boundingBox();
+  if (box === null) throw new Error("the frame shows no link");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
 /**
@@ -71,16 +107,24 @@ export async function goTo(page: Page, address: string): Promise<void> {
 
 /**
  * Has the app write down each navigation of a window that something in it begins, as the app itself is
- * asked about it, and each file that is offered to a window of the session that the first window has. A
- * file is written down with what the app decided, and is never saved: nobody is asked where to.
+ * asked about it, each time that it lets a page fill the screen or that a window stops doing so, and each
+ * file that is offered to a window of the session that the first window has. A file is written down with what the app decided, and is never
+ * saved: nobody is asked where to.
  */
 export async function watch(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ BrowserWindow }) => {
-    const watched: Watched = { begun: [], offered: [] };
+    const watched: Watched = { begun: [], offered: [], filled: [], left: [] };
     globalThis.zettelWatched = watched;
-    for (const { webContents } of BrowserWindow.getAllWindows()) {
+    for (const window of BrowserWindow.getAllWindows()) {
+      const { webContents } = window;
+      window.on("leave-full-screen", () => {
+        watched.left.push(webContents.getURL());
+      });
       webContents.on("will-navigate", (details) => {
         if (details.isMainFrame) watched.begun.push(details.url);
+      });
+      webContents.on("enter-html-full-screen", () => {
+        watched.filled.push(webContents.getURL());
       });
       webContents.session.on("will-download", (event, item) => {
         watched.offered.push(`${event.defaultPrevented ? "refused" : "taken"} ${item.getURL()}`);
@@ -93,6 +137,16 @@ export async function watch(app: ElectronApplication): Promise<void> {
 /** The navigations that were begun in a window since `watch`. */
 export function begun(app: ElectronApplication): Promise<string[]> {
   return app.evaluate(() => globalThis.zettelWatched?.begun ?? []);
+}
+
+/** Where the window was each time that the app let a page fill the screen since `watch`. */
+export function filled(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(() => globalThis.zettelWatched?.filled ?? []);
+}
+
+/** Where the window was each time that it stopped filling the screen since `watch`. */
+export function left(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(() => globalThis.zettelWatched?.left ?? []);
 }
 
 /** The files that were offered since `watch`, each with what the app decided about it. */

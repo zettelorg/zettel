@@ -189,26 +189,39 @@ link among it, so the app writes out the signs that would begin one (`&`, `<`, `
 Besides that:
 
 - **Links to other places** open in the browser of your system, never in the app, and only for something that you
-  pressed: one press or one key, one address. A page that asks by itself opens nothing, and one that asks a hundred
-  times after a press opens one tab. A link to a file, or to anything that is not `http`, `https` or `mailto`, does
-  nothing.
-- **There is one window for a server.** A link that asks for a new tab or window at a page of your server ("Open in
-  new tab", a middle click) does nothing in the app: the app cannot tell whether your server's page or a frame in it
-  asked, and it asks your server for no page that somebody else chose.
+  pressed on the page of the window itself: one press or one key, one address. A page that asks by itself opens
+  nothing, and one that asks a hundred times after a press opens one tab. A link to a file, or to anything that is
+  not `http`, `https` or `mailto`, does nothing.
+- **A press inside a frame opens nothing.** A frame in a page is another site's, such as the player of a video.
+  What you press inside it is the frame's and not the page's, and the app opens no address for it: not a link of
+  the player, and not what its scripts ask for. For the same reason a new tab or window opens only at the very
+  link that you pressed on the page, because the app is told where a new window is to go and never who asks for
+  it. So a player opens no tab in the app, and the block has a link of ours beside it: "Open the link".
+- **There is one window for a server.** A link that asks for a new tab or window at a page of your server does
+  nothing in the app: the app cannot tell whether your server's page or a frame in it asked, and it asks your
+  server for no page that somebody else chose. So Zettel asks for none there: "Open in new tab" in the menu of a
+  page is "Open", and Ctrl and Enter in the quick switcher, like a link to a page that you follow in the text,
+  show the page in the window you have. One link still asks for a tab and does nothing in the app: "Sign in in a
+  new tab", which stands in for the sign-in dialog when a session has ended and that dialog cannot be loaded, as
+  after an upgrade of the server. Reload the window there ("View", "Reload"), and the server asks you to sign in.
 - **Signing in with a provider** (single sign-on) happens inside the window, so that the session ends up in the app.
   The window leaves your server in one way only: your server tells its own page where a sign-in begins, and the next
   thing that this page does is go there. A frame in the page cannot begin that. If the page goes anywhere else first,
-  or moves within itself, the way is closed again, and the provider's address would open in your browser like any
-  other link. A window that ends up at an empty page (`about:blank`), or anywhere else that it may not be, is taken
-  back to the start of your server.
-- **Whose page it is.** The app shows no address. So while the window is at the provider, its title is the
-  provider's address followed by "not your Zettel server", whatever the page there calls itself: look at it before
-  you type a password. A page of the provider gets none of the four things above.
+  or moves within itself, or you press anything in the window before it has gone, the way is closed again, and the
+  provider's address would open in your browser like any other link. A window that ends up at an empty page
+  (`about:blank`), or anywhere else that it may not be, is taken back to the start of your server.
+- **Whose page it is.** The app shows no address. So while the window is at the provider, its title is "Not your
+  Zettel server" followed by the provider's address, whatever the page there calls itself: look at it before you
+  type a password. The words come first, so that a long address cannot push them out of the title. A window that
+  fills the screen has no title, so a window does not fill the screen there: it stops when it arrives, a page of
+  the provider is refused it, and so are you until the window is back at your server. A page of the provider gets
+  none of the four things above.
 - What the provider remembers of you is in the app, and not in your browser.
   **Signing out of Zettel in the app signs you out of the provider in the app as well**: the app forgets every cookie of
   that server and of its provider, so that the provider's button signs nobody in as you afterwards. The link "Sign out
   of … too" on the page opens your browser, and ends only what your browser has.
-- **What a page may ask for:** the whole screen, for a video, and writing to the clipboard, for "Copy link". Camera,
+- **What a page may ask for:** the whole screen, for a video, while the window shows your server, and writing to
+  the clipboard, for "Copy link". Camera,
   microphone, your place, the screen of other programs, devices and everything else are refused without a question.
 - **Downloads** are files of your server only.
 - **Spelling** is checked on macOS, where the system does it. On Linux and Windows it is off: the browser inside the

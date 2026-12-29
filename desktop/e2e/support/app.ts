@@ -350,6 +350,12 @@ export async function choose(app: ElectronApplication, label: string): Promise<v
  * stopped. So the page itself says where the thing is.
  */
 export async function pressOn(page: Page, selector: string): Promise<void> {
+  const at = await placeOf(page, selector);
+  await page.mouse.click(at.x, at.y);
+}
+
+/** Where the middle of something on the page is in the window, once it is in sight. */
+export async function placeOf(page: Page, selector: string): Promise<{ x: number; y: number }> {
   const at = await page.evaluate((wanted) => {
     const found = document.querySelector(wanted);
     if (found === null) return null;
@@ -358,11 +364,16 @@ export async function pressOn(page: Page, selector: string): Promise<void> {
     return { x: x + width / 2, y: y + height / 2 };
   }, selector);
   if (at === null) throw new Error(`nothing on the page is "${selector}"`);
-  await page.mouse.click(at.x, at.y);
+  return at;
 }
 
 /** Puts a link on the page and presses it: an address goes to the system's browser for a press alone. */
 export async function follow(page: Page, address: string, target = ""): Promise<void> {
+  await pressOn(page, await linkOn(page, address, target));
+}
+
+/** Puts a link on the page, and says how to find it there. */
+export async function linkOn(page: Page, address: string, target = ""): Promise<string> {
   const id = await page.evaluate(
     ([href, where]) => {
       const link = document.createElement("a");
@@ -375,5 +386,5 @@ export async function follow(page: Page, address: string, target = ""): Promise<
     },
     [address, target],
   );
-  await pressOn(page, `#${id}`);
+  return `#${id}`;
 }

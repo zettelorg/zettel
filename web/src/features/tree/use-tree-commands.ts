@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { pagePath, pageRef } from "@/api/page-ref";
 import type { ParentRef } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { openTab } from "@/lib/windows";
 import { showToast } from "@/ui";
 
 import type { TreeActions } from "./actions";
@@ -100,7 +101,11 @@ function rowEvents(tools: Tools): TreeCommands["rows"] {
 function menuEvents(tools: Tools): TreeCommands["menu"] {
   const { actions, ui } = tools;
   return {
-    openInTab: (row) => void window.open(linkTo(tools, row), "_blank", "noopener"),
+    openInTab: (row) => {
+      openTab(linkTo(tools, row).href, () => {
+        activate(tools, row);
+      });
+    },
     copyLink: (row) => void copyLink(tools, row),
     share: (row) => ui.share(row.node.id),
     add: (row) => {

@@ -3,9 +3,9 @@
  * remembered server has a place of its own, so that forgetting one takes everything of it and nothing of
  * another.
  */
-import { app, session, type Session } from "electron";
+import { app, session, type Session, type WebContents } from "electron";
 
-import { beginsSignIn, endsSession, SIGN_OUT, told } from "./navigation.ts";
+import { beginsSignIn, endsSession, showsServer, SIGN_OUT, told } from "./navigation.ts";
 import { servePages } from "./pages.ts";
 import { allowed, mayDownload } from "./permissions.ts";
 import { complain, safely } from "./safely.ts";
@@ -15,20 +15,30 @@ import { whatIs } from "./windows.ts";
 
 const prepared = new WeakSet<Session>();
 
+/** Whether the window of these contents shows a page of its server now. No window that is known: no. */
+function onServer(contents: WebContents | null): boolean {
+  const window = contents === null ? null : whatIs(contents);
+  return window !== null && window.kind !== "picker" && showsServer(window.journey);
+}
+
 /** Refuses everything that `allowed` does not name, for every page in this session. */
 function limit(place: Session, server: Remembered): void {
-  place.setPermissionRequestHandler((_contents, permission, decide, details) => {
+  place.setPermissionRequestHandler((contents, permission, decide, details) => {
     let may = false;
     try {
-      const asking = { address: details.requestingUrl, topFrame: details.isMainFrame };
-      may = allowed(permission, asking, server.address);
+      const { requestingUrl: address, isMainFrame: topFrame } = details;
+      may = allowed(
+        permission,
+        { address, topFrame, onServer: onServer(contents) },
+        server.address,
+      );
     } finally {
       decide(may);
     }
   });
-  place.setPermissionCheckHandler((_contents, permission, origin, details) => {
+  place.setPermissionCheckHandler((contents, permission, address, details) => {
     try {
-      const asking = { address: origin, topFrame: details.isMainFrame };
+      const asking = { address, topFrame: details.isMainFrame, onServer: onServer(contents) };
       return allowed(permission, asking, server.address);
     } catch {
       return false;

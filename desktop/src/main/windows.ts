@@ -83,10 +83,18 @@ function ownTitle(window: BrowserWindow, what: Shown): string | null {
   return own;
 }
 
-/** Says so as soon as the window has arrived there, before the page has named itself. */
+/**
+ * A window that fills the screen shows no title. So one that is at another place does not fill it,
+ * whoever asked for that: it stops when it arrives there, and when a person asks for it there.
+ */
+function keepTitleInSight(window: BrowserWindow, what: Shown): void {
+  if (ownTitle(window, what) !== null && window.isFullScreen()) window.setFullScreen(false);
+}
+
+/** Says where a window is as soon as it has arrived there, before the page has named itself. */
 export function sayWhere(contents: WebContents): void {
   const [window, what] = [BrowserWindow.fromWebContents(contents), whatIs(contents)];
-  if (window !== null && what !== null) ownTitle(window, what);
+  if (window !== null && what !== null) keepTitleInSight(window, what);
 }
 
 function open(options: BrowserWindowConstructorOptions, what: Shown): BrowserWindow {
@@ -102,6 +110,9 @@ function open(options: BrowserWindowConstructorOptions, what: Shown): BrowserWin
   window.on("page-title-updated", (event) => {
     // The page has named itself, and that name is not taken while the window is away.
     if (ownTitle(window, what) !== null) event.preventDefault();
+  });
+  window.on("enter-full-screen", () => {
+    keepTitleInSight(window, what);
   });
   return window;
 }

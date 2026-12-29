@@ -3,6 +3,7 @@ import type { ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
+import { openLink } from "@/lib/windows";
 import { showToast } from "@/ui";
 
 import { parseHref } from "../../schema/href";
@@ -166,9 +167,9 @@ function fetching(view: EditorView, lazy: LazyFormat) {
   };
 }
 
-/** Opens what a link leads to, in a new tab that knows nothing of this one. */
+/** Opens what a link leads to, in a new tab that knows nothing of this one (`openLink`). */
 export function follow(href: string | null): void {
-  if (href !== null) window.open(href, "_blank", "noopener,noreferrer");
+  if (href !== null) openLink(href);
 }
 
 /**

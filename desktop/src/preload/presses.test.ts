@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+
+import { pressedOn, PRESSES, type Pressing } from "./presses.ts";
+
+/** A link of HTML as the browser hands it to a script: its tag in capitals, its address resolved. */
+const link = (href: string): object => ({ tagName: "A", href });
+const TEXT = { tagName: "SPAN" };
+const BODY = { tagName: "BODY" };
+
+function pointer(path: readonly unknown[], more: Partial<Pressing> = {}): Pressing {
+  return { isTrusted: true, type: "pointerdown", button: 0, composedPath: () => path, ...more };
+}
+
+function key(name: string, path: readonly unknown[], more: Partial<Pressing> = {}): Pressing {
+  return { isTrusted: true, type: "keydown", key: name, composedPath: () => path, ...more };
+}
+
+const ON_A_LINK = [TEXT, link("https://example.org/pressed"), BODY];
+
+describe("what a page tells of a press", () => {
+  it("is heard of the events that are a person pressing something", () => {
+    expect(PRESSES).toEqual(["pointerdown", "keydown"]);
+  });
+
+  it("is the address of the link that was pressed, with the main button or the wheel", () => {
+    expect(pressedOn(pointer(ON_A_LINK))).toEqual({ link: "https://example.org/pressed" });
+    expect(pressedOn(pointer(ON_A_LINK, { button: 1 }))).toEqual({
+      link: "https://example.org/pressed",
+    });
+  });
+
+  it("is the link that has the keys when Enter is pressed", () => {
+    expect(pressedOn(key("Enter", ON_A_LINK))).toEqual({ link: "https://example.org/pressed" });
+  });
+
+  it("is the innermost link, as the browser follows it", () => {
+    const path = [link("https://example.org/inner"), link("https://example.org/outer"), BODY];
+    expect(pressedOn(pointer(path))).toEqual({ link: "https://example.org/inner" });
+  });
+
+  it.each<[string, Pressing]>([
+    ["something that is no link", pointer([TEXT, BODY])],
+    ["nothing at all", pointer([])],
+    ["a link with the button that opens a menu", pointer(ON_A_LINK, { button: 2 })],
+    ["a link that only has the keys, when another key is pressed", key("Tab", ON_A_LINK)],
+    ["a link without an address", pointer([{ tagName: "A", href: "" }, BODY])],
+    // A link of a drawing has its address as an object, and its tag in small letters.
+    ["a link of a drawing", pointer([{ tagName: "a", href: { baseVal: "https://example.org" } }])],
+    ["something that only has an address", pointer([{ tagName: "IMG", href: "https://x.test" }])],
+    ["what is no element", pointer([null, "A", 7, {}])],
+  ])("is a press on no link for %s", (_what, event) => {
+    expect(pressedOn(event)).toEqual({ link: null });
+  });
+
+  it.each<[string, Pressing]>([
+    ["an event that a page made itself", pointer(ON_A_LINK, { isTrusted: false })],
+    ["a key that a page pressed itself", key("Enter", ON_A_LINK, { isTrusted: false })],
+    ["a key that is held down", key("Enter", ON_A_LINK, { repeat: true })],
+  ])("is nothing for %s", (_what, event) => {
+    expect(pressedOn(event)).toBeNull();
+  });
+});

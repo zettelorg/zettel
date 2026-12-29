@@ -13,7 +13,7 @@ import { PICKER_CHANNELS, PICKER_PAGE, type ZettelPicker } from "../shared/picke
 
 import { openFor } from "./outside.ts";
 import { safely } from "./safely.ts";
-import { pickerPage, serverPage, toldOf, type Sender } from "./sender.ts";
+import { pickerPage, serverPage, toldOf, windowPage, type Sender } from "./sender.ts";
 import { whatIs, type ServerWindow } from "./windows.ts";
 
 /** Who sent a message, as Electron reports it. */
@@ -49,7 +49,15 @@ export function listenToPages(shell: ForPages): void {
     safely("a link", (event, sent: unknown) => {
       const from = serverPage(senderOf(event));
       const link = readLink(sent);
-      if (from !== null && link !== null) openFor(from.inputs, link);
+      if (from !== null && link !== null) openFor(from.inputs, link, "page");
+    }),
+  );
+  // Not the page's asking: the script before the page of a window says what a person pressed on it. A
+  // frame's word for that is not taken, and a link that is none is a press on something else.
+  ipcMain.on(
+    CHANNELS.pressed,
+    safely("a press", (event, sent: unknown) => {
+      windowPage(senderOf(event))?.inputs.onPage(readLink(sent));
     }),
   );
 }

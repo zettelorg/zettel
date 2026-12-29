@@ -1,7 +1,9 @@
 /**
  * What a page may ask the browser for. Everything is refused but what is named here:
  *
- * - `fullscreen`, for anybody in the window: a video in a frame fills the screen, and Escape ends it.
+ * - `fullscreen`, for anybody in the window while the window shows its server: a video in a frame fills
+ *   the screen, and Escape ends it. Not while the window is at another place, for a sign-in: there the
+ *   title of the window is all that says whose page it is, and a page that fills the screen has none.
  * - writing to the clipboard, for the server's own page: "Copy link" and the like. Reading it stays
  *   refused. Pasting with the keyboard is no permission, and works.
  *
@@ -10,17 +12,19 @@
  */
 import type { ServerAddress } from "./server.ts";
 
-const FOR_ANYBODY: ReadonlySet<string> = new Set(["fullscreen"]);
+const ON_THE_SERVER: ReadonlySet<string> = new Set(["fullscreen"]);
 const FOR_THE_SERVER: ReadonlySet<string> = new Set(["clipboard-sanitized-write"]);
 
 /** Who asks: the address, and whether it is the page of the window itself and not a frame in it. */
 export interface Asking {
   readonly address: string | null;
   readonly topFrame: boolean;
+  /** Whether the window that it is in shows a page of its server now. Not known is no. */
+  readonly onServer: boolean;
 }
 
 export function allowed(permission: string, asking: Asking, server: ServerAddress): boolean {
-  if (FOR_ANYBODY.has(permission)) return true;
+  if (ON_THE_SERVER.has(permission)) return asking.onServer;
   if (!FOR_THE_SERVER.has(permission) || !asking.topFrame || asking.address === null) return false;
   return server.holds(asking.address);
 }

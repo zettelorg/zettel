@@ -11,6 +11,7 @@ import {
   UsersRound,
 } from "lucide-react";
 
+import { hasTabs } from "@/lib/desktop";
 import { MenuItem, MenuSeparator } from "@/ui";
 
 import type { Step } from "./drop-target";
@@ -105,7 +106,7 @@ export function RowMenu({ row, on, sharing }: RowMenuProps) {
   return (
     <>
       <MenuItem icon={ExternalLink} onClick={() => on.openInTab(row)}>
-        Open in new tab
+        {hasTabs() ? "Open in new tab" : "Open"}
       </MenuItem>
       <MenuItem icon={Link2} onClick={() => on.copyLink(row)}>
         Copy link

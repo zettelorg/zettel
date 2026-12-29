@@ -28,15 +28,10 @@ export function desktopApp(): ZettelDesktop | null {
 }
 
 /**
- * For a screen that is done, as the quick note is once it is saved: closes the window of the
- * desktop app that shows it, and says whether there was one. In a browser the tab is the
- * person's: nothing is tried there, and the screen goes on by itself.
- *
- * The page only says that it is done. What that means for a window, to go or to be kept for the
- * next time, is the desktop app's to decide.
+ * Whether a link can ask for a tab of its own. A browser has tabs. The desktop app has one window
+ * for a server and gives no other: a new window does nothing there, whoever asks for it. This is
+ * the one place that decides it, and `windows.ts` is what opens a tab, or what there is in its place.
  */
-export function closeDesktopWindow(): boolean {
-  if (desktopApp() === null) return false;
-  window.close();
-  return true;
+export function hasTabs(): boolean {
+  return desktopApp() === null;
 }

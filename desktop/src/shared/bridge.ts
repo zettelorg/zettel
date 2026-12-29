@@ -27,11 +27,16 @@ export const MEMBERS = [
   "openExternal",
 ] as const satisfies readonly (keyof ZettelDesktop)[];
 
-/** The channels from a page's process to the main one. Each carries one value, one way. */
+/**
+ * The channels from a page's process to the main one. Each carries one value, one way. The first three are
+ * the page's own asking, through the bridge. The last is none of the page's: the script that runs before a
+ * page says on it what a person pressed on that page (`preload/presses.ts`).
+ */
 export const CHANNELS = {
   notify: "zettel:notify",
   unread: "zettel:unread",
   open: "zettel:open",
+  pressed: "zettel:pressed",
 } as const;
 
 /**

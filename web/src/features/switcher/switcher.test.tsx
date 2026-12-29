@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { hasTabs } from "@/lib/desktop";
 import { aNode } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
 import { addressOf, openApp, P, W } from "@/test/workspace";
@@ -21,6 +22,11 @@ import {
 import { fakeTitleIndex, noTitleIndex } from "./testing";
 
 vi.mock(import("./open-titles"));
+// The desktop app is around the page when a test says so: only `lib/desktop.ts` knows how it is asked.
+vi.mock(import("@/lib/desktop"), async (real) => {
+  const desktop = await real();
+  return { ...desktop, hasTabs: vi.fn(desktop.hasTabs) };
+});
 
 beforeEach(() => {
   vi.mocked(openTitles).mockImplementation(fakeTitleIndex);
@@ -158,7 +164,19 @@ describe("typing in the switcher", () => {
     expect(copied).toHaveBeenCalledWith(`${window.location.origin}${addressOf(packing)}`);
     expect(await screen.findByText("Link copied")).toBeInTheDocument();
     await user.keyboard("{Control>}{Enter}{/Control}");
-    expect(opened).toHaveBeenCalledWith(addressOf(packing), "_blank", "noopener");
+    expect(opened).toHaveBeenCalledWith(addressOf(packing), "_blank", "noopener,noreferrer");
+  });
+
+  it("opens the page in this window with Ctrl and Enter where there are no tabs, in the desktop app", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const { user, router } = await openSwitcher();
+    await user.keyboard("pack");
+    await screen.findByRole("option", { name: /Packing list/ });
+    vi.mocked(hasTabs).mockReturnValue(false);
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
+    expect(opened).not.toHaveBeenCalled();
+    vi.mocked(hasTabs).mockReturnValue(true);
   });
 
   it("empties the box with the first Escape, and closes with the second", async () => {

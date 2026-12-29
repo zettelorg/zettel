@@ -1,11 +1,29 @@
 /**
  * What goes to the system's browser, and who is said to have asked the server for a page: an address
- * goes only for something that a person pressed, and the app asks the server for nothing that a page chose.
+ * goes only for something that a person pressed on the page of the window, never for a press inside a
+ * frame, and the app asks the server for nothing that a page chose.
  */
-import { expect, test } from "@playwright/test";
+import {
+  expect,
+  test,
+  type ElectronApplication,
+  type FrameLocator,
+  type Page,
+} from "@playwright/test";
 
-import { badges, dataWith, follow, NAME, NAMED, opened, windowAt, World } from "./support/app.ts";
-import { begun, frameIn, goTo, tap, watch } from "./support/person.ts";
+import {
+  badges,
+  dataWith,
+  follow,
+  linkOn,
+  NAME,
+  NAMED,
+  opened,
+  placeOf,
+  windowAt,
+  World,
+} from "./support/app.ts";
+import { begun, followIn, frameIn, goTo, PLAYER, tap, watch } from "./support/person.ts";
 
 let world: World;
 test.beforeEach(() => {
@@ -13,59 +31,114 @@ test.beforeEach(() => {
 });
 test.afterEach(() => world.end());
 
-test("a frame of another site sends nothing to the system's browser unless somebody pressed something", async () => {
+/**
+ * A frame asks for a new window at each address. The app has answered all of them when this is over: a
+ * page waits for its new window.
+ */
+async function asksFor(frame: FrameLocator, addresses: readonly string[]): Promise<void> {
+  await frame.locator(":root").evaluate((_root, targets) => {
+    for (const target of targets) window.open(target);
+  }, addresses);
+}
+
+/** The page hands these addresses over, and then a count, which arrives after them. */
+async function handsOver(
+  app: ElectronApplication,
+  page: Page,
+  addresses: readonly string[],
+  mark: number,
+): Promise<void> {
+  await page.evaluate(
+    ({ targets, count }) => {
+      for (const target of targets) window.zettelDesktop?.openExternal(target);
+      window.zettelDesktop?.setUnread(count);
+    },
+    { targets: [...addresses], count: mark },
+  );
+  await expect.poll(async () => (await badges(app)).at(-1)).toBe(mark);
+}
+
+test("a press inside a frame of another site opens nothing, and a press on the page opens one address", async () => {
   const [server, other] = [await world.server(), await world.server()];
   const app = await world.start(await dataWith([server.origin]), [NAMED]);
   const page = await windowAt(app, server.origin);
-  const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`);
-  const inFrame = frame.locator(":root");
+  const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`, PLAYER);
 
-  // The app has answered each of these when the frame goes on: a page waits for its new window.
-  await inFrame.evaluate(() => {
-    for (let each = 0; each < 50; each += 1) window.open(`https://example.org/${String(each)}`);
+  // Nobody pressed anything.
+  const many = Array.from({ length: 50 }, (_, each) => `https://example.org/${String(each)}`);
+  await asksFor(frame, many);
+  expect(await opened(app)).toEqual([]);
+
+  // A press inside the frame is the frame's: not for a script of it, and not for a link in it.
+  await tap(page, frame);
+  await asksFor(frame, ["https://example.org/for-a-script"]);
+  await followIn(page, frame, "https://example.org/for-a-link");
+  await asksFor(frame, ["https://example.org/after-the-link"]);
+  expect(await opened(app)).toEqual([]);
+
+  // A press on the page, on no link, is no new window for anybody: nobody says who asks for one.
+  await tap(page);
+  await asksFor(frame, ["https://example.org/with-the-press-of-the-page"]);
+  await page.evaluate(() => {
+    window.open("https://example.org/a-window-of-the-page");
   });
   expect(await opened(app)).toEqual([]);
 
-  // One press inside the frame, and one address.
-  await tap(page, frame);
-  await inFrame.evaluate(() => {
-    window.open("https://example.org/first");
-    window.open("https://example.org/second");
-  });
-  expect(await opened(app)).toEqual(["https://example.org/first"]);
+  // It is the page's all the same: one address that the page itself hands over goes for it.
+  await handsOver(app, page, ["https://example.org/page", "https://example.org/second"], 1);
+  expect(await opened(app)).toEqual(["https://example.org/page"]);
+});
+
+test("a link that was pressed on the page goes, and nothing that a frame asks for at that moment", async () => {
+  const [server, other] = [await world.server(), await world.server()];
+  const app = await world.start(await dataWith([server.origin]), [NAMED]);
+  const page = await windowAt(app, server.origin);
+  const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`, PLAYER);
+  const chosen = "https://example.org/chosen";
+  /** A person holds the link down, the frame asks, and the person lets go. */
+  const pressedWhile = async (asked: readonly string[]): Promise<void> => {
+    const at = await placeOf(page, await linkOn(page, chosen, "_blank"));
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await asksFor(frame, asked);
+    await page.mouse.up();
+  };
+
+  await pressedWhile(["https://example.org/of-the-frame", "https://example.org/another"]);
+  await expect.poll(() => opened(app)).toEqual([chosen]);
+
+  // A frame that asks for the very address gets what the person chose, once, and nothing of its own.
+  await pressedWhile([chosen, "https://example.org/of-the-frame"]);
+  await expect.poll(() => opened(app)).toEqual([chosen, chosen]);
+  await asksFor(frame, [chosen]);
+  expect(await opened(app)).toEqual([chosen, chosen]);
 });
 
 test("one press lets one address out, however many a page hands over", async () => {
   const server = await world.server();
   const app = await world.start(await dataWith([server.origin]));
   const page = await windowAt(app, server.origin);
-  /** Hands over this many addresses, and then a count, which arrives after them. */
   const burst = (many: number, mark: number): Promise<void> =>
-    page.evaluate(
-      ([addresses, count]) => {
-        for (let each = 0; each < (addresses ?? 0); each += 1) {
-          window.zettelDesktop?.openExternal(
-            `https://example.org/${String(count)}/${String(each)}`,
-          );
-        }
-        window.zettelDesktop?.setUnread(count ?? 0);
-      },
-      [many, mark],
+    handsOver(
+      app,
+      page,
+      Array.from(
+        { length: many },
+        (_, each) => `https://example.org/${String(mark)}/${String(each)}`,
+      ),
+      mark,
     );
 
   await burst(3, 1);
-  await expect.poll(() => badges(app)).toEqual([1]);
   expect(await opened(app)).toEqual([]);
 
   await tap(page);
   await burst(501, 2);
-  await expect.poll(() => badges(app)).toEqual([1, 2]);
   expect(await opened(app)).toEqual(["https://example.org/2/0"]);
 
   // A key is a press as well.
   await page.keyboard.press("Shift");
   await burst(2, 3);
-  await expect.poll(() => badges(app)).toEqual([1, 2, 3]);
   expect(await opened(app)).toEqual(["https://example.org/2/0", "https://example.org/3/0"]);
 });
 
@@ -88,19 +161,27 @@ test("the server is told who asked for a page that a frame sent the window to", 
   const [server, other] = [await world.server(), await world.server()];
   const app = await world.start(await dataWith([server.origin]), [NAMED]);
   const page = await windowAt(app, server.origin);
+  await watch(app);
   const frame = await frameIn(page, "foreign", `${other.named(NAME)}/`);
   const inFrame = frame.locator(":root");
+  const sendsWindowTo = (address: string): Promise<void> =>
+    inFrame.evaluate((_root, target) => {
+      if (window.top !== null) window.top.location.href = target;
+    }, address);
+
+  // A frame that sends the whole window to another place has nothing of what was pressed on the page.
+  // The browser lets a frame of another site try that only once somebody has pressed something in it.
+  await tap(page, frame);
+  await tap(page);
+  await sendsWindowTo("https://example.org/whole-window");
+  await expect.poll(() => begun(app)).toEqual(["https://example.org/whole-window"]);
+  expect(await opened(app)).toEqual([]);
 
   // A new window at a page of the server is loaded for nobody: the app cannot tell which frame asked.
-  await tap(page, frame);
-  await inFrame.evaluate((_root, address) => {
-    window.open(address);
-  }, `${server.origin}/w/in-a-window`);
+  await asksFor(frame, [`${server.origin}/w/in-a-window`]);
 
   // The frame sends the whole window there. The browser goes on with that itself, and says who began it.
-  await inFrame.evaluate((_root, address) => {
-    if (window.top !== null) window.top.location.href = address;
-  }, `${server.origin}/w/chosen`);
+  await sendsWindowTo(`${server.origin}/w/chosen`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /w/chosen");
   const asked = server.asked.filter(({ path }) => path.startsWith("/w/"));
   // Not as by the person, and without the cookie that is for the server's own pages alone.
