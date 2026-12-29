@@ -83,6 +83,7 @@ export function threadServer(kept: readonly Kept[] = [], people: readonly Person
     held: null,
     refusal: null,
     isDown: false,
+    part: null,
     named: { people: [...people], pages: [] },
   };
   const { all } = store;
@@ -101,6 +102,10 @@ export function threadServer(kept: readonly Kept[] = [], people: readonly Person
     /** Whether the threads can be listed. */
     down: (down: boolean) => {
       store.isDown = down;
+    },
+    /** A list is answered in parts of so many from now on, as the real one is when it is long. */
+    inParts: (of: number) => {
+      store.part = of;
     },
     /** Somebody else answers in a thread, resolves it, deletes it or starts one. */
     answer: (thread: Kept, comment: Comment) => all.get(thread.id)?.comments.push(comment),
@@ -121,6 +126,8 @@ interface Store {
   held: Promise<void> | null;
   refusal: ApiErrorCode | null;
   isDown: boolean;
+  /** How many threads or comments one answer has at most; `null` for all of them. */
+  part: number | null;
   named: NamedInComments;
 }
 
@@ -143,18 +150,31 @@ function written(store: Store, text: Inline[]): Comment {
   return { ...aComment(store.made % 60, ana, text), id: testId("CommentId", store.made) };
 }
 
+/** The part of a list that follows `after`, and where the one after it begins. */
+function partOf<Item extends { id: string }>(
+  all: readonly Item[],
+  after: string | undefined,
+  size: number | null,
+): { part: Item[]; next: Item["id"] | null } {
+  const from = after === undefined ? 0 : all.findIndex(({ id }) => id === after) + 1;
+  const part = all.slice(from, from + (size ?? all.length));
+  const isLast = from + part.length >= all.length;
+  return { part, next: isLast ? null : (part.at(-1)?.id ?? null) };
+}
+
 const reads = (store: Store): MockHandlers => ({
   [`GET ${P}/threads`]: ({ query }) => {
     if (store.isDown) return apiFailure("internal");
     const state = query["state"] ?? "open";
     const inState = [...store.all.values()].filter(({ status }) => status.state === state);
-    return { threads: inState.map(shown), next: null, named: store.named };
+    const { part, next } = partOf(inState, query["after"], store.part);
+    return { threads: part.map(shown), next, named: store.named };
   },
-  [`GET ${T}`]: ({ path }) => {
+  [`GET ${T}`]: ({ path, query }) => {
     const thread = store.all.get(path.thread_id);
     if (thread === undefined) return apiFailure("not_found");
-    const comments = [...thread.comments];
-    return { thread: shown(thread), comments, next: null, named: store.named };
+    const { part, next } = partOf(thread.comments, query["after"], store.part);
+    return { thread: shown(thread), comments: part, next, named: store.named };
   },
 });
 

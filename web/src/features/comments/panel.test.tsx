@@ -171,6 +171,38 @@ describe("the keys in a list of threads", () => {
   });
 });
 
+describe("what the server answers in parts", () => {
+  it("is counted as far as it was read, and the panel reads on when asked", async () => {
+    const server = threadServer([question(), late()]);
+    server.inParts(1);
+    const { user } = await openPlan(server);
+    const button = await screen.findByRole("button", { name: "Comments, more than 1 open" });
+    expect(button).toHaveTextContent("1+");
+    await user.click(button);
+    const side = await panel();
+    await waitFor(() => expect(threadNames(side)).toEqual([BY_BEN]));
+    await user.click(within(side).getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(threadNames(side)).toEqual([BY_BEN, BY_ANA]));
+    expect(within(side).queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Comments, 2 open" })).toHaveTextContent("2");
+  });
+
+  it("is a long thread too: its comments come part by part", async () => {
+    const said = ["One.", "Two.", "Three.", "Four."].map((text, at) => aComment(at + 1, ben, text));
+    const server = threadServer([aThread(1, said)]);
+    server.inParts(2);
+    const { user } = await openPlan(server);
+    const long = await thread(/3 answers, open$/);
+    await user.click(within(long).getByRole("button", { name: "2 more" }));
+    expect(await within(long).findByText("Two.")).toBeInTheDocument();
+    expect(within(long).queryByText("Three.")).not.toBeInTheDocument();
+    await user.click(within(long).getByRole("button", { name: "Show more" }));
+    expect(await within(long).findByText("Four.")).toBeInTheDocument();
+    expect(within(long).getByText("Three.")).toBeInTheDocument();
+    expect(within(long).queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+  });
+});
+
 it("shows what was said in a thread, each thread in the same words wherever it stands", async () => {
   const { user } = await openPlan(threadServer([late()]));
   await thread(BY_ANA);
