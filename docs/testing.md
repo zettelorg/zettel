@@ -132,7 +132,8 @@ It needs Docker and takes a few minutes. It writes the checksums of all migratio
 file with the name of the last migration. Give that file a variant of `Shipped` in `upgrade.rs`, the last of them,
 run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
 on those migrations cannot change, and that file is never made again or edited: it is what a server of that release
-left.
+left. A release without a new migration needs no new file and no new variant: the script finds that the newest
+migration has shipped, checks the list, and leaves everything as it is.
 
 The script fills the server of the checkout, so the checkout has to have the schema of the release. If a migration has
 landed since, run it in a checkout of the release's tag and bring `crates/e2e/shipped/` over.
