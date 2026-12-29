@@ -55,9 +55,10 @@ learns that you opened the player on this server: YouTube is told the address of
 the address of the page. The others are told nothing by Zettel, and a browser can still let a frame find out which site it stands on. If
 you are signed in at that site in this browser, it may know you.
 
-A press is yours, for this block, until you leave the page. It is not in the document and not kept in the browser: other readers see the
-button until they press it themselves, and so do you the next time. **Stop showing** in the menu of the block takes the frame away again.
-There is no "always show this site".
+A press is yours, for this block, for as long as the block is on the page and until you leave the page: a block that was deleted and comes
+back, with an undo or because a program writes it again, has its button again. It is not in the document and not kept in the browser: other
+readers see the button until they press it themselves, and so do you the next time. **Stop showing** in the menu of the block takes the
+frame away again. There is no "always show this site".
 
 ### The keyboard stays yours
 
@@ -65,12 +66,12 @@ What you type into the text goes to the text. A player has the keyboard only aft
 that shows the player, a press in it, and the Tab key. A press anywhere else on the page leads out. **While you are in a player, a ring is
 drawn around it**: what you type then is the player's.
 
-Zettel never hands the keyboard to a frame: after the press that shows a player it is in the room around the frame, which is Zettel's.
-But a script in a frame can take the keyboard by itself, and no rule of a frame forbids that: in Firefox at any time, in Chromium and
-WebKit once you have pressed anything in the frame. So Zettel looks each time the frame takes the keyboard from the page. If you were
-elsewhere on the page, the player is closed at once, the keyboard goes back to where it was, and the block says why. You can show the
-player again. If you were in the player, it keeps the keyboard. So in Firefox a player can have it from the press that shows it, without
-another press of yours, until you go elsewhere on the page.
+Zettel never hands the keyboard to a frame: after the press that shows a player it is in the room around the frame, which is Zettel's. But a
+script in a frame can take the keyboard by itself, and no rule of a frame forbids that: in Firefox at any time, in Chromium and WebKit once
+you have pressed anything in the frame. So Zettel looks each time the frame takes the keyboard from the page. If you were elsewhere on the
+page, the player is closed at once, the keyboard goes back to where it was, or into the text of the page if it was nowhere, and the block
+says why. You can show the player again. If you were in the player, it keeps the keyboard. So in Firefox a player can have it from the press
+that shows it, without another press of yours, until you go elsewhere on the page.
 
 A page is told nothing when one frame takes the keyboard from another. So **a page shows one player at a time**: the press that shows a
 second one makes the first the card that it was, with its button. A press on an HTML block to use it does the same to the player that is
@@ -127,6 +128,7 @@ Tried with a page of our own, a site that the policy allows one path of, and ano
 | sends the whole tab one step back in its history, with no press         | refused   | **goes**  | **goes**  |
 | takes the keyboard before anybody pressed in it                         | refused   | **takes** | refused   |
 | takes the keyboard after one press in it, while the reader is elsewhere | **takes** | **takes** | **takes** |
+| the same with no new press, after its frame was drawn anew              | refused   | **takes** | **takes** |
 | writes the clipboard after one press in it                              | writes    | writes    | writes    |
 | reads the clipboard                                                     | refused   | asks you  | refused   |
 | sends a form                                                            | not sent  | not sent  | not sent  |
@@ -135,7 +137,8 @@ Tried with a page of our own, a site that the policy allows one path of, and ano
 | the same, where the page has `Cross-Origin-Opener-Policy: same-origin`  | refused   | refused   | refused   |
 
 The rows about the keyboard, the history and the clipboard were tried with players of the same kind in pages of their own. The browser
-tests hold the first three of them in each engine (`web/e2e/embeds-keys.ts`), so a browser that changes its mind is noticed.
+tests hold the first four of them in each engine (`web/e2e/embeds-keys.ts`, `web/e2e/embeds-anew.ts`), so a browser that changes its mind
+is noticed. A frame is drawn anew when another block is moved across its block, by you or by somebody else.
 
 So the policy holds the path where a frame begins and wherever the frame goes by itself. It does not hold the path when the site's own
 server sends the frame on: a browser then looks at the site alone, in every engine. That is how browsers are meant to do it, so that a

@@ -6,7 +6,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::SetupToken;
-use zettel_e2e::{Settings, Stage, rounds};
+use zettel_e2e::{Rounds, Settings, Stage, rounds};
 use zettel_test_support::{TestDb, migrations};
 
 use crate::writing::{Writer, everybody_writes};
@@ -110,7 +110,7 @@ async fn the_next_one_takes_over_from_one_that_dies() -> Result<()> {
     Ok(())
 }
 
-async fn dies_with_another_waiting(rounds: Vec<u32>) -> Result<()> {
+async fn dies_with_another_waiting(rounds: Rounds) -> Result<()> {
     let mut stage = Stage::new().await?;
     let mut writers = Writer::several(&stage).await?;
     for round in rounds {

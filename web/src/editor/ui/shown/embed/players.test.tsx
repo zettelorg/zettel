@@ -1,14 +1,25 @@
-import { screen } from "@testing-library/react";
+import type { JSONContent } from "@tiptap/core";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { storedPage } from "../../../fuzz/seed";
-import { closePagesAfterEach, openStored } from "../../testing";
+import { madeId } from "../../../schema/ids";
+import { closePagesAfterEach, type OpenPage, openStored } from "../../testing";
 import { WAY_IN } from "../html/HtmlBlock";
 import { fakeLinks, FRAME, line, linkLine, VIDEO } from "../link/testing";
 import { comes, html, lastFrame } from "../testing";
 import { TOOK_KEYBOARD } from "./EmbedBlock";
-import { madeWay, NO_PLAYERS, type Player, type Players, playerOf, put } from "./pressed";
+import {
+  madeWay,
+  NO_PLAYERS,
+  onPage,
+  type Player,
+  type Players,
+  playerOf,
+  type Pressed,
+  put,
+} from "./pressed";
 
 closePagesAfterEach();
 afterEach(() => vi.unstubAllGlobals());
@@ -18,7 +29,7 @@ const OTHER_FRAME = "https://player.vimeo.com/video/1084537?dnt=1";
 
 const players = () => [...document.querySelectorAll("iframe.blk-embed-frame")];
 const sources = () => players().map((frame) => frame.getAttribute("src"));
-const asks = () => screen.getAllByRole("button", { name: "Show the video" });
+const asks = () => screen.queryAllByRole("button", { name: "Show the video" });
 
 /** A page with these blocks between two lines, whose reader may be shown players. */
 function open(...blocks: Parameters<typeof storedPage>[0]) {
@@ -34,12 +45,18 @@ async function ask(at: number) {
 }
 
 describe("what a reader has of the players of a page", () => {
-  const KEYS = ["a", "b", "c"];
+  const at = (block: string, frame = "one"): Pressed => ({ block: madeId(block), frame });
+  const KEYS = [at("a"), at("b"), at("c")];
   const STATES: Player[] = ["card", "shown", "closed"];
   type Change = (all: Players) => Players;
-  /** Every change that there is: one of the players becomes something, or all make way. */
+  const without =
+    (gone: Pressed): Change =>
+    (all) =>
+      onPage(all, (block) => block !== gone.block);
+  /** Every change that there is: one of the players becomes something, its block leaves, or all make way. */
   const CHANGES: Change[] = [
     ...KEYS.flatMap((key) => STATES.map((to) => (all: Players) => put(all, key, to))),
+    ...KEYS.map(without),
     madeWay,
   ];
   const after = (...changes: Change[]) => changes.reduce((all, change) => change(all), NO_PLAYERS);
@@ -60,31 +77,48 @@ describe("what a reader has of the players of a page", () => {
 
   it("is the one that was asked for last, and the one before it is a card as if never asked for", () => {
     const all = after(
-      (none) => put(none, "a", "shown"),
-      (one) => put(one, "b", "shown"),
+      (none) => put(none, at("a"), "shown"),
+      (one) => put(one, at("b"), "shown"),
     );
     expect(each(all)).toEqual(["card", "shown", "card"]);
   });
 
   it("says of one that took the keyboard that it was closed, until that one is asked for again", () => {
     const taken = after(
-      (none) => put(none, "a", "shown"),
-      (one) => put(one, "a", "closed"),
-      (one) => put(one, "b", "shown"),
+      (none) => put(none, at("a"), "shown"),
+      (one) => put(one, at("a"), "closed"),
+      (one) => put(one, at("b"), "shown"),
     );
     expect(each(taken)).toEqual(["closed", "shown", "card"]);
-    expect(each(put(taken, "a", "shown"))).toEqual(["shown", "card", "card"]);
+    expect(each(put(taken, at("a"), "shown"))).toEqual(["shown", "card", "card"]);
   });
 
   it("is none once they make way, and the same as before where none was shown", () => {
-    const shown = put(NO_PLAYERS, "a", "shown");
+    const shown = put(NO_PLAYERS, at("a"), "shown");
     expect(each(madeWay(shown))).toEqual(["card", "card", "card"]);
     // Whoever follows them is told of nothing then.
     expect(madeWay(NO_PLAYERS)).toBe(NO_PLAYERS);
   });
 
   it("is a card for a block that has no id, which cannot be told from another", () => {
-    expect(playerOf(put(NO_PLAYERS, "a", "shown"), null)).toBe("card");
+    expect(playerOf(put(NO_PLAYERS, at("a"), "shown"), null)).toBe("card");
+  });
+
+  it("is for the address that was pressed, shown or closed: the same block with another is a card", () => {
+    expect(playerOf(put(NO_PLAYERS, at("a"), "shown"), at("a", "two"))).toBe("card");
+    expect(playerOf(put(NO_PLAYERS, at("a"), "closed"), at("a", "two"))).toBe("card");
+  });
+
+  it("has nothing of a block that left the page: one that comes back is a card", () => {
+    const all = after(
+      (none) => put(none, at("a"), "closed"),
+      (one) => put(one, at("b"), "shown"),
+    );
+    expect(each(without(at("b"))(all))).toEqual(["closed", "card", "card"]);
+    expect(each(without(at("a"))(all))).toEqual(["card", "shown", "card"]);
+    // Whoever follows them is told of nothing while every block is there.
+    expect(onPage(all, () => true)).toBe(all);
+    expect(without(at("c"))(all)).toBe(all);
   });
 });
 
@@ -109,14 +143,80 @@ describe("the players of a page, as they are drawn", () => {
     expect(sources()).toEqual([FRAME]);
     const own = lastFrame();
     comes(own);
-    const gets = vi.spyOn(own, "focus").mockImplementation(() => {
-      // No frame of another site is on the page when this one gets the keyboard.
-      expect(sources()).toEqual([]);
+    // What of other sites is on the page each time that this frame is given the keyboard: it is
+    // given it once more a moment later where it did not keep it.
+    const beside: (string | null)[][] = [];
+    vi.spyOn(own, "focus").mockImplementation(() => {
+      beside.push(sources());
     });
     await userEvent.click(screen.getByRole("button", { name: WAY_IN }));
-    expect(gets).toHaveBeenCalled();
+    expect(beside.length).toBeGreaterThan(0);
+    expect(beside.flat()).toEqual([]);
     expect(sources()).toEqual([]);
     expect(asks()).toHaveLength(1);
     expect(screen.queryByText(TOOK_KEYBOARD)).not.toBeInTheDocument();
+  });
+
+  /** Where the block in the middle begins and ends. */
+  const middle = ({ editor }: OpenPage): [number, number] => {
+    const from = editor.state.doc.child(0).nodeSize;
+    return [from, from + editor.state.doc.child(1).nodeSize];
+  };
+
+  it("are cards again when their block went away and comes back with an undo", async () => {
+    const page = open(linkLine("e", "embed", VIDEO));
+    await ask(0);
+    expect(sources()).toEqual([FRAME]);
+    act(() => {
+      page.editor.view.dispatch(page.editor.state.tr.delete(...middle(page)));
+    });
+    expect(page.editor.state.doc.childCount).toBe(2);
+    act(() => {
+      page.editor.commands.undo();
+    });
+    expect(page.editor.state.doc.child(1).attrs["id"]).toBe("e");
+    // Nobody who looks at it now has asked for it.
+    expect(sources()).toEqual([]);
+    expect(asks()).toHaveLength(1);
+  });
+
+  it("are cards again when somebody takes their block away and writes it again, as a program does", async () => {
+    const page = open(linkLine("e", "embed", VIDEO));
+    await ask(0);
+    const [from, to] = middle(page);
+    act(() => {
+      page.editor.view.dispatch(page.editor.state.tr.delete(from, to));
+    });
+    expect(sources()).toEqual([]);
+    act(() => {
+      page.editor.commands.insertContentAt(from, linkLine("e", "embed", VIDEO));
+    });
+    expect(page.editor.state.doc.child(1).attrs["id"]).toBe("e");
+    expect(sources()).toEqual([]);
+    expect(asks()).toHaveLength(1);
+  });
+
+  it("stay shown when their block is moved: it never left the page", async () => {
+    const page = open(linkLine("e", "embed", VIDEO));
+    await ask(0);
+    const [from, to] = middle(page);
+    act(() => {
+      const { tr, doc } = page.editor.state;
+      page.editor.view.dispatch(tr.delete(from, to).insert(0, doc.child(1)));
+    });
+    expect(page.editor.state.doc.child(0).attrs["id"]).toBe("e");
+    expect(sources()).toEqual([FRAME]);
+  });
+
+  it("are none for blocks without an id: a press for one of two would be a press for both", async () => {
+    const nameless: JSONContent = { ...linkLine("", "embed", VIDEO), attrs: { kind: "embed" } };
+    const page = open(nameless, nameless);
+    expect(page.editor.state.doc.child(1).attrs["id"]).toBeNull();
+    expect(page.editor.state.doc.child(2).attrs["id"]).toBeNull();
+    await ask(0);
+    expect(sources()).toEqual([]);
+    await ask(1);
+    expect(sources()).toEqual([]);
+    expect(asks()).toHaveLength(2);
   });
 });

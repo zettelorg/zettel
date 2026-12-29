@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{ApiErrorCode, Health, HealthStatus, TokenScope, WorkspaceEvent};
-use zettel_e2e::{Commit, Fault, Person, Settings, Stage, Wire, refused, rounds, until};
+use zettel_e2e::{Commit, Fault, Person, Rounds, Settings, Stage, Wire, refused, rounds, until};
 use zettel_test_support::TestDb;
 
 use crate::writing::{Fate, Writer, everybody_writes};
@@ -177,7 +177,7 @@ async fn in_the_middle_of_much_work_no_answer_is_wrong() -> Result<()> {
     Ok(())
 }
 
-async fn loses_postgres(rounds: Vec<u32>) -> Result<()> {
+async fn loses_postgres(rounds: Rounds) -> Result<()> {
     let db = TestDb::new().await?;
     let mut wire = Wire::to(db.server()).await?;
     let url = format!(

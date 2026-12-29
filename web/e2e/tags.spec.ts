@@ -108,6 +108,8 @@ test("2. a tag that is there is found by a part of its name, and a key that is h
   expect(await tagNames(page)).toEqual(["Garden", "work"]);
 
   await expect(field(page)).toHaveValue("");
+  // From here on the test can put the clock of this page forward.
+  await page.clock.install();
   // A key that is held marks the last tag and says so, and takes none off however long it is down.
   for (let n = 0; n < 8; n += 1) await page.keyboard.down("Backspace");
   await page.keyboard.up("Backspace");
@@ -116,7 +118,7 @@ test("2. a tag that is there is found by a part of its name, and a key that is h
   ).toBeAttached();
   await expect(chips(page)).toHaveText(["Garden", "work"]);
   // Only a press of its own takes it off: one that begins a moment after the last.
-  await page.waitForTimeout(NEW_PRESS_MS);
+  await page.clock.fastForward(NEW_PRESS_MS);
   await page.keyboard.press("Backspace");
   await expect(chips(page)).toHaveText(["Garden"]);
   await expect(field(page)).toBeFocused();
@@ -126,7 +128,7 @@ test("2. a tag that is there is found by a part of its name, and a key that is h
   await page.keyboard.type("work");
   await page.keyboard.press("Enter");
   await expect(chips(page)).toHaveText(["Garden", "work"]);
-  await page.waitForTimeout(NEW_PRESS_MS);
+  await page.clock.fastForward(NEW_PRESS_MS);
   await tags(page).getByRole("button", { name: "Remove the tag work" }).focus();
   for (let n = 0; n < 8; n += 1) await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");

@@ -29,7 +29,7 @@ pub use programs::{program, shell};
 pub use provider::{Provider, ProviderIdentity};
 pub use server::{Server, Settings};
 pub use site::Site;
-pub use stage::{Stage, rounds};
+pub use stage::{Rounds, Stage, rounds};
 pub use tap::{Asked, Came, Connection, Moment, Tap};
 pub use wire::{Commit, Fault, Wire};
 pub use words::{password, secret_in, typed};

@@ -2,11 +2,9 @@
 //! them, so each of these starts its own servers. What becomes of the lock itself is in `lock_tests.rs`.
 
 use std::pin::pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::Result;
-use tokio::task::JoinSet;
 use tokio::time::timeout;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
 use zettel_test_support::{TestDb, until};
@@ -155,12 +153,40 @@ async fn a_new_server_says_what_it_waits_for_and_does_not_wait_for_ever() -> Res
     test_db.close().await
 }
 
-/// Holds the right to write for a while, as a save does.
-async fn hold_for_a_while(db: &Db, writer: &Writer) -> Result<(), DbError> {
-    let mut tx = db.body_pool.begin().await?;
-    writer.hold(&mut tx).await?;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+/// A save that waits for the right to write. It does so behind a new server, and behind nobody else.
+const A_SAVE_WAITS: &str = "SELECT pid::text FROM pg_stat_activity
+                             WHERE datname = current_database() AND wait_event_type = 'Lock'
+                               AND query LIKE '%FROM server_writer WHERE epoch%'";
+
+/// How many times a save has got the right to write, and how many saves have had it once.
+struct Turns<'a> {
+    taken: AtomicU32,
+    under_way: AtomicU32,
+    test_db: &'a TestDb,
+}
+
+/// Holds the right to write as a save does, and keeps it until the next save has it as well: there is no
+/// moment at which nobody has it. Only when the next one has to wait for it does this one end without it.
+async fn hold_until_the_next(old: &Started, turns: &Turns<'_>) -> Result<(), DbError> {
+    let mut tx = old.db.body_pool.begin().await?;
+    old.writer.hold(&mut tx).await?;
+    let mine = turns.taken.fetch_add(1, Ordering::Relaxed) + 1;
+    let next = until("the next save has the right, or waits for it", async || {
+        Ok(turns.taken.load(Ordering::Relaxed) > mine
+            || !turns.test_db.texts(A_SAVE_WAITS, &[]).await?.is_empty())
+    });
+    next.await.map_err(DbError::Internal)?;
     Ok(tx.commit().await?)
+}
+
+/// Saves again and again, until it may not.
+async fn save_for_ever(old: &Started, turns: &Turns<'_>) -> Result<(), DbError> {
+    let mut saved = hold_until_the_next(old, turns).await;
+    turns.under_way.fetch_add(1, Ordering::Relaxed);
+    while saved.is_ok() {
+        saved = hold_until_the_next(old, turns).await;
+    }
+    saved
 }
 
 /// There is always a save which has the right to write, so an `UPDATE` alone would wait for luck: Postgres lets
@@ -169,33 +195,32 @@ async fn hold_for_a_while(db: &Db, writer: &Writer) -> Result<(), DbError> {
 async fn a_new_server_gets_its_turn_among_saves_that_never_stop() -> Result<()> {
     let test_db = TestDb::new().await?;
     let old = start(&test_db.url()).await?;
-    let mut saves = JoinSet::new();
-    let under_way = Arc::new(AtomicU32::new(0));
-    for number in 0..8 {
-        let (db, writer) = (old.db.clone(), old.writer.clone());
-        let under_way = Arc::clone(&under_way);
-        saves.spawn(async move {
-            // Each begins a little after the one before it, so that their turns overlap: the pace is the case.
-            tokio::time::sleep(Duration::from_millis(50 * number)).await;
-            let mut saved = hold_for_a_while(&db, &writer).await;
-            under_way.fetch_add(1, Ordering::Relaxed);
-            while saved.is_ok() {
-                saved = hold_for_a_while(&db, &writer).await;
-            }
-            saved
+    let turns = Turns {
+        taken: AtomicU32::new(0),
+        under_way: AtomicU32::new(0),
+        test_db: &test_db,
+    };
+    let new = {
+        let saves = (0..3).map(|_| save_for_ever(&old, &turns));
+        let mut saves = pin!(futures_util::future::join_all(saves));
+        let mut takes_over = pin!(async {
+            until("every save has had its first turn", async || {
+                Ok(turns.under_way.load(Ordering::Relaxed) == 3)
+            })
+            .await?;
+            end_the_lock(&test_db).await?;
+            anyhow::Ok(timeout(Duration::from_secs(15), start(&test_db.url())).await??)
         });
-    }
-    until("every save has had its first turn", async || {
-        Ok(under_way.load(Ordering::Relaxed) == 8)
-    })
-    .await?;
-    assert!(saves.try_join_next().is_none(), "one has failed");
-    end_the_lock(&test_db).await?;
-    let new = timeout(Duration::from_secs(15), start(&test_db.url())).await??;
-    while let Some(ended) = saves.join_next().await {
-        let ended = ended?;
-        assert!(is_fenced(&ended), "{ended:?}");
-    }
+        // The saves end when the new server has its turn, and not before: if it gets none, they are not waited for.
+        let (new, ended) = tokio::select! {
+            new = &mut takes_over => (new?, saves.await),
+            ended = &mut saves => (takes_over.await?, ended),
+        };
+        for ended in ended {
+            assert!(is_fenced(&ended), "{ended:?}");
+        }
+        new
+    };
     old.db.close().await;
     new.db.close().await;
     test_db.close().await

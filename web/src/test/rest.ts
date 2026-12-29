@@ -4,6 +4,8 @@
  * is gone. `setup.ts` uses it around every test.
  */
 
+import { vi } from "vitest";
+
 import { allFetched } from "../lib/fetched-code";
 import { answersSoFar, requestsSoFar } from "./api-mock";
 
@@ -121,6 +123,19 @@ function aTurn(): Promise<void> {
   });
 }
 
+/**
+ * Waits until the code of a test that has ended asks nothing more. Its server refuses everything by
+ * then, so each chain of requests ends at its next link: this is how many turns that takes.
+ */
+export async function askNothingMore(): Promise<void> {
+  let quiet = 0;
+  for (let turn = 0; quiet < QUIET_TURNS && turn < MOST_TURNS; turn += 1) {
+    const before = requestsSoFar();
+    await aTurn();
+    quiet = requestsSoFar() === before ? quiet + 1 : 0;
+  }
+}
+
 /** What of a test is seen to move: its requests, what it draws, and its timers of no length. */
 function watchMoves(): { moved: () => string | null; end: () => void } {
   let drawn = 0;
@@ -174,6 +189,26 @@ export async function settle(): Promise<void> {
   } finally {
     moves.end();
   }
+}
+
+/**
+ * From here on the test has the clock of the page: `passes` puts it forward. The clock also goes by
+ * itself as ever, so whatever waits for a moment in the meantime gets it and nothing has to be told.
+ * Call it before the code that is to wait starts to: a timer that is there already is not held.
+ */
+export function holdClock(): void {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+}
+
+/**
+ * So much time passes at once on the clock that `holdClock` holds, and what that sets off comes to
+ * rest, with what it leaves for the next moment.
+ */
+export async function passes(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  await settle();
+  await vi.advanceTimersByTimeAsync(0);
+  await settle();
 }
 
 const endings = new Set<() => unknown>();

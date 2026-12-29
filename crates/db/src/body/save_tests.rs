@@ -163,7 +163,7 @@ impl Typed {
 #[tokio::test]
 async fn a_backend_that_dies_in_a_commit_has_stored_nothing_and_nobody_knows() -> Result<()> {
     let typed = typed().await?;
-    typed.at_commit(Trigger::Stall).await?;
+    typed.at_commit(Trigger::Held).await?;
     let (saved, killed) = tokio::join!(
         typed.save(&typed.batches),
         typed.during_commit(
@@ -173,6 +173,7 @@ async fn a_backend_that_dies_in_a_commit_has_stored_nothing_and_nobody_knows() -
     );
     killed?;
     assert!(matches!(saved, Err(SaveError::Unclear(_))), "{saved:?}");
+    typed.unstick().await?;
     typed
         .sql("DROP TRIGGER at_commit ON page_doc_update")
         .await?;
@@ -234,10 +235,11 @@ async fn a_commit_that_never_answers_is_given_up() -> Result<()> {
 #[tokio::test]
 async fn a_connection_that_is_silent_before_the_commit_has_stored_nothing() -> Result<()> {
     let typed = typed().await?;
+    typed.test_db.shut_door().await?;
     typed
         .sql(
             "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql AS
-             $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$",
+             $$ BEGIN PERFORM wait_at_door(); RETURN NEW; END $$",
         )
         .await?;
     typed
@@ -247,19 +249,16 @@ async fn a_connection_that_is_silent_before_the_commit_has_stored_nothing() -> R
         )
         .await?;
     let (saved, seen) = tokio::join!(typed.save(&typed.batches), async {
-        typed
-            .during_commit(
-                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
-                    AND query LIKE 'INSERT INTO page_doc_update%' AND state = 'active'",
-            )
-            .await?;
+        typed.test_db.until_at_door(1).await?;
         typed.proxy.silence();
         anyhow::Ok(())
     });
     seen?;
     assert!(matches!(saved, Err(SaveError::Failed(_))), "{saved:?}");
-    assert_eq!(typed.rows().await?, 0);
+    typed.test_db.open_door().await?;
+    // Waits for the transaction that was held, which ends with its connection.
     typed.sql("DROP TRIGGER slow ON page_doc_update").await?;
+    assert_eq!(typed.rows().await?, 0);
     for batch in &typed.batches {
         typed.save_until_it_is(batch).await?;
     }
@@ -379,10 +378,7 @@ async fn waiting_for_a_save_ends_and_says_to_ask_again() -> Result<()> {
             let all = (0..40).map(|_| typed.open(stuck));
             (futures_util::future::join_all(all).await, Instant::now())
         };
-        let used = async {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            typed.started.db.ping().await.map(|()| Instant::now())
-        };
+        let used = async { typed.started.db.ping().await.map(|()| Instant::now()) };
         let ((opened, ended), used) = tokio::join!(opening, used);
         assert!(used? < ended, "whoever waits has kept the connections");
         typed.unstick().await?;

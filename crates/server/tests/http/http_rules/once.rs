@@ -287,15 +287,22 @@ async fn text_is_added_once_however_often_it_is_sent() -> Result<()> {
     assert_eq!(first.status, StatusCode::OK);
     let id = pages.restricted.0.to_string();
     let args = [id.as_str()];
-    let held = "SELECT pg_sleep(1) FROM (SELECT 1 FROM page_doc WHERE page_id = $1::uuid FOR UPDATE) AS page";
+    let held = "SELECT wait_at_door() FROM (SELECT 1 FROM page_doc WHERE page_id = $1::uuid FOR UPDATE) AS page";
+    scene.db.shut_door().await?;
     let held = scene.db.run(held, &args);
 
     let key = ChangeKey::generate();
     // The second comes while the first is on its way to the database, as from a proxy that has lost patience.
     let send = || write(add("Soup")).key(key).send();
     let later = async {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        tokio::try_join!(send(), send())
+        scene.db.until_at_door(1).await?;
+        let lets_go = async {
+            // Neither is answered before the page is saved, and nothing says that its room has both.
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            scene.db.open_door().await
+        };
+        let (one, two, ()) = tokio::try_join!(send(), send(), lets_go)?;
+        anyhow::Ok((one, two))
     };
     let (_, (one, two)) = tokio::try_join!(held, later)?;
     let mut statuses = [one.status, two.status];
@@ -379,16 +386,20 @@ async fn a_name_that_a_save_still_brings_is_found() -> Result<()> {
     let args = [id.as_str()];
     let save = "WITH page AS MATERIALIZED (
                   SELECT 1 FROM page_doc WHERE page_id = $1::uuid FOR NO KEY UPDATE
-                ), later AS MATERIALIZED (SELECT pg_sleep(1.5) FROM page)
+                ), later AS MATERIALIZED (SELECT wait_at_door() FROM page)
                 INSERT INTO done_changes SELECT names.* FROM names_to_come names, later";
+    scene.db.shut_door().await?;
     let save = scene.db.run(save, &args);
     let again = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        scene
-            .call(&a.member, Method::PUT, &text, &soup)
-            .key(key)
-            .send()
-            .await
+        scene.db.until_at_door(1).await?;
+        let lets_go = async {
+            // It waits for the page without a lock, so nothing says that it has come and looked for the name.
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+            scene.db.open_door().await
+        };
+        let again = scene.call(&a.member, Method::PUT, &text, &soup).key(key);
+        let (again, ()) = tokio::try_join!(again.send(), lets_go)?;
+        anyhow::Ok(again)
     };
     let (stored, again) = tokio::try_join!(save, again)?;
     assert_eq!(stored, 1);
