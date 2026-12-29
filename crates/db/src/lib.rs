@@ -48,7 +48,7 @@ mod write;
 pub use access::{PageList, ReadableLists, Standing, Visit};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
 pub use clock::Clock;
-pub use connect::{connect_and_migrate, connect_to_change, connect_to_inspect};
+pub use connect::{connect_to_change, connect_to_inspect};
 pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
 pub use inspect::{Table, Totals, Walk, is_unreadable};
@@ -128,7 +128,7 @@ pub struct Db {
 impl Db {
     /// Wraps an already-connected (or lazily connecting) pool. It applies no
     /// migrations; the test harness, whose databases are migrated clones, is
-    /// the intended caller. The server uses [`connect_and_migrate`].
+    /// the intended caller. The server uses [`body::start`].
     #[must_use]
     pub fn from_pool(pool: PgPool) -> Self {
         Self::from_pools(pool.clone(), pool)
