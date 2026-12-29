@@ -247,6 +247,8 @@ function neverBusy(): void {
     const wide = `Array.from(document.querySelectorAll("main img"), (image) => image.naturalWidth > 100)`;
     await expect.poll(() => theirs.evaluate(wide)).toEqual(KINDS.map(() => true));
     await expect(words).toHaveCount(1);
+    // The worker that was ended is gone, with whatever it was still doing. The one after it is there.
+    await expect.poll(() => theirs.workers().length).toBe(1);
   });
 }
 

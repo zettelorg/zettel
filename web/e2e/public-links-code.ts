@@ -114,10 +114,12 @@ export function reads(): void {
     expect(watched.longest).toBeLessThan(ANSWERED_WITHIN);
     // Colours move nothing: each block of code is as large as it was plain.
     expect(await theirs.evaluate("window.sizes()")).toEqual(watched.sizes);
-    // The page itself never had the grammars. They are in the file of a worker.
+    // The page itself never had the grammars. They are in the file of a worker. On a slow machine
+    // a worker was ended for each slow block and the next block got a new one: the ended ones are
+    // gone, and one is there.
     expect(asked.filter((url) => /tokeniz/i.test(url))).toEqual([]);
-    expect(theirs.workers().map((worker) => new URL(worker.url()).pathname)).toEqual([
-      expect.stringMatching(/^\/assets\/worker-/),
-    ]);
+    await expect
+      .poll(() => theirs.workers().map((worker) => new URL(worker.url()).pathname))
+      .toEqual([expect.stringMatching(/^\/assets\/worker-/)]);
   });
 }
