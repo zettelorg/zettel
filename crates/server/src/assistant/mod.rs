@@ -1,13 +1,15 @@
-//! The assistant: the connections of the server to providers of language models, what a workspace uses of them, and who
-//! has agreed. Nobody can ask it anything yet.
+//! The assistant: the connections of the server to providers of language models, what a workspace uses of them, who
+//! has agreed, and the conversations that each member keeps with it. Nobody can ask it anything yet.
 //!
 //! What goes to a provider so far is a greeting and a made-up text, when an admin of the server checks a connection.
 //!
 //! Only that admin enters an address. The server connects to it from its own network, so whoever enters one can have
 //! the server reach what they cannot.
 
+mod answer;
 mod checks;
 mod connections;
+mod conversations;
 mod vault;
 mod workspace;
 
@@ -62,4 +64,13 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             workspace::set_assistant_settings
         ))
         .routes(routes!(workspace::set_space_assistant))
+        .routes(routes!(
+            conversations::list_assistant_conversations,
+            conversations::create_assistant_conversation
+        ))
+        .routes(routes!(
+            conversations::get_assistant_conversation,
+            conversations::rename_assistant_conversation,
+            conversations::delete_assistant_conversation
+        ))
 }

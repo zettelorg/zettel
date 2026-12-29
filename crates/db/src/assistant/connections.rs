@@ -228,6 +228,14 @@ async fn stored(
     connections.collect()
 }
 
+/// One connection as it is stored, for whoever is about to send something to it.
+pub(super) async fn connection_of(
+    conn: &mut PgConnection,
+    id: AiConnectionId,
+) -> Result<Option<StoredConnection>, DbError> {
+    Ok(stored(conn, Some(id)).await?.pop())
+}
+
 /// One connection as the transaction that has written it sees it, for its answer. Whoever answers with a
 /// look after the `COMMIT` says that the database is gone, of a change that is stored.
 async fn written(tx: &mut WriteTx, id: AiConnectionId) -> Result<StoredConnection, DbError> {

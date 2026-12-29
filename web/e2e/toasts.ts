@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { claim, signIn } from "./support/app.ts";
+import { setUp, signIn } from "./support/app.ts";
 import { door } from "./support/search.ts";
 
 /**
@@ -47,7 +47,12 @@ export function toasts(): void {
       await arrival.opened;
       await route.continue();
     });
-    await claim(page, ana, "Family");
+    // WebKit holds `load` back for as long as a file has not come that the code of the page asked
+    // for before it, and the other engines do not. The file is often asked for that early, and this
+    // test keeps it from coming: a navigation that waits for `load` would never end there. So this
+    // one does not wait for it, and the screen is waited for by what is on it.
+    await setUp(page, ana, "Family");
+    await page.goto("/", { waitUntil: "commit" });
 
     // The screen is there to work with, and the file was asked for without anybody doing anything.
     await expect(newPage(page)).toBeVisible();
