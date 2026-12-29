@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { heldTimers, pause, restTimers } from "./rest";
+import { heldTimers, pause, restTimers, settle } from "./rest";
 
 import { request } from "../api/request";
 import { fetched } from "../lib/fetched-code";
@@ -135,5 +135,77 @@ describe("a request that no handler expects", () => {
   it("is refused also in a test that plays no server at all", async () => {
     await expect(request("GET /api/session", {})).rejects.toThrow("GET /api/session");
     expect(takeUnmockedCalls()).toHaveLength(1);
+  });
+});
+
+describe("what a test has set off, when it waits for that to come to rest", () => {
+  /** So many turns of the event loop in which nothing is seen to move. */
+  const unseen = async (turns: number) => {
+    for (let turn = 0; turn < turns; turn += 1) await pause(0);
+  };
+
+  it("is followed through timers of no length, however many come one after the other", async () => {
+    let arrived = false;
+    const pass = (left: number) => {
+      if (left === 0) arrived = true;
+      else setTimeout(pass, 0, left - 1);
+    };
+    pass(60);
+    await settle();
+    expect(arrived).toBe(true);
+  });
+
+  it("is followed from one request to the next, with turns between them in which nothing shows", async () => {
+    const api = mockApi({ "GET /api/session": () => ({ state: "anonymous" }) });
+    const ask = async (left: number): Promise<void> => {
+      await request("GET /api/session", {});
+      await unseen(5);
+      if (left > 1) await ask(left - 1);
+    };
+    void ask(8);
+    await settle();
+    expect(api.calls("GET /api/session")).toHaveLength(8);
+  });
+
+  it("is followed through code that is still being fetched, which shows nothing until it is there", async () => {
+    let arrived = false;
+    const code = fetched(() => unseen(40));
+    void code().then(() => {
+      arrived = true;
+    });
+    await settle();
+    expect(arrived).toBe(true);
+  });
+
+  it("is followed to what the page draws last", async () => {
+    const drawn = document.createElement("p");
+    document.body.append(drawn);
+    const draw = async (left: number): Promise<void> => {
+      drawn.textContent = `${left} to go`;
+      await unseen(5);
+      if (left > 0) await draw(left - 1);
+    };
+    void draw(8);
+    await settle();
+    expect(drawn).toHaveTextContent("0 to go");
+  });
+
+  it("leaves a timer of some length alone", async () => {
+    let ran = false;
+    setTimeout(() => (ran = true), DUE);
+    await settle();
+    expect(ran).toBe(false);
+  });
+
+  it("is given up when it never comes to rest, with what moved last", async () => {
+    let going = true;
+    const again = () => {
+      if (going) setTimeout(again, 0);
+    };
+    again();
+    await expect(settle()).rejects.toThrow(
+      /^it did not come to rest in 1000 turns\. Seen last: a timer of no length waits$/,
+    );
+    going = false;
   });
 });

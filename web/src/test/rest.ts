@@ -4,6 +4,9 @@
  * is gone. `setup.ts` uses it around every test.
  */
 
+import { allFetched } from "../lib/fetched-code";
+import { answersSoFar, requestsSoFar } from "./api-mock";
+
 /** The timers of the system, as they were before `watchTimers` and before any test faked them. */
 const system = {
   setTimeout: globalThis.setTimeout,
@@ -13,6 +16,8 @@ const system = {
 
 const timeouts = new Set<Parameters<typeof clearTimeout>[0]>();
 const intervals = new Set<ReturnType<typeof setInterval>>();
+/** Those of `timeouts` that wait for no time: what they set off is due at once, and is not there yet. */
+const soon = new Set<Parameters<typeof clearTimeout>[0]>();
 
 /** Above zero while the page itself is setting a timer for its next frame. */
 let framing = 0;
@@ -49,13 +54,16 @@ export function watchTimers(): void {
     // One that has run is forgotten, with all that its callback holds: a long test sets very many.
     const timer = system.setTimeout(() => {
       timeouts.delete(timer);
+      soon.delete(timer);
       callback(...rest);
     }, ms);
     timeouts.add(timer);
+    if (ms === undefined || ms <= 0) soon.add(timer);
     return timer;
   });
   define("clearTimeout", (timer: Parameters<typeof clearTimeout>[0]) => {
     timeouts.delete(timer);
+    soon.delete(timer);
     system.clearTimeout(timer);
   });
   define("setInterval", (...args: Parameters<typeof setInterval>) => {
@@ -85,6 +93,7 @@ export function clearTimers(): void {
   for (const timer of timeouts) clearTimeout(timer);
   for (const timer of intervals) clearInterval(timer);
   timeouts.clear();
+  soon.clear();
   intervals.clear();
 }
 
@@ -95,20 +104,75 @@ export function pause(ms: number): Promise<void> {
   });
 }
 
-/** How many turns of the event loop `settle` lets pass: more than any chain of answers in a test is long. */
-const SETTLE_TURNS = 12;
+/**
+ * How many turns of the event loop in a row nothing may move in, for `settle` to call it rest. Code
+ * that passes something on without a request, a drawing or a timer takes a turn or two for it, as
+ * React does between two drawings: this is several times that.
+ */
+const QUIET_TURNS = 12;
+
+/** After so many turns something goes on for ever, and `settle` says so instead of waiting for it. */
+const MOST_TURNS = 1000;
+
+/** One turn of the event loop: every promise that is ready has been followed to its end by then. */
+function aTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    system.setTimeout(resolve, 0);
+  });
+}
+
+/** What of a test is seen to move: its requests, what it draws, and its timers of no length. */
+function watchMoves(): { moved: () => string | null; end: () => void } {
+  let drawn = 0;
+  const page = new MutationObserver((changes) => {
+    drawn += changes.length;
+  });
+  page.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  let requests = requestsSoFar() + answersSoFar();
+  return {
+    /** What has moved since the last look, or `null`. */
+    moved: () => {
+      const now = requestsSoFar() + answersSoFar();
+      const seen = [
+        now === requests ? null : "a request was made or answered",
+        drawn + page.takeRecords().length === 0 ? null : "the page was drawn",
+        soon.size === 0 ? null : "a timer of no length waits",
+      ].find((one) => one !== null);
+      requests = now;
+      drawn = 0;
+      return seen ?? null;
+    },
+    end: () => page.disconnect(),
+  };
+}
 
 /**
- * Lets everything run that is ready to run: what an answer sets off, what that draws, and whatever
- * waits for no time. For a test that looks afterwards whether something did *not* happen. It counts
- * turns of the event loop and no time, so a busy machine changes nothing about what it lets through.
- * A timer of some length has not run afterwards.
+ * Waits until what the test has set off is at rest, for a test that looks afterwards whether something
+ * did *not* happen. It follows what would bring that thing: code that is being fetched is waited for,
+ * and then the event loop turns until no request was made or answered, nothing was drawn and no timer
+ * of no length waits, for `QUIET_TURNS` turns in a row. A chain of those is followed however long it
+ * is, and a busy machine changes nothing about what is let through.
+ *
+ * It follows nothing else. A timer of some length has not run afterwards, and neither has what comes
+ * from outside by another way: wait for that by name.
  */
 export async function settle(): Promise<void> {
-  for (let turn = 0; turn < SETTLE_TURNS; turn += 1) {
-    await new Promise((resolve) => {
-      system.setTimeout(resolve, 0);
-    });
+  const moves = watchMoves();
+  try {
+    let last = "nothing";
+    let quiet = 0;
+    for (let turn = 0; quiet < QUIET_TURNS; turn += 1) {
+      if (turn === MOST_TURNS) {
+        throw new Error(`it did not come to rest in ${MOST_TURNS} turns. Seen last: ${last}`);
+      }
+      await allFetched();
+      await aTurn();
+      const moved = moves.moved();
+      quiet = moved === null ? quiet + 1 : 0;
+      last = moved ?? last;
+    }
+  } finally {
+    moves.end();
   }
 }
 
