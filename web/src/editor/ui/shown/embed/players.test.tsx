@@ -3,10 +3,11 @@ import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { WAY_IN } from "@/ui/shown/html";
+
 import { storedPage } from "../../../fuzz/seed";
 import { madeId } from "../../../schema/ids";
 import { closePagesAfterEach, type OpenPage, openStored } from "../../testing";
-import { WAY_IN } from "../html/HtmlBlock";
 import { fakeLinks, FRAME, line, linkLine, VIDEO } from "../link/testing";
 import { comes, html, lastFrame } from "../testing";
 import { TOOK_KEYBOARD } from "./EmbedBlock";

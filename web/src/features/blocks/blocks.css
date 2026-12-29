@@ -127,12 +127,25 @@
     font-weight: 600;
   }
 
+  /* As large as the button that it is where a reader can fold it (`IconButton`). */
   .rb-twist {
-    width: 1.25rem;
-    height: 1.25rem;
-    margin-block-start: 0.2em;
-    margin-inline-end: 0.25rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-block-start: calc(0.2em - 0.125rem);
     color: var(--ink-muted);
+  }
+
+  /* A toggle that the reader can fold points down while it is open. */
+  .rb-twist > svg {
+    transition: rotate var(--dur-fast) var(--easing);
+  }
+
+  .rb-twist[aria-expanded="false"] > svg {
+    rotate: -90deg;
+  }
+
+  .rb-blk:dir(rtl) > .rb-twist[aria-expanded="false"] > svg {
+    rotate: 90deg;
   }
 
   /* Quotes and callouts hold the blocks below them. The page is a flat list, so each of those

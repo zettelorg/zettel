@@ -37,7 +37,7 @@ use sha2::{Digest as _, Sha256};
 use crate::app_error::AppError;
 use crate::{AppState, PublicUrl};
 
-// The browser's side has the same address, in `web/src/editor/ui/shown/html/frame.ts`.
+// The browser's side has the same address, in `web/src/ui/shown/html/frame.ts`.
 const STILL: &str = "/sandbox/still";
 
 const SHELL: &str = include_str!("shell.html");

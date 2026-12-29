@@ -7,7 +7,7 @@ import type { BlockPartProps } from "../blocks/portals";
 import { AS_HTML, MERMAID } from "../../schema/codeBlock";
 import { useCanEdit } from "../useCanEdit";
 import { CopyCode } from "./CopyCode";
-import { LANGUAGES, languageOf } from "./languages";
+import { LANGUAGES, languageOf } from "@/ui/shown/code/languages";
 
 /** Stands for "no language" in the list, which cannot hold a value that is none. */
 const PLAIN = "plaintext";

@@ -43,13 +43,37 @@ test("a diagram is drawn as it is written, and its last picture stays while ther
   await expectAccessible(page);
 });
 
+test("a diagram that takes too long to draw leaves the page to its writer, and says so", async ({
+  page,
+}) => {
+  // A few thousand characters that the library is busy with for minutes.
+  const endless = `venn-beta\n${Array.from({ length: 300 }, (_, set) => `set S${set}`).join("\n")}`;
+  await openPage(page);
+  await page.keyboard.type("/diagram");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/Describe a diagram below/)).toBeVisible();
+  await paste(page, "", endless);
+  await expect(sourceOf(page)).toContainText("set S299");
+  // It is being drawn now, and the page does what its writer asks all the while.
+  await page.getByRole("button", { name: "Diagram actions" }).click();
+  await expect(page.getByRole("menuitem").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menuitem")).toHaveCount(0);
+  const words = page.getByText("This diagram takes too long to draw.");
+  await expect(words).toHaveCount(0);
+  // Then it is ended, and the source is still there to be changed.
+  await expect(words).toBeVisible({ timeout: 40_000 });
+  await expect(picture(page)).toHaveCount(0);
+  await expect(sourceOf(page)).toBeVisible();
+});
+
 test("a page without a diagram never asks for what draws one", async ({ page }) => {
   const files: string[] = [];
   page.on("request", (request) => files.push(new URL(request.url()).pathname));
   await openPage(page);
   await lines(page, "one", "```let a");
   await expect(page.getByRole("combobox", { name: "Language" })).toBeVisible();
-  expect(files.filter((file) => /shownParts|mermaid|flowchart/i.test(file))).toEqual([]);
+  expect(files.filter((file) => /shownParts|useDrawing|mermaid|flowchart/i.test(file))).toEqual([]);
 });
 
 test("the diagram is made large, by a click and by the keyboard", async ({ page }) => {
