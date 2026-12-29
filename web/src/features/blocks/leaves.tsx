@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { FileId } from "@/api/types";
 import { Icon } from "@/ui";
 
+import { useColoured } from "./coloured";
 import { InlineText, PageName } from "./inline";
 import { ScrollStop } from "./scroll-stop";
 import type { BlockSources, ReadCell, ReadContent } from "./sources";
@@ -16,15 +17,16 @@ export interface LeafProps<Type extends ReadContent["type"]> {
 }
 
 /**
- * Code as it was typed, with its language above it. A line that is longer than the page is broken
- * where it ends, so nothing has to be scrolled sideways. The colours are the editor's alone.
+ * Code as it was typed, with its language above it, in the colours that the editor gives it. A line
+ * that is longer than the page is broken where it ends, so nothing has to be scrolled sideways.
  */
 export function CodeLeaf({ content }: LeafProps<"code">) {
+  const code = useColoured(content.language, content.text);
   return (
     <div className="rb-code">
       {content.language !== null && <div className="rb-code-language">{content.language}</div>}
       <pre dir="ltr">
-        <code>{content.text}</code>
+        <code>{code}</code>
       </pre>
     </div>
   );

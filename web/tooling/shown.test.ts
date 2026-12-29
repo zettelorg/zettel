@@ -69,7 +69,9 @@ describe("what shows a block that somebody wrote", () => {
   });
 
   // A reader fetches what shows such a block only for a text that has one: the files that every
-  // reader has name it by its type alone, or ask for it when they need it.
+  // reader has name it by its type alone, or ask for it when they need it. The one thing they have
+  // of it is the rule for which code is read at all, with the names of the languages: the grammars
+  // and the colours come with the first code that is read.
   it("is not a part of what every reader fetches", () => {
     const first = shown.filter(
       (path) =>
@@ -80,8 +82,17 @@ describe("what shows a block that somebody wrote", () => {
           "features/blocks/picture.tsx",
         ].includes(path),
     );
-    const takes = /^import (?!type )[^;]*from "@\/ui\/shown[^"]*";/m;
+    const takes = /^import (?!type )[^;]*from "@\/ui\/shown(?!\/code\/read")[^"]*";/m;
     expect(naming(takes, first)).toEqual([]);
     expect(naming(/import\("\.\/shownParts"\)/, first)).toEqual(["features/blocks/shown.tsx"]);
+    expect(naming(/import\("[^"]*tokenizer"\)/)).toEqual([
+      "editor/ui/code/highlight.ts",
+      "features/blocks/coloured.tsx",
+    ]);
+    expect(naming(/^import [^;]*tokenizer";/m)).toEqual([]);
+    // Nothing but what reads code takes the grammars, or the colours of its pieces.
+    expect(naming(/from "highlight\.js|from "lowlight"|tokens\.css"/)).toEqual([
+      "ui/shown/code/tokenizer.ts",
+    ]);
   });
 });
