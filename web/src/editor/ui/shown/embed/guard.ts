@@ -21,8 +21,10 @@ export interface Guarded {
   shield: HTMLElement;
   /** The frame took the keyboard while the reader was elsewhere. It has to be gone when this returns. */
   onTaken: () => void;
-  /** Gives the keyboard back to what of the page had it last, if anything had. */
-  giveBack: (last: HTMLElement | null) => void;
+  /** The text of the page, which gets the keyboard when nothing else of the page can have it back. */
+  text: HTMLElement;
+  /** Gives the keyboard to this element of the page: the one that had it last, or the text. */
+  giveBack: (to: HTMLElement) => void;
 }
 
 /** What the watch has seen of the reader since the frame was drawn. */
@@ -30,8 +32,8 @@ interface Seen {
   where: Reader;
   /** The Tab key while it is down. Whether the page kept it for itself, as the text does, is asked later. */
   tab: KeyboardEvent | null;
-  /** What of the page had the keyboard last, outside the room of the frame. */
-  last: HTMLElement | null;
+  /** What of the page had the keyboard last, outside the room of the frame: the text, if nothing had. */
+  last: HTMLElement;
 }
 
 const isIn = (room: HTMLElement, target: EventTarget | null) =>
@@ -39,6 +41,16 @@ const isIn = (room: HTMLElement, target: EventTarget | null) =>
 
 /** The window's own event, and not one of an element on its way down through the window. */
 const ofWindow = ({ target, currentTarget }: Event) => target === currentTarget;
+
+/**
+ * What of the page has the keyboard now. The text of the page stands for nothing at all, and for
+ * whatever is in the room of the frame, which is gone when the frame is.
+ */
+function holder({ room, text }: Guarded): HTMLElement {
+  const at = document.activeElement;
+  const isOfThePage = at instanceof HTMLElement && at !== document.body && !room.contains(at);
+  return isOfThePage ? at : text;
+}
 
 /** The room says where the reader is, for the ring around a player that has the keyboard or may take it. */
 function put(seen: Seen, { shield, room }: Guarded, next: Reader): void {
@@ -80,7 +92,7 @@ function look(seen: Seen, parts: Guarded): void {
     return;
   }
   parts.onTaken();
-  parts.giveBack(seen.last?.isConnected === true ? seen.last : null);
+  parts.giveBack(seen.last.isConnected ? seen.last : parts.text);
 }
 
 /**
@@ -89,7 +101,9 @@ function look(seen: Seen, parts: Guarded): void {
  * browser before that: no attribute of a frame forbids it. So the page looks at each time the
  * frame gets the keyboard. The reader went into it if their last press was one of ours in its
  * room, or if the Tab key led there. Otherwise the frame took it, and is closed at once: the keys
- * that follow go where the reader was.
+ * that follow go where the reader was, and into the text of the page if that was nowhere. The watch
+ * knows where the keyboard is from its first moment: a frame is drawn anew while somebody types, and
+ * nothing tells of a keyboard that stays where it is.
  *
  * The page is told only of a frame that takes the keyboard from the page itself: its window loses
  * it then. A frame that takes it from another frame takes it from no window that the page hears. So
@@ -100,7 +114,7 @@ function look(seen: Seen, parts: Guarded): void {
  * by a reader who was elsewhere lands on the shield first, and the next one is the player's.
  */
 export function guard(parts: Guarded): Guard {
-  const seen: Seen = { where: "elsewhere", tab: null, last: null };
+  const seen: Seen = { where: "elsewhere", tab: null, last: holder(parts) };
   const stop = new AbortController();
   const options = { signal: stop.signal, capture: true };
   const enter = () => {
