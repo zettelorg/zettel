@@ -276,21 +276,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "0.6 s past what the server tells every page after two changes: nothing on the screen shows that an event was heard",
     },
     Frozen {
-        key: "web/e2e/sign-out.spec.ts",
-        value: 1,
-        reason: "0.5 s after the late answer has passed the proxy, to see that the browser stays signed in",
-    },
-    Frozen {
-        key: "web/e2e/support/search.ts",
-        value: 1,
-        reason: "a search that is answered as late as a test says: `door()` beside it holds an answer until the test opens it",
-    },
-    Frozen {
-        key: "web/e2e/tags.spec.ts",
-        value: 2,
-        reason: "a second press of a key counts only a moment after the first: `page.clock` could let that moment pass",
-    },
-    Frozen {
         key: "web/src/editor/session/testing/fake-server.ts",
         value: 1,
         reason: "the fake server of the editor rests 10 ms longer than the browser collects changes before it sends them. On a clock that the tests hold, four of the 1700 tests around it fail for reasons of their own",

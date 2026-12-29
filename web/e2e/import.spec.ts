@@ -74,8 +74,8 @@ test("2. an upload whose answer is late says that it waits, and when it is stopp
   const page = await newPerson(browser, { baseURL: line.origin });
   await signIn(page, ana);
   const workspace = await workspaceId(page, "family");
-  // The server has the file at once. Its answer is on the way for longer than the test waits.
-  line.hold(`/api/workspaces/${workspace}/imports?name=notes.zip`, 60_000);
+  // The server has the file at once. Its answer is on the way, and never arrives.
+  line.hold(`/api/workspaces/${workspace}/imports?name=notes.zip`);
   await upload(page, "notes.zip", trilium());
   await expect(step(page, "Uploading “notes.zip”")).toBeVisible();
   await expect(
