@@ -54,7 +54,7 @@ export function Framed({ content }: LeafProps<"html">) {
   }, [isIn]);
   const own = useOwnHeight(shown.height);
   return (
-    <div className="rb-code rb-shown">
+    <div className="rb-code blk-html-read">
       <Head icon={HtmlIcon} label="HTML" status={isIn ? WAY_OUT : ""} />
       <Says {...shown} />
       <Stage

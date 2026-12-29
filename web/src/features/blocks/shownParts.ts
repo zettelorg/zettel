@@ -1,6 +1,6 @@
 /**
  * What draws a diagram and frames HTML where a text is only read. It is fetched when a text first
- * has such a block. Only `shown.tsx` asks for this file: whatever else imported it, or one of the
+ * has such a block. Only `written.tsx` asks for this file: whatever else imported it, or one of the
  * files behind it, would have every reader fetch it.
  */
 export { Framed } from "./framed";

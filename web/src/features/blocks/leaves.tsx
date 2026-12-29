@@ -1,27 +1,30 @@
 import { File as FileIcon, ImageOff } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { FileId } from "@/api/types";
 import { Icon } from "@/ui";
 
-import { useColoured } from "./coloured";
 import { InlineText, PageName } from "./inline";
 import { ScrollStop } from "./scroll-stop";
 import type { BlockSources, ReadCell, ReadContent } from "./sources";
 
-type Of<Type extends ReadContent["type"]> = Extract<ReadContent, { type: Type }>;
+export type Of<Type extends ReadContent["type"]> = Extract<ReadContent, { type: Type }>;
 
 export interface LeafProps<Type extends ReadContent["type"]> {
   content: Of<Type>;
   sources: BlockSources;
 }
 
+interface CodeLeafProps extends LeafProps<"code"> {
+  /** The same text in pieces, from whoever has coloured it. */
+  code?: ReactNode;
+}
+
 /**
- * Code as it was typed, with its language above it, in the colours that the editor gives it. A line
- * that is longer than the page is broken where it ends, so nothing has to be scrolled sideways.
+ * Code as it was typed, with its language above it. A line that is longer than the page is broken
+ * where it ends, so nothing has to be scrolled sideways.
  */
-export function CodeLeaf({ content }: LeafProps<"code">) {
-  const code = useColoured(content.language, content.text);
+export function CodeLeaf({ content, code = content.text }: CodeLeafProps) {
   return (
     <div className="rb-code">
       {content.language !== null && <div className="rb-code-language">{content.language}</div>}

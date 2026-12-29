@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -40,10 +40,10 @@ async function visit() {
 
 const twists = () => screen.getAllByRole("button", { name: "Show what is below" });
 
-/** The element that a toggle says it folds. */
-function belowOf(twist: HTMLElement): HTMLElement {
-  const below = document.getElementById(twist.getAttribute("aria-controls") ?? "");
-  if (!below) throw new Error("The toggle names nothing below it");
+/** The element that a toggle folds: what follows its own line. */
+function belowOf(twist: HTMLElement): Element {
+  const below = twist.closest(".rb-blk")?.nextElementSibling;
+  if (!below) throw new Error("Nothing follows the toggle");
   return below;
 }
 
@@ -73,8 +73,8 @@ describe("a toggle on the page of a public link", () => {
     for (const word of ["Shoes", "Papers", "Passport"]) {
       expect(screen.getByText(word)).not.toBeVisible();
     }
-    // Hidden as an element is, and for the search of the browser to find where it can.
-    expect(belowOf(packing)).toHaveAttribute("hidden", "until-found");
+    // Hidden as an element is: from the eye, from a screen reader and from Tab.
+    expect(belowOf(packing)).toHaveAttribute("hidden");
     expect(screen.queryByRole("button", { name: "Show what is below", expanded: true })).toBeNull();
     // The toggle itself and what follows it stay.
     expect(screen.getByText("Packing")).toBeVisible();
@@ -94,17 +94,5 @@ describe("a toggle on the page of a public link", () => {
     expect(screen.getByText("Shoes")).toBeVisible();
     expect(twists()[1]).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("Passport")).not.toBeVisible();
-  });
-
-  it("opens when the search of the browser finds a word in what it has folded", async () => {
-    await visit();
-    const [packing] = twists();
-    if (!packing) throw new Error("There is no toggle");
-    await userEvent.click(packing);
-    expect(screen.getByText("Shoes")).not.toBeVisible();
-    // What a browser does when it finds a word in such an element.
-    fireEvent(belowOf(packing), new Event("beforematch", { bubbles: true }));
-    await waitFor(() => expect(packing).toHaveAttribute("aria-expanded", "true"));
-    expect(screen.getByText("Shoes")).toBeVisible();
   });
 });

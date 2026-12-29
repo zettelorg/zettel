@@ -1,31 +1,9 @@
 import type { ReactNode } from "react";
 
-import { Button, Skeleton } from "@/ui";
+import { Button } from "@/ui";
 
-import { CodeLeaf, type LeafProps } from "./leaves";
-
-interface WaitingProps {
-  /** For a screen reader. It begins with "Loading". */
-  name: string;
-  /** Which box of the stylesheet it is. */
-  room: "rb-diagram-waiting" | "rb-html-waiting";
-  /** In pixels, where it is known how high what comes will be. */
-  height?: number;
-}
-
-/**
- * In the place of what a block shows while that is on its way. The source is not shown meanwhile, so
- * nobody sees it turn into something else.
- */
-export function Waiting({ name, room, height }: WaitingProps) {
-  return (
-    <div className="rb-code" role="status" aria-label={name} aria-busy="true">
-      <div className={room} style={height === undefined ? undefined : { blockSize: height }}>
-        <Skeleton shape="block" className="rb-waiting" />
-      </div>
-    </div>
-  );
-}
+import { Coloured } from "./coloured";
+import type { LeafProps } from "./leaves";
 
 /** Why a block that shows something is its source here, as code. Every reason there is, is one of these. */
 export type Why =
@@ -67,9 +45,9 @@ export function Unshown({ content, sources, why, words, children }: UnshownProps
   const way = wayOf(why);
   const isShown = why.is === "changed" && why.isShown;
   return (
-    <div className="rb-unshown">
-      {isShown ? children : <CodeLeaf content={content} sources={sources} />}
-      <div className="rb-unshown-note">
+    <div className="rb-unshown min-w-0 flex-1">
+      {isShown ? children : <Coloured content={content} sources={sources} />}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-muted">
         {/* What went wrong is said to a screen reader when it happens. That a block changed is not news. */}
         {!isShown && <span role={why.is === "changed" ? undefined : "status"}>{words}</span>}
         {way !== null && (

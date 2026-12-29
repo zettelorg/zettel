@@ -79,23 +79,29 @@ describe("what shows a block that somebody wrote", () => {
     expect(naming(/rb-unshown/)).toEqual(["features/blocks/unshown.tsx"]);
   });
 
-  // A reader fetches what shows such a block only for a text that has one: the files that every
-  // reader has name it by its type alone, or ask for it when they need it. The one thing they have
-  // of it is the rule for which code is read at all, with the names of the languages: the grammars
-  // and the colours come with the first code that is read.
+  // A reader fetches what shows such a block only for a text that has one. The files that every
+  // reader has take nothing of it but types, and ask for one file (`written.tsx`) when a text has
+  // code in a language or HTML. That one asks for what draws and frames, and for what reads code,
+  // when a block needs them.
   it("is not a part of what every reader fetches", () => {
-    const first = shown.filter(
-      (path) =>
-        path.startsWith("features/blocks/") &&
-        ![
-          "features/blocks/shownParts.ts",
-          "features/blocks/framed.tsx",
-          "features/blocks/picture.tsx",
-        ].includes(path),
+    const later = [
+      "features/blocks/written.tsx",
+      "features/blocks/coloured.tsx",
+      "features/blocks/unshown.tsx",
+      "features/blocks/shownParts.ts",
+      "features/blocks/framed.tsx",
+      "features/blocks/picture.tsx",
+    ];
+    const blocks = shown.filter((path) => path.startsWith("features/blocks/"));
+    const first = blocks.filter((path) => !later.includes(path));
+    expect(naming(/^import (?!type )[^;]*from "@\/ui\/shown[^"]*";/m, first)).toEqual([]);
+    const takesLater = new RegExp(
+      `^import (?!type )[^;]*from "\\./(${later.map((path) => path.replace(/^.*\/|\.tsx?$/g, "")).join("|")})";`,
+      "m",
     );
-    const takes = /^import (?!type )[^;]*from "@\/ui\/shown(?!\/code\/read")[^"]*";/m;
-    expect(naming(takes, first)).toEqual([]);
-    expect(naming(/import\("\.\/shownParts"\)/, first)).toEqual(["features/blocks/shown.tsx"]);
+    expect(naming(takesLater, first)).toEqual([]);
+    expect(naming(/import\("\.\/written"\)/, blocks)).toEqual(["features/blocks/shown.tsx"]);
+    expect(naming(/import\("\.\/shownParts"\)/, blocks)).toEqual(["features/blocks/written.tsx"]);
     expect(naming(/import\("[^"]*tokenizer"\)/)).toEqual([
       "editor/ui/code/highlight.ts",
       "features/blocks/coloured.tsx",

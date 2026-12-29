@@ -1,8 +1,10 @@
 import { Picture, useDrawing } from "@/ui/shown/diagram";
 
-import { CodeLeaf, type LeafProps } from "./leaves";
-import { DIAGRAM_LOST } from "./shown";
-import { Unshown, Waiting } from "./unshown";
+import { Coloured } from "./coloured";
+import type { LeafProps } from "./leaves";
+import { Unshown } from "./unshown";
+import { Waiting } from "./waiting";
+import { DIAGRAM_LOST } from "./written";
 
 /** Nobody can change the source here, so nothing is said of where in it the mistake is. */
 const MISTAKEN = "This diagram has a mistake in it, so it cannot be drawn.";
@@ -15,16 +17,16 @@ const MISTAKEN = "This diagram has a mistake in it, so it cannot be drawn.";
  */
 export function Drawn({ content, sources }: LeafProps<"code">) {
   const { drawing, mistake, isEmpty, again } = useDrawing(content.text);
-  if (isEmpty) return <CodeLeaf content={content} sources={sources} />;
+  if (isEmpty) return <Coloured content={content} sources={sources} />;
   // A picture that is there stays, as in the editor, also when it could not be drawn anew.
   if (drawing !== null) {
     return (
-      <div className="rb-code rb-diagram">
+      <div className="rb-code pt-1.5">
         <Picture drawing={drawing} />
       </div>
     );
   }
-  if (mistake === null) return <Waiting name="Loading the diagram" room="rb-diagram-waiting" />;
+  if (mistake === null) return <Waiting content={content} />;
   switch (mistake.is) {
     case "source":
       return (

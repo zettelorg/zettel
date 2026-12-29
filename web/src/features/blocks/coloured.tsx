@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { readBy, tokenClass } from "@/ui/shown/code/read";
 import type { Token, Tokenize } from "@/ui/shown/code/tokens";
 
+import { CodeLeaf, type LeafProps } from "./leaves";
+
 /** What reads code, once it has come: the next block of code is coloured at once. */
 let here: Tokenize | null = null;
 
@@ -53,11 +55,17 @@ function pieces(code: string, tokens: readonly Token[]): ReactNode[] {
  * Code in the colours that the editor draws it in, by the same reader and the same rule for what
  * is read at all. Code that is not read, and all code until the reader has come, is as it was typed.
  */
-export function useColoured(language: string | null, code: string): ReactNode {
+function useColoured(language: string | null, code: string): ReactNode {
   const grammar = readBy(language, code.length);
   const tokenize = useReader(grammar !== null);
   return useMemo(
     () => (grammar === null || tokenize === null ? code : pieces(code, tokenize(grammar, code))),
     [grammar, tokenize, code],
   );
+}
+
+/** Code as it was typed, in the colours that the editor gives it. */
+export function Coloured({ content, sources }: LeafProps<"code">) {
+  const code = useColoured(content.language, content.text);
+  return <CodeLeaf content={content} sources={sources} code={code} />;
 }

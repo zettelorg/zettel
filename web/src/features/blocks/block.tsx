@@ -2,13 +2,13 @@ import { ChevronDown, Info } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 import type { HeadingLevel, TextKind } from "@/api/types";
-import { Icon } from "@/ui";
+import { Icon, IconButton } from "@/ui";
 
 import { InlineText } from "./inline";
 import { FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import { PreviewLeaf, type Card } from "./link-leaves";
 import type { Look } from "./looks";
-import { CodeOrDiagram, type First, ShownHtml } from "./shown";
+import { type First, Shown } from "./shown";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
 /**
@@ -67,8 +67,6 @@ function Check({ done }: { done: boolean }) {
  */
 export interface Fold {
   isOpen: boolean;
-  /** The id of the element that holds what is below. */
-  below: string;
   turn: () => void;
 }
 
@@ -85,16 +83,14 @@ function Twist({ fold }: { fold: Fold | undefined }) {
     );
   }
   return (
-    <button
-      type="button"
-      className="rb-twist"
-      aria-label="Show what is below"
+    <IconButton
+      size="sm"
+      icon={ChevronDown}
+      label="Show what is below"
       aria-expanded={fold.isOpen}
-      aria-controls={fold.below}
       onClick={fold.turn}
-    >
-      <Icon icon={ChevronDown} />
-    </button>
+      className="rb-twist"
+    />
   );
 }
 
@@ -162,9 +158,8 @@ function TextRow({ content, indent, look, sources, fold }: TextRowProps) {
 function leaf(content: LeafContent, sources: BlockSources, first: First): ReactNode {
   switch (content.type) {
     case "code":
-      return <CodeOrDiagram content={content} sources={sources} first={first} />;
     case "html":
-      return <ShownHtml content={content} sources={sources} first={first} />;
+      return <Shown content={content} sources={sources} first={first} />;
     case "divider":
       return <hr className="rb-divider" />;
     case "image":

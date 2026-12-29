@@ -39,11 +39,12 @@ it("a version whose diagrams and HTML all changed fetches nothing to show them u
     }),
   });
   const { dialog } = await openHistory(served);
-  await waitFor(() => expect(dialog.querySelectorAll("pre code")).toHaveLength(4));
+  // The button is there once what colours code has come, which is another file than the one counted.
+  const [first] = await within(dialog).findAllByRole("button", { name: "Show the diagram" });
+  expect(dialog.querySelectorAll("pre code")).toHaveLength(4);
   expect(asked.times).toBe(0);
   expect(dialog.querySelector("[role=status][aria-busy]")).toBeNull();
 
-  const [first] = within(dialog).getAllByRole("button", { name: "Show the diagram" });
   if (!first) throw new Error("There is no button");
   await userEvent.click(first);
   await waitFor(() => expect(pictures(dialog)).toHaveLength(1));
