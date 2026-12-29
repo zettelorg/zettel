@@ -152,7 +152,8 @@ fn the_threads_of_a_page_are_in_its_file_for_zettel_and_read_back() {
         let other = PageRecord::read(entry(2)).unwrap();
         assert!(other.threads.is_empty());
         assert!(entry(2).ends_with(b"\"threads\":[]}"));
-        // A server that had no comments wrote the same file without the field: it reads as the same page.
+        // A server that exported no comments, as 0.1.1 did although it had them, wrote the same file without the
+        // field. It reads, with no threads in it, and only the version in its manifest says why.
         let mut older: serde_json::Value = serde_json::from_slice(entry(2)).unwrap();
         older.as_object_mut().unwrap().remove("threads").unwrap();
         let older = serde_json::to_vec(&older).unwrap();

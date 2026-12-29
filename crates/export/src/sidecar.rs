@@ -175,7 +175,9 @@ pub struct PageRecord {
     pub content: PageContent,
     /// The threads of comments on the page, as far as the reader could read them: open and resolved ones
     /// together, oldest first. It is the last field, because a page with many is written thread by thread.
-    /// An archive that a server without comments wrote has no such field, and is read as one without threads.
+    /// This server writes it for every page, also an empty one. A file without it is of a server that exported
+    /// no comments, which says nothing about those of its page (0.1.0 and 0.1.1 had comments and wrote none:
+    /// `app_version` of the manifest says who wrote). It is read as a page with no threads in it.
     #[serde(default)]
     pub threads: Vec<ThreadRecord>,
 }

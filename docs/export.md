@@ -199,7 +199,7 @@ version.
 | `content`                  | `{"state":"whole","blocks":[…]}` or `{"state":"damaged"}`.                                                                      |
 | `threads`                  | The threads of comments on the page, open and resolved ones together, oldest first. The last field.                             |
 
-An archive that a server before comments wrote has no `threads`. It is read as a page without threads.
+Every page file has `threads`, also that of a page without any: `[]`. A file without the field says nothing about the comments of its page: the server that wrote it exported none. The releases `0.1.0` and `0.1.1` had comments and wrote no `threads`, and `app_version` in the manifest says which server wrote an archive. Such a file is read as a page with no threads, because none are in it.
 
 `name` of a file is the name that it has in Zettel, also where its `path` has another one or ends in `.txt`. `blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
 colours, the widths of columns, merged cells, the places of comments, the state of a task. A link in them names a page or a file by
