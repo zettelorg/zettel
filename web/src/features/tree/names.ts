@@ -1,12 +1,7 @@
-import type { AccessLevel, PageNode, Space, UserId } from "@/api/types";
+import { canEdit, isOwnSpace } from "@/api/spaces";
+import type { PageNode, Space, UserId } from "@/api/types";
 
-/** Whether a level lets the reader change a page, or put pages into a space. */
-export const canEdit = {
-  view: false,
-  comment: false,
-  edit: true,
-  full: true,
-} as const satisfies Record<AccessLevel, boolean>;
+export { canEdit, isOwnSpace };
 
 /** What a page without a title is called wherever it is listed. */
 export const UNTITLED = "Untitled";
@@ -24,11 +19,6 @@ export function called({ title }: Pick<PageNode, "title">): string {
 /** A sentence starts with a capital letter, also when it starts with how a page is called. */
 export function sentenceStart(text: string): string {
   return text.charAt(0).toLocaleUpperCase() + text.slice(1);
-}
-
-/** Whether `space` is the reader's own private one. */
-export function isOwnSpace(space: Space, me: UserId): boolean {
-  return space.kind.kind === "private" && space.kind.owner === me;
 }
 
 /** What the section of pages is called whose place the reader may not know. */

@@ -6,10 +6,13 @@ const kB = (size: number) => Math.round(size * 1000);
 
 /** What is drawn in the place of the app for somebody with a public link. */
 const VISITOR = "src/features/visitor/app.tsx";
+/** The quick note, a screen of the app that stands without its shell. */
+const NOTE = "src/features/capture/index.ts";
 
 /**
- * An entry with one shared chunk and one lazy screen, which imports the shared chunk as well, and
- * the pages of a public link, which share a chunk with nobody that loads first.
+ * An entry with one shared chunk and one lazy screen, which imports the shared chunk as well, the
+ * pages of a public link, which share a chunk with nobody that loads first, and the quick note,
+ * which is one file on top of what loads first.
  */
 const manifest = {
   "index.html": {
@@ -17,7 +20,7 @@ const manifest = {
     name: "index",
     isEntry: true,
     imports: ["_shared.js", "_react.js"],
-    dynamicImports: ["src/settings.ts", VISITOR],
+    dynamicImports: ["src/settings.ts", VISITOR, NOTE],
     css: ["assets/index.css"],
     assets: ["assets/font.woff2"],
   },
@@ -35,6 +38,12 @@ const manifest = {
     name: "app",
     isDynamicEntry: true,
     imports: ["_shared.js", "index.html", "_blocks.js"],
+  },
+  [NOTE]: {
+    file: "assets/note.js",
+    name: "index",
+    isDynamicEntry: true,
+    imports: ["_shared.js", "index.html"],
   },
   "_blocks.js": {
     file: "assets/blocks.js",
@@ -56,6 +65,7 @@ const sizes = {
   "assets/app.js": 4,
   "assets/blocks.js": 5,
   "assets/blocks.css": 1,
+  "assets/note.js": 4,
 };
 
 function check(changed: Record<string, number> = {}, chunks: unknown = manifest) {
@@ -67,7 +77,7 @@ describe("the initial load", () => {
   it("is the entry with its static imports and styles, a shared chunk counted once", () => {
     const { summary, problems } = check();
     expect(problems).toEqual([]);
-    expect(summary[0]).toBe("initial: 100.0 kB of 170 kB (4 files)");
+    expect(summary[0]).toBe("initial: 100.0 kB of 167 kB (4 files)");
   });
 
   it("does not hold a chunk behind import()", () => {
@@ -75,9 +85,9 @@ describe("the initial load", () => {
   });
 
   it("passes at its cap and fails one byte above", () => {
-    expect(check({ "assets/index.js": 110 }).problems).toEqual([]);
-    expect(check({ "assets/index.js": 110.001 }).problems).toEqual([
-      "initial: 170.1 kB is over 170 kB (assets/index.js 110.1, assets/react.js 30.0, assets/shared.js 20.0, assets/index.css 10.0)",
+    expect(check({ "assets/index.js": 107 }).problems).toEqual([]);
+    expect(check({ "assets/index.js": 107.001 }).problems).toEqual([
+      "initial: 167.1 kB is over 167 kB (assets/index.js 107.1, assets/react.js 30.0, assets/shared.js 20.0, assets/index.css 10.0)",
     ]);
   });
 });
@@ -102,7 +112,7 @@ describe("every other file", () => {
   it("may be larger when it is WebAssembly, which is no part of the initial load", () => {
     const { summary, problems } = check({ "assets/find.wasm": 150 });
     expect(problems).toEqual([]);
-    expect(summary).toContain("initial: 100.0 kB of 170 kB (4 files)");
+    expect(summary).toContain("initial: 100.0 kB of 167 kB (4 files)");
     expect(summary).toContain("assets/find.wasm: 150.0 kB of 150 kB");
     expect(check({ "assets/find.wasm": 150.001 }).problems).toEqual([
       "assets/find.wasm: 150.1 kB is over 150 kB",
@@ -148,6 +158,35 @@ describe("what is drawn in the place of the app", () => {
   });
 });
 
+describe("the quick note", () => {
+  const after = (summary: string[]) => summary.find((line) => line.startsWith(NOTE));
+
+  it("is measured with all it loads on top of the initial load", () => {
+    const { summary, problems } = check();
+    expect(problems).toEqual([]);
+    expect(after(summary)).toBe(`${NOTE} after the initial load: 4.0 kB of 16 kB`);
+  });
+
+  it("fails when it comes to load the editor, or the code of another screen", () => {
+    const chunks = {
+      ...manifest,
+      [NOTE]: { ...manifest[NOTE], imports: [...manifest[NOTE].imports, "src/editor.ts"] },
+      "src/editor.ts": { file: "assets/editor.js", name: "editor" },
+    };
+    expect(check({ "assets/editor.js": 200 }, chunks).problems).toEqual([
+      `${NOTE} loads 204.0 kB after the initial load, over 16 kB (assets/note.js, assets/editor.js)`,
+    ]);
+    const withScreen = {
+      ...manifest,
+      [NOTE]: { ...manifest[NOTE], imports: [...manifest[NOTE].imports, "src/settings.ts"] },
+    };
+    expect(check({}, withScreen).problems).toEqual([]);
+    expect(check({ "assets/settings.js": 12 }, withScreen).problems).toEqual([
+      `${NOTE} loads 17.0 kB after the initial load, over 16 kB (assets/note.js, assets/settings.js, assets/settings.css)`,
+    ]);
+  });
+});
+
 // Each would otherwise pass by measuring nothing, or less than there is.
 describe("a build it cannot measure", () => {
   it.each([
@@ -173,6 +212,11 @@ describe("a build it cannot measure", () => {
         "_react.js": manifest["_react.js"],
       },
       `${VISITOR} is not in the manifest`,
+    ],
+    [
+      "no quick note, as after its module got another name",
+      Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== NOTE)),
+      `${NOTE} is not in the manifest`,
     ],
   ])("throws for %s", (_what, chunks, message) => {
     expect(() => check({}, chunks)).toThrow(message);

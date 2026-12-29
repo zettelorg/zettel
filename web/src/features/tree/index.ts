@@ -26,7 +26,7 @@ export {
   type PublicConfirmProps,
   type PublicPlace,
 } from "./PublicConfirm";
-export { pageIdOf, pagePath, pageRef } from "./page-ref";
+export { pageIdOf, pagePath, pageRef } from "@/api/page-ref";
 export { favoritesQuery, recentQuery, spacesQuery } from "./queries";
 // For whatever lists pages outside the tree: a row's parts, and what things are called.
 export { PageGlyph, RowTitle } from "./row-parts";

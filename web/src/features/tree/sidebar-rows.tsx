@@ -1,11 +1,11 @@
 import { ChevronRight, Ellipsis, Plus } from "lucide-react";
 import { memo, useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
 
+import { pagePath } from "@/api/page-ref";
 import type { PageNode, PageTitle, ParentRef } from "@/api/types";
 import { cx, Icon } from "@/ui";
 
 import { UNTITLED } from "./names";
-import { pagePath } from "./page-ref";
 import type { PendingKind } from "./pending";
 import { RenameField } from "./RenameField";
 import {
