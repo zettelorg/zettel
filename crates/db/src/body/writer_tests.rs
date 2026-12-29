@@ -2,12 +2,14 @@
 //! each of these starts its own servers.
 
 use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
-use zettel_test_support::{Proxy, TestDb};
+use zettel_test_support::{Proxy, TestDb, until, until_equal};
 
 use super::*;
 
@@ -111,14 +113,12 @@ async fn the_old_server_is_shut_out_while_the_new_one_migrates() -> Result<()> {
         .await?;
     let url = test_db.url();
     let mut new = pin!(start(&url));
-    let shut_out = async {
-        while !is_fenced(&may_write(&old, &old.writer).await) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
+    let shut_out = until("the old server is shut out", async || {
+        Ok(is_fenced(&may_write(&old, &old.writer).await))
+    });
     tokio::select! {
         started = &mut new => anyhow::bail!("it did not migrate: {started:?}"),
-        in_time = timeout(Duration::from_secs(10), shut_out) => in_time.context("it can still write")?,
+        shut_out = shut_out => shut_out?,
     }
     held.rollback().await?;
     let new = new.await?;
@@ -200,18 +200,25 @@ async fn a_new_server_gets_its_turn_among_saves_that_never_stop() -> Result<()> 
     let test_db = TestDb::new().await?;
     let old = start(&test_db.url()).await?;
     let mut saves = JoinSet::new();
+    let under_way = Arc::new(AtomicU32::new(0));
     for number in 0..8 {
         let (db, writer) = (old.db.clone(), old.writer.clone());
+        let under_way = Arc::clone(&under_way);
         saves.spawn(async move {
+            // Each begins a little after the one before it, so that their turns overlap: the pace is the case.
             tokio::time::sleep(Duration::from_millis(50 * number)).await;
-            let mut saved = Ok(());
+            let mut saved = hold_for_a_while(&db, &writer).await;
+            under_way.fetch_add(1, Ordering::Relaxed);
             while saved.is_ok() {
                 saved = hold_for_a_while(&db, &writer).await;
             }
             saved
         });
     }
-    tokio::time::sleep(A_MOMENT).await;
+    until("every save has had its first turn", async || {
+        Ok(under_way.load(Ordering::Relaxed) == 8)
+    })
+    .await?;
     assert!(saves.try_join_next().is_none(), "one has failed");
     end_the_lock(&test_db).await?;
     let new = timeout(Duration::from_secs(15), start(&test_db.url())).await??;
@@ -240,24 +247,16 @@ async fn a_new_server_that_waits_undoes_nobodys_work() -> Result<()> {
         (test_db.pool().begin().await?, test_db.pool().begin().await?);
     sqlx::query(share).execute(&mut *saving).await?;
     sqlx::query(page).execute(&mut *importing).await?;
-    let waiting = async |count: u64| {
-        let waiting = "SELECT 1 FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'";
-        while test_db.run(waiting, &[]).await? < count {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        anyhow::Ok(())
-    };
     let url = test_db.url();
     let (new, saved, imported) = tokio::join!(
         start(&url),
         async {
-            waiting(1).await?;
+            test_db.until_waiting(1).await?;
             sqlx::query(page).execute(&mut *saving).await?;
             anyhow::Ok(saving.commit().await?)
         },
         async {
-            waiting(2).await?;
+            test_db.until_waiting(2).await?;
             sqlx::query(share).execute(&mut *importing).await?;
             anyhow::Ok(importing.commit().await?)
         }
@@ -348,15 +347,12 @@ async fn a_lock_behind_a_silent_connection_is_missed_and_not_given_away() -> Res
     let taken = take_back(&mut lock, &writer).await?;
     assert_ne!(taken, TakenBack::Replaced);
     // By now Postgres has heard that the old connection is closed.
-    let mut taken = taken;
-    for _ in 0..50 {
-        if taken == TakenBack::Yes {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        taken = take_back(&mut lock, &writer).await?;
+    if taken != TakenBack::Yes {
+        until_equal("it is taken back", &TakenBack::Yes, async || {
+            take_back(&mut lock, &writer).await
+        })
+        .await?;
     }
-    assert_eq!(taken, TakenBack::Yes);
     db.close().await;
     test_db.close().await
 }

@@ -28,8 +28,38 @@ mise x -- cargo nextest run -p zettel-e2e -E 'test(pages::)'
 - **A browser test** is one thing that a person does, and what somebody else sees of it.
 
 Two rules hold on all levels. See each test fail without what it protects before you trust it. And wait for something to
-happen, never for some time to pass: `until` in `crates/e2e`, `expect(…).toBeVisible()` in the browser. There are no
-skipped tests, and no second try.
+happen, never for some time to pass ([How a test waits](#how-a-test-waits)). There are no skipped tests, and no second
+try.
+
+## How a test waits
+
+A test that sleeps hopes that the time is enough. On a busy machine it is not, and the test fails now and then. On a quick
+one it is far too much, and the test passes although what it looks for would still have come. So a test waits for the
+thing itself, and `mise run ratchet:waits` counts every fixed wait that is left ([ratchets](ratchets.md#ratchetwaits)).
+
+- **For something to happen:** `until("the index is ready", async || …)` and its kin `until_seen`, `until_equal`,
+  `until_some` and `until_found` (`zettel-test-support`, also as `zettel_e2e::until`). They look again every few
+  milliseconds and give up after `patience()`, which is the one deadline of all of them: half a minute here, two and a
+  half where the machine is shared (`NEXTEST_PROFILE=ci`, or `CI`). A failure says what was waited for and what was
+  seen last. A test without a runtime has `wait_until`. In the browser it is a locator, `expect.poll` or `waitFor`.
+- **For somebody to wait:** `TestDb::until_waiting(2)` returns when two connections wait for a lock, so "the second
+  writer waits behind the first" is a fact and not a hope.
+- **In the middle of something:** the moment has a name. `TestDb::shut_door()` and a trigger that calls
+  `wait_at_door()` hold a statement or a `COMMIT` exactly there, `until_at_door(1)` says that it has arrived, and
+  `open_door()` lets it go on. A journey has the gate of `journeys/imports/gate.rs`, and a browser test a route that
+  it holds until it opens it (`door()` in `web/e2e/support/search.ts`).
+- **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
+  `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
+- **For nothing to happen:** look only once what would have brought the thing has come to rest. In vitest that is
+  `settle()`: it waits for code that is being fetched, and then lets the event loop turn until no request was made or
+  answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
+  however long it is, and fails if they never end. It does not follow a timer of some length: for that, fake the
+  clock. In Rust, wait for what would have come after the thing, such as the end of the task that would have done it.
+  Then break the code once and see the test fail: a look that comes too early is green for ever.
+
+A test whose subject is real time, such as a pause that the operating system must see, keeps its wait. It is in
+`ALLOWED` in `crates/xtask/src/ratchet/waits_kept.rs` with what it buys. `OWED` in that file is what has not been turned
+into one of the above yet: take an entry out when you touch its test.
 
 ## Journeys
 
@@ -115,14 +145,45 @@ a minute once the images are there. **Whoever changes a command in those two fil
 
 ## Upgrades
 
-`crates/e2e/shipped/` has the checksum of every migration that has shipped, and the data of a small server for the
-schema of a version. The tests in `upgrade.rs` fail when such a migration is edited, and start the server of today on that
-data and on a database as each migration leaves it. When a release is out:
+`crates/e2e/shipped/` has the checksum of every migration that has shipped, and for the schema of each release the data
+of a small server. The tests in `upgrade.rs` fail when such a migration is edited. They start the server of today on
+each data file, and on a database as each migration leaves it, and its people find what they had: the text of a page
+and its history, a file, a tag, comments, a public link, an import, the preview of a link, the assistant with a key that
+still opens, somebody who came through a sign-in provider, a page that was recovered, and words that the old server was
+about to put back when it was killed.
+
+**What a release owes this test.** Once a release is out, and before the next migration is merged:
 
 ```sh
 bash scripts/dev/ship-migrations.sh release
 ```
 
-Then add the new file to `DATA` in `upgrade.rs`. Nothing has shipped yet, so the list of checksums is empty. If you change a
-migration until then and its data no longer fits, `ship-migrations.sh data` writes it anew. If a new table has no rows in
-it, the test says so: fill it in `crates/e2e/src/bin/shipped-data.rs`.
+It needs Docker and takes a few minutes. It writes the checksums of all migrations to `migrations.sha384`, and a data
+file with the name of the last migration. Give that file a variant of `Shipped` in `upgrade.rs`, the last of them,
+run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
+on those migrations cannot change, and that file is never made again or edited: it is what a server of that release
+left. A release without a new migration needs no new file and no new variant: the script finds that the newest
+migration has shipped, checks the list, and leaves everything as it is.
+
+The script fills the server of the checkout, so the checkout has to have the schema of the release. If a migration has
+landed since, run it in a checkout of the release's tag and bring `crates/e2e/shipped/` over.
+
+**Where the data comes from.** `crates/e2e/src/bin/shipped-data/` starts the real server with the people and pages of
+the fixtures, and they use it through its routes as people do. So the rows are those that the server writes. A few
+things no route can do, and SQL does them, each with its reason beside it: damage on the disk (`text.rs`), and in
+`rest.rs` a session that lasts for years, a public link with a secret that the test knows, the bytes of a file that
+is gone, and an account that is halfway connected to a provider. The server is killed at the end, a moment after
+somebody deleted words unseen, because only then are they still noted.
+
+- The words that the program writes and the test looks for are in `crates/e2e/src/shipped.rs`, the key that seals the
+  provider's key (`SECRET_KEY`) among them: both sides start the server with it. Add to that file and never change a
+  line of it, since the data files that exist have the old words.
+- **A new table.** When a data file is made, every table has to have rows: the test names those that have none. Have
+  somebody use the new feature in `shipped-data`, and add a check to `upgrade/there.rs` that reads it back through a
+  route. The check names the new variant of `Shipped`, and so does the title of a new page in `TITLES`: the older files
+  never get those rows, and are not asked for them. A check has to fail on a server without those rows: try it once
+  with the variant of the file before.
+- **A table that no server of the release writes** goes into `NEVER_WRITTEN` in `upgrade.rs`, with the variant of its
+  file and the reason. The test fails on a listed table that has rows after all. When a later release begins to write
+  there, its file gets no entry, and the entries of the older files stay: those never get rows.
+- `ship-migrations.sh data` writes only the data file anew, for a migration that has not shipped yet.

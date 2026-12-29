@@ -1,10 +1,36 @@
+import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 
 import { idOf, indexAt } from "../../flat/model";
 import { closedToggles, flipToggle } from "../../flat/outlinePlugin";
 import { displayKind, displayLevel, type TextKind } from "../../schema/kinds";
+import { shownLink } from "../../schema/shownLink";
+import { openWhileCaretIn } from "../shown/source";
+import { createStore, type Store } from "../store";
 import { glyph } from "./glyphs";
+import {
+  type BlockPart,
+  type BlockPartProps,
+  type Mounted,
+  mountPart,
+  type Portals,
+} from "./portals";
 import { BlockView, type BlockViewProps, control } from "./view";
+
+/**
+ * What shows a line that is one link as something else: a preview of where it leads, or what the
+ * other site shows of it. Without it, such a line is its text.
+ */
+export interface LinkShowing {
+  portals: Portals;
+  /** What draws that for one block. `isOpen` says whether the line itself is to be seen. */
+  part: (editor: Editor, isOpen: Store<boolean>) => BlockPart;
+}
+
+interface DrawnLink {
+  part: Mounted;
+  stop: () => void;
+}
 
 /** What an empty block says it is for. A paragraph says it only where the caret is. */
 const PLACEHOLDERS: Record<TextKind, string> = {
@@ -16,6 +42,8 @@ const PLACEHOLDERS: Record<TextKind, string> = {
   toggle: "Toggle",
   quote: "Quote",
   callout: "Callout",
+  link_preview: "Paste a link",
+  embed: "Paste a link",
 };
 
 type Mark = "check" | "twist" | "icon";
@@ -35,9 +63,12 @@ export class TextBlockView extends BlockView {
   override readonly contentDOM: HTMLElement;
   private mark: Mark | null = null;
   private control: HTMLElement | null = null;
+  private readonly showing: LinkShowing | null;
+  private link: DrawnLink | null = null;
 
-  constructor(props: BlockViewProps) {
+  constructor(props: BlockViewProps, showing: LinkShowing | null = null) {
     super(props);
+    this.showing = showing;
     // The side a block begins on follows its own first letter.
     this.dom.dir = "auto";
     this.contentDOM = document.createElement("div");
@@ -61,6 +92,57 @@ export class TextBlockView extends BlockView {
     const mark = MARKS[displayKind(node.attrs["kind"])] ?? null;
     if (mark !== this.mark) this.replaceControl(mark);
     this.drawState();
+    this.drawLink();
+  }
+
+  /**
+   * The kind is in the document, and so is the link: whether the line is shown as something else
+   * follows from the two, here and for everybody else, and is asked again with every change.
+   */
+  private drawLink(): void {
+    const shown = this.showing && shownLink(this.node);
+    if (!this.showing || !shown) {
+      this.endLink();
+      return;
+    }
+    this.link ??= this.beginLink(this.showing);
+    this.link.part.set(this.partProps());
+    if (this.dom.dataset["shows"] !== shown.show) this.dom.dataset["shows"] = shown.show;
+  }
+
+  private partProps(): BlockPartProps {
+    return {
+      node: this.node,
+      setAttribute: (step, name, value) => this.setAttribute(step, name, value),
+      getPos: this.getPos,
+    };
+  }
+
+  /** The line is to be seen while the caret is in it: nobody types where nothing is seen. */
+  private beginLink({ portals, part: partFor }: LinkShowing): DrawnLink {
+    const isOpen = createStore(false);
+    const part = mountPart(portals, partFor(this.editor, isOpen), this.partProps());
+    part.element.classList.add("blk-link");
+    // Words of ours, which must not decide the side that the line itself begins on.
+    part.element.dir = "ltr";
+    this.dom.insertBefore(part.element, this.contentDOM);
+    const drawLine = () => this.dom.toggleAttribute("data-line-closed", !isOpen.get());
+    const stops = [openWhileCaretIn(this.editor, this.getPos, isOpen), isOpen.subscribe(drawLine)];
+    drawLine();
+    return { part, stop: () => stops.forEach((stop) => stop()) };
+  }
+
+  private endLink(): void {
+    if (!this.link) return;
+    this.link.stop();
+    this.link.part.remove();
+    this.link = null;
+    this.dom.removeAttribute("data-shows");
+    this.dom.removeAttribute("data-line-closed");
+  }
+
+  destroy(): void {
+    this.endLink();
   }
 
   private replaceControl(mark: Mark | null): void {

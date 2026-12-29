@@ -127,6 +127,8 @@ impl Weight {
             | BlockContent::Todo { text, .. }
             | BlockContent::Toggle { text }
             | BlockContent::Quote { text }
+            | BlockContent::LinkPreview { text }
+            | BlockContent::Embed { text }
             | BlockContent::Callout { text, .. } => self.add_line(text),
         }
     }

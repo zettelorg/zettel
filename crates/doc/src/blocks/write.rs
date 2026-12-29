@@ -162,6 +162,8 @@ pub(super) fn node_name(content: &BlockContent) -> &str {
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. } => NodeKind::TextBlock,
         BlockContent::Code { .. } | BlockContent::Html { .. } => NodeKind::CodeBlock,
         BlockContent::Divider => NodeKind::Divider,
@@ -247,6 +249,8 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
         | BlockContent::Bulleted { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Divider
         | BlockContent::Table { .. }
         | BlockContent::Unsupported { .. } => attributes,
@@ -272,6 +276,8 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
         | BlockContent::Image { .. }

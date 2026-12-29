@@ -129,12 +129,30 @@ describe("eslint refuses", () => {
   });
 
   it("the code of a screen that is fetched where no test waits for it", async () => {
-    const routes = "src/app/routes.tsx";
     const watched = `import { fetched } from "@/lib/fetched-code"; export const shell = fetched(() => import("./shell"));`;
-    expect(await broken(routes, watched)).toEqual([]);
-    for (const bare of [`() => import("./shell")`, `{ fetch: () => import("./shell") }`]) {
-      const code = `export const shell = ${bare};`;
-      expect(await broken(routes, code), bare).toEqual(["no-restricted-syntax"]);
+    // Where it is fetched, and where the routes are, which could fetch it as well.
+    for (const path of ["src/app/code.ts", "src/app/routes.tsx"]) {
+      expect(await broken(path, watched), path).toEqual([]);
+      for (const bare of [`() => import("./shell")`, `{ fetch: () => import("./shell") }`]) {
+        const code = `export const shell = ${bare};`;
+        expect(await broken(path, code), `${path}: ${bare}`).toEqual(["no-restricted-syntax"]);
+      }
+    }
+  });
+
+  it.each([
+    `export const app = window.zettelDesktop;`,
+    `export const app: unknown = Reflect.get(window, "zettelDesktop");`,
+    "export const app: unknown = Reflect.get(window, `zettelDesktop`);",
+    `const { zettelDesktop: app } = window; export { app };`,
+    `const w = globalThis; export const app = w.zettelDesktop;`,
+  ])("what the desktop app puts into the window, outside the module for it: %s", async (code) => {
+    const others = [UI, "src/api/client.ts", "src/api/boundary.ts", "src/lib/storage.ts"];
+    for (const path of [...others, "tooling/compile.ts"]) {
+      expect(await broken(path, code), path).toContain("no-restricted-syntax");
+    }
+    for (const path of ["src/lib/desktop.ts", "src/lib/desktop.test.ts"]) {
+      expect(await broken(path, code), path).not.toContain("no-restricted-syntax");
     }
   });
 

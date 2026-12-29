@@ -139,10 +139,14 @@ impl BlobStore {
         }
     }
 
-    /// Deletes the bytes of these blobs, if there are any. It can be stopped at any time, and done again.
-    pub(super) async fn delete(&self, blobs: &Keys) -> Result<(), DbError> {
+    /// Deletes a part of the bytes of these blobs, which are gone and on the list of those (`dropped_blobs`), and
+    /// takes the blobs off that list of which it sees no byte any more. Returns how many blobs that were.
+    ///
+    /// Only the store can say that nothing of a blob is left, and it says so by what it sees, never by how much it
+    /// has just deleted. It can be stopped at any time, done again, and done by several at once.
+    pub(super) async fn delete_part(&self, blobs: &Keys) -> Result<u64, DbError> {
         match self {
-            Self::Postgres(db) => pg_chunks::delete(db, blobs).await,
+            Self::Postgres(db) => pg_chunks::delete_part(db, blobs).await,
         }
     }
 }

@@ -9,6 +9,7 @@
 //! | the text of a page, for search             | [`SearchText`]                        |
 //! | the pages, files and people a page names   | [`links()`]                           |
 //! | the texts in a block, to change them       | [`lines_mut()`]                       |
+//! | a line that is one link, and as what shown | [`OneLink`], [`ShownAs`]              |
 //! | the numbers of the items of lists          | [`ListNumbers`]                       |
 //! | the content of a copy of a page            | [`copy_of()`]                         |
 //! | how much a change is about, for a person   | [`Extent`]                            |
@@ -65,6 +66,7 @@ mod line;
 mod lines;
 mod links;
 mod numbers;
+mod one_link;
 mod outline;
 mod people;
 mod read;
@@ -95,6 +97,7 @@ pub use line::canonical_line;
 pub use lines::lines_mut;
 pub use links::{Links, links};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};
+pub use one_link::{OneLink, ShownAs};
 pub use people::without_people;
 pub use read::read;
 pub use replace::replace;

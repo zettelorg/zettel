@@ -85,7 +85,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
   (content, files and links on those), `TagWorld`, `ImportWorld`, and what tests of several crates share: the
-  client of an event socket, a shell for `ztl`, a browser's cookies. It uses `sqlx` directly.
+  client of an event socket, a shell for `ztl`, a browser's cookies, and how a test waits: for a thing with
+  `until`, on a stopped clock with `passes`, in the middle of a statement at a door (`docs/testing.md`), and
+  never for an amount of time (`ratchet:waits`). It uses `sqlx` directly.
 - `crates/e2e` (`zettel-e2e`): tests only. It starts the real programs and drives them from outside, and
   knows nothing of what they are made of but `zettel-api` and `zettel-ops`. No app crate depends on it.
 - `crates/xtask`: the ratchets and `ci-parity`. It must not depend on the app crates or on
@@ -117,6 +119,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `test:restore`                                                          | a backup of a busy server, put back and tested |
 | `bench:ui`                                                              | how long a person waits in a large workspace   |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
+| `ratchet:waits`                                                         | no test waits a fixed time (docs/testing.md)   |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `gen:icons`                                                             | every file of the icon, from its one drawing   |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
@@ -291,9 +294,17 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
 - **What people write never runs in the app.** HTML goes to `editor/ui/shown/html/frame.ts`, which hands it to
-  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. The app may frame that
-  page and nothing else. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are their
-  source, as code. `docs/html-blocks.md` says it for people.
+  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. Of its own pages the app
+  frames that one and no other. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are
+  their source, as code. `docs/html-blocks.md` says it for people.
+- **A frame of another site** is made in one place, `editor/ui/shown/embed/EmbedBlock.tsx`, after a press of its reader, and
+  only at the address that `embedOf` makes of a link: the browser's copy of `zettel_doc::embeds`, held to the server's
+  examples (`embeds.json`). No address of a frame is typed or stored, a press is kept nowhere, and where blocks are only
+  read there is the link. A preview is a textBlock of the kind `link_preview`, an embed one of the kind `embed`: the line is
+  the link, and `shownLink` (`OneLink::of` on the server) says when it is one. The picture of a preview is a file of this
+  server. A page shows one such frame at a time (`Players` in `embed/pressed.ts`), and whatever gives the keyboard to a
+  frame of ours calls `makeWay` first: a frame that takes the keyboard from another frame tells the page nothing.
+  `docs/embeds.md` says it for people, with what the three engines do with such a frame.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What
@@ -307,6 +318,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
+- **The quick note** (`features/capture`, `/capture`) is shown without the shell, and loads nothing of the editor or of another feature:
+  eslint refuses the import, and `web/scripts/bundle-size.ts` has its cap. Only `lib/desktop.ts` names what the desktop app puts into the
+  window (`zettelDesktop`).
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request

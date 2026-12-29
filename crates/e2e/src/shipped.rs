@@ -1,0 +1,68 @@
+//! What the small server has that the program `shipped-data` fills, by name. The program writes it, and the test of
+//! upgrades (`tests/journeys/upgrade.rs`) asks a later server for it.
+//!
+//! A data file in `crates/e2e/shipped/` is never made again. So what is here may become more, and none of it changes:
+//! the test would look for words that the older files do not have.
+
+use zettel_api::PublicLinkSecret;
+
+/// `ZETTEL_SECRET_KEY` of the small server, which sealed [`PROVIDER_KEY`] with it. Whoever reads the data needs the
+/// same one. It was made up for this and is the key of no server.
+pub const SECRET_KEY: &str = "3d9a61f2c07b4e85a1d6f03b92c4e7581f6a0d3c5b8e9274c1a6f0d3b5e89a17";
+
+/// The key of the connection to a provider of language models, made up as well.
+pub const PROVIDER_KEY: &str = "sk-made-up-and-shipped-4711";
+
+/// The name of that connection.
+pub const CONNECTION: &str = "Models elsewhere";
+
+/// Its one model, which the first workspace uses.
+pub const MODEL: &str = "made-up-large";
+
+/// The secret of the link by which anybody reads the plan. A server gives one once and keeps its hash, so the
+/// program stores the hash of this one in its place.
+#[must_use]
+pub fn link() -> PublicLinkSecret {
+    PublicLinkSecret::from_bytes(b"the link to the plan, for anyone")
+}
+
+/// What the member typed on the page `Plan`, before the owner replaced it. The version with these lines has the name
+/// [`VERSION`].
+pub const FIRST_PLAN: [&str; 2] = [
+    "We leave on the first of July",
+    "Nobody has booked anything yet",
+];
+
+/// The name of the version of the plan from before it was replaced. One with a name is kept for good.
+pub const VERSION: &str = "Before the booking";
+
+/// What is on the page `Plan` since. A second paragraph mentions the guest and links to `Notes for Gus`.
+pub const PLAN: &str = "The cabin by the lake is ours for the first week of July";
+
+/// A word of [`PLAN`] that no other page has.
+pub const WORD: &str = "lake";
+
+/// The file on the page `Plan`, and what is in it.
+pub const FILE: (&str, &[u8]) = ("tickets.pdf", b"%PDF-1.7\nTwo tickets for the ferry");
+
+/// The tag on the page `Plan`.
+pub const TAG: &str = "summer";
+
+/// What the member asks in a thread on `Notes for Gus`, and what the guest answers.
+pub const THREAD: [&str; 2] = ["Does Gus bring the boat?", "He does, on Saturday."];
+
+/// What is on the page `Budget`. Its first document was damaged, and the page began again with these lines.
+pub const BUDGET: [&str; 2] = ["Cabin: 900", "Ferry: 120"];
+
+/// What the admin typed into the first line of `Minutes` while the member, who had not seen it, deleted that line.
+/// The server was killed before it put these words back.
+pub const UNSEEN: &str = "At seven: ";
+
+/// The note that the owner imported from Trilium, and what it says.
+pub const NOTE: (&str, &str) = ("Recipes", "Pancakes need three eggs");
+
+/// Who came through the sign-in provider, and is a member by a rule for her group there.
+pub const NEWCOMER: &str = "cleo@example.org";
+
+/// The page that the owner made, and what a program of the member's added to it with a token.
+pub const LIST: (&str, &str) = ("Packing list", "Sun cream");

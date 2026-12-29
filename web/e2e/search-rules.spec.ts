@@ -6,6 +6,7 @@ import { heading, makePage, row, teamSpace, tree } from "./support/pages.ts";
 import {
   answer,
   box,
+  door,
   group,
   hit,
   inText,
@@ -55,10 +56,10 @@ function isFiltered(sent: unknown): boolean {
   return Array.isArray(filters) && filters.length > 0;
 }
 
-/** The first part of an answer of forty pages, or the second, which takes a while. */
-async function inTwoParts(route: Route, node: unknown): Promise<void> {
+/** The first part of an answer of forty pages, or the second, which comes when the test lets it. */
+async function inTwoParts(route: Route, node: unknown, second: Promise<void>): Promise<void> {
   const first = isFirst(route.request().postDataJSON());
-  if (!first) await new Promise((resolve) => setTimeout(resolve, 700));
+  if (!first) await second;
   const next = first ? "more" : null;
   await route.fulfill({
     json: { hits: hits(node, first ? 10 : 30), read_as: [], index: { index: "ready" }, next },
@@ -71,7 +72,8 @@ test("“More results” keeps the selection in its place, and then selects the 
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
   const node = (await nodes(page)).get("Apple pie");
-  await page.route(SEARCH, (route) => inTwoParts(route, node));
+  const second = door();
+  await page.route(SEARCH, (route) => inTwoParts(route, node, second.opened));
   await openSwitcher(page);
   await page.keyboard.type("hit");
   await expect(inText(page)).toHaveCount(21);
@@ -94,6 +96,7 @@ test("“More results” keeps the selection in its place, and then selects the 
   expect(await scrolledTo()).toBe(scrolled);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/w\/family$/);
+  second.open();
   // The part is there: its first page is selected, where the row was.
   await expect(inText(page)).toHaveCount(40);
   await expect(selected(page)).toHaveText(/^Hit 30/);
@@ -110,9 +113,10 @@ test("Enter waits for the tags that a written filter names, and never searches i
   const asked = await answer(page, (sent) => [
     hit(all.get(isFiltered(sent) ? "Annual leave" : "Minutes of May")),
   ]);
-  // The tags take most of a second.
+  // The tags come when the test lets them.
+  const tags = door();
   await page.route("**/api/workspaces/*/tags*", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await tags.opened;
     await route.continue();
   });
   await openSwitcher(page);
@@ -120,6 +124,7 @@ test("Enter waits for the tags that a written filter names, and never searches i
   await page.keyboard.press("Enter");
   await expect(line(page, "Loading the tags…")).toBeVisible();
   expect(asked).toEqual([]);
+  tags.open();
   // The page that the search with the filter finds, and not the one that the words alone would.
   await expect(heading(page, "Annual leave")).toBeFocused();
   expect(asked.map((sent) => read(sent, "text"))).toEqual(["zebra"]);
@@ -198,18 +203,28 @@ test("names taken away one after the other on a slow line all stay away", async 
     await field.press("Enter");
   }
   await expect(dialog.getByRole("listitem")).toHaveText(["One", "Two", "Three", "Four"]);
-  // Every change takes a while to be answered from now on.
+  // Neither removal is answered from now on, until the test lets it. A name that is still being added is sent
+  // with "One" in its list, and is neither held nor counted.
+  const answers = door();
+  let answered = 0;
   await page.route("**/api/workspaces/*/pages/*", async (route) => {
-    if (route.request().method() === "PATCH")
-      await new Promise((resolve) => setTimeout(resolve, 300));
+    const sent = route.request();
+    const isChange = sent.method() === "PATCH" && !(sent.postData() ?? "").includes('"One"');
+    if (isChange) await answers.opened;
     await route.continue();
+    if (!isChange) return;
+    const answer = await route.request().response();
+    await answer?.finished();
+    answered += 1;
   });
   await dialog.getByRole("button", { name: "Remove the name One" }).click();
   await dialog.getByRole("button", { name: "Remove the name Two" }).click();
   await expect(dialog.getByRole("listitem")).toHaveText(["Three", "Four"]);
   await expect(field).toBeFocused();
-  // Past both answers, and what the server tells every page of the workspace.
-  await page.waitForTimeout(1200);
+  answers.open();
+  await expect.poll(() => answered).toBe(2);
+  // Past what the server tells every page of the workspace, which nothing on the screen shows.
+  await page.waitForTimeout(600);
   await expect(dialog.getByRole("listitem")).toHaveText(["Three", "Four"]);
   await page.reload();
   await page.getByRole("button", { name: "Page actions" }).click();

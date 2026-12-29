@@ -6,10 +6,10 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
-import { fetched } from "@/lib/fetched-code";
 import { takeLinkFragment } from "@/lib/link-fragment";
 
 import { askEarly } from "./ask-early";
+import * as code from "./code";
 import { requireMe, toStart } from "./entry";
 import { importSearch } from "./import-search";
 import { landing } from "./landing";
@@ -20,25 +20,6 @@ import { RootLayout } from "./root-layout";
 import { latestSession } from "./session";
 import { WorkspaceLayout } from "./workspace";
 
-// Each of these is a chunk of its own, loaded when one of its screens is first shown. All of them go
-// through `fetched`, so that a test can wait for what is under way when it ends.
-const shell = fetched(() => import("./shell"));
-const auth = fetched(() => import("@/features/auth"));
-const account = fetched(() => import("@/features/account"));
-const settings = fetched(() => import("@/features/settings"));
-const admin = fetched(() => import("@/features/admin"));
-const sso = fetched(() => import("@/features/sso"));
-const tree = fetched(() => import("@/features/tree"));
-const finder = fetched(() => import("@/features/switcher"));
-const personal = fetched(() => import("@/features/home"));
-const page = fetched(() => import("@/features/page"));
-const trash = fetched(() => import("@/features/trash"));
-const spaces = fetched(() => import("@/features/spaces"));
-const orphans = fetched(() => import("@/features/orphans"));
-const tags = fetched(() => import("@/features/tags"));
-const assistant = fetched(() => import("@/features/ai-settings"));
-const imports = fetched(() => import("@/features/imports"));
-
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
 
@@ -47,7 +28,7 @@ const root = createRootRoute({
     // Before anything is asked or loaded, so that the secret of a link is gone from the address
     // even when the server does not answer.
     takeLinkFragment(location);
-    askEarly(location.pathname, { auth, shell, tree, page, finder });
+    askEarly(location.pathname, code);
     // Who is signed in may be on this browser's disk, with the pages they were looking at.
     await restoreCache();
     return { session: await latestSession() };
@@ -66,7 +47,7 @@ const start = createRoute({
 const setup = createRoute({
   getParentRoute: () => root,
   path: "/setup",
-  component: lazyRouteComponent(auth, "SetupPage"),
+  component: lazyRouteComponent(code.auth, "SetupPage"),
 });
 
 const login = createRoute({
@@ -82,32 +63,33 @@ const login = createRoute({
     // Still signed in, so nobody sees the sign-in page that would say why signing in again failed.
     const { sso: failure } = search;
     if (failure !== undefined) {
-      void sso()
+      void code
+        .sso()
         .then(({ announceFailure }) => announceFailure(failure, queryClient))
         .catch(() => undefined);
     }
     throw redirect({ href: search.next ?? "/" });
   },
-  component: lazyRouteComponent(auth, "LoginPage"),
+  component: lazyRouteComponent(code.auth, "LoginPage"),
 });
 
 const reset = createRoute({
   getParentRoute: () => root,
   path: "/reset",
-  component: lazyRouteComponent(auth, "ResetPage"),
+  component: lazyRouteComponent(code.auth, "ResetPage"),
 });
 
 const invite = createRoute({
   getParentRoute: () => root,
   path: "/invite",
-  component: lazyRouteComponent(auth, "InvitePage"),
+  component: lazyRouteComponent(code.auth, "InvitePage"),
 });
 
 /** The question before an account is connected. Whoever comes with a password is not signed in yet. */
 const connect = createRoute({
   getParentRoute: () => root,
   path: "/connect",
-  component: lazyRouteComponent(sso, "ConnectPage"),
+  component: lazyRouteComponent(code.sso, "ConnectPage"),
 });
 
 /** Everything below needs someone signed in, and gets them as `context.me`. */
@@ -123,14 +105,24 @@ const noWorkspace = createRoute({
   beforeLoad: ({ context }) => {
     if (context.me.workspaces.length > 0) throw redirect(landing(context.me));
   },
-  component: lazyRouteComponent(auth, "NoWorkspacePage"),
+  component: lazyRouteComponent(code.auth, "NoWorkspacePage"),
+});
+
+/**
+ * A note that becomes a page in the private space of the person. It stands without the shell, so
+ * that it is there at once, also in the small window that the desktop app opens for it.
+ */
+const quickNote = createRoute({
+  getParentRoute: () => signedIn,
+  path: "/capture",
+  component: lazyRouteComponent(code.capture, "CaptureScreen"),
 });
 
 /** Everything below is drawn in the shell, "not found" and a failed screen included. */
 const framed = createRoute({
   getParentRoute: () => signedIn,
   id: "shell",
-  component: lazyRouteComponent(shell, "Shell"),
+  component: lazyRouteComponent(code.shell, "Shell"),
 });
 
 const workspace = createRoute({
@@ -149,7 +141,7 @@ const workspace = createRoute({
 const pages = createRoute({
   getParentRoute: () => workspace,
   id: "pages",
-  component: lazyRouteComponent(tree, "PagesLayout"),
+  component: lazyRouteComponent(code.tree, "PagesLayout"),
 });
 
 /**
@@ -159,13 +151,13 @@ const pages = createRoute({
 const found = createRoute({
   getParentRoute: () => pages,
   id: "finding",
-  component: lazyRouteComponent(finder, "FinderLayout"),
+  component: lazyRouteComponent(code.finder, "FinderLayout"),
 });
 
 const home = createRoute({
   getParentRoute: () => found,
   path: "/",
-  component: lazyRouteComponent(personal, "HomePanel"),
+  component: lazyRouteComponent(code.personal, "HomePanel"),
 });
 
 const pageScreen = createRoute({
@@ -175,29 +167,30 @@ const pageScreen = createRoute({
   // asked for with the first request of the app: next to the screen, and waited for by neither.
   // Pointing at a link to a page runs this too, so the answer is there before the click.
   loader: ({ context: { me }, params: { slug, pageRef } }) => {
-    void page()
+    void code
+      .page()
       .then(({ askForPage }) => askForPage(queryClient, me, slug, pageRef))
       .catch(unseen);
   },
-  component: lazyRouteComponent(page, "PageScreen"),
+  component: lazyRouteComponent(code.page, "PageScreen"),
 });
 
 const trashed = createRoute({
   getParentRoute: () => found,
   path: "/trash",
-  component: lazyRouteComponent(trash, "TrashPage"),
+  component: lazyRouteComponent(code.trash, "TrashPage"),
 });
 
 const tagged = createRoute({
   getParentRoute: () => found,
   path: "/tags/$tagId",
-  component: lazyRouteComponent(tags, "TagPage"),
+  component: lazyRouteComponent(code.tags, "TagPage"),
 });
 
 const settingsLayout = createRoute({
   getParentRoute: () => found,
   path: "/settings",
-  component: lazyRouteComponent(settings, "SettingsLayout"),
+  component: lazyRouteComponent(code.settings, "SettingsLayout"),
 });
 
 const settingsStart = createRoute({
@@ -211,67 +204,67 @@ const settingsStart = createRoute({
 const general = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/general",
-  component: lazyRouteComponent(settings, "GeneralPage"),
+  component: lazyRouteComponent(code.settings, "GeneralPage"),
 });
 
 const members = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/members",
-  component: lazyRouteComponent(settings, "MembersPage"),
+  component: lazyRouteComponent(code.settings, "MembersPage"),
 });
 
 const groups = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/groups",
-  component: lazyRouteComponent(settings, "GroupsPage"),
+  component: lazyRouteComponent(code.settings, "GroupsPage"),
 });
 
 const invites = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/invites",
-  component: lazyRouteComponent(settings, "InvitesPage"),
+  component: lazyRouteComponent(code.settings, "InvitesPage"),
 });
 
 const publicLinks = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/links",
-  component: lazyRouteComponent(settings, "PublicLinksPage"),
+  component: lazyRouteComponent(code.settings, "PublicLinksPage"),
 });
 
 const tokens = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/tokens",
-  component: lazyRouteComponent(settings, "TokensPage"),
+  component: lazyRouteComponent(code.settings, "TokensPage"),
 });
 
 const audit = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/audit",
-  component: lazyRouteComponent(settings, "AuditPageView"),
+  component: lazyRouteComponent(code.settings, "AuditPageView"),
 });
 
 const searchIndex = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/search",
-  component: lazyRouteComponent(settings, "SearchIndexPage"),
+  component: lazyRouteComponent(code.settings, "SearchIndexPage"),
 });
 
 const spaceSettings = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/spaces",
-  component: lazyRouteComponent(spaces, "SpacesPage"),
+  component: lazyRouteComponent(code.spaces, "SpacesPage"),
 });
 
 const assistantSettings = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/assistant",
-  component: lazyRouteComponent(assistant, "AssistantPage"),
+  component: lazyRouteComponent(code.assistant, "AssistantPage"),
 });
 
 const orphaned = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/orphans",
-  component: lazyRouteComponent(orphans, "OrphansPage"),
+  component: lazyRouteComponent(code.orphans, "OrphansPage"),
 });
 
 const importing = createRoute({
@@ -279,13 +272,13 @@ const importing = createRoute({
   path: "/import",
   // Which import the screen shows, when it is not the one that waits for the reader.
   validateSearch: importSearch,
-  component: lazyRouteComponent(imports, "ImportPage"),
+  component: lazyRouteComponent(code.imports, "ImportPage"),
 });
 
 const profile = createRoute({
   getParentRoute: () => framed,
   path: "/account/profile",
-  component: lazyRouteComponent(account, "ProfilePage"),
+  component: lazyRouteComponent(code.account, "ProfilePage"),
 });
 
 const security = createRoute({
@@ -293,7 +286,7 @@ const security = createRoute({
   path: "/account/security",
   // Connecting a provider leads back here, with the reason when it failed.
   validateSearch: ssoSearch,
-  component: lazyRouteComponent(account, "SecurityPage"),
+  component: lazyRouteComponent(code.account, "SecurityPage"),
 });
 
 /** For the server's admins. To anyone else these pages do not exist. */
@@ -316,31 +309,31 @@ const adminStart = createRoute({
 const users = createRoute({
   getParentRoute: () => instanceAdmin,
   path: "/users",
-  component: lazyRouteComponent(admin, "UsersPage"),
+  component: lazyRouteComponent(code.admin, "UsersPage"),
 });
 
 const adminWorkspaces = createRoute({
   getParentRoute: () => instanceAdmin,
   path: "/workspaces",
-  component: lazyRouteComponent(admin, "AdminWorkspacesPage"),
+  component: lazyRouteComponent(code.admin, "AdminWorkspacesPage"),
 });
 
 const adminAudit = createRoute({
   getParentRoute: () => instanceAdmin,
   path: "/audit",
-  component: lazyRouteComponent(admin, "AdminAuditPage"),
+  component: lazyRouteComponent(code.admin, "AdminAuditPage"),
 });
 
 const adminSso = createRoute({
   getParentRoute: () => instanceAdmin,
   path: "/sso",
-  component: lazyRouteComponent(sso, "SsoAdminPage"),
+  component: lazyRouteComponent(code.sso, "SsoAdminPage"),
 });
 
 const adminAssistant = createRoute({
   getParentRoute: () => instanceAdmin,
   path: "/assistant",
-  component: lazyRouteComponent(assistant, "AssistantAdminPage"),
+  component: lazyRouteComponent(code.assistant, "AssistantAdminPage"),
 });
 
 const settingsPages = [
@@ -368,6 +361,7 @@ export const routeTree = root.addChildren([
   connect,
   signedIn.addChildren([
     noWorkspace,
+    quickNote,
     framed.addChildren([
       workspace.addChildren([
         pages.addChildren([

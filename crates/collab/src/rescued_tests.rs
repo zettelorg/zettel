@@ -1,41 +1,126 @@
-use zettel_doc::engine::ClientId;
+use zettel_doc::engine::{ClientId, Remains, Stands, UnseenText};
 
 use super::*;
 
-fn unseen(parts: &[(u64, &str)]) -> UnseenText {
-    let range = |(clock, text): &(u64, &str)| {
-        let units = text.encode_utf16().count() as u64;
+/// A note of text that reads like this: each part with the clock of its first letter.
+pub(super) fn unseen<S: AsRef<str>>(parts: &[(u64, S)]) -> UnseenText {
+    let range = |(clock, text): &(u64, S)| {
+        let units = text.as_ref().encode_utf16().count() as u64;
         *clock..clock + units
     };
     UnseenText {
         client: ClientId::new(7).unwrap(),
         clocks: parts.iter().map(range).collect(),
-        text: parts.iter().map(|(_, text)| *text).collect(),
+        text: parts.iter().map(|(_, text)| text.as_ref()).collect(),
         element: None,
         block: None,
         after: None,
     }
 }
 
-fn added(parts: &[(u64, &str)]) -> Vec<AddedText> {
-    let part = |(clock, text): &(u64, &str)| AddedText {
-        clock: *clock,
-        text: (*text).to_owned(),
-    };
-    parts.iter().map(part).collect()
+/// A text into which something was typed later, as it reads then: what stands in front of that, what was
+/// typed, and what stands behind it. `at` counts letters of one UTF-16 unit.
+pub(super) fn typed_into(
+    (clock, text): (u64, &str),
+    at: usize,
+    typed: (u64, &str),
+) -> Vec<(u64, String)> {
+    let (front, behind) = text.split_at(at);
+    let parts = [(clock, front), typed, (clock + at as u64, behind)];
+    let parts = parts.into_iter().filter(|(_, text)| !text.is_empty());
+    parts
+        .map(|(clock, text)| (clock, text.to_owned()))
+        .collect()
 }
 
-/// What is left of the texts.
-fn left(texts: &[UnseenText], claims: &[(u64, u64)], parts: &[(u64, &str)]) -> Vec<String> {
+/// Types into text that reads like this, in front of its letter with this number.
+pub(super) fn type_into(parts: &mut Vec<(u64, String)>, mut at: usize, typed: (u64, &str)) {
+    let mut index = 0;
+    while let Some((_, text)) = parts.get(index).filter(|(_, text)| text.len() < at) {
+        at -= text.len();
+        index += 1;
+    }
+    let Some((clock, text)) = parts.get(index).cloned() else {
+        parts.push((typed.0, typed.1.to_owned()));
+        return;
+    };
+    parts.splice(index..=index, typed_into((clock, &text), at, typed));
+}
+
+/// What an editor names of text that reads like this: each part by itself, because the next one was
+/// typed at another time.
+pub(super) fn named<S: AsRef<str>>(parts: &[(u64, S)]) -> Vec<(u64, u64)> {
+    let units = |text: &S| text.as_ref().encode_utf16().count() as u64;
+    let named = parts.iter().map(|(clock, text)| (*clock, units(text)));
+    named.collect()
+}
+
+/// How it reads.
+pub(super) fn read<S: AsRef<str>>(parts: &[(u64, S)]) -> String {
+    parts.iter().map(|(_, text)| text.as_ref()).collect()
+}
+
+/// Strings that an update writes, each somewhere else.
+pub(super) fn added<S: AsRef<str>>(parts: &[(u64, S)]) -> Vec<AddedText> {
+    let parts = parts.iter().map(std::slice::from_ref);
+    written(&parts.collect::<Vec<_>>())
+}
+
+/// What an update writes: the strings of each stretch stand one behind the other, as one text.
+pub(super) fn written<S: AsRef<str>>(writings: &[&[(u64, S)]]) -> Vec<AddedText> {
+    let stretch = |parts: &&[(u64, S)]| {
+        let stands = [Stands::Apart]
+            .into_iter()
+            .chain(std::iter::repeat(Stands::Behind));
+        let parts = parts.iter().zip(stands);
+        let parts = parts.map(|((clock, text), stands)| AddedText {
+            clock: *clock,
+            text: text.as_ref().to_owned(),
+            stands,
+        });
+        parts.collect::<Vec<_>>()
+    };
+    writings.iter().flat_map(stretch).collect()
+}
+
+/// A note of this text, from which these clocks have gone since: somebody has deleted them on purpose.
+pub(super) fn without(text: UnseenText, gone: &[(u64, u64)]) -> Remains {
+    let mut note = Remains::new(text);
+    let gone = gone.iter().map(|(clock, length)| *clock..clock + length);
+    let mut gone: Vec<_> = gone.collect();
+    gone.sort_unstable_by_key(|range| range.start);
+    note.take_out(&gone);
+    note
+}
+
+pub(super) fn rescue(claims: &[(u64, u64)]) -> Rescue {
     let claims = claims.iter().map(|(clock, length)| *clock..clock + length);
-    let rescue = Rescue::new(claims.collect()).unwrap();
-    let (clocks, _) = arrived(&rescue, &added(parts), texts);
-    let left = texts.iter().map(|text| {
-        let mut text = text.clone();
-        text.take_out(&clocks);
-        text.text
+    Rescue::new(claims.collect()).unwrap()
+}
+
+/// What is left of the notes.
+pub(super) fn left_of(
+    notes: &[Remains],
+    claims: &[(u64, u64)],
+    added: &[AddedText],
+) -> Vec<String> {
+    let (clocks, _) = arrived(&rescue(claims), added, &notes.iter().collect::<Vec<_>>());
+    let left = notes.iter().map(|note| {
+        let mut note = note.clone();
+        note.take_out(&clocks);
+        note.text().text
     });
     left.collect()
+}
+
+/// What is left of the texts, of which nothing has gone, when each string is written somewhere else.
+pub(super) fn left(
+    texts: &[UnseenText],
+    claims: &[(u64, u64)],
+    parts: &[(u64, &str)],
+) -> Vec<String> {
+    let notes: Vec<_> = texts.iter().cloned().map(Remains::new).collect();
+    left_of(&notes, claims, &added(parts))
 }
 
 #[test]
@@ -47,14 +132,20 @@ fn each_named_range_is_decided_for_itself() {
     assert_eq!(left(&text, &[(10, 6)], &[(50, "hello world")]), ["world"]);
 }
 
-/// The author had typed in the middle of the text, which was lost with it.
+/// The author had typed a word in the middle of the text, which was lost with it. An editor names what
+/// stands in front of the word, the word, and what stands behind it.
 #[test]
-fn only_what_is_named_as_well_may_be_in_between() {
+fn what_was_typed_into_a_text_is_named_by_itself() {
     let text = [unseen(&[(10, "hello world")]), unseen(&[(30, "big ")])];
     let page = [(50, "hello big world")];
-    assert_eq!(left(&text, &[(10, 11), (30, 4)], &page), ["", ""]);
     assert_eq!(left(&text, &[(10, 6), (16, 5), (30, 4)], &page), ["", ""]);
     assert_eq!(left(&text, &[(10, 6), (16, 5)], &page), ["", "big "]);
+    // A page that names the text as one, although the word stands in it now and its note does not know
+    // that: nobody says where the word stood. The text has not arrived, and comes a second time.
+    assert_eq!(
+        left(&text, &[(10, 11), (30, 4)], &page),
+        ["hello world", ""]
+    );
     assert_eq!(left(&text, &[(10, 11)], &page), ["hello world", "big "]);
     // The order has to be the same.
     let page = [(50, "world"), (60, "hello ")];
@@ -90,83 +181,93 @@ fn what_is_lost_itself_is_no_proof() {
     assert_eq!(left(&texts, &claims, &page).concat(), "aa");
 }
 
-/// Each text was typed into the middle of the one before.
+/// Each text was typed into the middle of the one before, and has a note of its own. An editor names
+/// the halves of each.
 #[test]
 fn texts_in_texts_in_texts_are_found() {
     let texts = [(10, "aaaaaaaa"), (20, "bbbbbb"), (30, "cccc"), (40, "dd")];
     let texts = texts.map(|text| unseen(&[text]));
-    let claims = [(10, 8), (20, 6), (30, 4), (40, 2)];
     let page = [(50, "aaaabbbccddccbbbaaaa")];
-    assert_eq!(left(&texts, &claims, &page), ["", "", "", ""]);
+    let halves = [
+        (10, 4),
+        (14, 4),
+        (20, 3),
+        (23, 3),
+        (30, 2),
+        (32, 2),
+        (40, 2),
+    ];
+    assert_eq!(left(&texts, &halves, &page), ["", "", "", ""]);
+    // Named as whole texts, only the innermost one is there.
+    let whole = [(10, 8), (20, 6), (30, 4), (40, 2)];
+    assert_eq!(
+        left(&texts, &whole, &page),
+        ["aaaaaaaa", "bbbbbb", "cccc", ""]
+    );
 }
 
-/// Somebody has deleted a word on purpose after the author's page had put all of it back. There is no
-/// note of that word any more, but the page has named it.
+/// Somebody has deleted a word on purpose after the text had died. The author's page has not heard of that
+/// and puts back all that it saw. The note knows what went from it.
 #[test]
-fn as_much_as_was_named_and_is_not_known_may_be_in_between() {
-    let text = [unseen(&[(3, "w3;"), (9, "w6;")])];
-    let page = [(50, "w3;w4;w6;")];
-    assert_eq!(left(&text, &[(3, 9)], &page), [""]);
-    assert_eq!(left(&text, &[(3, 3), (6, 3), (9, 3)], &page), [""]);
-    assert_eq!(left(&text, &[(3, 6), (9, 3)], &page), [""]);
-    // In one range, the two belong together. And here nothing says what else there is.
+fn what_has_gone_from_a_note_since_may_be_in_between() {
+    let note = [without(unseen(&[(3, "w3;w4;w6;")]), &[(6, 3)])];
+    let page = added(&[(50, "w3;w4;w6;")]);
+    for claims in [&[(3, 9)][..], &[(3, 3), (6, 3), (9, 3)], &[(3, 6), (9, 3)]] {
+        assert_eq!(left_of(&note, claims, &page), [""], "{claims:?}");
+    }
+    // The page has heard of it, and puts back what is left.
+    assert_eq!(left_of(&note, &[(3, 9)], &added(&[(50, "w3;w6;")])), [""]);
+    // Another word is not what went.
+    let other = added(&[(50, "w3;w5;w6;")]);
+    assert_eq!(left_of(&note, &[(3, 9)], &other), ["w3;w6;"]);
+    // What was named and no note has ever known says nothing, however many letters it has.
     let text = [unseen(&[(3, "hello world")])];
-    assert_eq!(
-        left(&text, &[(3, 11)], &[(50, "hello big world")]),
-        ["hello world"]
-    );
-    assert_eq!(
-        left(&text, &[(3, 11), (30, 4)], &[(50, "hello big world")]),
-        [""]
-    );
-    // Not more than that, and it counts once.
-    assert_eq!(
-        left(&text, &[(3, 11), (30, 3)], &[(50, "hello big world")]),
-        ["hello world"]
-    );
-    let texts = [unseen(&[(3, "ab")]), unseen(&[(6, "cd")])];
-    let page = [(50, "a-b"), (60, "c-d")];
-    assert_eq!(
-        left(&texts, &[(3, 2), (6, 2), (30, 1)], &page)
-            .concat()
-            .len(),
-        2
-    );
+    let page = [(50, "hello big world")];
+    assert_eq!(left(&text, &[(3, 11)], &page), ["hello world"]);
+    assert_eq!(left(&text, &[(3, 11), (30, 4)], &page), ["hello world"]);
+    assert_eq!(left(&text, &[(3, 11), (30, 900)], &page), ["hello world"]);
 }
 
-/// A letter that nobody knows is in a text that is in another. That one has too much in between until
-/// the inner one is found.
+/// A letter has gone from a text that stands in another.
 #[test]
-fn a_text_with_a_stranger_in_it_can_be_in_another() {
-    let texts = [unseen(&[(1, "abcd")]), unseen(&[(10, "xy")])];
-    let claims = [(1, 4), (10, 2), (30, 2)];
-    assert_eq!(left(&texts, &claims, &[(50, "abx-ycd")]), ["", ""]);
+fn a_text_from_which_a_letter_has_gone_can_stand_in_another() {
+    let notes = [
+        Remains::new(unseen(&[(1, "abcd")])),
+        without(unseen(&[(10, "x-y")]), &[(11, 1)]),
+    ];
+    let claims = [(1, 2), (3, 2), (10, 3)];
+    let page = added(&[(50, "abx-ycd")]);
+    assert_eq!(left_of(&notes, &claims, &page), ["", ""]);
+    assert_eq!(
+        left_of(&notes, &claims, &added(&[(50, "abxycd")])),
+        ["", ""]
+    );
+    // One letter went, and two are no stretch of it.
+    let page = added(&[(50, "abx--ycd")]);
+    assert_eq!(left_of(&notes, &claims, &page), ["", "xy"]);
 }
 
-/// Two words of the same length, and one between them that is not known any more.
+/// Two words of the same length, and one between them of which nobody knows anything.
 #[test]
-fn what_stands_together_is_found_before_letters_are_passed_over() {
+fn what_stands_together_is_found_whatever_is_beside_it() {
     let texts = [unseen(&[(9, "w8;")]), unseen(&[(2, "w3;")])];
     let page = [(50, "w6;w8;w3;")];
     assert_eq!(left(&texts, &[(6, 6), (2, 3)], &page), ["", ""]);
-    // And if letters have to be passed over, as few as possible.
-    let texts = [unseen(&[(2, "ab")]), unseen(&[(6, "a")])];
-    let page = [(50, "a--a-b")];
-    assert_eq!(left(&texts, &[(2, 2), (6, 1), (30, 9)], &page), ["", ""]);
-    // The longer text could have the letter that the shorter one needs.
-    let texts = [unseen(&[(1, "abc")]), unseen(&[(7, "c;")])];
-    let page = [(50, "ab-c;c")];
-    assert_eq!(left(&texts, &[(1, 3), (7, 2), (30, 3)], &page), ["", ""]);
-    // Passing over two where one is enough would leave too few for the other text.
-    let texts = [unseen(&[(1, "ab")]), unseen(&[(7, "cd")])];
-    for page in [
-        [(50, "a--b"), (60, "a-b"), (70, "c--d")],
-        [(50, "a-b"), (60, "a--b"), (70, "c--d")],
-    ] {
-        assert_eq!(left(&texts, &[(1, 2), (7, 2), (30, 3)], &page), ["", ""]);
-        let texts = [unseen(&[(1, "cd")]), unseen(&[(7, "ab")])];
-        assert_eq!(left(&texts, &[(1, 2), (7, 2), (30, 3)], &page), ["", ""]);
-    }
+    // A letter has gone from a text, and the same letter is another text beside it.
+    let notes = [
+        without(unseen(&[(2, "a-b")]), &[(3, 1)]),
+        Remains::new(unseen(&[(6, "a")])),
+    ];
+    let page = added(&[(50, "a--a-b")]);
+    assert_eq!(left_of(&notes, &[(2, 3), (6, 1)], &page), ["", ""]);
+    // "c;" was typed in front of the last letter. The "c" that it begins with is not that letter.
+    let notes = [
+        without(unseen(&[(1, "ab-c")]), &[(3, 1)]),
+        Remains::new(unseen(&[(7, "c;")])),
+    ];
+    let page = added(&[(50, "ab-c;c")]);
+    let claims = [(1, 3), (4, 1), (7, 2)];
+    assert_eq!(left_of(&notes, &claims, &page), ["", ""]);
 }
 
 /// A browser named two words and sent one, and its author typed another that has the same letters.
@@ -183,10 +284,15 @@ fn the_text_reads_in_another_order_than_its_clocks() {
     let text = [unseen(&[(10, "hello "), (30, "big "), (16, "world")])];
     let claims = [(10, 6), (30, 4), (16, 5)];
     assert_eq!(left(&text, &claims, &[(50, "hello big world")]), [""]);
-    // An editor may join what it names.
+    // The note knows where the word stood, however the page names what is around it.
     assert_eq!(
         left(&text, &[(10, 11), (30, 4)], &[(50, "hello big world")]),
         [""]
+    );
+    // A letter that is waited for and not named ends a text as well: what is around it is two texts.
+    assert_eq!(
+        left(&text, &[(10, 11)], &[(50, "hello big world")]),
+        ["big "]
     );
 }
 
@@ -229,286 +335,42 @@ fn an_emoji_is_one_letter() {
     assert_eq!(left(&text, &[(10, 3)], &[(50, "🔥x")]), [""]);
     // It has the same first half, and is another one.
     assert_eq!(left(&text, &[(10, 3)], &[(50, "🔦x")]), ["🔥x"]);
-    // Half of one is none.
+    // Half of one is none, whichever half is named.
     assert_eq!(left(&text, &[(11, 2)], &[(50, "🔥x")]), ["🔥"]);
+    assert_eq!(left(&text, &[(10, 1)], &[(50, "🔥x")]), ["🔥x"]);
 }
 
+/// Half of an emoji has gone from a note. What is left of it is no letter, and nobody waits for it: the
+/// text around it has arrived without.
 #[test]
-fn a_crafted_claim_costs_little() {
-    // Every place on the page looks right for a long time.
-    let wanted: Vec<_> = format!("{}b", "a".repeat(2_000)).chars().collect();
-    let mut page = Added::new(&added(&[(1, &"a".repeat(100_000))]), &[], 1_000);
-    assert!(page.find(&wanted, 0, 1_000).is_none());
-    let left = page.steps;
-    assert!(left <= 2 * wanted.len(), "{left}");
-    // From now on nothing is looked for any more.
-    for _ in 0..1_000 {
-        assert!(page.find(&wanted, 0, 1_000).is_none());
-    }
-    assert!(page.steps <= left);
+fn an_emoji_of_which_half_has_gone_is_not_waited_for() {
+    let note = [without(unseen(&[(10, "a🔥b")]), &[(12, 1)])];
+    let (clocks, _) = arrived(&rescue(&[(10, 4)]), &added(&[(50, "ab")]), &[&note[0]]);
+    assert_eq!(clocks, [10..11, 13..14]);
+    // With the emoji, as the page saw it.
+    let (clocks, _) = arrived(&rescue(&[(10, 4)]), &added(&[(50, "a🔥b")]), &[&note[0]]);
+    assert_eq!(clocks, [10..11, 13..14]);
 }
 
-/// Two letters only, so that nearly everything looks like something else.
-struct Game {
-    random: u64,
-    clock: u64,
-}
-
-impl Game {
-    fn below(&mut self, count: u64) -> u64 {
-        self.random ^= self.random << 13;
-        self.random ^= self.random >> 7;
-        self.random ^= self.random << 17;
-        (self.random >> 8) % count
-    }
-
-    fn type_in(&mut self, len: u64) -> (u64, String) {
-        let letters = (0..len).map(|_| if self.below(2) == 0 { 'a' } else { 'b' });
-        let letters = letters.collect();
-        let typed = (self.clock, letters);
-        self.clock += len;
-        typed
-    }
-}
-
-/// Everything that is put back is found, whatever is in the same update: texts that are lost
-/// themselves, and what somebody types beside it.
+/// "abab" was typed in two halves, and between the two somebody typed "abab" elsewhere, which is lost as
+/// well. The update brings that one itself and a copy of it. When the copy is found, its own letters are
+/// free to be the copy of something else: not of the first text, whose second half is later than they are.
 #[test]
-fn whatever_an_honest_page_puts_back_is_found() {
-    for seed in 1..20_000 {
-        let random = seed * 0x9E37_79B9;
-        let mut game = Game { random, clock: 1 };
-        let old = 1 + game.below(3);
-        let mut lost: Vec<_> = (0..old).map(|_| game.type_in(3)).collect();
-        // This is new in the update, and comes too late.
-        let mut added: Vec<_> = (0..game.below(3)).map(|_| game.type_in(3)).collect();
-        lost.extend(added.clone());
-        for (_, copy) in lost.clone() {
-            added.push((game.clock, copy));
-            game.clock += 3;
-            if game.below(3) == 0 {
-                let typed = 1 + game.below(3);
-                added.push(game.type_in(typed));
-            }
-        }
-        let texts: Vec<_> = lost
-            .iter()
-            .map(|(clock, text)| unseen(&[(*clock, text)]))
-            .collect();
-        let claims: Vec<_> = lost.iter().map(|(clock, _)| (*clock, 3)).collect();
-        let added: Vec<_> = added
-            .iter()
-            .map(|(clock, text)| (*clock, text.as_str()))
-            .collect();
-        let left = left(&texts, &claims, &added);
-        assert_eq!(left.concat(), "", "{lost:?} in {added:?}");
-    }
+fn letters_that_were_written_before_the_end_of_a_text_are_no_copy_of_it() {
+    let texts = [unseen(&[(10, "ab"), (18, "ab")]), unseen(&[(13, "abab")])];
+    let page = [(13, "abab"), (50, "abab")];
+    assert_eq!(left(&texts, &[(10, 10)], &page), ["abab", ""]);
+    // Both are found when there is a copy of each.
+    let page = [(13, "abab"), (50, "abab"), (60, "abab")];
+    assert_eq!(left(&texts, &[(10, 10)], &page), ["", ""]);
 }
 
-/// A page that names what it lost, and puts back nothing: only what somebody happens to type can look
-/// like it. What it lost never does.
+/// A clock is named once, however often a page names it: a range in another one names nothing, and
+/// neither does what two of them have in common.
 #[test]
-fn nothing_that_was_only_named_is_settled() {
-    for seed in 1..20_000 {
-        let random = seed * 0x9E37_79B9;
-        let mut game = Game { random, clock: 1 };
-        let count = 2 + game.below(4);
-        let lost: Vec<_> = (0..count).map(|_| game.type_in(3)).collect();
-        let is_new = usize::try_from(game.below(count)).unwrap();
-        let texts: Vec<_> = lost
-            .iter()
-            .map(|(clock, text)| unseen(&[(*clock, text)]))
-            .collect();
-        let claims: Vec<_> = lost.iter().map(|(clock, _)| (*clock, 3)).collect();
-        let added: Vec<_> = lost[is_new..]
-            .iter()
-            .map(|(clock, text)| (*clock, text.as_str()))
-            .collect();
-        let left = left(&texts, &claims, &added).concat();
-        assert_eq!(left.len(), 3 * lost.len(), "{lost:?} in {added:?}");
-    }
-}
-
-/// Somebody has deleted a thousand paragraphs, and their author's page puts all of them back at once.
-#[test]
-fn a_thousand_paragraphs_are_found() {
-    let mut game = Game {
-        random: 7,
-        clock: 1,
-    };
-    let mut lost = Vec::new();
-    for _ in 0..1_000 {
-        let len = 50 + game.below(300);
-        lost.push(game.type_in(len));
-    }
-    let texts: Vec<_> = lost
-        .iter()
-        .map(|(clock, text)| unseen(&[(*clock, text)]))
-        .collect();
-    let claims: Vec<_> = lost
-        .iter()
-        .map(|(clock, text)| (*clock, text.len() as u64))
-        .collect();
-    let end = game.clock;
-    let added: Vec<_> = lost
-        .iter()
-        .map(|(clock, text)| (end + clock, text.as_str()))
-        .collect();
-    assert_eq!(left(&texts, &claims, &added).concat(), "");
-}
-
-/// Somebody types one letter into a sentence that is lost, before they hear of it. Their page puts back
-/// what they see, in one piece, and names the sentence and the letter.
-#[test]
-fn a_letter_in_the_middle_of_a_sentence_doubles_nothing() {
-    let sentence = "the letter e here";
-    let mut doubled = Vec::new();
-    for at in 0..=sentence.len() {
-        for letter in "abehlrt ".chars() {
-            let letter = letter.to_string();
-            let texts = [unseen(&[(1, sentence)]), unseen(&[(50, &letter)])];
-            let copy = format!("{}{letter}{}", &sentence[..at], &sentence[at..]);
-            let claims = [(1, sentence.len() as u64), (50, 1)];
-            let more = format!("{copy}, and more");
-            for page in [
-                // The letter itself is in the same update, or was in an earlier one.
-                &[(50, letter.as_str()), (60, &copy)][..],
-                &[(60, &copy)],
-                // They have typed on behind it, or the same letter once more in another place.
-                &[(60, &more)],
-                &[(60, &copy), (90, &letter)],
-            ] {
-                if !left(&texts, &claims, page).concat().is_empty() {
-                    doubled.push(copy.clone());
-                }
-            }
-        }
-    }
-    assert_eq!(doubled, Vec::<String>::new());
-}
-
-/// Texts that were typed into each other and died together. The page puts back what it shows: each text
-/// with the others in the middle of it, as one piece.
-fn woven_game(seed: u64, letters: u64) -> usize {
-    let random = seed * 0x9E37_79B9;
-    let mut game = Game { random, clock: 1 };
-    // Everything that the page shows, as (letter, text that it is from).
-    let mut shown: Vec<Vec<(char, usize)>> = Vec::new();
-    let mut lost = Vec::new();
-    for text in 0..2 + game.below(5) {
-        let len = [1, 1, 2, 4, 9, 17][usize::try_from(game.below(6)).unwrap()];
-        let clock = game.clock;
-        game.clock += len;
-        let new: String = (0..len)
-            .map(|_| char::from(b'a' + u8::try_from(game.below(letters)).unwrap()))
-            .collect();
-        let row = new
-            .chars()
-            .map(|letter| (letter, usize::try_from(text).unwrap()));
-        if shown.is_empty() || game.below(4) == 0 {
-            shown.push(row.collect());
-        } else {
-            let block = usize::try_from(game.below(shown.len() as u64)).unwrap();
-            let at = usize::try_from(game.below(shown[block].len() as u64 + 1)).unwrap();
-            shown[block].splice(at..at, row);
-        }
-        lost.push((clock, new));
-    }
-    let mut added = Vec::new();
-    let new = usize::try_from(game.below(lost.len() as u64)).unwrap();
-    added.extend(lost[new..].iter().cloned());
-    for row in &shown {
-        let copy: String = row.iter().map(|(letter, _)| letter).collect();
-        let len = copy.len() as u64;
-        added.push((game.clock + 5, copy));
-        game.clock += len + 9;
-    }
-    let texts: Vec<_> = lost
-        .iter()
-        .map(|(clock, text)| unseen(&[(*clock, text)]))
-        .collect();
-    let claims: Vec<_> = lost
-        .iter()
-        .map(|(clock, text)| (*clock, text.len() as u64))
-        .collect();
-    let added: Vec<_> = added
-        .iter()
-        .map(|(clock, text)| (*clock, text.as_str()))
-        .collect();
-    usize::from(!left(&texts, &claims, &added).concat().is_empty())
-}
-
-#[test]
-fn texts_that_were_typed_into_each_other_are_found() {
-    // Of few letters, one text can fit into two places, and somebody else's goes there first. Then it
-    // is on the page twice.
-    for (letters, most) in [(26, 0), (4, 20)] {
-        let doubled: usize = (1..20_000).map(|seed| woven_game(seed, letters)).sum();
-        assert!(doubled <= most, "{letters} letters: {doubled}");
-    }
-}
-
-/// Every letter could be the beginning of every text.
-#[test]
-fn a_crafted_weave_costs_little() {
-    let many: Vec<_> = (0..1_000)
-        .map(|at| (1 + 40 * at, "a".repeat(30) + "b"))
-        .collect();
-    let texts: Vec<_> = many
-        .iter()
-        .map(|(clock, text)| unseen(&[(*clock, text)]))
-        .collect();
-    let claims: Vec<_> = many.iter().map(|(clock, _)| (*clock, 31)).collect();
-    let page = "a".repeat(100_000);
-    assert_eq!(
-        left(&texts, &claims, &[(100_000, &page)]).concat().len(),
-        31_000
-    );
-    let rescue = Rescue::new(
-        claims
-            .iter()
-            .map(|(clock, len)| *clock..clock + len)
-            .collect(),
-    );
-    let (_, steps) = arrived(&rescue.unwrap(), &added(&[(100_000, &page)]), &texts);
-    assert!((1 << 20..=MOST_STEPS).contains(&steps), "{steps}");
-}
-
-/// Five hundred, after their author has typed a letter into each: a claim has no more ranges than that.
-#[test]
-fn five_hundred_paragraphs_with_a_letter_more_are_found() {
-    let mut game = Game {
-        random: 7,
-        clock: 1,
-    };
-    let (mut lost, mut copies) = (Vec::new(), Vec::new());
-    for _ in 0..500 {
-        let len = 50 + game.below(300);
-        let text: String = (0..len)
-            .map(|_| char::from(b'a' + u8::try_from(game.below(20)).unwrap()))
-            .collect();
-        let at = usize::try_from(game.below(len)).unwrap();
-        lost.push((game.clock, text.clone()));
-        copies.push(format!("{}e{}", &text[..at], &text[at..]));
-        game.clock += len;
-    }
-    let late: Vec<_> = (0..500)
-        .map(|at| (game.clock + at, "e".to_owned()))
-        .collect();
-    lost.extend(late);
-    game.clock += 500;
-    let mut added = Vec::new();
-    for copy in &copies {
-        added.push((game.clock + 5, copy.as_str()));
-        game.clock += copy.len() as u64 + 9;
-    }
-    let texts: Vec<_> = lost
-        .iter()
-        .map(|(clock, text)| unseen(&[(*clock, text)]))
-        .collect();
-    let claims: Vec<_> = lost
-        .iter()
-        .map(|(clock, text)| (*clock, text.len() as u64))
-        .collect();
-    assert_eq!(left(&texts, &claims, &added).concat(), "");
+fn a_clock_that_is_named_twice_is_named_once() {
+    let ranges = rescue(&[(0, 10), (2, 2), (5, 3), (20, 1)]).sorted();
+    assert_eq!(ranges, [0..10, 20..21]);
+    let ranges = rescue(&[(5, 10), (0, 7), (6, 2), (12, 8)]).sorted();
+    assert_eq!(ranges, [0..7, 7..15, 15..20]);
 }

@@ -1,16 +1,24 @@
 /** Caps in bytes, compressed as `check-bundle.ts` says, a kB being 1000. They only go down. */
-const INITIAL_CAP = 170_000;
+const INITIAL_CAP = 167_000;
 const CHUNK_CAP = 60_000;
 /** By the name of the chunk in the manifest. Only a chunk that no first page needs belongs here. */
 const LARGER_CHUNKS = new Map([["editor", 215_000]]);
 /** The title search. It is loaded after the first paint. */
 const WASM_CAP = 150_000;
 /**
- * What is drawn in the place of the app, by the module that starts it in the manifest: all that it
- * loads on top of the first load has a cap of its own. Somebody who opens a public link has no
- * account, and gets neither the shell of the app nor the editor: either would be over this cap.
+ * What is shown without the shell of the app, by the module that starts it in the manifest: all
+ * that it loads on top of the first load has a cap of its own.
+ *
+ * - Somebody who opens a public link has no account, and gets neither the shell of the app nor the
+ *   editor: either would be over this cap.
+ * - The quick note is there at once, in a small window of its own: it loads nothing of the editor,
+ *   of the tree of pages or of another screen, and none of the lists that open above a page
+ *   (`Select`, `Menu`), which weigh more than twice all of it.
  */
-const IN_PLACE_OF_THE_APP = new Map([["src/features/visitor/app.tsx", 15_000]]);
+const WITHOUT_THE_SHELL = new Map([
+  ["src/features/visitor/app.tsx", 15_000],
+  ["src/features/capture/index.ts", 16_000],
+]);
 
 export interface Verdict {
   /** What was measured: the first load, then every other file, the largest first. */
@@ -111,7 +119,7 @@ export function checkBundle(manifest: unknown, sizes: ReadonlyMap<string, number
     summary.push(`${file}: ${shown(size)} kB of ${shownCap(cap)}`);
     if (size > cap) problems.push(`${file}: ${shown(size)} kB is over ${shownCap(cap)}`);
   }
-  for (const [key, cap] of IN_PLACE_OF_THE_APP) {
+  for (const [key, cap] of WITHOUT_THE_SHELL) {
     // A module that was renamed would otherwise pass by measuring nothing.
     if (!chunks.has(key)) throw new Error(`${key} is not in the manifest`);
     const more = [...filesWith(chunks, [key])].filter((file) => !first.has(file));

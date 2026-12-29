@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { caretAt, closePagesAfterEach, openPage, press, shown, type OpenPage } from "../testing";
+import { setClientHeight } from "@/test/dom";
+
 import { scroll, stopFrames, textAt } from "./testing";
 
 closePagesAfterEach();
@@ -175,6 +177,11 @@ describe("the bar over marked text", () => {
     });
     frames.next();
     expect(bar()?.style.top).toBe("114px");
+    // What a block above it draws later pushes the text down, without a change of the page.
+    textAt(page, 260);
+    act(() => setClientHeight(page.editor.view.dom, 900));
+    frames.next();
+    expect(bar()?.style.top).toBe("254px");
   });
 
   it("turns the block into another kind, and names the kind it is", async () => {

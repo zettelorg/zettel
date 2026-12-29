@@ -87,6 +87,40 @@ fn href() -> impl Strategy<Value = LinkHref> {
     ]
 }
 
+/// The address of a block that shows its link as something else, with what Markdown has to write around.
+fn web() -> impl Strategy<Value = LinkHref> {
+    let fixed = [
+        "https://example.org",
+        "https://example.org/a_(b)?c=<d>&amp;e=*f*|`g`\\",
+        "http://example.org/\"preview\"#[x](y)",
+        "https://vimeo.com/76979871",
+    ];
+    select(fixed.to_vec()).prop_map(|address| LinkHref::parse(address).unwrap())
+}
+
+/// The words of a line, all under one link: what a block has that shows the link as something else. Without
+/// an address it is the line as it came, which is more than a link nearly always, and such a block is a
+/// paragraph then.
+fn under(line: Vec<Inline>, href: Option<LinkHref>) -> Vec<Inline> {
+    let Some(href) = href else {
+        return line;
+    };
+    let link = Mark::Link { href: href.clone() };
+    let words = line.into_iter().filter_map(|inline| match inline {
+        Inline::Text { text, mut marks } => {
+            marks.retain(|mark| !matches!(mark, Mark::Link { .. }));
+            marks.push(link.clone());
+            Some(Inline::Text { text, marks })
+        }
+        Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => None,
+    });
+    let address = Inline::Text {
+        text: href.as_str().to_owned(),
+        marks: vec![link.clone()],
+    };
+    words.chain([address]).collect()
+}
+
 fn color() -> impl Strategy<Value = BlockColor> {
     select(BlockColor::ALL)
 }
@@ -134,9 +168,16 @@ fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
         true => BlockColor::Blue,
         false => color,
     });
-    let details = (level, start, done, icon, color);
+    let details = (
+        level,
+        start,
+        done,
+        icon,
+        color,
+        option::weighted(0.8, web()),
+    );
     (select(TextKind::ALL), details, line(lossy)).prop_map(
-        |(kind, (level, start, state, icon, color), text)| match kind {
+        |(kind, (level, start, state, icon, color, href), text)| match kind {
             TextKind::Paragraph => BlockContent::Paragraph { text },
             TextKind::Heading => BlockContent::Heading { level, text },
             TextKind::Bulleted => BlockContent::Bulleted { text },
@@ -148,6 +189,12 @@ fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
                 icon: icon.map(|icon| Icon::try_from(icon.to_owned()).unwrap()),
                 color,
                 text,
+            },
+            TextKind::LinkPreview => BlockContent::LinkPreview {
+                text: under(text, href),
+            },
+            TextKind::Embed => BlockContent::Embed {
+                text: under(text, href),
             },
         },
     )
@@ -365,10 +412,17 @@ pub(crate) fn plain_blocks() -> impl Strategy<Value = Vec<Block>> {
     })
 }
 
+/// In Markdown, that is. A line that shows its link as something else is a paragraph there.
 fn can_have_children(content: &BlockContent) -> bool {
+    let alone = [
+        TextKind::Paragraph,
+        TextKind::Heading,
+        TextKind::LinkPreview,
+        TextKind::Embed,
+    ];
     content
         .as_line()
-        .is_some_and(|(kind, _)| !matches!(kind, TextKind::Paragraph | TextKind::Heading))
+        .is_some_and(|(kind, _)| !alone.contains(&kind))
 }
 
 /// Blocks with the ids `b0`, `b1` and so on.
@@ -379,82 +433,6 @@ fn numbered(blocks: Vec<(u8, BlockContent)>) -> Vec<Block> {
         content,
     };
     blocks.into_iter().enumerate().map(block).collect()
-}
-
-/// The one form of blocks, written a second time and more simply, for blocks without line ends and
-/// NUL characters in their text.
-pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
-    let mut deepest = 0;
-    let mut tidy = blocks.to_vec();
-    for block in &mut tidy {
-        let indent = block.indent.get().min(deepest);
-        deepest = indent + 1;
-        block.indent = Indent::try_from(indent).unwrap();
-        match &mut block.content {
-            BlockContent::Paragraph { text }
-            | BlockContent::Heading { text, .. }
-            | BlockContent::Bulleted { text }
-            | BlockContent::Numbered { text, .. }
-            | BlockContent::Todo { text, .. }
-            | BlockContent::Toggle { text }
-            | BlockContent::Quote { text }
-            | BlockContent::Callout { text, .. } => tidy_line(text),
-            BlockContent::Table { rows } => {
-                let cells = rows.iter_mut().flat_map(|row| &mut row.cells);
-                cells.for_each(|cell| tidy_line(&mut cell.text));
-            }
-            BlockContent::Code { .. }
-            | BlockContent::Html { .. }
-            | BlockContent::Divider
-            | BlockContent::Image { .. }
-            | BlockContent::File { .. }
-            | BlockContent::PageLink { .. }
-            | BlockContent::Unsupported { .. } => {}
-        }
-    }
-    tidy
-}
-
-fn tidy_line(line: &mut Vec<Inline>) {
-    let mut tidy: Vec<Inline> = Vec::new();
-    for inline in line.drain(..) {
-        let Inline::Text { text, marks } = inline else {
-            tidy.push(inline);
-            continue;
-        };
-        if text.is_empty() {
-            continue;
-        }
-        let marks = tidy_marks(&marks);
-        if let Some(Inline::Text {
-            text: last,
-            marks: same,
-        }) = tidy.last_mut()
-            && *same == marks
-        {
-            last.push_str(&text);
-        } else {
-            tidy.push(Inline::Text { text, marks });
-        }
-    }
-    *line = tidy;
-}
-
-fn tidy_marks(marks: &[Mark]) -> Vec<Mark> {
-    const NO_COLOR: Mark = Mark::Color {
-        text: None,
-        background: None,
-    };
-    let mut sorted: Vec<_> = marks.iter().filter(|mark| **mark != NO_COLOR).collect();
-    sorted.sort();
-    let kind = |mark: &Mark| serde_json::to_value(mark).unwrap()["type"].clone();
-    let mut tidy: Vec<Mark> = Vec::new();
-    for mark in sorted {
-        if tidy.iter().all(|other| kind(other) != kind(mark)) {
-            tidy.push(mark.clone());
-        }
-    }
-    tidy
 }
 
 /// Markdown and pieces of it in any order, with words that no other place has: `w0w`, `w1w` and so on.

@@ -1,6 +1,7 @@
 //! Many at once, and a server that stops.
 
 use super::*;
+use zettel_test_support::until;
 
 /// `slow.example.org` takes every connection and never says anything.
 async fn with_a_slow_site() -> Result<Stage> {
@@ -51,9 +52,7 @@ async fn what_a_server_leaves_the_next_one_fetches() -> Result<()> {
     let link = "http://slow.example.org/";
     let asked = stage.ask(&stage.world.a.member, page, link).await?;
     assert_eq!(asked.status, StatusCode::ACCEPTED);
-    while stage.slow_ones() == 0 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until("the slow site is asked", async || Ok(stage.slow_ones() > 0)).await?;
     tokio::time::timeout(Duration::from_secs(3), stage.stop()).await?;
     let waiting = stage.seen(&stage.world.a.member, page).await?;
     assert_eq!(waiting[0].state, LinkPreviewState::Waiting);

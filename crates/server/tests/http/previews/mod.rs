@@ -3,6 +3,7 @@
 mod failing;
 mod life;
 mod turns;
+mod visitors;
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -21,8 +22,8 @@ use zettel_db::Db;
 use zettel_fetch::{Allowed, Fetcher, Rules, Schemes};
 use zettel_fetch_mock::{Internet, Reply};
 use zettel_server::{AppState, Config, LinkPreviews, run_previews};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
+use zettel_test_support::{TestDb, until_some};
 
 use crate::support::{Answer, App};
 
@@ -142,16 +143,13 @@ impl Stage {
 
     /// The preview of a link once the server is done with it.
     async fn done(&self, page: PageId, href: &str) -> Result<LinkPreview> {
-        for _ in 0..1500 {
+        until_some("the server is done with the link", async || {
             let previews = self.seen(&self.world.a.member, page).await?;
             let found = previews.into_iter().find(|it| it.href.as_str() == href);
             let found = found.context("nobody has asked")?;
-            if found.state != LinkPreviewState::Waiting {
-                return Ok(found);
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        anyhow::bail!("{href} waits for ever")
+            Ok((found.state != LinkPreviewState::Waiting).then_some(found))
+        })
+        .await
     }
 
     async fn fetch(&self, page: PageId, href: &str) -> Result<LinkPreview> {
@@ -253,7 +251,8 @@ async fn an_admin_can_turn_it_off() -> Result<()> {
     let refused = stage.ask(&stage.world.a.member, page, LINK).await?;
     assert_eq!(refused.refused_as()?, (403, ApiErrorCode::Forbidden));
 
-    // What somebody has asked for before is not left waiting.
+    // What somebody has asked for before is not left waiting. Nobody is shown a preview on this server, so the
+    // database says what became of it.
     let member = &stage.world.a.member;
     stage
         .db
@@ -268,10 +267,9 @@ async fn an_admin_can_turn_it_off() -> Result<()> {
             ],
         )
         .await?;
-    assert_eq!(
-        stage.done(page, LINK).await?.state,
-        LinkPreviewState::Failed
-    );
+    let state = "SELECT state FROM link_previews WHERE page_id = $1::uuid";
+    stage.until(state, &[&page.0.to_string()], "failed").await?;
+    assert_eq!(stage.seen(member, page).await?, []);
     assert!(stage.internet.requests().is_empty());
     stage.close().await
 }

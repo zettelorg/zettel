@@ -16,8 +16,9 @@ use crate::{Db, DbError, PageAccess};
 /// How many one part of the list has. The API says so too, at [`LinkPreviewList`].
 const PART: u16 = 100;
 
+/// The columns `id, href, state, fetched_at, host, title, description, picture_id` of `link_previews`.
 #[derive(FromRow)]
-pub(super) struct PreviewRow {
+pub(crate) struct PreviewRow {
     id: Uuid,
     href: String,
     state: String,
@@ -33,7 +34,7 @@ impl PreviewRow {
     /// older rule and has a character in it that the rule no longer takes is so shown without it, and cannot keep
     /// anybody from the previews of its page. A host that is none by the rule of today shows nothing, until the link
     /// is fetched again.
-    pub(super) fn read(self) -> Result<LinkPreview, DbError> {
+    pub(crate) fn read(self) -> Result<LinkPreview, DbError> {
         let found = self
             .fetched_at
             .zip(self.host.as_deref().and_then(PreviewHost::of));
@@ -55,7 +56,7 @@ impl PreviewRow {
 
 impl Db {
     /// A part of the previews of a page, oldest first, from the one after `after` on. One whose link the text of
-    /// the page has no more is not among them.
+    /// the page has no more is not among them. None on a server that shows no stored preview.
     ///
     /// # Errors
     ///
@@ -65,6 +66,10 @@ impl Db {
         page: &PageAccess,
         after: Option<LinkPreviewId>,
     ) -> Result<LinkPreviewList, DbError> {
+        if !self.stored_previews.are_given() {
+            let (previews, next) = (Vec::new(), None);
+            return Ok(LinkPreviewList { previews, next });
+        }
         let rows: Vec<PreviewRow> = sqlx::query_as(concat!(
             "SELECT v.id, v.href, v.state, v.fetched_at, v.host, v.title, v.description, v.picture_id
                FROM link_previews v

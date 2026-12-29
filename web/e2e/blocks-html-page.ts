@@ -37,8 +37,26 @@ export async function openHtml(page: Page, source: string, room?: string): Promi
   await writeHtml(page, source);
 }
 
-/** A line of text, or an HTML block with that source. */
-export type Written = { line: string } | { html: string; height?: number };
+/**
+ * A line of text, an HTML block with that source, or a link that is shown as a preview or an embed. Such a
+ * link says its address unless it has `words`.
+ */
+export type Written =
+  | { line: string }
+  | { html: string; height?: number }
+  | { shows: "link_preview" | "embed"; href: string; words?: string };
+
+function contentOf(one: Written) {
+  if ("line" in one) {
+    // A line without letters has no piece of text.
+    const text = one.line === "" ? [] : [{ type: "text" as const, text: one.line, marks: [] }];
+    return { type: "paragraph" as const, text };
+  }
+  if ("html" in one) return { type: "html" as const, height: one.height ?? null, text: one.html };
+  const link = { type: "link" as const, href: one.href };
+  const text = [{ type: "text" as const, text: one.words ?? one.href, marks: [link] }];
+  return { type: one.shows, text };
+}
 
 /** Puts blocks on the page that is open, as a program does. Each has the same id every time. */
 export async function putBlocks(page: Page, written: readonly Written[]): Promise<void> {
@@ -46,13 +64,7 @@ export async function putBlocks(page: Page, written: readonly Written[]): Promis
   const blocks = written.map((one, index) => ({
     id: `block${index}`,
     indent: 0,
-    content:
-      "line" in one
-        ? {
-            type: "paragraph" as const,
-            text: [{ type: "text" as const, text: one.line, marks: [] }],
-          }
-        : { type: "html" as const, height: one.height ?? null, text: one.html },
+    content: contentOf(one),
   }));
   const { status } = await call(page, "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body", {
     path,

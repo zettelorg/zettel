@@ -121,7 +121,8 @@ impl Db {
         })
     }
 
-    /// One file of a page, or the picture of one of its previews that are there.
+    /// One file of a page, or the picture of one of its previews that are there. No picture on a server that shows
+    /// no stored preview.
     ///
     /// # Errors
     ///
@@ -138,7 +139,7 @@ impl Db {
                       WHERE workspace_id = $1 AND page_id = $2 AND id = $3
                      UNION ALL
                      (SELECT v.picture_id, 'preview', v.picture_id, 'picture' FROM link_previews v
-                       WHERE v.workspace_id = $1 AND v.page_id = $2 AND v.picture_id = $3 AND ",
+                       WHERE $4 AND v.workspace_id = $1 AND v.page_id = $2 AND v.picture_id = $3 AND ",
             shown_preview!("v"),
             " LIMIT 1)) f
                JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id AND b.state = f.state
@@ -147,6 +148,7 @@ impl Db {
         .bind(workspace.0)
         .bind(page.page_id().0)
         .bind(file.0)
+        .bind(self.stored_previews.are_given())
         .fetch_optional(&self.pool)
         .await?;
         row.ok_or(Refusal::NO_FILE)?.read(workspace, self)

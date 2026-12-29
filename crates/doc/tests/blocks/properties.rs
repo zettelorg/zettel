@@ -8,8 +8,9 @@ use zettel_api::Block;
 use zettel_doc::blocks::{read, replace, write};
 use zettel_doc::engine::DocEngine;
 
-use crate::generate::{any_blocks, tidy};
+use crate::generate::any_blocks;
 use crate::support::{block_id, make, page, through_a_document, without_ids};
+use crate::tidy::tidy;
 
 /// Another version of a page: blocks of the first one, in some order and some changed, among others.
 fn versions() -> impl Strategy<Value = (Vec<Block>, Vec<Block>)> {

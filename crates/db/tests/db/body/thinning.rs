@@ -1,7 +1,6 @@
 //! Which versions of a page are left as they get older, and how much is read for that.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use anyhow::{Result, ensure};
 use sqlx::PgPool;
@@ -9,6 +8,7 @@ use sqlx::postgres::PgPoolOptions;
 use zettel_api::{PageId, VersionId, VersionName};
 use zettel_db::Db;
 use zettel_db::body::Writer;
+use zettel_test_support::until;
 
 use super::history::many;
 use super::support::Server;
@@ -128,18 +128,16 @@ async fn read(pool: &PgPool) -> Result<i64> {
 async fn end_all_others(server: &Server, pool: &PgPool) -> Result<()> {
     server.db().close().await;
     server.test_db.pool().close().await;
-    loop {
+    until("the other connections have ended", async || {
         let others: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
               WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
         )
         .fetch_one(pool)
         .await?;
-        if others <= 1 {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+        Ok(others <= 1)
+    })
+    .await
 }
 
 /// Thousands of versions are due among thousands of others, and then those that become due within an hour. `analyze`:

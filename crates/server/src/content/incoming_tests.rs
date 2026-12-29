@@ -6,11 +6,11 @@ use axum::extract::State;
 use axum::routing::put;
 use axum::{Extension, Router};
 use futures_util::{Stream, stream};
-use tokio::time::{Instant, sleep};
+use tokio::time::Instant;
 use tower::ServiceExt as _;
 use zettel_api::{ApiErrorCode, WriteBody, WriteMarkdown};
 use zettel_db::Db;
-use zettel_test_support::unreachable_pool;
+use zettel_test_support::{passes, unreachable_pool};
 
 use super::*;
 use crate::content::refused::TOO_MUCH_TO_READ;
@@ -188,7 +188,7 @@ fn without_a_database() -> AppState {
 /// A part of `size` bytes every second, `parts` of them.
 fn paced(size: usize, parts: usize) -> impl Stream<Item = Result<Bytes, Infallible>> {
     stream::iter(0..parts).then(move |_| async move {
-        sleep(Duration::from_secs(1)).await;
+        passes(Duration::from_secs(1)).await;
         Ok(Bytes::from(vec![b'x'; size]))
     })
 }
@@ -251,7 +251,7 @@ async fn whoever_sends_a_large_text_too_slowly_loses_the_place() {
         futures_util::future::join_all(all).await
     };
     let honest = async {
-        sleep(Duration::from_millis(10)).await;
+        passes(Duration::from_millis(10)).await;
         sent(
             &state,
             2 * MIB,

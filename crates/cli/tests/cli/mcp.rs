@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use zettel_test_support::until;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
@@ -357,9 +358,11 @@ async fn two_requests_with_one_id_get_the_answer_to_the_second() {
     for (count, name) in [(1, "slow 1"), (2, "slow 2")] {
         talk.say(&call(1, name)).await;
         // The server lets them go on in the order in which they came.
-        while posts(&server).len() < count {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        until("the server has the request", async || {
+            Ok(posts(&server).len() >= count)
+        })
+        .await
+        .unwrap();
     }
     gate.add_permits(1);
     talk.say(&call(3, "quick")).await;
@@ -434,9 +437,11 @@ async fn it_says_at_its_start_what_the_token_may_do() {
         })
         .await;
         let mut talk = Home::with_token(&server).talk("mcp");
-        while server.seen().is_empty() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        until("it has asked about the token", async || {
+            Ok(!server.seen().is_empty())
+        })
+        .await
+        .unwrap();
         // It has the answer when that of a later request is there, or soon after.
         talk.say(&call(1, "x")).await;
         talk.hear().await.unwrap();

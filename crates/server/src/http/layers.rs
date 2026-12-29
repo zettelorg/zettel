@@ -151,7 +151,7 @@ mod tests {
     use tower::ServiceExt as _;
     use zettel_api::ApiErrorBody;
     use zettel_db::Db;
-    use zettel_test_support::unreachable_pool;
+    use zettel_test_support::{passes, unreachable_pool};
 
     use super::*;
     use crate::{AppState, Config, http};
@@ -171,13 +171,13 @@ mod tests {
 
     /// Ten seconds more than any other request has.
     async fn upload() {
-        tokio::time::sleep(TIME_LIMIT + Duration::from_secs(10)).await;
+        passes(TIME_LIMIT + Duration::from_secs(10)).await;
     }
 
     /// Begins at once, and goes on when every other request is given up: a download of much.
     async fn long() -> impl axum::response::IntoResponse {
         let late = async {
-            tokio::time::sleep(TIME_LIMIT + Duration::from_secs(10)).await;
+            passes(TIME_LIMIT + Duration::from_secs(10)).await;
             Ok("late")
         };
         let pieces = stream::iter([Ok::<_, io::Error>("early")]).chain(stream::once(late));
@@ -401,6 +401,10 @@ mod tests {
             let headers = call(uri).await.headers().clone();
             assert_eq!(headers["x-content-type-options"], "nosniff", "{uri}");
             assert_eq!(headers["referrer-policy"], "same-origin", "{uri}");
+            assert_eq!(
+                headers["cross-origin-opener-policy"], "same-origin",
+                "{uri}"
+            );
             let policy = headers.get(header::CONTENT_SECURITY_POLICY);
             let policy = policy.unwrap().to_str().unwrap();
             assert!(policy.contains("frame-ancestors 'none'"), "{uri}");

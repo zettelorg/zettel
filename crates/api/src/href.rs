@@ -143,11 +143,12 @@ fn is_allowed(address: &str) -> bool {
     }
 }
 
-/// An address, and whether a link may have it.
+/// An address, whether a link may have it, and whether it is then one on the web.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HrefCase {
     pub address: String,
     pub allowed: bool,
+    pub web: bool,
 }
 
 /// The rule in examples. The UI checks its own copy of the rule against the same list.
@@ -216,7 +217,13 @@ pub fn href_cases() -> Vec<HrefCase> {
         "zettel:user/0190b2f0-7c3a-7e4b-9a51-0242ac120002",
     ];
     let of_length = |chars: usize| format!("{:é<chars$}", "https://example.org/");
-    let case = |allowed| move |address| HrefCase { address, allowed };
+    let case = |allowed| {
+        move |address: String| HrefCase {
+            web: WebLink::try_from(address.clone()).is_ok(),
+            address,
+            allowed,
+        }
+    };
     let allowed = ALLOWED.into_iter().map(str::to_owned);
     let refused = REFUSED.into_iter().map(str::to_owned);
     allowed
@@ -236,7 +243,10 @@ mod tests {
 
     #[test]
     fn exactly_the_listed_addresses_are_allowed() {
-        for HrefCase { address, allowed } in href_cases() {
+        for HrefCase {
+            address, allowed, ..
+        } in href_cases()
+        {
             let parsed = LinkHref::parse(&address);
             assert_eq!(parsed.is_ok(), allowed, "{address:?}");
             let json = serde_json::to_value(&address).unwrap();
@@ -251,9 +261,15 @@ mod tests {
     /// Of all that a link may have as its address, the ones on the web are those with `http` or `https`.
     #[test]
     fn a_link_on_the_web_is_one_with_http_or_https() {
-        for HrefCase { address, allowed } in href_cases() {
+        for HrefCase {
+            address,
+            allowed,
+            web: told,
+        } in href_cases()
+        {
             let scheme = address.split(':').next().unwrap_or_default();
             let is_web = allowed && ["http", "https"].contains(&scheme.to_lowercase().as_str());
+            assert_eq!(told, is_web, "{address:?}");
             let href = LinkHref::parse(&address).ok();
             let web = href.as_ref().and_then(LinkHref::web);
             assert_eq!(web.is_some(), is_web, "{address:?}");

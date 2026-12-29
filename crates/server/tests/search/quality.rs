@@ -1,6 +1,7 @@
 //! Whether Ana finds what she looks for.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use anyhow::{Result, ensure};
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
@@ -14,6 +15,10 @@ use super::corpus::Library;
 
 /// Pages of all workspaces of the corpus, of which Ana reads 14,231.
 const PAGES: u32 = 20_000;
+
+/// Far longer than reading them takes beside other tests, and less than nextest gives this binary
+/// (`.config/nextest.toml`), so that a failure says what it waited for.
+const READ_WITHIN: Duration = Duration::from_secs(230);
 /// How many searches of one person run at the same time.
 const AT_ONCE: usize = 4;
 
@@ -21,7 +26,7 @@ const AT_ONCE: usize = 4;
 /// number when search gets better; never lower one.
 async fn gate(corpus: &Corpus, sets: Vec<(&str, Vec<Query>, [f64; 3])>) -> Result<()> {
     let library = Library::new(corpus, None).await?;
-    library.until_ready().await?;
+    library.until_ready(READ_WITHIN).await?;
     for (name, queries, wanted) in sets {
         let ask = |query: Query| {
             let ana = library.ana.clone();

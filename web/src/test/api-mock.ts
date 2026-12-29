@@ -71,6 +71,8 @@ type Server = Map<string, MockedRoute>;
 let server: Server | null = null;
 /** How many requests were made at all, for telling when none is made any more. */
 let asked = 0;
+/** How many of them have ended, with an answer or without one. */
+let answered = 0;
 /** Lets go of every request that is waiting for a handler's answer. */
 const waiting = new Set<() => void>();
 
@@ -131,6 +133,11 @@ export function requestsSoFar(): number {
   return asked;
 }
 
+/** How many of them have their answer, or were refused. */
+export function answersSoFar(): number {
+  return answered;
+}
+
 function toPattern(route: string): RegExp {
   return new RegExp(`^${route.replace(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`);
 }
@@ -160,11 +167,13 @@ const PAGE = `${WORKSPACE}/pages/{page_id}`;
  * the question of who is signed in, whatever the test is about, and a server without a provider
  * is what most tests mean. So is a workspace without tags and a page that nothing links to: every
  * open page asks for its tags, for those it could get, and for the pages that link to it, and the
- * share dialog of a page asks for its public link, which most pages do not have. A handler of the
+ * share dialog of a page asks for its public link, which most pages do not have. A page that is
+ * open for writing also asks what the server shows of links, which is everything. A handler of the
  * test's own replaces it.
  */
 const byDefault: MockHandlers = {
   "GET /api/auth/methods": passwordOnly,
+  "GET /api/info": () => ({ name: "zettel", version: "0.0.0", link_previews: "on", embeds: "on" }),
   [`GET ${WORKSPACE}/tags`]: () => [],
   [`GET ${PAGE}/tags`]: () => [],
   [`GET ${PAGE}/backlinks`]: () => ({ pages: [], next: null }),
@@ -204,9 +213,17 @@ function testName(): string {
 }
 
 async function answer(address: string, init: RequestInit = {}): Promise<Response> {
+  asked += 1;
+  try {
+    return await find(address, init);
+  } finally {
+    answered += 1;
+  }
+}
+
+async function find(address: string, init: RequestInit): Promise<Response> {
   const url = new URL(address, window.location.href);
   const request = `${init.method ?? "GET"} ${url.pathname}`;
-  asked += 1;
   if (server === null) throw new TestEnded(request);
   for (const mocked of server.values()) {
     const match = mocked.pattern.exec(request);

@@ -2,6 +2,7 @@
 
 use zettel_api::{DuplicatedPage, TokenScope};
 use zettel_db::previews::UNLINKED_MINUTES;
+use zettel_test_support::until_equal;
 
 use super::*;
 use crate::mcp::Assistant;
@@ -14,7 +15,7 @@ const PICTURES: &str = "SELECT count(*)::text FROM blobs WHERE state = 'picture'
 
 impl Stage {
     /// Changes the Markdown of a page in the way that `body` says.
-    async fn write(&self, page: PageId, body: serde_json::Value) -> Result<()> {
+    pub(super) async fn write(&self, page: PageId, body: serde_json::Value) -> Result<()> {
         let call = self.app.call(Method::PUT, &self.address(page, "markdown"));
         let member = &self.world.a.member;
         let written = call.cookie(member).json(body.to_string()).send().await?;
@@ -28,19 +29,20 @@ impl Stage {
     }
 
     /// One answer of the database, as soon as it is `expected`.
-    async fn until(&self, sql: &'static str, values: &[&str], expected: &str) -> Result<()> {
-        for _ in 0..1500 {
-            let found = self.db.texts(sql, values).await?;
-            if found == [Some(expected.to_owned())] {
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        anyhow::bail!("{sql} is never {expected}")
+    pub(super) async fn until(
+        &self,
+        sql: &'static str,
+        values: &[&str],
+        expected: &str,
+    ) -> Result<()> {
+        until_equal(sql, &vec![Some(expected.to_owned())], async || {
+            self.db.texts(sql, values).await
+        })
+        .await
     }
 
     /// Waits until the server has read the text of a page, and found so many links to other sites in it.
-    async fn until_read(&self, page: PageId, links: usize) -> Result<()> {
+    pub(super) async fn until_read(&self, page: PageId, links: usize) -> Result<()> {
         let read =
             "SELECT cardinality(web_links)::text FROM page_projection WHERE page_id = $1::uuid";
         let page = page.0.to_string();
@@ -68,7 +70,7 @@ impl Stage {
     }
 }
 
-fn site(path: &str) -> Reply {
+pub(super) fn site(path: &str) -> Reply {
     match path {
         "/a.png" => Reply::ok("image/png", PNG),
         "/never-written" => Reply::html("<title>Not in the text</title>"),

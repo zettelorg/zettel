@@ -10,7 +10,8 @@ use zettel_db::Db;
 const EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// Goes on until `stop` is cancelled. A clean-up that is under way then is given up, which leaves nothing
-/// half done.
+/// half done. Postgres ends the statement that it was at, maybe after the next server has begun: every part of
+/// a clean-up stands another one beside it.
 pub(crate) async fn run(db: Db, stop: CancellationToken) {
     let work = async {
         let mut times = interval(EVERY);
@@ -60,13 +61,10 @@ mod tests {
         tokio::time::sleep(pause / 2).await;
         assert_eq!(left().await?.len(), 1);
         tree.go_on_removing().await?;
-        let gone = async {
-            while !left().await?.is_empty() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            anyhow::Ok(())
-        };
-        tokio::time::timeout(10 * pause, gone).await??;
+        zettel_test_support::until("the workspace is gone", async || {
+            Ok(left().await?.is_empty())
+        })
+        .await?;
         stop.cancel();
         while jobs.join_next().await.is_some() {}
         test_db.close().await
@@ -82,9 +80,10 @@ mod tests {
         let mut jobs = JoinSet::new();
         jobs.spawn(run(Db::from_pool(test_db.pool().clone()), stop.clone()));
         let links = "SELECT user_id::text FROM password_resets";
-        while !test_db.texts(links, &[]).await?.is_empty() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        zettel_test_support::until("the link is gone", async || {
+            Ok(test_db.texts(links, &[]).await?.is_empty())
+        })
+        .await?;
         assert!(jobs.try_join_next().is_none(), "it ended");
         stop.cancel();
         tokio::time::timeout(Duration::from_secs(5), jobs.join_next()).await?;

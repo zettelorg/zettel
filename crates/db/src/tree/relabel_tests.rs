@@ -11,7 +11,7 @@ use zettel_test_support::fixtures::{Fixture, TestSpace, Tree};
 
 use super::*;
 use crate::Db;
-use crate::write::tests::{A_MOMENT, scope, world};
+use crate::write::tests::{scope, world};
 
 const MODES: [SharingMode; 3] = [
     SharingMode::Inherited,
@@ -271,7 +271,7 @@ async fn sharing_a_page_while_the_one_above_is_restricted() -> Result<()> {
             anyhow::Ok(page.list().effective())
         }
     });
-    tokio::time::sleep(A_MOMENT).await;
+    test_db.until_waiting(1).await?;
     assert!(second.try_join_next().is_none(), "it did not wait");
     let changed = relabel(&mut first, &mut restricted, SharingMode::Restricted).await?;
     assert_eq!(changed.len(), 2);
