@@ -2,16 +2,15 @@
  * The bridge is written down twice: here, where the app makes it, and in `web/`, where a page uses it. The
  * two are separate packages and share no code, so this compares the two declarations.
  */
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
 import { MEMBERS } from "../src/shared/bridge.ts";
 
+import { fromRepo } from "./repo.ts";
+
 /** The members of `ZettelDesktop` as a file declares them, without comments and the names of what they take. */
 function declared(path: string): string[] {
-  // A checkout on Windows may end its lines with two characters.
-  const source = readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const source = fromRepo(path);
   const inside = /export interface ZettelDesktop \{\n(?<members>[\s\S]*?)\n\}/.exec(source)
     ?.groups?.["members"];
   if (inside === undefined) throw new Error(`${path} declares no ZettelDesktop`);
@@ -22,8 +21,8 @@ function declared(path: string): string[] {
     .map((line) => line.replace(/^(?<member>\w+)\(\w+: /, "$<member>(given: "));
 }
 
-const OURS = "../src/shared/bridge.ts";
-const OF_THE_PAGE = "../../web/src/lib/desktop.ts";
+const OURS = "desktop/src/shared/bridge.ts";
+const OF_THE_PAGE = "web/src/lib/desktop.ts";
 
 describe("the bridge, as the app and the web app declare it", () => {
   it("is the same four members with the same types", () => {

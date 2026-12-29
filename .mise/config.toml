@@ -479,6 +479,11 @@ run = "bash scripts/ci/nextest-archive.sh"
 description = "CI: build the image from main's layer cache and write it anew, for the branches"
 run = "bash scripts/ci/image-build.sh cache"
 
+[tasks."ci:desktop:changed"]
+description = "CI: say whether the jobs of the desktop app have something to test in this run (desktop/scripts/tested.ts)"
+dir = "desktop"
+run = "node scripts/changed.ts"
+
 # ── Publishing (docs/ci.md, "What is published") ──────────────────────────────────────────────
 # Only for a job that needs the `ci` job and runs for main or a release: `ci:parity` checks that
 # (PUBLISH_TASKS). `test:publish` tries both without them.

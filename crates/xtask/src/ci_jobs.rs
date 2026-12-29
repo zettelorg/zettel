@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::ci_left_out;
 use crate::ci_parity::workflow_tasks;
 
 /// The job id of the required status check.
@@ -24,6 +25,9 @@ pub(crate) struct Jobs {
     /// `for` loop goes over that variable and exits 1 unless it is `success`. `needs:` alone is not enough, because the job runs with
     /// `if: always()`.
     pub(crate) checked: BTreeSet<String>,
+    /// Those of `checked` that count as passed when they were rightly left out: their result is read
+    /// with the one excuse that `ci_left_out` knows.
+    pub(crate) left_out: BTreeSet<String>,
     /// Every `continue-on-error` key, as `line N: <text>`.
     pub(crate) continue_on_error: Vec<String>,
 }
@@ -79,15 +83,43 @@ pub(crate) fn needs_of<'a>(lines: impl Iterator<Item = &'a str>) -> Option<BTree
     (!block.is_empty()).then_some(block)
 }
 
-/// `(variable, job)` when `line` is `VARIABLE: ${{ needs.<job>.result }}`.
-fn result_variable(line: &str) -> Option<(&str, &str)> {
+/// How the `ci` job reads the result of a job into a variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ResultOf<'a> {
+    variable: &'a str,
+    job: &'a str,
+    /// Whether it is read with the excuse of a job that was rightly left out.
+    left_out: bool,
+}
+
+fn is_job_id(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// What `line` reads when it is `VARIABLE: ${{ needs.<job>.result }}`, or the same with the excuse. No
+/// other expression counts, whatever results it names.
+fn result_variable(line: &str) -> Option<ResultOf<'_>> {
     let (variable, value) = line.trim().split_once(':')?;
-    let expression = value.trim().strip_prefix("${{")?.strip_suffix("}}")?;
+    let expression = value.trim().strip_prefix("${{")?.strip_suffix("}}")?.trim();
+    if let Some(job) = ci_left_out::excused(expression) {
+        return Some(ResultOf {
+            variable,
+            job,
+            left_out: true,
+        });
+    }
     let job = expression
-        .trim()
         .strip_prefix("needs.")?
-        .strip_suffix(".result")?;
-    Some((variable, job))
+        .strip_suffix(".result")
+        .filter(|job| is_job_id(job))?;
+    Some(ResultOf {
+        variable,
+        job,
+        left_out: false,
+    })
 }
 
 /// `(loop variable, words)` of a shell `for <variable> in <words>; do` line.
@@ -130,19 +162,27 @@ fn enforced_variables<'a>(code: &[&'a str]) -> BTreeSet<&'a str> {
     enforced
 }
 
-/// Reads which jobs' results [`CI_JOB`] tests from the lines of that job.
-fn checked_results(body: &[&str]) -> BTreeSet<String> {
+/// Reads which jobs' results [`CI_JOB`] tests from the lines of that job: all of them, and those that
+/// may be left out.
+fn checked_results(body: &[&str]) -> (BTreeSet<String>, BTreeSet<String>) {
     let code: Vec<&str> = body
         .iter()
         .copied()
         .filter(|line| !is_comment(line))
         .collect();
     let enforced = enforced_variables(&code);
-    code.iter()
+    let read: Vec<ResultOf<'_>> = code
+        .iter()
         .filter_map(|line| result_variable(line))
-        .filter(|(variable, _)| enforced.contains(variable))
-        .map(|(_, job)| job.to_owned())
-        .collect()
+        .filter(|read| enforced.contains(read.variable))
+        .collect();
+    let jobs = |left_out: bool| {
+        read.iter()
+            .filter(|read| left_out <= read.left_out)
+            .map(|read| read.job.to_owned())
+            .collect()
+    };
+    (jobs(false), jobs(true))
 }
 
 /// Splits the workflow's `jobs:` mapping into `(id, lines)` per job.
@@ -173,7 +213,7 @@ pub(crate) fn read(text: &str, setup: &BTreeSet<String>) -> Jobs {
     for (id, body) in job_bodies(text) {
         if id == CI_JOB {
             jobs.needs = needs_of(body.iter().copied());
-            jobs.checked = checked_results(&body);
+            (jobs.checked, jobs.left_out) = checked_results(&body);
         } else if !workflow_tasks(&body.join("\n")).is_subset(setup) {
             jobs.gated.insert(id.to_owned());
         }
@@ -241,6 +281,31 @@ mod tests {
         let elsewhere = "jobs:\n  a:\n    steps:\n      - env:\n          B: ${{ needs.b.result }}\n\
                          \x20       run: for r in $B; do x; done\n  ci:\n    needs: [a]\n";
         assert!(read(elsewhere).checked.is_empty());
+    }
+
+    #[test]
+    fn a_result_counts_only_when_it_is_read_as_it_is() {
+        let checked = |expression: &str| {
+            let text = format!(
+                "jobs:\n  ci:\n    needs: [a, b]\n    steps:\n      - env:\n\
+                 \x20         A: ${{{{ {expression} }}}}\n        run: |\n\
+                 \x20         for r in \"$A\"; do\n\
+                 \x20           if [ \"$r\" != \"success\" ]; then\n              exit 1\n            fi\n\
+                 \x20         done\n"
+            );
+            read(&text).checked
+        };
+        assert_eq!(checked("needs.a.result"), set(&["a"]));
+        assert_eq!(checked("needs.web-test_2.result"), set(&["web-test_2"]));
+        for other in [
+            "needs.a.result == 'skipped' && 'success' || needs.a.result",
+            "needs.a.result || needs.b.result",
+            "needs.a.outputs.b.result",
+            "needs..result",
+            "always() && needs.a.result",
+        ] {
+            assert!(checked(other).is_empty(), "{other}");
+        }
     }
 
     #[test]
