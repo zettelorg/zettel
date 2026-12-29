@@ -2,6 +2,8 @@
 
 // `cfg(test)` tells clippy that all of it is test code.
 #[cfg(test)]
+mod beside;
+#[cfg(test)]
 mod browsers;
 #[cfg(test)]
 mod crafted;

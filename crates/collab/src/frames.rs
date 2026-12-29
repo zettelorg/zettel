@@ -90,10 +90,17 @@ impl Rescue {
         self.0.capacity() * size_of::<Range<u64>>()
     }
 
-    /// By where they begin. Each is still a range of its own, whether it touches others or not.
+    /// By where they begin. Each is still a range of its own, whether it touches others or not. A clock is
+    /// named once: what a range names that one before it has named, it does not name.
     pub(crate) fn sorted(&self) -> Vec<Range<u64>> {
         let mut clocks = self.0.clone();
         clocks.sort_unstable_by_key(|range| range.start);
+        let mut named_before = 0;
+        clocks.retain_mut(|range| {
+            range.start = range.start.max(named_before);
+            named_before = named_before.max(range.end);
+            !range.is_empty()
+        });
         clocks
     }
 }
