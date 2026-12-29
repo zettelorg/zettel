@@ -41,6 +41,13 @@ export type AlertDialogProps = DialogOpening & {
   tone?: AlertDialogTone;
   /** Shows the confirm button busy, for work tracked outside the dialog. */
   confirming?: boolean;
+  /**
+   * Where the focus goes when the dialog closes, asked at that moment. For an action that takes
+   * away what had the focus before, such as the row whose menu opened the dialog: without it the
+   * focus would land on whatever had it earlier, which can be behind another dialog. `true` is
+   * the place where it was.
+   */
+  finalFocus?: () => HTMLElement | null | true;
   ref?: Ref<HTMLDivElement>;
 };
 
@@ -139,6 +146,7 @@ export function AlertDialog({
   cancelLabel = "Cancel",
   tone = "default",
   trigger,
+  finalFocus,
   ref,
   ...state
 }: AlertDialogProps) {
@@ -155,6 +163,7 @@ export function AlertDialog({
           <BaseAlertDialog.Popup
             ref={ref}
             initialFocus={cancelRef}
+            finalFocus={finalFocus}
             className={cx(overlayPopup, "max-w-[25rem]")}
           >
             <div className="px-4.5 pt-4 pb-4">

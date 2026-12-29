@@ -36,11 +36,18 @@ async function share(page: Page): Promise<Locator> {
 
 const onPage = { route: PAGE, address: (made: Made) => made.page };
 
-/** The part of the share dialog about the public link of the page, once it says what the server says. */
-async function publicLink(page: Page): Promise<Locator> {
-  const part = (await share(page)).getByRole("region", { name: "Public link" });
-  await part.getByRole("switch", { name: "Share with a public link" }).waitFor();
+/** The part of the share dialog about the public links of the page, once it says what the server says. */
+async function publicLinks(page: Page): Promise<Locator> {
+  const part = (await share(page)).getByRole("region", { name: "Public links" });
+  await part.getByRole("button", { name: "New link…" }).waitFor();
   return part;
+}
+
+/** Picks from the menu of the link "Press", which the page has. */
+async function ofPress(page: Page, item: string): Promise<void> {
+  const part = await publicLinks(page);
+  await part.getByRole("button", { name: "Actions for the link “Press”" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
 }
 
 /** Nobody is signed in where somebody reads by a public link. */
@@ -221,29 +228,46 @@ export const screens: readonly Screen[] = [
   { ...onPage, name: "share", open: share },
   {
     ...onPage,
-    name: "public link",
-    open: async (page) => (await publicLink(page)).getByRole("combobox", { name: "Shows" }),
+    // The server of this run keeps no address: the row of the link says why it cannot be copied.
+    name: "public links",
+    open: async (page) => (await publicLinks(page)).getByRole("listitem").getByText("Press"),
   },
   {
     ...onPage,
     name: "no public link",
     address: ({ loose }) => loose,
-    open: publicLink,
+    open: publicLinks,
   },
   {
     ...onPage,
-    name: "a new address for the public link",
+    name: "a new public link",
+    address: ({ loose }) => loose,
     open: async (page) => {
-      await (await publicLink(page)).getByRole("button", { name: "New address…" }).click();
+      await (await publicLinks(page)).getByRole("button", { name: "New link…" }).click();
+      return page.getByRole("dialog", { name: "New public link" });
+    },
+  },
+  {
+    ...onPage,
+    name: "changing a public link",
+    open: async (page) => {
+      await ofPress(page, "Change…");
+      return page.getByRole("dialog", { name: "Change the link “Press”" });
+    },
+  },
+  {
+    ...onPage,
+    name: "a new address for a public link",
+    open: async (page) => {
+      await (await publicLinks(page)).getByRole("button", { name: "New address…" }).click();
       return page.getByRole("alertdialog");
     },
   },
   {
     ...onPage,
-    name: "ending the public link",
+    name: "ending a public link",
     open: async (page) => {
-      const part = await publicLink(page);
-      await part.getByRole("switch", { name: "Share with a public link" }).click();
+      await ofPress(page, "End link…");
       return page.getByRole("alertdialog");
     },
   },

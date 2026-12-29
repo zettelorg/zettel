@@ -13,21 +13,31 @@ import { anaAs } from "../test-data";
 const W = "/api/workspaces/{workspace_id}";
 const LIST = `GET ${W}/public-links`;
 const SWITCH = `PUT ${W}/public-links`;
-const END = `DELETE ${W}/pages/{page_id}/public-link`;
+const END = `DELETE ${W}/pages/{page_id}/public-links/{link_id}`;
 const TREE = `GET ${W}/tree`;
 const path = "/w/family/settings/links";
 const workspace_id = testId("WorkspaceId", 1);
 const ben = { user_id: testId("UserId", 2), display_name: "Ben" };
 
 const plan: WorkspacePublicLink = {
-  page: { kind: "page", page_id: testId("PageId", 1), title: "Plan", icon: null, level: "full" },
-  link: aPublicLink({ last_opened_at: daysFromNow(-1), opened: 4 }),
+  page: {
+    kind: "page",
+    page_id: testId("PageId", 1),
+    title: "Plan",
+    icon: null,
+    ending: "allowed",
+  },
+  link: aPublicLink({
+    settings: { name: "Press", shows: "page_and_below", ends_at: null },
+    last_opened_at: daysFromNow(-1),
+    opened: 4,
+  }),
 };
 const budget: WorkspacePublicLink = {
-  page: { kind: "page", page_id: testId("PageId", 2), title: "", icon: null, level: "full" },
+  page: { kind: "page", page_id: testId("PageId", 2), title: "", icon: null, ending: "allowed" },
   link: aPublicLink({
     id: testId("PublicLinkId", 2),
-    settings: { shows: "page", ends_at: daysFromNow(5) },
+    settings: { name: null, shows: "page", ends_at: daysFromNow(5) },
     made_by: null,
     kept_by: ben,
   }),
@@ -71,7 +81,7 @@ const row = (name: RegExp) => screen.findByRole("row", { name });
 const allow = () => screen.findByRole("switch", { name: "Allow public links" });
 
 describe("the public links of a workspace", () => {
-  it("lists every link with its page, what it shows, who answers for it and when it ends", async () => {
+  it("lists every link with its page and its name, what it shows, who answers for it and when it ends", async () => {
     serve(listed([plan, budget, diary]));
     renderApp(path);
 
@@ -80,12 +90,14 @@ describe("the public links of a workspace", () => {
       "href",
       expect.stringMatching(/^\/w\/family\/p\//),
     );
-    expect(first).toHaveTextContent("Shows the page and the pages below it · kept by Ana");
+    expect(first).toHaveTextContent(
+      "“Press” · Shows the page and the pages below it · kept by Ana",
+    );
     expect(first).toHaveTextContent("by Ana");
     expect(first).toHaveTextContent("Never");
 
     const second = await row(/^Untitled/);
-    expect(second).toHaveTextContent("Shows only the page · kept by Ben");
+    expect(second).toHaveTextContent("No name · Shows only the page · kept by Ben");
     // Whoever made it has left the workspace: nobody is named.
     expect(second).not.toHaveTextContent("by Ana");
 
@@ -94,16 +106,24 @@ describe("the public links of a workspace", () => {
     expect(within(third).queryByRole("link")).not.toBeInTheDocument();
     expect(within(third).queryByRole("button")).not.toBeInTheDocument();
     expect(third).toHaveTextContent("kept by Ben");
+    // Nor is anything said of what its link is called, not even that it has no name.
+    expect(third).not.toHaveTextContent("No name");
     expect(await allow()).toBeChecked();
   });
 
   it("offers no ending to an admin who has no full access to the page, and says who can end it", async () => {
-    // What the reader may do with the page is in the list's answer, for each row.
+    // Whether the reader may end a link is in the list's answer, for each row.
     const levels = ["view", "comment", "edit"] as const;
     const others = levels.map((level, at): WorkspacePublicLink => {
       const page_id = testId("PageId", 10 + at);
       return {
-        page: { kind: "page", page_id, title: `Only ${level}`, icon: null, level },
+        page: {
+          kind: "page",
+          page_id,
+          title: `Only ${level}`,
+          icon: null,
+          ending: "takes_full_access",
+        },
         link: aPublicLink({ id: testId("PublicLinkId", 10 + at) }),
       };
     });
@@ -113,10 +133,12 @@ describe("the public links of a workspace", () => {
       const one = await row(new RegExp(`^Only ${level}`));
       expect(within(one).getByRole("link", { name: `Only ${level}` })).toBeInTheDocument();
       expect(within(one).queryByRole("button")).not.toBeInTheDocument();
-      expect(one).toHaveTextContent("Somebody with full access to the page can end it.");
+      expect(one).toHaveTextContent("Somebody with full access to the page can end this link.");
     }
     const own = await row(/^Plan/);
-    expect(within(own).getByRole("button", { name: /^Actions for the link/ })).toBeInTheDocument();
+    expect(
+      within(own).getByRole("button", { name: /^Actions for the public link/ }),
+    ).toBeInTheDocument();
     expect(own).not.toHaveTextContent("Somebody with full access");
   });
 
@@ -125,7 +147,7 @@ describe("the public links of a workspace", () => {
     renderApp(path);
     await row(/^Plan/);
     expect(document.body).not.toHaveTextContent("/shared/");
-    expect(screen.getByText(/An address is shown once/)).toBeInTheDocument();
+    expect(screen.getByText(/No address is shown here/)).toBeInTheDocument();
   });
 
   it("says where a link is made when there is none", async () => {
@@ -160,7 +182,7 @@ describe("the public links of a workspace", () => {
     const { api } = serve(listed([plan]), {}, role);
     renderApp(path);
     expect(
-      await screen.findByText(/Somebody with full access to a page sees the link of that page/),
+      await screen.findByText(/Somebody with full access to a page sees the links of that page/),
     ).toBeInTheDocument();
     expect(api.calls(LIST)).toHaveLength(0);
   });
@@ -169,13 +191,15 @@ describe("the public links of a workspace", () => {
 describe("ending a link from the list", () => {
   const menu = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(
-      within(await row(/^Plan/)).getByRole("button", { name: "Actions for the link of “Plan”" }),
+      within(await row(/^Plan/)).getByRole("button", {
+        name: "Actions for the public link “Press” of “Plan”",
+      }),
     );
     await user.click(await screen.findByRole("menuitem", { name: "End link…" }));
-    return screen.findByRole("alertdialog", { name: "End the public link of “Plan”?" });
+    return screen.findByRole("alertdialog", { name: "End the public link “Press” of “Plan”?" });
   };
 
-  it("asks first, ends it by its page, and takes the row away when the server has", async () => {
+  it("asks first, ends that link of its page, and takes the row away when the server has", async () => {
     const { api, user, change } = serve(listed([plan, budget]), {
       [END]: () => {
         change(listed([budget]));
@@ -185,7 +209,7 @@ describe("ending a link from the list", () => {
     renderApp(path);
     const dialog = await menu(user);
     expect(dialog).toHaveTextContent(
-      "Its address stops working at once, for everybody who has it. This cannot be undone: an ended link never works again, and a new link has a new address.",
+      "Its address stops working at once, for everybody who has it. If the page has other links, they go on working. This cannot be undone: an ended link never works again, and a new link has a new address.",
     );
     // Still listed behind the question: nothing is shown as gone before it is.
     expect(screen.getByRole("row", { name: /^Plan/, hidden: true })).toBeInTheDocument();
@@ -197,22 +221,25 @@ describe("ending a link from the list", () => {
     );
     expect(await row(/^Untitled/)).toBeInTheDocument();
     expect(api.calls(END)).toEqual([
-      { path: { workspace_id, page_id: testId("PageId", 1) }, query: {}, body: null },
+      {
+        path: { workspace_id, page_id: testId("PageId", 1), link_id: testId("PublicLinkId", 1) },
+        query: {},
+        body: null,
+      },
     ]);
   });
 
-  it("names an untitled page as this page", async () => {
+  it("names an untitled page as this page, and a link without a name as that", async () => {
     const { user } = serve(listed([budget]));
     renderApp(path);
     await user.click(
       within(await row(/^Untitled/)).getByRole("button", {
-        name: "Actions for the link of this page",
+        name: "Actions for the public link without a name of this page",
       }),
     );
     await user.click(await screen.findByRole("menuitem", { name: "End link…" }));
-    expect(
-      await screen.findByRole("alertdialog", { name: "End the public link of this page?" }),
-    ).toBeInTheDocument();
+    const name = "End the public link without a name of this page?";
+    expect(await screen.findByRole("alertdialog", { name })).toBeInTheDocument();
   });
 
   it("says who can end it when the reader has no full access to the page, and keeps the row", async () => {
@@ -221,9 +248,21 @@ describe("ending a link from the list", () => {
     const dialog = await menu(user);
     await user.click(within(dialog).getByRole("button", { name: "End link" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "The public link of “Plan” was not ended. Only somebody with full access to that page can end its link. Turning public links off ends all of them.",
+      "You did not end the public link “Press” of “Plan”. Only somebody with full access to that page can end a link of it. Turning public links off ends all of them.",
     );
     expect(screen.getByRole("row", { name: /^Plan/, hidden: true })).toBeInTheDocument();
+  });
+
+  it("does not say that the address works when the page went to the trash meanwhile", async () => {
+    const { user } = serve(listed([plan]), { [END]: () => apiFailure("page_trashed") });
+    renderApp(path);
+    const dialog = await menu(user);
+    await user.click(within(dialog).getByRole("button", { name: "End link" }));
+    const said = await within(dialog).findByRole("alert");
+    expect(said).toHaveTextContent(
+      "You did not end the public link “Press” of “Plan”. That page is in the trash, and its links have ended with that.",
+    );
+    expect(said).not.toHaveTextContent("still works");
   });
 
   it("changes nothing after Cancel", async () => {

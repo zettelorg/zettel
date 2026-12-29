@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 
 import { expect, test } from "@playwright/test";
 
-import { call, claim, expectFits, ORIGIN, pathOf, read, signIn } from "./support/app.ts";
+import { call, claim, expectFits, ORIGIN, pathOf, signIn } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import {
   heading,
@@ -19,14 +19,19 @@ import {
   GONE,
   inside,
   kept,
+  link,
+  linkAction,
+  linkRow,
   main,
+  makeLink,
   MEANS,
+  newLink,
   P,
   path,
   png,
   publicPart,
+  shownOnce,
   title,
-  toggle,
   upload,
   visitor,
   write,
@@ -81,13 +86,12 @@ test("1. Ana makes a public link, and its address is shown to her once", async (
   await expect(row(page, "Plan")).toHaveAccessibleDescription("");
 
   const part = await publicPart(page, "Plan");
-  await expect(toggle(part)).not.toBeChecked();
   await expect(part).toContainText(
-    "Anybody with the link can read this page. Pages below it that are restricted are not shown.",
+    "Anybody with the link can read this page. Pages below it that are restricted are not shown. This page has no link of its own.",
   );
-  await toggle(part).click();
-
-  const once = page.getByRole("dialog", { name: "Copy the public link" });
+  // This server has no secret key, so it keeps no address: as before, one is shown once.
+  await makeLink(page, part, "Press");
+  const once = shownOnce(page);
   const field = once.getByRole("textbox", { name: "Public link" });
   await expect(field).toHaveValue(/^http:\/\/localhost:8080\/shared\/[^/]+$/);
   known.address = pathOf(await field.inputValue());
@@ -103,14 +107,15 @@ test("1. Ana makes a public link, and its address is shown to her once", async (
   await once.getByRole("button", { name: "I have copied it" }).click();
   await expect(once).toBeHidden();
 
-  // The server said so: the switch is on, and the address cannot be had a second time.
-  await expect(toggle(part)).toBeChecked();
-  await expect(part).toContainText("Kept by you.");
-  await expect(part).toContainText("Nobody has opened it yet.");
-  await expect(part).toContainText("cannot be shown again");
-  await expect(part.getByRole("combobox", { name: "Shows" })).toContainText(
-    "This page and the pages below it",
-  );
+  // The server said so: the link is in the list, with everything about it but its address.
+  const press = linkRow(part, "Press");
+  await expect(press).toContainText("Shows this page and the pages below it.");
+  await expect(press).toContainText("Kept by you.");
+  await expect(press).toContainText("Never opened.");
+  // Why it cannot be copied is said in its row, with the way to another address.
+  await expect(press).toContainText("this server has not kept it. So it cannot be copied here.");
+  await expect(press.getByRole("button", { name: /^Copy address/ })).toHaveCount(0);
+  await expect(press.getByRole("button", { name: "New address…" })).toBeVisible();
   expect(await page.content()).not.toContain(secret);
   await expectAccessible(page);
   await page.keyboard.press("Escape");
@@ -298,7 +303,9 @@ test("4. the admins see every link in the settings, and a link that is ended is 
   await page.goto("/w/family/settings/links");
   await expect(heading(page, "Public links")).toBeVisible();
   const listed = page.getByRole("row", { name: /^Plan/ });
-  await expect(listed).toContainText("Shows the page and the pages below it · kept by Ana");
+  await expect(listed).toContainText(
+    "“Press” · Shows the page and the pages below it · kept by Ana",
+  );
   await expect(listed).toContainText("by Ana");
   await expect(page.getByRole("switch", { name: "Allow public links" })).toBeChecked();
   // The list says that the link was opened, and not by what address.
@@ -315,9 +322,9 @@ test("4. the admins see every link in the settings, and a link that is ended is 
   await listed.getByRole("link", { name: "Plan" }).click();
   await expect(heading(page, "Plan")).toBeVisible();
   const part = await publicPart(page, "Plan");
-  await expect(toggle(part)).toBeChecked();
-  await toggle(part).click();
-  const question = page.getByRole("alertdialog", { name: "End the public link of “Plan”?" });
+  await expect(linkRow(part, "Press")).toContainText(/Opened .+, the last time/);
+  await linkAction(page, part, "the link “Press”", "End link…");
+  const question = page.getByRole("alertdialog", { name: "End the link “Press” of “Plan”?" });
   await expect(question).toContainText(
     "This cannot be undone: an ended link never works again, and a new link has a new address.",
   );
@@ -326,7 +333,8 @@ test("4. the admins see every link in the settings, and a link that is ended is 
   await expect(title(visit.page, "Plan")).toBeVisible();
   await question.getByRole("button", { name: "End link" }).click();
   await expect(question).toBeHidden();
-  await expect(toggle(part)).not.toBeChecked();
+  await expect(part.getByRole("listitem")).toHaveCount(0);
+  await expect(newLink(part)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(badge(page)).toHaveCount(0);
   await row(page, "Plan").focus();
@@ -353,12 +361,7 @@ test("4. the admins see every link in the settings, and a link that is ended is 
   await expectAccessible(visit.page);
 
   // A new link for the same page has another address, and the old one stays dead.
-  const again = await call(page, `POST ${P}/public-link`, {
-    path: await path(page, known.plan),
-    body: { shows: "page", ends_at: null },
-  });
-  expect(again.status, JSON.stringify(again.body)).toBe(201);
-  const second = pathOf(read(again.body, "address"));
+  const { address: second } = await link(page, known.plan, "page");
   expect(second).not.toBe(known.address);
   await visit.page.goto(known.address);
   await expect(title(visit.page, GONE)).toBeVisible();
@@ -372,12 +375,11 @@ test("4. the admins see every link in the settings, and a link that is ended is 
 
   // An admin ends it from the list, and then turns public links off for the workspace.
   await page.goto("/w/family/settings/links");
-  await page.getByRole("button", { name: "Actions for the link of “Plan”" }).click();
+  const unnamed = "the public link without a name of “Plan”";
+  await page.getByRole("button", { name: `Actions for ${unnamed}` }).click();
   await page.getByRole("menuitem", { name: "End link…" }).click();
-  await page
-    .getByRole("alertdialog", { name: "End the public link of “Plan”?" })
-    .getByRole("button", { name: "End link" })
-    .click();
+  const sure = page.getByRole("alertdialog", { name: `End ${unnamed}?` });
+  await sure.getByRole("button", { name: "End link" }).click();
   await expect(page.getByText("No public links")).toBeVisible();
   await visit.page.goto(second);
   await expect(title(visit.page, GONE)).toBeVisible();
@@ -391,6 +393,6 @@ test("4. the admins see every link in the settings, and a link that is ended is 
   await page.goto(pageAddress(known.plan));
   const closed = await publicPart(page, "Plan");
   await expect(closed).toContainText("Public links are turned off in this workspace.");
-  await expect(toggle(closed)).toHaveCount(0);
+  await expect(newLink(closed)).toHaveCount(0);
   await visit.page.context().close();
 });

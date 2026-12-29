@@ -263,6 +263,26 @@ fn a_get_reads_and_does_not_say_so() {
     assert!(found[0].contains("is a GET"), "{found:?}");
 }
 
+/// A GET that no token may call answers with no secret either, and the same answer is that of a POST.
+#[test]
+fn a_secret_is_the_answer_of_no_get() {
+    let said = |route: &str, changes: Value| {
+        let read = Catalog::read(&document(&[(route, with(good(), &changes))], &types()));
+        read.err().map(|it| it.to_string()).unwrap_or_default()
+    };
+    let created = answers(&reference("Created"));
+    let get = json!({
+        "x-effect": null, "requestBody": null, "x-token": "none", "responses": created,
+    });
+    let found = said("get /api/pages/{page_id}", get);
+    assert!(
+        found.contains("is a GET, and its answer has the secret Link"),
+        "{found}"
+    );
+    let post = json!({ "x-effect": "read", "x-token": "none", "responses": created });
+    assert_eq!(said("post /api/pages/{page_id}", post), "");
+}
+
 /// It may ask for what is only for those with full access, for the people with a role, and as a POST.
 #[test]
 fn what_only_reads_needs_only_a_token_that_reads() {

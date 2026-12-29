@@ -3,6 +3,6 @@ import type { PublicLink } from "./PublicLink";
 import type { SecretUrl } from "./SecretUrl";
 
 /**
- * A public link and its address, which nobody can see again.
+ * A public link and its address.
  */
 export type CreatedPublicLink = { link: PublicLink, address: SecretUrl, };

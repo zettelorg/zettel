@@ -50,7 +50,7 @@ export const keys = {
   linkPreviews: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "link-previews"] as const,
   access: (w: WorkspaceId, p: PageId) => ["w", w, "access", p] as const,
   pageInvites: (w: WorkspaceId, p: PageId) => ["w", w, "page-invites", p] as const,
-  /** The public link of a page, without its address: that is in no answer that is kept. */
+  /** The public links of a page, without their addresses: those are in no answer that is kept. */
   publicLink: (w: WorkspaceId, p: PageId) => ["w", w, "public-link", p] as const,
   /** Every public link of the workspace, for its admins. */
   publicLinks: (w: WorkspaceId) => ["w", w, "public-links"] as const,

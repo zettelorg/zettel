@@ -13,9 +13,12 @@ const LASTING_SESSIONS: &str =
     "UPDATE sessions SET expires_at = '2100-01-01', last_seen_at = '2100-01-01'";
 const LASTING_TOKENS: &str = "UPDATE api_tokens SET expires_at = '2100-01-01'";
 
-/// A server shows the secret of a public link once and keeps its hash. The link that the owner made gets the hash of
-/// a secret that the test knows, and is the same link otherwise.
-const KNOWN_LINK: &str = "UPDATE public_links SET secret_sha256 = sha256(convert_to($1, 'UTF8'))";
+/// A server makes the secret of a public link itself. The link without a name that the owner made gets the hash of
+/// a secret that the test knows, and is the same link otherwise. What the server sealed is the address that it made,
+/// which opens nothing any more: it goes, and the link is one whose address nobody kept, as every link was once.
+const KNOWN_LINK: &str = "UPDATE public_links
+        SET secret_sha256 = sha256(convert_to($1, 'UTF8')), address_sealed = NULL
+      WHERE name IS NULL";
 
 /// A file is taken away with its bytes still there, as a server leaves them that is killed between the two: it
 /// deletes them a moment later, so no running one can be caught with them. The trigger of the schema notes the blob
