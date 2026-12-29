@@ -1,4 +1,4 @@
-=== read, a space, tools=core: 9 tools, 7673 characters
+=== read, a space, tools=core: 9 tools, 7697 characters
 find_tools
 get_page
 get_token
@@ -34,7 +34,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, a space, tools=core: 15 tools, 14635 characters
+=== write, a space, tools=core: 15 tools, 14591 characters
 change_page
 create_page
 find_tools
@@ -97,7 +97,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== read, the workspace, tools=core: 9 tools, 7711 characters
+=== read, the workspace, tools=core: 9 tools, 7735 characters
 find_tools
 get_page
 get_token
@@ -138,7 +138,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, the workspace, tools=core: 15 tools, 14673 characters
+=== write, the workspace, tools=core: 15 tools, 14629 characters
 change_page
 create_page
 find_tools
@@ -208,7 +208,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== full, the workspace, tools=core: 26 tools, 21835 characters
+=== full, the workspace, tools=core: 26 tools, 21791 characters
 change_page
 change_space
 create_page
@@ -300,7 +300,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== admin, the workspace, tools=core: 36 tools, 28087 characters
+=== admin, the workspace, tools=core: 36 tools, 28043 characters
 add_group_member
 change_member_role
 change_page

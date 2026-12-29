@@ -313,7 +313,7 @@ fn what_is_found_with_full_access_neither_shares_nor_deletes_for_good() {
 }
 
 /// Only its own name reaches a tool that shares, deletes for good, or changes something with a token that may do
-/// more than write. `run_tool` says so in these words, in its description and when it refuses one.
+/// more than write. `docs/mcp.md` says so in these words, and a client is asked to put each before a person.
 #[test]
 fn what_only_its_own_name_reaches_is_what_the_words_say() {
     for tools in now_and_once_built() {
@@ -492,4 +492,60 @@ fn a_token_for_a_space_is_offered_only_what_goes_there() {
     let listed = names(&listed);
     assert!(listed.contains(&"create_page") && !listed.contains(&"list_members"));
     assert!(listed.is_sorted(), "{listed:?}");
+}
+
+/// What follows `sentence` in `docs/mcp.md`, up to the full stop.
+fn said_after(sentence: &str) -> String {
+    let document = include_str!("../../../docs/mcp.md");
+    let document = document.split_whitespace().collect::<Vec<_>>().join(" ");
+    let Some((_, after)) = document.split_once(sentence) else {
+        panic!("docs/mcp.md no longer says: {sentence}");
+    };
+    let said = after.split('.').next().unwrap_or_default();
+    said.trim().to_owned()
+}
+
+fn or_none(mut names: Vec<String>) -> String {
+    names.sort_unstable();
+    names.dedup();
+    if names.is_empty() {
+        return "none".to_owned();
+    }
+    names.join(", ")
+}
+
+/// What the document for people says of this version is what the tools are: which areas no list has, which tools
+/// above `write` the usual list leaves to `run_tool`, and that the changes it names as covered by an "always" for
+/// `run_tool` are run by it. Its other sentences say the rule, which holds whatever is built. So the first handler
+/// of an area that no list has is red here until the document names the area.
+#[test]
+fn the_document_for_people_says_what_the_lists_have() {
+    let tools = tools();
+    let in_no_list = tools
+        .all()
+        .iter()
+        .filter(|tool| !is_listed(tool, Shown::All));
+    let areas = in_no_list.map(|tool| tool.route().group.as_str().to_owned());
+    assert_eq!(
+        said_after("Areas whose tools are in no list, in this version:"),
+        or_none(areas.collect())
+    );
+    let grave = tools.all().iter();
+    let grave = grave.filter(|tool| tool.reached() == Reached::ByName);
+    let left = grave.filter(|tool| !is_listed(tool, Shown::Core));
+    assert_eq!(
+        said_after("Of those, the usual list leaves to `run_tool`, in this version:"),
+        or_none(left.map(|tool| format!("`{}`", tool.name())).collect())
+    );
+    let covered = said_after("covers the changes that the list leaves to it, such as");
+    let covered: Vec<&str> = covered.split('`').skip(1).step_by(2).collect();
+    assert!(covered.len() > 2, "{covered:?}");
+    for name in covered {
+        let tool = tools.find(name).unwrap();
+        assert_eq!(way(tool, Shown::Core), "run_tool", "{name}");
+    }
+    let listed = said_after("\"ask me each time\" for the trash means that");
+    assert!(listed.contains("`run_tool`"), "{listed}");
+    let trash = tools.find("trash_page").unwrap();
+    assert_eq!(way(trash, Shown::Core), "listed");
 }

@@ -122,15 +122,15 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
         changes["call"],
         "with `run_tool`: your list does not have it"
     );
-    let usual = entry("read_page", &admin).await;
-    let how = "by its own name, which is in your list, or with `run_read_tool`";
-    assert_eq!(usual["call"], how);
-    // With every tool in the list, each is called by its name and by nothing else.
+    // What a list has is called by its name and by nothing else, in the usual list as in the one of all.
+    let how = "only by its own name, which is in your list";
+    for name in ["read_page", "trash_page"] {
+        assert_eq!(entry(name, &admin).await["call"], how, "{name}");
+    }
     let query = ("find_tools", json!({ "query": "duplicate_page read_page" }));
     let fake = FakeApi::default();
     let told = run_with(Shown::All, &tools(), query, &admin, &fake).await;
     for entry in told.unwrap()["tools"].as_array().unwrap() {
-        let how = "only by its own name, which is in your list";
         assert_eq!(entry["call"], how, "{entry}");
     }
     let for_all = entry("rename_group", &admin).await;
@@ -249,18 +249,19 @@ async fn run_in_the_usual_list(tools: &Tools, name: &str) -> Run {
     }
 }
 
-/// A person who allows one of the two for good has allowed no more than it says: nothing that shares or deletes
-/// for good, and nothing that changes something with a token of more than `write`, but for the two that the usual
-/// list leaves out, for which `run_tool` asks each time (`what_only_its_own_name_reaches_asks_a_person`).
+/// A person who allows one of the two for good has allowed no more than it says: nothing that their list has
+/// under its own name, so nothing that shares or deletes for good, and nothing that changes something with a
+/// token of more than `write`, but for the two that the usual list leaves out, for which `run_tool` asks each time
+/// (`what_only_its_own_name_reaches_asks_a_person`).
 #[tokio::test]
-async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
+async fn neither_runs_what_the_usual_list_has_nor_what_shares_or_deletes() {
     for (tools, expected) in [(tools(), 0), (tools_once_built(), 2)] {
         let (mut grave, mut found) = (0, 0);
         for tool in tools.all() {
             let is_grave = tool.reached() == Reached::ByName;
             let rule = match tool.effect() {
                 Effect::Share | Effect::Destroy => Run::Neither,
-                Effect::Add | Effect::Change if is_grave && is_listed(tool, Shown::Core) => {
+                Effect::Add | Effect::Change | Effect::Read if is_listed(tool, Shown::Core) => {
                     Run::Neither
                 }
                 Effect::Add | Effect::Change => Run::TheOneThatChanges,
@@ -274,7 +275,11 @@ async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
         assert!(grave > 10, "{grave}");
         assert_eq!(found, expected, "one more of these is a decision");
         let core = (&tools, Shown::Core);
-        assert_eq!(refusal("run_tool", "trash_page", core).await, None);
+        // "Ask each time" for the trash holds, whatever was allowed for `run_tool`.
+        let by_name = Some("call_by_name".to_owned());
+        for listed in ["trash_page", "write_page", "read_page"] {
+            assert_eq!(refusal("run_tool", listed, core).await, by_name, "{listed}");
+        }
         // Nor do they run each other, to any depth.
         for finder in [
             "run_tool",
@@ -291,32 +296,41 @@ async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
     assert_eq!(turned.await, None);
 }
 
-/// Whoever has every tool under its own name has allowed each by that name, or not. So a tool that runs others
-/// runs none of them there: an "always" for it covers only what the list does not have.
+/// Whoever has a tool under its own name has allowed it by that name, or not. So a tool that runs others runs
+/// none of the list that it is offered in: an "always" for it covers only what that list does not have. With the
+/// list of all that is nothing, until an area is in no list.
 #[tokio::test]
-async fn in_the_list_of_all_a_runner_runs_only_what_the_list_lacks() {
-    let by_name = Some("call_by_name".to_owned());
-    let admin = caller(TokenScope::Admin);
-    for (tools, expected) in [(tools(), false), (tools_once_built(), true)] {
-        let all = (&tools, Shown::All);
-        let list = listed(&tools, &admin, Options { tools: Shown::All });
-        let list: Vec<&str> = list.iter().map(|it| it.name.as_ref()).collect();
-        let (mut in_the_list, mut run) = (0, 0);
-        for tool in tools.all() {
-            let name = tool.name();
-            if list.contains(&name) {
-                in_the_list += 1;
-                for with in ["run_tool", "run_read_tool"] {
-                    assert_eq!(refusal(with, name, all).await, by_name, "{with} {name}");
-                }
-            } else if tool.effect() != Effect::Read {
-                assert_ne!(refusal("run_tool", name, all).await, by_name, "{name}");
-                run += 1;
-            }
+async fn a_runner_runs_only_what_its_list_lacks() {
+    for (tools, is_built) in [(tools(), false), (tools_once_built(), true)] {
+        for (shown, at_least) in [(Shown::Core, 30), (Shown::All, 60)] {
+            let (in_the_list, run) = listed_and_run(&tools, shown).await;
+            assert!(in_the_list > at_least, "{in_the_list}");
+            assert_eq!(run > 0, is_built || shown == Shown::Core, "{run}");
         }
-        assert!(in_the_list > 60, "{in_the_list}");
-        assert_eq!(run > 0, expected, "{run}");
     }
+}
+
+/// How many tools an admin has in this list, each of which both runners refuse, and how many changes the list
+/// lacks, each of which `run_tool` gets through to.
+async fn listed_and_run(tools: &Tools, shown: Shown) -> (usize, usize) {
+    let by_name = Some("call_by_name".to_owned());
+    let list = listed(tools, &caller(TokenScope::Admin), Options { tools: shown });
+    let list: Vec<&str> = list.iter().map(|it| it.name.as_ref()).collect();
+    let (has, lacks): (Vec<&Tool>, Vec<&Tool>) =
+        (tools.all().iter()).partition(|tool| list.contains(&tool.name()));
+    for tool in &has {
+        for with in ["run_tool", "run_read_tool"] {
+            let refused = refusal(with, tool.name(), (tools, shown)).await;
+            assert_eq!(refused, by_name, "{with} {}", tool.name());
+        }
+    }
+    let changes = lacks.iter().filter(|tool| tool.effect() != Effect::Read);
+    let changes: Vec<_> = changes.collect();
+    for tool in &changes {
+        let refused = refusal("run_tool", tool.name(), (tools, shown)).await;
+        assert_ne!(refused, by_name, "{}", tool.name());
+    }
+    (has.len(), changes.len())
 }
 
 /// What is found and run is the same call as under its own name: nothing is changed without the line that the
@@ -326,10 +340,16 @@ async fn a_tool_that_is_run_by_another_asks_for_its_line_as_under_its_own_name()
     let (tools, caller) = (tools_once_built(), caller(TokenScope::Admin));
     let id = "00000000-0000-7000-8000-000000000001";
     // One that the list of all has in short, and one that takes full access and that the usual list leaves out.
-    for name in ["trash_page", "change_page_to_database"] {
+    for (name, body) in [
+        ("restore_page", json!({ "to": "original" })),
+        ("change_page_to_database", Value::Null),
+    ] {
         let tool = tools.find(name).unwrap();
         for line in [None, Some("Read by everybody"), Some(LINE)] {
             let mut arguments = json!({ "page_id": id });
+            if !body.is_null() {
+                arguments["body"] = body.clone();
+            }
             if let Some(line) = line {
                 arguments["destination"] = line.into();
             }
@@ -368,14 +388,14 @@ async fn both_run_what_they_may_with_its_own_arguments() {
     run(&tools(), ("run_read_tool", read), &caller, &fake)
         .await
         .unwrap();
-    let trash = json!({ "page_id": id, "destination": LINE });
-    let change = json!({ "name": "trash_page", "arguments": trash });
+    let back = json!({ "page_id": id, "body": { "to": "original" }, "destination": LINE });
+    let change = json!({ "name": "restore_page", "arguments": back });
     run(&tools(), ("run_tool", change), &caller, &fake)
         .await
         .unwrap();
     let got = fake.got();
     assert!(got[0].ends_with(&format!("/pages/{id}/access")), "{got:?}");
-    assert!(got[1].ends_with(&format!("/pages/{id}/trash")), "{got:?}");
+    assert!(got[1].ends_with(&format!("/pages/{id}/restore")), "{got:?}");
 }
 
 #[tokio::test]

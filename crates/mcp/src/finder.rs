@@ -42,11 +42,6 @@ const ALL: [Finder; 3] = [
     Finder::Run(Runs::Changes),
 ];
 
-/// What a tool is that only its own name runs where a list has it (`Reached::ByName`), in the words of whatever
-/// says so. A test holds it to the rule that makes such tools.
-const GRAVE: &str =
-    "shares, deletes for good, or changes something with a token that may do more than write";
-
 /// Those that a caller has a use for: one that runs others is there if this list leaves it something to run.
 /// It carries the mark of a tool that asks a person if it runs one that would carry it under its own name.
 pub(crate) fn definitions(
@@ -69,7 +64,7 @@ pub(crate) fn definitions(
     let words = words_of_any(tools);
     let finders: Vec<_> = ALL.into_iter().filter(is_of_use).collect();
     let defined = finders.into_iter().map(|finder| {
-        let definition = finder.definition(&areas, words, shown);
+        let definition = finder.definition(&areas, words);
         if asks_a_person(finder) {
             definition.with_meta(a_person_decides())
         } else {
@@ -92,13 +87,8 @@ impl Finder {
         }
     }
 
-    /// `areas`: what there are tools about. `runs`: whose words the tools answer with that can be run. `shown`:
-    /// the list that it is in, which decides what it runs.
-    fn definition(self, areas: &str, runs: Words, shown: Shown) -> Definition {
-        let which = match shown {
-            Shown::Core => "",
-            Shown::All => " and is not in your list",
-        };
+    /// `areas`: what there are tools about. `runs`: whose words the tools answer with that can be run.
+    fn definition(self, areas: &str, runs: Words) -> Definition {
         let (text, effect) = match self {
             Self::Find => (
                 format!(
@@ -110,22 +100,16 @@ impl Finder {
                 Effect::Read,
             ),
             Self::Run(Runs::OnlyReading) => (
-                format!(
-                    "Runs a tool from `find_tools` that only reads{which}. It refuses all others."
-                ),
+                "Runs a tool from `find_tools` that only reads and is not in your list. It refuses all others."
+                    .to_owned(),
                 Effect::Read,
             ),
-            Self::Run(Runs::Changes) => {
-                let why = match shown {
-                    Shown::Core => format!(": it {GRAVE}"),
-                    Shown::All => String::new(),
-                };
-                let text = format!(
-                    "Runs a tool from `find_tools` that adds or changes something{which}.\n\n\
-                     `call_by_name`: the tool is in your list, and runs only under its own name{why}."
-                );
-                (text, Effect::Change)
-            }
+            Self::Run(Runs::Changes) => (
+                "Runs a tool from `find_tools` that adds or changes something and is not in your list.\n\n\
+                 `call_by_name`: the tool is in your list, and runs only under its own name."
+                    .to_owned(),
+                Effect::Change,
+            ),
         };
         let mut schema = match self {
             Self::Find => json!({
@@ -212,17 +196,14 @@ fn text<'a>(arguments: &'a JsonObject, name: &str) -> Result<&'a str, Failure> {
 }
 
 /// The least of the tools that run others which runs this one for a caller with this list. `None`: nothing but
-/// its own name does, so that a person who allows a tool that runs others for good has not allowed this.
+/// its own name does.
 ///
-/// That is what the list of `all` has, every tool of it: there each has a name to be allowed by. And in the usual
-/// list it is whatever shares, deletes for good, or changes something with a token that may do more than write.
-/// What a list does not have is run by another, or nobody could call it.
+/// The rule is one, for every list: what a list has under its own name is called by that name, and no other tool
+/// runs it. So a person who allows a tool that runs others for good has allowed nothing that the list shows them
+/// by name, and "ask each time" for one tool means that. What a list does not have is run by another, or nobody
+/// could call it.
 pub(crate) fn runner_of(tool: &Tool, shown: Shown) -> Option<Runs> {
-    let has_only_its_name = match shown {
-        Shown::All => true,
-        Shown::Core => tool.reached() == Reached::ByName,
-    };
-    if is_listed(tool, shown) && has_only_its_name {
+    if is_listed(tool, shown) {
         return None;
     }
     match tool.effect() {
@@ -236,12 +217,10 @@ pub(crate) fn runner_of(tool: &Tool, shown: Shown) -> Option<Runs> {
 fn may_run(runs: Runs, tool: &Tool, shown: Shown) -> Result<(), Failure> {
     let name = tool.name();
     let message = match (runner_of(tool, shown), runs) {
-        (None, _) if tool.reached() == Reached::ByName => format!(
-            "`{name}` {GRAVE}, so it runs only under its own name, where a person sees what they approve. If \
-             you do not have it, this token may not do that"
-        ),
+        // A list has it for whoever may use it, so this says nothing about the token that it would not learn there.
         (None, _) => format!(
-            "`{name}` is in your list: call it by its name. This runs only what the list does not have"
+            "`{name}` runs only under its own name, which your list has if this token may use it. This runs \
+             only what the list does not have"
         ),
         (Some(Runs::OnlyReading), _) | (Some(Runs::Changes), Runs::Changes) => return Ok(()),
         (Some(Runs::Changes), Runs::OnlyReading) => {
@@ -356,12 +335,9 @@ fn described(tool: &Tool, caller: &Caller, shown: Shown) -> Value {
         (out_of_reach(tool, caller), None)
     } else {
         let schema = Some(Value::Object(tool.schema().as_ref().clone()));
-        let by_name = "by its own name, which is in your list";
-        let runner = runner_of(tool, shown).map(|runs| Finder::Run(runs).name());
-        let call = match (is_listed(tool, shown), runner) {
-            (_, None) => format!("only {by_name}"),
-            (true, Some(runner)) => format!("{by_name}, or with `{runner}`"),
-            (false, Some(runner)) => format!("with `{runner}`: your list does not have it"),
+        let call = match runner_of(tool, shown).map(|runs| Finder::Run(runs).name()) {
+            None => "only by its own name, which is in your list".to_owned(),
+            Some(runner) => format!("with `{runner}`: your list does not have it"),
         };
         (call, schema)
     };

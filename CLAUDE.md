@@ -64,7 +64,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
   can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
   in no list, and are found and run. Which list has a tool under its own name is one function, `is_listed`, and a tool that
-  runs others runs what the list of its caller lacks, and nothing of the list of `all`. Whatever shares, deletes for good or
+  runs others runs what the list of its caller lacks, and nothing that it has (`docs/mcp.md` says what no list has, and a test compares). Whatever shares, deletes for good or
   changes something with a token above `write` asks a person each time: it carries the mark in the list, or `run_tool` does
   where the usual list leaves it out (`FOUND_WITH_FULL_ACCESS`). The tests there go over the routes as they are and as they
   will be once every one is built.
@@ -149,7 +149,8 @@ mise, run `mise x -- lefthook install` once.
 - SQL goes in `crates/db`, with a test in the one test binary `crates/db/tests/db/`. A test in a
   crate without `sqlx` uses `TestDb::run` and `TestDb::texts`.
 - `crates/db/tests/catalog.rs` checks the schema itself: a new table has to be listed there by kind,
-  and a tenant table needs `workspace_id` in its keys. A constraint that a client can violate goes in
+  and a tenant table needs `workspace_id` in its keys. A foreign key needs an index that finds its rows, for all
+  of them and not only for those that are not deleted (`catalog/found_by_key.rs`). A constraint that a client can violate goes in
   `Constraint::KNOWN`.
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
   no build may need a database or a `.sqlx` cache. SQL is a string literal and every value is

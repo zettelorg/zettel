@@ -72,6 +72,40 @@ async fn a_tool_that_is_run_by_another_asks_for_the_same_line() -> Result<()> {
     scene.db.close().await
 }
 
+/// A tool that runs others goes by the list of the address that it is called at: what that list has under its own
+/// name is called by that name, and the tool refuses it, with everything that the change takes and its line.
+/// At the address of the list of all that is the tool which the usual list leaves to `run_tool`.
+#[tokio::test]
+async fn a_tool_that_runs_others_goes_by_the_list_of_its_address() -> Result<()> {
+    let scene = Scene::new().await?;
+    let usual = scene.assistant(&scene.world.a.owner).await?;
+    let all = usual.clone().with_options("?tools=all");
+    ensure!(usual_list(&all).await?.contains(FOUND));
+    let before = trashed(&scene.db).await?;
+    let mut approved = json!({ "page_id": scene.pages.trashed, "body": { "to": "original" } });
+    approved["destination"] = line(&usual, FOUND, approved.clone()).await?.into();
+    for runner in ["run_tool", "run_read_tool"] {
+        let told = all.call(runner, through(&approved)).await?;
+        assert_eq!(told.code(), "call_by_name", "{runner}: {told:?}");
+    }
+    assert_eq!(trashed(&scene.db).await?, before);
+
+    // The usual list has the trash under its own name, so nothing runs it there but that name.
+    let page = json!({ "page_id": scene.pages.child });
+    ensure!(usual_list(&usual).await?.contains("trash_page"));
+    let mut trash = page.clone();
+    trash["destination"] = line(&usual, "trash_page", page).await?.into();
+    let outer = json!({ "name": "trash_page", "arguments": trash });
+    for assistant in [&usual, &all] {
+        let told = assistant.call("run_tool", outer.clone()).await?;
+        assert_eq!(told.code(), "call_by_name", "{told:?}");
+    }
+    assert_eq!(trashed(&scene.db).await?, before);
+    usual.call("trash_page", trash).await?.done()?;
+    assert_ne!(trashed(&scene.db).await?, before);
+    scene.db.close().await
+}
+
 /// The names that `find_tools` tells when nothing fits, which are all that a token may use.
 async fn told_to(assistant: &Assistant) -> Result<BTreeSet<String>> {
     let Told::Done(told) = assistant.call("find_tools", json!({ "query": "" })).await? else {

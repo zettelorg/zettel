@@ -3018,7 +3018,7 @@ Gives a page an access list that stands alone, so that access to what is above i
 }
 
 === run_read_tool
-Runs a tool from `find_tools` that only reads. It refuses all others.
+Runs a tool from `find_tools` that only reads and is not in your list. It refuses all others.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {
@@ -3041,9 +3041,9 @@ Runs a tool from `find_tools` that only reads. It refuses all others.
 }
 
 === run_tool
-Runs a tool from `find_tools` that adds or changes something.
+Runs a tool from `find_tools` that adds or changes something and is not in your list.
 
-`call_by_name`: the tool is in your list, and runs only under its own name: it shares, deletes for good, or changes something with a token that may do more than write.
+`call_by_name`: the tool is in your list, and runs only under its own name.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}
 {
