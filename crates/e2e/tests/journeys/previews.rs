@@ -1,78 +1,15 @@
 //! Previews of links on a real server, to a site on this machine: in the way of whoever runs both at home.
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::task::JoinSet;
 use zettel_api::{
     LinkPreview, LinkPreviewList, LinkPreviewState, PageId, PreviewTitle, WriteMarkdown,
     WrittenMarkdown,
 };
-use zettel_e2e::{Member, Settings, Stage, rounds, until};
+use zettel_e2e::{Member, Settings, Site, Stage, rounds, until};
 use zettel_test_support::TestDb;
-
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n0123456789";
-
-/// A web server on this machine. Its pages have the title `At home` and a picture.
-struct Site {
-    address: SocketAddr,
-    asked: Arc<AtomicU32>,
-    _server: JoinSet<()>,
-}
-
-impl Site {
-    async fn start() -> Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let address = listener.local_addr()?;
-        let asked = Arc::new(AtomicU32::new(0));
-        let count = Arc::clone(&asked);
-        let mut server = JoinSet::new();
-        server.spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                count.fetch_add(1, Ordering::Relaxed);
-                // Whoever asks may be killed meanwhile.
-                let _ = answer(stream).await;
-            }
-        });
-        Ok(Self {
-            address,
-            asked,
-            _server: server,
-        })
-    }
-
-    fn link(&self, path: &str) -> String {
-        format!("http://{}/{path}", self.address)
-    }
-
-    fn asked(&self) -> u32 {
-        self.asked.load(Ordering::Relaxed)
-    }
-}
-
-async fn answer(mut stream: TcpStream) -> Result<()> {
-    let mut request = Vec::new();
-    while !request.ends_with(b"\r\n\r\n") {
-        if stream.read_buf(&mut request).await? == 0 {
-            return Ok(());
-        }
-    }
-    let head = b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n";
-    let page = b"<head><title>At home</title><meta property=og:image content=/picture></head>";
-    let body = if request.starts_with(b"GET /picture ") {
-        PNG
-    } else {
-        page
-    };
-    stream.write_all(&[head, body].concat()).await?;
-    Ok(stream.shutdown().await?)
-}
 
 /// Writes a link into the text of a page and asks for its preview, as somebody does who pastes one. A preview is
 /// there for as long as its link is, however long a slow machine takes.
@@ -109,7 +46,7 @@ async fn until_done(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
 async fn at_home(site: &Site) -> Result<Stage> {
     let db = TestDb::new().await?;
     let settings = Settings::new(&db.url())?
-        .set("ZETTEL_LINK_PREVIEWS_ALLOW", site.address.to_string())
+        .set("ZETTEL_LINK_PREVIEWS_ALLOW", site.address().to_string())
         .set("RUST_LOG", "debug");
     Stage::with(db, &settings).await
 }
@@ -131,19 +68,19 @@ async fn a_link_to_a_machine_at_home_has_a_preview_once_an_admin_allows_it() -> 
     assert_eq!(done, seen(&guest, page).await?);
     let shown = done[0].shown.as_ref().context("nothing to show")?;
     let title = shown.title.as_ref().map(PreviewTitle::as_str);
-    assert_eq!(title, Some("At home"));
+    assert_eq!(title, Some(Site::TITLE));
     let picture = shown.picture.context("no picture")?;
     let bytes = guest
         .call("download_file", &[&page, &picture])
         .bytes()
         .await?;
-    assert_eq!(bytes, PNG);
+    assert_eq!(bytes, Site::PICTURE);
     assert_eq!(site.asked(), 2);
 
     // Everybody who runs the server can read its log, and nobody finds there what people link to.
     stage.server.says("fetched the preview of a link").await?;
     let log = stage.server.log();
-    for secret in ["a-secret-page", &site.address.to_string(), "At home"] {
+    for secret in ["a-secret-page", &site.address().to_string(), Site::TITLE] {
         assert!(!log.contains(secret), "{secret}");
     }
     let verified = stage.server.settings().run(&["verify"]).await?;
@@ -157,7 +94,7 @@ async fn a_link_to_this_machine_leads_nowhere_as_a_server_is_set_up_at_first() -
     let stage = Stage::new().await?;
     let member = stage.member(&stage.world.a.member)?;
     let page = stage.pages.root;
-    let port = site.address.port();
+    let port = site.address().port();
     for host in ["127.0.0.1", "localhost"] {
         ask(&member, page, &format!("http://{host}:{port}/")).await?;
     }
