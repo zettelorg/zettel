@@ -244,6 +244,18 @@ git add CHANGELOG.md.sh
 on_main "$(release 2.5.2)"
 git tag 2.5.2
 released 2.5.2
+# A release that moves what a submodule points at, in a repository that tells git not to show such a change
+# (`ignore = all`): `git diff` then leaves the submodule out unless it is told otherwise. The file that
+# says so stays to the end, as it would be there in a checkout of the release.
+printf '[submodule "vendor"]\n\tpath = vendor\n\turl = ./vendor\n\tignore = all\n' >.gitmodules
+git add .gitmodules
+git update-index --add --cacheinfo "160000,${old},vendor"
+git commit --quiet -m "chore: a submodule"
+on_main "$(git rev-parse HEAD)"
+git update-index --cacheinfo "160000,${later},vendor"
+on_main "$(release 2.5.3)"
+git tag 2.5.3
+released 2.5.3
 # And the release that release-please makes: the version and the changelog.
 echo "## 2.6.0" >>CHANGELOG.md
 git add CHANGELOG.md
@@ -328,6 +340,8 @@ expect "a file in a folder whose name begins as the one of the manifest" 1 ": .r
   github env TAG=2.5.1 bash "$script" verify
 expect "a file whose name begins as the one of the changelog" 1 ": CHANGELOG.md.sh." \
   github env TAG=2.5.2 bash "$script" verify
+expect "a submodule that points elsewhere, of which git was told to say nothing" 1 ": vendor." \
+  github env TAG=2.5.3 bash "$script" verify
 : >"$work/output"
 expect "nothing of all that was handed on" 0 "" test ! -s "$work/output"
 expect "a release that changes the version and the changelog" 0 "2.6.0 is a release" \

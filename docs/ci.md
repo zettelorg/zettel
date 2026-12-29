@@ -252,7 +252,8 @@ that commit:
 5. **The tag of that version is at that commit**, and the release is there to put the packages on.
 6. **It changes nothing but `.release-please-manifest.json` and `CHANGELOG.md`**, compared with the commit before it on `main`. Those are
    the two files that release-please writes. So the code that is built is the code of a commit that `main` was before, and no change of
-   code comes in with a version, in a pull request where nobody looks for one.
+   code comes in with a version, in a pull request where nobody looks for one. A submodule that points at another commit is such a
+   change, also where the repository tells git to say nothing of its submodules.
 
 So what is built and signed is a commit at which `main` stood with its gates passed, and which changed the version and nothing else. No
 setting of the repository is needed for that, and it is all that the rule says. It does not say who may merge such a commit: whoever can

@@ -127,8 +127,9 @@ verify() {
     refuse "the commit before ${sha} names ${tag} already: the release ${tag} was made earlier, and this commit is not it"
 
   # One line for each file that differs. A file that was moved is two, the one that is gone and the one that
-  # is new, and git writes a name with a letter of its own in quotes, which is neither of the two names.
-  changed=$(git diff --name-only --no-renames "$parent" "$sha")
+  # is new, and git writes a name with a letter of its own in quotes, which is neither of the two names. A
+  # submodule is named like a file, also where the repository tells git to say nothing of it.
+  changed=$(git diff --name-only --no-renames --ignore-submodules=none "$parent" "$sha")
   while IFS= read -r name; do
     if [[ -n "$name" && "$name" != "$manifest" && "$name" != "$changelog" ]]; then
       others+=("$name")
