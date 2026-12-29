@@ -78,6 +78,10 @@ const STATE: &str = "SELECT json_build_object(
       JOIN workspaces made ON made.id = a.workspace_id
      WHERE CASE WHEN c.reach = 'chosen' THEN (a.workspace_id, c.id) IN (TABLE ai_connection_workspaces)
                 ELSE made.made_by_admin END),
+  'talks', (SELECT coalesce(json_agg(json_build_object('workspace', c.workspace_id, 'id', c.id, 'user', c.user_id,
+      'turns', (SELECT coalesce(json_agg(t.id ORDER BY t.id), '[]') FROM ai_turns t
+                 WHERE t.workspace_id = c.workspace_id AND t.conversation_id = c.id)) ORDER BY c.id), '[]')
+      FROM ai_conversations c),
   'accounts', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM users))::text";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -220,6 +224,16 @@ struct Asked {
     subject: Option<Uuid>,
 }
 
+/// What somebody has asked the assistant of the server.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Talk {
+    pub(super) workspace: Uuid,
+    pub(super) id: Uuid,
+    pub(super) user: Uuid,
+    /// The questions in it.
+    turns: Vec<Uuid>,
+}
+
 /// What is stored, at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(super) struct Truth {
@@ -252,6 +266,7 @@ pub(super) struct Truth {
     pub(super) open_spaces: Vec<Uuid>,
     /// Each workspace with a person for whom the assistant works there: it is on, and they have agreed.
     pub(super) asked_by: Vec<(Uuid, Uuid)>,
+    pub(super) talks: Vec<Talk>,
     /// Everybody who was ever in a workspace. What they made still names them.
     #[serde(skip)]
     ever: BTreeSet<(Uuid, Uuid)>,
@@ -473,6 +488,11 @@ impl Truth {
             if self.knows_import(caller, import) {
                 self.known_of_import(caller, import, &mut known);
             }
+        }
+        // Of the pages that an answer rests on they are told what they can open now, as above.
+        for talk in self.talks.iter().filter(|it| self.has_talk(caller, it)) {
+            known.ids.insert(talk.id);
+            known.ids.extend(&talk.turns);
         }
         // What their own programs named, whatever they may do with it now. But where a page was before
         // is only for those who can see that place.

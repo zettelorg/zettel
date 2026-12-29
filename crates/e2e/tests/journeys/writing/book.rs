@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::Rng;
-use zettel_api::{AiConnectionId, PageId, TagId};
+use zettel_api::{PageId, TagId};
 
-use super::assistant::{AiChange, Notes};
+use super::assistant::{AiChange, New, Notes};
 
 /// The writer's own name for a page or a tag: a number that is never used again.
 type Key = u32;
@@ -41,7 +41,8 @@ struct WrittenTag {
 pub(super) enum Made {
     Page(PageId),
     Tag(TagId),
-    Connection(AiConnectionId),
+    /// A connection to a provider, or a conversation.
+    Assistant(New),
 }
 
 /// Everything in the space of one writer, and the groups and tags they made.
@@ -123,16 +124,16 @@ pub(super) fn line_of(title: &str) -> String {
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 45;
+    pub(super) const KINDS: u32 = 48;
     /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
     /// text of a page is stored by its room, which does so again until it knows how that went.
-    pub(super) const OF_ONE_COMMIT: u32 = 39;
+    pub(super) const OF_ONE_COMMIT: u32 = 42;
     /// From here they are about tags, and from there to that one about the assistant.
     const OF_TAGS: u32 = 24;
     const OF_THE_ASSISTANT: u32 = 33;
 
     /// After those below this, nothing more is stored. From the text of a page something is made some time later.
-    pub(super) const OVER_WITH_THE_ANSWER: u32 = 41;
+    pub(super) const OVER_WITH_THE_ANSWER: u32 = 44;
 
     /// `assistant` is what they have made of the assistant before they write anything.
     pub(super) fn of(name: &str, assistant: Notes) -> Self {
@@ -227,11 +228,11 @@ impl Book {
             20 | 21 => Change::Publish(one_of(&|key, it| is_live(key, it) && !it.is_public)?),
             22 => Change::TakeBack(one_of(&|key, it| is_live(key, it) && it.is_public)?),
             23 => Change::Comment(one_of(&is_live)?),
-            39 | 40 => Change::Upload(one_of(&is_live)?),
+            42 | 43 => Change::Upload(one_of(&is_live)?),
             // The server keeps the first version soon after the first text.
-            43 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
+            46 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
             // Its room stores the mark, and with it that the thread is there.
-            44 => Change::CommentWords(one_of(&|key, it| {
+            47 => Change::CommentWords(one_of(&|key, it| {
                 is_live(key, it) && self.takes_comment(key, it)
             })?),
             _ => Change::Text(one_of(&is_live)?),
@@ -341,7 +342,7 @@ impl Book {
                 let page = Written {
                     id: match made {
                         Some(Made::Page(id)) => Some(id),
-                        Some(Made::Tag(_) | Made::Connection(_)) | None => None,
+                        Some(Made::Tag(_) | Made::Assistant(_)) | None => None,
                     },
                     above: below,
                     title,
@@ -386,7 +387,7 @@ impl Book {
             Change::Tag(change) => next.change_tags(change, title, made),
             Change::Assistant(change) => {
                 let made = match made {
-                    Some(Made::Connection(id)) => Some(id),
+                    Some(Made::Assistant(new)) => Some(new),
                     Some(Made::Page(_) | Made::Tag(_)) | None => None,
                 };
                 next.assistant.change(change, self.next, title, made);
@@ -415,7 +416,7 @@ impl Book {
             TagChange::Make => {
                 let id = match made {
                     Some(Made::Tag(id)) => Some(id),
-                    Some(Made::Page(_) | Made::Connection(_)) | None => None,
+                    Some(Made::Page(_) | Made::Assistant(_)) | None => None,
                 };
                 self.tags.insert(key, WrittenTag { id, name });
             }

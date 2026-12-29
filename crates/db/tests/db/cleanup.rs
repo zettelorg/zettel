@@ -181,3 +181,18 @@ async fn what_programs_did_stays_for_ninety_days() -> Result<()> {
     assert_eq!(days, ["0", "89"]);
     test_db.close().await
 }
+
+#[tokio::test]
+async fn what_the_assistant_used_is_counted_for_four_hundred_days() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ids = [world.a.id.0, world.a.member.id.0].map(|id| id.to_string());
+    let ids = [ids[0].as_str(), ids[1].as_str()];
+    let days = "INSERT INTO ai_usage (workspace_id, user_id, connection_id, day, counted)
+                SELECT $1::uuid, $2::uuid, uuidv7(), (now() AT TIME ZONE 'UTC')::date - ago, ago
+                  FROM unnest(ARRAY[0, 399, 400, 900]) AS ago";
+    assert_eq!(test_db.run(days, &ids).await?, 4);
+    db.clean_up().await;
+    let days = left(&test_db, "SELECT counted::text FROM ai_usage").await?;
+    assert_eq!(days, ["0", "399"]);
+    test_db.close().await
+}
