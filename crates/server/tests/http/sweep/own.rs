@@ -61,7 +61,28 @@ pub(super) async fn check(sweep: &Sweep<'_>) -> Result<()> {
         );
     }
     let after = all_rows(&sweep.db).await?;
-    let different: Vec<_> = before.symmetric_difference(&after).collect();
+    let different: Vec<_> = before
+        .symmetric_difference(&after)
+        .filter(|row| !is_about_a_program(row))
+        .collect();
     ensure!(different.is_empty(), "a row is different: {different:?}");
     Ok(())
+}
+
+/// Whether a row is what the server remembers of an attempt by a program. A program that was refused before
+/// this check is written down after its answer, whenever that is, and everybody who asks here is a person at a
+/// browser, of whom no such line is written.
+fn is_about_a_program(row: &str) -> bool {
+    row.starts_with("token_activity ")
+}
+
+#[test]
+fn only_what_is_remembered_of_a_program_is_left_out() {
+    assert!(is_about_a_program(
+        r#"token_activity {"outcome": "forbidden"}"#
+    ));
+    assert!(!is_about_a_program(
+        r#"ai_turns {"question": "token_activity "}"#
+    ));
+    assert!(!is_about_a_program(r#"api_tokens {"name": "Script"}"#));
 }
