@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import {
   choose,
@@ -11,7 +11,9 @@ import {
   opened,
   picker,
   remembered,
+  run,
   showing,
+  told,
   visible,
   windowAt,
   World,
@@ -234,3 +236,46 @@ test("the screen that chooses a server is loaded once more when it did not load"
   await picker(app);
   await expect(screen.getByRole("heading", { level: 1 })).toHaveText("Choose your server");
 });
+
+/** The ways in which somebody asks for the screen again. */
+const ASKS: Record<string, (app: ElectronApplication, data: string) => Promise<void>> = {
+  "“Choose a server…”": (app) => choose(app, "Choose a server…"),
+  "a second start": async (_app, data) => {
+    expect((await run(data, [])).code).toBe(0);
+  },
+};
+
+for (const [how, ask] of Object.entries(ASKS)) {
+  test(`a screen that did not load after all says so, and ${how} loads it`, async () => {
+    const data = await dataWith([]);
+    const app = await world.start(data);
+    const screen = await picker(app);
+    await expect.poll(() => loading(app)).toEqual([false]);
+    // Every request for a page of the app's own is refused: the load fails, and so does each one that
+    // the app tries by itself after it.
+    await app.evaluate(({ BrowserWindow, session }) => {
+      session.fromPartition("picker").webRequest.onBeforeRequest((_details, answer) => {
+        answer({ cancel: true });
+      });
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.reload();
+    });
+    // The person is told once, with the way on, and the app has stopped loading.
+    await expect
+      .poll(() => told(app))
+      .toEqual([
+        "Zettel could not show the screen that chooses a server. “Choose a server…” in the menu of Zettel, or of its icon in the tray, tries again. (ERR_BLOCKED_BY_CLIENT)",
+      ]);
+    await expect.poll(() => loading(app)).toEqual([false]);
+    expect(screen.url()).toMatch(/^chrome-error:/);
+
+    // Nothing stands in the way any more, and the window is still the one that shows nothing.
+    await app.evaluate(({ session }) => {
+      session.fromPartition("picker").webRequest.onBeforeRequest(null);
+    });
+    await ask(app, data);
+    await picker(app);
+    await expect(screen.getByRole("heading", { level: 1 })).toHaveText("Choose your server");
+    expect(app.windows()).toHaveLength(1);
+    expect(await told(app)).toHaveLength(1);
+  });
+}

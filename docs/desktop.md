@@ -123,6 +123,10 @@ where you open another one or forget one. Each server has its own sign-in: forge
 cookies and everything that its pages have stored. Quick capture is of the chosen server: its window closes when you
 open another server or forget this one.
 
+That list is a page of the app itself, which nothing is expected to keep from its window. If it does not come all the
+same, the app loads it twice more by itself, then says that it could not show it, and loads it again whenever you ask
+for it: with "Choose a server…", from the tray icon, or by starting the app once more.
+
 A server whose first page sends the window on to another place, as a sign-in in front of the whole server does, is not
 shown. The app goes back to the list and says why, and opens no browser. Signing in with a provider works once your
 server has shown a page of its own ([below](#what-the-app-lets-a-page-do)).
