@@ -1,6 +1,6 @@
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 
-import { openWith, putBlocks } from "./blocks-html-page.ts";
+import { goInto, openWith, putBlocks, result } from "./blocks-html-page.ts";
 import { openAnother, openPage } from "./blocks-page.ts";
 import { Others, shows, VIDEO, VIDEO_FRAME } from "./embeds-page.ts";
 
@@ -28,6 +28,16 @@ const STEALER = `<!doctype html><title>A player</title><input id="field"><script
 setInterval(() => { window.focus(); document.getElementById("field").focus(); }, 30);
 tell("<here>");</script>`;
 
+/** Takes the keyboard once when the page says the name of its site, which no page of the app does. */
+const TAKES_WHEN_TOLD = `<!doctype html><title>A player</title><input id="field"><script>${TELLS}
+addEventListener("message", ({ data }) => {
+  if (data !== location.host) return;
+  window.focus();
+  document.getElementById("field").focus();
+  tell("<took>");
+});
+tell("<here>");</script>`;
+
 /** Sends the tab one step back in its history, by itself, as soon as it is there. */
 const GOES_BACK = `<!doctype html><title>A player</title><script>${TELLS}
 history.back();
@@ -37,11 +47,15 @@ tell("<back>");</script>`;
 const playerOf = (context: BrowserContext, body: string): Promise<Others> =>
   Others.of(context, (url) => (url.pathname === "/heard" ? "" : body));
 
-/** What the player said that it heard, of the addresses that were asked for. */
-const heardOf = (asked: readonly string[]) =>
+const YOUTUBE = new URL(VIDEO_FRAME).host;
+const VIMEO = "https://vimeo.com/76979871";
+const VIMEO_PLAYER = "player.vimeo.com";
+
+/** What the players said that they heard, or the one of `site`, of the addresses that were asked for. */
+const heardOf = (asked: readonly string[], site?: string) =>
   asked
     .map((address) => new URL(address))
-    .filter((url) => url.pathname === "/heard")
+    .filter((url) => url.pathname === "/heard" && (site === undefined || url.host === site))
     .map((url) => decodeURIComponent(url.search.slice(1)));
 
 const keys = (heard: readonly string[]) => heard.filter((what) => what.length === 1).join("");
@@ -53,21 +67,35 @@ async function keysHeard(page: Page, others: Others): Promise<string> {
   return keys(heardOf(others.soFar));
 }
 
+/** Asks for the player of a block, which is there once it has said so as often as it was asked for. */
+async function ask(block: Locator, others: Others, site: string = YOUTUBE): Promise<void> {
+  const here = () => heardOf(others.soFar, site).filter((what) => what === "<here>").length;
+  const before = here();
+  await block.getByRole("button", { name: "Show the video" }).click();
+  await expect.poll(here).toBe(before + 1);
+}
+
 /** A page with a line and a video that its reader has asked for, once the player is there. */
 async function shown(page: Page, others: Others): Promise<Locator> {
   await openWith(page, [{ line: "above" }, { shows: "embed", href: VIDEO }]);
   const block = shows(page, "embed");
-  await block.getByRole("button", { name: "Show the video" }).click();
-  await expect.poll(() => heardOf(others.soFar)).toContain("<here>");
+  await ask(block, others);
   return block;
 }
 
 /** A press where the player is, as a reader makes it: on the screen, whatever lies there. */
 async function pressOn(page: Page, block: Locator): Promise<void> {
+  await block.locator("iframe").scrollIntoViewIfNeeded();
   const box = await block.locator("iframe").boundingBox();
   if (box === null) throw new Error("There is no player");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
+
+/** How wide the ring over the edge of a player is drawn: it is there while the keyboard is the player's. */
+const ring = (page: Page): Promise<string> =>
+  page.evaluate(
+    `getComputedStyle(document.querySelector(".blk-embed-room"), "::after").borderTopWidth`,
+  );
 
 /** Types at the end of the line above the player, where the caret is put first. */
 async function typeAbove(page: Page): Promise<Locator> {
@@ -130,17 +158,23 @@ function theReaderGoesIn(): void {
     const block = await shown(page, others);
     await pressOn(page, block);
     await expect.poll(() => presses(heard())).toBe(1);
+    // A ring around the player says that the keyboard is the player's, and it is gone with the reader.
+    const room = block.getByRole("group", { name: /^YouTube/ });
+    await expect.poll(() => ring(page)).toBe("2px");
     await page.locator(".blk-text").first().click();
+    await expect.poll(() => ring(page)).toBe("0px");
     await expect(await typeAbove(page)).toHaveText("above secret");
     // The first press says that they mean the player, and the player gets the ones after it.
     await pressOn(page, block);
-    await expect(block.getByRole("group", { name: /^YouTube/ })).toBeFocused();
+    await expect(room).toBeFocused();
+    await expect.poll(() => ring(page)).toBe("2px");
     await others.news(page);
     expect(presses(heard())).toBe(1);
     await pressOn(page, block);
     await expect.poll(() => presses(heard())).toBe(2);
     await page.keyboard.type("k");
     await expect.poll(() => keys(heard())).toBe("k");
+    await expect.poll(() => ring(page)).toBe("2px");
     // From the menu of the block the Tab key leads into the player, and it stays.
     await page.locator(".blk-text").first().click();
     await block.getByRole("button", { name: "YouTube actions" }).focus();
@@ -149,6 +183,106 @@ function theReaderGoesIn(): void {
     await expect.poll(() => keys(heard())).toBe("kj");
     await expect(page.locator("iframe")).toHaveCount(1);
     await expect(page.locator(".blk-text").first()).toHaveText("above secret");
+  });
+}
+
+/** Says the name of a site to every player on the page: the one of that site takes the keyboard. */
+const tellToTake = (page: Page, site: string): Promise<void> =>
+  page.evaluate(`(() => {
+    for (const frame of document.querySelectorAll("iframe.blk-embed-frame")) {
+      frame.contentWindow.postMessage(${JSON.stringify(site)}, "*");
+    }
+  })()`);
+
+/**
+ * A frame that gets the keyboard from another frame takes it from no part of the page, and the page
+ * is told nothing. So no second frame stands beside the one that the reader is in.
+ */
+function oneAtATime(): void {
+  const two = async (page: Page): Promise<[Locator, Locator]> => {
+    await openWith(page, [
+      { line: "above" },
+      { shows: "embed", href: VIDEO },
+      { shows: "embed", href: VIMEO },
+    ]);
+    const blocks = shows(page, "embed");
+    return [blocks.nth(0), blocks.nth(1)];
+  };
+  const again = (block: Locator) => block.getByRole("button", { name: "Show the video" });
+
+  test("a player that is shown closes the one that was shown before it", async ({
+    page,
+    context,
+  }) => {
+    const others = await playerOf(context, LISTENER);
+    const [first, second] = await two(page);
+    await ask(first, others);
+    await ask(second, others, VIMEO_PLAYER);
+    await expect(page.locator("iframe")).toHaveCount(1);
+    await expect(second.locator("iframe")).toHaveCount(1);
+    // The first is the card that it was, and says nothing of a keyboard: it took none.
+    await expect(again(first)).toBeVisible();
+    await expect(first.getByText(TOOK_KEYBOARD)).toHaveCount(0);
+    await ask(first, others);
+    await expect(page.locator("iframe")).toHaveCount(1);
+    await expect(first.locator("iframe")).toHaveCount(1);
+    await expect(again(second)).toBeVisible();
+  });
+
+  test("a player that was shown before hears nothing of what the reader types into another", async ({
+    page,
+    context,
+  }) => {
+    const others = await playerOf(context, TAKES_WHEN_TOLD);
+    const [first, second] = await two(page);
+    // The reader plays the second: a press of theirs in it, after which every engine lets it take the keyboard.
+    await ask(second, others, VIMEO_PLAYER);
+    await pressOn(page, second);
+    await expect.poll(() => presses(heardOf(others.soFar, VIMEO_PLAYER))).toBe(1);
+    // Then they ask for the first, and go into it.
+    await ask(first, others);
+    await pressOn(page, first);
+    await expect.poll(() => presses(heardOf(others.soFar, YOUTUBE))).toBe(1);
+    await page.keyboard.type("abc");
+    await expect.poll(() => keys(heardOf(others.soFar, YOUTUBE))).toBe("abc");
+    // The second is told to take the keyboard. What it did about that has been seen before a key is typed.
+    await tellToTake(page, VIMEO_PLAYER);
+    await others.news(page);
+    await page.keyboard.type("secret", { delay: 90 });
+    await others.news(page);
+    expect(keys(heardOf(others.soFar, VIMEO_PLAYER))).toBe("");
+    expect(keys(heardOf(others.soFar, YOUTUBE))).toBe("abcsecret");
+    await expect(page.locator("iframe")).toHaveCount(1);
+  });
+
+  test("a player is closed when the reader goes into an HTML block, and hears nothing of what they type there", async ({
+    page,
+    context,
+  }) => {
+    const others = await playerOf(context, TAKES_WHEN_TOLD);
+    // The HTML block is below the player: it is as high as what it shows, once that is known.
+    await openWith(page, [
+      { line: "above" },
+      { shows: "embed", href: VIDEO },
+      { html: `<label>Name <input></label>` },
+    ]);
+    const block = shows(page, "embed");
+    await ask(block, others);
+    await pressOn(page, block);
+    await expect.poll(() => presses(heardOf(others.soFar))).toBe(1);
+    // The press that lets the keyboard into the HTML block, and one on its field.
+    await goInto(page);
+    const field = result(page).getByLabel("Name");
+    await field.click();
+    await tellToTake(page, YOUTUBE);
+    await others.news(page);
+    await page.keyboard.type("secret", { delay: 90 });
+    expect(await keysHeard(page, others)).toBe("");
+    await expect(field).toHaveValue("secret");
+    // The player is the card that it was, and says nothing of a keyboard: it took none.
+    await expect(page.locator("iframe.blk-embed-frame")).toHaveCount(0);
+    await expect(again(block)).toBeVisible();
+    await expect(block.getByText(TOOK_KEYBOARD)).toHaveCount(0);
   });
 }
 
@@ -218,6 +352,7 @@ function thePress(): void {
 export function keysAndHistory(): void {
   theTextKeepsItsKeys();
   theReaderGoesIn();
+  oneAtATime();
   theHistory();
   thePress();
 }

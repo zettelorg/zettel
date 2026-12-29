@@ -12,12 +12,16 @@ as link**. Nothing else is stored.
 
 With the keyboard: Escape chooses the block with the caret and the arrows the one above or below, Ctrl and Enter (Cmd on a Mac) leads into
 the block that is chosen, to the card, to the button that shows the player, or to the room of a player that is shown. From there the Tab
-key goes through the block, into the frame of the other site and out of it again, and Escape leads back to the text.
+key goes through the block and into the frame of the other site, and Escape leads back to the text. Inside the frame the keys are the other
+site's: Zettel hears none of them, the Escape key included. Most players let the Tab key leave them again, and a press anywhere else on the
+page always leads out.
 
 ## A preview
 
-The card has the title, the description and a picture. Below them it names the site that the link leads to, and beside it the server that
-answered if the link was sent on to another one: whoever holds the first address decides where it leads tomorrow. Zettel has fetched all
+The card has the title, the description and a picture. Below them it names the host that the link leads to, and the server that
+answered if the link was sent on to another one: whoever holds the first address decides where it leads tomorrow. Whose a name is stands
+at its end: `accounts.example.com.sign-in.other.example` is a name of `other.example`. So a name that is longer than the card has room for
+is cut off at its beginning, where its letters fade out, and its end is always there. Pointing at it shows all of it. Zettel has fetched all
 of it, once, when somebody who may edit the page asked for it. **Whoever reads the page loads nothing from the other site**, the picture included: it is a file of this
 server. The card is the link, and opens it in a tab of its own.
 
@@ -57,18 +61,25 @@ There is no "always show this site".
 
 ### The keyboard stays yours
 
-What you type into the text goes to the text. A player has the keyboard only after you went into it: with a press in it, or with the Tab
-key. Zettel never hands it over, also not when you press the button that shows the player.
+What you type into the text goes to the text. A player has the keyboard only after you went into it. There are three ways in: the press
+that shows the player, a press in it, and the Tab key. A press anywhere else on the page leads out. **While you are in a player, a ring is
+drawn around it**: what you type then is the player's.
 
-A script in a frame can take the keyboard by itself, and no rule of a frame forbids that: in Firefox at any time, in Chromium and WebKit
-once you have pressed anything in the frame. So Zettel looks each time a frame gets the keyboard. If you were elsewhere on the page, the
-player is closed at once, the keyboard goes back to where it was, and the block says why. You can show the player again.
+Zettel never hands the keyboard to a frame: after the press that shows a player it is in the room around the frame, which is Zettel's.
+But a script in a frame can take the keyboard by itself, and no rule of a frame forbids that: in Firefox at any time, in Chromium and
+WebKit once you have pressed anything in the frame. So Zettel looks each time the frame takes the keyboard from the page. If you were
+elsewhere on the page, the player is closed at once, the keyboard goes back to where it was, and the block says why. You can show the
+player again. If you were in the player, it keeps the keyboard. So in Firefox a player can have it from the press that shows it, without
+another press of yours, until you go elsewhere on the page.
+
+A page is told nothing when one frame takes the keyboard from another. So **a page shows one player at a time**: the press that shows a
+second one makes the first the card that it was, with its button. A press on an HTML block to use it does the same to the player that is
+shown. No frame of another site ever stands beside the one that you type in.
 
 Zettel cannot see a press inside the frame of another site, and the mouse resting over a player says nothing, because it rests there while
 you type. So after you were elsewhere on the page, **the first press on a player is Zettel's and says that you mean the player; the next
 one is the player's**. With a mouse, by touch and with a screen reader it is the same. It costs nothing right after the press that showed
-the player, and nothing with the Tab key: that press says that you mean the player, too. So until you go elsewhere on the page a player
-in Firefox, which lets a frame take the keyboard that nobody pressed in, can have it without another press of yours.
+the player, and nothing with the Tab key.
 
 ## What holds a frame
 

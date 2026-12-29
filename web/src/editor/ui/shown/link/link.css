@@ -74,6 +74,18 @@
     object-fit: cover;
   }
 
+  /* The reader is in the player: the keyboard is the player's, or the player may take it and stays.
+     The ring lies over the edge of the frame, which is another site's, and takes no press. */
+  .blk-embed-room[data-reader="inside"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border: 2px solid var(--accent-text);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
   /* Over the frame while the reader is elsewhere on the page: a press there is ours first, and the
      wheel moves the page. The script that watches the frame takes it away and puts it back. */
   .blk-embed-shield {

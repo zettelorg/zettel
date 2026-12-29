@@ -61,6 +61,16 @@ describe("the keyboard and the player of another site", () => {
     expect(frames()).toEqual([frame]);
   });
 
+  it("says where the reader is on the room of the frame, for the ring that is drawn around it", async () => {
+    const { page } = await shown();
+    const room = screen.getByRole("group", { name: "Vimeo: vimeo.com/76979871" });
+    expect(room).toHaveAttribute("data-reader", "inside");
+    page.editor.view.focus();
+    expect(room).toHaveAttribute("data-reader", "elsewhere");
+    await userEvent.click(screen.getByRole("button", { name: "Use the video" }));
+    expect(room).toHaveAttribute("data-reader", "inside");
+  });
+
   it("closes a player that takes the keyboard while the reader is in the text, and gives it back", async () => {
     const { page, frame } = await shown();
     caretAt(page, [0, 2]);

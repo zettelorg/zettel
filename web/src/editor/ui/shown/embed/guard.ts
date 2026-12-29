@@ -40,9 +40,11 @@ const isIn = (room: HTMLElement, target: EventTarget | null) =>
 /** The window's own event, and not one of an element on its way down through the window. */
 const ofWindow = ({ target, currentTarget }: Event) => target === currentTarget;
 
-function put(seen: Seen, { shield }: Guarded, next: Reader): void {
+/** The room says where the reader is, for the ring around a player that has the keyboard or may take it. */
+function put(seen: Seen, { shield, room }: Guarded, next: Reader): void {
   seen.where = next;
   shield.hidden = next === "inside";
+  room.dataset["reader"] = next;
 }
 
 /** Something of the page got the keyboard. */
@@ -88,6 +90,11 @@ function look(seen: Seen, parts: Guarded): void {
  * frame gets the keyboard. The reader went into it if their last press was one of ours in its
  * room, or if the Tab key led there. Otherwise the frame took it, and is closed at once: the keys
  * that follow go where the reader was.
+ *
+ * The page is told only of a frame that takes the keyboard from the page itself: its window loses
+ * it then. A frame that takes it from another frame takes it from no window that the page hears. So
+ * this holds for the one frame of another site that a page shows at a time (`Players`), and no
+ * frame of ours has the keyboard while that one is shown.
  *
  * The mouse over a frame says nothing: it rests there while somebody types. So a press on a player
  * by a reader who was elsewhere lands on the shield first, and the next one is the player's.

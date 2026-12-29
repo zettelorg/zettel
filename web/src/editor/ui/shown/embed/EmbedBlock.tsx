@@ -173,14 +173,16 @@ function OwnLink({ href }: { href: string }) {
  * of that site is loaded until the reader of the page asks for it, each for themselves and anew
  * with every visit of the page: until then a picture stands there that this server has, and words
  * of ours that say what asking tells the other site. What it is and where it leads stands above the
- * frame, whatever the frame shows.
+ * frame, whatever the frame shows. A page shows one such frame at a time (`Players`): asking for
+ * this one makes a card of the one that was shown.
  */
 export function EmbedBlock(part: ShownLinkProps) {
   const { href, links, editor, node } = part;
   const offers = useFollowed(links.offers);
   const state = embedState({ offers }, href);
   const frame = "embed" in state ? state.embed.frame : "";
-  const [player, setPlayer] = usePlayer(editor, `${idOf(node) ?? ""} ${frame}`);
+  const id = idOf(node);
+  const [player, setPlayer] = usePlayer(editor, id === null ? null : `${id} ${frame}`);
   const watch = useRef<Guard | null>(null);
   if (state.is === "off") return <AsLine>{EMBEDS_OFF}</AsLine>;
   if (state.is === "unknown") return <AsLine>{NOT_A_KIND}</AsLine>;
