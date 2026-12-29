@@ -10,6 +10,7 @@ mod assistants;
 mod chance;
 mod complete;
 mod known;
+mod links;
 mod may;
 mod people;
 mod random;
@@ -122,6 +123,7 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
     // The member of A opens their own space, and one team space of each workspace is open.
     let open = [pages.team.id, pages.private.id, elsewhere.team.id];
     stage.let_the_assistant_read(&open).await?;
+    links::keep_addresses(&stage).await?;
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();
@@ -132,6 +134,8 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
     ensure!(tally.refusals > 500, "{tally:?}");
+    let handed = links::everybody_asks(&stage, workspace, &truth).await?;
+    ensure!(handed > 0, "nobody was shown the address of a link again");
     let commented = visitors::everything(&stage, &truth).await?;
     ensure!(commented > 0, "no visitor was asked after a comment");
     stage.db.close().await

@@ -120,7 +120,8 @@ of a small server. The tests in `upgrade.rs` fail when such a migration is edite
 each data file, and on a database as each migration leaves it, and its people find what they had: the text of a page
 and its history, a file, a tag, comments, a public link, an import, the preview of a link, the assistant with a key that
 still opens, somebody who came through a sign-in provider, a page that was recovered, and words that the old server was
-about to put back when it was killed.
+about to put back when it was killed. The public link is one from before addresses were kept: it opens its page, its
+row says that its address was shown once, and a test of its own gives it a new one, which is kept.
 
 **What a release owes this test.** Once a release is out, and before the next migration is merged:
 
@@ -141,8 +142,8 @@ landed since, run it in a checkout of the release's tag and bring `crates/e2e/sh
 **Where the data comes from.** `crates/e2e/src/bin/shipped-data/` starts the real server with the people and pages of
 the fixtures, and they use it through its routes as people do. So the rows are those that the server writes. A few
 things no route can do, and SQL does them, each with its reason beside it: damage on the disk (`text.rs`), and in
-`rest.rs` a session that lasts for years, a public link with a secret that the test knows, the bytes of a file that
-is gone, and an account that is halfway connected to a provider. The server is killed at the end, a moment after
+`rest.rs` a session that lasts for years, a public link with a secret that the test knows and so with no address
+that the server keeps (a second link of the page has one), the bytes of a file that is gone, and an account that is halfway connected to a provider. The server is killed at the end, a moment after
 somebody deleted words unseen, because only then are they still noted.
 
 - The words that the program writes and the test looks for are in `crates/e2e/src/shipped.rs`, the key that seals the

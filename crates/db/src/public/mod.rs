@@ -7,7 +7,10 @@
 //! - **Somebody answers for every link**: whoever made it or changed it last keeps it, and it works exactly as
 //!   long as they could make it. When they lose that right, the link ends for good (`ends.rs`).
 //! - **Nothing becomes public without somebody saying so** (`consent.rs`).
+//! - **A page has several links**, each with its own address, keeper and end. Only a person at a browser with full
+//!   access to the page makes, changes or ends one, or sees its address again (`manage.rs`, `address.rs`).
 
+mod address;
 mod consent;
 mod ends;
 mod manage;
@@ -18,8 +21,13 @@ mod shown;
 mod switch;
 mod visitor;
 
+pub use address::{
+    AddressKeeping, InspectedAddresses, KeptAddress, LinkPlace, NewAddress, SealedAddress,
+    StoredAddress,
+};
 pub(crate) use consent::Publicity;
 pub(crate) use ends::{end_dead_links, end_links_of, may_end_links};
+pub use manage::LinksOfPage;
 pub(crate) use opened::Opened;
-pub(crate) use shown::shows_page_cte;
+pub(crate) use shown::{not_over, shows_page_cte};
 pub use visitor::{Visited, Visitor};

@@ -7,12 +7,19 @@ import { Button, Callout, CopyField, Dialog } from "@/ui";
 import { onSingleClick } from "./once";
 import { formatMoment } from "./time";
 
-export type SecretKind = "invite_link" | "reset_link" | "api_token" | "public_link";
+export type SecretKind =
+  | "invite_link"
+  | "reset_link"
+  | "api_token"
+  | "public_link"
+  | "link_address";
 
 /**
- * A link or a token that the server hands out once. It lives in the state of the screen that asked
- * for it, until its dialog closes: never in the query cache, which may be saved, and never in
- * storage. A mutation that receives one passes it to the screen and returns the rest.
+ * A link or a token that the server hands out. It lives in the state of the screen that asked for
+ * it, until its dialog closes: never in the query cache, which may be saved, and never in storage.
+ * A mutation that receives one passes it to the screen and returns the rest. All but one kind are
+ * shown once: `link_address` is the address of a public link that the server keeps, and shows
+ * again to whoever has full access to the page.
  */
 export interface Secret {
   kind: SecretKind;
@@ -28,7 +35,8 @@ interface SecretTexts {
   once: string;
   /** What to do when it is lost after all. */
   lost: string;
-  closing: string;
+  /** What is asked before it closes. `null`: it can be shown again, so nothing is asked. */
+  closing: string | null;
 }
 
 const texts: Record<SecretKind, SecretTexts> = {
@@ -53,6 +61,13 @@ const texts: Record<SecretKind, SecretTexts> = {
     lost: "If it gets lost, make a new address for the link. The old one then stops working.",
     closing: "Close without the address? It cannot be shown again.",
   },
+  link_address: {
+    title: "Copy the address of the public link",
+    label: "Address",
+    once: "Anybody who has this address can read the page, without an account. Give it to whoever should read it.",
+    lost: "You can copy it again from the list of links, for as long as you have full access to the page.",
+    closing: null,
+  },
   api_token: {
     title: "Copy your new token",
     label: "Token",
@@ -72,22 +87,28 @@ function Reveal({ secret, onClose, children }: RevealProps) {
   // Escape, a click outside and the close button only ask. One of them by accident would lose
   // what cannot be shown again.
   const [asking, setAsking] = useState(false);
+  const { title, label, once, lost, closing } = texts[secret.kind];
+  const again = closing === null;
   // Back, a link and closing the tab would take the screen away with the secret on it. The router
   // holds them back and this dialog asks, and the browser asks before the tab goes. An address
   // that the app rewrites by itself for the screen that stays is none of them: whatever does that
-  // navigates with `ignoreBlocker`, or this would ask a person who did nothing.
+  // navigates with `ignoreBlocker`, or this would ask a person who did nothing. What can be shown
+  // again holds nobody back.
   useBlocker({
     shouldBlockFn: () => {
+      if (again) return false;
       setAsking(true);
       return true;
     },
-    enableBeforeUnload: true,
+    enableBeforeUnload: !again,
   });
-  const { title, label, once, lost, closing } = texts[secret.kind];
   return (
     <Dialog
       open
-      onOpenChange={(open) => setAsking(!open)}
+      onOpenChange={(open) => {
+        if (again && !open) onClose();
+        else setAsking(!open);
+      }}
       size={children == null ? "md" : "lg"}
       title={title}
       footer={
@@ -107,13 +128,13 @@ function Reveal({ secret, onClose, children }: RevealProps) {
         ) : (
           // It may open under a finger that has just tapped the button that asked for it.
           <Button variant="primary" onClick={onSingleClick(onClose)}>
-            I have copied it
+            {again ? "Done" : "I have copied it"}
           </Button>
         )
       }
     >
       <div className="flex flex-col gap-4">
-        <Callout tone="warn">
+        <Callout tone={again ? "neutral" : "warn"}>
           {once} {lost}
         </Callout>
         <CopyField

@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, FileId, PageId, TokenScope};
 use zettel_server::{Config, PublicLinks as Switch};
 
-use super::{Stage, page, visit};
+use super::{Stage, links, page, visit};
 use crate::support::{Answer, App};
-use crate::tenancy::{send, uri};
+use crate::tenancy::send;
 
 const NEVER: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -78,7 +78,7 @@ async fn every_link_that_does_not_work_gives_the_same_answer() -> Result<()> {
     assert!(visit(&stage.app, &secret, "").await?.status.is_success());
 
     let owner = &stage.world.a.owner;
-    let link = uri(&stage.world.a, &format!("{}/public-link", page(open)));
+    let link = links(&stage.world.a, open, None);
     let ended = send(&stage.app, owner, Method::DELETE, &link, Value::Null).await?;
     assert!(ended.status.is_success());
     check(&stage.app, &secret, "ended").await?;

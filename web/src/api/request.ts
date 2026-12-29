@@ -1,6 +1,8 @@
+import { fetched } from "@/lib/fetched-code";
+
 import { createRequest } from "./client";
-import { answerAgain, type Ask } from "./done-before";
 import { ApiError } from "./errors";
+import type { Ask } from "./found-again";
 import { AnswerLost } from "./outcome";
 import type { JsonRoutes, RouteInput } from "./route";
 import type { ApiRoutes } from "./types";
@@ -53,6 +55,12 @@ export function holdSignIns(around: AroundSignIn): void {
 const ask: Ask = (route, input) => send(route, input);
 
 /**
+ * What answers a change that was made before, for every route. No first page needs it: it is
+ * fetched when a server first says so, which is after an answer got lost.
+ */
+const doneBefore = fetched(() => import("./done-before"));
+
+/**
  * Sends a request once. If the server says that it has made the change before, for the same
  * request, this answers as the first time: see `done-before.ts`.
  */
@@ -61,8 +69,10 @@ const sendOnce: typeof send = async (route, input, signal, options) => {
     return await send(route, input, signal, options);
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
-    const answer = await answerAgain(ask, route, input, error).catch(
-      // The change is there, and nobody can say now what it looks like.
+    const again = doneBefore().then(({ answerAgain }) => answerAgain(ask, route, input, error));
+    const answer = await again.catch(
+      // The change is there, and nobody can say now what it looks like: the server does not tell
+      // it, or the code that asks did not arrive.
       (why: unknown) => new AnswerLost(why),
     );
     if (answer instanceof ApiError) throw answer;

@@ -1,107 +1,182 @@
-//! Making, changing and ending a link, as the share dialog and the settings of the workspace do it.
+//! Making, changing and ending the links of a page, as the share dialog and the settings of the workspace do it.
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, PagePublicLink, PublicLink, PublicLinksAllowed, PublicPage,
-    PublicReach, SecretUrl, WorkspacePublicLinks,
+    ApiErrorCode, CreatedPublicLink, PagePublicLinks, PublicLink, PublicLinkAddress,
+    PublicLinksAllowed, PublicPage, PublicReach, ShownAddress, WIRE_LIMITS, WorkspacePublicLinks,
 };
 use zettel_server::{Config, PublicLinks as Switch};
 
-use super::{Stage, page, visit};
+use super::{Stage, links, page, secret_in, visit};
 use crate::support::{Answer, App};
 use crate::tenancy::{send, uri};
 
-/// The secret in an address, which has to be one of this server.
-fn secret(address: &SecretUrl) -> Result<&str> {
-    let secret = address
-        .expose()
-        .strip_prefix("http://localhost:8080/shared/");
-    let secret = secret.with_context(|| address.expose().to_owned())?;
-    assert_eq!(secret.len(), 64, "it has fewer than 256 bits: {secret}");
-    Ok(secret)
+fn settings(name: Value, shows: &str, ends_at: Value) -> Value {
+    json!({ "name": name, "shows": shows, "ends_at": ends_at })
+}
+
+/// The secret in what the route that shows an address again answers. `None`: it was shown once.
+pub(super) fn shown_again(answer: &Answer) -> Result<Option<String>> {
+    Ok(match answer.json()? {
+        ShownAddress::Address { address } => Some(secret_in(address.expose())?.to_owned()),
+        ShownAddress::ShownOnce => None,
+    })
 }
 
 #[tokio::test]
-async fn a_page_is_published_changed_and_taken_back() -> Result<()> {
+async fn a_page_gets_links_that_are_changed_and_ended_one_by_one() -> Result<()> {
     let stage = Stage::new().await?;
-    let (app, owner) = (&stage.app, &stage.world.a.owner);
-    let link = uri(
-        &stage.world.a,
-        &format!("{}/public-link", page(stage.pages.root)),
-    );
-    let ask = async |method: Method, body: Value| -> Result<Answer> {
-        send(app, owner, method, &link, body).await
+    let (app, a, owner) = (&stage.app, &stage.world.a, &stage.world.a.owner);
+    let root = stage.pages.root;
+    let all = links(a, root, None);
+    let ask = async |method: Method, uri: &str, body: Value| -> Result<Answer> {
+        send(app, owner, method, uri, body).await
     };
-    let settings = |shows: &str, ends_at: Value| json!({ "shows": shows, "ends_at": ends_at });
-    let now: PagePublicLink = ask(Method::GET, Value::Null).await?.json()?;
-    assert_eq!((now.allowed, now.link), (PublicLinksAllowed::Yes, None));
-    let none = ask(Method::PUT, settings("page", Value::Null)).await?;
+    let now: PagePublicLinks = ask(Method::GET, &all, Value::Null).await?.json()?;
+    assert_eq!((now.allowed, now.links.len()), (PublicLinksAllowed::Yes, 0));
+    let nothing = links(a, root, Some((stage.public.link, "")));
+    let none = ask(
+        Method::PUT,
+        &nothing,
+        settings(Value::Null, "page", Value::Null),
+    )
+    .await?;
     assert_eq!(none.refused_as()?, (404, ApiErrorCode::NotFound));
     for (body, field) in [
-        (settings("page", json!("2020-01-01T00:00:00Z")), "ends_at"),
-        (settings("everything", Value::Null), "shows"),
+        (
+            settings(Value::Null, "page", json!("2020-01-01T00:00:00Z")),
+            "ends_at",
+        ),
+        (settings(Value::Null, "everything", Value::Null), "shows"),
+        (settings(json!(""), "page", Value::Null), "name"),
+        (
+            settings(json!("n".repeat(101)), "page", Value::Null),
+            "name",
+        ),
     ] {
-        let wrong = ask(Method::POST, body).await?.error()?;
+        let wrong = ask(Method::POST, &all, body).await?.error()?;
         assert_eq!(
             (wrong.code, wrong.field.as_deref()),
             (ApiErrorCode::BadRequest, Some(field))
         );
     }
 
-    let made = ask(Method::POST, settings("page_and_below", Value::Null)).await?;
+    let made = ask(
+        Method::POST,
+        &all,
+        settings(json!("For the board"), "page_and_below", Value::Null),
+    );
+    let made = made.await?;
     assert_eq!(made.status, StatusCode::CREATED);
     let made: CreatedPublicLink = made.json()?;
-    let address = secret(&made.address)?;
-    let read: PublicPage = visit(app, address, "").await?.json()?;
+    assert_eq!(made.link.address, PublicLinkAddress::Kept);
+    let first = secret_in(made.address.expose())?;
+    let read: PublicPage = visit(app, first, "").await?.json()?;
     assert_eq!(
         (read.page.title.as_str(), read.shows),
         ("Plan", PublicReach::PageAndBelow)
     );
-    let twice = ask(Method::POST, settings("page", Value::Null)).await?;
-    assert_eq!(twice.refused_as()?, (409, ApiErrorCode::Conflict));
-    // Nobody can read the address again.
-    let now = ask(Method::GET, Value::Null).await?;
-    assert!(!String::from_utf8(now.body.to_vec())?.contains(address));
+    // A second one, for the page alone.
+    let other = ask(
+        Method::POST,
+        &all,
+        settings(Value::Null, "page", Value::Null),
+    )
+    .await?;
+    assert_eq!(other.status, StatusCode::CREATED);
+    let other: CreatedPublicLink = other.json()?;
+    let second = secret_in(other.address.expose())?;
+    let child = page(stage.pages.child);
+    assert!(visit(app, first, &child).await?.status.is_success());
+    let hidden = visit(app, second, &child).await?;
+    assert_eq!(hidden.refused_as()?, (404, ApiErrorCode::NotFound));
 
+    // The list has both, the newest first, and the address of neither.
+    let now = ask(Method::GET, &all, Value::Null).await?;
+    let text = String::from_utf8(now.body.to_vec())?;
+    assert!(!text.contains(first) && !text.contains(second), "{text}");
+    let now: PagePublicLinks = now.json()?;
+    let ids: Vec<_> = now.links.iter().map(|link| link.id).collect();
+    assert_eq!(ids, [other.link.id, made.link.id]);
+    let name = now.links[1].settings.name.as_ref();
+    assert_eq!(name.map(|name| name.as_str()), Some("For the board"));
+
+    let it = links(a, root, Some((made.link.id, "")));
     let end = "2126-12-25T00:00:00.000000Z";
-    let changed: PublicLink = ask(Method::PUT, settings("page", json!(end)))
-        .await?
-        .json()?;
-    assert_eq!(
-        serde_json::to_value(changed.settings)?,
-        settings("page", json!(end))
-    );
-    let read: PublicPage = visit(app, address, "").await?.json()?;
+    let wish = settings(json!("For the auditors"), "page", json!(end));
+    let changed: PublicLink = ask(Method::PUT, &it, wish.clone()).await?.json()?;
+    assert_eq!(serde_json::to_value(&changed.settings)?, wish);
+    let read: PublicPage = visit(app, first, "").await?.json()?;
     assert_eq!(read.shows, PublicReach::Page);
-    let child = visit(app, address, &page(stage.pages.child)).await?;
-    assert_eq!(child.refused_as()?, (404, ApiErrorCode::NotFound));
+    let below = visit(app, first, &child).await?;
+    assert_eq!(below.refused_as()?, (404, ApiErrorCode::NotFound));
 
-    let renew = format!("{link}/address");
-    let renewed = send(app, owner, Method::POST, &renew, Value::Null).await?;
-    let renewed: CreatedPublicLink = renewed.json()?;
+    // The address from the menu is the one that was shown when the link was made, and it opens the page.
+    let address = links(a, root, Some((made.link.id, "/address")));
+    let read = links(a, root, Some((made.link.id, "/address/read")));
+    let again = ask(Method::POST, &read, Value::Null).await?;
+    assert_eq!(shown_again(&again)?.as_deref(), Some(first));
+    // After "New address" the old one opens nothing, and the menu has the new one.
+    let renewed: CreatedPublicLink = ask(Method::POST, &address, Value::Null).await?.json()?;
     assert_eq!(
-        (renewed.link.id, renewed.link.settings),
-        (made.link.id, changed.settings)
+        (renewed.link.id, &renewed.link.settings),
+        (made.link.id, &changed.settings)
     );
-    let old = visit(app, address, "").await?;
+    let new = secret_in(renewed.address.expose())?;
+    let old = visit(app, first, "").await?;
     assert_eq!(old.refused_as()?, (410, ApiErrorCode::LinkInvalid));
-    assert!(
-        visit(app, secret(&renewed.address)?, "")
-            .await?
-            .status
-            .is_success()
-    );
+    assert!(visit(app, new, "").await?.status.is_success());
+    let again = ask(Method::POST, &read, Value::Null).await?;
+    assert_eq!(shown_again(&again)?.as_deref(), Some(new));
+    assert!(visit(app, second, "").await?.status.is_success());
 
+    // One ends, and the other goes on.
     for _ in 0..2 {
-        assert_eq!(
-            ask(Method::DELETE, Value::Null).await?.status,
-            StatusCode::NO_CONTENT
-        );
+        let ended = ask(Method::DELETE, &it, Value::Null).await?;
+        assert_eq!(ended.status, StatusCode::NO_CONTENT);
     }
-    let gone = visit(app, secret(&renewed.address)?, "").await?;
+    let gone = visit(app, new, "").await?;
     assert_eq!(gone.refused_as()?, (410, ApiErrorCode::LinkInvalid));
+    let none = ask(Method::POST, &read, Value::Null).await?;
+    assert_eq!(none.refused_as()?, (404, ApiErrorCode::NotFound));
+    assert!(visit(app, second, "").await?.status.is_success());
+    for _ in 0..2 {
+        let ended = ask(Method::DELETE, &all, Value::Null).await?;
+        assert_eq!(ended.status, StatusCode::NO_CONTENT);
+    }
+    let gone = visit(app, second, "").await?;
+    assert_eq!(gone.refused_as()?, (410, ApiErrorCode::LinkInvalid));
+    stage.db.close().await
+}
+
+#[tokio::test]
+async fn the_twenty_first_link_of_a_page_is_refused() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (app, a) = (&stage.app, &stage.world.a);
+    let all = links(a, stage.pages.root, None);
+    let one_more = async || {
+        let wish = settings(Value::Null, "page", Value::Null);
+        send(app, &a.owner, Method::POST, &all, wish).await
+    };
+    assert_eq!(WIRE_LIMITS.public_links_per_page, 20);
+    for _ in 0..WIRE_LIMITS.public_links_per_page {
+        assert_eq!(one_more().await?.status, StatusCode::CREATED);
+    }
+    let refused = one_more().await?.error()?;
+    assert_eq!(refused.code, ApiErrorCode::Conflict);
+    assert_eq!(
+        refused.message,
+        "a page has at most 20 public links: end one that is not needed any more"
+    );
+    let now = send(app, &a.owner, Method::GET, &all, Value::Null).await?;
+    let now: PagePublicLinks = now.json()?;
+    assert_eq!(now.links.len(), 20);
+    let last = links(a, stage.pages.root, Some((now.links[0].id, "")));
+    let ended = send(app, &a.owner, Method::DELETE, &last, Value::Null).await?;
+    assert_eq!(ended.status, StatusCode::NO_CONTENT);
+    assert_eq!(one_more().await?.status, StatusCode::CREATED);
     stage.db.close().await
 }
 
@@ -110,11 +185,8 @@ async fn a_page_is_published_changed_and_taken_back() -> Result<()> {
 async fn links_can_be_turned_off_for_a_workspace_and_for_the_server() -> Result<()> {
     let stage = Stage::new().await?;
     let a = &stage.world.a;
-    let (link, all) = (
-        uri(a, &format!("{}/public-link", page(stage.pages.root))),
-        uri(a, "/public-links"),
-    );
-    let settings = json!({ "shows": "page", "ends_at": null });
+    let (link, all) = (links(a, stage.pages.root, None), uri(a, "/public-links"));
+    let settings = settings(Value::Null, "page", Value::Null);
     let off = Config {
         public_links: Switch::Off,
         ..Config::for_tests()
@@ -134,10 +206,10 @@ async fn links_can_be_turned_off_for_a_workspace_and_for_the_server() -> Result<
     let seen = overview(&off).await?;
     assert_eq!(
         (seen.allowed, seen.links.len()),
-        (PublicLinksAllowed::OffOnServer, 2)
+        (PublicLinksAllowed::OffOnServer, 3)
     );
     let mine = send(&off, &a.owner, Method::GET, &link, Value::Null).await?;
-    let mine: PagePublicLink = mine.json()?;
+    let mine: PagePublicLinks = mine.json()?;
     assert_eq!(mine.allowed, PublicLinksAllowed::OffOnServer);
     assert!(stage.visit("").await?.status.is_success(), "they are kept");
 

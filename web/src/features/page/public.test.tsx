@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { Page, PagePublicLink } from "@/api/types";
+import type { Page, PagePublicLinks } from "@/api/types";
 import { aWorkspace } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
 
@@ -12,17 +12,18 @@ const shown = (page: Page, is_public: boolean): Page => ({
   node: { ...page.node, is_public },
 });
 
-const link = aPublicLink();
+// A server that keeps no address: the one it hands out is shown once, and its dialog holds on.
+const link = aPublicLink({ address: "shown_once" });
 
 const ADDRESS = `https://notes.example.org/shared/${"cd".repeat(32)}`;
 
 /**
- * The server of "Plan" for somebody with full access to it: it makes and ends the public link of
+ * The server of "Plan" for somebody with full access to it: it makes and ends a public link of
  * the page, and tells the workspace of it after the answer, as it tells everybody who can open
  * the page, the maker too.
  */
 function linking() {
-  let now: PagePublicLink = { allowed: "yes", link: null, above: [] };
+  let now: PagePublicLinks = { allowed: "yes", links: [], above: [] };
   const served = serve({
     more: {
       [`GET ${P}/access`]: () => ({
@@ -33,20 +34,20 @@ function linking() {
       [`GET ${P}/guest-invites`]: () => [],
       [`GET ${W}/members`]: () => [],
       [`GET ${W}/groups`]: () => [],
-      [`GET ${P}/public-link`]: () => now,
+      [`GET ${P}/public-links`]: () => now,
     },
   });
   const told = () =>
     setTimeout(() => served.say({ type: "pages_changed", page_ids: [plan.node.id] }), 0);
   served.api.mock({
-    [`POST ${P}/public-link`]: () => {
-      now = { ...now, link };
+    [`POST ${P}/public-links`]: () => {
+      now = { ...now, links: [link] };
       served.change(shown(served.now(plan), true));
       told();
       return { link, address: ADDRESS };
     },
-    [`DELETE ${P}/public-link`]: () => {
-      now = { ...now, link: null };
+    [`DELETE ${P}/public-links/{link_id}`]: () => {
+      now = { ...now, links: [] };
       served.change(shown(served.now(plan), false));
       told();
       return null;
@@ -55,15 +56,15 @@ function linking() {
   return served;
 }
 
-/** Opens "Plan" and its share dialog, switches the public link on, and answers with both dialogs. */
+/** Opens "Plan" and its share dialog, makes a public link, and answers with both dialogs. */
 async function makeLink(served: ReturnType<typeof linking>) {
   const app = await open(addressOf(plan.node), served);
   await titleField();
   await app.user.click(screen.getByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
-  await app.user.click(
-    await within(dialog).findByRole("switch", { name: "Share with a public link" }),
-  );
+  await app.user.click(await within(dialog).findByRole("button", { name: "New link…" }));
+  const form = await screen.findByRole("dialog", { name: "New public link" });
+  await app.user.click(within(form).getByRole("button", { name: "Make link" }));
   const address = await screen.findByRole("dialog", { name: "Copy the public link" });
   return { ...app, dialog, address };
 }
@@ -141,9 +142,12 @@ describe("the mark of a public page in its top bar", () => {
     // The screen that made the link read nothing again by itself: the tree is not loaded anew.
     expect(served.api.calls(`GET ${W}/tree`)).toHaveLength(1);
 
-    await user.click(within(dialog).getByRole("switch", { name: "Share with a public link" }));
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Actions for the link without a name" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "End link…" }));
     const question = await screen.findByRole("alertdialog", {
-      name: "End the public link of “Plan”?",
+      name: "End the link without a name of “Plan”?",
     });
     await user.click(within(question).getByRole("button", { name: "End link" }));
     await waitFor(() => expect(mark()).not.toBeInTheDocument());

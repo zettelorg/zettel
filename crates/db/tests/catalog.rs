@@ -247,7 +247,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 111] = [
+const ONLY_A_BUG: [&str; 110] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -339,7 +339,6 @@ const ONLY_A_BUG: [&str; 111] = [
     "public_links.public_links_kept_by_fkey",
     "public_links.public_links_made_by_fkey",
     "public_links.public_links_page_fkey",
-    "public_links.public_links_page_key",
     "public_links.public_links_secret_key",
     "public_links.public_links_workspace_id_fkey",
     "sessions.sessions_token_key",

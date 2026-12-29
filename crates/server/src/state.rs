@@ -18,7 +18,7 @@ use crate::events::EventSockets;
 use crate::exports::Exports;
 use crate::files::Files;
 use crate::http::Limits;
-use crate::public::Unread;
+use crate::public::{Addresses, Unread};
 use crate::search::Search;
 use crate::sso::SsoProviderState;
 
@@ -32,6 +32,7 @@ pub struct AppState {
     event_sockets: EventSockets,
     cpu: Cpu,
     assistant: Arc<Assistant>,
+    addresses: Arc<Addresses>,
     collab: Collab,
     files: Files,
     exports: Exports,
@@ -81,11 +82,14 @@ impl AppState {
         let cpu = Cpu::default();
         let fetcher = config.link_previews.fetcher();
         let db = db.with_new_workspaces(new_workspaces(&config));
+        let addresses = Addresses::new(config.secret_key.as_ref());
+        let db = db.with_link_addresses(addresses.keeping());
         Self {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
             assistant: Arc::new(Assistant::new(config.secret_key.as_ref())),
+            addresses: Arc::new(addresses),
             files: Files::default(),
             exports: Exports::with(config.memory),
             content_turns: ContentTurns::default(),
@@ -182,6 +186,11 @@ impl AppState {
 
     pub(crate) fn assistant(&self) -> &Assistant {
         &self.assistant
+    }
+
+    /// Where the addresses of public links are made and opened.
+    pub(crate) fn addresses(&self) -> &Addresses {
+        &self.addresses
     }
 
     /// What uploads and downloads share.

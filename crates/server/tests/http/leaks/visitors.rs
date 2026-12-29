@@ -33,6 +33,8 @@ pub(super) struct PublicLink {
     pub(super) page: Uuid,
     shows: String,
     kept_by: Uuid,
+    /// Of the secret in its address, in hexadecimal digits.
+    pub(super) hash: String,
 }
 
 /// Gives every link a secret that can be known from its id: the server keeps only the hash of the one that it has

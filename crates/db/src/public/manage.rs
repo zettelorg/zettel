@@ -1,30 +1,44 @@
-//! Making, changing and ending the public link of a page, for whoever has full access to it.
+//! Making, changing and ending the public links of a page, for whoever has full access to it.
 
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Made, PageId, PublicLink, PublicLinkId, PublicLinkSecret,
-    PublicLinkSettings, PublicReach,
+    AccessLevel, ApiErrorCode, Made, PageId, PublicLink, PublicLinkId, PublicLinkSettings,
 };
 
+use super::address::{self, AddressKeeping, NO_LINK, NewAddress};
 use super::ends::{end_dead_links, log_ends};
+use super::marks::shown_by;
+use super::not_over;
 use super::overview::{LinkRow, link_columns, link_people};
 use super::switch::require_on;
 use crate::audit::LinkEnd;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit};
+use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
 
-const HAS_ONE: Refusal = Refusal::new(
+/// **What it takes on a page** to make a link for it, to change or end one, and to see an address again. An
+/// admin of the workspace needs it like everybody.
+pub(super) const MANAGING: AccessLevel = AccessLevel::Full;
+
+/// Whether somebody who may do this much with a page may end its links.
+pub(super) fn manages(level: AccessLevel) -> bool {
+    level >= MANAGING
+}
+
+/// The number in it is [`PublicLinkSettings::MAX_PER_PAGE`], which a test compares.
+const TOO_MANY: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
-    "this page has a public link already",
+    "a page has at most 20 public links: end one that is not needed any more",
 );
 
-const HAS_NONE: Refusal = Refusal::new(ApiErrorCode::NotFound, "this page has no public link");
-
-/// The link of a page that has not ended. Whoever changes a link would otherwise bring back one that nobody answers for
-/// any more. Such a one has gone before, in a transaction of its own, because what is refused here is undone. This is
-/// for one that has ended since.
-async fn good_link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<PublicLink>, DbError> {
+/// The links of a page that have not ended, the newest first. Whoever changes a link would otherwise bring back
+/// one that nobody answers for any more, or count it. Such a one has gone before, in a transaction of its own,
+/// because what is refused here is undone. This is for one that has ended since.
+pub(super) async fn good_links(
+    tx: &mut WorkspaceTx,
+    page: PageId,
+    addresses: AddressKeeping,
+) -> Result<Vec<PublicLink>, DbError> {
     let workspace = tx.scope().workspace_id();
     let ended = end_dead_links(tx.conn(), workspace).await?;
     for entry in &ended.log {
@@ -34,158 +48,164 @@ async fn good_link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<Publi
         .signals
         .into_iter()
         .for_each(|signal| tx.signal(signal));
-    link_of(tx, page).await
+    links_of(tx, page, addresses).await
 }
 
-async fn link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<PublicLink>, DbError> {
-    let row: Option<LinkRow> = sqlx::query_as(concat!(
+async fn links_of(
+    tx: &mut WorkspaceTx,
+    page: PageId,
+    addresses: AddressKeeping,
+) -> Result<Vec<PublicLink>, DbError> {
+    let rows: Vec<LinkRow> = sqlx::query_as(concat!(
         "SELECT ",
         link_columns!(),
         " FROM public_links l ",
         link_people!(),
-        "WHERE l.workspace_id = $1 AND l.page_id = $2 AND (l.ends_at IS NULL OR l.ends_at > now())"
+        "WHERE l.workspace_id = $1 AND l.page_id = $2 AND ",
+        not_over!("l"),
+        " ORDER BY l.id DESC"
     ))
-    .bind(tx.scope().workspace_id().0)
-    .bind(page.0)
-    .fetch_optional(tx.conn())
-    .await?;
-    row.map(PublicLink::try_from).transpose()
-}
-
-/// Takes away the link of a page, if it has one.
-async fn end(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
-    let ended: Vec<(Uuid, String)> = sqlx::query_as(
-        "DELETE FROM public_links WHERE workspace_id = $1 AND page_id = $2 RETURNING page_id, shows",
-    )
     .bind(tx.scope().workspace_id().0)
     .bind(page.0)
     .fetch_all(tx.conn())
     .await?;
-    log_ends(tx, ended, LinkEnd::Withdrawn).await
+    let links = rows.into_iter().map(|row| row.read(addresses));
+    links.collect()
 }
 
-/// Stores something about the link of a page and puts it into the hands of the caller, who has full access. Returns
-/// it as it is then.
+/// One link of those, or [`NO_LINK`].
+fn one_of(links: &[PublicLink], link: PublicLinkId) -> Result<&PublicLink, Refusal> {
+    links.iter().find(|it| it.id == link).ok_or(NO_LINK)
+}
+
+/// Which links of a page somebody ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinksOfPage {
+    One(PublicLinkId),
+    All,
+}
+
+/// Stores what somebody has decided about a link, and puts it into their hands.
 async fn take_over(
     tx: &mut WorkspaceTx,
-    page: PageId,
-    settings: PublicLinkSettings,
-    secret: Option<&SecretHash<PublicLinkSecret>>,
-) -> Result<PublicLink, DbError> {
+    (page, link): (PageId, PublicLinkId),
+    settings: &PublicLinkSettings,
+) -> Result<(), DbError> {
     sqlx::query(
-        "UPDATE public_links
-            SET shows = $3, ends_at = $4, kept_by = $5, secret_sha256 = coalesce($6, secret_sha256)
-          WHERE workspace_id = $1 AND page_id = $2",
+        "UPDATE public_links SET name = $4, shows = $5, ends_at = $6, kept_by = $7
+          WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
     )
     .bind(tx.scope().workspace_id().0)
     .bind(page.0)
+    .bind(link.0)
+    .bind(settings.name.as_ref().map(|name| name.as_str().to_owned()))
     .bind(settings.shows.as_str())
     .bind(settings.ends_at.map(OffsetDateTime::from))
     .bind(tx.scope().user_id().0)
-    .bind(secret.map(|secret| secret.as_bytes().to_vec()))
     .execute(tx.conn())
     .await?;
-    link_of(tx, page).await?.ok_or(HAS_NONE.into())
+    Ok(())
+}
+
+/// A transaction for somebody who may manage the links of `page`: a person at a browser with full access to it,
+/// as it is under the lock of the workspace. **Every change to a link begins here.**
+async fn managing(db: &Db, scope: &Scope, page: PageId) -> Result<WorkspaceTx, DbError> {
+    scope.require_person()?;
+    let mut tx = db.write_in(scope).await?;
+    tx.live_page(page, MANAGING).await?;
+    Ok(tx)
 }
 
 impl Db {
-    /// Makes a public link for a page. Its address holds the secret behind `secret`. The caller keeps it.
+    /// Makes a public link for a page, with the id and the address of `address`. The caller keeps it.
     ///
     /// # Errors
     ///
     /// [`Refusal::NO_PAGE`], [`Refusal::LEVEL_TOO_LOW`] below full access, and [`Refusal::PAGE_TRASHED`].
-    /// [`Refusal::PUBLIC_LINKS_OFF`] if the workspace has none, and `conflict` if the page has one. Otherwise
-    /// fails if a query fails.
+    /// [`Refusal::PUBLIC_LINKS_OFF`] if the workspace has none, and `conflict` if the page has as many as it
+    /// may have. Refuses whoever is no person at a browser. Otherwise fails if a query fails.
     pub async fn create_public_link(
         &self,
         scope: &Scope,
         page: PageId,
-        settings: PublicLinkSettings,
-        secret: &SecretHash<PublicLinkSecret>,
+        settings: &PublicLinkSettings,
+        address: &NewAddress,
     ) -> Result<PublicLink, DbError> {
         self.end_dead_links_of(scope.workspace_id()).await;
-        retry(|| self.create_public_link_once(scope, page, settings, secret)).await
+        retry(|| self.create_public_link_once(scope, page, settings, address)).await
     }
 
     async fn create_public_link_once(
         &self,
         scope: &Scope,
         page: PageId,
-        settings: PublicLinkSettings,
-        secret: &SecretHash<PublicLinkSecret>,
+        settings: &PublicLinkSettings,
+        address: &NewAddress,
     ) -> Result<PublicLink, DbError> {
-        let mut tx = self.write_in(scope).await?;
-        tx.live_page(page, AccessLevel::Full).await?;
+        let mut tx = managing(self, scope, page).await?;
         require_on(&mut tx).await?;
-        if good_link_of(&mut tx, page).await?.is_some() {
-            return Err(HAS_ONE.into());
+        let before = good_links(&mut tx, page, self.addresses).await?;
+        // Nobody makes another one meanwhile: all of them wait for the lock of the workspace.
+        if before.len() >= PublicLinkSettings::MAX_PER_PAGE {
+            return Err(TOO_MANY.into());
         }
-        let id = PublicLinkId::generate();
-        sqlx::query(
-            "INSERT INTO public_links (workspace_id, id, page_id, secret_sha256, shows, ends_at, made_by, kept_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(id.0)
-        .bind(page.0)
-        .bind(secret.as_bytes())
-        .bind(settings.shows.as_str())
-        .bind(settings.ends_at.map(OffsetDateTime::from))
-        .bind(scope.user_id().0)
-        .execute(tx.conn())
-        .await?;
+        let id = address.link();
+        address::insert(&mut tx, page, settings, address).await?;
         tx.audit(&WorkspaceAudit::PublicLinkCreated { page, settings })
             .await?;
-        tx.tell_marks(&[(page, settings.shows)]).await?;
+        let now = links_of(&mut tx, page, self.addresses).await?;
+        tx.tell_shown(page, shown_by(&before), shown_by(&now))
+            .await?;
         tx.tell_made(Made::PublicLink { public_link_id: id });
-        let made = link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
+        let made = one_of(&now, id)?.clone();
         tx.commit().await?;
         Ok(made)
     }
 
-    /// Changes what a public link shows and when it ends. The caller keeps it from now on, also if nothing else
-    /// changes. Its address stays.
+    /// Changes the name of a public link, what it shows and when it ends. The caller keeps it from now on, also
+    /// if nothing else changes. Its address stays.
     ///
     /// # Errors
     ///
-    /// As for [`Db::create_public_link`], and `not_found` if the page has no link. Otherwise fails if a query
-    /// fails.
+    /// As for [`Db::create_public_link`], but for the number of links, and `not_found` if the page has no such
+    /// link. Otherwise fails if a query fails.
     pub async fn change_public_link(
         &self,
         scope: &Scope,
-        page: PageId,
-        settings: PublicLinkSettings,
+        (page, link): (PageId, PublicLinkId),
+        settings: &PublicLinkSettings,
     ) -> Result<PublicLink, DbError> {
         self.end_dead_links_of(scope.workspace_id()).await;
-        retry(|| self.change_public_link_once(scope, page, settings)).await
+        retry(|| self.change_public_link_once(scope, (page, link), settings)).await
     }
 
     async fn change_public_link_once(
         &self,
         scope: &Scope,
-        page: PageId,
-        settings: PublicLinkSettings,
+        (page, link): (PageId, PublicLinkId),
+        settings: &PublicLinkSettings,
     ) -> Result<PublicLink, DbError> {
-        let mut tx = self.write_in(scope).await?;
-        tx.live_page(page, AccessLevel::Full).await?;
-        let link = good_link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
-        let changed = if (link.settings, link.kept_by.user_id) == (settings, scope.user_id()) {
-            link
-        } else {
-            let changed = take_over(&mut tx, page, settings, None).await?;
-            tx.audit(&WorkspaceAudit::PublicLinkChanged { page, settings })
-                .await?;
-            if link.settings.shows != settings.shows {
-                // The pages below are public now, or are not any more.
-                tx.tell_marks(&[(page, PublicReach::PageAndBelow)]).await?;
-            }
-            changed
-        };
+        let mut tx = managing(self, scope, page).await?;
+        let before = good_links(&mut tx, page, self.addresses).await?;
+        let was = one_of(&before, link)?;
+        if (&was.settings, was.kept_by.user_id) == (settings, scope.user_id()) {
+            let same = was.clone();
+            tx.commit().await?;
+            return Ok(same);
+        }
+        take_over(&mut tx, (page, link), settings).await?;
+        tx.audit(&WorkspaceAudit::PublicLinkChanged { page, settings })
+            .await?;
+        let now = links_of(&mut tx, page, self.addresses).await?;
+        // The pages below are public now, or are not any more, unless another link of the page says the same.
+        tx.tell_shown(page, shown_by(&before), shown_by(&now))
+            .await?;
+        let changed = one_of(&now, link)?.clone();
         tx.commit().await?;
         Ok(changed)
     }
 
-    /// Gives a public link another address, which holds the secret behind `secret`. The one before stops
+    /// Gives the public link that `address` was made for another address: that one. The one before stops
     /// working. The caller keeps the link from now on.
     ///
     /// # Errors
@@ -195,42 +215,91 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        secret: &SecretHash<PublicLinkSecret>,
+        address: &NewAddress,
     ) -> Result<PublicLink, DbError> {
         self.end_dead_links_of(scope.workspace_id()).await;
-        retry(|| self.renew_public_link_once(scope, page, secret)).await
+        retry(|| self.renew_public_link_once(scope, page, address)).await
     }
 
     async fn renew_public_link_once(
         &self,
         scope: &Scope,
         page: PageId,
-        secret: &SecretHash<PublicLinkSecret>,
+        address: &NewAddress,
     ) -> Result<PublicLink, DbError> {
-        let mut tx = self.write_in(scope).await?;
-        tx.live_page(page, AccessLevel::Full).await?;
-        let link = good_link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
-        let renewed = take_over(&mut tx, page, link.settings, Some(secret)).await?;
+        let mut tx = managing(self, scope, page).await?;
+        let link = address.link();
+        one_of(&good_links(&mut tx, page, self.addresses).await?, link)?;
+        address::replace(&mut tx, page, address).await?;
         tx.audit(&WorkspaceAudit::PublicLinkRenewed { page })
             .await?;
+        let renewed = one_of(&links_of(&mut tx, page, self.addresses).await?, link)?.clone();
         tx.commit().await?;
         Ok(renewed)
     }
 
-    /// Ends the public link of a page. Does nothing if it has none.
+    /// Ends one public link of a page, or all of them. Does nothing if there is none.
     ///
     /// # Errors
     ///
     /// [`Refusal::NO_PAGE`], [`Refusal::LEVEL_TOO_LOW`] below full access, and [`Refusal::PAGE_TRASHED`],
-    /// though a page in the trash has none. Otherwise fails if a query fails.
-    pub async fn revoke_public_link(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
-        retry(|| self.revoke_public_link_once(scope, page)).await
+    /// though a page in the trash has none. Refuses whoever is no person at a browser. Otherwise fails if a
+    /// query fails.
+    pub async fn revoke_public_links(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        which: LinksOfPage,
+    ) -> Result<(), DbError> {
+        retry(|| self.revoke_public_links_once(scope, page, which)).await
     }
 
-    async fn revoke_public_link_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
-        let mut tx = self.write_in(scope).await?;
-        tx.live_page(page, AccessLevel::Full).await?;
-        end(&mut tx, page).await?;
+    async fn revoke_public_links_once(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        which: LinksOfPage,
+    ) -> Result<(), DbError> {
+        let mut tx = managing(self, scope, page).await?;
+        let only = match which {
+            LinksOfPage::One(link) => Some(link.0),
+            LinksOfPage::All => None,
+        };
+        let ended: Vec<(Uuid, String)> = sqlx::query_as(
+            "DELETE FROM public_links
+              WHERE workspace_id = $1 AND page_id = $2 AND ($3::uuid IS NULL OR id = $3)
+          RETURNING page_id, shows",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(page.0)
+        .bind(only)
+        .fetch_all(tx.conn())
+        .await?;
+        log_ends(&mut tx, ended, LinkEnd::Withdrawn).await?;
         tx.commit().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_refusal_names_the_limit() {
+        let limit = PublicLinkSettings::MAX_PER_PAGE.to_string();
+        assert!(
+            TOO_MANY
+                .message
+                .contains(&format!("at most {limit} public"))
+        );
+    }
+
+    #[test]
+    fn only_full_access_manages_links() {
+        use AccessLevel::{Comment, Edit, Full, View};
+        assert_eq!(
+            [View, Comment, Edit, Full].map(manages),
+            [false, false, false, true]
+        );
     }
 }

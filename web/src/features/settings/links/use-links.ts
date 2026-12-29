@@ -50,21 +50,24 @@ export function usePublicLinks() {
 export interface NamedLink {
   id: PublicLinkId;
   page_id: PageId;
-  /** How the page is called in a sentence. */
+  /** How the link is called in a sentence, with its page: `the public link “Press” of “Plan”`. */
   called: string;
 }
 
-/** How the page of a link is called in a sentence. */
-export const calledOf = ({ page }: WorkspacePublicLink): string =>
-  page.kind === "page" && page.title !== "" ? `“${page.title}”` : "this page";
+/** How a link is called in a sentence: by its name, when it has one, and by its page. */
+export function calledOf({ page, link }: WorkspacePublicLink): string {
+  const of = page.kind === "page" && page.title !== "" ? `“${page.title}”` : "this page";
+  const { name } = link.settings;
+  return name === null ? `the public link of ${of}` : `the public link “${name}” of ${of}`;
+}
 
 const endRefusals = refusals(
   [
     "forbidden",
-    "Only somebody with full access to that page can end its link. Turning public links off ends all of them.",
+    "Only somebody with full access to that page can end a link of it. Turning public links off ends all of them.",
   ],
-  ["not_found", "That page is gone, or it is no longer shared with you."],
-  ["page_trashed", "That page is in the trash, and its link has ended with that."],
+  ["not_found", "That link has ended already, or its page is no longer shared with you."],
+  ["page_trashed", "That page is in the trash, and its links have ended with that."],
 );
 
 /**
@@ -84,10 +87,12 @@ function useAfter() {
 export function useEndLink() {
   const { id } = useWorkspace();
   return useChange({
-    send: ({ page_id }: NamedLink) =>
-      request(`DELETE ${W}/pages/{page_id}/public-link`, { path: { workspace_id: id, page_id } }),
+    send: ({ page_id, id: link_id }: NamedLink) =>
+      request(`DELETE ${W}/pages/{page_id}/public-links/{link_id}`, {
+        path: { workspace_id: id, page_id, link_id },
+      }),
     row: (link) => link.id,
-    notDone: (link) => `The public link of ${link.called} was not ended.`,
+    notDone: (link) => `Nothing ended ${link.called}: its address still works.`,
     known: () => endRefusals,
     settled: useAfter(),
   });

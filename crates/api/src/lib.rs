@@ -174,10 +174,11 @@ pub use previews::{
     LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
 };
 pub use public::{
-    CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicConsent, PublicContent,
-    PublicInline, PublicLink, PublicLinkPage, PublicLinkSettings, PublicLinksAllowed,
-    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
-    PublicTableCell, PublicTableRow, SetPublicLinks, WorkspacePublicLink, WorkspacePublicLinks,
+    CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
+    PublicInline, PublicLink, PublicLinkAddress, PublicLinkEnding, PublicLinkName, PublicLinkPage,
+    PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch, PublicMark, PublicPage,
+    PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow, SetPublicLinks,
+    ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
 };
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,

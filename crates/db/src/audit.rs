@@ -175,15 +175,21 @@ pub enum WorkspaceAudit<'a> {
         list: AccessListId,
         reason: &'a TakeoverReason,
     },
+    /// The lines about a link say what it shows and until when, and not its name: somebody with full access
+    /// to a page chose that, and the admins who read the log need not be able to open the page.
     PublicLinkCreated {
         page: PageId,
-        settings: PublicLinkSettings,
+        settings: &'a PublicLinkSettings,
     },
     PublicLinkChanged {
         page: PageId,
-        settings: PublicLinkSettings,
+        settings: &'a PublicLinkSettings,
     },
     PublicLinkRenewed {
+        page: PageId,
+    },
+    /// Somebody had the address of a link shown again.
+    PublicLinkAddressShown {
         page: PageId,
     },
     PublicLinkEnded {
@@ -234,7 +240,7 @@ impl LinkEnd {
 }
 
 /// `page_and_below, until 2027-01-31T23:00:00.000000Z`
-fn described(settings: PublicLinkSettings) -> String {
+fn described(settings: &PublicLinkSettings) -> String {
     let shows = settings.shows.as_str();
     let ends_at = settings
         .ends_at
@@ -458,6 +464,7 @@ impl WorkspaceAudit<'_> {
                 detailed(A::PublicLinkChanged, page.0, &described(settings))
             }
             Self::PublicLinkRenewed { page } => plain(A::PublicLinkRenewed, page.0),
+            Self::PublicLinkAddressShown { page } => plain(A::PublicLinkAddressShown, page.0),
             Self::PublicLinkEnded { page, why } => {
                 detailed(A::PublicLinkEnded, page.0, why.as_str())
             }

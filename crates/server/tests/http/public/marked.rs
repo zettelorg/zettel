@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{AccessLevel, Page, PageId, TokenScope, TreePage, WorkspacePublicLinks};
+use zettel_api::{Page, PageId, PublicLinkEnding, TokenScope, TreePage, WorkspacePublicLinks};
 
-use super::{Stage, page};
+use super::{Stage, links, page};
 use crate::mcp::{Assistant, Told};
 use crate::tenancy::{send, uri};
 
@@ -104,7 +104,7 @@ async fn the_list_of_links_says_what_the_admin_may_do_with_each_page() -> Result
     let stage = Stage::new().await?;
     let (a, public) = (&stage.world.a, &stage.public);
     let at = uri(a, "/public-links");
-    let mut levels = Vec::new();
+    let mut endings = Vec::new();
     for actor in [&a.owner, &a.admin] {
         let listed = send(&stage.app, actor, Method::GET, &at, Value::Null).await?;
         let listed: WorkspacePublicLinks = listed.json()?;
@@ -116,16 +116,22 @@ async fn the_list_of_links_says_what_the_admin_may_do_with_each_page() -> Result
         let open = pages
             .iter()
             .find(|page| page["page_id"] == json!(public.open));
-        let level = open.context("the page of the first link")?["level"].clone();
-        levels.push(serde_json::from_value::<AccessLevel>(level)?);
-        // The page that only the member can open has no level, like it has no name.
+        let ending = open.context("the page of the first link")?["ending"].clone();
+        endings.push(serde_json::from_value::<PublicLinkEnding>(ending)?);
+        // The page that only the member can open says nothing about that, like it has no name.
         let hidden = json!({ "kind": "hidden_page" });
         assert!(pages.contains(&hidden), "{pages:?}");
     }
     // Everybody may edit what is in that space, and its owner has full access.
-    assert_eq!(levels, [AccessLevel::Full, AccessLevel::Edit]);
-    let link = uri(a, &format!("{}/public-link", page(public.open)));
-    let refused = send(&stage.app, &a.admin, Method::DELETE, &link, Value::Null).await?;
-    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        endings,
+        [PublicLinkEnding::Allowed, PublicLinkEnding::TakesFullAccess]
+    );
+    for one in [None, Some((public.link, ""))] {
+        let link = links(a, public.open, one);
+        let refused = send(&stage.app, &a.admin, Method::DELETE, &link, Value::Null).await?;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    }
+    assert!(stage.visit("").await?.status.is_success());
     stage.db.close().await
 }

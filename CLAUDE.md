@@ -71,7 +71,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  be in the network of the server. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
+  (`Sealing`): the keys of those providers, and the addresses of public links. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
   until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
@@ -243,7 +244,9 @@ one transaction that commits: a second one would be told that it is done.
    listed in `NOT_BUILT`; the sweep fails on a listed route that answers, so take the line out when you write it.
    The case sends every query parameter that the document has, ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
-   that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
+   that was there. The one thing that a `read` leaves behind is the line in the audit log which says that the address of a
+   public link was shown again (`is_note_of_a_reading` in `sweep/effects.rs`). An answer with a secret in it is that of a POST, never of a GET:
+   the rule for other sites holds every POST by itself, and a link that somebody follows asks for none. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
    It asks for its answer plain, as gzip and as brotli in turn, as a browser does, and unpacks it (`Packing` in
    `tests/http/support.rs`): an answer that is a stream of its own has to stand a compression that reads it.
@@ -283,6 +286,17 @@ ends for good as soon as nobody with full access answers for it: a transaction t
 in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
 told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
 themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`).
+
+**A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
+the address sealed, so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
+not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the column `address_sealed` is in
+`crates/db/src/public/address.rs`, and a sealed address leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`) and writes
+the audit line in the same transaction, and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
+seals one and opens one. `crates/db/tests/db/public/sealed.rs` and `crates/server/src/address_exits_tests.rs` read the sources and have the list of each
+file that names any of this: a new one is a decision. A list, an export, a search, a log line and an error have no address. What a link is to the person
+who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once), `ShownAddress`, `PublicLinkEnding`. The most links of one page is
+`PublicLinkSettings::MAX_PER_PAGE`, counted under the lock of the workspace, and what a page shows to anybody is the most that any of its links shows
+(`crates/db/src/public/shown.rs`).
 
 ## UI
 

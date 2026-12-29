@@ -25,3 +25,10 @@ export function endOf(day: string): Timestamp | null {
   // "31 February" is a day in March to `Date`, and no day to anybody else.
   return written(end) === day ? timestamp(end) : null;
 }
+
+/**
+ * Whether the moment at which a link ends has come, by the clock of the person. The server ends
+ * such a link for good as soon as somebody asks for the list, so a row says this only until then.
+ */
+export const isOver = (ends_at: Timestamp | null): boolean =>
+  ends_at !== null && Date.parse(ends_at) <= Date.now();

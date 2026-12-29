@@ -4,15 +4,75 @@
 //! link on it or above it, and by where it is. Whatever changes that says so with the signal for pages that are to be
 //! read again ([`PageSet::Changed`] with the list that they keep), one for each access list. So it goes to whoever can
 //! read the page, which is whoever is told that it is public, and names it to nobody else.
+//!
+//! A page may have several links. What they show together is the most that one of them shows ([`shown_by`]), and
+//! only a change of that changes a mark: a second link that shows the same is told to nobody, and the end of one
+//! of two is not either.
 
 use std::collections::BTreeMap;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{AccessListId, PageId, PublicReach, WorkspaceId};
+use zettel_api::{AccessListId, PageId, PublicLink, PublicReach, WorkspaceId};
 
+use super::not_over;
 use crate::write::WorkspaceTx;
 use crate::{DbError, PageSet, WorkspaceSignal};
+
+/// What a link shows, by whether the pages below its page are among it.
+pub(super) fn reach_with(has_below: bool) -> PublicReach {
+    if has_below {
+        PublicReach::PageAndBelow
+    } else {
+        PublicReach::Page
+    }
+}
+
+/// What the links of one page show together: the most that one of them does, and `None` without a link.
+pub(super) fn shown_by(links: &[PublicLink]) -> Option<PublicReach> {
+    links.iter().map(|link| link.settings.shows).max()
+}
+
+/// The pages that show less now than before some of their links were taken away, each with what it showed
+/// before: what [`marks_changed`] is to be asked about. `ended` has what each link that is gone showed.
+///
+/// A link that was over already showed nothing any more. It is told like the others, because nobody was told
+/// when its date came.
+pub(super) async fn shown_less(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    ended: &[(PageId, PublicReach)],
+) -> Result<Vec<(PageId, PublicReach)>, DbError> {
+    let mut before: BTreeMap<PageId, PublicReach> = BTreeMap::new();
+    for (page, reach) in ended {
+        let most = before.entry(*page).or_insert(*reach);
+        *most = (*most).max(*reach);
+    }
+    if before.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pages: Vec<Uuid> = before.keys().map(|page| page.0).collect();
+    let left: Vec<(Uuid, bool)> = sqlx::query_as(concat!(
+        "SELECT l.page_id, bool_or(l.shows = 'page_and_below') FROM public_links l
+          WHERE l.workspace_id = $1 AND l.page_id = ANY($2) AND ",
+        not_over!("l"),
+        " GROUP BY l.page_id"
+    ))
+    .bind(workspace.0)
+    .bind(pages)
+    .fetch_all(&mut *conn)
+    .await?;
+    let still: BTreeMap<PageId, PublicReach> = left
+        .into_iter()
+        .map(|(page, has_below)| (PageId(page), reach_with(has_below)))
+        .collect();
+    let less = before.into_iter().filter_map(|(page, gone)| {
+        let now = still.get(&page).copied();
+        let was = now.map_or(gone, |now| now.max(gone));
+        (now != Some(was)).then_some((page, was))
+    });
+    Ok(less.collect())
+}
 
 /// What to announce when a link on each of these pages comes, goes, or shows more or less than before: the page
 /// itself, and with [`PublicReach::PageAndBelow`] the pages below it down to those that are restricted. Pages in the
@@ -69,6 +129,20 @@ pub(crate) async fn marks_changed(
 }
 
 impl WorkspaceTx {
+    /// Announces that the links of a page show something else together than `before`, if they do, to the readers
+    /// of every page that either of the two shows.
+    pub(super) async fn tell_shown(
+        &mut self,
+        page: PageId,
+        before: Option<PublicReach>,
+        now: Option<PublicReach>,
+    ) -> Result<(), DbError> {
+        match before.max(now) {
+            Some(most) if before != now => self.tell_marks(&[(page, most)]).await,
+            Some(_) | None => Ok(()),
+        }
+    }
+
     /// Announces what [`marks_changed`] says of these links, if the transaction is committed.
     pub(crate) async fn tell_marks(
         &mut self,

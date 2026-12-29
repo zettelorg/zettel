@@ -30,4 +30,6 @@ export const limits = {
   thread_comments: 100,
   page_threads: 2_000,
   quote_chars: 200,
+  public_links_per_page: 20,
+  public_link_name_chars: 100,
 } as const satisfies WireLimits;

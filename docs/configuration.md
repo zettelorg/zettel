@@ -821,20 +821,28 @@ Error: ZETTEL_EMBEDS="no" must be on or off, or true or false
 ## The assistant
 
 Server admins connect a provider of language models in the browser, under **Server admin**, then **Assistant**. [assistant.md](assistant.md) says how, and
-what leaves your server then. Here is only what the server needs to keep the key of such a provider.
+what leaves your server then. Here is what the server needs to keep the key of such a provider. The same key keeps the addresses of
+[public links](#pages-for-everybody), so that they can be copied again.
 
 ### `ZETTEL_SECRET_KEY`
 
-What the server seals the keys of providers with before it stores them. It is not in the database, so a copy of the database, such as a backup, gives nobody
-these keys.
+What the server seals two things with before it stores them: the keys of providers, and the address of each public link. It is not in the database, so a copy of
+the database, such as a backup, gives nobody these keys, and opens no page by a link.
 
-- **Default:** none. The server keeps no keys then. A provider that asks for none, such as a model on your own machine, works without it.
+- **Default:** none. The server keeps no keys then, and the address of a public link is shown once, when it is made. A provider that asks for no key, such as a model on your own machine, works without it.
 - **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
 - **Example:** `ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7`
 - **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
 
 With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
-[`zettel verify`](#zettel-verify) reads this variable too, and names each connection whose key does not open with it.
+Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only copying is over: a link
+that was made under another key, or under none, says in the share dialog that its address cannot be copied, and offers a new address, which ends the old one.
+[`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
+
+**Whoever has both the database and this key reads every page that has a public link**, as long as that link works, because the two together give its
+address. So keep them apart: the key in a secret of its own, never in a dump, and never beside the backups of the database. Without the key a dump has only the
+checksum, from which nobody gets an address. If a key may have got out together with a copy of the database, give each link a new address, or turn public
+links off for the workspace and on again, which ends all of its links for good.
 
 ```console
 ZETTEL_SECRET_KEY=hunter2
@@ -877,6 +885,13 @@ Whether a page can be shared with people who have no account, by a link that onl
 
 The admins of a workspace can turn them off for that workspace as well, which ends its links for good. How much people without an account can
 take, and how fast they have to take it, is in [limits.md](limits.md#pages-for-everybody).
+
+A page can have several links, [as many as this table says](#what-nobody-can-change), each with a name of its own, with what it shows (the page, or the page and those below it) and with the day on
+which it ends. So each reader, or each place where a link is written, can have one that is ended without the others. The share dialog of the page lists them,
+newest first, with when each was last opened. Only somebody with full access to the page, signed in in the browser, sees an address there: no admin of the
+workspace without that access, no API token, no AI client and not the assistant. With [`ZETTEL_SECRET_KEY`](#zettel_secret_key) an address can be copied
+again at any time, and each time is a line in the audit log of the workspace. Without it an address is shown once, when the link is made. The list of all links in
+the settings of a workspace has their names and pages, and never an address.
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
 `ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a
@@ -936,6 +951,7 @@ room a workspace has, are [settings in the database](#the-limits).
 | -------------------------------------------------------------------- | -------- |
 | Blocks on one page                                                   | 20,000   |
 | Files on one page                                                    | 2,000    |
+| Public links of one page                                             | 20       |
 | Connections at once, on the whole server                             | 800      |
 | Days until somebody who signed in with a password has to do so again | 180      |
 
@@ -1154,7 +1170,8 @@ If it says `nobody is connected under`, the old address is not written as it was
 ### `zettel verify`
 
 Opens every page and reads every file, and says what is damaged. With the [`ZETTEL_SECRET_KEY`](#zettel_secret_key) of the server it also tries to open the key of
-every connection to a provider of language models, and prints nothing of a key. It changes nothing, and people can go on working.
+every connection to a provider of language models and the address of every public link that is kept, and prints nothing of a key or an address. It changes
+nothing, and people can go on working.
 [backup.md](backup.md#is-everything-whole) says what to do with what it says.
 
 ```sh

@@ -14,6 +14,12 @@ fn restricted(w: &World) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// That link. The server keeps its address.
+fn link(w: &World) -> Vec<(&'static str, String)> {
+    let link = ("link_id", w.public.restricted_link.0.to_string());
+    restricted(w).into_iter().chain([link]).collect()
+}
+
 /// The first page of the link, and the way into its text.
 fn open(w: &World) -> Vec<(&'static str, String)> {
     vec![
@@ -25,7 +31,7 @@ fn open(w: &World) -> Vec<(&'static str, String)> {
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
-            op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/public-link",
+            op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/public-links",
             path: restricted,
             query: no_query,
             body: no_body,
@@ -33,28 +39,15 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::OK,
         },
         Case {
-            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link",
-            path: |w| {
-                vec![
-                    ("workspace_id", w.a.id.0.to_string()),
-                    ("page_id", w.pages.diary.0.to_string()),
-                ]
-            },
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links",
+            path: restricted,
             query: no_query,
-            body: |_| json!({ "shows": "page_and_below", "ends_at": null }),
+            body: |_| json!({ "name": "For the tax office", "shows": "page_and_below", "ends_at": null }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
         Case {
-            op: "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-link",
-            path: restricted,
-            query: no_query,
-            body: |_| json!({ "shows": "page", "ends_at": "2126-12-25T00:00:00.000000Z" }),
-            caller: Caller::Member,
-            success: StatusCode::OK,
-        },
-        Case {
-            op: "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-link",
+            op: "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links",
             path: restricted,
             query: no_query,
             body: no_body,
@@ -62,8 +55,32 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
-            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address",
-            path: restricted,
+            op: "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}",
+            path: link,
+            query: no_query,
+            body: |_| json!({ "name": null, "shows": "page", "ends_at": "2126-12-25T00:00:00.000000Z" }),
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}",
+            path: link,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address",
+            path: link,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read",
+            path: link,
             query: no_query,
             body: no_body,
             caller: Caller::Member,

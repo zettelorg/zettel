@@ -5,6 +5,8 @@ mod consent;
 mod ends;
 mod kept;
 mod lost;
+mod sealed;
+mod several;
 mod told;
 
 use anyhow::{Context as _, Result};
@@ -12,7 +14,7 @@ use zettel_api::{
     ApiErrorCode, PageId, PublicLink, PublicLinkId, PublicLinkSecret, PublicLinkSettings,
     PublicReach,
 };
-use zettel_db::public::Visitor;
+use zettel_db::public::{KeptAddress, LinkPlace, LinksOfPage, NewAddress, Visitor};
 use zettel_db::{Db, DbError, Scope, SecretHash};
 use zettel_test_support::TestDb;
 
@@ -20,25 +22,75 @@ use crate::support::refused_as;
 
 pub(super) type Hash = SecretHash<PublicLinkSecret>;
 
-/// With the pages below, and without an end.
+/// With the pages below, without a name and without an end.
 pub(super) const FOR_EVER: PublicLinkSettings = PublicLinkSettings {
+    name: None,
     shows: PublicReach::PageAndBelow,
     ends_at: None,
 };
 
-/// A secret that nobody else has.
-pub(super) fn secret() -> Hash {
+/// For the page alone.
+pub(super) const ALONE: PublicLinkSettings = PublicLinkSettings {
+    shows: PublicReach::Page,
+    ..FOR_EVER
+};
+
+/// An address that nobody else has for the link `link` of the workspace of `scope`, with `kept` of it, and what
+/// its visitors are found by.
+pub(super) fn address_with(
+    scope: &Scope,
+    link: PublicLinkId,
+    kept: KeptAddress,
+) -> (NewAddress, Hash) {
     let mut bytes = [0; 32];
     bytes[..16].copy_from_slice(PublicLinkId::generate().0.as_bytes());
-    SecretHash::of(&PublicLinkSecret::from_bytes(&bytes))
+    let hash = SecretHash::of(&PublicLinkSecret::from_bytes(&bytes));
+    let workspace = scope.workspace_id();
+    let place = LinkPlace { workspace, link };
+    (NewAddress::new(place, hash, kept), hash)
+}
+
+/// The same with nothing kept, as a server without a secret key makes it.
+pub(super) fn address(scope: &Scope, link: PublicLinkId) -> (NewAddress, Hash) {
+    address_with(scope, link, KeptAddress::ShownOnce)
+}
+
+/// An address for a link that is not there yet.
+pub(super) fn new_address(scope: &Scope) -> NewAddress {
+    address(scope, PublicLinkId::generate()).0
+}
+
+pub(super) async fn publish_as(
+    db: &Db,
+    scope: &Scope,
+    page: PageId,
+    settings: &PublicLinkSettings,
+) -> Result<(PublicLink, Hash)> {
+    let (address, hash) = address(scope, PublicLinkId::generate());
+    let link = db
+        .create_public_link(scope, page, settings, &address)
+        .await?;
+    Ok((link, hash))
 }
 
 pub(super) async fn publish(db: &Db, scope: &Scope, page: PageId) -> Result<(PublicLink, Hash)> {
-    let secret = secret();
-    let link = db
-        .create_public_link(scope, page, FOR_EVER, &secret)
-        .await?;
-    Ok((link, secret))
+    publish_as(db, scope, page, &FOR_EVER).await
+}
+
+/// Ends every link of a page.
+pub(super) async fn end_all(db: &Db, scope: &Scope, page: PageId) -> Result<(), DbError> {
+    db.revoke_public_links(scope, page, LinksOfPage::All).await
+}
+
+/// Ends one.
+pub(super) async fn end(
+    db: &Db,
+    scope: &Scope,
+    page: PageId,
+    link: &PublicLink,
+) -> Result<(), DbError> {
+    db.revoke_public_links(scope, page, LinksOfPage::One(link.id))
+        .await
 }
 
 /// Whoever opens a link; `None` if they are told that it is not valid.

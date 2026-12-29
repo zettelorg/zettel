@@ -20,6 +20,8 @@ export type WireLimits = {
   other_names: 10;
   page_blocks: 20000;
   page_threads: 2000;
+  public_link_name_chars: 100;
+  public_links_per_page: 20;
   quote_chars: 200;
   search_filters: 20;
   search_text_chars: 500;

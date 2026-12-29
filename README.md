@@ -22,7 +22,8 @@ hit. You only ever find what you may open.
 ![A misspelled word finds a recipe by its text, and three words find a birthday](docs/images/finding.gif)
 
 **Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. A public link
-lets anybody read one page without an account, with the pages below it if you want, until you end it. Several
+lets anybody read one page without an account, with the pages below it if you want, until you end it. A page can have
+several, one for each reader, and each is ended by itself. Several
 workspaces on one server know nothing of each other.
 
 ![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)

@@ -53,7 +53,8 @@ const STATE: &str = "SELECT json_build_object(
   'invites', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'page', page_id, 'level', level) ORDER BY id), '[]') FROM invites),
   'public_links', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
-      'page', page_id, 'shows', shows, 'kept_by', kept_by) ORDER BY id), '[]') FROM public_links),
+      'page', page_id, 'shows', shows, 'kept_by', kept_by, 'hash', encode(secret_sha256, 'hex'))
+      ORDER BY id), '[]') FROM public_links),
   'tokens', (SELECT coalesce(json_agg(json_build_object('id', id, 'user', user_id, 'space', space_id)
       ORDER BY id), '[]') FROM api_tokens),
   'sessions', (SELECT coalesce(json_agg(json_build_array(id, user_id) ORDER BY id), '[]') FROM sessions),

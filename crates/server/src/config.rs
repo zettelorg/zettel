@@ -10,13 +10,13 @@ use url::Url;
 use zettel_api::{PasswordSignIn, PublicLinksSwitch};
 use zettel_db::WorkspaceMakers;
 
-use crate::assistant::SecretKey;
 use crate::memory::Memory;
 use crate::previews::{self, LinkPreviews};
 use crate::redacted::Redacted;
 use crate::secret_setting::secret_setting;
 use crate::setting_names;
 use crate::sso::{SsoConfig, read_config};
+use crate::vault::SecretKey;
 
 /// Default listen address when `ZETTEL_BIND` is unset.
 const DEFAULT_BIND: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);

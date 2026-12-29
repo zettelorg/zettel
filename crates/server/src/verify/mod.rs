@@ -1,5 +1,5 @@
 //! Looks at everything that is stored, and proves that each page opens, that each file is what was sent, that each
-//! comment can be read, and that each key of a provider opens.
+//! comment can be read, and that each key of a provider and each address of a public link that is kept opens.
 //!
 //! It is what `zettel verify` does. It works beside a running server and on a restored backup, writes nothing,
 //! and has a few pages and one piece of a file in memory at a time, however many there are.
@@ -9,6 +9,7 @@
 //! One that has such blocks is then not read by its keys, which would end at the first of them, but block by
 //! block. Whatever other tables still know of what was in those blocks is named.
 
+mod addresses;
 mod comments;
 mod files;
 mod keys;
@@ -17,13 +18,13 @@ mod tables;
 
 use std::collections::HashSet;
 
-use zettel_api::{AiConnectionId, PageId, WorkspaceId};
+use zettel_api::{AiConnectionId, PageId, PublicLinkId, WorkspaceId};
 use zettel_db::body::Damage;
 use zettel_db::comments::DamagedComment;
 use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_db::{Db, DbError, Totals, Walk, is_unreadable};
 
-use crate::assistant::SecretKey;
+use crate::vault::SecretKey;
 
 /// How many rows are asked for at once.
 const PART: u32 = 500;
@@ -60,13 +61,20 @@ pub enum News {
     DamagedKey {
         connection: AiConnectionId,
     },
+    /// What is kept of the address of this public link does not open with the secret key of the server, or is
+    /// not the address by which the link is found. The link itself goes on working.
+    DamagedAddress {
+        link: PublicLinkId,
+        page: PageId,
+    },
     /// A thread of a page has no comment, or what is stored of it or of a comment cannot be read.
     DamagedComment(DamagedComment),
 }
 
-/// What became of the keys of connections to providers. They belong to no workspace.
+/// What became of things that are sealed with the secret key of the server: the keys of connections to
+/// providers, which belong to no workspace, and the addresses of public links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Keys {
+pub enum Sealed {
     /// None is stored.
     #[default]
     None,
@@ -79,7 +87,16 @@ pub enum Keys {
     },
 }
 
-impl Keys {
+impl Sealed {
+    /// What was found among `stored` sealed things, with the secret key or without.
+    fn found(stored: u64, damaged: Option<u64>) -> Self {
+        match damaged {
+            _ if stored == 0 => Self::None,
+            None => Self::NotLookedAt { stored },
+            Some(damaged) => Self::Looked { stored, damaged },
+        }
+    }
+
     fn damaged(self) -> u64 {
         match self {
             Self::None | Self::NotLookedAt { .. } => 0,
@@ -114,7 +131,9 @@ pub struct Verified {
     pub comments: u64,
     /// Threads and comments.
     pub damaged_comments: u64,
-    pub keys: Keys,
+    pub keys: Sealed,
+    /// The addresses of public links that are kept to be shown again.
+    pub addresses: Sealed,
 }
 
 impl Verified {
@@ -122,7 +141,7 @@ impl Verified {
     pub fn is_whole(&self) -> bool {
         let damaged = self.damaged_tables + self.damaged_pages + self.damaged_files;
         let damaged = damaged + self.damaged_comments;
-        self.disk == Disk::Sound && damaged + self.keys.damaged() == 0
+        self.disk == Disk::Sound && damaged + self.keys.damaged() + self.addresses.damaged() == 0
     }
 }
 
@@ -140,7 +159,8 @@ pub enum VerifyError {
 }
 
 /// Looks at every table, and at every page and every file of all workspaces, or of one. Says through `tell` what
-/// it finds. With the secret key of the server it also tries every key of a provider that is stored.
+/// it finds. With the secret key of the server it also tries every key of a provider that is stored, and every
+/// address of a public link.
 ///
 /// # Errors
 ///
@@ -172,6 +192,7 @@ pub async fn verify(
     look.at_files().await?;
     look.at_comments().await?;
     look.at_keys(secret_key).await?;
+    look.at_addresses(secret_key).await?;
     Ok(look.found)
 }
 

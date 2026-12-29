@@ -1,17 +1,20 @@
 //! Somebody without an account reads a page by its link: what they see while the family goes on writing, after the
-//! server was started again, and when links are turned off on it.
+//! server was started again, and when links are turned off on it. And what the people of the page have of the
+//! address of a link afterwards: it is theirs to read again on a server with a secret key, and nobody's without.
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, MarkdownBody, PageId, PagePublicLink, PublicContent,
-    PublicInline, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicPageList, PublicReach,
-    SecretUrl, StoredFile, WriteMarkdown, WrittenMarkdown,
+    ApiErrorCode, CreatedPublicLink, MarkdownBody, PageId, PagePublicLinks, PublicContent,
+    PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage,
+    PublicPageList, PublicReach, SecretUrl, ShownAddress, StoredFile, WriteMarkdown,
+    WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Member, Person, Server, Settings, Stage, refused, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
 
 const SETTINGS: PublicLinkSettings = PublicLinkSettings {
+    name: None,
     shows: PublicReach::PageAndBelow,
     ends_at: None,
 };
@@ -152,10 +155,155 @@ async fn a_link_outlives_the_server_and_rests_while_links_are_turned_off() -> Re
     let server = Settings::new(&db.url())?.start().await?;
     ensure!(opens(&server, &address).await?, "it is gone");
     let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
-    let found = owner.call("get_public_link", &[&pages.root]);
-    let found: PagePublicLink = found.get().await?;
-    let link = found.link.context("there is no link")?;
+    let found = owner.call("list_page_public_links", &[&pages.root]);
+    let found: PagePublicLinks = found.get().await?;
+    let link = found.links.first().context("there is no link")?;
     ensure!(link.opened >= 1, "nobody counted: {link:?}");
+    server.stop().await?;
+    db.close().await
+}
+
+/// Made up, and used by nothing else.
+const SECRET_KEY: &str = "4f8a1c6e0b3d59722ad6f09c3be81574c6a0d2f18e4b7953a1c6e0d4b8f2a735";
+const OTHER_KEY: &str = "b17e3a9c5d0f28461ce4a7b93f05d8621a4c7e0b39d5f1824e6a0c3b7d91f5e2";
+
+async fn make(member: &Member, page: PageId, shows: PublicReach) -> Result<CreatedPublicLink> {
+    let settings = PublicLinkSettings {
+        name: None,
+        shows,
+        ends_at: None,
+    };
+    let make = member.call("create_public_link", &[&page]).body(&settings);
+    Ok(make.get().await?)
+}
+
+/// What the server shows of the address of a link to somebody who asks for it again.
+async fn shown(member: &Member, page: PageId, link: &PublicLink) -> Result<ShownAddress> {
+    let ask = member.call("read_public_link_address", &[&page, &link.id]);
+    Ok(ask.get().await?)
+}
+
+/// A page gets two links. With a secret key the server keeps their addresses for whoever has full access to the
+/// page, through a restart. With another key or none it shows none again, and the links go on working.
+#[tokio::test]
+async fn an_address_is_kept_for_its_people_by_a_server_with_a_key_and_by_no_other() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let pages = PageWorld::create(&db, &world.a).await?;
+    let with_key = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", SECRET_KEY);
+    let server = with_key.clone().start().await?;
+    let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
+    let alone = make(&owner, pages.root, PublicReach::Page).await?;
+    let below = make(&owner, pages.root, PublicReach::PageAndBelow).await?;
+    ensure!(alone.link.address == PublicLinkAddress::Kept, "{alone:?}");
+
+    // Whoever has the first cannot read what only the second shows.
+    let visitor = Person::stranger(server.url())?;
+    let (first, second) = (secret(&alone.address)?, secret(&below.address)?);
+    let child = visitor.call("get_public_page", &[&first, &pages.child]);
+    let child = refused(child.get::<PublicPage>().await)?;
+    ensure!(child == ApiErrorCode::NotFound, "{child:?}");
+    let child = visitor.call("get_public_page", &[&second, &pages.child]);
+    child.get::<PublicPage>().await?;
+
+    // The address that the list gives is the one that opens the page, also after a restart.
+    server.stop().await?;
+    let server = with_key.clone().start().await?;
+    let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
+    let ShownAddress::Address { address } = shown(&owner, pages.root, &alone.link).await? else {
+        anyhow::bail!("it is not kept");
+    };
+    ensure!(address.expose() == alone.address.expose(), "another one");
+    ensure!(
+        opens(&server, &secret(&address)?).await?,
+        "it opens nothing"
+    );
+    // Not for somebody who can only edit the page, and the list of its links is not theirs either.
+    let member = Person::signed_in(server.url(), &world.a.member)?.member_of(world.a.id);
+    let asked = member.call("read_public_link_address", &[&pages.root, &alone.link.id]);
+    let asked = refused(asked.get::<ShownAddress>().await)?;
+    ensure!(asked == ApiErrorCode::Forbidden, "{asked:?}");
+
+    // The twenty-first link of a page is refused, and says what to do.
+    for _ in 2..20 {
+        make(&owner, pages.root, PublicReach::Page).await?;
+    }
+    let settings = &SETTINGS;
+    let more = owner
+        .call("create_public_link", &[&pages.root])
+        .body(settings);
+    let Err(CallError::Refused(more)) = more.get::<CreatedPublicLink>().await else {
+        anyhow::bail!("a page has more than twenty links");
+    };
+    ensure!(more.code == ApiErrorCode::Conflict, "{more:?}");
+    ensure!(more.message.contains("at most 20 public links"), "{more:?}");
+
+    // A new address: the old one opens nothing any more, and the new one is the one that is kept.
+    let renew = owner.call("renew_public_link", &[&pages.root, &alone.link.id]);
+    let renewed: CreatedPublicLink = renew.get().await?;
+    ensure!(
+        !opens(&server, &first).await?,
+        "the old address still works"
+    );
+    ensure!(opens(&server, &secret(&renewed.address)?).await?);
+    let again = shown(&owner, pages.root, &alone.link).await?;
+    ensure!(
+        matches!(&again, ShownAddress::Address { address } if address.expose() == renewed.address.expose()),
+        "not the new one"
+    );
+    let log = server.log();
+    for told in [&alone.address, &below.address, &renewed.address] {
+        ensure!(
+            !log.contains(secret(told)?.expose()),
+            "a secret is in the log"
+        );
+    }
+    server.stop().await?;
+    let ran = with_key.run(&["verify"]).await?;
+    let all_open = "Addresses of public links that are kept: 20. All of them open.\n";
+    ensure!(ran.code == 0 && ran.out.contains(all_open), "{ran:?}");
+
+    // A backup on a server with another key: every link works, no address is shown again, and `verify` says why.
+    let elsewhere = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", OTHER_KEY);
+    let server = elsewhere.clone().start().await?;
+    let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
+    ensure!(opens(&server, &second).await?, "the link is lost");
+    let unread = shown(&owner, pages.root, &below.link).await?;
+    ensure!(matches!(unread, ShownAddress::ShownOnce), "it was shown");
+    server.stop().await?;
+    let ran = elsewhere.run(&["verify"]).await?;
+    let one = format!(
+        "Public link {} of page {}: its address does not open.\n",
+        below.link.id.0, pages.root.0
+    );
+    ensure!(ran.code == 1 && ran.out.contains(&one), "{ran:?}");
+    let does_not = "Addresses of public links that are kept: 20. Do not open: 20.\n";
+    ensure!(ran.out.contains(does_not), "{ran:?}");
+    ensure!(
+        ran.out
+            .contains("make a new address for the link under Share on its page")
+    );
+
+    // Without a key the links work as well. One that is made there has an address that is shown once.
+    let without = Settings::new(&db.url())?;
+    let ran = without.run(&["verify"]).await?;
+    let not_looked_at = "Addresses of public links that are kept: 20. They are not looked at, because \
+                         ZETTEL_SECRET_KEY is not set here.";
+    ensure!(ran.code == 0 && ran.out.contains(not_looked_at), "{ran:?}");
+    let server = without.start().await?;
+    let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
+    ensure!(opens(&server, &second).await?, "the link is lost");
+    let listed: PagePublicLinks = owner
+        .call("list_page_public_links", &[&pages.root])
+        .get()
+        .await?;
+    let kept = |link: &PublicLink| link.address == PublicLinkAddress::Kept;
+    ensure!(!listed.links.iter().any(kept), "{listed:?}");
+    let once = make(&owner, pages.child, PublicReach::Page).await?;
+    ensure!(once.link.address == PublicLinkAddress::ShownOnce);
+    ensure!(opens(&server, &secret(&once.address)?).await?);
+    let asked = shown(&owner, pages.child, &once.link).await?;
+    ensure!(matches!(asked, ShownAddress::ShownOnce), "it was kept");
     server.stop().await?;
     db.close().await
 }

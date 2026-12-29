@@ -6,12 +6,12 @@ import type { PublicLinksAllowed } from "./PublicLinksAllowed";
 /**
  * How a page can be read without an account.
  */
-export type PagePublicLink = { allowed: PublicLinksAllowed, 
+export type PagePublicLinks = { allowed: PublicLinksAllowed, 
 /**
- * The page's own link; `null` if it has none.
+ * The page's own links, the newest first. There are 20 at most.
  */
-link: PublicLink | null, 
+links: Array<PublicLink>, 
 /**
- * The nearest first.
+ * The pages above whose links show this page too, the nearest first, each once.
  */
 above: Array<PublicAbove>, };

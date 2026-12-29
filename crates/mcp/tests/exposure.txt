@@ -105,11 +105,13 @@ fetch_preview                    Refused  change   no: RefusesTokens  -
 read_page                        Read     read     core               in a space
 write_page                       Write    change   core               in a space
 move_page                        Write    change   core               in a space
-get_public_link                  Refused  read     no: RefusesTokens  -
-change_public_link               Refused  share    no: RefusesTokens  -
+list_page_public_links           Refused  read     no: RefusesTokens  -
 create_public_link               Refused  share    no: RefusesTokens  -
+revoke_page_public_links         Refused  share    no: RefusesTokens  -
+change_public_link               Refused  share    no: RefusesTokens  -
 revoke_public_link               Refused  share    no: RefusesTokens  -
 renew_public_link                Refused  share    no: RefusesTokens  -
+read_public_link_address         Refused  read     no: RefusesTokens  -
 get_page_recovery                Read     read     listed             in a space
 restore_page                     Write    change   listed             in a space
 open_page_socket                 Read     read     no: Socket         in a space
