@@ -1,5 +1,6 @@
+import { fetched } from "@/lib/fetched-code";
+
 import { createRequest } from "./client";
-import { answerAgain } from "./done-before";
 import type { Ask } from "./find-again";
 import { ApiError } from "./errors";
 import { AnswerLost } from "./outcome";
@@ -53,6 +54,9 @@ export function holdSignIns(around: AroundSignIn): void {
 
 const ask: Ask = (route, input) => send(route, input);
 
+/** No page needs it to be shown: it is fetched when the server first says that a change was made before. */
+const doneBefore = fetched(() => import("./done-before"));
+
 /**
  * Sends a request once. If the server says that it has made the change before, for the same
  * request, this answers as the first time: see `done-before.ts`.
@@ -62,10 +66,12 @@ const sendOnce: typeof send = async (route, input, signal, options) => {
     return await send(route, input, signal, options);
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
-    const answer = await answerAgain(ask, route, input, error).catch(
-      // The change is there, and nobody can say now what it looks like.
-      (why: unknown) => new AnswerLost(why),
-    );
+    const answer = await doneBefore()
+      .then(({ answerAgain }) => answerAgain(ask, route, input, error))
+      .catch(
+        // The change is there, and nobody can say now what it looks like.
+        (why: unknown) => new AnswerLost(why),
+      );
     if (answer instanceof ApiError) throw answer;
     return answer;
   }
