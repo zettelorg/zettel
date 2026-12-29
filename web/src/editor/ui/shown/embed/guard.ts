@@ -25,6 +25,62 @@ export interface Guarded {
   giveBack: (last: HTMLElement | null) => void;
 }
 
+/** What the watch has seen of the reader since the frame was drawn. */
+interface Seen {
+  where: Reader;
+  /** The Tab key while it is down. Whether the page kept it for itself, as the text does, is asked later. */
+  tab: KeyboardEvent | null;
+  /** What of the page had the keyboard last, outside the room of the frame. */
+  last: HTMLElement | null;
+}
+
+const isIn = (room: HTMLElement, target: EventTarget | null) =>
+  target instanceof Node && room.contains(target);
+
+/** The window's own event, and not one of an element on its way down through the window. */
+const ofWindow = ({ target, currentTarget }: Event) => target === currentTarget;
+
+function put(seen: Seen, { shield }: Guarded, next: Reader): void {
+  seen.where = next;
+  shield.hidden = next === "inside";
+}
+
+/** Something of the page got the keyboard. */
+function focused(seen: Seen, parts: Guarded, target: EventTarget | null): void {
+  // The frame itself is looked at when the window loses the keyboard to it.
+  if (target === parts.frame) return;
+  seen.tab = null;
+  if (isIn(parts.room, target)) return;
+  if (target instanceof HTMLElement) seen.last = target;
+  put(seen, parts, "elsewhere");
+}
+
+function pressed(seen: Seen, parts: Guarded, target: EventTarget | null): void {
+  seen.tab = null;
+  if (!isIn(parts.room, target)) put(seen, parts, "elsewhere");
+}
+
+/**
+ * The page has the keyboard again without anything of it being named, as after a press beside
+ * everything. A window that comes back with the frame as it was is no such thing.
+ */
+function cameBack(seen: Seen, parts: Guarded, event: Event): void {
+  if (ofWindow(event) && document.activeElement !== parts.frame) put(seen, parts, "elsewhere");
+}
+
+/** The window lost the keyboard: to the frame, if the frame has it now. */
+function look(seen: Seen, parts: Guarded): void {
+  if (document.activeElement !== parts.frame) return;
+  const went = seen.where === "inside" || seen.tab?.defaultPrevented === false;
+  seen.tab = null;
+  if (went) {
+    put(seen, parts, "inside");
+    return;
+  }
+  parts.onTaken();
+  parts.giveBack(seen.last?.isConnected === true ? seen.last : null);
+}
+
 /**
  * Keeps what the reader types into the page from a frame of another site. A script in a frame can
  * take the keyboard whenever it likes once the reader has pressed anything in it, and in one
@@ -36,89 +92,38 @@ export interface Guarded {
  * The mouse over a frame says nothing: it rests there while somebody types. So a press on a player
  * by a reader who was elsewhere lands on the shield first, and the next one is the player's.
  */
-export function guard({ frame, room, shield, onTaken, giveBack }: Guarded): Guard {
-  let where: Reader = "elsewhere";
-  /** The Tab key while it is down, unless the page kept it for itself, as the text does. */
-  let tab: KeyboardEvent | null = null;
-  let last: HTMLElement | null = null;
-  const set = (next: Reader) => {
-    where = next;
-    shield.hidden = next === "inside";
-  };
-  const isOurs = (target: EventTarget | null) => target instanceof Node && room.contains(target);
-  /** The window's own event, and not one of an element on its way down through the window. */
-  const ofWindow = ({ target, currentTarget }: Event) => target === currentTarget;
+export function guard(parts: Guarded): Guard {
+  const seen: Seen = { where: "elsewhere", tab: null, last: null };
   const stop = new AbortController();
   const options = { signal: stop.signal, capture: true };
-
   const enter = () => {
-    set("inside");
-    room.focus({ preventScroll: true });
+    put(seen, parts, "inside");
+    parts.room.focus({ preventScroll: true });
   };
-  shield.addEventListener("click", enter, options);
-  document.addEventListener(
-    "focusin",
-    ({ target }) => {
-      // The frame itself is looked at when the window loses the keyboard to it.
-      if (target === frame) return;
-      tab = null;
-      if (isOurs(target)) return;
-      if (target instanceof HTMLElement) last = target;
-      set("elsewhere");
-    },
-    options,
-  );
-  document.addEventListener(
-    "pointerdown",
-    ({ target }) => {
-      tab = null;
-      if (!isOurs(target)) set("elsewhere");
-    },
-    options,
-  );
-  document.addEventListener(
-    "keydown",
-    (event) => {
-      tab = event.key === "Tab" ? event : null;
-    },
-    options,
-  );
-  document.addEventListener(
-    "keyup",
-    () => {
-      tab = null;
-    },
-    options,
-  );
-  // The page has the keyboard again without anything of it being named, as after a press beside
-  // everything. A window that comes back with the frame as it was is no such thing.
-  window.addEventListener(
-    "focus",
-    (event) => {
-      if (ofWindow(event) && document.activeElement !== frame) set("elsewhere");
-    },
-    options,
-  );
-  const look = () => {
-    if (stop.signal.aborted || document.activeElement !== frame) return;
-    const went = where === "inside" || tab?.defaultPrevented === false;
-    tab = null;
-    if (went) {
-      set("inside");
-      return;
-    }
-    onTaken();
-    giveBack(last?.isConnected === true ? last : null);
+  const lookNow = () => {
+    if (!stop.signal.aborted) look(seen, parts);
   };
+  const remember = (event: KeyboardEvent) => {
+    seen.tab = event.key === "Tab" ? event : null;
+  };
+  const forget = () => {
+    seen.tab = null;
+  };
+  parts.shield.addEventListener("click", enter, options);
+  document.addEventListener("focusin", ({ target }) => focused(seen, parts, target), options);
+  document.addEventListener("pointerdown", ({ target }) => pressed(seen, parts, target), options);
+  document.addEventListener("keydown", remember, options);
+  document.addEventListener("keyup", forget, options);
+  window.addEventListener("focus", (event) => cameBack(seen, parts, event), options);
   // The window loses the keyboard when a frame in it gets it. One browser names the frame only
   // after the event.
   window.addEventListener(
     "blur",
     (event) => {
-      if (ofWindow(event)) queueMicrotask(look);
+      if (ofWindow(event)) queueMicrotask(lookNow);
     },
     options,
   );
-  set(where);
+  put(seen, parts, seen.where);
   return { enter, stop: () => stop.abort() };
 }
