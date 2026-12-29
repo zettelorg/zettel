@@ -145,7 +145,17 @@ impl Settings {
     ///
     /// Fails if there is no such program.
     pub fn spawn(&self) -> Result<Server> {
-        let mut child = self.command()?.spawn()?;
+        self.begin(&[])
+    }
+
+    /// Starts `zettel` with these arguments and does not wait for its end: for a command that waits for
+    /// something, whose log is read meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no such program.
+    pub fn begin(&self, arguments: &[&str]) -> Result<Server> {
+        let mut child = self.command()?.args(arguments).spawn()?;
         Ok(Server {
             output: Output::of(&mut child)?,
             child,
