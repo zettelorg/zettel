@@ -2,7 +2,7 @@ import { type BrowserContext, expect, type Locator, type Page, test } from "@pla
 
 import { openWith, putBlocks } from "./blocks-html-page.ts";
 import { openAnother, openPage } from "./blocks-page.ts";
-import { elsewhere, settle, shows, VIDEO, VIDEO_FRAME } from "./embeds-page.ts";
+import { Others, shows, VIDEO, VIDEO_FRAME } from "./embeds-page.ts";
 
 /**
  * The keyboard of the reader, their history, and a player that wants both. The player is a page of
@@ -33,27 +33,32 @@ const GOES_BACK = `<!doctype html><title>A player</title><script>${TELLS}
 history.back();
 tell("<back>");</script>`;
 
-/** Answers for the site of the player with `body`, and keeps what the player says that it heard. */
-async function playerOf(context: BrowserContext, body: string): Promise<string[]> {
-  const heard: string[] = [];
-  await context.route(/^https:\/\//, (route) => {
-    const { pathname, search } = new URL(route.request().url());
-    if (pathname !== "/heard") return route.fulfill({ contentType: "text/html", body });
-    heard.push(decodeURIComponent(search.slice(1)));
-    return route.fulfill({ contentType: "text/plain", body: "" });
-  });
-  return heard;
-}
+/** Answers for every other site with `body`, and for what the player says that it heard with nothing. */
+const playerOf = (context: BrowserContext, body: string): Promise<Others> =>
+  Others.of(context, (url) => (url.pathname === "/heard" ? "" : body));
+
+/** What the player said that it heard, of the addresses that were asked for. */
+const heardOf = (asked: readonly string[]) =>
+  asked
+    .map((address) => new URL(address))
+    .filter((url) => url.pathname === "/heard")
+    .map((url) => decodeURIComponent(url.search.slice(1)));
 
 const keys = (heard: readonly string[]) => heard.filter((what) => what.length === 1).join("");
 const presses = (heard: readonly string[]) => heard.filter((what) => what === "<press>").length;
 
+/** The keys that the player has heard by now: whatever it said before this look has been seen. */
+async function keysHeard(page: Page, others: Others): Promise<string> {
+  await others.news(page);
+  return keys(heardOf(others.soFar));
+}
+
 /** A page with a line and a video that its reader has asked for, once the player is there. */
-async function shown(page: Page, heard: readonly string[]): Promise<Locator> {
+async function shown(page: Page, others: Others): Promise<Locator> {
   await openWith(page, [{ line: "above" }, { shows: "embed", href: VIDEO }]);
   const block = shows(page, "embed");
   await block.getByRole("button", { name: "Show the video" }).click();
-  await expect.poll(() => heard).toContain("<here>");
+  await expect.poll(() => heardOf(others.soFar)).toContain("<here>");
   return block;
 }
 
@@ -84,14 +89,14 @@ function theTextKeepsItsKeys(): void {
     context,
     browserName,
   }) => {
-    const heard = await playerOf(context, STEALER);
-    const block = await shown(page, heard);
+    const others = await playerOf(context, STEALER);
+    const block = await shown(page, others);
     await page.locator(".blk-text").first().click();
     const isClosed = TAKES_UNPRESSED[browserName] === true;
     if (isClosed) await expect(block.getByText(TOOK_KEYBOARD)).toBeVisible();
-    await expect(await typeAbove(page)).toHaveText("above secret");
-    await settle(page);
-    expect(keys(heard)).toBe("");
+    const line = await typeAbove(page);
+    expect(await keysHeard(page, others)).toBe("");
+    await expect(line).toHaveText("above secret");
     await expect(page.locator("iframe")).toHaveCount(isClosed ? 0 : 1);
   });
 
@@ -99,18 +104,18 @@ function theTextKeepsItsKeys(): void {
     page,
     context,
   }) => {
-    const heard = await playerOf(context, STEALER);
-    const block = await shown(page, heard);
+    const others = await playerOf(context, STEALER);
+    const block = await shown(page, others);
     // The press that asked for the player put the reader into it: this one is the player's.
     await pressOn(page, block);
-    await expect.poll(() => presses(heard)).toBe(1);
+    await expect.poll(() => presses(heardOf(others.soFar))).toBe(1);
     await page.locator(".blk-text").first().click();
     await expect(block.getByText(TOOK_KEYBOARD)).toBeVisible();
     await expect(page.locator("iframe")).toHaveCount(0);
     // The keyboard is where the reader put it, without another press.
-    await expect(await typeAbove(page)).toHaveText("above secret");
-    await settle(page);
-    expect(keys(heard)).toBe("");
+    const line = await typeAbove(page);
+    expect(await keysHeard(page, others)).toBe("");
+    await expect(line).toHaveText("above secret");
     await expect(block.getByRole("button", { name: "Show the video" })).toBeVisible();
   });
 }
@@ -120,26 +125,28 @@ function theReaderGoesIn(): void {
     page,
     context,
   }) => {
-    const heard = await playerOf(context, LISTENER);
-    const block = await shown(page, heard);
+    const others = await playerOf(context, LISTENER);
+    const heard = () => heardOf(others.soFar);
+    const block = await shown(page, others);
     await pressOn(page, block);
-    await expect.poll(() => presses(heard)).toBe(1);
+    await expect.poll(() => presses(heard())).toBe(1);
     await page.locator(".blk-text").first().click();
     await expect(await typeAbove(page)).toHaveText("above secret");
     // The first press says that they mean the player, and the player gets the ones after it.
     await pressOn(page, block);
     await expect(block.getByRole("group", { name: /^YouTube/ })).toBeFocused();
-    expect(presses(heard)).toBe(1);
+    await others.news(page);
+    expect(presses(heard())).toBe(1);
     await pressOn(page, block);
-    await expect.poll(() => presses(heard)).toBe(2);
+    await expect.poll(() => presses(heard())).toBe(2);
     await page.keyboard.type("k");
-    await expect.poll(() => keys(heard)).toBe("k");
+    await expect.poll(() => keys(heard())).toBe("k");
     // From the menu of the block the Tab key leads into the player, and it stays.
     await page.locator(".blk-text").first().click();
     await block.getByRole("button", { name: "YouTube actions" }).focus();
     await page.keyboard.press("Tab");
     await page.keyboard.type("j");
-    await expect.poll(() => keys(heard)).toBe("kj");
+    await expect.poll(() => keys(heard())).toBe("kj");
     await expect(page.locator("iframe")).toHaveCount(1);
     await expect(page.locator(".blk-text").first()).toHaveText("above secret");
   });
@@ -163,7 +170,7 @@ function theHistory(): void {
     context,
     browserName,
   }) => {
-    const heard = await playerOf(context, GOES_BACK);
+    const others = await playerOf(context, GOES_BACK);
     await openPage(page);
     await page.keyboard.type("the page before");
     const before = page.url();
@@ -172,7 +179,7 @@ function theHistory(): void {
     const address = page.url();
     expect(address).not.toBe(before);
     await shows(page, "embed").getByRole("button", { name: "Show the video" }).click();
-    await expect.poll(() => heard).toContain("<back>");
+    await expect.poll(() => heardOf(others.soFar)).toContain("<back>");
     if (GOES[browserName] === "back") {
       await expect(page).toHaveURL(before);
       // The reader's own step forward leads to the page again, where the player has to be asked for anew.
@@ -181,7 +188,9 @@ function theHistory(): void {
       const again = shows(page, "embed").getByRole("button", { name: "Show the video" });
       await expect(again).toBeVisible();
     } else {
-      await settle(page);
+      // A step back in the app asks no server for anything, so the address is all there is to see:
+      // the player said that it took the step, and what the browser did since has been seen.
+      await others.news(page);
       expect(page.url()).toBe(address);
     }
   });
@@ -192,17 +201,17 @@ function thePress(): void {
     page,
     context,
   }) => {
-    const asked = elsewhere(page);
-    const heard = await playerOf(context, LISTENER);
-    await shown(page, heard);
+    const others = await playerOf(context, LISTENER);
+    await shown(page, others);
+    const pages = (asked: readonly string[]) => asked.filter((url) => !url.includes("/heard?"));
+    expect(pages((await others.news(page)).others)).toEqual([VIDEO_FRAME]);
     // Somebody else, or a program, writes another video into the same block.
     const other = "https://www.youtube.com/watch?v=bbbbbbbbbbb";
     await putBlocks(page, [{ line: "above" }, { shows: "embed", href: other }]);
     const again = shows(page, "embed").getByRole("button", { name: "Show the video" });
     await expect(again).toBeVisible();
     await expect(page.locator("iframe")).toHaveCount(0);
-    await settle(page);
-    expect(asked().filter((url) => !url.includes("/heard?"))).toEqual([VIDEO_FRAME]);
+    expect(pages((await others.news(page)).others)).toEqual([]);
   });
 }
 

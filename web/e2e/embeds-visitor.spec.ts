@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 import { openPage } from "./blocks-page.ts";
-import { DESCRIPTION, settle, Site, TITLE, VIDEO } from "./embeds-page.ts";
+import { DESCRIPTION, Others, Site, TITLE, VIDEO } from "./embeds-page.ts";
 import { P, path, visitor, write } from "./public-links-page.ts";
-import { call, ORIGIN, pathOf, read } from "./support/app.ts";
+import { call, pathOf, read } from "./support/app.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";
 import { pageIdOf } from "./support/pages.ts";
 
@@ -37,11 +37,8 @@ test("a visitor has the card that the server had already, an embed as its link, 
     await page.goto("/w/family/settings/links");
     await expect(page.getByRole("heading", { name: "Public links" })).toBeVisible();
 
-    const { page: theirs, asked } = await visitor(browser);
-    const sent: string[] = [];
-    theirs.on("request", (request) => {
-      if (request.method() !== "GET") sent.push(`${request.method()} ${request.url()}`);
-    });
+    const { page: theirs } = await visitor(browser);
+    const others = await Others.of(theirs.context());
     await theirs.goto(pathOf(read(made.body, "address")));
     const text = theirs.getByRole("main");
     // A visitor reads what is settled, which a page that is open becomes a moment after it was written.
@@ -64,11 +61,9 @@ test("a visitor has the card that the server had already, an embed as its link, 
     await expect(theirs.locator("iframe")).toHaveCount(0);
     await expect(theirs.getByRole("button", { name: /^Show the|preview/i })).toHaveCount(0);
     await expectAccessibleAtEverySize(theirs);
-    await settle(theirs);
+    // The visitor's browser asked this server alone and sent it nothing: it cannot have had anything fetched.
+    expect(await others.news(theirs)).toEqual({ others: [], changes: [] });
     expect(theirs.frames()).toHaveLength(1);
-    // The visitor's browser asked this server alone, changed nothing, and the server fetched nothing for it.
-    expect(asked.filter((url) => !url.startsWith(`${ORIGIN}/`))).toEqual([]);
-    expect(sent).toEqual([]);
     expect(site.paths).toEqual(["/trip", "/coast.png"]);
     await theirs.context().close();
   } finally {

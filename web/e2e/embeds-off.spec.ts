@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { openWith } from "./blocks-html-page.ts";
 import { blocks, menu, paste } from "./blocks-page.ts";
-import { elsewhere, settle, shows, VIDEO } from "./embeds-page.ts";
+import { Others, shows, VIDEO } from "./embeds-page.ts";
 import { fetchAs } from "./support/app.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";
 
@@ -10,8 +10,9 @@ import { expectAccessibleAtEverySize } from "./support/axe.ts";
 
 test("an embed is its link where the server shows none, says so, and is offered nowhere", async ({
   page,
+  context,
 }) => {
-  const asked = elsewhere(page);
+  const others = await Others.of(context);
   await openWith(page, [{ shows: "embed", href: VIDEO }, { line: "" }]);
   const block = shows(page, "embed");
   await expect(block.getByText("Embeds are turned off on this server.")).toBeVisible();
@@ -41,6 +42,7 @@ test("an embed is its link where the server shows none, says so, and is offered 
   const policy = answer.headers()["content-security-policy"] ?? "";
   expect(policy).toContain("frame-src");
   expect(policy).not.toMatch(/youtube|vimeo|openstreetmap|loom|spotify/);
-  await settle(page);
-  expect(asked()).toEqual([]);
+  // The policy lets the page show no frame of another site, so a request is all that it could make.
+  expect((await others.news(page, "request")).others).toEqual([]);
+  expect(page.frames()).toHaveLength(1);
 });

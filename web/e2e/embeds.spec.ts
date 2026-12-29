@@ -6,13 +6,12 @@ import { ana, Line } from "./coedit-page.ts";
 import {
   card,
   DESCRIPTION,
-  elsewhere,
   expectOwnPicture,
   MAP,
-  settle,
+  Others,
+  players,
   shows,
   Site,
-  standIn,
   TITLE,
   VIDEO,
   VIDEO_FRAME,
@@ -27,6 +26,10 @@ import { expectAccessible, expectAccessibleAtEverySize } from "./support/axe.ts"
 
 const OWN_FILE = /^\/api\/workspaces\/[^/]+\/pages\/[^/]+\/files\/[^/?]+\?disposition=inline$/;
 
+/** What a page sent to have the server fetch something. */
+const fetches = (changes: readonly string[]) =>
+  changes.filter((sent) => sent.endsWith("/link-previews"));
+
 /** Makes the link with the caret a preview, as a person does: with the button under it. */
 async function showAsPreview(page: Parameters<typeof openPage>[0]): Promise<void> {
   const bar = page.getByRole("toolbar", { name: "Link" });
@@ -35,10 +38,11 @@ async function showAsPreview(page: Parameters<typeof openPage>[0]): Promise<void
 
 test("a link alone on its line becomes a card with what the server found, and the browser asks no other site", async ({
   page,
+  context,
 }) => {
   const site = await Site.open();
   try {
-    const asked = elsewhere(page);
+    const others = await Others.of(context);
     await openPage(page);
     const address = `${site.address}/trip`;
     await paste(page, "", address);
@@ -59,28 +63,36 @@ test("a link alone on its line becomes a card with what the server found, and th
     // page and its picture alone: not for the script or the picture that the page names besides.
     await expectOwnPicture(block, OWN_FILE);
     expect(site.paths).toEqual(["/trip", "/coast.png"]);
-    // It was the server that asked, both times, and no browser.
+    // It was the server that asked, both times, and no browser. The page asked the server once.
     expect(site.heard.map(({ by }) => by)).toEqual(["Zettel link preview", "Zettel link preview"]);
+    const first = await others.news(page);
+    expect(first.others).toEqual([]);
+    expect(fetches(first.changes)).toHaveLength(1);
     await expectAccessibleAtEverySize(page);
 
-    // Whoever opens the page later has the card from this server, and nothing is fetched again.
+    // Whoever opens the page later has the card from this server: the page asks no other site, and
+    // does not have the server fetch anything again.
     await page.reload();
     await expect(card(shows(page, "link_preview")).getByText(TITLE)).toBeVisible({
       timeout: 20_000,
     });
     await expectOwnPicture(shows(page, "link_preview"), OWN_FILE);
-    await settle(page);
+    const again = await others.news(page);
+    expect(again.others).toEqual([]);
+    expect(fetches(again.changes)).toEqual([]);
     expect(site.paths).toEqual(["/trip", "/coast.png"]);
-    expect(asked()).toEqual([]);
   } finally {
     site.close();
   }
 });
 
-test("a preview that could not be fetched says so, and is still the link", async ({ page }) => {
+test("a preview that could not be fetched says so, and is still the link", async ({
+  page,
+  context,
+}) => {
   const site = await Site.open();
   try {
-    const asked = elsewhere(page);
+    const others = await Others.of(context);
     await openPage(page);
     const address = `${site.address}/broken`;
     await paste(page, "", address);
@@ -95,7 +107,7 @@ test("a preview that could not be fetched says so, and is still the link", async
     await expect(block.getByRole("button", { name: "Try again" })).toBeVisible();
     await expectAccessible(page);
     expect(site.paths).toContain("/broken");
-    expect(asked()).toEqual([]);
+    expect((await others.news(page)).others).toEqual([]);
   } finally {
     site.close();
   }
@@ -105,8 +117,7 @@ test("nothing of the other site is loaded until the reader asks, and then the on
   page,
   context,
 }) => {
-  const asked = elsewhere(page);
-  await standIn(context);
+  const others = await Others.of(context, players());
   await openWith(page, [
     { line: "above" },
     { shows: "embed", href: VIDEO },
@@ -126,9 +137,8 @@ test("nothing of the other site is loaded until the reader asks, and then the on
   await expect(page.getByText("This link cannot be shown here as an embed.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Show the/ })).toHaveCount(2);
   await expectAccessibleAtEverySize(page);
-  await settle(page);
+  expect((await others.news(page)).others).toEqual([]);
   expect(page.frames()).toHaveLength(1);
-  expect(asked()).toEqual([]);
 
   // By the keyboard: the block is chosen from the text, and Ctrl and Enter leads into it.
   await page.locator(".blk-text").first().click();
@@ -136,11 +146,11 @@ test("nothing of the other site is loaded until the reader asks, and then the on
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(ask).toBeFocused();
-  expect(asked()).toEqual([]);
+  expect((await others.news(page)).others).toEqual([]);
   await page.keyboard.press("Enter");
   const frame = video.locator("iframe");
   await expect(frame.contentFrame().locator("#at")).toHaveText("/embed/aqz-KE-bpKQ");
-  expect(asked()).toEqual([VIDEO_FRAME]);
+  expect((await others.news(page)).others).toEqual([VIDEO_FRAME]);
   await expect(frame).toHaveAttribute("src", VIDEO_FRAME);
   await expect(frame).toHaveAttribute(
     "sandbox",
@@ -186,9 +196,10 @@ test("nothing of the other site is loaded until the reader asks, and then the on
       .first()
       .getByRole("button", { name: /^Show the/ }),
   ).toBeVisible({ timeout: 20_000 });
-  await settle(page);
+  // The one that was asked for before the page was opened again, and nothing since.
+  expect((await others.news(page)).others).toEqual([VIDEO_FRAME]);
   await expect(page.locator("iframe")).toHaveCount(0);
-  expect(asked()).toEqual([VIDEO_FRAME, VIDEO_FRAME]);
+  expect(page.frames()).toHaveLength(1);
 });
 
 test("the words of a link stay under what shows it, and are the link again", async ({ page }) => {
@@ -209,7 +220,7 @@ test("the words of a link stay under what shows it, and are the link again", asy
 });
 
 test("a copy of an embed asks its reader anew", async ({ page, context }) => {
-  await standIn(context);
+  const others = await Others.of(context, players());
   await openWith(page, [{ line: "above" }, { shows: "embed", href: VIDEO }]);
   const all = shows(page, "embed");
   await all.first().getByRole("button", { name: "Show the video" }).click();
@@ -221,6 +232,7 @@ test("a copy of an embed asks its reader anew", async ({ page, context }) => {
   await expect(all).toHaveCount(2);
   await expect(page.locator("iframe")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Show the video" })).toHaveCount(1);
+  expect((await others.news(page)).others).toEqual([VIDEO_FRAME]);
 });
 
 test("two people who turn one line into a preview at once leave one block, and each reader asks for a player alone", async ({
@@ -230,13 +242,12 @@ test("two people who turn one line into a preview at once leave one block, and e
 }) => {
   const site = await Site.open();
   try {
-    await standIn(context);
+    await Others.of(context, players());
     await openWith(page, [{ shows: "embed", href: VIDEO }, { line: "" }]);
     // Ana in another browser, whose connection to the text the test can break.
     const other = await newPerson(browser);
     const line = await Line.to(other);
-    await standIn(other.context());
-    const asked = elsewhere(other);
+    const others = await Others.of(other.context(), players());
     await signIn(other, ana);
     await other.goto(page.url());
     await expect(shows(other, "embed")).toHaveCount(1, { timeout: 20_000 });
@@ -278,7 +289,7 @@ test("two people who turn one line into a preview at once leave one block, and e
     await expect(
       shows(other, "embed").getByRole("button", { name: "Show the video" }),
     ).toBeVisible();
-    expect(asked()).toEqual([]);
+    expect((await others.news(other)).others).toEqual([]);
     await other.context().close();
   } finally {
     site.close();
