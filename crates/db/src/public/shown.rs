@@ -1,5 +1,20 @@
 //! What a public link shows, as the beginning of a statement.
 
+/// Whether the link `$link` has not come to its date. One that has opens nothing and marks nothing, also while
+/// its row is still there.
+macro_rules! not_over {
+    ($link:literal) => {
+        concat!(
+            "(",
+            $link,
+            ".ends_at IS NULL OR ",
+            $link,
+            ".ends_at > now())"
+        )
+    };
+}
+pub(crate) use not_over;
+
 /// `WITH … good AS (…)`: the links of the workspace `$1` that somebody answers for now, of those that `$2` keeps.
 /// `$3` is full access and `$4` `NULL`, as `as_person` binds them.
 ///
@@ -18,8 +33,9 @@ macro_rules! good_links_cte {
                  JOIN users u ON u.id = l.kept_by AND u.disabled_at IS NULL
                  JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id AND p.trashed_at IS NULL
                  JOIN readable r ON r.id = p.access_list_id AND r.level = 40
-                WHERE l.workspace_id = $1 AND l.kept_by = $2 AND (l.ends_at IS NULL OR l.ends_at > now())
-             )"
+                WHERE l.workspace_id = $1 AND l.kept_by = $2 AND ",
+            $crate::public::not_over!("l"),
+            ")"
         )
     };
 }
@@ -82,8 +98,11 @@ macro_rules! shown_cte {
 }
 pub(super) use shown_cte;
 
-/// `above AS (…), public AS (…)`: the public links that show the live page `$page` of the workspace `$1`, as
-/// `(page_id, distance, has_below)`, for the people of the workspace. For after a `WITH RECURSIVE`.
+/// `above AS (…), public AS (…)`: the pages whose public links show the live page `$page` of the workspace `$1`,
+/// as `(page_id, distance, has_below)`, for the people of the workspace. For after a `WITH RECURSIVE`.
+///
+/// A page is there once, however many links it has: `has_below` is whether one of those that show `$page` shows
+/// what is below their page.
 ///
 /// It says nothing about who asks, and names pages that they may not open. `$page` may be a column of the statement
 /// around it, such as `p.id`: nothing in here is called `p`.
@@ -101,10 +120,11 @@ macro_rules! shows_page_cte {
                 WHERE NOT EXISTS (SELECT 1 FROM access_lists l
                                    WHERE l.workspace_id = $1 AND l.page_id = above.id AND l.inherits_from IS NULL)
              ), public AS (
-               SELECT l.page_id, above.distance, l.shows = 'page_and_below' AS has_below FROM above
+               SELECT l.page_id, above.distance, bool_or(l.shows = 'page_and_below') AS has_below FROM above
                  JOIN public_links l ON l.workspace_id = $1 AND l.page_id = above.id
-                WHERE (above.distance = 0 OR l.shows = 'page_and_below')
-                  AND (l.ends_at IS NULL OR l.ends_at > now())
+                WHERE (above.distance = 0 OR l.shows = 'page_and_below') AND ",
+            $crate::public::not_over!("l"),
+            " GROUP BY l.page_id, above.distance
              )"
         )
     };

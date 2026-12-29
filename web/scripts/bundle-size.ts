@@ -1,5 +1,5 @@
 /** Caps in bytes, compressed as `check-bundle.ts` says, a kB being 1000. They only go down. */
-const INITIAL_CAP = 167_000;
+const INITIAL_CAP = 165_000;
 const CHUNK_CAP = 60_000;
 /** By the name of the chunk in the manifest. Only a chunk that no first page needs belongs here. */
 const LARGER_CHUNKS = new Map([["editor", 215_000]]);

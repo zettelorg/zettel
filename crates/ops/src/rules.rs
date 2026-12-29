@@ -116,6 +116,7 @@ pub(crate) fn alone(operation: &Operation, is_core: bool, schemas: &Schemas) -> 
     broken.extend(token_of_a_change(operation));
     broken.extend(in_space(operation));
     broken.extend(secret(operation, schemas));
+    broken.extend(secret_of_a_get(operation, schemas));
     broken.extend((is_core && operation.tool != Exposure::Core).then_some(Broken::Core));
     broken
 }
@@ -189,6 +190,16 @@ fn secret(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
     let answer = answered(&operation.answer).filter(|_| is_tool)?;
     let secret = schemas.secret_in(answer)?;
     Some(Broken::Secret(secret.to_string()))
+}
+
+/// A link on another site leads to a GET, with the cookie of whoever follows it, and the answer is in their
+/// browser. So what has a secret in its answer is asked for by another method: the rule for other sites holds
+/// each of those by itself. It sees a secret only where the answer is JSON or events with a type for secrets in
+/// it (`wire_secret!`): not one in a plain string, in bytes, in a header or in the place of a redirect.
+fn secret_of_a_get(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
+    let answer = answered(&operation.answer).filter(|_| operation.method == Method::Get)?;
+    let secret = schemas.secret_in(answer)?;
+    Some(Broken::SecretOfGet(secret.to_string()))
 }
 
 fn answered(answer: &Answer) -> Option<&SchemaRef> {

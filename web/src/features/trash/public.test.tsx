@@ -28,7 +28,7 @@ const was = (placement: Placement): MockHandlers => ({
     path.page_id === roadmap
       ? aPage({ id: roadmap, title: "Roadmap", placement: { at: "root" } })
       : inTrash(placement),
-  [`GET ${P}/public-link`]: () => ({ allowed: "yes", link: aPublicLink(), above: [] }),
+  [`GET ${P}/public-links`]: () => ({ allowed: "yes", links: [aPublicLink()], above: [] }),
 });
 const belowRoadmap = was({ at: "child", parent_id: roadmap });
 
@@ -73,7 +73,7 @@ describe("restoring a page to where a public link shows it", () => {
     const question = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });
     expect(question).toHaveTextContent("Anybody with the link of a page above it will be able");
     // Nobody was asked about the links of a page that has no name here.
-    expect(api.calls(`GET ${P}/public-link`)).toHaveLength(0);
+    expect(api.calls(`GET ${P}/public-links`)).toHaveLength(0);
   });
 
   it("leaves the page in the trash when the person says no", async () => {

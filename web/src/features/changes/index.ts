@@ -15,4 +15,4 @@ export {
   type Refusals,
   type RefusalsAbout,
 } from "./refusals";
-export { inviteId, tokenId, useRemake } from "./remake";
+export { inviteId, publicLinkId, tokenId, useRemake } from "./remake";

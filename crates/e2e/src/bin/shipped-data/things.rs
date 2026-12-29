@@ -6,9 +6,9 @@ use zettel_api::{
     AiAgreementInput, AiChoice, AiConnection, AiConnectionInput, AiKeyChange, AiProvider, AiReach,
     AiSettingsInput, AiStanding, BlockColor, ChangeKey, Comment, CommentInput, CreatedPublicLink,
     FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview, LinkPreviewList,
-    LinkPreviewState, NewPage, NewTag, NewThread, Page, PageId, PageOrder, PublicLinkSecret,
-    PublicLinkSettings, PublicPage, PublicReach, StartImport, StoredFile, Tag, Thread,
-    ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
+    LinkPreviewState, NewPage, NewTag, NewThread, Page, PageId, PageOrder, PublicLinkAddress,
+    PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, StartImport, StoredFile, Tag,
+    Thread, ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::words;
@@ -74,9 +74,12 @@ async fn talk(member: &Member, guest: &Member, page: PageId) -> Result<()> {
     Ok(())
 }
 
-/// The owner makes a link to the plan, and somebody without an account reads it once.
+/// The owner makes a link to the plan, and somebody without an account reads it once. `rest.rs` gives that link a
+/// secret that the test knows, so nothing is kept of its address. A second link of the page has a name, and its
+/// address stays as the server sealed it.
 async fn publish(stage: &Stage, owner: &Member, page: PageId) -> Result<()> {
     let settings = PublicLinkSettings {
+        name: None,
         shows: PublicReach::PageAndBelow,
         ends_at: None,
     };
@@ -88,6 +91,14 @@ async fn publish(stage: &Stage, owner: &Member, page: PageId) -> Result<()> {
     let visitor = Person::stranger(stage.server.url())?;
     let open = visitor.call("open_public_link", &[&secret]);
     open.get::<PublicPage>().await?;
+    let kept = PublicLinkSettings {
+        name: Some(typed(shipped::KEPT_LINK)?),
+        shows: PublicReach::Page,
+        ends_at: None,
+    };
+    let keep = owner.call("create_public_link", &[&page]).body(&kept);
+    let kept: CreatedPublicLink = keep.get().await?;
+    ensure!(kept.link.address == PublicLinkAddress::Kept, "{kept:?}");
     Ok(())
 }
 
