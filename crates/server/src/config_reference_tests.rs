@@ -27,6 +27,10 @@ const DOCKERFILE: &str = include_str!("../../../Dockerfile");
 #[path = "ways_out_tests.rs"]
 mod ways_out;
 
+/// And for the list of who reads the address of a public link that is kept.
+#[path = "address_exits_tests.rs"]
+mod address_exits;
+
 const DATABASE: (&str, &str) = ("DATABASE_URL", "postgres://zettel:hunter2@db/zettel");
 
 /// Everything that has to be there with a sign-in provider.
@@ -437,6 +441,10 @@ fn what_nobody_can_change_is_as_it_is_written_down() {
     for (what, number) in [
         ("Blocks on one page", WIRE_LIMITS.page_blocks.to_string()),
         ("Files on one page", MOST_ON_A_PAGE.to_string()),
+        (
+            "Public links of one page",
+            WIRE_LIMITS.public_links_per_page.to_string(),
+        ),
         ("Connections at once", connections::TOTAL.to_string()),
         ("Days until", days.to_string()),
     ] {

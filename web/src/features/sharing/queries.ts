@@ -1,7 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
-import { ASKED_AHEAD_MS, pageQuery, publicLinkQuery } from "@/api/page";
+import { ASKED_AHEAD_MS, pageQuery, publicLinksQuery } from "@/api/page";
 import { request } from "@/api/request";
 import type { PageId, SpaceId, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -44,9 +44,9 @@ export const guestInvitesQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
     staleTime,
   });
 
-/** The public link of a page, asked for again while its dialog is open, like the lists. */
-export const openLinkQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
-  queryOptions({ ...publicLinkQuery(workspace_id, page_id), ...whileOpen });
+/** The public links of a page, asked for again while its dialog is open, like the lists. */
+export const openLinksQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
+  queryOptions({ ...publicLinksQuery(workspace_id, page_id), ...whileOpen });
 
 export const membersQuery = (workspace_id: WorkspaceId) =>
   queryOptions({

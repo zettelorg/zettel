@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { PagePublicLink } from "@/api/types";
+import type { PagePublicLinks } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
@@ -20,7 +20,7 @@ vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
 const page = (n: number) => testId("PageId", n);
 const moves = `POST ${P}/{page_id}/move`;
 
-const linked: PagePublicLink = { allowed: "yes", link: aPublicLink(), above: [] };
+const linked: PagePublicLinks = { allowed: "yes", links: [aPublicLink()], above: [] };
 
 // Engineering: Plan (1, public) > Budget (2, public); Notes (4). Private: Diary (5).
 const family = [
@@ -41,7 +41,7 @@ const asking = (needs: readonly ("access" | "public")[]): MockHandlers => ({
     }
     return aPage(aChild(4, 1, { title: "Notes", is_public: true }));
   },
-  [`GET ${P}/{page_id}/public-link`]: () => linked,
+  [`GET ${P}/{page_id}/public-links`]: () => linked,
 });
 
 async function moveTo(
@@ -67,9 +67,9 @@ describe("the page whose link will show a page", () => {
   });
 
   it("is a page above the place otherwise, as far as the reader may know it", () => {
-    const above = (one: PagePublicLink["above"][number]): PagePublicLink => ({
+    const above = (one: PagePublicLinks["above"][number]): PagePublicLinks => ({
       ...linked,
-      link: null,
+      links: [],
       above: [one],
     });
     expect(linkedFrom(above({ kind: "page", page_id: page(9), title: "Roadmap" }), "Plan")).toBe(
@@ -79,14 +79,21 @@ describe("the page whose link will show a page", () => {
   });
 
   it("is the page above when the link of the place shows that page alone", () => {
-    const alone = aPublicLink({ settings: { shows: "page", ends_at: null } });
+    const alone = aPublicLink({ settings: { name: null, shows: "page", ends_at: null } });
     const roadmap = { kind: "page", page_id: page(9), title: "Roadmap" } as const;
     // What comes below Plan is shown by the link of Roadmap: the one of Plan does not reach it.
-    expect(linkedFrom({ allowed: "yes", link: alone, above: [roadmap] }, "Plan")).toBe("“Roadmap”");
+    const only = (above: PagePublicLinks["above"]): PagePublicLinks => ({
+      allowed: "yes",
+      links: [alone],
+      above,
+    });
+    expect(linkedFrom(only([roadmap]), "Plan")).toBe("“Roadmap”");
     expect(linkedFrom({ ...linked, above: [roadmap] }, "Plan")).toBe("“Plan”");
-    expect(
-      linkedFrom({ allowed: "yes", link: alone, above: [{ kind: "hidden_page" }] }, "Plan"),
-    ).toBe("a page above it");
+    // One link of several that shows what is below the place is enough.
+    expect(linkedFrom({ ...only([roadmap]), links: [alone, aPublicLink()] }, "Plan")).toBe(
+      "“Plan”",
+    );
+    expect(linkedFrom(only([{ kind: "hidden_page" }]), "Plan")).toBe("a page above it");
   });
 
   it("has no name while nothing is known, and for a page without a title", () => {
@@ -129,14 +136,14 @@ describe("a move that puts a page where a public link shows it", () => {
       pages: family,
       more: {
         ...asking(["public"]),
-        [`GET ${P}/{page_id}/public-link`]: async () => {
+        [`GET ${P}/{page_id}/public-links`]: async () => {
           await answer.promise;
           return linked;
         },
       },
     });
     await moveTo(user, "Notes", "Plan");
-    await waitFor(() => expect(api.calls(`GET ${P}/{page_id}/public-link`)).toHaveLength(1));
+    await waitFor(() => expect(api.calls(`GET ${P}/{page_id}/public-links`)).toHaveLength(1));
     // No question with "a page above it" that turns into another one under the reader.
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     answer.resolve();
@@ -145,10 +152,10 @@ describe("a move that puts a page where a public link shows it", () => {
   });
 
   it("asks anew whose link it is, whatever an older answer said", async () => {
-    let asked: PagePublicLink = { allowed: "yes", link: null, above: [] };
+    let asked: PagePublicLinks = { allowed: "yes", links: [], above: [] };
     const { user } = await openTree({
       pages: family,
-      more: { ...asking(["public"]), [`GET ${P}/{page_id}/public-link`]: () => asked },
+      more: { ...asking(["public"]), [`GET ${P}/{page_id}/public-links`]: () => asked },
     });
     await moveTo(user, "Notes", "Plan");
     const first = await screen.findByRole("alertdialog", { name: QUESTION });
@@ -207,7 +214,7 @@ describe("a move that puts a page where a public link shows it", () => {
       pages: family,
       more: {
         ...asking(["public"]),
-        [`GET ${P}/{page_id}/public-link`]: () => apiFailure("forbidden"),
+        [`GET ${P}/{page_id}/public-links`]: () => apiFailure("forbidden"),
       },
     });
     await moveTo(user, "Notes", "Plan");

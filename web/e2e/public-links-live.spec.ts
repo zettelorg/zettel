@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { call, claim, expectFits, newPerson, pathOf, read, signIn, whoAmI } from "./support/app.ts";
+import { call, claim, expectFits, newPerson, read, signIn, whoAmI } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import {
   heading,
@@ -13,12 +13,28 @@ import {
   teamSpace,
   withoutReload,
 } from "./support/pages.ts";
-import { badge, P, path, publicPart, title, toggle, visitor, write } from "./public-links-page.ts";
+import {
+  badge,
+  link,
+  linkAction,
+  linkRow,
+  makeLink,
+  newLink,
+  P,
+  path,
+  publicPart,
+  type Reach,
+  shownOnce,
+  title,
+  visitor,
+  write,
+} from "./public-links-page.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const bob = { name: "Bob", email: "bob@example.org", password: "correct horse battery" };
 const gus = { name: "Gus", email: "gus@example.org", password: "correct horse battery" };
 const dan = { name: "Dan", email: "dan@example.org", password: "correct horse battery" };
+const eva = { name: "Eva", email: "eva@example.org", password: "correct horse battery" };
 
 // Each test goes on where the last one ended, so after a failure the rest would say nothing.
 test.describe.configure({ mode: "serial" });
@@ -26,28 +42,19 @@ test.describe.configure({ mode: "serial" });
 /** What the tests learn on the way and need later. They run in order, on one server. */
 const known = { plan: "", budget: "", address: "" };
 
-type Reach = "page" | "page_and_below";
-
-/** Makes a link by the API, and answers with its address. */
-async function link(page: Page, page_id: string, shows: Reach): Promise<string> {
-  const made = await call(page, `POST ${P}/public-link`, {
-    path: await path(page, page_id),
-    body: { shows, ends_at: null },
-  });
-  expect(made.status, JSON.stringify(made.body)).toBe(201);
-  return pathOf(read(made.body, "address"));
-}
-
+/** Has the one link of a page, which is called "Press", show something else. */
 async function shows(page: Page, page_id: string, reach: Reach): Promise<void> {
-  const changed = await call(page, `PUT ${P}/public-link`, {
-    path: await path(page, page_id),
-    body: { shows: reach, ends_at: null },
+  const on = await path(page, page_id);
+  const listed = await call(page, `GET ${P}/public-links`, { path: on });
+  const changed = await call(page, `PUT ${P}/public-links/{link_id}`, {
+    path: { ...on, link_id: read(listed.body, "links", "0", "id") },
+    body: { name: "Press", shows: reach, ends_at: null },
   });
   expect(changed.status, JSON.stringify(changed.body)).toBe(200);
 }
 
 /** Shares a page with one person by name. */
-async function share(admin: Page, page_id: string, other: Page, level: "view" | "edit") {
+async function share(admin: Page, page_id: string, other: Page, level: "view" | "edit" | "full") {
   const shared = await call(admin, `PUT ${P}/access`, {
     path: await path(admin, page_id),
     body: {
@@ -80,10 +87,9 @@ test("1. whoever has a page open sees that it becomes public and stops being pub
   await page.goto(pageAddress(known.plan));
   await expect(heading(page, "Plan")).toBeVisible();
   const part = await publicPart(page, "Plan");
-  await toggle(part).click();
-  const once = page.getByRole("dialog", { name: "Copy the public link" });
-  await once.getByRole("button", { name: "I have copied it" }).click();
-  await expect(toggle(part)).toBeChecked();
+  await makeLink(page, part, "Press");
+  await shownOnce(page).getByRole("button", { name: "I have copied it" }).click();
+  await expect(linkRow(part, "Press")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(badge(page)).toBeVisible();
   await expect(row(page, "Plan")).toHaveAccessibleDescription("Public");
@@ -103,12 +109,13 @@ test("1. whoever has a page open sees that it becomes public and stops being pub
 
   // Ana ends it, and both marks go.
   const again = await publicPart(page, "Plan");
-  await toggle(again).click();
+  await linkAction(page, again, "the link “Press”", "End link…");
   await page
-    .getByRole("alertdialog", { name: "End the public link of “Plan”?" })
+    .getByRole("alertdialog", { name: "End the link “Press” of “Plan”?" })
     .getByRole("button", { name: "End link" })
     .click();
-  await expect(toggle(again)).not.toBeChecked();
+  await expect(again.getByRole("listitem")).toHaveCount(0);
+  await expect(newLink(again)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(badge(page)).toHaveCount(0);
   await expect(badge(bobs)).toHaveCount(0);
@@ -134,7 +141,7 @@ test("2. on a phone somebody without a Share button reads the word, and nothing 
   await expect(badge(guests)).toHaveCount(0);
 
   // A guest who can open the page is told like everybody else who can.
-  known.address = await link(page, known.plan, "page_and_below");
+  known.address = (await link(page, known.plan, "page_and_below")).address;
   await expect(badge(guests)).toBeVisible();
   const [name, mark] = await Promise.all([
     guests
@@ -228,26 +235,30 @@ test("5. the list in the settings offers an admin no ending that the server woul
   expect(restricted.status).toBe(204);
   const dans = await join(page, browser, dan, "admin");
   await share(page, wishes, dans, "edit");
-  await link(page, wishes, "page");
+  const { id: link_id } = await link(page, wishes, "page");
   const recipes = await makePage(dans, "Recipes", { in: "space", space_id: await ownSpace(dans) });
   await link(dans, recipes, "page");
 
   await dans.goto("/w/family/settings/links");
   await expect(heading(dans, "Public links")).toBeVisible();
   const theirs = dans.getByRole("row", { name: /^Wishes/ });
-  await expect(theirs).toContainText("Somebody with full access to the page can end it.");
+  await expect(theirs).toContainText("Somebody with full access to the page can end this link.");
   await expect(theirs.getByRole("button")).toHaveCount(0);
   // A page of their own is theirs to end.
   const own = dans.getByRole("row", { name: /^Recipes/ });
-  await expect(
-    own.getByRole("button", { name: "Actions for the link of “Recipes”" }),
-  ).toBeVisible();
+  const actions = "Actions for the public link without a name of “Recipes”";
+  await expect(own.getByRole("button", { name: actions })).toBeVisible();
   await expect(own).not.toContainText("Somebody with full access");
   await expectFits(dans);
   await expectAccessible(dans);
   // The server refuses what the list does not offer.
-  const refused = await call(dans, `DELETE ${P}/public-link`, { path: await path(dans, wishes) });
+  const theirOwn = { ...(await path(dans, wishes)), link_id };
+  const refused = await call(dans, `DELETE ${P}/public-links/{link_id}`, { path: theirOwn });
   expect(refused.status).toBe(403);
+  // Nor is its address theirs to have, as an admin without full access to the page.
+  const read = `POST ${P}/public-links/{link_id}/address/read` as const;
+  const address = await call(dans, read, { path: theirOwn });
+  expect(address.status).toBe(403);
   await dans.context().close();
 });
 
@@ -261,8 +272,8 @@ test("6. the address of a new link stays on the screen, unasked, while the addre
   // there, and by then the dialog with the address of the link is open.
   await page.goto(pageAddress(letters));
   await expect(heading(page, "Letters")).toBeVisible();
-  await toggle(await publicPart(page, "Letters")).click();
-  const once = page.getByRole("dialog", { name: "Copy the public link" });
+  await makeLink(page, await publicPart(page, "Letters"), "");
+  const once = shownOnce(page);
   await expect(once).toBeVisible();
   await expect(page).toHaveURL(/\/p\/letters-[0-9a-f]{32}$/);
 
@@ -281,6 +292,39 @@ test("6. the address of a new link stays on the screen, unasked, while the addre
   await expect(once).toBeHidden();
   const part = page
     .getByRole("dialog", { name: "Share “Letters to Lisbon”" })
-    .getByRole("region", { name: "Public link" });
-  await expect(toggle(part)).toBeChecked();
+    .getByRole("region", { name: "Public links" });
+  await expect(part.getByRole("listitem")).toHaveCount(1);
+});
+
+test("7. somebody else with full access takes a link over, and it shows what was last decided about it", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  const minutes = await makePage(page, "Minutes", general);
+  const { id: link_id } = await link(page, minutes, "page_and_below", "Board");
+  const evas = await join(page, browser, eva, "member");
+  await share(page, minutes, evas, "full");
+  await evas.goto(pageAddress(minutes));
+  await expect(heading(evas, "Minutes")).toBeVisible();
+  const part = await publicPart(evas, "Minutes");
+  await expect(linkRow(part, "Board")).toContainText("Kept by Ana.");
+
+  // Ana decides meanwhile that the pages below are not for everybody. Eva's row may say so or not yet.
+  const on = await path(page, minutes);
+  const narrowed = await call(page, `PUT ${P}/public-links/{link_id}`, {
+    path: { ...on, link_id },
+    body: { name: "Board", shows: "page", ends_at: null },
+  });
+  expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
+  const sent = evas.waitForRequest((request) => request.url().endsWith("/keeper"));
+  await linkAction(evas, part, "the link “Board”", "Keep it yourself");
+  // The click names the link and says nothing else about it, so it cannot widen it again.
+  expect((await sent).postData()).toBeNull();
+  await expect(linkRow(part, "Board")).toContainText("Kept by you.");
+  const now = await call(page, `GET ${P}/public-links`, { path: on });
+  expect(read(now.body, "links", "0", "settings", "shows")).toBe("page");
+  expect(read(now.body, "links", "0", "kept_by", "display_name")).toBe("Eva");
+  await evas.context().close();
 });

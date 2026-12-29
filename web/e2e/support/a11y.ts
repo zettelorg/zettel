@@ -158,9 +158,9 @@ async function publish(
     body: { mode: "replace", markdown, expected: null },
   });
   expect(written.status, JSON.stringify(written.body)).toBe(200);
-  const link = await call(page, `POST ${W}/pages/{page_id}/public-link`, {
+  const link = await call(page, `POST ${W}/pages/{page_id}/public-links`, {
     path: { ...path, page_id: plan },
-    body: { shows: "page_and_below", ends_at: null },
+    body: { name: "Press", shows: "page_and_below", ends_at: null },
   });
   expect(link.status, JSON.stringify(link.body)).toBe(201);
   return pathOf(read(link.body, "address"));

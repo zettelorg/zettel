@@ -48,9 +48,9 @@ async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()
     stage.until_read(page, 3).await?;
     let asked = stage.internet.requests().len();
 
-    let link = format!("/pages/{}/public-link", page.0);
+    let link = format!("/pages/{}/public-links", page.0);
     let link = uri(&stage.world.a, &link);
-    let settings = json!({ "shows": "page", "ends_at": null });
+    let settings = json!({ "name": null, "shows": "page", "ends_at": null });
     let owner = &stage.world.a.owner;
     let made = send(&stage.app, owner, Method::POST, &link, settings).await?;
     ensure!(made.status == StatusCode::CREATED, "{made:?}");

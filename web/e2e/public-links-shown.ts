@@ -9,8 +9,8 @@ import {
   STILL,
   type Written,
 } from "./blocks-html-page.ts";
-import { P, path, visitor, write } from "./public-links-page.ts";
-import { call, ORIGIN, pathOf, read, whoAmI } from "./support/app.ts";
+import { link, visitor, write } from "./public-links-page.ts";
+import { ORIGIN, whoAmI } from "./support/app.ts";
 import { pageIdOf } from "./support/pages.ts";
 import { Sink } from "./support/sink.ts";
 
@@ -30,15 +30,11 @@ export const picture = (page: Page) => page.getByRole("button", { name: /Show it
 
 /** Gives the page that the member has open a public link, and answers with its address. */
 async function share(page: Page): Promise<string> {
-  const made = await call(page, `POST ${P}/public-link`, {
-    path: await path(page, pageIdOf(page)),
-    body: { shows: "page", ends_at: null },
-  });
-  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  const { address } = await link(page, pageIdOf(page), "page");
   // The member leaves the page, so nobody has it open.
   await page.goto("/w/family/settings/links");
   await expect(page.getByRole("heading", { name: "Public links" })).toBeVisible();
-  return pathOf(read(made.body, "address"));
+  return address;
 }
 
 /** Somebody without an account opens the link, once the page says `seen`. */

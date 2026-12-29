@@ -217,9 +217,9 @@ describe("ending a restriction", () => {
     /** The server of a page below "Roadmap", which has a public link: it wants a yes to that. */
     const belowPublic = (more: MockHandlers = {}): MockHandlers => ({
       ...underRoadmap,
-      [`GET ${P}/public-link`]: ({ path }) => ({
+      [`GET ${P}/public-links`]: ({ path }) => ({
         allowed: "yes",
-        link: path.page_id === roadmap ? aPublicLink() : null,
+        links: path.page_id === roadmap ? [aPublicLink()] : [],
         above: [],
       }),
       ...more,

@@ -2,11 +2,10 @@
  * Every type that crosses the HTTP boundary, and what each route takes (`ApiRoutes`), re-exported
  * from the files `mise run gen` makes out of the Rust code.
  *
- * This barrel is the only module allowed to import from `./generated/` (an
- * eslint rule enforces it), and `types.test.ts` fails if a generated type is
- * missing here. Never declare a type for API JSON by hand: change the Rust type
- * and regenerate. The barrel lives outside `generated/` because the generator
- * owns that directory and deletes anything it did not write.
+ * This barrel is the only module allowed to import from `./generated/` (an eslint rule enforces
+ * it), and `types.test.ts` fails if a generated type is missing here. Never declare a type for API
+ * JSON by hand: change the Rust type and regenerate. The barrel lives outside `generated/` because
+ * the generator owns that directory and deletes anything it did not write.
  */
 export type { AcceptInvite } from "./generated/AcceptInvite";
 export type { AccessChangeConsent } from "./generated/AccessChangeConsent";
@@ -247,14 +246,17 @@ export type { ProviderKey } from "./generated/ProviderKey";
 export type { ProviderLink } from "./generated/ProviderLink";
 export type { ProviderName } from "./generated/ProviderName";
 export type { CreatedPublicLink } from "./generated/CreatedPublicLink";
-export type { PagePublicLink } from "./generated/PagePublicLink";
+export type { PagePublicLinks } from "./generated/PagePublicLinks";
 export type { PublicAbove } from "./generated/PublicAbove";
 export type { PublicBlock } from "./generated/PublicBlock";
 export type { PublicConsent } from "./generated/PublicConsent";
 export type { PublicContent } from "./generated/PublicContent";
 export type { PublicInline } from "./generated/PublicInline";
 export type { PublicLink } from "./generated/PublicLink";
+export type { PublicLinkAddress } from "./generated/PublicLinkAddress";
+export type { PublicLinkEnding } from "./generated/PublicLinkEnding";
 export type { PublicLinkId } from "./generated/PublicLinkId";
+export type { PublicLinkName } from "./generated/PublicLinkName";
 export type { PublicLinkPage } from "./generated/PublicLinkPage";
 export type { PublicLinkPreview } from "./generated/PublicLinkPreview";
 export type { PublicLinkSecret } from "./generated/PublicLinkSecret";
@@ -269,6 +271,7 @@ export type { PublicReach } from "./generated/PublicReach";
 export type { PublicTableCell } from "./generated/PublicTableCell";
 export type { PublicTableRow } from "./generated/PublicTableRow";
 export type { SetPublicLinks } from "./generated/SetPublicLinks";
+export type { ShownAddress } from "./generated/ShownAddress";
 export type { SetThreadState } from "./generated/SetThreadState";
 export type { WorkspacePublicLink } from "./generated/WorkspacePublicLink";
 export type { WorkspacePublicLinks } from "./generated/WorkspacePublicLinks";

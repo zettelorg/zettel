@@ -24,7 +24,7 @@ use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Committed, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
-use zettel_server::{AppState, Collab, Config, Cpu, Haste, Memory, Search};
+use zettel_server::{AppState, Collab, Config, Cpu, Haste, Memory, Search, SecretKey};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -92,15 +92,31 @@ struct Rooms {
     _lock: ServerLock,
 }
 
+/// The setup of the servers of these tests: that of [`Config::for_tests`] with a secret key, as the documentation
+/// asks every server to have one. So they keep the addresses of public links. A test of a server without one
+/// says so with [`App::with_config`].
+pub(crate) fn config() -> Config {
+    let key = SecretKey::parse("ZETTEL_SECRET_KEY", &"5e".repeat(32));
+    Config {
+        secret_key: key.ok(),
+        ..Config::for_tests()
+    }
+}
+
+#[test]
+fn the_servers_of_these_tests_have_a_secret_key() {
+    assert!(config().secret_key.is_some());
+}
+
 impl App {
     pub(crate) fn new(db: &TestDb) -> Self {
-        Self::with_config(db, Config::for_tests())
+        Self::with_config(db, config())
     }
 
     /// One of several that have their search indexes in common.
     pub(crate) fn with_search(db: &TestDb, search: &Search) -> Self {
         let db = Db::from_pool(db.pool().clone());
-        let state = AppState::new(db, Config::for_tests());
+        let state = AppState::new(db, config());
         Self::with_state(state.with_search(search.clone()))
     }
 
@@ -133,7 +149,7 @@ impl App {
             Memory::from_mib(1024),
         );
         let search = Search::in_memory(db.clone(), cpu);
-        let state = AppState::new(db, Config::for_tests());
+        let state = AppState::new(db, config());
         let state = state.with_collab(collab).with_search(search);
         let app = Self::with_state(state.clone());
         let rooms = Rooms { state, _lock: lock };
@@ -166,14 +182,14 @@ impl App {
             waiting: 0,
         };
         let db = Db::from_pool(db.pool().clone());
-        let state = AppState::new(db, Config::for_tests());
+        let state = AppState::new(db, config());
         Self::with_state(state.with_hasher(PasswordHasher::new(no_room)))
     }
 
     /// One in which every request comes from an AI client, as the server passes one on.
     pub(crate) fn for_ai_clients(db: &TestDb) -> Self {
         let db = Db::from_pool(db.pool().clone());
-        let app = Self::with_state(AppState::new(db, Config::for_tests()));
+        let app = Self::with_state(AppState::new(db, config()));
         Self {
             router: app.router.layer(Extension(Channel::Mcp)),
             ..app
@@ -184,7 +200,7 @@ impl App {
     /// its own.
     pub(crate) async fn apart(db: &TestDb) -> Result<Self> {
         let db = zettel_db::connect_to_change(&db.url()).await?;
-        Ok(Self::with_state(AppState::new(db, Config::for_tests())))
+        Ok(Self::with_state(AppState::new(db, config())))
     }
 
     /// Waits for what this one writes after its answers, such as when a session was last used, and gives
@@ -210,7 +226,7 @@ impl App {
         let proxy = IpAddr::from([10, 0, 0, 1]);
         let config = Config {
             trusted_proxies: vec![proxy.into()],
-            ..Config::for_tests()
+            ..config()
         };
         let app = Self::with_config(db, config);
         let peer = ConnectInfo(SocketAddr::new(proxy, 443));
@@ -222,7 +238,7 @@ impl App {
 
     /// One whose database never answers.
     pub(crate) fn without_database() -> Result<Self> {
-        Self::without_database_but(Config::for_tests())
+        Self::without_database_but(config())
     }
 
     /// The same, with settings of its own.
