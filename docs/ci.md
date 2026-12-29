@@ -119,17 +119,15 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    is a pull request of the next release as soon as anything has landed, and it waits until somebody wants one. The
    first release is `0.1.0`. `release-please-config.json` has these rules, and `.release-please-manifest.json` the last
    version, which only release-please writes.
-   The changelog of the first release begins where releases were set up (`bootstrap-sha`). Of the 1,650 commits before
-   that, release-please would read the last 500, and even that list is longer than the text of a pull request may be.
-   After the first release that line means nothing and can go.
 2. **`CHANGELOG.md`** gets a section for that version in the same pull request, with a line for every commit and a link
    to it, sorted by type. The pull request title check reads its types from the same file, so a title that would be in
    no section does not pass.
 3. **Merging it is the release.** The run of `release-please.yaml` for that merge puts the tag `1.2.3` on the commit
    and writes the release on GitHub, with that section as its text. The tag starts `ci.yaml`, and when every gate has
    passed, `publish` gives the image and the chart their names (the table above).
-4. **Afterwards**, once: `bash scripts/dev/ship-migrations.sh release`, and commit what it writes
-   ([testing.md](testing.md)). From then on the migrations of that release cannot change.
+4. **Afterwards**, once, and before the next migration is merged: `bash scripts/dev/ship-migrations.sh release`, and
+   commit what it writes ([testing.md](testing.md#upgrades)). From then on the migrations of that release cannot
+   change, and every later version is started on the data of a server of that release.
 
 5. **The desktop app** follows by itself. When the gates of the tag have passed, `desktop-release.yaml` builds the
    packages for Linux, macOS and Windows from the commit of the tag, with the version of the tag, installs one on each

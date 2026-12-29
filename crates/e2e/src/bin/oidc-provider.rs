@@ -1,9 +1,10 @@
 //! A sign-in provider as a program of its own: `crates/oidc-mock`, with accounts and a line to talk to it.
 //!
-//! `oidc-provider <redirect address> <name>[:<group>,…]…` says on its first line who it is, as JSON. Then it
-//! reads lines. `logout <name> <address>`: that person has logged out here, and the server at that address is told.
-//! It answers with the status. `person <name>[:<group>,…]`: that person is in these groups from now on, of which
-//! nobody is told. It answers `done`. It ends when nobody can say anything to it any more.
+//! `oidc-provider <redirect address> <person>…` says on its first line who it is, as JSON. A person is written
+//! `<name>[:<group>,…[:<email>]]`, and has `<name>@example.test` without an address. Then it reads lines.
+//! `logout <name> <address>`: that person has logged out here, and the server at that address is told. It answers
+//! with the status. `person <person>`: that person is as written from now on, of which nobody is told. It answers
+//! `done`. It ends when nobody can say anything to it any more.
 
 use std::io::Write as _;
 
@@ -13,12 +14,18 @@ use zettel_e2e::ProviderIdentity;
 use zettel_oidc_mock::{CLIENT_ID, Ended, MockProvider, Persona};
 
 fn person(argument: &str) -> Persona {
-    let (name, groups) = argument.split_once(':').unwrap_or((argument, ""));
-    let groups = groups.split(',').filter(|group| !group.is_empty());
-    Persona {
+    let mut parts = argument.splitn(3, ':');
+    let name = parts.next().unwrap_or_default();
+    let groups = parts.next().unwrap_or_default().split(',');
+    let groups = groups.filter(|group| !group.is_empty());
+    let mut person = Persona {
         groups: groups.map(str::to_owned).collect(),
         ..Persona::new(name)
+    };
+    if let Some(email) = parts.next() {
+        email.clone_into(&mut person.email);
     }
+    person
 }
 
 fn say(line: &str) -> Result<()> {

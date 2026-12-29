@@ -214,6 +214,7 @@ ids!(
     zettel_api::SpaceId,
     zettel_api::VersionId,
     zettel_api::TagId,
+    zettel_api::ThreadId,
     zettel_api::UserId
 );
 

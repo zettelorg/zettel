@@ -1,0 +1,245 @@
+//! What is on pages and around them beside their text: files, tags, comments, a public link, an import, the preview
+//! of a link, and the assistant.
+
+use anyhow::{Context as _, Result, bail, ensure};
+use zettel_api::{
+    AiAgreementInput, AiChoice, AiConnection, AiConnectionInput, AiKeyChange, AiProvider, AiReach,
+    AiSettingsInput, AiStanding, BlockColor, ChangeKey, Comment, CommentInput, CreatedPublicLink,
+    FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview, LinkPreviewList,
+    LinkPreviewState, NewPage, NewTag, NewThread, Page, PageId, PageOrder, PublicLinkSecret,
+    PublicLinkSettings, PublicPage, PublicReach, StartImport, StoredFile, Tag, Thread,
+    ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
+};
+use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
+use zettel_test_support::fixtures::words;
+use zettel_test_support::trilium::{TriliumNote, export};
+
+use crate::people::run_a_program;
+
+/// The name of the file that is gone again by the time the data is read: see `rest.rs`.
+pub(crate) const DROPPED_FILE: &str = "old-tickets.pdf";
+
+/// Adds a paragraph to a page, as Markdown.
+pub(crate) async fn append(who: &Member, page: PageId, markdown: &str) -> Result<()> {
+    let markdown = markdown.to_owned();
+    let write = who.call("write_page", &[&page]);
+    let write = write.body(&WriteMarkdown::Append { markdown });
+    write.get::<WrittenMarkdown>().await?;
+    Ok(())
+}
+
+async fn upload(who: &Member, page: PageId, (name, bytes): (&str, &[u8])) -> Result<StoredFile> {
+    let upload = who.call("upload_file", &[&page]).query("name", name);
+    Ok(upload.file(bytes.to_vec()).get().await?)
+}
+
+/// The member puts the tickets on the plan, with a link to them in its text, and an older file beside them.
+async fn add_files(member: &Member, page: PageId) -> Result<()> {
+    let tickets = upload(member, page, shipped::FILE).await?;
+    let link = format!("[The tickets](zettel:file/{})", tickets.id.0);
+    append(member, page, &link).await?;
+    let old = (DROPPED_FILE, b"%PDF-1.7\nLast year's tickets".as_slice());
+    upload(member, page, old).await?;
+    Ok(())
+}
+
+async fn tag(owner: &Member, page: PageId) -> Result<()> {
+    let new = NewTag {
+        name: typed(shipped::TAG)?,
+        color: Some(BlockColor::Green),
+    };
+    let tag: Tag = owner.call("create_tag", &[]).body(&new).get().await?;
+    Ok(owner.call("tag_page", &[&page, &tag.id]).done().await?)
+}
+
+/// The member asks, and the guest answers.
+async fn talk(member: &Member, guest: &Member, page: PageId) -> Result<()> {
+    let [question, answer] = shipped::THREAD;
+    let new = NewThread {
+        target: ThreadTarget::Page,
+        text: words(question).try_into()?,
+    };
+    let thread: Thread = member
+        .call("create_thread", &[&page])
+        .body(&new)
+        .get()
+        .await?;
+    let answer = CommentInput {
+        text: words(answer).try_into()?,
+    };
+    let add = guest
+        .call("add_comment", &[&page, &thread.id])
+        .body(&answer);
+    add.get::<Comment>().await?;
+    Ok(())
+}
+
+/// The owner makes a link to the plan, and somebody without an account reads it once.
+async fn publish(stage: &Stage, owner: &Member, page: PageId) -> Result<()> {
+    let settings = PublicLinkSettings {
+        shows: PublicReach::PageAndBelow,
+        ends_at: None,
+    };
+    let publish = owner.call("create_public_link", &[&page]).body(&settings);
+    let made: CreatedPublicLink = publish.get().await?;
+    let address = made.address.expose();
+    let (_, secret) = address.split_once("/shared/").context("no link")?;
+    let secret: PublicLinkSecret = typed(secret)?;
+    let visitor = Person::stranger(stage.server.url())?;
+    let open = visitor.call("open_public_link", &[&secret]);
+    open.get::<PublicPage>().await?;
+    Ok(())
+}
+
+/// An export of Trilium with one note below another, and a label on both.
+fn notes() -> Result<Vec<u8>> {
+    let (title, text) = shipped::NOTE;
+    let below = TriliumNote::text(
+        "note2",
+        "Pancakes",
+        "<p>Flour, milk and a pinch of salt</p>",
+    );
+    let note = TriliumNote::text("note1", title, &format!("<p>{text}</p>"));
+    export(&[note.label("food").child(below.label("food"))])
+}
+
+async fn status(who: &Member, import: ImportId) -> Result<ImportStatus> {
+    let import: Import = who.call("get_import", &[&import]).get().await?;
+    Ok(import.status)
+}
+
+/// Uploads an export, and waits until the server has read what is in it.
+async fn bring(who: &Member, name: &str) -> Result<ImportId> {
+    let upload = who.call("upload_import", &[]).query("name", name);
+    let import = upload.file(notes()?).get::<Import>().await?.id;
+    until("the export is read", async || {
+        match status(who, import).await? {
+            ImportStatus::Ready { .. } => Ok(true),
+            ImportStatus::Uploading | ImportStatus::Analysing => Ok(false),
+            other @ (ImportStatus::Running { .. }
+            | ImportStatus::Done { .. }
+            | ImportStatus::Failed { .. }
+            | ImportStatus::Cancelled { .. }) => bail!("{other:?}"),
+        }
+    })
+    .await?;
+    Ok(import)
+}
+
+/// The owner imports notes to the end. The member brings the same ones, and has not decided yet where they go.
+async fn import(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
+    let import = bring(owner, "trilium.zip").await?;
+    let start = StartImport {
+        parent: stage.pages.team.top(),
+        tags: vec![typed("food")?],
+        unlinked_attachments: UnlinkedChoice::Leave,
+    };
+    let start = owner.call("start_import", &[&import]).body(&start);
+    start.get::<Import>().await?;
+    until("the notes are pages", async || {
+        match status(owner, import).await? {
+            ImportStatus::Done { .. } => Ok(true),
+            ImportStatus::Running { .. } => Ok(false),
+            other @ (ImportStatus::Uploading
+            | ImportStatus::Analysing
+            | ImportStatus::Ready { .. }
+            | ImportStatus::Failed { .. }
+            | ImportStatus::Cancelled { .. }) => bail!("{other:?}"),
+        }
+    })
+    .await?;
+    bring(member, "later.zip").await?;
+    Ok(())
+}
+
+/// The member pastes a link to the site into the plan, and the server fetches what it shows of it.
+async fn paste_a_link(member: &Member, page: PageId, site: &Site) -> Result<()> {
+    let href = site.link("cabin");
+    append(member, page, &format!("[The cabin]({href})")).await?;
+    let ask = FetchLinkPreview {
+        href: typed(&href)?,
+    };
+    let ask = member.call("fetch_preview", &[&page]).body(&ask);
+    ask.get::<LinkPreview>().await?;
+    until("the preview is there", async || {
+        let list = member.call("list_previews", &[&page]);
+        let previews = list.get::<LinkPreviewList>().await?.previews;
+        let [preview] = &previews[..] else {
+            bail!("{previews:?}");
+        };
+        match preview.state {
+            LinkPreviewState::Waiting => Ok(false),
+            LinkPreviewState::Ready => Ok(true),
+            LinkPreviewState::Failed => bail!("{preview:?}"),
+        }
+    })
+    .await
+}
+
+/// The admin of the server enters a provider with a key, for the first workspace alone. Its owner chooses it, and
+/// the member agrees that their text goes there. Nobody asks the provider anything.
+async fn switch_the_assistant_on(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
+    let root = Person::signed_in(stage.server.url(), &stage.world.instance_admin)?;
+    let connection = AiConnectionInput {
+        name: typed(shipped::CONNECTION)?,
+        provider: AiProvider::Claude,
+        address: typed("https://models.example.org")?,
+        key: AiKeyChange::Set {
+            key: typed(shipped::PROVIDER_KEY)?,
+        },
+        models: vec![typed(shipped::MODEL)?],
+        reach: AiReach::Chosen {
+            workspace_ids: vec![stage.world.a.id],
+        },
+        person_daily_tokens: 300_000,
+        workspace_daily_tokens: 3_000_000,
+    };
+    let add = root.call("add_assistant_connection", &[]).body(&connection);
+    let choice = AiChoice {
+        connection_id: add.get::<AiConnection>().await?.id,
+        model: typed(shipped::MODEL)?,
+    };
+    let choose = owner.call("set_assistant_settings", &[]);
+    let choose = choose.body(&AiSettingsInput {
+        choice: Some(choice),
+    });
+    choose.done().await?;
+    let AiStanding::On { destination, .. } = member.call("get_assistant", &[]).get().await? else {
+        bail!("it is off");
+    };
+    let shown = AiAgreementInput {
+        origin: destination.origin,
+    };
+    let agree = member.call("confirm_assistant", &[]).body(&shown);
+    Ok(agree.done().await?)
+}
+
+/// The owner makes a page, and names the change as a browser does. A program adds to it.
+async fn make_a_list(stage: &Stage, owner: &Member) -> Result<()> {
+    let page = NewPage {
+        parent: stage.pages.team.top(),
+        order: PageOrder::Last,
+        title: typed(shipped::LIST.0)?,
+        icon: None,
+    };
+    let make = owner.call("create_page", &[]).body(&page);
+    let made: Page = make.key(ChangeKey::generate()).get().await?;
+    run_a_program(stage, made.node.id).await
+}
+
+/// Everything here, once.
+pub(crate) async fn add(stage: &Stage, site: &Site) -> Result<()> {
+    let (a, pages) = (&stage.world.a, &stage.pages);
+    let (owner, member) = (stage.member(&a.owner)?, stage.member(&a.member)?);
+    let guest = stage.member(&a.guest)?;
+    add_files(&member, pages.root).await?;
+    tag(&owner, pages.root).await?;
+    talk(&member, &guest, pages.extended).await?;
+    publish(stage, &owner, pages.root).await?;
+    import(stage, &owner, &member).await?;
+    paste_a_link(&member, pages.root, site).await?;
+    switch_the_assistant_on(stage, &owner, &member).await?;
+    make_a_list(stage, &owner).await?;
+    ensure!(site.asked() > 0, "nobody asked the site for anything");
+    Ok(())
+}
