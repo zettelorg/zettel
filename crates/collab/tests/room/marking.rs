@@ -1,0 +1,119 @@
+//! The mark of a comment thread, which the server puts on words for whoever commented.
+
+use zettel_api::ThreadId;
+use zettel_collab::{EditName, EditRefused, EditTicket, Input, Output, Plan, Receipt, SaveResult};
+use zettel_doc::blocks::comment_mark;
+use zettel_doc::engine::{DocEngine, EditRefusal, MarkName, Node, TextRange};
+
+use crate::support::account;
+use crate::support::rig::{Rig, logs};
+
+/// The plan that marks all the text of the page for a new thread, as the request named `key` of account 7.
+fn marking(key: u8) -> (Plan, ThreadId) {
+    let thread = ThreadId::generate();
+    let receipt = Receipt {
+        turn: Some(Box::new(()) as Box<_>),
+        name: Some(EditName {
+            key: [key; 32],
+            account: account(7),
+            request: [2; 32],
+        }),
+        ..Receipt::default()
+    };
+    let plan = Plan::mark(thread, TextRange::everything(), receipt, drop);
+    (plan, thread)
+}
+
+fn ask(rig: &mut Rig, ticket: u64, plan: Plan) {
+    let (author, ticket) = (account(7), EditTicket(ticket));
+    rig.input(Input::Edit {
+        plan,
+        author,
+        ticket,
+    });
+}
+
+fn answers(rig: &mut Rig) -> Vec<(u64, Result<zettel_api::BodyPoint, EditRefused>)> {
+    let mut answers = Vec::new();
+    for said in std::mem::take(&mut rig.said) {
+        if let Output::Answer { ticket, result } = said {
+            answers.push((ticket.0, result));
+        }
+    }
+    answers
+}
+
+/// The names of the marks on each run of text, block by block.
+fn marks(rig: &Rig) -> Vec<Vec<MarkName>> {
+    let tree = rig.db.document().tree().unwrap();
+    let mut found = Vec::new();
+    for block in &tree.children {
+        let Node::Element(block) = block else {
+            panic!("no block");
+        };
+        for child in &block.children {
+            let Node::Text(runs) = child else { continue };
+            found.extend(runs.iter().map(|run| run.marks.keys().cloned().collect()));
+        }
+    }
+    found
+}
+
+/// **A thread is marked exactly if the rows of its mark are stored.** What says so goes with those rows into the
+/// one batch that stores them, with the entry that the mark is, and is in no other batch before or after.
+#[test]
+fn the_mark_of_a_thread_is_told_with_the_rows_that_are_the_mark() {
+    let mut rig = Rig::new();
+    let mut ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "words");
+    rig.send(&ana, update);
+    let update = ana.editor.add_block(1, "b", "more");
+    rig.send(&ana, update);
+    rig.save_all();
+    let _ = rig.read(&mut ana);
+
+    let (plan, thread) = marking(1);
+    ask(&mut rig, 1, plan);
+    assert_eq!(answers(&mut rig), [], "answered after the commit");
+    let out = rig.freeze();
+    let told: Vec<_> = out.marks().collect();
+    let last = out.rows().last().unwrap().seq;
+    assert_eq!(told.len(), 1);
+    assert_eq!((told[0].0.thread(), told[0].1), (thread, last));
+    // It comes back unsaved, and says the same the next time. Nothing was stored in between.
+    rig.input(Input::Saved(out.ended(SaveResult::Unclear)));
+    drop(out);
+    assert_eq!(marks(&rig), [vec![], vec![]]);
+    let out = rig.freeze();
+    assert_eq!(out.marks().count(), 1);
+    let saved = rig.db.save(&out, rig.db.epoch);
+    rig.input(Input::Saved(out.ended(saved)));
+    drop(out);
+    assert_eq!(answers(&mut rig), [(1, Ok(rig.db.point(rig.db.last())))]);
+
+    // The words have the mark and are the words that they were, and nobody is their author for it.
+    let name = comment_mark(thread).name;
+    assert_eq!(marks(&rig), [vec![name.clone()], vec![name]]);
+    assert_eq!(rig.text(), ["words", "more"]);
+    let (_, row) = rig.db.history().last().unwrap();
+    assert_eq!(row.author, None);
+    assert_eq!(logs(&rig.read(&mut ana)).len(), 1);
+    assert_eq!(ana.editor.text(), "words\nmore");
+    // What is stored later is not that mark again.
+    let update = ana.editor.add_block(2, "c", "later");
+    rig.send(&ana, update);
+    assert_eq!(rig.freeze().marks().count(), 0);
+}
+
+/// A page without a letter has nothing that a thread could be about. The plan is refused, and neither a row nor
+/// its receipt is left to be stored: so nothing can say that a thread is marked which is not.
+#[test]
+fn a_mark_on_no_text_is_refused_and_nothing_says_that_it_is_there() {
+    let mut rig = Rig::new();
+    let _ana = rig.join(1, 1);
+    let (plan, _) = marking(1);
+    ask(&mut rig, 1, plan);
+    let refused = EditRefused::Refused(EditRefusal::EmptyRange);
+    assert_eq!(answers(&mut rig), [(1, Err(refused))]);
+    assert!(!rig.has_unsaved(), "no batch is left that could say so");
+}

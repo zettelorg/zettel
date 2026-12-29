@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use zettel_api::UserId;
-use zettel_doc::engine::DocEngine;
+use zettel_doc::engine::{DocEngine, EditRefusal};
 
 use super::Room;
 use super::io::{Allowance, EditRefused, Plan, ReloadReason, Signed};
@@ -90,6 +90,11 @@ impl<E: DocEngine> Room<E> {
         author: UserId,
         receipt: Option<Arc<Receipt>>,
     ) {
+        // A mark that is on nothing is no mark, and nothing may be stored as if it were one.
+        if receipt.as_ref().is_some_and(|it| it.marks.is_some()) {
+            let nothing = EditRefused::Refused(EditRefusal::EmptyRange);
+            return self.answer(ticket, Err(nothing));
+        }
         if receipt
             .as_ref()
             .is_some_and(|receipt| receipt.is_to_store())

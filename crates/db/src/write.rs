@@ -366,7 +366,23 @@ impl WorkspaceTx {
     /// Ends the public links that nobody answers for after it, whatever it was that it did: see
     /// [`crate::public`]. Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
     pub(crate) async fn commit(mut self) -> Result<(), DbError> {
-        let made = approval::conclude(&mut self).await?;
+        self.conclude().await?;
+        self.locked.store().await
+    }
+
+    /// Commits the half of a change whose other half somebody else stores, and announces nothing: what there
+    /// is to announce is given back, for whoever knows that the whole change is stored. Until then nobody
+    /// may see what this has written, which is for the statements that read it to hold.
+    pub(crate) async fn commit_unannounced(mut self) -> Result<Vec<WorkspaceSignal>, DbError> {
+        self.conclude().await?;
+        let signals = std::mem::take(&mut self.locked.signals);
+        self.locked.store().await?;
+        Ok(signals)
+    }
+
+    /// Everything before the commit itself.
+    async fn conclude(&mut self) -> Result<(), DbError> {
+        let made = approval::conclude(self).await?;
         self.locked.open.made = made.map(|made| (made, Some(self.locked.workspace)));
         if may_end_links(&self.locked.signals) {
             let workspace = self.scope.workspace_id();
@@ -376,7 +392,7 @@ impl WorkspaceTx {
             }
             self.locked.signals.extend(ended.signals);
         }
-        self.locked.store().await
+        Ok(())
     }
 
     /// Ends the part of the transaction that is in this member's name, for [`LockedTx::go_on_as`] to go on

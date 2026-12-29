@@ -14,7 +14,7 @@ use zettel_api::{
     VersionId, WorkspaceId,
 };
 use zettel_db::body::{TextChange, VersionText};
-use zettel_doc::blocks::{Extent, bring_back, held};
+use zettel_doc::blocks::{Extent, KnownThreads, bring_back, held};
 
 use super::memory::Claim;
 use super::stored::Content;
@@ -70,6 +70,7 @@ pub(crate) async fn restore_version(
     let writing = Writing::begin_with(&state, &scope, page_id, receipt).await?;
     let restoring = Restoring {
         state: &state,
+        threads: writing.threads().await?,
         from: db.version(&page, version_id).await?.version.at,
         text: db.version_text(&page, version_id).await?,
     };
@@ -83,6 +84,9 @@ pub(crate) async fn restore_version(
 
 struct Restoring<'a> {
     state: &'a AppState,
+    /// The comment threads that the page has. One that was deleted since the version does not come back with
+    /// its words, and one that is still there stands on them again.
+    threads: KnownThreads,
     from: Timestamp,
     text: VersionText,
 }
@@ -108,9 +112,10 @@ impl Change for Restoring<'_> {
     ) -> Result<(Wanted, Self::Note), AppError> {
         let older = self.text.clone().blocks().await?;
         let (current, claim) = (Arc::clone(current), claim.clone());
+        let threads = self.threads.clone();
         let made = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = claim;
-            let (blocks, lost) = bring_back(&current.blocks, older);
+            let (blocks, lost) = bring_back(&current.blocks, older, &threads);
             let new_bytes = held(&blocks);
             (Wanted { blocks, new_bytes }, lost)
         });

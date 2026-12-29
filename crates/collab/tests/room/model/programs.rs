@@ -129,7 +129,15 @@ impl World {
             let made = Arc::clone(&made);
             move |planned| *made.lock().unwrap() = Some(planned)
         };
-        self.ask(ticket, Plan::replace(version, blocks, tell))?;
+        self.ask(
+            ticket,
+            Plan::replace(
+                version,
+                blocks,
+                zettel_doc::blocks::KnownThreads::default(),
+                tell,
+            ),
+        )?;
         let made = made.lock().unwrap().take();
         match made {
             Some(Planned::Made) => {

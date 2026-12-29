@@ -73,7 +73,8 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 
 /// Everything that one statement deletes. With it go public links that have ended, each with a line in the log
 /// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`), imports that nobody started
-/// (`imports/over.rs`), old notifications (`inbox/thin.rs`), and the bytes of files that are gone
+/// (`imports/over.rs`), old notifications (`inbox/thin.rs`), threads of comments that were never finished
+/// (`comments/place.rs`), and the bytes of files that are gone
 /// (`files/dropped.rs`), and nothing else.
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
@@ -179,6 +180,8 @@ impl Db {
         let reports = self.drop_old_reports().await;
         report("imports that nobody started", reports.map_err(Into::into));
         report("old notifications", self.thin_inboxes().await);
+        let unplaced = self.drop_unplaced().await;
+        report("comment threads whose words were never marked", unplaced);
         self.clean_up_dropped().await
     }
 

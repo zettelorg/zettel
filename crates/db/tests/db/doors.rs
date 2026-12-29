@@ -158,7 +158,14 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
     let found: BTreeSet<_> = found.map(|(name, _)| name).collect();
     assert_eq!(
         found,
-        set(["body/agree.rs", "files/upload.rs", "imports/upload.rs"])
+        set([
+            "body/agree.rs",
+            // The thread of a comment about words, which is not there until its mark is stored: that is the
+            // change, and the transaction that stores the mark stores its name.
+            "comments/place.rs",
+            "files/upload.rs",
+            "imports/upload.rs",
+        ])
     );
     Ok(())
 }
@@ -184,6 +191,9 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         }
     }
     let listed = set([
+        // A thread about words that were never marked: nobody could read it, and the second time finds none.
+        "comments/place.rs: drop_unplaced",
+        "comments/place.rs: withdraw_thread",
         // The bytes of a file on its way, or of one that is gone. They count for nothing before
         // `finish_upload`, which is the change and has its name.
         "files/incoming.rs: give_up",

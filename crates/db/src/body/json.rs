@@ -10,6 +10,7 @@ use zettel_doc::blocks::{count_letters, links};
 
 use super::PageContent;
 use crate::DbError;
+use crate::comments::Standing;
 use crate::previews::life::link_key;
 
 /// Up to this size it takes less than a millisecond, and is done at once.
@@ -28,6 +29,8 @@ pub(super) struct ContentColumns {
     pub(super) web_links: Vec<Vec<u8>>,
     /// How many letters there are.
     pub(super) letters: usize,
+    /// The comment threads whose marks it has.
+    pub(super) standing: Standing,
 }
 
 impl ContentColumns {
@@ -48,6 +51,7 @@ impl ContentColumns {
             links: links.pages.iter().map(|page| page.0).collect(),
             web_links: links.web.iter().map(link_key).collect(),
             letters: count_letters(content.blocks()),
+            standing: Standing::of(content.blocks()),
         })
     }
 }

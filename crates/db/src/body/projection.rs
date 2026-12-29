@@ -12,6 +12,7 @@ use super::column::{generation_column, in_time, point, seq_column};
 use super::json::{ContentColumns, read_blocks};
 use super::open::{FIRST, unwritten};
 use super::{BodyRef, Writer};
+use crate::comments::store_standing;
 use crate::write::ApartTx;
 use crate::{Db, DbError, PageSet, WorkspaceSignal};
 
@@ -86,8 +87,9 @@ pub(super) async fn lock_page(
     Ok(page.fetch_optional(conn).await?)
 }
 
-/// Stores blocks, text and links. `None` if what is there is as new or newer; the page's row has to be
-/// locked. A page without a projection counts as empty.
+/// Stores blocks, text and links, and which comment threads stand on words of this content
+/// (`comments/standing.rs`). `None` if what is there is as new or newer; the page's row has to be locked. A
+/// page without a projection counts as empty.
 ///
 /// **A preview goes with its link.** The previews of links that the text had before and has no more are removed
 /// here, in the statement that stores which links it has now. This is the one place that stores the text of a
@@ -137,6 +139,7 @@ pub(super) async fn store_content(
     .await?;
     if changes.is_some() {
         store_links(conn, body, columns.links).await?;
+        store_standing(conn, (body, at), columns.standing).await?;
     }
     Ok(changes)
 }

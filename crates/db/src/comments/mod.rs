@@ -6,12 +6,20 @@
 //! reader as they may know them then.
 
 mod inspect;
+mod place;
 mod read;
 mod rows;
+mod standing;
 mod told;
 mod write;
 
 pub use inspect::{CommentDamage, DamagedComment, InspectedComments};
+pub(crate) use place::confirm_marks;
+pub use place::{LeftInText, PlacedThread};
 pub use read::TO_READ_COMMENTS;
-pub(crate) use read::{readable_comments, readable_threads, said_columns, said_in, writers_before};
+pub(crate) use read::{
+    not_there, readable_comments, readable_threads, said_columns, said_in, there, thread_by_page,
+    threads_on_readable, writers_before,
+};
 pub(crate) use rows::{SaidRow, Stored, shown};
+pub(crate) use standing::{Standing, store_standing};

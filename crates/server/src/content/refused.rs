@@ -34,6 +34,66 @@ const CANNOT_WRITE: Refusal = Refusal::new(
     "the text of pages cannot be changed on this server",
 );
 
+const WORDS_GONE: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "the words to comment on are not on the page: read it again and select them once more",
+);
+
+const WORDS_FULL: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "some of these words have 20 comment threads, which is the most",
+);
+
+/// What is wrong with the words that somebody wants to comment on.
+fn about_target(message: &str) -> AppError {
+    AppError::BadRequest {
+        message: message.to_owned(),
+        field: Some("target".to_owned()),
+    }
+}
+
+/// For two ends of which one is no place in a document.
+pub(super) fn no_place() -> AppError {
+    about_target(
+        "`start` and `end` are places in the text, as an editor names the ends of a selection",
+    )
+}
+
+/// Why the words of a new comment thread were not marked. Then the page is as it was, and the thread is not
+/// there.
+pub(super) fn not_marked(why: EditRefused) -> AppError {
+    let about_words = match &why {
+        EditRefused::Refused(EditRefusal::RangeGone) => Some(WORDS_GONE.into()),
+        EditRefused::Refused(EditRefusal::TooManyMarks { .. }) => Some(WORDS_FULL.into()),
+        EditRefused::Refused(EditRefusal::EmptyRange) => Some(about_target(
+            "there is no text between `start` and `end` that takes a comment",
+        )),
+        EditRefused::Refused(EditRefusal::RangeTooLong { .. }) => Some(about_target(
+            "a comment is about at most 5,000 characters in 100 pieces of text: select less",
+        )),
+        // What a mark is refused for as any other edit is.
+        EditRefused::Refused(
+            EditRefusal::NoSuchElement
+            | EditRefusal::IndexOutOfRange { .. }
+            | EditRefusal::NoSuchText
+            | EditRefusal::TextOutOfRange { .. }
+            | EditRefusal::InsideCharacter { .. }
+            | EditRefusal::NestedTooDeeply { .. }
+            | EditRefusal::DocumentTooLarge { .. }
+            | EditRefusal::TooManyClients { .. }
+            | EditRefusal::Outdated
+            | EditRefusal::EmptyName
+            | EditRefusal::ForeignContent
+            | EditRefusal::NumberInMark(_),
+        )
+        | EditRefused::TooManyBlocks { .. }
+        | EditRefused::Changed
+        | EditRefused::Busy
+        | EditRefused::Ended(_) => None,
+    };
+    about_words.unwrap_or_else(|| refused(why, Reached::Nothing))
+}
+
 /// How far a change has come when the room said no.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Reached {
@@ -144,6 +204,46 @@ mod tests {
                 code(ended(), Reached::Nothing),
                 ApiErrorCode::OutcomeUnknown
             );
+        }
+    }
+
+    /// Whoever comments chooses two places, and hears what is wrong with them in words of their own.
+    #[test]
+    fn words_that_take_no_comment_are_refused_by_what_is_wrong_with_them() {
+        let most = zettel_doc::blocks::COMMENT_RANGE;
+        for (refusal, expected, field) in [
+            (EditRefusal::RangeGone, ApiErrorCode::Conflict, None),
+            (
+                EditRefusal::TooManyMarks { most },
+                ApiErrorCode::Conflict,
+                None,
+            ),
+            (
+                EditRefusal::EmptyRange,
+                ApiErrorCode::BadRequest,
+                Some("target"),
+            ),
+            (
+                EditRefusal::RangeTooLong { most },
+                ApiErrorCode::BadRequest,
+                Some("target"),
+            ),
+        ] {
+            let error = not_marked(EditRefused::Refused(refusal.clone()));
+            assert_eq!(about(&error).as_deref(), field, "{refusal:?}");
+            assert_eq!(ApiError::from(error).code(), expected, "{refusal:?}");
+        }
+        let busy = ApiError::from(not_marked(EditRefused::Busy));
+        assert_eq!(busy.code(), ApiErrorCode::PageBusy);
+        assert_eq!(about(&no_place()).as_deref(), Some("target"));
+    }
+
+    /// The part of the request that an error is about.
+    fn about(error: &AppError) -> Option<String> {
+        if let AppError::BadRequest { field, .. } = error {
+            field.clone()
+        } else {
+            None
         }
     }
 

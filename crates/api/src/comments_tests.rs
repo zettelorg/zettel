@@ -267,18 +267,32 @@ fn a_body_is_read_from_json_only_if_it_is_one() {
     assert_eq!(long.to_string(), "a comment has at most 2000 characters");
 }
 
-/// Only the whole page can be named. Words of it are no target yet, and say so as any other wrong value does.
+/// A thread is about the whole page, or about the words between two places in its text.
 #[test]
-fn a_thread_is_about_the_whole_page() {
+fn a_thread_is_about_the_whole_page_or_about_words_of_it() {
     let page: ThreadTarget = serde_json::from_value(json!({ "on": "page" })).unwrap();
     assert_eq!(page, ThreadTarget::Page);
     assert_eq!(serde_json::to_value(page).unwrap(), json!({ "on": "page" }));
-    let text = json!({ "on": "text", "start": "AQID", "end": "AQID" });
-    let refused = serde_json::from_value::<ThreadTarget>(text).unwrap_err();
-    assert!(
-        refused.to_string().contains("unknown variant `text`"),
-        "{refused}"
-    );
+    let sent = json!({ "on": "text", "start": "000105", "end": "00010b00" });
+    let text: ThreadTarget = serde_json::from_value(sent.clone()).unwrap();
+    let ThreadTarget::Text { start, end } = &text else {
+        panic!("{text:?}");
+    };
+    assert_eq!(start.bytes(), [0, 1, 5]);
+    assert_eq!(end.bytes(), [0, 1, 11, 0]);
+    assert_eq!(serde_json::to_value(text).unwrap(), sent);
+}
+
+/// A place in the text is some bytes as hex digits, and at most 64 of them. What they mean is for the page's
+/// document to say.
+#[test]
+fn a_place_in_the_text_is_whole_bytes_in_lower_case_hex() {
+    let read = |digits: &str| DocAnchor::try_from(digits.to_owned());
+    assert!(read("00").is_ok());
+    assert!(read(&"ab".repeat(64)).is_ok());
+    for wrong in ["", "0", "000", "0G", "AB", "0x00", " 00", &"ab".repeat(65)] {
+        assert!(read(wrong).is_err(), "{wrong:?}");
+    }
 }
 
 #[test]

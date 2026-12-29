@@ -54,6 +54,7 @@ mod writer;
 pub use agree::{Beginning, TextChange};
 pub use behind::{Behind, Needs};
 pub use catch_up::LogPage;
+pub(crate) use column::{generation_column, seq_column};
 pub use damage::{Damage, DamagedBody};
 pub use history::{PageHistory, StoredVersion, VersionText};
 pub use inspect::{FollowUp, Inspected};

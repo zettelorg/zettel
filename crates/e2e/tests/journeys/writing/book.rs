@@ -54,9 +54,9 @@ pub(super) struct Book {
     groups: Vec<String>,
     /// The page of each, and its name.
     files: Vec<(Key, String)>,
-    /// The page of each thread of comments, what its comment says, and whether the person whom it mentions
-    /// could read the page then, and so was told.
-    comments: Vec<(Key, String, bool)>,
+    /// The page of each thread of comments, what its comment says, whether the person whom it mentions
+    /// could read the page then, and so was told, and what it is about.
+    comments: Vec<(Key, String, bool, About)>,
     assistant: Notes,
 }
 
@@ -90,6 +90,16 @@ pub(super) enum Change {
     NameVersion(Key),
     /// A new thread of comments on this page, which mentions the one who only reads the space.
     Comment(Key),
+    /// Such a thread about the words of this page, which the server marks for it.
+    CommentWords(Key),
+}
+
+/// What a thread of comments is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum About {
+    Page,
+    /// All the text that the page had then.
+    Words,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -102,13 +112,18 @@ pub(super) enum TagChange {
 }
 
 /// What is written on a page for a title: see [`PICTURE`].
+/// The most lines of a page that a comment of theirs is about, and the most such threads on one page: fewer
+/// than the server allows, which counts letters, pieces of text and the threads on one letter.
+const WORDS_LINES: usize = 20;
+const WORDS_THREADS: usize = 10;
+
 pub(super) fn line_of(title: &str) -> String {
     format!("{title} is a line")
 }
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 44;
+    pub(super) const KINDS: u32 = 45;
     /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
     /// text of a page is stored by its room, which does so again until it knows how that went.
     pub(super) const OF_ONE_COMMIT: u32 = 39;
@@ -215,6 +230,10 @@ impl Book {
             39 | 40 => Change::Upload(one_of(&is_live)?),
             // The server keeps the first version soon after the first text.
             43 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
+            // Its room stores the mark, and with it that the thread is there.
+            44 => Change::CommentWords(one_of(&|key, it| {
+                is_live(key, it) && self.takes_comment(key, it)
+            })?),
             _ => Change::Text(one_of(&is_live)?),
         })
     }
@@ -282,6 +301,15 @@ impl Book {
             at = page.above;
         }
         true
+    }
+
+    /// Whether all the text of this page takes one more thread of comments: there is some, a comment may be
+    /// about as much, and its words do not have as many threads as words may have.
+    fn takes_comment(&self, key: Key, page: &Written) -> bool {
+        let about_words =
+            |(on, .., about): &&(Key, String, bool, About)| *on == key && *about == About::Words;
+        let threads = self.comments.iter().filter(about_words).count();
+        (1..=WORDS_LINES).contains(&page.text.len()) && threads < WORDS_THREADS
     }
 
     /// The page and all that is below it, whatever has happened to it.
@@ -367,7 +395,14 @@ impl Book {
             Change::Text(page) => next.page(page).text.push(title),
             Change::NameVersion(page) => next.page(page).version = Some(title),
             // Nobody here writes as many as an inbox keeps of one writer.
-            Change::Comment(page) => next.comments.push((page, title, self.is_open(page))),
+            Change::Comment(page) => {
+                let thread = (page, title, self.is_open(page), About::Page);
+                next.comments.push(thread);
+            }
+            Change::CommentWords(page) => {
+                let thread = (page, title, self.is_open(page), About::Words);
+                next.comments.push(thread);
+            }
         }
         next
     }
@@ -466,9 +501,13 @@ impl Book {
             let page = &self.pages[page].title;
             format!("file {name} on {page}, whole")
         });
-        let comments = self.comments.iter().map(|(page, says, is_told)| {
+        let comments = self.comments.iter().map(|(page, says, is_told, about)| {
             let (page, told) = (&self.pages[page].title, u8::from(*is_told));
-            format!("comment {says} on {page}, told {told}")
+            let about = match about {
+                About::Page => "",
+                About::Words => ", on its words",
+            };
+            format!("comment {says} on {page}, told {told}{about}")
         });
         let files = files.chain(comments);
         let text = self.pages.values().flat_map(|page| {
@@ -507,10 +546,24 @@ pub(super) const PICTURE: &str = "
       FROM files f JOIN pages p ON p.id = f.page_id JOIN blobs b ON b.id = f.blob_id
      WHERE p.space_id = $1::uuid
     UNION ALL
+    -- A thread about words is there once its mark is stored, and the document of its page has the mark, which
+    -- names the thread. One whose mark was never stored is not there, and nothing of it counts.
     SELECT 'comment ' || (c.body -> 0 ->> 'text') || ' on ' || p.title || ', told '
         || (SELECT count(*) FROM notifications n WHERE n.workspace_id = c.workspace_id AND n.comment_id = c.id)
+        || CASE WHEN t.anchor = 'page' THEN ''
+                WHEN t.marked_seq IS NULL THEN ', not there, with a mark'
+                WHEN mark.is_stored THEN ', on its words' ELSE ', on words without a mark' END
       FROM comments c JOIN pages p ON p.id = c.page_id
-     WHERE p.space_id = $1::uuid
+      JOIN comment_threads t ON t.workspace_id = c.workspace_id AND t.id = c.thread_id
+      CROSS JOIN LATERAL (
+           SELECT EXISTS (
+               SELECT FROM page_doc d
+                WHERE d.page_id = p.id
+                  AND (position(t.id::text IN encode(d.snapshot, 'escape')) > 0 OR EXISTS (
+                       SELECT FROM page_doc_update u
+                        WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq
+                          AND position(t.id::text IN encode(u.data, 'escape')) > 0))) AS is_stored) mark
+     WHERE p.space_id = $1::uuid AND (t.anchor = 'page' OR t.marked_seq IS NOT NULL OR mark.is_stored)
     UNION ALL
     -- A document has the words as they are, between other bytes.
     SELECT 'text ' || line[1] || ' on ' || p.title

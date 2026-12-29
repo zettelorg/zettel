@@ -18,6 +18,7 @@ use super::rows::{ClientColumns, RowColumns};
 use super::writer::Fenced;
 use super::{Damage, Writer};
 use crate::codec::decode;
+use crate::comments::confirm_marks;
 use crate::error::is_undone;
 use crate::once::store_receipts;
 use crate::{Db, DbError};
@@ -341,9 +342,16 @@ async fn store(conn: &mut PgConnection, writer: &Writer, free: &[&Batch]) -> Res
             .clients()
             .try_for_each(|client| clients.add(&body, client))?;
     }
+    let marks = free.iter().flat_map(|batch| {
+        let body = batch.body();
+        batch.marks().map(move |(mark, seq)| (body, mark, seq))
+    });
+    let marks: Vec<_> = marks.collect();
     clients.store(conn).await?;
     rows.store(conn, writer).await?;
     notes.store(conn).await?;
+    // With the rows that are the marks, or not at all: a thread about words is there exactly if they are.
+    confirm_marks(conn, &marks).await?;
     store_receipts(conn, &receipts).await
 }
 

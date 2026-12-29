@@ -11,7 +11,9 @@ use super::one_link::{OneLink, ShownAs};
 use super::outline::canonical;
 use super::read::{placed, stored_indent, stored_kind};
 use super::sequence::Pair;
-use super::write::{ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads};
+use super::write::{
+    KnownThreads, ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads,
+};
 use crate::engine::{AttrValue, Attributes, Edit, Element, Node, NodePath, Tree};
 use crate::schema::{NodeKind, attribute, own_attribute_names};
 
@@ -40,6 +42,22 @@ use crate::schema::{NodeKind, attribute, own_attribute_names};
 ///
 /// When a block that is new or has changed has content that can only be read.
 pub fn replace(current: &Tree, wanted: &[Block]) -> Result<Vec<Edit>, WriteError> {
+    replace_among(current, wanted, &KnownThreads::default())
+}
+
+/// The same for a page whose threads are `known`. A comment whose mark the page has stays as it is, whatever it
+/// names. One that is new on its words is written if its thread is one of `known`, and refused otherwise: so a
+/// thread that lost its words can be put back on them, and nobody writes the mark of a thread of another page, or
+/// of none.
+///
+/// # Errors
+///
+/// As [`replace`].
+pub fn replace_among(
+    current: &Tree,
+    wanted: &[Block],
+    known: &KnownThreads,
+) -> Result<Vec<Edit>, WriteError> {
     let (places, have): (Vec<usize>, Vec<Block>) = placed(current).into_iter().unzip();
     // A merge can leave an id in a page twice. The second block with it counts as having none.
     let have = canonical(&have);
@@ -57,7 +75,9 @@ pub fn replace(current: &Tree, wanted: &[Block]) -> Result<Vec<Edit>, WriteError
         }
     }
 
-    let threads = threads(&have);
+    // What the page has stays, whatever it names. A thread that is stored can be named anew.
+    let mut threads = threads(&have);
+    threads.extend(known.set());
     let page = Page {
         nodes: &current.children,
         places,

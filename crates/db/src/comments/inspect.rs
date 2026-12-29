@@ -4,7 +4,9 @@
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, Postgres};
 use uuid::Uuid;
-use zettel_api::{CommentId, PageId, ThreadAnchor, ThreadId, ThreadState, WorkspaceId};
+use zettel_api::{
+    CommentId, CommentQuote, PageId, ThreadAnchor, ThreadId, ThreadState, WorkspaceId,
+};
 
 use super::rows::read_body;
 use crate::inspect::{Walk, Way, count_blocks, in_block};
@@ -19,6 +21,8 @@ pub enum CommentDamage {
     Word,
     /// What a comment says is no body of a comment.
     Body,
+    /// The words that a thread is about, as they were stored, are no quote.
+    Quote,
     /// Somebody was told of a comment in a thread of a page, and it is not there: it is in another thread, or
     /// on another page. Nobody is shown such a notification.
     Told,
@@ -53,6 +57,7 @@ struct ThreadRow {
     id: Uuid,
     page_id: Uuid,
     anchor: String,
+    quote: Option<String>,
     state: String,
     has_comment: bool,
 }
@@ -100,12 +105,16 @@ impl ThreadRow {
     fn damage(&self) -> Option<CommentDamage> {
         let is_known = ThreadAnchor::KINDS.contains(&self.anchor.as_str())
             && ThreadState::try_from(self.state.as_str()).is_ok();
+        let quote = self.quote.clone().map(CommentQuote::try_from);
         if !is_known {
             Some(CommentDamage::Word)
-        } else if self.has_comment {
-            None
-        } else {
+        } else if !self.has_comment {
             Some(CommentDamage::Empty)
+        } else if quote.is_some_and(|quote| quote.is_err()) {
+            Some(CommentDamage::Quote)
+        } else {
+            // Also a thread about words that were never marked: it is not there, and is taken away in time.
+            None
         }
     }
 }
@@ -113,7 +122,7 @@ impl ThreadRow {
 macro_rules! threads {
     ($($which:tt)+) => {
         concat!(
-            "SELECT t.workspace_id, t.id, t.page_id, t.anchor, t.state,
+            "SELECT t.workspace_id, t.id, t.page_id, t.anchor, t.quote, t.state,
                     EXISTS (SELECT 1 FROM comments c
                              WHERE c.workspace_id = t.workspace_id AND c.page_id = t.page_id
                                AND c.thread_id = t.id) AS has_comment

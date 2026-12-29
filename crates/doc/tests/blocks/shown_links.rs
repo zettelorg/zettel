@@ -261,7 +261,8 @@ fn a_version_that_is_brought_back_has_the_words_of_its_link_again() {
     let older = read(&tree(vec![preview_with_words().into()]));
     let mut now = page(vec![text_block("Something else").into()]);
     let tree = now.tree().unwrap();
-    let (wanted, lost) = bring_back(&read(&tree), older.clone());
+    let known = zettel_doc::blocks::KnownThreads::default();
+    let (wanted, lost) = bring_back(&read(&tree), older.clone(), &known);
     assert_eq!(lost, [].into());
     make(&mut now, &replace(&tree, &wanted).unwrap());
     let after = now.tree().unwrap();

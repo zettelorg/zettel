@@ -70,3 +70,27 @@ async fn a_thread_without_a_comment_and_a_body_that_is_none_are_found() -> Resul
     assert_eq!((threads.damaged, said.damaged), (vec![], vec![]));
     stage.close().await
 }
+
+/// The words that a thread is about are text of a page, stored for whoever reads the thread. A constraint holds
+/// their length, and nothing holds that they are one line.
+#[tokio::test]
+async fn words_of_a_thread_that_are_no_quote_are_found() -> Result<()> {
+    let (stage, comments) = commented().await?;
+    let spoiled = "UPDATE comment_threads
+                      SET anchor = 'detached', marked_generation = 1, marked_seq = 1, quote = $2
+                    WHERE id = $1::uuid";
+    let thread = comments.open.0.to_string();
+    stage.test_db.run(spoiled, &[&thread, "one line"]).await?;
+    let [threads, _] = looked(&stage, Walk::through_all()).await?;
+    assert_eq!(threads.damaged, vec![]);
+    stage.test_db.run(spoiled, &[&thread, "two\nlines"]).await?;
+    let [threads, _] = looked(&stage, Walk::through_all()).await?;
+    let found = DamagedComment {
+        page: stage.pages.extended,
+        thread: comments.open,
+        comment: None,
+        damage: CommentDamage::Quote,
+    };
+    assert_eq!(threads.damaged, vec![found]);
+    stage.close().await
+}

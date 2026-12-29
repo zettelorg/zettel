@@ -12,6 +12,7 @@ use zettel_api::{
 use super::ThreadPath;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
+use crate::content::{Words, start_thread_on, take_off};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
@@ -71,11 +72,19 @@ pub(crate) async fn list_threads(
     Ok(Json(threads.await?))
 }
 
-/// Starts a comment thread about a page, with its first comment.
+/// Starts a comment thread about a page or about some words of it, with its first comment.
 ///
 /// It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a
 /// public link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,
 /// which is the most.
+///
+/// With `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:
+/// nothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an
+/// editor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark
+/// are stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one
+/// of them is no place, there is no text between them that takes a comment, or it is more than 5,000
+/// characters in 100 pieces of text. `conflict`: the page does not have these places, or some of the words
+/// have 20 threads already. `page_busy` and `rate_limited`: try again later.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads",
@@ -104,7 +113,10 @@ pub(crate) async fn create_thread(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(new): Body<NewThread>,
 ) -> Result<(StatusCode, Json<Thread>), AppError> {
-    let thread = state.db().create_thread(&scope, page_id, &new).await?;
+    let thread = match Words::of(&new.target) {
+        None => state.db().create_thread(&scope, page_id, &new).await?,
+        Some(words) => start_thread_on(&state, &scope, page_id, &new.text, words).await?,
+    };
     Ok((StatusCode::CREATED, Json(thread)))
 }
 
@@ -211,6 +223,7 @@ pub(crate) async fn delete_thread(
     PathParams(ThreadPath { page_id, thread_id }): PathParams<ThreadPath>,
 ) -> Result<StatusCode, AppError> {
     let at = (page_id, thread_id);
-    state.db().delete_thread(&scope, at).await?;
+    let left = state.db().delete_thread(&scope, at).await?;
+    take_off(&state, &scope, left).await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -8,6 +8,7 @@ use zettel_api::{Comment, CommentId, CommentInput, PageId, ThreadId, WorkspaceId
 use super::{CommentPath, ThreadPath};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
+use crate::content::take_off;
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::{ApiError, AppState};
@@ -122,6 +123,7 @@ pub(crate) async fn delete_comment(
     PathParams(path): PathParams<CommentPath>,
 ) -> Result<StatusCode, AppError> {
     let at = (path.page_id, path.thread_id, path.comment_id);
-    state.db().delete_comment(&scope, at).await?;
+    let left = state.db().delete_comment(&scope, at).await?;
+    take_off(&state, &scope, left).await;
     Ok(StatusCode::NO_CONTENT)
 }

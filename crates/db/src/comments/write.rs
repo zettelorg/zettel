@@ -17,10 +17,12 @@ use zettel_api::{
     ThreadAnchor, ThreadId, ThreadState, ThreadTarget, UserId, WIRE_LIMITS,
 };
 
+use super::place::LeftInText;
 use super::read::{Said, people_of, said_in, this_thread, thread_of};
 use super::rows::read_body;
 use super::told::{Written, tell_people};
 use crate::approval::{CommentDeed, NewComment, Whose};
+use crate::body::BodyRef;
 use crate::codec::decode;
 use crate::inbox::{Gone, forget};
 use crate::tree::{LivePage, announce_changed};
@@ -31,6 +33,8 @@ const TOO_MANY_THREADS: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
     "a page has at most 2000 comment threads",
 );
+
+const NOT_ABOUT_A_PAGE: &str = "a thread about words of a page is made with its mark";
 
 const TOO_MANY_COMMENTS: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "a thread has at most 100 comments");
@@ -51,7 +55,7 @@ const NEITHER_AUTHOR_NOR_FULL: Refusal = Refusal::new(
 );
 
 /// A body as it is stored. It is in its one form and within its limits by its type, so nothing is judged here.
-fn to_store(body: &CommentBody) -> Result<String, DbError> {
+pub(super) fn to_store(body: &CommentBody) -> Result<String, DbError> {
     serde_json::to_string(body).map_err(|error| DbError::Internal(error.into()))
 }
 
@@ -64,17 +68,32 @@ fn room(count: i64, limit: usize, full: Refusal) -> Result<(), DbError> {
     }
 }
 
-/// A thread of a page as it is under the lock: its state, and how many comments it has.
+/// Refuses a page that has as many threads as a page may have. Those that are not there yet count: each is on
+/// its way to be there.
+pub(super) async fn room_for_thread(tx: &mut WorkspaceTx, page: &LivePage) -> Result<(), DbError> {
+    page.belongs_to(tx)?;
+    let threads: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM comment_threads WHERE workspace_id = $1 AND page_id = $2",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.page_id().0)
+    .fetch_one(tx.conn())
+    .await?;
+    room(threads, WIRE_LIMITS.page_threads, TOO_MANY_THREADS)
+}
+
+/// A thread of a page as it is under the lock: its state, how many comments it has, and what would be left of
+/// it in the text of the page if it went now.
 async fn thread_on(
     tx: &mut WorkspaceTx,
     page: &LivePage,
     thread: ThreadId,
-) -> Result<(ThreadState, i64), DbError> {
+) -> Result<(ThreadState, i64, LeftInText), DbError> {
     page.belongs_to(tx)?;
-    let found: Option<(String, i64)> = sqlx::query_as(concat!(
+    let found: Option<(String, i64, bool)> = sqlx::query_as(concat!(
         "SELECT t.state, (SELECT count(*) FROM comments c WHERE ",
         said_in!("c", "$2", "$3"),
-        ") FROM comment_threads t WHERE ",
+        "), t.marked_seq IS NOT NULL FROM comment_threads t WHERE ",
         this_thread!("t", "$2", "$3"),
     ))
     .bind(tx.scope().workspace_id().0)
@@ -82,8 +101,15 @@ async fn thread_on(
     .bind(thread.0)
     .fetch_optional(tx.conn())
     .await?;
-    let (state, comments) = found.ok_or(Refusal::NO_THREAD)?;
-    Ok((decode(state.as_str())?, comments))
+    let (state, comments, is_marked) = found.ok_or(Refusal::NO_THREAD)?;
+    let left = match is_marked {
+        true => LeftInText::Mark {
+            body: BodyRef::found(tx.scope(), page.page_id()),
+            thread,
+        },
+        false => LeftInText::Nothing,
+    };
+    Ok((decode(state.as_str())?, comments, left))
 }
 
 /// Who wrote a comment of a thread, and what it says if that can be read, under the lock.
@@ -164,7 +190,7 @@ async fn remove_thread(
 /// its ids, and so is who wrote before a comment, by which people are told of it. The id is made here, under
 /// the lock of the workspace, after the newest one that the thread has at this moment
 /// ([`CommentId::after`]): a clock that is behind what is stored changes neither.
-async fn add(
+pub(super) async fn add(
     tx: &mut WorkspaceTx,
     page: &LivePage,
     thread: ThreadId,
@@ -203,7 +229,7 @@ async fn add(
     Ok(comment)
 }
 
-fn vanished() -> DbError {
+pub(super) fn vanished() -> DbError {
     DbError::Internal(anyhow!(
         "what was just read or written about a page is not there"
     ))
@@ -253,7 +279,8 @@ impl Db {
         self.page_to_write(scope, page, AccessLevel::Comment).await
     }
 
-    /// Starts a thread about a page with its first comment, for whoever may comment there.
+    /// Starts a thread about a page with its first comment, for whoever may comment there. One about words of
+    /// the page is started with [`Db::place_thread`], and is an error here.
     ///
     /// # Errors
     ///
@@ -274,20 +301,15 @@ impl Db {
         page: PageId,
         new: &NewThread,
     ) -> Result<Thread, DbError> {
+        let anchor = match &new.target {
+            ThreadTarget::Page => ThreadAnchor::Page,
+            // Its rows are written with the mark on its words, and not without: `Db::place_thread`.
+            ThreadTarget::Text { .. } => return Err(DbError::Internal(anyhow!(NOT_ABOUT_A_PAGE))),
+        };
         let body = to_store(&new.text)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
-        let threads: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM comment_threads WHERE workspace_id = $1 AND page_id = $2",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(page.0)
-        .fetch_one(tx.conn())
-        .await?;
-        room(threads, WIRE_LIMITS.page_threads, TOO_MANY_THREADS)?;
-        let anchor = match new.target {
-            ThreadTarget::Page => ThreadAnchor::Page,
-        };
+        room_for_thread(&mut tx, &live).await?;
         let thread = ThreadId::generate();
         sqlx::query(
             "INSERT INTO comment_threads (workspace_id, id, page_id, anchor, created_by)
@@ -337,7 +359,7 @@ impl Db {
         let body = to_store(says)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
-        let (state, comments) = thread_on(&mut tx, &live, thread).await?;
+        let (state, comments, _) = thread_on(&mut tx, &live, thread).await?;
         match state {
             ThreadState::Open => {}
             ThreadState::Resolved => return Err(RESOLVED.into()),
@@ -446,7 +468,7 @@ impl Db {
     ) -> Result<Thread, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
-        let (state, _) = thread_on(&mut tx, &live, thread).await?;
+        let (state, _, _) = thread_on(&mut tx, &live, thread).await?;
         if state == to {
             return thread_now(&mut tx, (page, thread)).await;
         }
@@ -476,7 +498,8 @@ impl Db {
     }
 
     /// Deletes a comment: one's own for whoever may comment on the page, and anybody's with full access to it,
-    /// which is written to the log. The thread goes with its last comment.
+    /// which is written to the log. The thread goes with its last comment, and then the answer says whether
+    /// its mark is to be taken off the text.
     ///
     /// # Errors
     ///
@@ -486,7 +509,7 @@ impl Db {
         &self,
         scope: &Scope,
         (page, thread, comment): (PageId, ThreadId, CommentId),
-    ) -> Result<(), DbError> {
+    ) -> Result<LeftInText, DbError> {
         retry(|| self.delete_comment_once(scope, (page, thread, comment))).await
     }
 
@@ -494,7 +517,7 @@ impl Db {
         &self,
         scope: &Scope,
         (page, thread, comment): (PageId, ThreadId, CommentId),
-    ) -> Result<(), DbError> {
+    ) -> Result<LeftInText, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let (author, _) = comment_in(&mut tx, &live, (thread, comment)).await?;
@@ -505,24 +528,27 @@ impl Db {
         } else {
             return Err(NEITHER_AUTHOR_NOR_FULL.into());
         };
-        let (_, comments) = thread_on(&mut tx, &live, thread).await?;
+        let (_, comments, left) = thread_on(&mut tx, &live, thread).await?;
         tx.tell_comments(&live, CommentDeed::DeleteComment(whose))
             .await?;
         // A thread has a comment at all times, so it goes with its last one.
-        if comments > 1 {
+        let left = if comments > 1 {
             remove_comment(&mut tx, &live, (thread, comment)).await?;
+            LeftInText::Nothing
         } else {
             remove_thread(&mut tx, &live, thread).await?;
-        }
+            left
+        };
         match whose {
             Whose::Own => {}
             Whose::Another => tx.audit(&WorkspaceAudit::CommentRemoved { page }).await?,
         }
-        commit_on(tx, &live).await
+        commit_on(tx, &live).await?;
+        Ok(left)
     }
 
     /// Deletes a thread with all of its comments, for whoever has full access to the page. It is written to
-    /// the log.
+    /// the log. The answer says whether its mark is to be taken off the text.
     ///
     /// # Errors
     ///
@@ -532,7 +558,7 @@ impl Db {
         &self,
         scope: &Scope,
         (page, thread): (PageId, ThreadId),
-    ) -> Result<(), DbError> {
+    ) -> Result<LeftInText, DbError> {
         retry(|| self.delete_thread_once(scope, (page, thread))).await
     }
 
@@ -540,16 +566,17 @@ impl Db {
         &self,
         scope: &Scope,
         (page, thread): (PageId, ThreadId),
-    ) -> Result<(), DbError> {
+    ) -> Result<LeftInText, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Full).await?;
-        let (_, comments) = thread_on(&mut tx, &live, thread).await?;
+        let (_, comments, left) = thread_on(&mut tx, &live, thread).await?;
         let comments = decode(comments)?;
         tx.tell_comments(&live, CommentDeed::DeleteThread { comments })
             .await?;
         remove_thread(&mut tx, &live, thread).await?;
         tx.audit(&WorkspaceAudit::ThreadRemoved { page }).await?;
-        commit_on(tx, &live).await
+        commit_on(tx, &live).await?;
+        Ok(left)
     }
 }
 

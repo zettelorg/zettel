@@ -19,7 +19,9 @@ const TABLES: [&str; 6] = [
 
 /// `read.rs` has the one piece of SQL that says which threads somebody reads, and whoever shows a thread or a
 /// comment to anybody takes it from there. The others here read for nobody: they write under the lock of the
-/// workspace after `live_page`, look through everything for `zettel verify`, or remove a workspace.
+/// workspace after `live_page`, make a thread about words be there with its mark or take it away without one
+/// (`place.rs`), say which threads stand on words of their page (`standing.rs`), look through everything for
+/// `zettel verify`, or remove a workspace.
 #[test]
 fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
     let mut found = BTreeSet::new();
@@ -30,7 +32,9 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
     }
     let listed = [
         "comments/inspect.rs",
+        "comments/place.rs",
         "comments/read.rs",
+        "comments/standing.rs",
         "comments/write.rs",
         "removal.rs",
     ];
@@ -43,26 +47,39 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
 #[test]
 fn what_changes_a_thread_or_a_comment_names_it_by_its_page() -> Result<()> {
     let sources = sources()?;
-    let (_, code) = sources
-        .iter()
-        .find(|(name, _)| name == "comments/write.rs")
-        .context("no such file")?;
-    let mut statements = 0;
-    for begin in ["UPDATE comment", "DELETE FROM comment"] {
-        for (at, _) in code.match_indices(begin) {
-            let statement = &code[at..];
-            let end = statement
-                .find(".bind(")
-                .context("a statement without a value")?;
-            let statement = &statement[..end];
-            let is_tied = ["this_thread!(", "said_in!("]
-                .iter()
-                .any(|tie| statement.contains(tie));
-            assert!(is_tied, "{statement}");
-            statements += 1;
+    // A thread that is there is named as one that is, and one that is not as one that is not: so nothing that
+    // changes threads which people read can touch the half of a change that is being made, and the other way.
+    let files = [
+        ("comments/write.rs", &["this_thread!(", "said_in!("][..], 4),
+        (
+            "comments/place.rs",
+            &["unplaced_thread!(", "not_there!("][..],
+            3,
+        ),
+        ("comments/standing.rs", &["there!("][..], 1),
+    ];
+    for (file, ties, expected) in files {
+        let (_, code) = sources
+            .iter()
+            .find(|(name, _)| name == file)
+            .context("no such file")?;
+        let mut statements = 0;
+        for begin in ["UPDATE comment", "DELETE FROM comment"] {
+            for (at, _) in code.match_indices(begin) {
+                let statement = &code[at..];
+                let end = statement
+                    .find(".bind(")
+                    .context("a statement without a value")?;
+                let statement = &statement[..end];
+                assert!(
+                    ties.iter().any(|tie| statement.contains(tie)),
+                    "{statement}"
+                );
+                statements += 1;
+            }
         }
+        assert_eq!(statements, expected, "each of them in {file} was looked at");
     }
-    assert_eq!(statements, 4, "each of them was looked at");
     Ok(())
 }
 
