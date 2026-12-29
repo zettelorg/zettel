@@ -5,9 +5,9 @@ import { useMemo, type ReactNode } from "react";
 
 import { cx } from "@/ui";
 
-import { BlockView } from "./block";
 import { MoreBelow, useDrawn } from "./drawn";
-import { ALONE, looksOf } from "./looks";
+import { Folded, useFolds } from "./folds";
+import { looksOf } from "./looks";
 import type { BlockSources, ReadBlock } from "./sources";
 
 export interface BlockTextProps {
@@ -32,17 +32,16 @@ export interface BlocksProps {
 
 /**
  * The text of a page, to read: every block from top to bottom. Of a long page a first part, and
- * more as the reader comes to its end, so that 20,000 blocks are never drawn in one go.
+ * more as the reader comes to its end, so that 20,000 blocks are never drawn in one go. The reader
+ * can fold a toggle, as its writer can.
  */
 export function Blocks({ blocks, sources, className }: BlocksProps) {
   const looks = useMemo(() => looksOf(blocks), [blocks]);
   const { shown, left, more } = useDrawn(blocks.length);
+  const folds = useFolds();
   return (
     <BlockText className={className}>
-      {blocks.slice(0, shown).map((block, at) => (
-        // A stored text is not changed while it is shown, so the place of a block names it.
-        <BlockView key={at} block={block} look={looks[at] ?? ALONE} sources={sources} />
-      ))}
+      <Folded blocks={blocks} looks={looks} sources={sources} folds={folds} from={0} to={shown} />
       <MoreBelow left={left} onMore={more} />
     </BlockText>
   );

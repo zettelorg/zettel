@@ -1,6 +1,6 @@
 import type { Grammar } from "./languages";
 
-/** What a piece of code is drawn as. Each is a class `tok-<kind>` in `code.css`. */
+/** What a piece of code is drawn as. Each is a class `tok-<kind>` in `tokens.css`. */
 export const TOKEN_KINDS = [
   "keyword",
   "string",

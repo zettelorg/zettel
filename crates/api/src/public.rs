@@ -275,11 +275,13 @@ pub enum PublicContent {
         color: BlockColor,
         text: Vec<PublicInline>,
     },
+    /// Code as it was typed. A visitor is shown it in the colours of its language, and a diagram as its picture.
     Code {
         language: Option<CodeLanguage>,
         text: String,
     },
-    /// HTML that somebody wrote, as they wrote it. A visitor is shown its source.
+    /// HTML that somebody wrote, as they wrote it. A visitor is shown what it shows, in the frame of this server
+    /// where no script of it runs and from which nothing reaches the page.
     Html {
         /// `null` is as high as what it shows, within limits.
         height: Option<HtmlHeight>,
