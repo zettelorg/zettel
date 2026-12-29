@@ -177,6 +177,24 @@ impl ServerLock {
         &mut self.conn
     }
 
+    /// Whether a migration of this version is not applied yet, so that [`ServerLock::migrate`] would change a
+    /// table. Nobody else applies one while this session has the lock, so the answer stays true that long.
+    ///
+    /// # Errors
+    ///
+    /// Fails if Postgres does not answer.
+    pub(super) async fn is_behind(&mut self) -> anyhow::Result<bool> {
+        let has_any = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL");
+        let has_any: bool = has_any.fetch_one(&mut self.conn).await?;
+        if !has_any {
+            return Ok(true);
+        }
+        let applied = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success");
+        let applied: Vec<i64> = applied.fetch_all(&mut self.conn).await?;
+        let known = known_migrations();
+        Ok(known.iter().any(|(one, _)| !applied.contains(one)))
+    }
+
     /// Applies every pending migration, on the connection that holds the lock.
     ///
     /// # Errors

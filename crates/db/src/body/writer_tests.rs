@@ -356,17 +356,32 @@ async fn migrate_waits_for_a_server_that_is_stopping() -> Result<()> {
     test_db.close().await
 }
 
+/// A server of the version before, on a database that it has left as it found it: it has the lock, and may write.
+async fn a_server_of_the_version_before(test_db: &TestDb) -> Result<Started> {
+    let url = test_db.url();
+    let options = read_url(&url)?;
+    let waiting = Waiting::connect(&url, &options).await?;
+    let db = connect_pools(options).await?;
+    let began = Instant::now();
+    let other = &mut *db.body_pool.acquire().await?;
+    let mut lock = waiting.take(other, began, SHORT, Asks::Server).await?;
+    let writer = new_epoch(lock.conn(), began, SHORT).await?;
+    Ok(Started { db, lock, writer })
+}
+
 /// A server can have lost its lock without knowing it. `zettel migrate` shuts it out before the tables change,
 /// as a server that starts does, and it hears so when it asks.
 #[tokio::test]
 async fn migrate_shuts_out_a_server_that_has_lost_its_lock_before_the_tables_change() -> Result<()>
 {
-    let test_db = TestDb::new().await?;
-    let mut old = start(&test_db.url()).await?;
+    let (test_db, known) = of_the_version_before().await?;
+    let mut old = a_server_of_the_version_before(&test_db).await?;
+    may_write(&old, &old.writer).await?;
     end_the_lock(&test_db).await?;
-    // Where the migrations begin, it has to wait.
+    // A migration is stored together with the line that says so. That line has to wait here, so no table
+    // has changed yet for anybody else.
     let mut held = test_db.pool().begin().await?;
-    sqlx::query("LOCK TABLE _sqlx_migrations IN ACCESS EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE _sqlx_migrations IN EXCLUSIVE MODE")
         .execute(&mut *held)
         .await?;
     let url = test_db.url();
@@ -375,13 +390,53 @@ async fn migrate_shuts_out_a_server_that_has_lost_its_lock_before_the_tables_cha
         Ok(is_fenced(&may_write(&old, &old.writer).await))
     });
     tokio::select! {
-        migrated = &mut migrating => anyhow::bail!("it did not migrate: {migrated:?}"),
+        migrated = &mut migrating => anyhow::bail!("it did not wait: {migrated:?}"),
         shut_out = shut_out => shut_out?,
     }
+    let applied = "SELECT count(*)::text FROM _sqlx_migrations";
+    let applied = test_db.texts(applied, &[]).await?;
+    assert_eq!(applied, [Some((known - 1).to_string())]);
     held.rollback().await?;
     migrating.await?;
+    let after = tables_and_writer(&test_db).await?;
+    assert!(is_up_to_date(&after, known), "{after:?}");
     let taken = take_back(&mut old.lock, &old.writer).await?;
     assert_eq!(taken, TakenBack::Replaced);
     old.db.close().await;
+    test_db.close().await
+}
+
+/// Where nothing is to apply, the tables do not change, so nobody has to be shut out. A backup that is brought
+/// to a database of its own to be looked at stays the backup: no row of it is another one afterwards.
+#[tokio::test]
+async fn migrate_changes_no_row_of_a_database_that_is_up_to_date() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let Started { db, lock, .. } = start(&test_db.url()).await?;
+    db.close().await;
+    drop(lock);
+    let before = tables_and_writer(&test_db).await?;
+    assert!(
+        is_up_to_date(&before, known_migrations().len()),
+        "{before:?}"
+    );
+    let started_at = "SELECT started_at::text FROM server_writer";
+    let begun = test_db.texts(started_at, &[]).await?;
+    migrate(&test_db.url()).await?;
+    assert_eq!(tables_and_writer(&test_db).await?, before);
+    assert_eq!(test_db.texts(started_at, &[]).await?, begun);
+    test_db.close().await
+}
+
+/// Tables of a later version are not these, and it says so as a start does, also where it has nothing to apply.
+#[tokio::test]
+async fn migrate_refuses_tables_of_a_later_version() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let later =
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 VALUES (99991231000000, 'from the future', TRUE, '', 0)";
+    test_db.run(later, &[]).await?;
+    let refused = migrate_with(&test_db.url(), SHORT).await.err();
+    let refused = format!("{:#}", refused.context("it took them for its own")?);
+    assert!(refused.contains("99991231000000"), "{refused}");
     test_db.close().await
 }

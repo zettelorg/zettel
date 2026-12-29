@@ -126,9 +126,11 @@ pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow
 
 /// Brings the database at `database_url` up to date and starts no server: for `zettel migrate`.
 ///
-/// It does to the database what [`start`] does, in the same order and as patiently, and then lets go of the lock.
-/// So it changes nothing beside a server that runs, and a server that has lost its lock without knowing it can
-/// save no text once the tables have changed.
+/// It asks for the lock as [`start`] does, and as patiently, so it changes nothing beside a server that runs.
+/// Where a migration is to apply, it does to the database what a start does, in the same order: a server that
+/// has lost its lock without knowing it can save no text once the tables have changed. Where none is, it changes
+/// no row at all, so that a backup which is brought here to be looked at stays what it was. Then it lets go of
+/// the lock.
 ///
 /// # Errors
 ///
@@ -146,7 +148,12 @@ pub(super) async fn migrate_with(database_url: &str, patience: Patience) -> anyh
     let taken = waiting.take(&mut other, began, patience, Asks::Migration);
     let mut lock = taken.await?;
     other.close().await.context("closing a connection")?;
-    take_over(&mut lock, began, patience).await?;
+    if lock.is_behind().await? {
+        take_over(&mut lock, began, patience).await?;
+    } else {
+        // Nothing is applied. It still says so if these tables are of another version.
+        lock.migrate().await?;
+    }
     lock.release().await
 }
 

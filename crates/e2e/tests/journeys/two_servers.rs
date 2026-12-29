@@ -7,7 +7,7 @@
 use anyhow::{Context as _, Result};
 use zettel_api::SetupToken;
 use zettel_e2e::{Settings, Stage, rounds};
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, migrations};
 
 use crate::writing::{Writer, everybody_writes};
 
@@ -60,16 +60,44 @@ async fn whoever_migrates_beside_a_server_is_told_and_changes_nothing() -> Resul
         .write_page(stage.pages.team.top(), "Still here")
         .await?;
 
-    // Once the server has stopped, the same command goes through. Whoever started before may not write then.
+    // Once the server has stopped, the same command goes through. Nothing is to apply here, so it changes no
+    // row either: a backup that is looked at in a database of its own stays the backup.
     let Stage { server, db, .. } = stage;
     server.stop().await?;
     let migrated = settings.run(&["migrate"]).await?;
     assert_eq!(migrated.code, 0, "{migrated:?}");
     assert_eq!(migrated.printed(), "The database is up to date.\n");
-    assert_ne!(db.texts(TABLES_AND_WRITER, &[]).await?, before);
+    assert_eq!(db.texts(TABLES_AND_WRITER, &[]).await?, before);
     // The lock is free again: a server starts at once.
     let next = settings.start().await?;
     next.stop().await?;
+    db.close().await
+}
+
+/// A database of the version before has something to apply. Then whoever started before may not write any
+/// more: a new start is written down before the first table changes, as when a server starts.
+#[tokio::test]
+async fn whoever_migrates_an_older_database_writes_down_a_new_start() -> Result<()> {
+    let versions: Vec<i64> = migrations().map(|(version, _)| version).collect();
+    let [.., before, _] = &versions[..] else {
+        anyhow::bail!("there is no version before this one");
+    };
+    let db = TestDb::left_at(Some(*before)).await?;
+    let nobody = "SELECT count(*)::text FROM server_writer";
+    assert_eq!(db.texts(nobody, &[]).await?, [Some("0".to_owned())]);
+    let settings = Settings::new(&db.url())?;
+    let migrated = settings.run(&["migrate"]).await?;
+    assert_eq!(migrated.code, 0, "{migrated:?}");
+    assert_eq!(migrated.printed(), "The database is up to date.\n");
+    let after = db.texts(TABLES_AND_WRITER, &[]).await?;
+    let begins = format!("{} applied, and may write: ", versions.len());
+    let after = after.first().and_then(Option::as_deref);
+    assert!(after.is_some_and(|it| it.starts_with(&begins)), "{after:?}");
+    // Run once more, it finds nothing to do and leaves that start as it is.
+    let again = settings.run(&["migrate"]).await?;
+    assert_eq!(again.code, 0, "{again:?}");
+    let kept = db.texts(TABLES_AND_WRITER, &[]).await?;
+    assert_eq!(kept.first().and_then(Option::as_deref), after);
     db.close().await
 }
 

@@ -1173,7 +1173,7 @@ does not need it: the new version does the same when it starts.
 docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel migrate
 ```
 
-It says `The database is up to date.`
+It says `The database is up to date.` In a database that was up to date already it changes nothing at all, so a backup that you have brought there to look at is still the backup.
 
 It changes nothing in the database of a server that runs. A server holds a lock for as long as it runs, and this command asks for the same lock before it does anything. It waits
 up to 30 seconds for a server that is stopping. If the server goes on, it ends with 1, the database is as it was, and it says:
