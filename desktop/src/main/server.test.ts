@@ -93,7 +93,12 @@ describe("the check of an address", () => {
       new Error("net::ERR_CERT_COMMON_NAME_INVALID"),
       "certificate",
     ],
-    ["a broken handshake", new Error("net::ERR_SSL_PROTOCOL_ERROR"), "certificate"],
+    [
+      "a handshake with a server of plain http",
+      new Error("net::ERR_SSL_PROTOCOL_ERROR"),
+      "no_https",
+    ],
+    ["a handshake that is not one", new Error("net::ERR_BAD_SSL_CLIENT_AUTH_CERT"), "no_https"],
   ])("refuses %s", async (_what, answer, why) => {
     const { ask } = asking({ "https://notes.example.org/api/info": answer });
     expect(await ServerAddress.check(typed("notes.example.org"), ask)).toBe(why);

@@ -29,6 +29,8 @@ export type Refusal =
   | "unreachable"
   /** Its certificate is not one that this computer trusts. */
   | "certificate"
+  /** It was asked with `https` and does not speak it: a server of plain `http`, most likely. */
+  | "no_https"
   /** It answered, but sends the browser to another place. */
   | "elsewhere"
   /** Something answered that is no Zettel. */

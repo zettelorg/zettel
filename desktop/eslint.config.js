@@ -152,7 +152,11 @@ const restrict = (file, more) => ({
  */
 const properties = (opening, why) => [
   "error",
-  ...[...networkApis, "sendBeacon"].map((property) => ({ property, message: NOBODY })),
+  // `process.getBuiltinModule` hands out a module of Node by a name that no rule here reads.
+  ...[...networkApis, "sendBeacon", "getBuiltinModule"].map((property) => ({
+    property,
+    message: NOBODY,
+  })),
   ...opening.map((property) => ({ property, message: why })),
   ...["setCertificateVerifyProc", "executeJavaScript", "loadExtension"].map((property) => ({
     property,

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { captureCommand, keysFor, keysInMenu, keysShown, stateAfter } from "./keys.ts";
+import { captureCommand, clickShows, keysFor, keysInMenu, keysShown, stateAfter } from "./keys.ts";
 
 it("takes keys that type no character on the system", () => {
   expect(keysFor("darwin")).toBe("Control+Alt+N");
@@ -42,11 +42,29 @@ it("only says that it asked on Wayland, where the answer is yes either way", () 
   );
 });
 
+it("shows the app at a click on the tray icon, but not where the click opens the menu", () => {
+  expect(clickShows("linux")).toBe(true);
+  expect(clickShows("win32")).toBe(true);
+  expect(clickShows("darwin")).toBe(false);
+});
+
 it("names the command that opens quick capture as the system finds the program", () => {
   const program = "/opt/Zettel/zettel-desktop";
   expect(captureCommand({ platform: "linux", env: {} }, program)).toBe("zettel-desktop --capture");
+  // Started from a program that is an AppImage itself, such as the terminal of an editor: its file is
+  // not this app's, and neither is the folder that it is opened in.
+  for (const other of [
+    { APPIMAGE: "/home/ana/Editor.AppImage" },
+    { APPIMAGE: "/home/ana/Editor.AppImage", APPDIR: "/tmp/.mount_Editor" },
+    { APPIMAGE: "/home/ana/Editor.AppImage", APPDIR: "/opt/Zettel-other" },
+    { APPIMAGE: "/home/ana/Editor.AppImage", APPDIR: "" },
+  ]) {
+    expect(captureCommand({ platform: "linux", env: other }, program)).toBe(
+      "zettel-desktop --capture",
+    );
+  }
   // An AppImage is run from wherever it lies, and the program inside it is not where a person finds it.
-  const image = { APPIMAGE: "/home/ana/Apps/Zettel.AppImage" };
+  const image = { APPIMAGE: "/home/ana/Apps/Zettel.AppImage", APPDIR: "/tmp/.mount_Zettel" };
   expect(
     captureCommand({ platform: "linux", env: image }, "/tmp/.mount_Zettel/zettel-desktop"),
   ).toBe('"/home/ana/Apps/Zettel.AppImage" --capture');

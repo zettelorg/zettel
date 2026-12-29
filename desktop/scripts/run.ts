@@ -18,6 +18,7 @@ import { join } from "node:path";
 
 import { PROGRAM } from "../src/main/cli.ts";
 
+import type { PACKAGES } from "./packaging.ts";
 import { withoutSecrets } from "./signing.ts";
 import { DESKTOP, must, ROOT, run, script, system, version } from "./steps.ts";
 
@@ -60,9 +61,12 @@ async function drive(config: string): Promise<void> {
   await onScreen(process.execPath, [playwright, "test", "--config", config]);
 }
 
+/** How the name of a package ends, as the build names them. */
+type Ending = (typeof PACKAGES)[keyof typeof PACKAGES][number];
+
 /** The package of this build with this ending. `release/` may hold those of an earlier version as well. */
-async function packageNamed(ends: string): Promise<string> {
-  const name = `${PROGRAM}-${version()}${ends}`;
+async function packageNamed(ends: Ending): Promise<string> {
+  const name = `${PROGRAM}-${version()}-${ends}`;
   if (!(await readdir(join(DESKTOP, "release"))).includes(name)) {
     throw new Error(`release/ has no ${name}`);
   }
@@ -74,10 +78,9 @@ async function install(): Promise<{ program: string; remove: () => Promise<void>
   const folder = await mkdtemp(join(tmpdir(), "zettel-desktop-installed-"));
   switch (system()) {
     case "darwin": {
-      const arch = process.arch === "arm64" ? "arm64" : "x64";
       const volume = join(folder, "volume");
       await mkdir(volume);
-      const image = await packageNamed(`-mac-${arch}.dmg`);
+      const image = await packageNamed(process.arch === "arm64" ? "mac-arm64.dmg" : "mac-x64.dmg");
       await must("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", volume, image]);
       return {
         program: join(volume, "Zettel.app/Contents/MacOS/Zettel"),
@@ -89,7 +92,7 @@ async function install(): Promise<{ program: string; remove: () => Promise<void>
     case "win32": {
       const to = join(folder, "Zettel");
       // `/S` asks nothing, and `/D=` says where to, which has to come last.
-      await must(await packageNamed("-setup.exe"), ["/S", `/D=${to}`]);
+      await must(await packageNamed("win-x64-setup.exe"), ["/S", `/D=${to}`]);
       return { program: join(to, "zettel-desktop.exe"), remove: () => Promise.resolve() };
     }
     case "linux":

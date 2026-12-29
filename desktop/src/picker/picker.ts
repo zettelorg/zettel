@@ -25,6 +25,8 @@ const REFUSED = {
   unreachable: "Nothing answered at that address.",
   certificate:
     "The certificate of that address is not one that this computer trusts, so the app does not go on.",
+  no_https:
+    "That address does not answer with https. If your server uses plain http, type http:// in front of the address.",
   elsewhere:
     "That address sends on to another place. Type the address at which the server itself answers.",
   not_zettel: "Something answered there, but it is not a Zettel server.",

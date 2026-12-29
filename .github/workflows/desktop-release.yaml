@@ -153,6 +153,9 @@ jobs:
         uses: $/.github/actions/setup
         with:
           tools: node pnpm
+      # The packages of npm are installed before a step has a secret. `build:desktop` asks for them once more,
+      # and nothing is left to install then.
+      - run: mise run desktop:install
       # The tool that sends the app to Apple reads the key from a file. It is outside the checkout, for the
       # owner alone, and gone with the runner.
       - name: The key of App Store Connect, as a file
@@ -165,9 +168,6 @@ jobs:
             (umask 077 && printf '%s\n' "$KEY" > "$file")
             echo "file=$file" >> "$GITHUB_OUTPUT"
           fi
-      # The packages of npm are installed before a step has a secret. `build:desktop` asks for them once more,
-      # and nothing is left to install then.
-      - run: mise run desktop:install
       # The names are the ones that electron-builder reads (desktop/scripts/signing.ts). A secret that is not
       # set is empty here, and the app is then built without it and says so.
       - run: mise run build:desktop

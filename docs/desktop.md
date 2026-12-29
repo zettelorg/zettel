@@ -103,7 +103,8 @@ check.
 The first start asks for the address of your server, such as `notes.example.org`. The app asks that address whether
 it is a Zettel, shows what answered, and remembers it when you press "Use this server".
 
-- An address without `https://` in front is tried with `https`.
+- An address without `https://` in front is tried with `https`. If the server does not speak it, the app says so:
+  type `http://` in front for a server of plain `http`.
 - **A server of plain `http`** is taken, with a warning: everything between the app and that server, your password and
   your notes included, can be read and changed by anybody on the networks in between. That is fine on the computer
   itself (`localhost`) and can be acceptable in your own home. It is not on any network that you share.
@@ -227,8 +228,9 @@ The app is in `desktop/`, a package of its own. `mise run test:desktop` runs its
 `mise run test:desktop:app` starts it and drives it against a stand-in server, `mise run test:desktop:server` against
 a real one in the container image, and `mise run build:desktop` builds the packages for your system into
 `desktop/release/`, installs one and starts it once. On Linux the last three run in a container with a screen that
-nobody sees, and need Docker. On macOS and Windows there is no such container, so they
-open windows, show an icon in the tray and take the key for quick capture on the desktop they run on. They do that in
-CI, and on your own machine only if you say so: `node scripts/run.ts app --here` in `desktop/`.
+nobody sees, and need Docker. `test:desktop:server` does so on every system. For the other two there is no such
+container on macOS and Windows, so they open windows, show an icon in the tray and take the key for quick capture on
+the desktop they run on. They do that in CI, and on your own machine only if you say so:
+`node scripts/run.ts app --here` or `node scripts/run.ts package --here` in `desktop/`.
 
 [ci.md](ci.md) says how the packages of a release are built and signed.

@@ -44,9 +44,22 @@ export function keysInMenu(
  * file wherever its owner keeps it, and says where; on the other systems the program is named by its place.
  */
 export function captureCommand({ platform, env }: Desktop, program: string): string {
-  const image = platform === "linux" ? (env["APPIMAGE"] ?? "") : "";
+  // A program that an AppImage started has the name of that file too, though it is another one's. Only the
+  // program that lies in the folder where an AppImage is opened is of that AppImage.
+  const opened = env["APPDIR"] ?? "";
+  const ours = platform === "linux" && opened !== "" && program.startsWith(`${opened}/`);
+  const image = ours ? (env["APPIMAGE"] ?? "") : "";
   if (platform === "linux" && image === "") return `${PROGRAM} ${CAPTURE}`;
   return `"${image === "" ? program : image}" ${CAPTURE}`;
+}
+
+/**
+ * Whether a click on the tray icon shows the app. Not on a Mac: there a click opens the menu of the icon
+ * and is told as a click as well, so the window would come up over whatever the person was doing each time
+ * they went for "Quick capture" or "Quit Zettel". The menu has "Open Zettel" for it.
+ */
+export function clickShows(platform: NodeJS.Platform): boolean {
+  return platform !== "darwin";
 }
 
 /** Whether windows are shown through Wayland, where a program cannot take a key by itself. */

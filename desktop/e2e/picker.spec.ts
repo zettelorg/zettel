@@ -81,6 +81,8 @@ test("an address that is no Zettel is not taken, and each kind says why", async 
     [elsewhere.origin, "That address sends on to another place."],
     [closed.origin, "Nothing answered at that address."],
     [secret.origin, "The certificate of that address is not one that this computer trusts"],
+    // A server of plain http, typed without `http://`: it is asked with https, which it does not speak.
+    [new URL(other.origin).host, "That address does not answer with https."],
   ] as const;
   for (const [address, why] of refusals) {
     await screen.getByLabel(ADDRESS).fill(address);

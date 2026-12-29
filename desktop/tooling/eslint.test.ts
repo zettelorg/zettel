@@ -1,8 +1,12 @@
 import { readFile } from "node:fs/promises";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { broken } from "./lint.ts";
+
+// Each case checks a module with its types, and the first one also loads the project: the time that
+// `web/` gives its own tests of this kind.
+vi.setConfig({ testTimeout: 120_000 });
 
 const TS = "@typescript-eslint";
 const IMPORTS = `${TS}/no-restricted-imports`;
@@ -108,6 +112,13 @@ describe("eslint refuses", () => {
   ])("a way out of the app that is Node's: %s", async (code) => {
     for (const path of [SHELL, "src/main/ask.ts", OUTSIDE]) {
       expect(await broken(path, `${code} export {};`), path).toContain(IMPORTS);
+    }
+  });
+
+  it("a module of Node that is asked for by its name, without an import", async () => {
+    const code = `void process.getBuiltinModule("node:child_process"); export {};`;
+    for (const path of [SHELL, "src/main/ask.ts", OUTSIDE]) {
+      expect(await broken(path, code), path).toContain("no-restricted-properties");
     }
   });
 

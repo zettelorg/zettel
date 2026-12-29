@@ -9,7 +9,7 @@ import {
   type WebContents,
 } from "electron";
 
-import { keysInMenu } from "./keys.ts";
+import { clickShows, keysInMenu } from "./keys.ts";
 import { complain, safely } from "./safely.ts";
 import { ICONS } from "./windows.ts";
 
@@ -116,7 +116,7 @@ export function setTray(asks: Asks, facts: Facts): void {
       const icon = nativeImage.createFromPath(ICONS.tray);
       icon.setTemplateImage(process.platform === "darwin");
       tray = new Tray(icon);
-      tray.on("click", safely("the tray icon", asks.show));
+      if (clickShows(process.platform)) tray.on("click", safely("the tray icon", asks.show));
     }
     tray.setToolTip(tooltip(facts));
     tray.setContextMenu(

@@ -95,7 +95,9 @@ export function versionOf(answer: string): string | null {
 /** What a failed request says about why. The words are Chromium's. */
 function whyFailed(error: unknown): Refusal {
   const said = error instanceof Error ? error.message : "";
-  return /ERR_(?:CERT|SSL|BAD_SSL)/.test(said) ? "certificate" : "unreachable";
+  if (said.includes("ERR_CERT")) return "certificate";
+  // No certificate was ever shown: whatever answers there does not speak `https`.
+  return /ERR_(?:SSL|BAD_SSL)/.test(said) ? "no_https" : "unreachable";
 }
 
 export class ServerAddress {
