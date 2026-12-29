@@ -273,7 +273,10 @@ export function badges(app: ElectronApplication): Promise<number[]> {
   return app.evaluate(() => globalThis.zettelKept?.badges ?? []);
 }
 
-/** The addresses of the windows that are open. */
+/**
+ * The addresses of the windows that are open, as the test tool knows them. It hears of a window that is gone
+ * a moment after the app itself, so whoever expects one fewer waits for that (`expect.poll`).
+ */
 export function addresses(app: ElectronApplication): string[] {
   return app.windows().map((window) => window.url());
 }

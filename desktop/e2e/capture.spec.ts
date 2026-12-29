@@ -93,7 +93,8 @@ test("quick capture that cannot be opened goes alone, and the main window stays 
     .toEqual([
       `Quick capture could not be opened. ${server.origin} could not be loaded (ERR_CONNECTION_REFUSED).`,
     ]);
-  expect(addresses(app)).toEqual([`${server.origin}/`]);
+  // The test tool hears of a window that is gone a moment after the app has said so.
+  await expect.poll(() => addresses(app)).toEqual([`${server.origin}/`]);
   await expect(main.getByRole("heading")).toHaveText("Stand-in /");
 });
 

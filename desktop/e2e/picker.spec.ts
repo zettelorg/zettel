@@ -152,7 +152,7 @@ test("a server whose certificate is not trusted is not shown", async () => {
     `The certificate of ${secret.origin} is not one that this computer trusts`,
   );
   expect(secret.asked).toEqual([]);
-  expect(app.windows()).toHaveLength(1);
+  await expect.poll(() => app.windows().length).toBe(1);
 });
 
 test("a server that sends its first page to another place is not shown, and no browser is opened", async () => {
@@ -164,7 +164,7 @@ test("a server that sends its first page to another place is not shown, and no b
     `${moved.origin} sends the app on to another place before it shows anything.`,
   );
   // No empty window is left, and nobody pressed a link: the system's browser is not asked.
-  expect(app.windows()).toHaveLength(1);
+  await expect.poll(() => app.windows().length).toBe(1);
   expect(await opened(app)).toEqual([]);
 });
 
