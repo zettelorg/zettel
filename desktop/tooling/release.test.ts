@@ -9,8 +9,9 @@ import { describe, expect, it } from "vitest";
 
 import { SECRETS } from "../scripts/signing.ts";
 
+/** A file of the repository, with the ends of line that it has in the repository on every system. */
 const read = (path: string): string =>
-  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 const RELEASE = ".github/workflows/desktop-release.yaml";
 const workflow = read(RELEASE);
