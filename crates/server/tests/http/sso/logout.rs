@@ -24,6 +24,39 @@ async fn send(app: &App, body: String, actor: Option<&Actor>) -> Result<Answer> 
     call.form(body).send().await
 }
 
+/// The provider keeps its answer to the next request for a token until the test lets it go. So a sign-in stays in its
+/// middle for as long as a test needs it there.
+struct HeldToken<'a> {
+    rig: &'a Rig,
+    /// How many requests for a token had come before.
+    before: u32,
+}
+
+impl<'a> HeldToken<'a> {
+    fn of(rig: &'a Rig) -> Self {
+        let before = rig.provider.requests().token;
+        let held = Misbehaviour::At(Endpoint::Token, Trouble::Held);
+        rig.provider.misbehave(held);
+        Self { rig, before }
+    }
+
+    /// Waits until the server has asked for the token, and waits for it.
+    async fn is_asked_for(&self) -> Result<()> {
+        zettel_test_support::until("the server asks the provider for the token", async || {
+            Ok(self.rig.provider.requests().token > self.before)
+        })
+        .await
+    }
+
+    /// Does this while the server waits for the token, and lets the answer go after it.
+    async fn during<T>(self, what: impl Future<Output = Result<T>>) -> Result<T> {
+        self.is_asked_for().await?;
+        let done = what.await;
+        self.rig.provider.let_go();
+        done
+    }
+}
+
 async fn logout(rig: &Rig, ended: Ended<'_>) -> Result<Answer> {
     let token = rig.provider.logout_token(ended)?;
     send(&rig.app, format!("logout_token={token}"), None).await
@@ -110,13 +143,9 @@ async fn the_end_of_the_session_before_does_not_disturb_a_sign_in() -> Result<()
         before.session = "the-one-before".to_owned();
         let mut browser = Browser::of(&rig.root);
         let back = rig.at_provider(&mut browser, purpose, &who).await?;
-        rig.provider
-            .misbehave(Misbehaviour::At(Endpoint::Token, Trouble::Late(1)));
+        let token = HeldToken::of(&rig);
         let follow = browser.follow(&rig.app, &back);
-        let over = async {
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            logout(&rig, Ended::SessionOf(&before)).await
-        };
+        let over = token.during(logout(&rig, Ended::SessionOf(&before)));
         let (answer, over) = tokio::join!(follow, over);
         assert_eq!(over?.status, StatusCode::NO_CONTENT);
         assert_eq!(landed(&answer?)?, page);
@@ -143,13 +172,9 @@ async fn a_late_logout_does_not_disturb_a_sign_in() -> Result<()> {
     let back = rig
         .at_provider(&mut browser, sign_in("/"), &rig.who)
         .await?;
-    rig.provider
-        .misbehave(Misbehaviour::At(Endpoint::Token, Trouble::Late(1)));
+    let token = HeldToken::of(&rig);
     let follow = browser.follow(&rig.app, &back);
-    let arrives = async {
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        send(&rig.app, format!("logout_token={late}"), None).await
-    };
+    let arrives = token.during(send(&rig.app, format!("logout_token={late}"), None));
     let (answer, arrived) = tokio::join!(follow, arrives);
     assert_eq!(arrived?.status, StatusCode::NO_CONTENT);
     assert_eq!(landed(&answer?)?, "/");
@@ -167,13 +192,9 @@ async fn a_logout_before_the_question_ends_it() -> Result<()> {
     let rig = Rig::new().await?;
     let mut browser = Browser::of(&rig.ana);
     let back = rig.at_provider(&mut browser, link(), &rig.who).await?;
-    rig.provider
-        .misbehave(Misbehaviour::At(Endpoint::Token, Trouble::Late(1)));
+    let token = HeldToken::of(&rig);
     let follow = browser.follow(&rig.app, &back);
-    let over = async {
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        logout(&rig, Ended::SessionOf(&rig.who)).await
-    };
+    let over = token.during(logout(&rig, Ended::SessionOf(&rig.who)));
     let (answer, over) = tokio::join!(follow, over);
     assert_eq!(over?.status, StatusCode::NO_CONTENT);
     assert_eq!(landed(&answer?)?, "/account/security?sso=expired");
@@ -202,8 +223,7 @@ async fn a_logout_during_a_sign_in_is_not_missed() -> Result<()> {
     let back = rig
         .at_provider(&mut browser, sign_in("/"), &rig.who)
         .await?;
-    let late = Misbehaviour::At(Endpoint::Token, Trouble::Late(1));
-    rig.provider.misbehave(late);
+    let token = HeldToken::of(&rig);
     let mut tasks = JoinSet::new();
     tasks.spawn({
         let app = rig.app.clone();
@@ -212,13 +232,14 @@ async fn a_logout_during_a_sign_in_is_not_missed() -> Result<()> {
             (browser, answer)
         }
     });
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    token.is_asked_for().await?;
     let answer = logout(&rig, Ended::SessionOf(&rig.who)).await?;
     assert_eq!(answer.status, StatusCode::NO_CONTENT);
     assert!(
         tasks.try_join_next().is_none(),
         "the sign-in was over already"
     );
+    rig.provider.let_go();
     let (mut browser, answer) = tasks.join_next().await.context("no task")??;
     assert_eq!(landed(&answer?)?, "/login?sso=expired");
     assert!(rig.me(&mut browser).await?.is_none());

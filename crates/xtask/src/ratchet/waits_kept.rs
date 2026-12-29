@@ -133,7 +133,7 @@ pub(super) const OWED: &[Frozen] = &[
     Frozen {
         key: "crates/oidc-mock/src/endpoints.rs",
         value: 1,
-        reason: "a provider that answers as late as a test says, as a process of its own: a door of its own would let a test hold the answer",
+        reason: "a provider that answers as late as a test says: the tests of zettel-oidc run it on a stopped clock, and whoever needs the middle of a request has `Trouble::Held`",
     },
     Frozen {
         key: "crates/oidc/src/cache.rs",
@@ -179,11 +179,6 @@ pub(super) const OWED: &[Frozen] = &[
         key: "crates/server/tests/http/search/mod.rs",
         value: 1,
         reason: "looks every 25 ms with a deadline of its own, which is longer than `patience` on this machine: `until`, once that is seen to be enough",
-    },
-    Frozen {
-        key: "crates/server/tests/http/sso/logout.rs",
-        value: 4,
-        reason: "0.4 s into a request for a token that the provider answers after 1 s: a provider that the test holds would name the moment",
     },
     Frozen {
         key: "crates/test-support/src/container.rs",
