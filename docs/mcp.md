@@ -112,7 +112,14 @@ same way whatever the assistant has read before.
 A long list comes in parts of about 40,000 characters, and each says how to get the next one.
 
 `search_pages` gives up to 20 pages at a time, or fewer with `limit`, and of each only what it takes to choose one: the
-title, where it is, a piece of its text, when it was edited and its address. `get_page` and `read_page` have the rest.
+title, where it is, a piece of its text, when it was edited and its address. `read_page` has the rest.
+
+**`read_page` says what the next step needs**, beside the text: the title, the icon, the path from the space down, the
+address, the tags, when the page was edited, and the first 50 pages below it with how many there are. A page of more than
+about 40,000 characters comes in parts, which are cut between blocks: `parts` says how many there are, and `part` asks for
+one. An assistant that has read a part can add to the page and change pieces of its text, but not replace all of it. If the
+page changes while it reads, `version` is another one in the next part, and it has to begin again. The API and `ztl`
+give the whole page unless they are asked for a part.
 
 **A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
 together or not at all.
