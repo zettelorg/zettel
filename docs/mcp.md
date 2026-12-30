@@ -115,7 +115,17 @@ A long list comes in parts of about 40,000 characters, and each says how to get 
 title, where it is, a piece of its text, when it was edited and its address. `get_page` and `read_page` have the rest.
 
 **A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
-together or not at all.
+together or not at all. A first heading that says the same as the title is left out, since the page shows its title already.
+
+**`write_page` writes in three ways**: `append` adds text at the end of the page, or under a `heading` that it names;
+`exchange` puts other text in the place of single pieces, each of them once or, with `all`, wherever it is; and `replace`
+makes the text all there is. With `expected`, the version that `read_page` gave, nothing is written if the page has changed
+since. Without it, it is written whatever is there, and the version in the answer does not do for a `replace` after that:
+the assistant has not read what it would replace. What a `replace` or an `exchange` took away is kept as a version of the
+page, which the answer names as `undo_version_id`.
+
+**`change_page` changes the title, the icon and the other names together**, or only what it is told: all of it, or
+nothing. An `icon` of `""` takes the icon away.
 
 **Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
 out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
@@ -135,6 +145,10 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
 and lists those that there are.
 
+**An answer says what was there before.** `change_page` has the old title, icon and other names as `was`, and `move_page`
+and `restore_page` the old place. Sent back as it is, `was` undoes the change. `restore_version` with an `undo_version_id`
+undoes what was written.
+
 **What an assistant has read can leave through its other tools**, a browser or a shell for example, and Zettel cannot see
 that. Give it a token for one space if it is to read less.
 
@@ -142,22 +156,24 @@ that. Give it a token for one space if it is to read less.
 
 Zettel keeps a list of every change that your tokens made or tried, over MCP and otherwise, and how many pages each read
 per day. Only you can see it, and it goes back 90 days. It is under your tokens, in **Settings → API tokens**, as "What
-your tokens did", with a button that moves a page back where it was. A change that a token may not make, or that your
+your tokens did", with a button that moves a page back where it was, and one that puts an old title, icon or other names
+back. A change that a token may not make, or that your
 own role does not allow, is in the list as tried: one line an hour for each kind, with how often. What a program read,
 or was not allowed to read, is not in the list. The API has it as
 `GET /api/workspaces/{workspace_id}/token-activity` and `…/token-reads`, for a browser that is signed in and for
 `ztl login --password`. What administers the workspace is also in its log, with the name of the token.
 
-| What it did                    | How to undo it                                                          |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| Made a page                    | put it in the trash                                                     |
-| Copied a page                  | put the copy in the trash: the list names the copy, not the original    |
-| Put a page in the trash        | restore it, as long as nobody has deleted it for good                   |
-| Put several pages in the trash | restore them there: the list says that it was done, and not which       |
-| Moved a page                   | the list says where it was; its position among its siblings is not kept |
-| **Changed a title or an icon** | **not at all: the old one is not kept**                                 |
-| Shared or restricted a page    | in the share dialog. Whoever has read it meanwhile has read it          |
-| Deleted for good               | only from a backup                                                      |
+| What it did                    | How to undo it                                                       |
+| ------------------------------ | -------------------------------------------------------------------- |
+| Made a page                    | put it in the trash                                                  |
+| Copied a page                  | put the copy in the trash: the list names the copy, not the original |
+| Put a page in the trash        | restore it, as long as nobody has deleted it for good                |
+| Put several pages in the trash | restore them there: the list says that it was done, and not which    |
+| Moved a page                   | the list says where it was; not which page it stood after            |
+| Changed a title or an icon     | put it back: the list has what the page was called and its icon      |
+| Wrote on a page                | restore the version before it, in the history of the page            |
+| Shared or restricted a page    | in the share dialog. Whoever has read it meanwhile has read it       |
+| Deleted for good               | only from a backup                                                   |
 
 To stop an assistant at once, revoke its token.
 
