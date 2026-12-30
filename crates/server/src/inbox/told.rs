@@ -131,7 +131,7 @@ pub(crate) async fn set_notification_state(
 ///
 /// `through` is the newest one that the caller has seen. What came after it stays unread. One about a page
 /// that was closed to the caller while they looked, and is open to them again by now, is older than that one
-/// and is set as read with the rest, and so is one about words whose mark was still being stored then. `not_found`: `through` is not in the list of the caller.
+/// and is set as read with the rest. `not_found`: `through` is not in the list of the caller.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/notifications/read",

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use zettel_api::UserId;
 use zettel_doc::engine::{DocEngine, EditError, EditRefusal, TextRange};
 
-use super::io::{Allowance, EditRefused, Plan, ReloadReason, Signed};
+use super::io::{Allowance, EditRefused, Output, Plan, ReloadReason, Signed};
 use super::log::{Along, NewRow};
 use super::{Body, Room};
 use crate::batch::{EditTicket, Origin, Receipt};
@@ -20,18 +20,30 @@ impl<E: DocEngine> Room<E> {
     ///
     /// The engine's [`EditRefusal`] for a place that the page does not have, for a range without text that
     /// takes a mark and for more text than one thread may be about. [`EditRefused::Busy`] while the document
-    /// is read again, and [`EditRefused::Ended`] once the room is over.
-    pub fn words_between(&self, range: &TextRange) -> Result<Vec<String>, EditRefused> {
+    /// is read again, and [`EditRefused::Ended`] once the room is over. A fault of the engine has the document
+    /// read again, as for an edit: what the room answers says so ([`Output::Reload`]).
+    pub fn words_between(
+        &mut self,
+        range: &TextRange,
+    ) -> (Result<Vec<String>, EditRefused>, Vec<Output>) {
+        let words = self.read_between(range);
+        (words, std::mem::take(&mut self.out))
+    }
+
+    fn read_between(&mut self, range: &TextRange) -> Result<Vec<String>, EditRefused> {
         let document = match &self.body {
             Body::Open(document) => document,
             Body::Reloading(_) => return Err(EditRefused::Busy),
             Body::Over(why) => return Err(EditRefused::Ended(*why)),
         };
-        document.words_between(range).map_err(|error| match error {
-            EditError::Refused(why) => EditRefused::Refused(why),
-            // The next change finds it, and loads the document again.
-            EditError::Fault(_) => EditRefused::Busy,
-        })
+        match document.words_between(range) {
+            Ok(words) => Ok(words),
+            Err(EditError::Refused(why)) => Err(EditRefused::Refused(why)),
+            Err(EditError::Fault(fault)) => {
+                self.reload(ReloadReason::Fault(fault));
+                Err(EditRefused::Busy)
+            }
+        }
     }
 
     /// Makes all edits of the plan. Nobody hears of any before all are stored in one transaction, so

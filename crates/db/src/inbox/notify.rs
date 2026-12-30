@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{ThreadId, UserId, WorkspaceId};
 
@@ -30,6 +31,35 @@ const TELL: &str =
                                                   ORDER BY n.id DESC LIMIT 1)) AS at) newest
      ON CONFLICT DO NOTHING
      RETURNING user_id";
+
+/// Gives what was told of the thread `$2` new ids, as [`TELL`] would make them now. Until this transaction nobody
+/// could see it: whoever marked everything up to a later one as read meanwhile has not seen these.
+///
+/// The save that makes a thread be there does not hold the lock of the workspace. So the order holds here but for
+/// what somebody else is writing at this very moment, and not for as long as a mark waits to be stored.
+const ANEW: &str = concat!(
+    "UPDATE notifications n
+        SET id = uuidv7(GREATEST(interval '0', newest.at - clock_timestamp() + interval '1 millisecond'))
+       FROM comment_threads t, comments c,
+            (SELECT uuid_extract_timestamp((SELECT o.id FROM notifications o
+                                             WHERE o.workspace_id = $1
+                                             ORDER BY o.id DESC LIMIT 1)) AS at) newest
+      WHERE t.workspace_id = $1 AND t.id = $2 AND ",
+    there!("t"),
+    " AND c.workspace_id = $1 AND c.page_id = t.page_id AND c.thread_id = t.id
+        AND n.workspace_id = $1 AND n.comment_id = c.id"
+);
+
+/// Puts what was told of a thread where it belongs in the inboxes of its people, in the transaction that makes the
+/// thread be there: see [`ANEW`].
+pub(crate) async fn tell_anew(
+    conn: &mut PgConnection,
+    (workspace, thread): (WorkspaceId, ThreadId),
+) -> Result<(), DbError> {
+    let told = sqlx::query(ANEW).bind(workspace.0).bind(thread.0);
+    told.execute(conn).await?;
+    Ok(())
+}
 
 /// How many notifications one writer has in the inbox of one person in a workspace: the newest.
 ///

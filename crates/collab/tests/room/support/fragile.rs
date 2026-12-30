@@ -11,6 +11,9 @@ use zettel_doc::engine::{
 /// Whoever types this breaks the document, as some crafted updates do.
 pub(crate) const BOOM: &str = "BOOM";
 
+/// Whoever asks which words a mark would lie on finds the document broken while this is on the page.
+pub(crate) const CRACK: &str = "CRACK";
+
 /// The real engine, except that an update with [`BOOM`] in it takes effect and then fails, and that its
 /// memory does not count when somebody measures what it is in.
 #[derive(Debug)]
@@ -78,7 +81,11 @@ impl DocEngine for Fragile {
     }
 
     fn text_to_mark(&self, range: &TextRange, most: RangeLimit) -> Result<Vec<String>, EditError> {
-        self.engine().text_to_mark(range, most)
+        let words = self.engine().text_to_mark(range, most)?;
+        if words.iter().any(|words| words.contains(CRACK)) {
+            return Err(Fault::Failed(CRACK.to_owned()).into());
+        }
+        Ok(words)
     }
 
     fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {

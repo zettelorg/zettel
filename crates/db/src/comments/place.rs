@@ -33,6 +33,7 @@ use super::write::{add, room_for_thread, to_store, vanished};
 use crate::approval::{CommentDeed, Marked, NewComment};
 use crate::body::{Writer, generation_column, seq_column};
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
+use crate::inbox::tell_anew;
 use crate::tree::announce_changed;
 use crate::write::retry;
 use crate::{Committed, Db, DbError, Scope};
@@ -293,7 +294,7 @@ pub(crate) async fn confirm_marks(
 ) -> Result<(), DbError> {
     // Few edits are one.
     for (body, mark, seq) in marks {
-        sqlx::query(concat!(
+        let thread = sqlx::query(concat!(
             "UPDATE comment_threads t SET anchor = 'text', marked_generation = $4, marked_seq = $5
               WHERE ",
             unplaced_thread!("t", "$2", "$3"),
@@ -305,6 +306,9 @@ pub(crate) async fn confirm_marks(
         .bind(seq_column(*seq))
         .execute(&mut *conn)
         .await?;
+        if thread.rows_affected() > 0 {
+            tell_anew(conn, (body.workspace, mark.thread())).await?;
+        }
     }
     Ok(())
 }

@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
+use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, Block, BlockContent, CommentBody, Inline, Mark, PageId, ThreadAnchor, ThreadId,
-    ThreadState, WIRE_LIMITS,
+    ApiErrorCode, Block, BlockContent, CommentBody, Inline, Mark, NewThread, NotificationId,
+    PageId, ThreadAnchor, ThreadId, ThreadState, ThreadTarget, Unread, WIRE_LIMITS,
 };
 use zettel_collab::{Batch, EditName, LogSeq, Plan, Position, Receipt, SaveResult};
 use zettel_db::approval::Marked;
@@ -246,6 +247,44 @@ async fn a_thread_about_words_is_there_once_its_mark_is_stored_and_not_before() 
     // And whoever asked has the thread for the answer, because the mark is stored and for no other reason.
     let made = there(&server, placed)?;
     assert_eq!((made.id, made.anchor), (thread, about(None)?));
+    server.close().await
+}
+
+/// Whoever marks all up to the newest that they have seen marks nothing of a thread that was on its way then,
+/// however long its mark waited to be stored: what is told of it comes after all that was told before.
+#[tokio::test]
+async fn what_is_told_of_words_is_new_once_the_thread_is_there() -> Result<()> {
+    let server = Server::start().await?;
+    let (db, page) = (server.db(), server.pages.root);
+    let a = &server.world.a;
+    let owner = scope(db, &a.owner, a.id).await?;
+    server.write(page, &["Some words"]).await?;
+    let newest = async || -> Result<Uuid> {
+        let newest = "SELECT id::text FROM notifications ORDER BY id DESC LIMIT 1";
+        let newest = server.test_db.texts(newest, &[]).await?.pop().flatten();
+        Ok(newest.context("nobody is told")?.parse()?)
+    };
+
+    let placed = place(&server, page).await?;
+    let hidden = newest().await?;
+    let mark = marked(&server, page, placed.id(), 7).await?;
+    let about_page = NewThread {
+        target: ThreadTarget::Page,
+        text: says(&server)?,
+    };
+    db.create_thread(&server.scope, page, &about_page).await?;
+    let seen = newest().await?;
+    assert!(hidden < seen);
+
+    assert_eq!(server.save(&[&mark]).await?, [SaveResult::Saved]);
+    assert!(seen < newest().await?);
+    let left = db.set_notifications_read(&owner, NotificationId(seen));
+    assert_eq!(left.await?, Unread::counted(1));
+    // The same batch once more changes no id: somebody may have seen it by now.
+    let told = newest().await?;
+    assert_eq!(server.save(&[&mark]).await?, [SaveResult::Saved]);
+    assert_eq!(newest().await?, told);
+    there(&server, placed)?;
     server.close().await
 }
 

@@ -308,10 +308,10 @@ impl Live {
             ToRoom::Words { range, reply } => {
                 let is_large = self.room.as_ref().is_some_and(|room| room.is_large());
                 let words = self.with_room(is_large, move |room| room.words_between(&range));
-                let words = words.await?;
+                let (words, outputs) = words.await?;
                 // Whoever asked may have stopped waiting.
                 let _ = reply.send(words);
-                Ok(())
+                outputs.into_iter().try_for_each(|it| self.carry_out(it))
             }
             ToRoom::HowFar {
                 point,

@@ -34,7 +34,7 @@ type Listed = (
 
 const VERIFY: &str = "`zettel verify` looks through every row, and shows nothing to anybody";
 
-const NEITHER: [Listed; 20] = [
+const NEITHER: [Listed; 21] = [
     (
         "cleanup.rs",
         "text in fn clean_up",
@@ -130,6 +130,12 @@ const NEITHER: [Listed; 20] = [
         "const TELL",
         &["notifications"],
         "the INSERT of a notification: `Thinning` says whether its thread is there",
+    ),
+    (
+        "inbox/notify.rs",
+        "const ANEW",
+        &["notifications"],
+        "the newest id that the workspace has, whatever it is about: of what it changes it says `there!`",
     ),
     (
         "inbox/retell.rs",

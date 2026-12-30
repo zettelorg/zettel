@@ -1,11 +1,16 @@
 //! The mark of a comment thread, which the server puts on words for whoever commented.
 
 use zettel_api::ThreadId;
-use zettel_collab::{EditName, EditRefused, EditTicket, Input, Output, Plan, Receipt, SaveResult};
+use zettel_collab::{
+    EditName, EditRefused, EditTicket, Input, Output, Plan, Policy, Receipt, ReloadReason,
+    SaveResult,
+};
 use zettel_doc::blocks::comment_mark;
 use zettel_doc::engine::{DocEngine, EditRefusal, MarkName, Node, TextRange};
 
 use crate::support::account;
+use crate::support::db::Db;
+use crate::support::fragile::{CRACK, Fragile};
 use crate::support::rig::{Rig, logs};
 
 /// The plan that marks all the text of the page for a new thread, as the request named `key` of account 7.
@@ -124,7 +129,7 @@ fn a_mark_on_no_text_is_refused_and_nothing_says_that_it_is_there() {
 fn a_room_says_which_text_a_mark_would_lie_on() {
     let mut rig = Rig::new();
     let ana = rig.join(1, 1);
-    let nothing = rig.room.words_between(&TextRange::everything());
+    let (nothing, _) = rig.room.words_between(&TextRange::everything());
     assert_eq!(nothing, Err(EditRefused::Refused(EditRefusal::EmptyRange)));
     let update = ana.editor.add_block(0, "a", "two words");
     rig.send(&ana, update);
@@ -132,7 +137,24 @@ fn a_room_says_which_text_a_mark_would_lie_on() {
     let update = ana.editor.add_block(1, "b", "more");
     rig.send(&ana, update);
 
-    let words = rig.room.words_between(&TextRange::everything());
+    let (words, outputs) = rig.room.words_between(&TextRange::everything());
     assert_eq!(words.unwrap(), ["two words", "more"]);
+    assert!(outputs.is_empty(), "{outputs:?}");
     assert_eq!(answers(&mut rig), []);
+}
+
+/// A document that breaks while it is asked for its words is read again, as after any other fault: else whoever
+/// asks would hear that the page is busy until somebody changes it.
+#[test]
+fn a_document_that_breaks_when_it_is_read_is_loaded_again() {
+    let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", CRACK);
+    rig.send(&ana, update);
+    rig.save_all();
+    let (words, outputs) = rig.room.words_between(&TextRange::everything());
+    assert_eq!(words, Err(EditRefused::Busy));
+    let is_fault = |it: &Output| matches!(it, Output::Reload(ReloadReason::Fault(_)));
+    assert!(outputs.iter().any(is_fault), "{outputs:?}");
+    assert!(rig.room.is_waiting());
 }

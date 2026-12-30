@@ -23276,7 +23276,7 @@
     },
     "/api/workspaces/{workspace_id}/notifications/read": {
       "put": {
-        "description": "`through` is the newest one that the caller has seen. What came after it stays unread. One about a page\nthat was closed to the caller while they looked, and is open to them again by now, is older than that one\nand is set as read with the rest, and so is one about words whose mark was still being stored then. `not_found`: `through` is not in the list of the caller.",
+        "description": "`through` is the newest one that the caller has seen. What came after it stays unread. One about a page\nthat was closed to the caller while they looked, and is open to them again by now, is older than that one\nand is set as read with the rest. `not_found`: `through` is not in the list of the caller.",
         "operationId": "set_notifications_read",
         "parameters": [
           {
