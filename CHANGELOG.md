@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.1](https://github.com/zettelorg/zettel/compare/0.2.0...0.2.1) (2026-12-29)
+
+
+### Features
+
+* a release has the command line `ztl` for Linux and macOS among its files ([9ea4114](https://github.com/zettelorg/zettel/commit/9ea41146820653c2b5e5ff3935a4b80935f0fb04))
+* make the MCP tools easier for AI clients: page text, uploads, smaller searches, and fewer arguments ([#71](https://github.com/zettelorg/zettel/issues/71)) ([e61142b](https://github.com/zettelorg/zettel/commit/e61142b9616f6ce764e1b8d83b77ddb50c2b7f2f))
+* select several pages in the sidebar, to move them or put them in the trash together ([#70](https://github.com/zettelorg/zettel/issues/70)) ([d2641f0](https://github.com/zettelorg/zettel/commit/d2641f0ab0b2696388837d0b516ed9e944db633f))
+
+
+### Bug Fixes
+
+* the packages of the desktop app for macOS are built when no secret of Apple's is set ([#73](https://github.com/zettelorg/zettel/issues/73)) ([452e3c9](https://github.com/zettelorg/zettel/commit/452e3c93c81d440c4bcb12c2972a20ad4a9f585e))
+* **ui:** a space typed at the end of a title stays while the title is saved ([#69](https://github.com/zettelorg/zettel/issues/69)) ([b1c9bfc](https://github.com/zettelorg/zettel/commit/b1c9bfcdb62abf9f3a5d176b456cc601397e6890))
+
 ## [0.2.0](https://github.com/zettelorg/zettel/compare/0.1.1...0.2.0) (2026-12-29)
 
 
