@@ -62,6 +62,32 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
+            op: "GET /api/auth/app",
+            path: no_params,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Nobody,
+            // The same.
+            success: StatusCode::NOT_FOUND,
+        },
+        Case {
+            op: "POST /api/auth/app",
+            path: no_params,
+            query: no_query,
+            body: |_| json!({ "id": zettel_api::AppSignInId::generate(), "answer": "yes" }),
+            caller: Caller::Nobody,
+            success: StatusCode::NOT_FOUND,
+        },
+        Case {
+            op: "POST /api/auth/app/session",
+            path: no_params,
+            query: no_query,
+            body: |_| json!({ "purpose": "sign_in", "code": "ab".repeat(32), "verifier": "ab".repeat(32) }),
+            caller: Caller::Nobody,
+            // It says that the code is worth nothing. `sso/app` has one that is worth something.
+            success: StatusCode::OK,
+        },
+        Case {
             op: "POST /api/auth/sso/{provider}/logout",
             path: provider,
             query: no_query,

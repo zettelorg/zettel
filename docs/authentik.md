@@ -79,6 +79,10 @@ trusts an email address to find an account, and there is no setting for it.
 **Server admin → Single sign-on**, in the same menu, shows whether authentik answers and, if not, why. It cannot check the client secret:
 only a sign-in does.
 
+**The desktop app needs no setting in authentik.** It signs people in through the browser of their system, where their passkeys
+are, and the browser comes back to the same redirect address as for itself. Zettel then asks in the browser whether to let the
+app in. [desktop.md](desktop.md#sign-in-with-a-provider) says what people see, and what stays in the window of the app.
+
 ## 4. Optional
 
 | To                                                                   | Set                                                                                                                 |
@@ -170,7 +174,7 @@ once, go on in Zettel:
 gets their account disabled. **Server admin → Workspaces** shows who made which, and deletes one.
 
 **In this order.** Whoever is still in the group at authentik is let in again at their next sign-in, into the workspace and into the group. The same goes for
-a sign-in that they had begun before you changed the group: it may still have the old groups for up to 10 minutes. Look once more after that, or
+a sign-in that they had begun before you changed the group: it may still have the old groups for up to 10 minutes, or 11 if it is for the desktop app. Look once more after that, or
 disable the account.
 
 **Somebody who leaves their only group keeps what they have.** authentik then names no group at all. That is also what a mistake in its settings
@@ -205,7 +209,8 @@ tried with authentik itself is which of them it sends for somebody without a gro
   **not** stop their API tokens. **If someone leaves, disable the account in Zettel too.** That ends all of it.
   authentik tells a deactivated person "Invalid password", even if it is right.
 - **Signing out of Zettel does not sign out of authentik.** On a shared computer, the next person who chooses authentik is signed in as
-  the one before. Use the link to sign out there as well, which Zettel shows after signing out.
+  the one before. Use the link to sign out there as well, which Zettel shows after signing out. From the desktop app it is the browser of
+  the computer that authentik still knows them in.
 - **While authentik is down,** open sessions and passwords go on working. The sign-in page says that authentik does not answer. For
   the first ten seconds the button may still lead to an error page: go back to `https://notes.example.org/login?password`.
 

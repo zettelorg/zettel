@@ -17,6 +17,8 @@ const SESSIONS = "src/main/sessions.ts";
 /** The one module that serves the pages of the app itself. */
 const PAGES = "src/main/pages.ts";
 const PRELOADS = "src/preload/**";
+/** The one module that listens for the browser of the system, on this computer alone. */
+const LISTENER = "src/main/sign-in/listener.ts";
 /** The one module that asks or tells a person something in a window of the system. */
 const ASKING = "src/main/asking.ts";
 
@@ -78,11 +80,15 @@ const waysOut = [
   "tls",
   "worker_threads",
 ];
-/** @type {ImportBan} */
-const noWaysOut = {
-  regex: `^(?:node:)?(?:${waysOut.join("|")})(?:$|/)`,
+/**
+ * @param {string[]} modules
+ * @returns {ImportBan}
+ */
+const banned = (modules) => ({
+  regex: `^(?:node:)?(?:${modules.join("|")})(?:$|/)`,
   message: "The app asks nobody but the chosen server, and starts no other program.",
-};
+});
+const noWaysOut = banned(waysOut);
 /**
  * Electron has other names for itself (`electron/main`, `electron/common`), and every ban below is on the
  * one name. So the others are no names at all here.
@@ -91,6 +97,13 @@ const noWaysOut = {
 const oneName = {
   regex: "^electron/",
   message: "Electron is imported as `electron`, the one name that this configuration reads.",
+};
+/** @type {ImportBan & { allowImportNames: string[], allowTypeImports: boolean }} */
+const onlyAServer = {
+  regex: "^(?:node:)?http$",
+  allowImportNames: ["createServer"],
+  allowTypeImports: true,
+  message: "This listens for one answer, and asks nobody anything.",
 };
 /** @type {ImportBan} */
 const noNode = {
@@ -121,9 +134,10 @@ const NOBODY = "The app asks nobody but the chosen server.";
  * What a file under src/ may not import: the parts of Electron that are not its own, and `more`.
  * @param {string | null} file
  * @param {ImportBan[]} more
+ * @param {ImportBan} ways
  * @returns {import("eslint").Linter.RulesRecord}
  */
-const restrict = (file, more) => ({
+const restrict = (file, more, ways = noWaysOut) => ({
   "@typescript-eslint/no-restricted-imports": [
     "error",
     {
@@ -138,7 +152,7 @@ const restrict = (file, more) => ({
               ? `Nothing in the app uses \`${name}\` of Electron.`
               : `Only ${files.join(" and ")} may use \`${name}\` of Electron.`,
         })),
-      patterns: [noWaysOut, oneName, ...more],
+      patterns: [ways, oneName, ...more],
     },
   ],
 });
@@ -196,6 +210,11 @@ export default defineConfig(
     },
   },
   ...privileged.map((file) => ({ files: [file], rules: restrict(file, []) })),
+  {
+    // It makes a server, and `http` has nothing else for it: not what sends a request.
+    files: [LISTENER],
+    rules: restrict(null, [onlyAServer], banned(waysOut.filter((name) => name !== "http"))),
+  },
   {
     files: [PRELOADS],
     languageOptions: { globals: globals.browser },

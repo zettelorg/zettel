@@ -36,3 +36,16 @@ export function loginSearch(search: Record<string, unknown>): LoginSearch {
     ...ssoSearch(search),
   };
 }
+
+/** What the address of `/app-sign-in` can say. The page itself reads what it means (`app-search.ts`). */
+const ofApp = ["provider", "purpose", "next", "challenge", "state", "port"] as const;
+
+export function appSearch(
+  search: Record<string, unknown>,
+): Partial<Record<(typeof ofApp)[number], string | number>> {
+  const said = ofApp.flatMap((name): [string, string | number][] => {
+    const value = search[name];
+    return typeof value === "string" || typeof value === "number" ? [[name, value]] : [];
+  });
+  return Object.fromEntries<string | number>(said);
+}

@@ -9,6 +9,9 @@ import type {
   AiConversationId,
   AiTurnId,
   ApiTokenId,
+  AppSignInChallenge,
+  AppSignInId,
+  AppSignInState,
   AuditEntryId,
   BlockId,
   ChangeKey,
@@ -67,6 +70,7 @@ export interface WireIds {
   AiConversationId: AiConversationId;
   AiTurnId: AiTurnId;
   ApiTokenId: ApiTokenId;
+  AppSignInId: AppSignInId;
   AuditEntryId: AuditEntryId;
   CommentId: CommentId;
   ConnectionId: ConnectionId;
@@ -127,6 +131,8 @@ export function newChangeKey(): ChangeKey {
  * answer holds it. The server makes every position; nothing here can make a new one.
  */
 interface WireTexts {
+  AppSignInChallenge: AppSignInChallenge;
+  AppSignInState: AppSignInState;
   BlockId: BlockId;
   Day: Day;
   InviteToken: InviteToken;
@@ -150,6 +156,9 @@ const token = /^[0-9a-f]{64}$/;
 const nameInDocument = new RegExp(`^[${limits.id_alphabet}]{1,${limits.id_chars}}$`);
 
 const shapes = {
+  // The desktop app makes both, and the browser is given them with the address that it opens.
+  AppSignInChallenge: token,
+  AppSignInState: token,
   BlockId: nameInDocument,
   // The form alone: whether the month has that day is for whoever read it from somebody's typing.
   Day: /^\d{4}-\d{2}-\d{2}$/,

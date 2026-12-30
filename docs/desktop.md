@@ -129,7 +129,7 @@ for it: with "Choose a server…", from the tray icon, or by starting the app on
 
 A server whose first page sends the window on to another place, as a sign-in in front of the whole server does, is not
 shown. The app goes back to the list and says why, and opens no browser. Signing in with a provider works once your
-server has shown a page of its own ([below](#what-the-app-lets-a-page-do)).
+server has shown a page of its own ([below](#sign-in-with-a-provider)).
 
 **Something unsaved.** A page can hold back whoever leaves it, as a page of your server does while a change is not
 saved yet. The app then asks "Some changes are not saved yet." before it leaves that page: when you choose a server,
@@ -213,22 +213,23 @@ Besides that:
   session has ended and that dialog cannot be loaded, as after an upgrade of the server: in a browser it is "Sign
   in in a new tab", and the page with what you typed stays. In the app it is "Sign in", and the window goes to
   the sign-in and comes back to the address it was at, without what was typed there and not yet saved.
-- **Signing in with a provider** (single sign-on) happens inside the window, so that the session ends up in the app.
-  The window leaves your server in one way only: your server tells its own page where a sign-in begins, and the next
-  thing that this page does is go there. A frame in the page cannot begin that. If the page goes anywhere else first,
-  or moves within itself, or you press anything in the window before it has gone, the way is closed again, and the
-  provider's address would open in your browser like any other link. A window that ends up at an empty page
-  (`about:blank`), or anywhere else that it may not be, is taken back to the start of your server.
+- **Signing in with a provider** (single sign-on) happens in the browser of your system, and the session ends up in
+  the app: the [next section](#sign-in-with-a-provider) says how. A few things at the provider stay in the window, and
+  with a server that is older than the app all of them do. The window leaves your server in one way only then: your
+  server tells its own page where a sign-in begins, and the next thing that this page does is go there. A frame in the
+  page cannot begin that. If the page goes anywhere else first, or moves within itself, or you press anything in the
+  window before it has gone, the way is closed again, and the provider's address would open in your browser like any
+  other link. A window that ends up at an empty page (`about:blank`), or anywhere else that it may not be, is taken back
+  to the start of your server.
 - **Whose page it is.** The app shows no address. So while the window is at the provider, its title is "Not your
   Zettel server" followed by the provider's address, whatever the page there calls itself: look at it before you
   type a password. The words come first, so that a long address cannot push them out of the title. A window that
   fills the screen has no title, so a window does not fill the screen there: it stops when it arrives, a page of
   the provider is refused it, and so are you until the window is back at your server. A page of the provider gets
   none of the four things above.
-- What the provider remembers of you is in the app, and not in your browser.
-  **Signing out of Zettel in the app signs you out of the provider in the app as well**: the app forgets every cookie of
-  that server and of its provider, so that the provider's button signs nobody in as you afterwards. The link "Sign out
-  of … too" on the page opens your browser, and ends only what your browser has.
+- **Signing out of Zettel in the app** makes the app forget every cookie of that server, and of a provider whose page
+  was in the window. What your browser remembers of the provider stays: see
+  [Signing out](#signing-out).
 - **What a page may ask for:** the whole screen, for a video, while the window shows your server, and writing to
   the clipboard, for "Copy link". Camera,
   microphone, your place, the screen of other programs, devices and everything else are refused without a question.
@@ -239,13 +240,82 @@ Besides that:
   reverse proxies do) cannot be used. A sign-in page in front of the server works if it is on the server's own
   address.
 
+## Sign in with a provider
+
+When you press "Continue with …" in the app, the browser of your system opens. That is where your passkeys, your
+password manager and a sign-in that you already have at the provider work, on every system and with every package of the
+app. It also means that you type nothing for the provider into a window that shows no address.
+
+1. The app says "Go on in your browser". "Open the browser again" is for a tab that you have closed, and "Cancel" goes
+   back to the ways to sign in. Going to another page of Zettel, or closing the dialog that asked, is a "Cancel" as well.
+2. You sign in at the provider, in the browser.
+3. A page of your Zettel server asks: "Sign in to the Zettel app on this computer as ana@example.org?" It always asks,
+   also when the provider knew you already. **Say yes only if you have just pressed the button in the app.** Whatever
+   runs on your computer can open that page, and it gets nothing without your yes.
+4. You press "Sign in". The browser says that you can close the tab, and the app shows your notes.
+
+If you say no, or the provider or your server does not let you in, the app goes back to its sign-in page and says why. If
+nothing comes at all, because you closed the browser for example, the app stops waiting after eleven minutes and says that
+too. The server gives the whole way ten minutes. A page that says "refused to connect" at `127.0.0.1` means that the app
+was no longer waiting: press the button in the app once more.
+
+**Your browser is not signed in to Zettel by this,** and if it is signed in already, as you or as somebody else, that stays
+as it is.
+
+**The same goes for two more things:** confirming who you are, when Zettel asks for that before a change to your account,
+and connecting your account to the provider under _Security_. For the second one the browser only says who you are at the
+provider. The app then shows you both addresses, asks, and connects the account that is signed in in the app.
+
+**What stays in the window of the app:**
+
+- **Accepting an invite** through the provider. A link to an invite opens in your browser anyway, and once you have joined
+  there, you sign in to the app.
+- **Connecting an account by its password** at the sign-in page, on a server where only admins sign in with a password.
+- **Everything, with a server that is older** than this way of signing in. The app needs no setting for it: the page of
+  the server says what it can do. An older app works with a newer server in the same way.
+
+A passkey may not work there. If your provider accepts nothing else, do that step once in your browser, at the address of
+your server.
+
+A server that sends people to the provider without a click (`ZETTEL_OIDC_AUTO_REDIRECT`) does not do so in the app: a
+browser opens for something that you pressed, and for nothing else.
+
+### Signing out
+
+Signing out of Zettel in the app ends the session of the app. The provider may still know you **in your browser**, and then
+its button signs you in again without asking who you are, after your yes. On a computer that other people use, press "Sign
+out of … too", which opens the provider's page for that in your browser. When your session at the provider ends, or
+somebody deactivates you there, the session of the app ends as well.
+
+### How it is kept safe
+
+For whoever wants to know, and for whoever reviews it. It follows [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252).
+
+- The app makes a secret and keeps it. The browser gets its hash (PKCE, `S256`), a second random value, and the number of a
+  port. None of the three lets anybody in, so it does no harm that other programs can see the address that a browser is
+  opened with.
+- The app listens on `127.0.0.1` only, on a port that your system chooses, from the press until the answer, and for one
+  answer. It ignores whatever comes without the random value of this sign-in.
+- After your yes the server gives the browser a code for the app. The code is random, works once and for one minute, is
+  stored only as a hash, and is worth nothing without the secret that the app has kept.
+- The server writes the address of the app itself, `127.0.0.1` and the port, and takes no address from anybody. Nobody can
+  ask it how a sign-in stands, or for a code that somebody else was given.
+- There is no session before the app brings the code. A code that nobody brings leaves none behind.
+- The app sends the code with the cookies that it has for your server, and the server puts the new one there. No page and
+  no code of the app sees it.
+
+What it does not keep out is a program that runs as you and that you say yes to. On a computer with several accounts,
+another user may see the address that your browser was opened with, and could bring the app a code of their own before you
+do: you would then be signed in as them. The name of the account is at the top right of the app.
+
 ## Updates
 
 The app does not update itself and does not look for updates. Its version is in its menu and on the screen that
 chooses a server, and "Look for a newer version…" opens the page of the newest release in your browser. To update,
 install the newer package over the old one. Your servers and sign-ins stay.
 
-A new version of the server needs no new app: the app shows whatever your server sends.
+A new version of the server needs no new app: the app shows whatever your server sends. For signing in through your
+browser both have to know it.
 
 ## What it stores, and where
 

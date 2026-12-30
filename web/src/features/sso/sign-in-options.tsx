@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PasswordSignIn, ProviderName, StartSso } from "@/api/types";
 import { textLink } from "@/lib/auth-page";
 import { useConnecting } from "@/lib/connecting";
+import { desktopApp } from "@/lib/desktop";
 import { choseToStay, signedOutHere } from "@/lib/signed-out";
 import { Button, FormError, Spinner } from "@/ui";
 
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
 import { useAutomaticStart } from "./automatic";
-import { FailureNotice } from "./failures";
+import { FailureNotice, failureWords } from "./failures";
+import { GoOnInBrowser } from "./go-on";
 import { AskAgain, Asking, FormPlace, Or, ProviderButtons } from "./parts";
 import { returnPath } from "./return-path";
 import { LastUserWarning } from "./signed-out-notice";
@@ -153,8 +155,10 @@ function Providers({ place, address, standing, sso, purpose }: ChoicesProps) {
         <ProviderButtons methods={methods} sso={sso} purpose={purpose} verb="Continue" />
         {place === "dialog" && (
           <p className="text-xs text-pretty text-ink-muted">
-            Continuing leaves this page for {first.name} and returns to it afterwards. What you have
-            not saved here is lost.
+            {desktopApp() === null
+              ? `Continuing leaves this page for ${first.name} and returns to it afterwards. `
+              : `Once you have signed in to ${first.name}, this page is loaded again. `}
+            What you have not saved here is lost.
           </p>
         )}
       </div>
@@ -169,12 +173,14 @@ function Providers({ place, address, standing, sso, purpose }: ChoicesProps) {
 function Choices(props: ChoicesProps) {
   const { passwordForm, address, standing, sso, formShown, connecting, onAskAgain } = props;
   const name = providerNameOf(standing);
+  // What has just happened here comes before what the address says.
+  const stopped = sso.inBrowser.state === "stopped" ? failureWords("cancelled") : null;
   return (
     <>
       {standing.state === "asking" ? (
         <Asking formShown={formShown}>Checking how you can sign in</Asking>
       ) : (
-        <FailureNotice words={address.failure} provider={name} />
+        <FailureNotice words={stopped ?? address.failure} provider={name} />
       )}
       {connecting ? <StillConnecting provider={name} /> : <Providers {...props} />}
       <FormError>{sso.failure}</FormError>
@@ -230,6 +236,7 @@ export function SignInOptions({
     signedOut: signedOutHere(),
     stayed: choseToStay(),
     formCameFirst,
+    inDesktopApp: desktopApp() !== null,
     methods,
   };
   const automatic = useAutomaticStart(
@@ -243,9 +250,10 @@ export function SignInOptions({
   );
 
   // The button that had focus is gone. What takes its place says what the choice is now.
+  const stopped = sso.inBrowser.state === "stopped";
   useEffect(() => {
-    if (stayed) group.current?.focus();
-  }, [stayed]);
+    if (stayed || stopped) group.current?.focus();
+  }, [stayed, stopped]);
 
   if (automatic.going !== null) {
     const stay = () => {
@@ -255,6 +263,7 @@ export function SignInOptions({
     };
     return <OnTheWay name={automatic.going.name} onStay={stay} />;
   }
+  if (sso.inBrowser.state === "waiting") return <GoOnInBrowser trip={sso.inBrowser} />;
   return (
     <div
       ref={group}

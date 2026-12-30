@@ -9,10 +9,11 @@ use std::time::SystemTime;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{InviteToken, ReturnPath, UserId};
+use zettel_api::{AppSignIn, InviteToken, ReturnPath, UserId};
 
+use super::app::AppColumns;
 use super::proof::{Connecting, Proof, is_recent};
-use crate::cleanup::{SSO_ATTEMPTS, SSO_QUESTIONS};
+use crate::cleanup::{SSO_ATTEMPTS, SSO_FOR_THE_APP, SSO_QUESTIONS};
 use crate::codec::decode;
 use crate::identity::locks::lock_own_account;
 use crate::identity::sessions::lock_if_unchanged;
@@ -56,6 +57,8 @@ pub enum NewPurpose<'a> {
     Link(&'a SessionPrincipal),
     /// To connect the account whose password they know, and sign in to it.
     PasswordLink(UserId, &'a VerifiedPassword),
+    /// To say to the desktop app who they are, which waits for that on their computer.
+    App(&'a AppSignIn),
 }
 
 /// An attempt that has come back. It cannot come back again.
@@ -73,6 +76,7 @@ pub enum SsoPurpose {
     Invite(SecretHash<InviteToken>),
     Link(Connecting),
     PasswordLink(Connecting),
+    App(AppSignIn),
 }
 
 /// The columns that differ between purposes.
@@ -82,6 +86,7 @@ struct Columns<'a> {
     return_to: Option<&'a str>,
     invite: Option<&'a SecretHash<InviteToken>>,
     connecting: Option<Connecting>,
+    app: Option<&'a AppSignIn>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -93,6 +98,8 @@ struct AttemptRow {
     session_id: Option<Uuid>,
     password_sha256: Option<Vec<u8>>,
     created_at: OffsetDateTime,
+    #[sqlx(flatten)]
+    app: AppColumns,
 }
 
 impl Db {
@@ -126,8 +133,9 @@ impl Db {
         let proof = connecting.as_ref().map(|it| &it.with);
         sqlx::query(
             "INSERT INTO sso_attempts (state_sha256, issuer, purpose, return_to, user_id,
-                                       session_id, password_sha256, invite_sha256, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + interval '10 minutes')",
+                                       session_id, password_sha256, invite_sha256, app_purpose,
+                                       app_challenge, app_state, app_port, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + interval '10 minutes')",
         )
         .bind(state.as_bytes())
         .bind(issuer)
@@ -137,6 +145,10 @@ impl Db {
         .bind(proof.and_then(Proof::session))
         .bind(proof.and_then(Proof::password))
         .bind(columns.invite.map(SecretHash::as_bytes))
+        .bind(columns.app.map(|app| app.purpose.as_str()))
+        .bind(columns.app.map(|app| app.challenge.as_bytes().as_slice()))
+        .bind(columns.app.map(|app| app.state.as_bytes().as_slice()))
+        .bind(columns.app.map(|app| i32::from(app.port.get())))
         .execute(tx.conn())
         .await?;
         delete_expired(tx.conn()).await?;
@@ -160,7 +172,8 @@ impl Db {
         let row: Option<AttemptRow> = sqlx::query_as(
             "DELETE FROM sso_attempts
               WHERE state_sha256 = $1 AND issuer = $2 AND expires_at > now()
-             RETURNING purpose, return_to, invite_sha256, user_id, session_id, password_sha256, created_at",
+             RETURNING purpose, return_to, invite_sha256, user_id, session_id, password_sha256, created_at,
+                       app_purpose, app_challenge, app_state, app_port",
         )
         .bind(state.as_bytes())
         .bind(issuer)
@@ -202,10 +215,15 @@ async fn columns<'a>(
             connecting: Some(by_password(conn, issuer, user, password).await?),
             ..Columns::default()
         },
+        NewPurpose::App(app) => Columns {
+            purpose: "app",
+            app: Some(app),
+            ..Columns::default()
+        },
     })
 }
 
-async fn by_session(
+pub(super) async fn by_session(
     conn: &mut PgConnection,
     principal: &SessionPrincipal,
 ) -> Result<Connecting, DbError> {
@@ -249,7 +267,8 @@ async fn by_password(
 /// does the same.
 async fn delete_expired(conn: &mut PgConnection) -> Result<(), DbError> {
     SSO_ATTEMPTS.delete(&mut *conn, 100).await?;
-    SSO_QUESTIONS.delete(conn, 100).await?;
+    SSO_QUESTIONS.delete(&mut *conn, 100).await?;
+    SSO_FOR_THE_APP.delete(conn, 100).await?;
     Ok(())
 }
 
@@ -284,6 +303,7 @@ impl TryFrom<AttemptRow> for SsoAttempt {
                 row.session_id,
                 row.password_sha256,
             )?),
+            "app" => SsoPurpose::App(row.app.read()?.ok_or_else(|| missing("app"))?),
             _ => return Err(missing("known purpose")),
         };
         Ok(Self { began, purpose })

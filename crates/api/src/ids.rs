@@ -59,6 +59,11 @@ wire_id! {
 }
 
 wire_id! {
+    /// A question whether to let the desktop app in (not its secret).
+    AppSignInId
+}
+
+wire_id! {
     /// A file on a page.
     FileId
 }
@@ -184,6 +189,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PageId::export_all(config)?;
     AccessListId::export_all(config)?;
     ConnectionId::export_all(config)?;
+    AppSignInId::export_all(config)?;
     FileId::export_all(config)?;
     LinkPreviewId::export_all(config)?;
     TagId::export_all(config)?;

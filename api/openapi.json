@@ -2131,6 +2131,22 @@
         ],
         "type": "object"
       },
+      "AnswerAppSignIn": {
+        "description": "An answer, and to which question. Another tab may have asked a newer one meanwhile, for somebody else.",
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/AppSignInAnswer"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AppSignInId"
+          }
+        },
+        "required": [
+          "id",
+          "answer"
+        ],
+        "type": "object"
+      },
       "ApiErrorBody": {
         "description": "The JSON body of every non-2xx API response.\n\nClients branch on `code`; `message` is for humans and logs and may change\nwithout notice.",
         "properties": {
@@ -2311,6 +2327,179 @@
         "format": "secret",
         "maxLength": 80,
         "minLength": 80,
+        "type": "string"
+      },
+      "AppPort": {
+        "description": "Where the app listens on the computer that it runs on. Only this number is ever asked for, and never an\naddress: the server writes that itself.",
+        "format": "int32",
+        "maximum": 65535,
+        "minimum": 1024,
+        "type": "integer"
+      },
+      "AppSignIn": {
+        "description": "What the app gives the browser for its sign-in.",
+        "properties": {
+          "challenge": {
+            "$ref": "#/components/schemas/AppSignInChallenge"
+          },
+          "port": {
+            "$ref": "#/components/schemas/AppPort"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/AppSignInPurpose"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AppSignInState"
+          }
+        },
+        "required": [
+          "purpose",
+          "challenge",
+          "state",
+          "port"
+        ],
+        "type": "object"
+      },
+      "AppSignInAddress": {
+        "description": "Where the browser goes to tell the app: an address of the computer it runs on.",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "AppSignInAnswer": {
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "type": "string"
+      },
+      "AppSignInChallenge": {
+        "description": "The SHA-256 of an [`AppSignInVerifier`], as it is written.",
+        "maxLength": 64,
+        "minLength": 64,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "AppSignInCode": {
+        "description": "What the browser takes to the app after a yes. It is worth one try, for a minute, and nothing without the\n[`AppSignInVerifier`].",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
+        "type": "string"
+      },
+      "AppSignInEnd": {
+        "description": "How a sign-in to the app ended.",
+        "oneOf": [
+          {
+            "description": "The app has its session, in the cookie that came with this.",
+            "properties": {
+              "end": {
+                "enum": [
+                  "signed_in"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "end"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "For `link`: the app is asked at `/connect` whether to connect the account.",
+            "properties": {
+              "end": {
+                "enum": [
+                  "asked"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "end"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Nobody was signed in, and nothing was connected.",
+            "properties": {
+              "end": {
+                "enum": [
+                  "refused"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/SsoFailure"
+              }
+            },
+            "required": [
+              "why",
+              "end"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AppSignInId": {
+        "description": "A question whether to let the desktop app in (not its secret).",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AppSignInPurpose": {
+        "description": "What the app wants to know from the provider who it is for.",
+        "enum": [
+          "sign_in",
+          "again",
+          "link"
+        ],
+        "type": "string"
+      },
+      "AppSignInQuestion": {
+        "description": "The question whether to let the app in. It gets nothing without a yes.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/AppSignInId"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderName"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/AppSignInPurpose"
+          },
+          "who": {
+            "description": "The email address of the account that the app would be signed in to. For `link`, and for an account that a\nyes would make, the one that the provider says, if it says any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "purpose",
+          "provider"
+        ],
+        "type": "object"
+      },
+      "AppSignInState": {
+        "description": "What the app knows an answer to its own sign-in by. It gets this back with the code.",
+        "maxLength": 64,
+        "minLength": 64,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "AppSignInVerifier": {
+        "description": "What only the app has that began the sign-in.",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
         "type": "string"
       },
       "Audience": {
@@ -3252,6 +3441,27 @@
           "page_id",
           "property_id",
           "now"
+        ],
+        "type": "object"
+      },
+      "ClaimAppSession": {
+        "description": "What the app brings to be let in.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/AppSignInCode"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/AppSignInPurpose",
+            "description": "What the app began this for. A code that somebody was asked about for something else is worth nothing."
+          },
+          "verifier": {
+            "$ref": "#/components/schemas/AppSignInVerifier"
+          }
+        },
+        "required": [
+          "purpose",
+          "code",
+          "verifier"
         ],
         "type": "object"
       },
@@ -14018,6 +14228,25 @@
               "purpose"
             ],
             "type": "object"
+          },
+          {
+            "description": "For the desktop app on this computer, which waits for the answer. This browser is signed in to nothing by it.",
+            "properties": {
+              "app": {
+                "$ref": "#/components/schemas/AppSignIn"
+              },
+              "purpose": {
+                "enum": [
+                  "app"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "purpose"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -17364,6 +17593,186 @@
         "x-token": "none"
       }
     },
+    "/api/auth/app": {
+      "get": {
+        "description": "`not_found`: nothing, it was answered, or it took too long.",
+        "operationId": "get_app_sign_in",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSignInQuestion"
+                }
+              }
+            },
+            "description": "The question"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What this browser is asked: whether to let the desktop app on its computer in, and as whom.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      },
+      "post": {
+        "description": "After a yes that address has a code, which is worth one try for a minute, and only to the app that began this.\nThe browser itself is signed in to nothing, and its own session stays as it is.\n\n`not_found`: there is nothing to answer, it took too long, or another tab has been asked something else since.",
+        "operationId": "answer_app_sign_in",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerAppSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSignInAddress"
+                }
+              }
+            },
+            "description": "Where to go"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Answers whether to let the desktop app in, and says where the browser tells it.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public",
+        "x-effect": "change"
+      }
+    },
+    "/api/auth/app/session": {
+      "post": {
+        "description": "The app sends it with the cookies that it has for this server. The session it had is replaced, and the\ncookie of the new one comes with the answer. For `link` there is no new session: the account of the one that\nit has is what the question at `/connect` is about.\n\nA code is worth one try. `refused` says `expired` for one that is unknown, used or older than a minute, and for\nthe wrong verifier or another purpose: whoever tries learns nothing about which it was.",
+        "operationId": "claim_app_session",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimAppSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppSignInEnd"
+                }
+              }
+            },
+            "description": "How the sign-in ended"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Exchanges the code that a browser brought to the desktop app for a session of the app.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public",
+        "x-effect": "change"
+      }
+    },
     "/api/auth/connect": {
       "delete": {
         "description": "Also succeeds when there is none.",
@@ -17898,7 +18307,7 @@
     },
     "/api/auth/sso/{provider}/callback": {
       "get": {
-        "description": "Always answers with a redirect, whatever is wrong with the request, the provider or this server:\na person must not end on a page of JSON. It leads to where the attempt was meant to go, to\n`/connect` with a question before an account is connected, or to `/login?sso=…` or\n`/account/security?sso=…` with an `SsoFailure`.",
+        "description": "Always answers with a redirect, whatever is wrong with the request, the provider or this server:\na person must not end on a page of JSON. It leads to where the attempt was meant to go, to\n`/connect` with a question before an account is connected, or to `/login?sso=…` or\n`/account/security?sso=…` with an `SsoFailure`. A browser that does this for the desktop app gets a question at\n`/app-sign-in/question`, and goes to the app on its own computer with an `SsoFailure`.",
         "operationId": "finish_sso_sign_in",
         "parameters": [
           {
@@ -18043,7 +18452,7 @@
     },
     "/api/auth/sso/{provider}/start": {
       "post": {
-        "description": "Its cookie belongs to this attempt, which works once and for 10 minutes.\n\n`not_found`: there is no such provider. `unavailable`: it does not answer. `bad_request`: the\nbrowser opened this server under another address than `ZETTEL_PUBLIC_URL`, to which the provider\nsends it back.\n\n`invite`: `link_invalid`. `link`: `unauthenticated` if nobody is signed in, and `reauthenticate`\nif the session is older than 15 minutes. `password_link`: `conflict` if passwords sign everybody\nin anyway; then `rate_limited` and `invalid_credentials` as when signing in; and only after the\nright password `conflict`, if the account is connected already.",
+        "description": "Its cookie belongs to this attempt, which works once and for 10 minutes.\n\n`not_found`: there is no such provider. `unavailable`: it does not answer. `bad_request`: the\nbrowser opened this server under another address than `ZETTEL_PUBLIC_URL`, to which the provider\nsends it back.\n\n`invite`: `link_invalid`. `link`: `unauthenticated` if nobody is signed in, and `reauthenticate`\nif the session is older than 15 minutes. `password_link`: `conflict` if passwords sign everybody\nin anyway; then `rate_limited` and `invalid_credentials` as when signing in; and only after the\nright password `conflict`, if the account is connected already. `app`: the browser does this for the\ndesktop app on its computer, is asked at `/app-sign-in/question` whether to let it in, and is signed in to\nnothing itself.",
         "operationId": "start_sso_sign_in",
         "parameters": [
           {

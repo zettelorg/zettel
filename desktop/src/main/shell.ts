@@ -31,6 +31,7 @@ import { complain, safely } from "./safely.ts";
 import { pickerSession, sessionOf } from "./sessions.ts";
 import { keysShown } from "./keys.ts";
 import { takeShortcut } from "./shortcut.ts";
+import { tripsOf } from "./sign-in/means.ts";
 import { goWithin } from "./within.ts";
 import { chosen, load, save, STORE_FILE, type Remembered, type Servers } from "./store.ts";
 import {
@@ -80,6 +81,9 @@ export class Shell implements ForPages, Asks {
   #quitting = false;
   /** The window that is being closed for the screen that chooses a server, which comes once it is gone. */
   #leaving: BrowserWindow | null = null;
+
+  /** Who signs in in the browser of the system. The window goes on when that is over. */
+  readonly signIns = tripsOf((from) => this.#windowOf(from), bringUp);
 
   get servers(): Servers {
     return this.#servers;

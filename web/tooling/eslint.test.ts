@@ -131,7 +131,7 @@ describe("eslint refuses", () => {
   it("the code of a screen that is fetched where no test waits for it", async () => {
     const watched = `import { fetched } from "@/lib/fetched-code"; export const shell = fetched(() => import("./shell"));`;
     // Where it is fetched, and where the routes are, which could fetch it as well.
-    for (const path of ["src/app/code.ts", "src/app/routes.tsx"]) {
+    for (const path of ["src/app/code.ts", "src/app/entrances.ts", "src/app/routes.tsx"]) {
       expect(await broken(path, watched), path).toEqual([]);
       for (const bare of [`() => import("./shell")`, `{ fetch: () => import("./shell") }`]) {
         const code = `export const shell = ${bare};`;

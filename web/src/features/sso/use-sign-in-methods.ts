@@ -7,6 +7,7 @@ import { request } from "@/api/request";
 import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { ApiErrorCode, ProviderKey, ProviderName, StartSso } from "@/api/types";
 
+import { useBrowserTrip } from "./browser-trip";
 import { leaveForProvider, stopLeaving, type Leaving } from "./leave";
 import { ProviderAddress } from "./provider-address";
 
@@ -22,12 +23,14 @@ export interface Departure {
   name: ProviderName;
   purpose: StartSso;
   how: Leaving;
+  /** Also in the desktop app: in this window, and not in the browser of the system. */
+  inWindow?: true;
   /** Runs once the address is there and the page is about to go: the moment to forget a password. */
   beforeLeaving?: () => void;
 }
 
 /** `refused`: the server named an address this page does not open. */
-type Outcome = "left" | "stayed" | "refused";
+type Outcome = "left" | "stayed" | "refused" | "in_browser";
 
 /** What an invite that no longer works says, wherever it turns up. */
 export const inviteOver =
@@ -86,16 +89,29 @@ export function useStartSso() {
   const wanted = useRef(0);
   // What the request sends. It can hold a password, so it is kept here and handed over once:
   // what a mutation is given stays in the cache of requests, where other code can read it.
-  const cargo = useRef<Pick<Departure, "purpose" | "how" | "beforeLeaving"> | null>(null);
+  const cargo = useRef<Omit<Departure, "provider" | "name"> | null>(null);
+  const browser = useBrowserTrip();
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const { mutate, reset } = useMutation({
-    mutationFn: async ({ provider, attempt }: Asked): Promise<Outcome> => {
+    mutationFn: async ({ provider, name, attempt }: Asked): Promise<Outcome> => {
       const sent = cargo.current;
       cargo.current = null;
       if (sent === null) return "stayed";
       const input = { path: { provider }, body: sent.purpose };
       const { url } = await request("POST /api/auth/sso/{provider}/start", input);
-      if (wanted.current !== attempt) return "stayed";
+      // Whoever has left the screen does not leave the app as well, or have a browser opened.
+      if (wanted.current !== attempt || !shown.current) return "stayed";
+      if (browser.takes(sent)) {
+        browser.go({ provider, name }, sent.purpose);
+        return "in_browser";
+      }
       const to = ProviderAddress.read(url);
       if (to === null) return "refused";
       sent.beforeLeaving?.();
@@ -108,6 +124,7 @@ export function useStartSso() {
         refused: { state: "over", failure: refusedAddress(name), refusal: null },
         // The person said so, and the page shows it already.
         stayed: null,
+        in_browser: ready,
       } as const satisfies Record<Outcome, Trip | null>;
       const next = after[outcome];
       if (next !== null) setTrip(next);
@@ -147,8 +164,16 @@ export function useStartSso() {
     tried: over !== null,
     refusal: over?.refusal ?? null,
     failure: over?.failure ?? null,
+    /** The person is to go on in the browser of the system: in the desktop app alone. */
+    inBrowser: browser.trip,
     start: ({ provider, name, ...rest }: Departure): void => {
       if (busyWith !== null) return;
+      if (browser.takesAtOnce(rest)) {
+        setTrip(ready);
+        browser.go({ provider, name }, rest.purpose);
+        return;
+      }
+      browser.forget();
       cargo.current = rest;
       setTrip({ state: "asking", provider });
       mutate({ provider, name, attempt: (wanted.current += 1) });

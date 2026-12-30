@@ -188,6 +188,8 @@ const answers: { [Route in Change]: Again<Route> } = {
     tag(ask, path.workspace_id, path.tag_id),
   "POST /api/admin/users/{user_id}/reset-link": link,
   "POST /api/auth/connect": nothing,
+  "POST /api/auth/app": never,
+  "POST /api/auth/app/session": never,
   "POST /api/auth/invites/accept": async ({ ask, input, made }) => {
     const { account } = input.body;
     if (account.kind === "current") return workspace(ask, idOf.workspace(made));

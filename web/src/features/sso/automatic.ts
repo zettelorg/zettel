@@ -18,6 +18,8 @@ export interface Arrival {
    * failed at first. Somebody may be typing into it.
    */
   formCameFirst: boolean;
+  /** The page is in the desktop app, which opens the browser of the system for a press alone. */
+  inDesktopApp: boolean;
   methods: SignInMethods;
 }
 
@@ -30,12 +32,15 @@ export interface Arrival {
  * it would come straight back. Never after signing out, in any tab: the provider still knows the
  * person and would sign them in again, which undoes what they just did. Never after "Stay here"
  * in this tab: Back from the provider would otherwise leave for it again. Never with `password`,
- * the address that exists to get around all of this. And never when the password form came up
- * first, because the server was slow to say what it offers: the page would leave under a typist.
+ * the address that exists to get around all of this. Never in the desktop app: it goes on in the
+ * browser of the system, and a browser that opens by itself is a surprise. And never when the
+ * password form came up first, because the server was slow to say what it offers: the page would
+ * leave under a typist.
  */
 export function automaticProvider(arrival: Arrival): SsoProvider | null {
-  const { place, address, signedOut, stayed, formCameFirst, methods } = arrival;
-  const waits = place === "dialog" || signedOut || stayed || address.signedOut || address.password;
+  const { place, address, signedOut, stayed, formCameFirst, inDesktopApp, methods } = arrival;
+  const said = signedOut || stayed || address.signedOut || address.password;
+  const waits = place === "dialog" || inDesktopApp || said;
   if (waits || formCameFirst || address.failure !== null) return null;
   const key = address.with ?? methods.redirect_to;
   return methods.providers.find((provider) => provider.key === key) ?? null;

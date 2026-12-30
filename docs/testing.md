@@ -175,10 +175,13 @@ a minute once the images are there. **Whoever changes a command in those two fil
   `desktop/tooling/` shows each rule of eslint failing on an example, and compares what is packaged with what the app says of itself.
 - **The app, driven** (`mise run test:desktop:app`, `desktop/e2e/`): Playwright starts the app as it is built and plays a server
   for it (`support/stand-in.ts`): the screen that chooses a server, the bridge for the page of that server and for nobody else, a link
-  to another place, a link to a file, a sign-in at a provider, a certificate that nobody trusts.
+  to another place, a link to a file, a sign-in at a provider, one in the browser of the system, which is the test itself, and a certificate
+  that nobody trusts.
 - **The app on a server** (`mise run test:desktop:server`, `desktop/e2e/server/`): the same app against the container image, for what the
   app and the server have agreed on and neither can try alone. A note is typed and saved in the window of quick capture, the window is
-  gone, and the note is a page of the server.
+  gone, and the note is a page of the server. And somebody signs in to the app at a provider that takes only a passkey
+  (`support/passkey-provider.ts`), in a Chromium that the test opens beside the app. Its device for the passkey is a virtual one, and no
+  passkey of a real device, a phone or a password manager is tested anywhere.
 - **The package** (`mise run build:desktop`, `desktop/scripts/smoke.ts`): nothing can drive a packaged app, because the switches
   that would let a program do so are off in it. So the test installs the package, starts it, and looks from outside: the switches in
   the program are what `fuses.ts` says, a stand-in server reports what its page saw, and a proxy writes down whom the app asked,

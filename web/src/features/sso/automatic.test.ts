@@ -22,6 +22,7 @@ function arrival(changes: Partial<Arrival> & { search?: string } = {}): Arrival 
     signedOut: false,
     formCameFirst: false,
     stayed: false,
+    inDesktopApp: false,
     methods: redirecting,
     ...rest,
   };
@@ -44,6 +45,11 @@ describe("going to the provider without being asked", () => {
 
   it("happens on the way to another page as well: that is where most visits begin", () => {
     expect(automaticProvider(arrival({ search: "?next=%2Fw%2Ffamily" }))).toEqual(aProvider());
+  });
+
+  it("does not happen in the desktop app: a browser that opens by itself is a surprise", () => {
+    expect(automaticProvider(arrival({ inDesktopApp: true }))).toBeNull();
+    expect(automaticProvider(arrival({ inDesktopApp: true, search: "?with=oidc" }))).toBeNull();
   });
 
   it("does not happen when the password form came up before the server answered: somebody may be typing", () => {

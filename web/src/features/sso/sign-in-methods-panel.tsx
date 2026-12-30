@@ -1,12 +1,13 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { Disconnect, PasswordState, ProviderLink } from "@/api/types";
 import { Section } from "@/features/settings";
 import { AlertDialog, Badge, Button, FormError } from "@/ui";
 
 import { useSignInAddress } from "./address";
-import { FailureNotice } from "./failures";
+import { FailureNotice, failureWords } from "./failures";
 import { losses, ownerFirst } from "./gifts";
+import { GoOnInBrowser } from "./go-on";
 import { lastUsed } from "./last-used";
 import { LoadFailure } from "./parts";
 import {
@@ -122,12 +123,27 @@ function LinkedRow({ provider: { provider, name }, link, password }: LinkedRowPr
 
 function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink }) {
   const sso = useStartSso();
+  const { inBrowser } = sso;
+  const connect = useRef<HTMLButtonElement>(null);
+  const stopped = inBrowser.state === "stopped";
+  // "Cancel" is gone, and this button is what there is in its place.
+  useEffect(() => {
+    if (stopped) connect.current?.focus();
+  }, [stopped]);
+  if (inBrowser.state === "waiting") {
+    return (
+      <li className="py-3">
+        <GoOnInBrowser trip={inBrowser} />
+      </li>
+    );
+  }
   return (
     <Row
       title={name}
       detail="Not connected. Connect it to sign in here without your password."
       action={
         <Button
+          ref={connect}
           aria-label={`Connect ${name}`}
           loading={sso.busyWith === provider}
           onClick={() => sso.start({ provider, name, purpose: { purpose: "link" }, how: "assign" })}
@@ -139,6 +155,11 @@ function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink 
       <FormError className="basis-full">
         {sso.refusal === "reauthenticate" ? proofFirst("Connect") : sso.failure}
       </FormError>
+      {stopped && (
+        <div className="basis-full">
+          <FailureNotice words={failureWords("cancelled")} provider={name} />
+        </div>
+      )}
     </Row>
   );
 }

@@ -157,7 +157,10 @@ impl Server {
         let attempt = self.db.take_sso_attempt(&state(1), ISSUER).await?;
         match attempt.context("no attempt")?.purpose {
             SsoPurpose::Link(connecting) | SsoPurpose::PasswordLink(connecting) => Ok(connecting),
-            other @ (SsoPurpose::SignIn(_) | SsoPurpose::Again(_) | SsoPurpose::Invite(_)) => {
+            other @ (SsoPurpose::SignIn(_)
+            | SsoPurpose::Again(_)
+            | SsoPurpose::Invite(_)
+            | SsoPurpose::App(_)) => {
                 bail!("{other:?}")
             }
         }

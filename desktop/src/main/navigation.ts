@@ -2,8 +2,12 @@
  * Where the window of a server may go. It shows that server and nothing else: every other address is for
  * the system's browser, or for nobody.
  *
- * There is one way out. Signing in through a provider (OpenID Connect) sends the whole page to the provider
- * and comes back, and in the system's browser it would end in another cookie jar. So when the server has
+ * Signing in through a provider (OpenID Connect) happens in the system's browser, where the server can do
+ * that. Its page then goes to an address that is for the app, which no window ever shows: the app goes on
+ * from there (`sign-in/`).
+ *
+ * For every other server, and for what such a server leaves in the window, there is one way out. The whole
+ * page goes to the provider and comes back. So when the server has
  * answered `POST /api/auth/sso/{provider}/start` to its own page, the next navigation that this page begins
  * may leave, for an address of `https`. The word of the server is for that one navigation: it is handed to
  * it (`leaving`), and is gone with it, however it ends. Nothing here knows a clock.
@@ -18,6 +22,7 @@
 import { ExternalLink } from "../shared/links.ts";
 
 import { isLoopback, type ServerAddress } from "./server.ts";
+import { isForTheApp, isStop, SignInRequest } from "./sign-in/request.ts";
 
 /** Where the window is, as far as leaving the server goes. */
 export type Journey =
@@ -38,6 +43,10 @@ export type Step =
   | { readonly kind: "stay" }
   /** It is stopped, and the address is for the system's browser. */
   | { readonly kind: "outside"; readonly link: ExternalLink }
+  /** It is stopped, and the person signs in in the system's browser. */
+  | { readonly kind: "sign_in"; readonly request: SignInRequest }
+  /** It is stopped, and nobody waits for the system's browser any more. */
+  | { readonly kind: "no_sign_in" }
   /** It is stopped, and that is all. */
   | { readonly kind: "nothing" }
   /** It is stopped before the window has shown anything, so the window has nothing to show. */
@@ -90,6 +99,12 @@ function outside(target: string): Step {
   return link === null ? NOTHING : { kind: "outside", link };
 }
 
+/** What becomes of an address of the server that is for the app: its own page asks for a sign-in with it. */
+function forTheApp(target: string, server: ServerAddress, by: Asker): Step {
+  const request = by === "frame" ? null : SignInRequest.read(target, server);
+  return request === null ? NOTHING : { kind: "sign_in", request };
+}
+
 /**
  * The server has told its own page where a sign-in begins. Before the window has a page of the server,
  * and at another place, there is no such page to tell.
@@ -117,6 +132,10 @@ export function asks(target: string, server: ServerAddress, journey: Journey, by
     return { step: asks(target, server, "home", by).step, then: journey };
   }
   const then = journey === "armed" || journey === "leaving" ? "home" : journey;
+  // Only a page of the server has such a word for the app. One of a provider goes there as anywhere.
+  if (showsServer(journey) && isForTheApp(target, server)) {
+    return { step: forTheApp(target, server, by), then };
+  }
   if (server.holds(target)) return { step: STAY, then };
   switch (journey) {
     // The server answers its first page with another place. Nobody pressed a link, so nothing is opened
@@ -157,8 +176,13 @@ export function sentOn(target: string, server: ServerAddress, journey: Journey):
  * the system's browser. One of the server is for nobody: the shell cannot tell which frame asked, and a
  * page that the shell loaded for a frame would be asked for as by the person, with the cookies of the
  * session.
+ *
+ * The one word for the app that comes this way is that nobody waits for the system's browser. A page that
+ * holds something unsaved can say it like this without going anywhere. A frame can say it as well: it ends a
+ * sign-in with that, which the person begins again, and gets nothing.
  */
 export function asksForWindow(target: string, server: ServerAddress): Step {
+  if (isStop(target, server)) return { kind: "no_sign_in" };
   return server.holds(target) ? NOTHING : outside(target);
 }
 

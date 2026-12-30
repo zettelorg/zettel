@@ -101,6 +101,16 @@ export class Inputs {
     return true;
   }
 
+  /**
+   * The same for the page itself, about an address that the app writes and has not written yet: that of a
+   * sign-in in the browser (`sign-in/trips.ts`).
+   */
+  letsPage(): boolean {
+    const was = this.#last.kind === "pressed";
+    if (was) this.#last = NONE;
+    return was;
+  }
+
   static #covers(pressed: ExternalLink | null, link: ExternalLink, asked: Asked): boolean {
     switch (asked) {
       case "page":

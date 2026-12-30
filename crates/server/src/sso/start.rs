@@ -3,7 +3,9 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, header};
-use zettel_api::{ApiErrorCode, PasswordSignIn, ProviderKey, SsoRedirect, StartSso};
+use zettel_api::{
+    ApiErrorCode, AppSignInPurpose, PasswordSignIn, ProviderKey, SsoRedirect, StartSso,
+};
 use zettel_db::sso::{AttemptState, NewPurpose};
 use zettel_db::{Refusal, SecretHash, SessionPrincipal};
 use zettel_oidc::{AnyLogin, AttemptSecret, Authorization, FreshLogin, Login, MaxAge};
@@ -31,7 +33,9 @@ pub(super) const FRESH: MaxAge = MaxAge::THIRTY_SECONDS;
 /// `invite`: `link_invalid`. `link`: `unauthenticated` if nobody is signed in, and `reauthenticate`
 /// if the session is older than 15 minutes. `password_link`: `conflict` if passwords sign everybody
 /// in anyway; then `rate_limited` and `invalid_credentials` as when signing in; and only after the
-/// right password `conflict`, if the account is connected already.
+/// right password `conflict`, if the account is connected already. `app`: the browser does this for the
+/// desktop app on its computer, is asked at `/app-sign-in/question` whether to let it in, and is signed in to
+/// nothing itself.
 #[utoipa::path(
     post,
     path = "/api/auth/sso/{provider}/start",
@@ -91,6 +95,15 @@ pub(crate) async fn start_sso_sign_in(
             // So that nobody goes to the provider with a link that does not work.
             state.db().preview_invite(&token, None).await?;
             start.leave(AnyLogin, NewPurpose::Invite(&token)).await
+        }
+        StartSso::App { app } => {
+            let purpose = NewPurpose::App(&app);
+            match app.purpose {
+                AppSignInPurpose::SignIn => start.leave(AnyLogin, purpose).await,
+                AppSignInPurpose::Again | AppSignInPurpose::Link => {
+                    start.leave(FreshLogin(FRESH), purpose).await
+                }
+            }
         }
     }
 }

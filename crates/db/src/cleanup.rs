@@ -71,6 +71,14 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
     "expires_at <= now()"
 );
 
+/// Sign-ins for the desktop app that nobody answered, or whose code the app never brought.
+pub(crate) const SSO_FOR_THE_APP: Expired = expired!(
+    "sign-ins to the desktop app that nobody finished",
+    "sso_app_sign_ins",
+    "id",
+    "expires_at <= now()"
+);
+
 /// Everything that one statement deletes. With it go public links that have ended, each with a line in the log
 /// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`), imports that nobody started
 /// (`imports/over.rs`), old notifications (`inbox/thin.rs`), and the bytes of files that are gone
@@ -80,7 +88,7 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
 /// `OF_WORKSPACE` in `removal.rs`.
-const ALL: [Expired; 11] = [
+const ALL: [Expired; 12] = [
     // When a session is over is also said in `principal.rs`.
     expired!(
         "sessions",
@@ -103,6 +111,7 @@ const ALL: [Expired; 11] = [
     ),
     SSO_ATTEMPTS,
     SSO_QUESTIONS,
+    SSO_FOR_THE_APP,
     // Whatever sends a request again by itself does it within a minute.
     expired!(
         "keys of changes",

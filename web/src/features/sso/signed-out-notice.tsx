@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { SsoProvider } from "@/api/types";
+import { desktopApp } from "@/lib/desktop";
 import { signedOutHere } from "@/lib/signed-out";
 import { Callout } from "@/ui";
 import { textLink } from "@/lib/auth-page";
@@ -12,6 +13,15 @@ import { useSignInMethods } from "./use-sign-in-methods";
 function signOutPage({ sign_out_url: address }: SsoProvider): string | null {
   return address === null ? null : (ProviderAddress.read(address)?.href ?? null);
 }
+
+/** The browser that the provider knows somebody in: from the desktop app it is that of the system. */
+const whichBrowser = () =>
+  desktopApp() === null
+    ? { knows: "This browser", where: "in this browser, and it" }
+    : {
+        knows: "The browser of this computer",
+        where: "in this app, and the browser of this computer",
+      };
 
 /**
  * For the sign-in page of somebody who has just signed out. Signing out of Zettel leaves the
@@ -28,8 +38,8 @@ export function SignedOutNotice() {
     return (
       <Callout key={key} tone="warn">
         <p className="text-pretty">
-          This browser may still be signed in to {name}. Until it is signed out there too, whoever
-          presses its button here next is signed in as you, without a password.{" "}
+          {whichBrowser().knows} may still be signed in to {name}. Until it is signed out there too,
+          whoever presses its button here next is signed in as you, without a password.{" "}
           {page === null ? (
             `Sign out on ${name}'s own page as well.`
           ) : (
@@ -62,18 +72,21 @@ export interface LastUserWarningProps {
  * `SignedOutNotice`. While the provider still knows the person before, its button acts as them.
  * On a shared computer that is how one person joins by another's invite, or opens another's
  * notes, without anybody typing a password. It shows until somebody signs in here again.
+ *
+ * Not for joining in the desktop app. That stays in the window of the app, which has forgotten the
+ * cookies of the provider with the sign-out, and the browser of the computer has no part in it.
  */
 export function LastUserWarning({ providers, verb, cost = "" }: LastUserWarningProps) {
   // Read when the buttons are first drawn: a sign-out in another tab reloads this one anyway.
   const [signedOut] = useState(signedOutHere);
-  if (!signedOut) return null;
+  if (!signedOut || (verb === "Join" && desktopApp() !== null)) return null;
   return providers.map((provider) => {
     const page = signOutPage(provider);
     const { key, name } = provider;
     return (
       <Callout key={key} tone="warn">
         <p className="text-pretty">
-          Somebody signed out of Zettel in this browser, and it may still be signed in to {name}. “
+          Somebody signed out of Zettel {whichBrowser().where} may still be signed in to {name}. “
           {verb} with {name}” would then {outcomes[verb]} as whoever used {name} here last{cost}. If
           that was not you,{" "}
           {page === null ? (

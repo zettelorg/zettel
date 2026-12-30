@@ -43,6 +43,11 @@ export const WORDS = "1.4. A mirror answers at http://127.0.0.1:1";
 export const SEEN = "/seen";
 /** A page that the server keeps in an origin of its own, where its scripts run all the same. */
 export const SEALED = "/sealed";
+/** Where the app exchanges the code of a sign-in in the browser of the system. */
+export const CLAIM = "/api/auth/app/session";
+/** The one code that gets the app a session, and the cookie of that. The page itself cannot read it. */
+export const CODE = "cd".repeat(32);
+export const SIGNED_IN = "session=new";
 /** A file that the server offers for saving. */
 export const FILE = "/file";
 /**
@@ -113,23 +118,44 @@ const nothing: Reply = (response) => {
   response.writeHead(204).end();
 };
 
-function replyTo(kind: Kind, method: string, path: string): Reply {
+/** What the server says to a code. The test looks at what came with it. */
+const claimed =
+  (body: string): Reply =>
+  (response) => {
+    if (body.includes(CODE)) {
+      response.setHeader("set-cookie", `${SIGNED_IN}; Path=/; HttpOnly; SameSite=Lax`);
+      json({ end: "signed_in" })(response);
+    } else json({ end: "refused", why: "expired" })(response);
+  };
+
+/** What is sent to the server and not only asked for, by its path. */
+const SENT: Readonly<Record<string, (body: string) => Reply>> = {
+  "/api/auth/sso/test/start": () => json({ url: "" }),
+  "/api/auth/logout": () => nothing,
+  [CLAIM]: claimed,
+};
+
+function replyTo(
+  kind: Kind,
+  { method, body }: Pick<Asked, "method" | "body">,
+  path: string,
+): Reply {
   if (kind === "elsewhere" || path === "/away") return sentOn;
   if (path === "/api/info") {
     const name = kind === "other" ? "something" : "zettel";
     return json({ name, version: kind === "wordy" ? WORDS : VERSION });
   }
-  if (path === "/api/auth/sso/test/start" && method === "POST") return json({ url: "" });
-  if (path === "/api/auth/logout" && method === "POST") return nothing;
+  const sent = method === "POST" ? SENT[path] : undefined;
+  if (sent !== undefined) return sent(body);
   if (path === SEEN) return nothing;
   if (path === SEALED) return sealed;
   if (path === FILE) return file;
   return html(PAGES[path] ?? page(`Stand-in ${path}`, REPORT));
 }
 
-function answer(kind: Kind, request: IncomingMessage, response: ServerResponse): void {
-  const path = new URL(request.url ?? "/", "http://stand-in").pathname;
-  replyTo(kind, request.method ?? "", path)(response);
+function answer(kind: Kind, asked: Asked, response: ServerResponse): void {
+  const path = new URL(asked.path, "http://stand-in").pathname;
+  replyTo(kind, asked, path)(response);
 }
 
 /** A key and a certificate that no computer trusts, for a server of `https`. */
@@ -144,14 +170,15 @@ export async function standIn(kind: Kind = "zettel", untrusted?: Untrusted): Pro
     const parts: Buffer[] = [];
     request.on("data", (part: Buffer) => parts.push(part));
     request.on("end", () => {
-      asked.push({
+      const one: Asked = {
         method: request.method ?? "",
-        path: request.url ?? "",
+        path: request.url ?? "/",
         cookie: request.headers.cookie ?? null,
         body: Buffer.concat(parts).toString("utf8"),
         site: [request.headers["sec-fetch-site"]].flat()[0] ?? null,
-      });
-      answer(kind, request, response);
+      };
+      asked.push(one);
+      answer(kind, one, response);
     });
   };
   const server: Server =

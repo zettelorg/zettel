@@ -85,7 +85,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
   be in the network of the server. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
-  (`Sealing`): the keys of those providers, and the addresses of public links. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
+  gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
+  have sent its address to somebody else. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
   until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
@@ -120,8 +122,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   that it was pressed (`src/preload/presses.ts`), `inputs.ts` believes it for a press that the main process saw, and a
   frame gets nothing. What each of the two gets of a press, and what takes a press back so that its link is nobody's
   (`pointercancel`), is one table, `src/shared/presses.ts`: a new way to press is a row there, and a driven way in
-  `e2e/presses.spec.ts`. `ask.ts` sends the app's one request of its own. eslint keeps each part of
+  `e2e/presses.spec.ts`. `ask.ts` sends the app's two requests of its own. eslint keeps each part of
   Electron to its module (`eslint.config.js`), so a second way around one of them does not lint.
+  **Signing in at a provider** is in the browser of the system (`src/main/sign-in/`): the page of the server goes to `/app-sign-in`, which
+  the app stops and reads (`request.ts`), `trips.ts` listens for one answer on 127.0.0.1 (`listener.ts`, the only file that may listen), opens the browser for
+  the press, and exchanges the code from the session of that server (`claim.ts`). An older server never sends its page there, and an older app shows the page, which signs in in the
+  window: neither asks the other what it can do. That nobody waits any more the page says by asking for a window at `/app-sign-in/stop`, as soon as the screen that waits is gone: a navigation would ask about unsaved work first. The app and the web app agree on that address and on what is in it by `tooling/routes.test.ts`.
   **The bridge is `ZettelDesktop` in `src/shared/bridge.ts`: four members, and never a fifth.** `web/` may use it and
   must work without it: `web/src/lib/desktop.ts` declares it once more, and `tooling/bridge.test.ts` compares the two. A
   page that is done closes its window (`window.close()`), and the app takes that window as gone. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. Who signs the app
