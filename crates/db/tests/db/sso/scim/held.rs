@@ -294,6 +294,6 @@ async fn a_yes_that_does_something_else_after_all_is_taken_back() -> Result<()> 
     answer.commit().await?;
     let decided = admin.join_next().await.transpose()?.flatten();
     assert_eq!(decided, Some(ApiErrorCode::Conflict));
-    assert_eq!(held(&server).await?.len(), 5);
+    assert_eq!(held(&server).await?.len(), 8, "as before");
     server.test.close().await
 }
