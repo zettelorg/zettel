@@ -90,6 +90,9 @@ struct Nesting(BTreeMap<PageId, Nested>);
 impl Nesting {
     /// Goes up from each of the pages. `with_first` holds as long as the pages on the way, from the one above on, went to
     /// the trash together: a page leaves it with what went there with it, and with nothing else.
+    ///
+    /// `OFFSET 0` keeps Postgres to looking up one page after the other: it cannot tell how many steps there are, and
+    /// would read every page of the workspace to join them.
     async fn of(tx: &mut WorkspaceTx, pages: &[PageId]) -> Result<Self, DbError> {
         let rows: Vec<NestedRow> = sqlx::query_as(
             "WITH RECURSIVE up AS (
@@ -101,7 +104,9 @@ impl Nesting {
                       CASE WHEN up.steps = 0 THEN p.trash_root_id ELSE up.first_root END,
                       CASE WHEN up.steps = 0 THEN p.trash_root_id IS NOT NULL
                            ELSE up.with_first AND p.trash_root_id IS NOT DISTINCT FROM up.first_root END
-                 FROM up JOIN pages p ON p.workspace_id = $1 AND p.id = up.parent_id
+                 FROM up
+                CROSS JOIN LATERAL (SELECT id, parent_id, trash_root_id FROM pages
+                                     WHERE workspace_id = $1 AND id = up.parent_id OFFSET 0) p
              )
              SELECT page, bool_or(is_named) AS is_below,
                     bool_or(steps = 1 AND first_root IS NOT NULL) AS is_parent_trashed,
