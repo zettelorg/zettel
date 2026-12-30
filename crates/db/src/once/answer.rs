@@ -119,14 +119,14 @@ impl Db {
         Ok(row.fetch_optional(&self.pool).await?)
     }
 
-    /// What was made under this name, whether or not it is still there: for a step before a change
-    /// ([`NamedChange::step`]), whose request goes on with it.
+    /// What was made under this name, whether or not it is still there: for whoever goes on with it, as after a step before a
+    /// change ([`NamedChange::step`]).
     pub(crate) async fn made_by(
         &self,
         user: UserId,
-        step: NamedChange,
+        name: NamedChange,
     ) -> Result<Option<Made>, DbError> {
-        let row = self.done_row(user, step).await?;
+        let row = self.done_row(user, name).await?;
         Ok(row.and_then(DoneRow::made).map(|(made, _)| made))
     }
 

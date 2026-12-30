@@ -1,6 +1,6 @@
 //! An upload or a copy that is asked for twice with one key.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use zettel_api::{AccessLevel, ApiErrorCode, ChangeKey, Made, PageId};
 use zettel_db::{DoneAlready, NamedChange, Principal, Scope, StepNumber};
 use zettel_test_support::fixtures::Actor;
@@ -128,7 +128,8 @@ async fn a_file_before_a_change_is_stored_once_and_is_not_the_change() -> Result
     stage.close().await
 }
 
-/// Two requests for the same file that the server fetches are one fetch. Each of them has its own name all the same.
+/// Two requests for the same file that the server fetches are one fetch, which has the name of the first. Each of them has
+/// its own name all the same.
 #[tokio::test]
 async fn a_request_that_waited_for_the_file_of_another_is_done_as_well() -> Result<()> {
     let stage = Stage::new().await?;
@@ -142,6 +143,14 @@ async fn a_request_that_waited_for_the_file_of_another_is_done_as_well() -> Resu
         access.await
     };
     let waited = access(&second.1).await?;
+    assert_eq!(stage.db.stored_as_the_change(&waited).await?, None);
+    // Whoever goes on in the name of the first finds what that has stored.
+    let name = first.1.change().context("it has a name")?;
+    let found = stage
+        .db
+        .stored_as_the_change(&waited.clone().naming(name))
+        .await?;
+    assert_eq!(found.map(|file| file.id), Some(file_id));
     stage.db.made_as_well(&waited, file_id).await?;
     let made = Some(Made::File { file_id });
     for (caller, scope) in [&first, &second] {

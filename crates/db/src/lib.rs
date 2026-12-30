@@ -63,7 +63,7 @@ pub use principal::{
     Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,
 };
 pub use removal::Removed;
-pub use scope::{Authority, Scope};
+pub use scope::{Authority, CameWith, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
 pub use steps::in_time;

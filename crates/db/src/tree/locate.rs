@@ -10,7 +10,7 @@ use zettel_api::{AccessLevel, AccessListId, ApiErrorCode, PageId, ParentRef, Pla
 use crate::access::{PageList, as_reader, readable_cte};
 use crate::codec::decode;
 use crate::scope::is_let_in;
-use crate::{Db, DbError, Refusal, Scope};
+use crate::{Db, DbError, NamedChange, Refusal, Scope};
 
 impl Refusal {
     /// For a page that does not exist, one in another workspace and one the caller cannot see: they must
@@ -240,6 +240,16 @@ impl PageAccess {
     #[must_use]
     pub fn scope(&self) -> &Scope {
         &self.scope
+    }
+
+    /// The same for what goes by this name, whatever the reader calls the change that they ask for: several of their
+    /// requests can be about one.
+    #[must_use]
+    pub fn naming(self, change: NamedChange) -> Self {
+        Self {
+            scope: self.scope.naming(Some(change)),
+            ..self
+        }
     }
 
     #[must_use]

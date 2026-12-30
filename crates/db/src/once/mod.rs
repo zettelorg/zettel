@@ -97,6 +97,12 @@ impl NamedChange {
         name.end()
     }
 
+    /// For a change that its sender has not named, and that has to be found again all the same.
+    #[must_use]
+    pub fn generate() -> Self {
+        Self::new(ChangeKey::generate(), "", "", &[])
+    }
+
     /// The name of a step before this change that stays by itself. It is there for the same request and no other.
     #[must_use]
     pub(crate) fn step(self, StepNumber(number): StepNumber) -> Self {

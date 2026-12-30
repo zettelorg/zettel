@@ -126,6 +126,17 @@ enum EnteredWith {
     Joining,
 }
 
+/// What a caller came in with: one session or one token of theirs. Whatever goes on in its name is refused once it has ended,
+/// also while the same person has another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CameWith {
+    Session(SessionId),
+    Token(ApiTokenId),
+    Assistant(SessionId),
+    /// It is good in one transaction alone.
+    AnInvite,
+}
+
 impl Scope {
     #[must_use]
     pub fn workspace_id(&self) -> WorkspaceId {
@@ -257,7 +268,9 @@ impl Scope {
         self.public_links
     }
 
-    pub(crate) fn change(&self) -> Option<NamedChange> {
+    /// How this caller names what they ask for, if they do.
+    #[must_use]
+    pub fn change(&self) -> Option<NamedChange> {
         self.change
     }
 
@@ -292,6 +305,16 @@ impl Scope {
             entered_with,
             change: None,
             ..self.clone()
+        }
+    }
+
+    #[must_use]
+    pub fn came_with(&self) -> CameWith {
+        match self.entered_with {
+            EnteredWith::Session(id) => CameWith::Session(id),
+            EnteredWith::Token { id, .. } => CameWith::Token(id),
+            EnteredWith::Assistant(id) => CameWith::Assistant(id),
+            EnteredWith::Joining => CameWith::AnInvite,
         }
     }
 

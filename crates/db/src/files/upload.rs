@@ -7,7 +7,7 @@ use super::incoming::{Announced, Incoming, Purpose, check_room, settle};
 use super::read::{FileRow, stored_file};
 use super::store::{BlobRef, Stored};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, PageAccess, Refusal, Scope, StepNumber};
+use crate::{Db, DbError, NamedChange, PageAccess, Refusal, Scope, StepNumber};
 
 /// A file that is on its way to a page: see [`Incoming`].
 #[derive(Debug)]
@@ -27,6 +27,16 @@ enum Storing {
     TheChange,
     /// A step before that.
     AStep(StepNumber),
+}
+
+impl Storing {
+    /// What the file goes by, of a request that names its change like this.
+    fn name(self, change: NamedChange) -> NamedChange {
+        match self {
+            Self::TheChange => change,
+            Self::AStep(step) => change.step(step),
+        }
+    }
 }
 
 impl Upload {
@@ -51,8 +61,8 @@ impl Upload {
     fn storing(&self) -> Scope {
         match self.storing {
             Storing::TheChange => self.asked.clone(),
-            Storing::AStep(step) => {
-                let name = self.asked.change().map(|change| change.step(step));
+            Storing::AStep(_) => {
+                let name = self.asked.change().map(|change| self.storing.name(change));
                 self.asked.beforehand().naming(name)
             }
         }
@@ -198,8 +208,8 @@ impl Db {
         let finished = retry(|| self.finish_upload_once(&upload, &stored)).await;
         match (finished, upload.storing) {
             // The same request came twice, and the other one was faster. The change is still to come, for both.
-            (Err(DbError::Refused(Refusal::DONE_ALREADY)), Storing::AStep(step)) => {
-                let first = self.stored_step(&upload.asked, upload.page, step);
+            (Err(DbError::Refused(Refusal::DONE_ALREADY)), Storing::AStep(_)) => {
+                let first = self.stored_before(&upload.asked, upload.page, upload.storing);
                 // Files stay as long as their page. That it is done would be wrong: the change is not made.
                 Ok(first.await?.ok_or(Refusal::UPLOAD_ENDED)?)
             }
@@ -207,8 +217,8 @@ impl Db {
         }
     }
 
-    /// Writes down that the change which `page` was let in for has made this file, for a request that waited for another one
-    /// just like it, which has put the file there. So it is `already_done` if it comes again, like every other change.
+    /// Writes down that the change which `page` was let in for has made this file, for a request that has got the file which
+    /// is there under the name of another one. So it is `already_done` if it comes again, like every other change.
     ///
     /// # Errors
     ///
@@ -237,19 +247,36 @@ impl Db {
         page: &PageAccess,
         step: StepNumber,
     ) -> Result<Option<StoredFile>, DbError> {
-        self.stored_step(page.scope(), page.page_id(), step).await
+        self.stored_before(page.scope(), page.page_id(), Storing::AStep(step))
+            .await
     }
 
-    async fn stored_step(
+    /// The same for a file that is the change itself. For whoever does not know what became of it: a request that comes twice
+    /// is refused as [`Refusal::DONE_ALREADY`].
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::stored_as_step`].
+    ///
+    /// [`Refusal::DONE_ALREADY`]: crate::Refusal::DONE_ALREADY
+    pub async fn stored_as_the_change(
+        &self,
+        page: &PageAccess,
+    ) -> Result<Option<StoredFile>, DbError> {
+        self.stored_before(page.scope(), page.page_id(), Storing::TheChange)
+            .await
+    }
+
+    async fn stored_before(
         &self,
         asked: &Scope,
         page: PageId,
-        step: StepNumber,
+        storing: Storing,
     ) -> Result<Option<StoredFile>, DbError> {
         let Some(change) = asked.change() else {
             return Ok(None);
         };
-        let made = self.made_by(asked.user_id(), change.step(step)).await?;
+        let made = self.made_by(asked.user_id(), storing.name(change)).await?;
         let Some(Made::File { file_id }) = made else {
             return Ok(None);
         };
