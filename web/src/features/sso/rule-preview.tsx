@@ -61,10 +61,10 @@ export function RulePreview({ preview }: { preview: SsoRulePreview }) {
         </>
       )}
       <p className="text-ink-muted">
-        This goes by the groups that the provider named last for each person. Before anybody gets or
-        loses something it is asked again, or they sign in.
+        This goes by the groups that the provider named last for each person, and happens when you
+        say yes. What is newer there counts as soon as it is asked again, or they sign in.
         {unknown > 0 &&
-          ` It has named none yet for ${people(unknown)}: the rules look at them when they next sign in.`}
+          ` It has named none yet for ${people(unknown)}: a rule for a group looks at them when they next sign in.`}
       </p>
     </section>
   );

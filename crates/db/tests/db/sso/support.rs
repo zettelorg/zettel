@@ -214,3 +214,25 @@ pub(super) fn user(outcome: SsoOutcome) -> Result<UserId> {
         SsoOutcome::Refused(why) => bail!("refused: {why:?}"),
     }
 }
+
+/// The same numbers for the same seed (SplitMix64).
+pub(super) struct Chance(u64);
+
+impl Chance {
+    pub(super) fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    pub(super) fn below(&mut self, most: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (mixed ^ (mixed >> 31)) % most
+    }
+
+    pub(super) fn pick<T: Copy, const N: usize>(&mut self, all: &[T; N]) -> T {
+        let at = self.below(u64::try_from(N).unwrap_or(1));
+        all[usize::try_from(at).unwrap_or_default()]
+    }
+}

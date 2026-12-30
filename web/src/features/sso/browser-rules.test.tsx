@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SsoRulePreview, StoredSsoRule } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { daysFromNow, testId, testSlug } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -135,7 +136,10 @@ describe("the rules that are set in the browser", () => {
     await press(user, "New rule…");
     const dialog = await screen.findByRole("dialog", { name: "New rule" });
     expect(within(dialog).getByRole("button", { name: "Show what it does" })).toBeDisabled();
-    await user.type(within(dialog).getByLabelText("Group at authentik"), " family ");
+    const group = within(dialog).getByLabelText("Group at authentik");
+    await user.click(group);
+    // With a mark that nobody sees, from a page that somebody copied it from.
+    await user.paste(" fam\u202eily ");
     await user.type(within(dialog).getByLabelText("Address of the workspace"), "home");
     await press(user, "Show what it does");
 
@@ -154,6 +158,8 @@ describe("the rules that are set in the browser", () => {
     expect(api.calls(SAVE)).toHaveLength(0);
     await agree(user, "Set the rule", () => api.calls(SAVE).length);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // It can have made a workspace, which the switcher has to know.
+    expect(api.calls("GET /api/session").length).toBeGreaterThan(1);
     const edit = {
       edit: "add",
       rule: {
@@ -178,6 +184,32 @@ describe("the rules that are set in the browser", () => {
     await pick(user, "Role", "Guest");
     expect(within(dialog).queryByRole("region")).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Change the rule" })).toBeNull();
+  });
+
+  it("show nothing that was asked for before something else was entered", async () => {
+    const { api, user } = open([family]);
+    const answer = deferred();
+    api.mock({ [PREVIEW]: () => answer.promise.then(() => shows()) });
+    const dialog = await ask(user, "the rule for family and home", "Change…");
+    await press(user, "Show what it does");
+    await waitFor(() => expect(api.calls(PREVIEW)).toHaveLength(1));
+    await pick(user, "Role", "Guest");
+    answer.resolve();
+    // The next one is about what is entered now, and is what is said yes to.
+    api.mock({ [PREVIEW]: () => shows({ seen: "of a guest" }) });
+    await agree(user, "Show what it does", () => api.calls(PREVIEW).length, 2);
+    await within(dialog).findByRole("region", { name: "What it does" });
+    await agree(user, "Change the rule", () => api.calls(SAVE).length);
+    const edit = { edit: "change", rule_id: family.id, role: "guest", effect: "follow" };
+    expect(api.calls(SAVE).map(({ body }) => body)).toEqual([{ edit, seen: "of a guest" }]);
+  });
+
+  it("say nothing about leaving where there is no group to leave", async () => {
+    const group = "*";
+    const rule = { group, workspace: testSlug("home"), role: "guest", effect: "add" } as const;
+    open([{ ...family, rule: { gives: "workspace", rule } }]);
+    const row = await within(await section()).findByRole("row", { name: /^Everyone/ });
+    expect(row).not.toHaveTextContent(/Leaving the group/);
   });
 
   it("make a workspace with a new one, and say who owns it", async () => {

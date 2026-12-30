@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_api::{AccessLevel, Grantee, SsoRulePreview, StoredSsoRule, WorkspaceRole};
-use zettel_e2e::{Member, Person, Provider, Settings, Stage, until};
+use zettel_e2e::{Member, Person, Provider, Settings, Stage};
 use zettel_test_support::TestDb;
 
 use super::sso::{me, sign_in};
@@ -85,9 +85,7 @@ async fn somebody_new_has_all_that_the_rules_from_the_browser_give() -> Result<(
         ("a".to_owned(), member),
         ("kitchen".to_owned(), WorkspaceRole::Guest),
     ];
-    until("she is a guest there", async || {
-        Ok(places(&cleo).await? == expected)
-    })
-    .await?;
+    // It was done with the yes: nobody waits until the provider is asked.
+    assert_eq!(places(&cleo).await?, expected);
     stage.end().await
 }

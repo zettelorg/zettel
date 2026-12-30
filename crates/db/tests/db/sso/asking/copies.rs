@@ -27,6 +27,13 @@ async fn put_back(people: &Watched, sql: &'static str) -> Result<()> {
 /// use up what the other one needs, or has used already.
 #[tokio::test]
 async fn a_database_from_a_dump_asks_about_nobody_before_they_sign_in() -> Result<()> {
+    // Two new servers of Postgres that are filled in the same way give the table the same number.
+    let another = "UPDATE sso_watch SET cluster = '7000000000000000000'";
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    put_back(&people, another).await?;
+    assert_eq!(people.with_token().await?, Vec::<String>::new());
+    people.close().await?;
+
     let people = Watched::new(&["Ben", "Cleo"]).await?;
     put_back(&people, "UPDATE sso_watch SET table_oid = table_oid + 1").await?;
     people.passes("3 days").await?;
@@ -87,6 +94,7 @@ async fn a_short_break_changes_nothing() -> Result<()> {
     for how in [
         "UPDATE sso_watch SET seen_at = now() - interval '110 seconds'",
         "UPDATE sso_watch SET timeline = NULL",
+        "UPDATE sso_watch SET cluster = NULL",
     ] {
         let people = Watched::new(&["Ben", "Cleo"]).await?;
         people.passes("6 minutes").await?;

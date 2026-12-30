@@ -275,7 +275,7 @@ fn warn_of(unknown: &Unknown) {
         );
     }
     for rule in &unknown.groups {
-        tracing::warn!(%rule, "ZETTEL_OIDC_GROUPS names no group of that workspace: somebody has to make it");
+        tracing::warn!(%rule, "a rule for single sign-on names no group of that workspace: somebody has to make it");
     }
 }
 

@@ -166,7 +166,9 @@ Server admins can set the same two kinds of rules under **Server admin → Singl
 
 - **Before a rule counts, you see what it would do:** who joins, who gets another role, and first of all who loses something. That goes by the groups that authentik named last for each
   person. If something has changed since by the time you say yes, nothing is done, and you look again.
-- **It counts at once.** Zettel asks authentik about everybody again, and gives and takes by what it says then. Whoever it cannot ask about is looked at when they next sign in.
+- **What you saw happens as you say yes, and nothing else does.** Zettel does it, looks at what has changed, and takes all of it back if that is anything other than what it showed. Then it asks
+  authentik about everybody again, and what is newer there counts within minutes. Whoever it cannot ask about is looked at when they next sign in.
+- **One rule changes 500 things at most at once.** For more, set it in the settings: there it counts for each person when Zettel looks at them.
 - **A rule can make its workspace.** Enter a name for it, and you own it. So a new team needs one group in authentik and one rule here.
 - **The settings count first.** If both have a rule for the same group and place, that of the settings counts, and the page says so.
 - **Only server admins set rules**, and a rule can let anybody into any workspace, themselves too. The people in the workspace see that among its members, and its audit log
@@ -234,7 +236,8 @@ before, and while the grant type _Refresh Token_ is missing at its provider. So 
   - **authentik has said that a session of theirs is over,** and had still taken their token within the hour before. It ends every session of somebody whom you deactivate or
     delete, and says so at the _Logout URI_ (section 1). It says the same when they sign out, but then it goes on taking the token.
   - **authentik still knows somebody else** who had signed in before that person did. If the person's token was older than an hour, it has to take one that was at least as old.
-- So if it refuses everybody, nothing happens to anybody, however long that lasts, and it never counts against somebody what happens to the others.
+- So if it refuses everybody, nothing happens to anybody, however long that lasts, and it never counts against somebody what happens to the others. The one exception is somebody who
+  signs out of authentik in the very minutes in which it begins to refuse: that looks the same, and they are back when it is well again.
 - **For some nobody can tell,** and nothing happens to them: whoever has no session at authentik any more, if nobody else had signed in before them. After you have
   deactivated somebody, look at the page above. If they are on its list, disable their account by hand.
 - When you set authentik's provider up anew, everybody has to sign in once more before they can be asked about. Nothing happens to them until then.

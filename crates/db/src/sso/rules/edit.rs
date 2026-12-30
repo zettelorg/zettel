@@ -1,19 +1,21 @@
 //! Setting the rules in the browser.
 
 use sqlx::PgConnection;
+use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, GroupEffect, NewSsoRule, SsoRule, SsoRuleEdit, SsoRuleId, SsoRulePlace,
-    SsoRulePreview, SsoRuleStanding, StoredSsoRule, UserId, WorkspaceName, WorkspaceRole,
-    WorkspaceSlug,
+    ApiErrorCode, GroupEffect, InstanceRole, Made, NewSsoRule, SsoRule, SsoRuleEdit, SsoRuleEffect,
+    SsoRuleId, SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule, UserId, WorkspaceId,
+    WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 
 use super::GroupRules;
-use super::preview::{Change, place_of, preview};
-use super::stored::{AllRules, Stored, edited, stored};
+use super::happened::carry_out;
+use super::preview::{Change, place_of, preview, seen};
+use super::stored::{AllRules, Stored, edited, slug_of, stored};
 use crate::identity::disabling::lock_admins;
 use crate::principal::still_admin;
 use crate::sso::asking::ask_about_everybody;
-use crate::write::retry;
+use crate::write::{WriteTx, retry};
 use crate::{Actor, Constraint, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
 /// They are all looked at for each person who signs in.
@@ -43,7 +45,6 @@ const SOMETHING_ELSE: Refusal = Refusal::new(
 /// A change that is possible, with what the rules are then.
 struct Ready {
     about: SsoRule,
-    before: AllRules,
     after: AllRules,
     /// The workspace that is made along with it.
     make: Option<(WorkspaceName, WorkspaceSlug)>,
@@ -80,7 +81,6 @@ fn ready(
     let (rules, about) = edited(stored, edit).ok_or(NO_RULE)?;
     Ok(Ready {
         about,
-        before,
         after: AllRules::new(settings, &rules),
         make,
     })
@@ -101,7 +101,6 @@ impl Ready {
         let change = Change {
             edit,
             about: &self.about,
-            before: &self.before,
             after: &self.after,
             maker: self.make.as_ref().map(|_| by),
         };
@@ -173,14 +172,16 @@ impl Db {
         ready.preview(&mut conn, edit, admin.user_id()).await
     }
 
-    /// Changes the rules. With it the workspace is made that a new rule asks for, and `admin` owns it. Everybody who
-    /// can be asked about at the provider is asked about soon, and gets or loses then what the rules say.
+    /// Changes the rules, and does what they say from then on in the workspace that the change is about: for everybody who
+    /// is connected, by the groups that the provider named last. With it the workspace is made that a new rule asks for,
+    /// and `admin` owns it. Everybody who can be asked about at the provider is asked about soon, for what is newer there.
     ///
-    /// `seen` is of the preview that `admin` was shown.
+    /// `seen` is of the preview that `admin` was shown. All of it is one transaction, which tells what it has changed: if
+    /// that is anything else than what was shown, nothing is.
     ///
     /// # Errors
     ///
-    /// As for [`Db::preview_sso_rules`], and `conflict` if the change would do something else than what was shown.
+    /// As for [`Db::preview_sso_rules`], and `conflict` if the change does something else than what was shown.
     /// `forbidden` if `admin` is none any more.
     pub async fn change_sso_rules(
         &self,
@@ -189,38 +190,121 @@ impl Db {
         edit: &SsoRuleEdit,
         seen: &str,
     ) -> Result<(), DbError> {
-        retry(|| self.change_sso_rules_once(admin, settings, edit, seen)).await
+        let change = Asked {
+            admin,
+            settings,
+            edit,
+            seen,
+        };
+        retry(|| self.change_sso_rules_once(&change)).await
     }
 
-    async fn change_sso_rules_once(
-        &self,
-        admin: &InstanceAdmin,
-        settings: GroupRules<'_>,
-        edit: &SsoRuleEdit,
-        seen: &str,
-    ) -> Result<(), DbError> {
-        let mut tx = self.write(admin).await?;
-        // Whoever changes rules takes turns here, too.
-        lock_admins(tx.conn()).await?;
-        still_admin(tx.conn(), admin).await?;
-        let stored = stored(tx.conn()).await?;
-        let ready = ready(settings, &stored, edit)?;
-        let by = admin.user_id();
-        if ready.preview(tx.conn(), edit, by).await?.seen != seen {
-            return Err(SOMETHING_ELSE.into());
-        }
-        store(tx.conn(), edit, &ready.about, (by, settings.issuer)).await?;
-        ask_about_everybody(tx.conn(), settings.issuer).await?;
-        let Some((name, slug)) = ready.make else {
-            return tx.commit().await;
+    async fn change_sso_rules_once(&self, change: &Asked<'_>) -> Result<(), DbError> {
+        // Which workspace it is never changes for a rule. Its lock comes before all others.
+        let Some((slug, workspace)) = self.workspace_of(change.edit).await? else {
+            let mut tx = self.write(change.admin).await?;
+            let ready = change.take_up(tx.conn()).await?;
+            return match &ready.make {
+                Some(new) => change.make(tx, new, &ready).await,
+                None => {
+                    let place = place_of(tx.conn(), &ready.about).await?;
+                    if place != SsoRulePlace::NoWorkspace {
+                        // Somebody has made it at this moment.
+                        return Err(SOMETHING_ELSE.into());
+                    }
+                    change.agree(&ready.about, place, &[])?;
+                    tx.commit().await
+                }
+            };
         };
-        let role = zettel_api::InstanceRole::Admin;
-        let tx = tx.new_workspace(&name, &slug, (by, role)).await?;
-        let mut tx = tx.join(by, WorkspaceRole::Owner).await?;
-        tx.tell_made(zettel_api::Made::Workspace {
-            workspace_id: tx.scope().workspace_id(),
-        });
+        let tx = self.write_as_invitee(workspace, change.admin).await;
+        let mut tx = match tx {
+            Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Err(SOMETHING_ELSE.into()),
+            tx => tx?,
+        };
+        let ready = change.take_up(tx.conn()).await?;
+        if ready.make.is_some() {
+            return Err(Constraint::SlugTaken.refusal().into());
+        }
+        let place = place_of(tx.conn(), &ready.about).await?;
+        let rules = ready.after.rules();
+        let (tx, effects) = carry_out(tx, (workspace, &slug), rules).await?;
+        change.agree(&ready.about, place, &effects)?;
         tx.commit().await
+    }
+
+    /// The workspace that a change is about, if it is there.
+    async fn workspace_of(
+        &self,
+        edit: &SsoRuleEdit,
+    ) -> Result<Option<(WorkspaceSlug, WorkspaceId)>, DbError> {
+        let mut conn = self.pool.acquire().await?;
+        let stored = stored(&mut conn).await?;
+        let (_, about) = edited(&stored, edit).ok_or(NO_RULE)?;
+        let slug = slug_of(&about);
+        let found: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM workspaces WHERE slug = $1 AND deleted_at IS NULL")
+                .bind(slug.as_str())
+                .fetch_optional(&mut *conn)
+                .await?;
+        Ok(found.map(|id| (slug.clone(), WorkspaceId(id))))
+    }
+}
+
+/// A change that somebody has said yes to.
+struct Asked<'a> {
+    admin: &'a InstanceAdmin,
+    settings: GroupRules<'a>,
+    edit: &'a SsoRuleEdit,
+    seen: &'a str,
+}
+
+impl Asked<'_> {
+    /// Stores the change. If it leads into a workspace, that is locked already.
+    async fn take_up(&self, conn: &mut PgConnection) -> Result<Ready, DbError> {
+        // Whoever changes rules takes turns here, too.
+        lock_admins(&mut *conn).await?;
+        still_admin(&mut *conn, self.admin).await?;
+        let stored = stored(&mut *conn).await?;
+        let ready = ready(self.settings, &stored, self.edit)?;
+        let (by, issuer) = (self.admin.user_id(), self.settings.issuer);
+        store(&mut *conn, self.edit, &ready.about, (by, issuer)).await?;
+        ask_about_everybody(&mut *conn, issuer).await?;
+        Ok(ready)
+    }
+
+    async fn make(
+        &self,
+        tx: WriteTx,
+        (name, slug): &(WorkspaceName, WorkspaceSlug),
+        ready: &Ready,
+    ) -> Result<(), DbError> {
+        let by = self.admin.user_id();
+        let tx = tx
+            .new_workspace(name, slug, (by, InstanceRole::Admin))
+            .await?;
+        let tx = tx.join(by, WorkspaceRole::Owner).await?;
+        let workspace_id = tx.scope().workspace_id();
+        let into = (workspace_id, slug);
+        let (tx, effects) = carry_out(tx.hand_over(), into, ready.after.rules()).await?;
+        self.agree(&ready.about, SsoRulePlace::WillBeMade, &effects)?;
+        let mut tx = tx.go_on_as(by).await?;
+        tx.tell_made(Made::Workspace { workspace_id });
+        tx.commit().await
+    }
+
+    /// Refuses what was done, unless it is what was shown.
+    fn agree(
+        &self,
+        about: &SsoRule,
+        place: SsoRulePlace,
+        effects: &[SsoRuleEffect],
+    ) -> Result<(), Refusal> {
+        if seen((self.edit, about), place, effects) == self.seen {
+            Ok(())
+        } else {
+            Err(SOMETHING_ELSE)
+        }
     }
 }
 

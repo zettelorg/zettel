@@ -22,6 +22,10 @@ impl<'a> KnownGroups<'a> {
         names.iter().any(is_name).then_some(Self(names))
     }
 
+    pub(super) fn names(self) -> &'a [String] {
+        self.0
+    }
+
     /// Character for character: a name that only looks the same is another group.
     fn has(self, group: &str) -> bool {
         self.0.iter().any(|name| name == group)

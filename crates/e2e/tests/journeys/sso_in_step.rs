@@ -78,7 +78,7 @@ async fn whoever_leaves_or_is_deactivated_loses_what_they_have_open() -> Result<
     let long_ago = "UPDATE sso_refresh_tokens SET signed_in_at = signed_in_at - interval '1 hour'";
     stage.db.run(long_ago, &[]).await?;
     let cleo = signs_in(&stage, &provider, "cleo").await?;
-    let events = cleo.listen().await?;
+    let mut events = cleo.listen().await?;
     let mut for_bakers = cleo.open_page(bread, 1).await?;
     let mut for_everyone = cleo.open_page(stage.pages.root, 2).await?;
     let mut of_sam = sam.open_page(bread, 3).await?;
@@ -111,7 +111,9 @@ async fn whoever_leaves_or_is_deactivated_loses_what_they_have_open() -> Result<
     .await?;
     six_minutes_later(&stage.db).await?;
     assert_eq!(for_everyone.end().await?, Gone::Closed(SIGNED_OUT));
-    hears_at_last(&mut listening, |heard| *heard == Heard::Closed(SIGNED_OUT)).await?;
+    for of_hers in [&mut events, &mut listening] {
+        hears_at_last(of_hers, |heard| *heard == Heard::Closed(SIGNED_OUT)).await?;
+    }
     for who in [&cleo, &program] {
         assert_eq!(refused(who.tree().await)?, ApiErrorCode::Unauthenticated);
     }

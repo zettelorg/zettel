@@ -48,8 +48,9 @@ pub enum AuditAction {
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
-    /// Signing in through the provider did it, because of a group there. This and the ones after it that
-    /// end in `by_group` say in `detail` by which rule, as it is written in the settings of the server.
+    /// A group of the provider did it: when they signed in there, when the server asked about them again, or when an
+    /// admin of the server set the rule. This and the ones after it that end in `by_group` say in `detail` by which rule,
+    /// written as in the settings of the server, also if it was set in the browser.
     MemberJoinedByGroup,
     MemberRoleChanged,
     MemberRoleChangedByGroup,

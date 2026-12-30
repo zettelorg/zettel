@@ -23,9 +23,17 @@ struct Watch {
     is_recent: bool,
 }
 
+/// The Postgres that this is in, now.
+struct Postgres {
+    /// The one that it writes on.
+    timeline: Option<String>,
+    /// Two new ones give the same oid to what is put into both in the same way, so the oid alone tells no dump from another.
+    cluster: Option<String>,
+}
+
 macro_rules! watch {
     () => {
-        "SELECT table_oid = 'sso_refresh_tokens'::regclass::oid::bigint AS is_the_same_table,
+        "SELECT table_oid = 'sso_refresh_tokens'::regclass::oid::bigint AND coalesce(cluster = $4, TRUE) AS is_the_same_table,
                 seen_at > now() - $2 AND coalesce(timeline = $1, TRUE) AS is_unbroken,
                 seen_at > now() - $3 AS is_recent
            FROM sso_watch"
@@ -44,19 +52,19 @@ impl Db {
     ///
     /// Fails if a query fails.
     pub async fn watch_over_tokens(&self) -> Result<(), DbError> {
-        let timeline = self.timeline().await?;
+        let now = self.postgres().await?;
         let mut conn = self.pool.acquire().await?;
-        let before = watch(&mut conn, timeline.as_deref(), false).await?;
+        let before = watch(&mut conn, &now, false).await?;
         drop(conn);
         if before.is_some_and(|it| it.is_the_same_table && it.is_unbroken && it.is_recent) {
             return Ok(());
         }
-        retry(|| self.renew_watch_once(timeline.as_deref())).await
+        retry(|| self.renew_watch_once(&now)).await
     }
 
-    async fn renew_watch_once(&self, timeline: Option<&str>) -> Result<(), DbError> {
+    async fn renew_watch_once(&self, now: &Postgres) -> Result<(), DbError> {
         let mut tx = self.write(Unnamed::Machine).await?;
-        let doubt = match watch(tx.conn(), timeline, true).await? {
+        let doubt = match watch(tx.conn(), now, true).await? {
             Some(it) if !it.is_the_same_table => Some("DELETE FROM sso_refresh_tokens"),
             // The first server that keeps tokens says so before it keeps any.
             None => None,
@@ -70,22 +78,34 @@ impl Db {
             sqlx::query(sql).execute(tx.conn()).await?;
         }
         sqlx::query(
-            "INSERT INTO sso_watch (table_oid, timeline) VALUES ('sso_refresh_tokens'::regclass::oid::bigint, $1)
+            "INSERT INTO sso_watch (table_oid, cluster, timeline)
+             VALUES ('sso_refresh_tokens'::regclass::oid::bigint, $1, $2)
              ON CONFLICT (singleton) DO UPDATE
-                SET seen_at = now(), table_oid = excluded.table_oid, timeline = excluded.timeline",
+                SET seen_at = now(), table_oid = excluded.table_oid, cluster = excluded.cluster,
+                    timeline = excluded.timeline",
         )
-        .bind(timeline)
+        .bind(&now.cluster)
+        .bind(&now.timeline)
         .execute(tx.conn())
         .await?;
         tx.commit().await
     }
 
-    /// The timeline that Postgres writes on. `None` where it does not say, as at some who run it for others.
-    async fn timeline(&self) -> Result<Option<String>, DbError> {
-        let sql = "SELECT left(pg_walfile_name(pg_current_wal_lsn()), 8)";
-        let timeline = sqlx::query_scalar(sql).fetch_one(&self.pool).await;
-        match timeline.map_err(DbError::from) {
-            Ok(timeline) => Ok(timeline),
+    async fn postgres(&self) -> Result<Postgres, DbError> {
+        let timeline = "SELECT left(pg_walfile_name(pg_current_wal_lsn()), 8)";
+        // `initdb` makes another one for each. Whoever copies the files of one copies it, too.
+        let cluster = "SELECT system_identifier::text FROM pg_control_system()";
+        Ok(Postgres {
+            timeline: self.if_it_says(timeline).await?,
+            cluster: self.if_it_says(cluster).await?,
+        })
+    }
+
+    /// `None` where Postgres does not say it, as at some who run it for others.
+    async fn if_it_says(&self, sql: &'static str) -> Result<Option<String>, DbError> {
+        let said = sqlx::query_scalar(sql).fetch_one(&self.pool).await;
+        match said.map_err(DbError::from) {
+            Ok(said) => Ok(said),
             Err(DbError::Internal(_)) => Ok(None),
             Err(error) => Err(error),
         }
@@ -94,7 +114,7 @@ impl Db {
 
 async fn watch(
     conn: &mut PgConnection,
-    timeline: Option<&str>,
+    now: &Postgres,
     is_changing: bool,
 ) -> Result<Option<Watch>, DbError> {
     let sql = if is_changing {
@@ -103,9 +123,10 @@ async fn watch(
         watch!()
     };
     Ok(sqlx::query_as(sql)
-        .bind(timeline)
+        .bind(&now.timeline)
         .bind(GAP)
         .bind(RENEWED)
+        .bind(&now.cluster)
         .fetch_optional(conn)
         .await?)
 }

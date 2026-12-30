@@ -198,7 +198,8 @@ pub struct SsoRulePreview {
     pub effects: Vec<SsoRuleEffect>,
     /// How many there are in all.
     pub effect_count: u32,
-    /// Connected accounts whose groups nobody knows yet. The rules are for them, too, from their next sign-in on.
+    /// Connected accounts whose groups nobody knows yet, if a rule about this workspace names a group: it looks at them
+    /// at their next sign-in.
     pub unknown: u32,
 }
 

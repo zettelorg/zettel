@@ -39,8 +39,10 @@ CREATE TABLE sso_refresh_tokens (
 CREATE TABLE sso_watch (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CONSTRAINT sso_watch_singleton CHECK (singleton),
     seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- The table of the tokens, as Postgres knows it (its oid). Another one: this database was made from a dump.
+    -- The table of the tokens, as Postgres knows it (its oid), and which Postgres that is (its system identifier; NULL if it
+    -- does not say). Another one of either: this database was made from a dump.
     table_oid BIGINT NOT NULL,
+    cluster TEXT,
     timeline TEXT -- of Postgres: another one after a failover, or after it was put back to a point in time
 );
 

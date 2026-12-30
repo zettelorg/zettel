@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { parseText } from "@/api/boundary";
 import { messageAt } from "@/api/form-problem";
+import { onOneLine } from "@/api/single-line";
 import type {
   GroupEffect,
   InviteRole,
@@ -131,7 +132,8 @@ function NewRuleFields({ entered, change, provider, problems }: NewRuleFieldsPro
       <TextField
         label={`Group at ${provider}`}
         value={entered.group}
-        onValueChange={(group) => change({ group })}
+        // What the server refuses is taken out, as in a title: nobody can see such a character.
+        onValueChange={(group) => change({ group: onOneLine(group) })}
         maxLength={500}
         autoComplete="off"
         autoCapitalize="none"
@@ -201,10 +203,12 @@ export function RuleDialog({ task, provider, onClose }: RuleDialogProps) {
   const [entered, setEntered] = useState(() => begin(task));
   const [shown, setShown] = useState<Shown | null>(null);
   const [misspelt, setMisspelt] = useState(false);
-  const preview = usePreview(setShown);
+  const preview = usePreview();
   const save = useChangeRules(onClose);
   const change: Change = (changes) => {
     setShown(null);
+    // An answer that is on its way is about what was entered before: `reset` drops it.
+    preview.reset();
     setMisspelt(false);
     setEntered((was) => ({ ...was, ...changes }));
   };
@@ -221,7 +225,10 @@ export function RuleDialog({ task, provider, onClose }: RuleDialogProps) {
     const edit = editOf(task, entered);
     setMisspelt(edit === null);
     save.reset();
-    if (edit !== null) preview.mutate(edit);
+    if (edit === null) return;
+    preview.mutate(edit, {
+      onSuccess: (answer) => setShown({ edit, preview: answer, since: Date.now() }),
+    });
   };
   return (
     <FormDialog

@@ -12,7 +12,7 @@ use zettel_api::{PasswordSignIn, UserChange};
 use zettel_db::sso::{Admit, Asking, SealedRefreshToken};
 
 use super::Watched;
-use crate::sso::support::{Claims, user};
+use crate::sso::support::{Chance, Claims, user};
 
 const NAMES: [&str; 5] = ["Ben", "Cleo", "Dan", "Eve", "Finn"];
 const STEPS: u32 = 70;
@@ -24,22 +24,8 @@ const TOO_OLD: u64 = 2 * DAY;
 /// A server asks once more only after a minute.
 const AGAIN: u64 = MINUTE + 1;
 
-/// The same numbers for the same seed (SplitMix64).
-struct Chance(u64);
-
-impl Chance {
-    fn below(&mut self, most: u64) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.0;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        (mixed ^ (mixed >> 31)) % most
-    }
-
-    fn one(&mut self) -> &'static str {
-        let at = usize::try_from(self.below(5)).unwrap_or_default();
-        NAMES[at]
-    }
+fn one(chance: &mut Chance) -> &'static str {
+    chance.pick(&NAMES)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +107,8 @@ impl Provider {
 }
 
 struct World {
+    /// Nothing goes wrong, and the server is there all the time.
+    is_calm: bool,
     people: Watched,
     provider: Provider,
     chance: Chance,
@@ -132,17 +120,23 @@ struct World {
     /// How many answers there are for each that gets lost, if any does.
     accident_in: Option<u64>,
     suspended: BTreeSet<String>,
+    /// Who has gone just now, and has to be out within minutes, whatever else happens.
+    expected: BTreeSet<&'static str>,
     /// Whom an admin has enabled since they last signed in.
     trusted: BTreeSet<&'static str>,
     /// How often somebody was let go.
     let_go: usize,
     /// How often that was a mistake, because of what nobody can tell apart.
     mistaken: usize,
+    /// How often somebody had to be let go, and was.
+    known: usize,
 }
 
 impl World {
     async fn new(seed: u64) -> Result<Self> {
+        let is_calm = seed.is_multiple_of(3);
         let mut world = Self {
+            is_calm,
             people: Watched::new(&NAMES).await?,
             provider: Provider {
                 health: Health::Well,
@@ -156,15 +150,17 @@ impl World {
                 known_at: BTreeMap::new(),
                 said_at: BTreeMap::new(),
             },
-            chance: Chance(seed),
+            chance: Chance::new(seed),
             sign_ins: 0,
             under_way: Vec::new(),
             kept_at: None,
-            accident_in: Some(400),
+            accident_in: (!is_calm).then_some(400),
             suspended: BTreeSet::new(),
+            expected: BTreeSet::new(),
             trusted: BTreeSet::new(),
             let_go: 0,
             mistaken: 0,
+            known: 0,
         };
         for name in NAMES {
             world.sign_in_with(name, true).await?;
@@ -175,7 +171,13 @@ impl World {
 
     async fn passes(&mut self, seconds: u64) -> Result<()> {
         self.provider.now += seconds;
-        self.people.passes(&format!("{seconds} seconds")).await
+        self.people.passes(&format!("{seconds} seconds")).await?;
+        if self.is_calm {
+            // The server was there all the time, and only had nobody to ask about.
+            let there = "UPDATE sso_watch SET seen_at = now()";
+            self.people.server.test.run(there, &[]).await?;
+        }
+        Ok(())
     }
 
     async fn sign_in(&mut self, name: &'static str) -> Result<()> {
@@ -218,6 +220,11 @@ impl World {
     }
 
     async fn is_deactivated(&mut self, name: &'static str) -> Result<()> {
+        let mut whose = self.provider.tokens.values().map(|(whose, ..)| *whose);
+        let can_be_known = whose.any(|it| it == name) && self.provider.sessions.contains_key(name);
+        if self.is_calm && can_be_known && !self.suspended.contains(name) {
+            self.expected.insert(name);
+        }
         self.provider.end_tokens(name);
         self.signs_out(name).await
     }
@@ -386,8 +393,13 @@ impl World {
     }
 
     async fn step(&mut self) -> Result<()> {
-        let name = self.chance.one();
-        match self.chance.below(20) {
+        let name = one(&mut self.chance);
+        let what = self.chance.below(20);
+        match if self.is_calm && (5..=13).contains(&what) {
+            20
+        } else {
+            what
+        } {
             0 | 15 => self.is_deactivated(name).await?,
             1..=2 => drop(self.provider.deactivated.remove(name)),
             3..=5 | 16..=17 => self.sign_in(name).await?,
@@ -408,6 +420,9 @@ impl World {
             19 => self.is_told_again(name).await?,
             _ => {}
         }
+        if self.is_calm {
+            return self.minutes_go_by().await;
+        }
         // From a moment to days: the server may have been off meanwhile.
         let time = [
             5,
@@ -424,6 +439,22 @@ impl World {
             self.round().await?;
             self.passes(AGAIN).await?;
         }
+        self.round().await
+    }
+
+    /// Whoever has gone just now is out after these.
+    async fn minutes_go_by(&mut self) -> Result<()> {
+        for _ in 0..9 {
+            self.passes(AGAIN).await?;
+            self.round().await?;
+        }
+        for name in std::mem::take(&mut self.expected) {
+            let is_out = self.suspended.contains(name);
+            assert!(is_out, "{name} was deactivated, and stays in");
+            self.known += 1;
+        }
+        let quiet = self.chance.below(40) * MINUTE;
+        self.passes(quiet).await?;
         self.round().await
     }
 
@@ -488,22 +519,25 @@ impl World {
 
 #[tokio::test]
 async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()> {
-    let (mut let_go, mut mistaken) = (0, 0);
+    let (mut let_go, mut mistaken, mut known) = (0, 0, 0);
     for seed in 0..24 {
         let mut world = World::new(seed).await?;
         let lived = async {
             for step in 0..STEPS {
                 world.step().await.with_context(|| format!("step {step}"))?;
             }
+            // Before anybody is let go on purpose.
+            let_go += world.let_go;
+            mistaken += world.mistaken;
             world.is_well().await
         };
         lived.await.with_context(|| format!("seed {seed}"))?;
-        let_go += world.let_go;
-        mistaken += world.mistaken;
+        known += world.known;
         world.people.close().await?;
     }
     // Otherwise hardly anybody was gone, and this shows nothing.
-    assert!(let_go > 40, "{let_go}");
+    assert!(let_go > 30, "{let_go}");
+    assert!(known > 20, "{known}");
     assert!(mistaken * 10 < let_go, "{mistaken} of {let_go}");
     Ok(())
 }

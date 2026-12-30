@@ -19,7 +19,9 @@ const idle: Record<SsoRuleStanding, string | null> = {
 
 /** What happens to somebody who leaves the group, for the rules that do not say it in their sentence. */
 function Leaving({ rule }: { rule: StoredSsoRule["rule"] }) {
-  if (rule.gives === "group" || rule.rule.effect === "follow") return null;
+  if (rule.gives === "group" || rule.rule.effect === "follow" || rule.rule.group === "*") {
+    return null;
+  }
   return <> Leaving the group takes nothing away.</>;
 }
 

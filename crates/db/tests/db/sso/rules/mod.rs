@@ -1,6 +1,8 @@
 //! Rules about groups of the provider that admins of the server set in the browser. What a rule gives and takes is in
 //! `follow.rs` and `fills.rs`: these are the same rules from another place.
 
+mod chance;
+
 use anyhow::{Context as _, Result};
 use serde_json::json;
 use tokio::task::JoinSet;
@@ -22,6 +24,8 @@ struct Server {
     root: InstanceAdmin,
     /// `ZETTEL_OIDC_WORKSPACES`.
     settings: Vec<zettel_api::GroupRule>,
+    /// `ZETTEL_OIDC_GROUPS`.
+    fills: Vec<zettel_api::GroupFill>,
 }
 
 impl Server {
@@ -34,6 +38,7 @@ impl Server {
                 .and_then(|it| it.instance_admin())
                 .context("an admin")?,
             settings: group_rules(settings)?,
+            fills: Vec::new(),
             test,
             world,
             db,
@@ -44,7 +49,7 @@ impl Server {
         GroupRules {
             issuer: ISSUER,
             workspaces: &self.settings,
-            groups: &[],
+            groups: &self.fills,
         }
     }
 
@@ -59,6 +64,11 @@ impl Server {
 
     /// They sign in, or are asked about.
     async fn follow(&self, who: UserId, groups: &[&str]) -> Result<()> {
+        // Whoever hears of other groups writes them down before the rules are looked at.
+        let said = "UPDATE identities SET provider_groups = string_to_array($2, ',') WHERE user_id = $1::uuid";
+        self.test
+            .run(said, &[&who.0.to_string(), &groups.join(",")])
+            .await?;
         let groups: Vec<String> = groups.iter().map(|&group| group.to_owned()).collect();
         let all = self.db.sso_rules_with(self.settings()).await?;
         self.db
@@ -166,7 +176,7 @@ async fn stands(server: &Server) -> Result<Vec<String>> {
     Ok(rows.into_iter().flatten().collect())
 }
 
-/// The point of a preview. Whoever is looked at after a yes gets and loses exactly what was shown, and nobody else.
+/// The point of a preview. With the yes everybody gets and loses exactly what was shown, and nobody else does.
 #[tokio::test]
 async fn what_was_shown_is_what_happens() -> Result<()> {
     let server = Server::new("staff=b:guest").await?;
@@ -213,11 +223,15 @@ async fn what_was_shown_is_what_happens() -> Result<()> {
             _ => joins("nobody", "a", "admin", "follow")?,
         };
         let preview = server.set(&edit).await?;
-        assert_eq!(stands(&server).await?, before, "{step}: nothing by itself");
+        let after = stands(&server).await?;
         for (who, groups) in everybody {
             server.follow(who.id, groups).await?;
         }
-        let after = stands(&server).await?;
+        assert_eq!(
+            stands(&server).await?,
+            after,
+            "{step}: nothing is left to do"
+        );
         let changed: Vec<&String> = after.iter().filter(|it| !before.contains(it)).collect();
         assert_eq!(changed.len(), preview.effects.len(), "{step}: {changed:?}");
         told.push(shown(&preview));
@@ -257,6 +271,49 @@ async fn whoever_loses_something_is_shown_first() -> Result<()> {
     assert!(shown[0].ends_with("joins as guest"));
     assert_eq!(preview.place, SsoRulePlace::There);
     assert!(preview.unknown > 0, "the others were never asked about");
+    server.test.close().await
+}
+
+/// A rule for everybody is also for whoever has groups that nobody knows, and lets them in at once.
+#[tokio::test]
+async fn a_rule_for_everybody_is_for_those_too_whose_groups_nobody_knows() -> Result<()> {
+    let server = Server::new("").await?;
+    let edit = joins("*", "a", "guest", "follow")?;
+    let preview = server.set(&edit).await?;
+    let mut told = shown(&preview);
+    told.sort();
+    assert!(told.contains(&"Outsider: joins as guest".to_owned()));
+    assert!(
+        told.iter().all(|it| it.ends_with("joins as guest")),
+        "{told:?}"
+    );
+    assert_eq!(preview.unknown, 0, "nothing is left to find out about them");
+    let who_is_there = stands(&server).await?;
+    assert!(who_is_there.contains(&"a Outsider guest".to_owned()));
+    let other = server
+        .preview(&joins("staff", "a", "admin", "follow")?)
+        .await?;
+    assert!(other.unknown > 0 && other.effects.is_empty());
+    server.test.close().await
+}
+
+/// The settings have named the workspace all along, and it is made now: whoever they are for comes in as well.
+#[tokio::test]
+async fn whoever_waited_for_the_workspace_is_shown_when_it_is_made() -> Result<()> {
+    let server = Server::new("staff=smith-family:guest").await?;
+    let (cy, dee) = (&server.world.outsider, &server.world.b.member);
+    server.in_groups(cy, &["family"]).await?;
+    server.in_groups(dee, &["staff"]).await?;
+    let preview = server
+        .set(&makes("family", "smith-family", "The Smiths")?)
+        .await?;
+    let mut told = shown(&preview);
+    told.sort();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[0].ends_with("joins as member") || told[1].ends_with("joins as member"));
+    let there = stands(&server).await?;
+    let there = there.iter().filter(|it| it.starts_with("smith"));
+    assert_eq!(there.count(), 3, "with whoever made it");
     server.test.close().await
 }
 
@@ -475,7 +532,7 @@ async fn two_admins_take_turns() -> Result<()> {
     server.test.close().await
 }
 
-/// Nobody gets or loses anything because of what was known before: the provider is asked about everybody again.
+/// What is newer at the provider than what was known here counts within minutes.
 #[tokio::test]
 async fn a_change_has_everybody_asked_about() -> Result<()> {
     let server = Server::new("").await?;
@@ -494,5 +551,28 @@ async fn a_change_has_everybody_asked_about() -> Result<()> {
         server.test.texts(all, &[]).await?.len(),
     );
     assert_eq!(due, all);
+    server.test.close().await
+}
+
+/// More would hold the lock of the workspace for too long. The settings bring people in one by one.
+#[tokio::test]
+async fn a_change_is_for_five_hundred_things_at_most() -> Result<()> {
+    let server = Server::new("").await?;
+    let more = "WITH new AS (
+                    INSERT INTO users (id, email, display_name, let_in)
+                    SELECT gen_random_uuid(), 'new-' || n || '@example.org', 'New ' || n, 'by_provider'
+                      FROM generate_series(1, 501) AS n RETURNING id, email)
+                INSERT INTO identities (issuer, subject, user_id, provider_groups)
+                SELECT $1, email, id, '{family}' FROM new";
+    server.test.run(more, &[ISSUER]).await?;
+    let edit = joins("family", "a", "member", "follow")?;
+    let too_many = server.preview(&edit).await;
+    assert_eq!(refused_as(too_many), Some(ApiErrorCode::Conflict));
+    let one = "UPDATE identities SET provider_groups = NULL WHERE subject = 'new-7@example.org'";
+    server.test.run(one, &[]).await?;
+    let shown = server.set(&edit).await?;
+    assert_eq!((shown.effect_count, shown.effects.len()), (500, 200));
+    let there = "SELECT 'x' FROM memberships m JOIN identities i USING (user_id) WHERE i.subject LIKE 'new-%'";
+    assert_eq!(server.test.texts(there, &[]).await?.len(), 500);
     server.test.close().await
 }

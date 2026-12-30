@@ -53,7 +53,8 @@ pub(crate) async fn list_sso_rules(
 /// Shows what a change of the rules would do, and changes nothing.
 ///
 /// It goes by the groups that the provider named last for each person. `not_found`: there is no such rule.
-/// `conflict`: there is a rule for the same group and place, here or in the settings, or there are 200 rules.
+/// `conflict`: there is a rule for the same group and place, here or in the settings, there are 200 rules, or the
+/// change would do more than 500 things at once.
 /// `slug_taken`: the workspace that is to be made is there.
 #[utoipa::path(
     post,
@@ -83,9 +84,9 @@ pub(crate) async fn preview_sso_rules(
 
 /// Changes the rules, after somebody has seen what that does.
 ///
-/// The provider is asked about everybody again soon, and they get or lose then what the rules say. Whoever it cannot
-/// be asked about is looked at when they next sign in. Refuses as the preview does, and also with `conflict` if the
-/// change would do something else by now than what `seen` is of.
+/// With the change everybody gets or loses what the preview said, by the groups that the provider named last. After it
+/// the provider is asked about everybody again, and what is newer there counts then. Refuses as the preview does, and
+/// also with `conflict` if the change did something else by now than what `seen` is of: then nothing is changed.
 #[utoipa::path(
     post,
     path = "/api/admin/sso/rules",

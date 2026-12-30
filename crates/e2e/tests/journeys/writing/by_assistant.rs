@@ -77,8 +77,8 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
                 json!({ "page_id": book.id(page), "body": text }),
             )
         }
-        // No program may do the two before the last, or say anything about another assistant or about the server. A comment here
-        // mentions a person whom only the writer knows.
+        // No program may publish a page or take that back, or say anything about another assistant or about the server. A
+        // comment here mentions a person whom only the writer knows.
         Change::Comment(_)
         | Change::CommentWords(_)
         | Change::Uncomment(_)

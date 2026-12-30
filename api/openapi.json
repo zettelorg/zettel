@@ -4685,7 +4685,7 @@
             "type": "object"
           },
           {
-            "description": "The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor\nput somebody in. An admin can take somebody out, who comes back if they are still in the group of the\nprovider: at their next sign-in there, or within minutes if the server asks it again.",
+            "description": "The sign-in provider, by a rule in the settings of the server or one that an admin of the server set in the\nbrowser. Nobody can rename or delete the group, nor put somebody in. An admin can take somebody out, who comes\nback if they are still in the group of the provider: at their next sign-in there, or within minutes if the\nserver asks it again.",
             "properties": {
               "by": {
                 "enum": [
@@ -14303,7 +14303,7 @@
             "type": "string"
           },
           "unknown": {
-            "description": "Connected accounts whose groups nobody knows yet. The rules are for them, too, from their next sign-in on.",
+            "description": "Connected accounts whose groups nobody knows yet, if a rule about this workspace names a group: it looks at them\nat their next sign-in.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -17626,7 +17626,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "The provider is asked about everybody again soon, and they get or lose then what the rules say. Whoever it cannot\nbe asked about is looked at when they next sign in. Refuses as the preview does, and also with `conflict` if the\nchange would do something else by now than what `seen` is of.",
+        "description": "With the change everybody gets or loses what the preview said, by the groups that the provider named last. After it\nthe provider is asked about everybody again, and what is newer there counts then. Refuses as the preview does, and\nalso with `conflict` if the change did something else by now than what `seen` is of: then nothing is changed.",
         "operationId": "change_sso_rules",
         "parameters": [
           {
@@ -17695,7 +17695,7 @@
     },
     "/api/admin/sso/rules/preview": {
       "post": {
-        "description": "It goes by the groups that the provider named last for each person. `not_found`: there is no such rule.\n`conflict`: there is a rule for the same group and place, here or in the settings, or there are 200 rules.\n`slug_taken`: the workspace that is to be made is there.",
+        "description": "It goes by the groups that the provider named last for each person. `not_found`: there is no such rule.\n`conflict`: there is a rule for the same group and place, here or in the settings, there are 200 rules, or the\nchange would do more than 500 things at once.\n`slug_taken`: the workspace that is to be made is there.",
         "operationId": "preview_sso_rules",
         "parameters": [
           {
@@ -23710,7 +23710,7 @@
     },
     "/api/workspaces/{workspace_id}/members/{user_id}": {
       "delete": {
-        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in\nthere, or within minutes if the server asks the provider again. Take them out of the group first, or disable the account.",
+        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`, or a rule that an admin of the server set\nin the browser): they join again at their next sign-in there, or within minutes if\nthe server asks the provider again. Take them out of the group first, or disable\nthe account.",
         "operationId": "remove_member",
         "parameters": [
           {

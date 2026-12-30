@@ -19,6 +19,7 @@ effects: Array<SsoRuleEffect>,
  */
 effect_count: number, 
 /**
- * Connected accounts whose groups nobody knows yet. The rules are for them, too, from their next sign-in on.
+ * Connected accounts whose groups nobody knows yet, if a rule about this workspace names a group: it looks at them
+ * at their next sign-in.
  */
 unknown: number, };

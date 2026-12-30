@@ -5,8 +5,9 @@
 //! decided in `decide.rs`. It is done by the functions that an admin's click runs too, so it announces and closes the same.
 //!
 //! **A rule from the browser** counts beside those of the settings, unless they have one for the same group and place. It
-//! is changed in two steps: what would happen is shown (`preview.rs`), and a yes counts for that and nothing else
-//! (`edit.rs`).
+//! is changed in two steps: what would happen is shown (`preview.rs`), and a yes counts for that and nothing else: the change
+//! does it in its own transaction, reads from the tables what has changed (`happened.rs`), and takes all of it back if
+//! that is anything else than what was shown (`edit.rs`).
 //!
 //! | What happens | What becomes of the rule, and of what it gave |
 //! | --- | --- |
@@ -26,6 +27,7 @@ mod apply;
 mod decide;
 mod edit;
 mod give_back;
+mod happened;
 mod preview;
 mod rows;
 mod stored;

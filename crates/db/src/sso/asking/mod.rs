@@ -36,7 +36,7 @@
 //! | --- | --- |
 //! | a server never heard the answer, or was gone before it stored it | whoever asks next has the token in doubt (`doubted_at`) |
 //! | an answer waits for the database to be there | nobody else is asked about by this server meanwhile, and an answer that was overtaken by a later question brings a token in doubt (`note.rs`) |
-//! | a backup was put back, or is looked into, made by a dump | the tables are others. It has no tokens any more, and asks about nobody before they sign in there (`watch.rs`) |
+//! | a backup was put back, or is looked into, made by a dump | the tables are others, or in another Postgres. It has no tokens any more, and asks about nobody before they sign in there (`watch.rs`) |
 //! | a disk was put back, or the database to a point in time, or a failover lost the last moment | there is a gap in the watch, or another timeline, and all tokens are in doubt |
 //! | a copy of the disk that runs beside the real one | nobody can see it. `docs/backup.md` says to start it without the key |
 //! | two servers at an update | only one has the lock of the server, and each question is claimed in the database |

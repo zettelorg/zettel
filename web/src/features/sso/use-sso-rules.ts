@@ -19,7 +19,7 @@ export function useSsoRules() {
 export const cannotBe = refusals(
   [
     "conflict",
-    "There is a rule for this group and this place already, here or in the settings of the server, or there are 200 rules, which is the most.",
+    "There is a rule for this group and this place already, here or in the settings of the server, or there are 200 rules, which is the most. Or it would change more than 500 things at once: a rule in the settings of the server can, person by person.",
   ],
   ["slug_taken", "There is a workspace with this address. Leave this empty to use it."],
   ["not_found", "This rule is gone. Somebody else has removed it."],
@@ -44,13 +44,12 @@ export interface Shown {
 }
 
 /** Asks what a change of the rules would do. It changes nothing. */
-export function usePreview(done: (shown: Shown) => void) {
+export function usePreview() {
   return useChange({
     send: (edit: SsoRuleEdit) => request("POST /api/admin/sso/rules/preview", { body: edit }),
     notDone: () => "Nobody could find out what the rule would do.",
     unknown: () => "The server did not say what this would do. Nothing was changed.",
     known: () => cannotBe,
-    done: (preview, edit) => done({ edit, preview, since: Date.now() }),
   });
 }
 
@@ -64,6 +63,7 @@ export function useChangeRules(done: () => void) {
     unknown: () => "We don’t know if the rules were changed.",
     known: () => isNoMore,
     done,
-    settled: (_answer, error) => settle(client, error, keys.adminSsoRules),
+    // A rule can make a workspace, or let in whoever sets it: the session lists it then.
+    settled: (_answer, error) => settle(client, error, keys.adminSsoRules, keys.session),
   });
 }
