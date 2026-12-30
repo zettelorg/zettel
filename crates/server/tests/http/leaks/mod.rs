@@ -220,8 +220,8 @@ fn setting(name: &str, usual: u64) -> Result<u64> {
 /// How many more worlds there may be, until every kind of change was made.
 const MORE_WORLDS: u64 = 4;
 
-/// How many worlds at a time.
-const AT_ONCE: usize = 4;
+/// How many worlds at a time, in each of the two tests.
+const AT_ONCE: usize = 2;
 
 /// Goes through these worlds, some at a time: each has a database of its own.
 async fn go_through(mut worlds: impl Iterator<Item = u64>, changes: &mut Changes) -> Result<()> {
@@ -246,45 +246,79 @@ async fn go_through(mut worlds: impl Iterator<Item = u64>, changes: &mut Changes
     }
 }
 
+/// Kinds of change that matter for access. Each has to be made, so that a mistake in how the requests are written does
+/// not go unseen.
+const KINDS: [&str; 15] = [
+    "create",
+    "move",
+    "share",
+    "restrict",
+    "trash",
+    "come in",
+    "tag",
+    "untag",
+    "publish",
+    "delete a tag",
+    "write",
+    "write anew",
+    "duplicate",
+    "name a version",
+    "restore a version",
+];
+/// Those that the odd worlds may leave to the even ones, and the other way round. None is in both.
+const LEFT_BY_ODD: [&str; 2] = ["come in", "write anew"];
+const LEFT_BY_EVEN: [&str; 1] = ["move"];
+
 /// `ZETTEL_LEAK_WORLDS=200 mise run test:leaks` goes through more worlds, from `ZETTEL_LEAK_FIRST` on. A world
 /// that failed is made again by its number.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn whatever_happens_nobody_learns_what_they_cannot_open() -> Result<()> {
+///
+/// This is every second one of them, and says what was made and refused there.
+async fn half_of_the_worlds(rest: u64, left: &[&str]) -> Result<Changes> {
     let first = setting("ZETTEL_LEAK_FIRST", 1)?;
     let last = first + setting("ZETTEL_LEAK_WORLDS", 2)?;
+    let is_mine = |seed: &u64| seed % 2 == rest;
     let mut changes = Changes::new();
-    go_through(first..last, &mut changes).await?;
-    if stage_is_varied(&changes).is_err() {
-        // What is rare may not happen in the first ones, and any change to the fixtures shuffles them.
-        go_through(last..last + MORE_WORLDS, &mut changes).await?;
+    if !(first..last).any(|seed| is_mine(&seed)) {
+        return Ok(changes);
     }
-    println!("made and refused: {changes:?}");
+    go_through((first..last).filter(is_mine), &mut changes).await?;
+    if stage_is_varied(&changes, left).is_err() {
+        // What is rare may not happen in the first ones, and any change to the fixtures shuffles them.
+        let more = last..last + MORE_WORLDS;
+        go_through(more.filter(is_mine), &mut changes).await?;
+    }
     let made: u32 = changes.values().map(|(made, _)| made).sum();
     let refused: u32 = changes.values().map(|(_, refused)| refused).sum();
-    ensure!(made > 40 && refused > 20, "{changes:?} proves little");
-    stage_is_varied(&changes)
+    ensure!(made > 20 && refused > 10, "{changes:?} proves little");
+    stage_is_varied(&changes, left)?;
+    Ok(changes)
 }
 
-/// Fails if a kind of change that matters for access was never made, so that a mistake in how the requests
-/// are written does not go unseen.
-fn stage_is_varied(changes: &Changes) -> Result<()> {
-    for what in [
-        "create",
-        "move",
-        "share",
-        "restrict",
-        "trash",
-        "come in",
-        "tag",
-        "untag",
-        "publish",
-        "delete a tag",
-        "write",
-        "write anew",
-        "duplicate",
-        "name a version",
-        "restore a version",
-    ] {
+// Two tests, because the worlds take a runner minutes: names that follow each other are for different jobs of CI.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whatever_happens_nobody_learns_what_they_cannot_open() -> Result<()> {
+    let changes = half_of_the_worlds(1, &LEFT_BY_ODD).await?;
+    println!("made and refused: {changes:?}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whatever_happens_nobody_learns_it_in_the_even_worlds() -> Result<()> {
+    let changes = half_of_the_worlds(0, &LEFT_BY_EVEN).await?;
+    println!("made and refused: {changes:?}");
+    Ok(())
+}
+
+#[test]
+fn every_kind_of_change_is_made_in_one_half_at_least() {
+    for kind in LEFT_BY_ODD {
+        assert!(!LEFT_BY_EVEN.contains(&kind), "nobody makes `{kind}`");
+    }
+}
+
+/// Fails if a kind of change was never made that is not `left` to other worlds.
+fn stage_is_varied(changes: &Changes, left: &[&str]) -> Result<()> {
+    for what in KINDS.iter().filter(|kind| !left.contains(kind)) {
         let made = changes.get(what).is_some_and(|(made, _)| *made > 0);
         ensure!(made, "no `{what}` succeeded: {changes:?}");
     }
