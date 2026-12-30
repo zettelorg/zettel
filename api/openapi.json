@@ -4398,7 +4398,7 @@
         "type": "string"
       },
       "FilterPart": {
-        "description": "A test, or some of them in brackets. There is no group in a group: two levels and no more.",
+        "description": "A test, or some of them in brackets. There is no group in a group: two levels and no more. A group without\ntests asks for nothing: it is as if it were not there.",
         "oneOf": [
           {
             "properties": {
@@ -10085,7 +10085,7 @@
         ]
       },
       "PropertyName": {
-        "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not differ in case only.",
+        "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
         "maxLength": 100,
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
@@ -20747,7 +20747,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/rows": {
       "patch": {
-        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes `edit` on each row. `bad_request`: a page is no row of this database that the caller can see,\nor a value does not fit its property. `value_changed`: a text is not the one that was expected.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes `edit` on each row. `bad_request`: a page is no row of this database that the caller can see,\nor a value does not fit its property. `value_changed`: a text is not the one that was expected.\n`conflict`: a cell would hold more than 100 things.",
         "operationId": "change_rows",
         "parameters": [
           {
@@ -29291,7 +29291,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/options": {
       "post": {
-        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. An option of a property of the workspace\nis made by everybody but guests. The tags of the workspace are made with `create_tag`. `conflict`: the\nproperty has an option with this name, whatever its case (`field` is `name`), or it has 500 options,\nwhich is the most.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. An option of a property of the workspace\nis made by everybody but guests. The tags of the workspace are made with `create_tag`. `conflict`: the\nproperty has an option with this name, whatever its case (`field` is `name`), or it has 500 options,\nwhich is the most, or it is the tags of the workspace. `bad_request`: the property is of a kind that has\nno options.",
         "operationId": "create_option",
         "parameters": [
           {
@@ -29386,7 +29386,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}": {
       "delete": {
-        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes full access to the database. An option of a property of the\nworkspace is deleted by an admin. One that is not there stays away. A tag is deleted with `delete_tag`.",
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes full access to the database. An option of a property of the\nworkspace is deleted by an admin. One that is not there stays away. `conflict`: the property is the tags of the workspace, and a tag\nis deleted with `delete_tag`.",
         "operationId": "delete_option",
         "parameters": [
           {
@@ -31703,7 +31703,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases.",
+        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.",
         "tags": [
           "pages"
         ],

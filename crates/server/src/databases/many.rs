@@ -16,6 +16,7 @@ use crate::{ApiError, AppState};
 ///
 /// It takes `edit` on each row. `bad_request`: a page is no row of this database that the caller can see,
 /// or a value does not fit its property. `value_changed`: a text is not the one that was expected.
+/// `conflict`: a cell would hold more than 100 things.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/rows",

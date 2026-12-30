@@ -185,11 +185,17 @@ impl<E: DocEngine> Room<E> {
         matches!(self.body, Body::Reloading(_))
     }
 
+    /// Whether reading through the page can take more than a millisecond, as [`Self::words_between`] does.
+    #[must_use]
+    pub fn is_large(&self) -> bool {
+        self.document_bytes > LARGE_DOCUMENT
+    }
+
     /// Whether handling this can take more than a millisecond. The server then moves the whole room
     /// to another thread for it.
     #[must_use]
     pub fn is_costly(&self, input: &Input) -> bool {
-        let is_large = self.document_bytes > LARGE_DOCUMENT;
+        let is_large = self.is_large();
         // The page is read to put a text back, or to find it.
         let has_notes = !self.notes.is_empty();
         match input {

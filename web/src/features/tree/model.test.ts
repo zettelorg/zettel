@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
 
-import { buildTree, parentOf, patchTree, subtreeOf, type Tree, type TreeParent } from "./model";
+import { buildTree, parentOf, patchTree, subtreesOf, type Tree, type TreeParent } from "./model";
 import {
   aChild,
   aDetached,
@@ -204,7 +204,7 @@ describe("work", () => {
   });
 });
 
-describe("subtreeOf", () => {
+describe("subtreesOf", () => {
   const page = (n: number) => testId("PageId", n);
 
   // Whatever goes with a page that is moved or put in the trash: a database lists no rows, and has them.
@@ -212,8 +212,28 @@ describe("subtreeOf", () => {
     // 2 is a row that a screen showed, 3 a page below it, which the tree always has.
     const tree = buildTree([aNode(1, { kind: "database" }), aChild(2, 1), aChild(3, 2), aNode(4)]);
     expect(tree.childrenOf(inPage(1))).toEqual([]);
-    expect(subtreeOf(tree, page(1))).toEqual([page(1), page(2), page(3)]);
-    expect(subtreeOf(tree, page(2))).toEqual([page(2), page(3)]);
-    expect(subtreeOf(tree, page(4))).toEqual([page(4)]);
+    expect(subtreesOf(tree, [page(1)])).toEqual([page(1), page(2), page(3)]);
+    expect(subtreesOf(tree, [page(2)])).toEqual([page(2), page(3)]);
+    expect(subtreesOf(tree, [page(4)])).toEqual([page(4)]);
+  });
+
+  it("has a page once that is below another one of those it is asked for", () => {
+    const tree = buildTree([aNode(1), aChild(2, 1), aChild(3, 2), aNode(4)]);
+    expect(subtreesOf(tree, [page(4), page(1), page(2)])).toEqual([4, 1, 2, 3].map(page));
+    expect(subtreesOf(tree, [])).toEqual([]);
+  });
+
+  it("reads the tree once, however many pages it is asked for", () => {
+    const tree = buildTree(Array.from({ length: 200 }, (_, n) => aNode(n + 1)));
+    let readings = 0;
+    const byId = new Map(tree.byId);
+    const values = byId.values.bind(byId);
+    byId.values = () => {
+      readings += 1;
+      return values();
+    };
+    const pages = [...tree.byId.keys()].slice(0, 100);
+    expect(subtreesOf({ ...tree, byId }, pages)).toEqual(pages);
+    expect(readings).toBe(1);
   });
 });

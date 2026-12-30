@@ -95,7 +95,12 @@ export const databases: { [Route in Here]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/databases": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
   "POST /api/workspaces/{workspace_id}/databases/{page_id}/columns": ({ ask, input, made }) =>
-    column(ask, input.path, idOf.property(made)),
+    // One that was there before is made by nobody: the request names it.
+    column(
+      ask,
+      input.path,
+      input.body.column === "existing" ? input.body.property_id : idOf.property(made),
+    ),
   "POST /api/workspaces/{workspace_id}/databases/{page_id}/count": never,
   "POST /api/workspaces/{workspace_id}/databases/{page_id}/rows": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),

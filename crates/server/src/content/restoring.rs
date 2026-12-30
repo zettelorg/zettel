@@ -70,7 +70,6 @@ pub(crate) async fn restore_version(
     let writing = Writing::begin_with(&state, &scope, page_id, receipt).await?;
     let restoring = Restoring {
         state: &state,
-        threads: writing.threads().await?,
         from: db.version(&page, version_id).await?.version.at,
         text: db.version_text(&page, version_id).await?,
     };
@@ -84,9 +83,6 @@ pub(crate) async fn restore_version(
 
 struct Restoring<'a> {
     state: &'a AppState,
-    /// The comment threads that the page has. One that was deleted since the version does not come back with
-    /// its words, and one that is still there stands on them again.
-    threads: KnownThreads,
     from: Timestamp,
     text: VersionText,
 }
@@ -105,17 +101,20 @@ impl Change for Restoring<'_> {
         takes(&self.text)
     }
 
+    /// A comment thread that was deleted since the version does not come back with its words, and one that is
+    /// still there stands on them again.
     async fn make(
         &self,
         current: &Arc<Content>,
+        known: &KnownThreads,
         claim: &Claim,
     ) -> Result<(Wanted, Self::Note), AppError> {
         let older = self.text.clone().blocks().await?;
         let (current, claim) = (Arc::clone(current), claim.clone());
-        let threads = self.threads.clone();
+        let known = known.clone();
         let made = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = claim;
-            let (blocks, lost) = bring_back(&current.blocks, older, &threads);
+            let (blocks, lost) = bring_back(&current.blocks, older, &known);
             let new_bytes = held(&blocks);
             (Wanted { blocks, new_bytes }, lost)
         });

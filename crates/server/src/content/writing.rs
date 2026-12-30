@@ -70,11 +70,13 @@ pub(super) trait Change: Sync {
     /// The memory that this and what is made of it take, beside the page as it is.
     fn takes(&self) -> usize;
 
-    /// Makes it of what is on the page. It is asked again if that has changed, and any version will do. `claim`
-    /// goes along with work on the processor.
+    /// Makes it of what is on the page, and with the marks of no other threads than `known`, which the page has at
+    /// this try. It is asked again if the page has changed, and any version will do. `claim` goes along with work on
+    /// the processor.
     fn make(
         &self,
         current: &Arc<Content>,
+        known: &KnownThreads,
         claim: &Claim,
     ) -> impl Future<Output = Result<(Wanted, Self::Note), AppError>> + Send;
 }
@@ -180,7 +182,12 @@ impl<'a> Writing<'a> {
             if expected != Expected::Any && expected != Expected::Version(current.at) {
                 return Err(BODY_CHANGED.into());
             }
-            let (wanted, note) = change.make(&current, &claim).await?;
+            // Read once for each try, after the page: what is made of the page and what the room is held to know the
+            // same threads. A thread that goes after this takes its mark off the page, which is not `current` then, and
+            // if it had none, a mark that comes back with the text is the mark of nothing.
+            let known = self.threads().await?;
+            let (wanted, note) = change.make(&current, &known, &claim).await?;
+            let wanted = (wanted, known);
             match (self.put(change, current, wanted, claim).await?, expected) {
                 (Some((at, kept)), _) => return Ok(Replaced { at, kept, note }),
                 (None, Expected::Version(_)) => return Err(BODY_CHANGED.into()),
@@ -196,13 +203,12 @@ impl<'a> Writing<'a> {
         &self,
         change: &C,
         current: Arc<Content>,
-        wanted: Wanted,
+        (wanted, known): (Wanted, KnownThreads),
         claim: Claim,
     ) -> Result<Option<(BodyPoint, Option<VersionId>)>, AppError> {
         let have = Arc::clone(&current);
         let held_there = claim.clone();
         let most = most_of_page(self.state);
-        let known = self.threads().await?;
         let measured = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = held_there;
             check_page(most, &wanted.blocks, weigh(&have.blocks))?;

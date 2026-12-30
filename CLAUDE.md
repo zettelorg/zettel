@@ -51,7 +51,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page: whoever reads the page reads them, by `readable_threads!`), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
   `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
@@ -66,7 +66,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
   can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
-  in no list, and are found and run. Which list has a tool under its own name is one function, `is_listed`, and a tool that
+  in no list, and are found and run, but for those that share, delete for good or take a token above `write`. Which list has a tool under its own name is one function, `is_listed`, and a tool that
   runs others runs what the list of its caller lacks, and nothing that it has (`docs/mcp.md` says what no list has, and a test compares). Whatever shares, deletes for good or
   changes something with a token above `write` asks a person each time: it carries the mark in the list, or `run_tool` does
   where the usual list leaves it out (`FOUND_WITH_FULL_ACCESS`). The tests there go over the routes as they are and as they

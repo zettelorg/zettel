@@ -42,7 +42,7 @@ pub(crate) const PLACING: &str = "placing";
 /// it, answers in it or is told of it.
 ///
 /// **Every statement that names `comment_threads`, `comments` or `notifications` says this, or `not_there!`**,
-/// by itself or in a macro that is made of one. `crates/db/tests/db/comments/sources.rs` reads every source
+/// by itself or in a macro that is made of one. `crates/db/tests/db/comments/there.rs` reads every source
 /// for it, and has the few statements that say neither by name, each with its reason.
 macro_rules! there {
     ($t:literal) => {

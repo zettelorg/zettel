@@ -83,7 +83,7 @@ pub(crate) async fn list_threads(
 /// editor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark
 /// are stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one
 /// of them is no place, there is no text between them that takes a comment, or it is more than 5,000
-/// characters in 100 pieces of text. `conflict`: the page does not have these places, or some of the words
+/// UTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words
 /// have 20 threads already. `page_busy` and `rate_limited`: try again later.
 #[utoipa::path(
     post,

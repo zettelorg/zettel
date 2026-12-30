@@ -3,6 +3,7 @@ import type { Hold } from "./Hold";
 import type { RowTest } from "./RowTest";
 
 /**
- * A test, or some of them in brackets. There is no group in a group: two levels and no more.
+ * A test, or some of them in brackets. There is no group in a group: two levels and no more. A group without
+ * tests asks for nothing: it is as if it were not there.
  */
 export type FilterPart = { "part": "test", test: RowTest, } | { "part": "group", hold: Hold, tests: Array<RowTest>, };

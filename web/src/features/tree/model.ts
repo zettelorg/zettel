@@ -91,11 +91,11 @@ function pathTo(byId: ReadonlyMap<PageId, PageNode>, id: PageId): PageNode[] {
 const none: readonly PageNode[] = [];
 
 /**
- * `id` and every page below it that the tree holds, the page itself first. The rows of a database
- * are among them, which `childrenOf` does not list: whatever is moved or goes to the trash takes
- * them along.
+ * `pages` and every page below one of them that the tree holds, each once and those that were asked
+ * for first. The rows of a database are among them, which `childrenOf` does not list: whatever is
+ * moved or goes to the trash takes them along. It reads the whole tree, once for all of them.
  */
-export function subtreeOf(tree: Tree, id: PageId): PageId[] {
+export function subtreesOf(tree: Tree, pages: readonly PageId[]): PageId[] {
   const below = new Map<PageId, PageId[]>();
   for (const node of tree.byId.values()) {
     if (node.placement.at !== "child") continue;
@@ -103,10 +103,10 @@ export function subtreeOf(tree: Tree, id: PageId): PageId[] {
     if (siblings === undefined) below.set(node.placement.parent_id, [node.id]);
     else siblings.push(node.id);
   }
-  const ids = [id];
-  // The list grows while it is read: each page adds the pages below it.
-  for (const page_id of ids) ids.push(...(below.get(page_id) ?? []));
-  return ids;
+  const ids = new Set(pages);
+  // The set grows while it is read: each page adds the pages below it.
+  for (const page_id of ids) for (const child of below.get(page_id) ?? []) ids.add(child);
+  return [...ids];
 }
 
 class Model implements Tree {
