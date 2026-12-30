@@ -171,9 +171,16 @@ pub struct Limits {
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
-    provider: Buckets<()>,
+    /// Apart, or every task that makes a server would be larger.
+    provider: Box<OfProvider>,
+}
+
+/// For what comes to the address of the sign-in provider's list.
+#[derive(Debug)]
+struct OfProvider {
+    itself: Buckets<()>,
     /// Whoever says that they are the provider, and is not.
-    no_providers: PerNetwork<()>,
+    others: PerNetwork<()>,
 }
 
 impl Default for Limits {
@@ -192,8 +199,10 @@ impl Default for Limits {
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
-            provider: Buckets::new(PER_PROVIDER),
-            no_providers: PerNetwork::new(PER_ADDRESS),
+            provider: Box::new(OfProvider {
+                itself: Buckets::new(PER_PROVIDER),
+                others: PerNetwork::new(PER_ADDRESS),
+            }),
         }
     }
 }
@@ -241,7 +250,7 @@ impl Limits {
 
     /// Counts a request of the sign-in provider that came with its secret.
     pub(crate) fn provider(&self) -> Result<(), AppError> {
-        let taken = self.provider.take(&(), Instant::now());
+        let taken = self.provider.itself.take(&(), Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 
@@ -257,7 +266,7 @@ impl Limits {
 
     /// Counts a request like one of the provider, with a wrong secret.
     pub(crate) fn no_provider(&self, ip: Option<IpAddr>) -> Result<(), AppError> {
-        self.no_providers.attempt(ip, &(), Instant::now())?;
+        self.provider.others.attempt(ip, &(), Instant::now())?;
         Ok(())
     }
 

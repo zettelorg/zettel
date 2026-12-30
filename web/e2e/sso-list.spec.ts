@@ -44,7 +44,7 @@ async function theProvider(address: string, secret: string): Promise<APIRequestC
 async function made(sends: APIRequestContext, path: string, data: object): Promise<string> {
   const answer = await sends.post(path, { data });
   expect(answer.status(), await answer.text()).toBe(201);
-  return String(read(await answer.json(), "id"));
+  return read(await answer.json(), "id");
 }
 
 const person = (subject: string, name: string, email: string, active = true) => ({

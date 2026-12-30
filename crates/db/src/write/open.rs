@@ -28,24 +28,23 @@ impl Db {
     }
 
     /// A transaction that holds the workspace's lock, for someone who is no member yet.
-    pub(crate) async fn write_as_invitee(
+    pub(crate) fn write_as_invitee(
         &self,
         workspace: WorkspaceId,
         by: impl Into<By>,
-    ) -> Result<LockedTx, DbError> {
-        self.lock_workspace(workspace, by.into(), First::Nothing)
-            .await
+    ) -> impl Future<Output = Result<LockedTx, DbError>> {
+        // On the heap: every task that writes has this in it.
+        Box::pin(self.lock_workspace(workspace, by.into(), First::Nothing))
     }
 
     /// The same for an admin of the server who changes what counts for all of it and does something in this workspace
     /// with that. Whoever changes who is an admin waits, and who that is was not looked at yet.
-    pub(crate) async fn write_for_the_server(
+    pub(crate) fn write_for_the_server(
         &self,
         workspace: WorkspaceId,
         admin: &InstanceAdmin,
-    ) -> Result<LockedTx, DbError> {
-        self.lock_workspace(workspace, admin.into(), First::Settings)
-            .await
+    ) -> impl Future<Output = Result<LockedTx, DbError>> {
+        Box::pin(self.lock_workspace(workspace, admin.into(), First::Settings))
     }
 
     async fn lock_workspace(

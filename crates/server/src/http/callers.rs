@@ -70,7 +70,9 @@ enum Lane {
 
 /// The place of a request of the sign-in provider. It is held until there is an answer.
 #[derive(Debug)]
-pub(crate) struct ProviderTurn(#[expect(dead_code, reason = "it is only held")] Turn<Lane>);
+pub(crate) struct ProviderTurn {
+    _held: Turn<Lane>,
+}
 
 /// Whose a secret is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,12 +145,13 @@ pub(super) struct Callers {
 impl Callers {
     /// While it is asked whether a request comes from the sign-in provider.
     pub(super) async fn stranger_at(&self, client: &Client) -> Result<ProviderTurn, AppError> {
-        self.stranger(client).await.map(ProviderTurn)
+        let _held = self.stranger(client).await?;
+        Ok(ProviderTurn { _held })
     }
 
     pub(super) async fn provider(&self) -> Result<ProviderTurn, AppError> {
         let turn = self.turns.turn(&[(Lane::Provider, PER_PROVIDER)], PATIENCE);
-        Ok(ProviderTurn(turn.await?))
+        Ok(ProviderTurn { _held: turn.await? })
     }
 
     async fn turn_of(&self, caller: Known) -> Result<Turn<Lane>, AppError> {
