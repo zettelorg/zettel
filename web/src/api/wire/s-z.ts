@@ -1,4 +1,5 @@
 /** Wire types from S to Z: a part of `../types.ts`, which alone imports it. */
+export type { WriteMode } from "../generated/WriteMode";
 export type { WebLink } from "../generated/WebLink";
 export type { SetPublicLinks } from "../generated/SetPublicLinks";
 export type { SetThreadState } from "../generated/SetThreadState";

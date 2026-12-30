@@ -174,7 +174,7 @@ async fn a_cache_that_is_deleted_is_made_again() -> Result<()> {
             .is_ok_and(|found| found == [stage.pages.child]))
     })
     .await?;
-    let edit = json!({ "edit": "set_title", "title": "Harbour" });
+    let edit = json!({ "title": "Harbour" });
     let rename = owner.call("change_page", &[&stage.pages.child]).body(&edit);
     rename.get::<serde_json::Value>().await?;
     until_found(&owner, "harbour", stage.pages.child).await?;

@@ -94,7 +94,7 @@ export function serve(workspaces: WorkspaceSummary[] = [family], more: MockHandl
       made += 1;
       return aPage(aNode(made, { title: body.title }));
     },
-    [BODY]: () => ({ version: aPageVersion("0") }),
+    [BODY]: () => ({ version: aPageVersion("0"), undo_version_id: null }),
     [READ]: untouched,
     ...more,
   });

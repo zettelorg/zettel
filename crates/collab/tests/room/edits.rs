@@ -265,6 +265,21 @@ fn text_goes_under_a_heading_as_the_page_is_by_then() {
     assert_eq!(rig.text().len(), 5);
 }
 
+/// Whoever says which version they have read adds nothing to another one, also one that is not stored yet.
+#[test]
+fn text_is_added_only_to_the_version_that_was_named() {
+    let mut rig = Rig::new();
+    let first = plan(&mut rig, 1, Plan::append(paragraphs(1), drop)).unwrap();
+    let on_it = |read| Plan::append(paragraphs(1), drop).only_on(read);
+    let second = plan(&mut rig, 2, on_it(first)).unwrap();
+    assert_eq!(rig.text().len(), 2);
+    let late = plan(&mut rig, 3, on_it(first));
+    assert_eq!(late, Err(EditRefused::Changed));
+    assert_eq!(rig.text().len(), 2);
+    plan(&mut rig, 4, on_it(second)).unwrap();
+    assert_eq!(rig.text().len(), 3);
+}
+
 /// Whoever asks for the same once more waits for this to go.
 fn with_turn(plan: Plan) -> (Plan, Weak<Receipt>) {
     let turn = Some(Box::new(()) as Box<_>);

@@ -6,33 +6,29 @@ use anyhow::Result;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, ApiErrorCode, Icon, NewPlace, OtherName, PageEdit, PageId, PageMove,
-    PageRestore, PageTitle, SubpageCopy,
+    AccessChangeConsent, ApiErrorCode, Icon, IconOrNone, NewPlace, OtherName, PageEdit, PageId,
+    PageMove, PageRestore, PageTitle, SubpageCopy,
 };
 
 use super::support::{Stage, announced, below, same_list};
 use crate::support::{copy_pages, refused_as};
 
 fn title(text: &str) -> Result<PageEdit> {
-    let title = PageTitle::try_from(text.to_owned())?;
-    Ok(PageEdit::SetTitle {
-        title,
-        expected: None,
-    })
+    Ok(PageEdit::of_title(
+        PageTitle::try_from(text.to_owned())?,
+        None,
+    ))
 }
 
 fn icon(text: &str) -> Result<PageEdit> {
-    let icon = Icon::try_from(text.to_owned())?;
-    Ok(PageEdit::SetIcon { icon })
+    Ok(PageEdit::of_icon(IconOrNone::try_from(text.to_owned())?))
 }
 
 fn other_names(names: &[&str]) -> Result<PageEdit> {
     let names = names
         .iter()
         .map(|name| OtherName::try_from((*name).to_owned()));
-    Ok(PageEdit::SetOtherNames {
-        names: names.collect::<Result<_, _>>()?,
-    })
+    Ok(PageEdit::of_other_names(names.collect::<Result<_, _>>()?))
 }
 
 #[tokio::test]
@@ -46,7 +42,7 @@ async fn the_last_edit_wins_and_its_readers_are_told() -> Result<()> {
         (title("Cash")?, "Cash", Some("\u{1f4b0}")),
         (icon("\u{1f41f}")?, "Cash", Some("\u{1f41f}")),
         (title("")?, "", Some("\u{1f41f}")),
-        (PageEdit::ClearIcon, "", None),
+        (icon("")?, "", None),
     ] {
         let edited = stage.db.edit_page(&stage.member, page, &edit).await?;
         let node = &edited.node;
@@ -160,7 +156,7 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     unchanged("the title it has").await?;
     db.edit_page(owner, child, &icon("\u{1f41f}")?).await?;
     unchanged("an icon").await?;
-    db.edit_page(owner, child, &PageEdit::ClearIcon).await?;
+    db.edit_page(owner, child, &icon("")?).await?;
     unchanged("no icon").await?;
     db.edit_page(owner, child, &other_names(&["Costs"])?)
         .await?;

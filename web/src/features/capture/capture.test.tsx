@@ -107,7 +107,7 @@ describe("the quick note", () => {
       },
       [BODY]: async () => {
         await text.promise;
-        return { version: aPageVersion("1") };
+        return { version: aPageVersion("1"), undo_version_id: null };
       },
     });
     const { user, note, router } = await open();

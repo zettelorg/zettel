@@ -8,11 +8,11 @@ use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
-    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewPlace, NewTag, Page, PageEdit, PageId,
-    PageMove, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep,
-    RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId, VersionId,
-    VersionList, WriteMarkdown, WrittenMarkdown,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, ChangePage, CreatedPublicLink,
+    DuplicatePage, DuplicatedPage, Grantee, Group, GroupInput, MarkdownWrite, MovePage, NewPlace,
+    NewTag, Page, PageEdit, PageId, PageMove, ParentRef, PublicLinkSettings, PublicReach,
+    RenameVersion, RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread,
+    TokenScope, UserId, VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
     Assistant, Call, CallError, Commit, Member, Person, Speaks, Stage, Wire, refused, typed, until,
@@ -292,10 +292,7 @@ impl Writer {
             }
             Change::Rename(page) => {
                 let title = typed(&title)?;
-                let edit = PageEdit::SetTitle {
-                    title,
-                    expected: None,
-                };
+                let edit = ChangePage::from(PageEdit::of_title(title, None));
                 call("change_page", page).body(&edit).get::<Page>().await?;
             }
             Change::Move { page, below } => {
@@ -341,7 +338,8 @@ impl Writer {
             }
             Change::Text(page) => {
                 let markdown = line_of(&title);
-                let write = call("write_page", page).body(&WriteMarkdown::Append { markdown });
+                let write = call("write_page", page)
+                    .body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
                 write.get::<WrittenMarkdown>().await?;
             }
             Change::NameVersion(page) => {

@@ -59,7 +59,7 @@ test("it shows a new title, a move and a move to the trash as they happen", asyn
 
   const renamed = await call(page, `PATCH ${P}/{page_id}`, {
     path: path(known.plan),
-    body: { edit: "set_title", title: "Plan for May" },
+    body: { title: "Plan for May" },
   });
   expect(renamed.status).toBe(200);
   await expect(row(second, "Plan for May")).toBeVisible();

@@ -22,4 +22,5 @@ mod steps;
 pub(crate) mod support;
 mod titles;
 mod trash;
+mod was;
 mod worlds;

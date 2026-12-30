@@ -150,10 +150,8 @@ async fn a_title_from_before_can_be_changed_and_search_reads_it_again() -> Resul
     let db = Db::from_pool(test_db.pool().clone());
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let title = |text: &str| PageTitle::try_from(text.to_owned());
-    let edit = PageEdit::SetTitle {
-        title: title("Coffee")?,
-        expected: Some(KnownTitles::try_from(vec![title(APART)?])?),
-    };
+    let known = KnownTitles::try_from(vec![title(APART)?])?;
+    let edit = PageEdit::of_title(title("Coffee")?, Some(known));
     db.edit_page(&member, page, &edit).await?;
     test_db.close().await
 }

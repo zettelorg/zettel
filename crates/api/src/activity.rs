@@ -6,7 +6,9 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::words::words;
-use crate::{ApiErrorCode, ApiTokenId, Day, ParentRef, Timestamp, TokenActivityId, TokenName};
+use crate::{
+    ApiErrorCode, ApiTokenId, Day, PageWas, ParentRef, Timestamp, TokenActivityId, TokenName,
+};
 
 /// How a program reached the server: `rest` for a script or the command line, `mcp` for an AI client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -48,6 +50,10 @@ pub struct TokenActivity {
     /// Where a page was before it was moved; `null` for everything else, and for a place that is gone or
     /// that the reader cannot see.
     pub moved_from: Option<ParentRef>,
+    /// What a page was called and its icon, before its title, its icon or its other names were changed: what the change
+    /// made another one, with what it made of it as `expected_titles`, `expected_icon` and `expected_other_names`. `null` for everything else, for a page that is gone or that the reader cannot see, and for a
+    /// change from before this was written down.
+    pub was: Option<PageWas>,
     pub outcome: ActivityOutcome,
     /// How often, for a change that the token or the role of its owner did not allow: the refusals of one
     /// hour that are alike are one entry. Then `subject` is `null` unless it was the same every time. 1 for

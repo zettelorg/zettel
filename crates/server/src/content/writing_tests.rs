@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use anyhow::Result;
 use zettel_api::{BlockContent, ThreadId};
 use zettel_collab::Position;
+use zettel_doc::markdown::parse;
 use zettel_test_support::fixtures::paragraph;
 use zettel_test_support::{TestDb, until_equal};
 
@@ -10,6 +11,16 @@ use super::*;
 use crate::content::testing::Stage;
 
 const MIB: usize = 1 << 20;
+
+impl Writing<'_> {
+    /// At the end, whatever is there.
+    pub(in crate::content) async fn append(
+        &self,
+        blocks: Vec<Block>,
+    ) -> Result<BodyPoint, AppError> {
+        self.add(blocks, None, Expected::Any).await
+    }
+}
 
 /// One line, whatever was there.
 struct OneLine;
@@ -215,6 +226,43 @@ async fn a_change_that_the_room_refuses_leaves_no_version() -> Result<()> {
     refused().await;
     let there = page.store.capture_revision(body, auto).await?;
     assert_eq!(there.and_then(|kept| kept.was), Some(cause));
+
+    drop(page);
+    stage.close().await
+}
+
+/// The names of the headings are read before the room is asked. A link that somebody puts into one just then has a name
+/// that nobody has looked up.
+#[tokio::test]
+async fn a_heading_that_gets_a_link_meanwhile_is_found_by_its_name() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = Writing::begin(&stage.state, &stage.scope, stage.pages.root).await?;
+    let before = page.headings().await?;
+    let link = format!(
+        "# Ask in [Budget](zettel:page/{})\n\nWhen?\n\n# Home\n",
+        stage.pages.child.0
+    );
+    page.append(parse(&link, &Names::default())?.blocks).await?;
+    let heading = |words: &str| HeadingWords::try_from(words.to_owned());
+    let line = || vec![paragraph("Now")];
+    page.add_under(heading("Ask in Budget")?, line(), before, Expected::Any)
+        .await?;
+    let (there, claim) = stored::read(&stage.state, &page.page).await?;
+    drop(claim);
+    let said: Vec<_> = there.blocks.iter().map(|it| it.content.clone()).collect();
+    let at = |words: &str| {
+        let line = paragraph(words).content;
+        said.iter().position(|it| *it == line)
+    };
+    assert!(at("When?").is_some(), "{said:?}");
+    assert_eq!(at("Now"), at("When?").map(|when| when + 1), "{said:?}");
+
+    // One that nobody has changed is refused at once, in the words about headings.
+    let now = page.headings().await?;
+    let nowhere = page.add_under(heading("Garden")?, vec![], now, Expected::Any);
+    let nowhere = nowhere.await;
+    let is_about_it = matches!(&nowhere, Err(AppError::BadRequest { field: Some(field), .. }) if field == "heading");
+    assert!(is_about_it, "{nowhere:?}");
 
     drop(page);
     stage.close().await

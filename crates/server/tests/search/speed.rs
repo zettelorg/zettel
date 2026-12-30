@@ -88,7 +88,7 @@ impl Library {
     }
 
     async fn rename(&self, page: &str, title: &str) -> Result<()> {
-        let edit = serde_json::json!({ "edit": "set_title", "title": title });
+        let edit = serde_json::json!({ "title": title });
         let request = axum::http::Request::builder()
             .method("PATCH")
             .uri(format!(

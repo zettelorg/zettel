@@ -117,7 +117,7 @@ describe("where a quick note goes, in several workspaces", () => {
 
     // Whatever is kept as the place of notes by then: the page is in Work.
     kept("capture-workspace", family.id);
-    api.mock({ [BODY]: () => ({ version: aPageVersion("1") }) });
+    api.mock({ [BODY]: () => ({ version: aPageVersion("1"), undo_version_id: null }) });
     const again = await open();
     expect(switcher()).toHaveDisplayValue("Work");
     expect(switcher()).toBeDisabled();

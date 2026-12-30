@@ -6,7 +6,7 @@ use zettel_db::{PageAccess, Scope};
 use zettel_doc::markdown::file_block;
 
 use super::refused::cannot_write;
-use super::writing::Writing;
+use super::writing::{Expected, Writing};
 use crate::AppState;
 use crate::app_error::AppError;
 
@@ -40,6 +40,7 @@ pub(crate) async fn show(
         ..scope.receipt()
     };
     let page = Writing::begin_with(state, scope, page.page_id(), receipt).await?;
-    page.append(vec![file_block(file)]).await?;
+    page.add(vec![file_block(file)], None, Expected::Any)
+        .await?;
     Ok(())
 }

@@ -3,6 +3,7 @@ import type { PageNode } from "./PageNode";
 import type { PageState } from "./PageState";
 import type { PathStep } from "./PathStep";
 import type { Person } from "./Person";
+import type { PlaceWas } from "./PlaceWas";
 import type { ReadersChange } from "./ReadersChange";
 import type { Timestamp } from "./Timestamp";
 
@@ -22,4 +23,9 @@ url: string,
  * Who reads the page now and who did before. Only there if the page takes its access from another place now. It
  * says nothing about pages below that have lists of their own.
  */
-readers?: ReadersChange, };
+readers?: ReadersChange, 
+/**
+ * Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, if
+ * that is in the trash, and for a page that came out of the trash to where it had been.
+ */
+was?: PlaceWas, };

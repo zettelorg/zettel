@@ -329,7 +329,58 @@ impl From<PageRestore> for MovePage {
     }
 }
 
+/// Where a page was, as somebody who can see what it was in finds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OldPlace {
+    pub parent: ParentRef,
+    /// The page that stood before it, of those that they can see. `None`: it was the first of those.
+    pub after: Option<PageId>,
+}
+
+/// Where a page was before it was moved. It is in the words of a move, so sent back as it is it puts the page there
+/// again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PlaceWas {
+    /// The page that it was in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub parent_page_id: Option<PageId>,
+    /// The space that it was in, at the top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub space_id: Option<SpaceId>,
+    /// The page directly before it, of those that the caller can see.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub after_page_id: Option<PageId>,
+    /// `first`, if there was none before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub position: Option<ListEnd>,
+}
+
+impl From<OldPlace> for PlaceWas {
+    fn from(OldPlace { parent, after }: OldPlace) -> Self {
+        let SaidPlace {
+            parent_page_id,
+            space_id,
+            ..
+        } = SaidPlace::within(parent);
+        Self {
+            parent_page_id,
+            space_id,
+            after_page_id: after,
+            position: after.is_none().then_some(ListEnd::First),
+        }
+    }
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    PlaceWas::export_all(config)?;
     MovePage::export_all(config)
 }
 

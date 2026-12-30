@@ -4,10 +4,10 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, MarkdownBody, PageId, PagePublicLinks, PublicContent,
-    PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage,
-    PublicPageList, PublicReach, SecretUrl, ShownAddress, StoredFile, WriteMarkdown,
-    WrittenMarkdown,
+    ApiErrorCode, CreatedPublicLink, MarkdownBody, MarkdownWrite, PageId, PagePublicLinks,
+    PublicContent, PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret,
+    PublicLinkSettings, PublicPage, PublicPageList, PublicReach, SecretUrl, ShownAddress,
+    StoredFile, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Member, Person, Server, Settings, Stage, refused, until};
 use zettel_test_support::TestDb;
@@ -33,7 +33,7 @@ async fn publish(member: &Member, page: PageId) -> Result<PublicLinkSecret, Call
 
 async fn append(member: &Member, page: PageId, markdown: String) -> Result<(), CallError> {
     let write = member.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await.map(drop)
 }
 

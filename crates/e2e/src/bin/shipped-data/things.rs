@@ -6,7 +6,7 @@ use zettel_api::{
     AiAgreementInput, AiChoice, AiConnection, AiConnectionInput, AiKeyChange, AiProvider, AiReach,
     AiSettingsInput, AiStanding, BlockColor, ChangeKey, Comment, CommentInput, CreatedPublicLink,
     FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview, LinkPreviewList,
-    LinkPreviewState, NewPage, NewPlace, NewTag, NewThread, Page, PageDraft, PageId,
+    LinkPreviewState, MarkdownWrite, NewPage, NewPlace, NewTag, NewThread, Page, PageDraft, PageId,
     PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, StartImport,
     StoredFile, Tag, Thread, ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
 };
@@ -23,7 +23,7 @@ pub(crate) const DROPPED_FILE: &str = "old-tickets.pdf";
 pub(crate) async fn append(who: &Member, page: PageId, markdown: &str) -> Result<()> {
     let markdown = markdown.to_owned();
     let write = who.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await?;
     Ok(())
 }

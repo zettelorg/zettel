@@ -7,13 +7,14 @@ import { wasRefused, withCode } from "@/api/outcome";
 import { sayPlace } from "@/api/place";
 import { request } from "@/api/request";
 import type {
+  ChangePage,
   DuplicatedPage,
   Icon,
   Page,
-  PageEdit,
   PageId,
   PageNode,
   PageTitle,
+  PageWas,
   SubpageCopy,
   WorkspaceId,
 } from "@/api/types";
@@ -53,6 +54,11 @@ export interface TreeActions {
   rename: TreeAction<RenameInput, Page>;
   setIcon: TreeAction<{ page: PageId; icon: Icon }, Page>;
   clearIcon: TreeAction<{ page: PageId }, Page>;
+  /**
+   * Gives a page the title, the icon and the other names back that it had before a change, all of
+   * them or none. `was` says too what the change made of them: the server refuses it over anything else.
+   */
+  putBack: TreeAction<{ page: PageId; was: PageWas }, Page>;
   /**
    * Moves a page. When that would change who can open it, or put it where a public link shows
    * it, the server refuses, the person is asked, and `accept` sends the move they agreed to.
@@ -192,8 +198,8 @@ export function treeActions(context: ActionContext): TreeActions {
     if (behaviourOf(error) !== "sign_in" || typed !== null) context.refused(error, typed);
   };
 
-  const edit = (page: PageId, name: string, op: PendingOp, body: PageEdit) => {
-    const typed = body.edit === "set_title" ? body.title : null;
+  const edit = (page: PageId, name: string, op: PendingOp | null, body: ChangePage) => {
+    const typed = op?.op === "rename" ? op.title : null;
     return run(
       {
         name,
@@ -207,19 +213,20 @@ export function treeActions(context: ActionContext): TreeActions {
           }),
         landed: onePage,
       },
-      (error) => say(error, typed),
+      (error) => {
+        // The page has a title, an icon or other names that the tree does not show yet.
+        const code = errorCode(error);
+        if (code === "title_changed" || code === "value_changed") store.changedMuch();
+        say(error, typed);
+      },
     );
   };
 
   /** A title that the server does not have stays kept, for the next time that the page is named. */
   const rename = async ({ page, title, known }: RenameInput) => {
     const op = { op: "rename", page, title } as const;
-    const body: PageEdit = { edit: "set_title", title, expected: [...known] };
-    const renamed = await edit(page, "rename", op, body).catch((error: unknown) => {
-      // The page has a title that the tree does not show yet.
-      if (errorCode(error) === "title_changed") store.changedMuch();
-      throw error;
-    });
+    const body: ChangePage = { title, expected_titles: [...known] };
+    const renamed = await edit(page, "rename", op, body);
     savedTitle(page, title);
     return renamed;
   };
@@ -351,12 +358,12 @@ export function treeActions(context: ActionContext): TreeActions {
   return {
     create: action(create),
     rename: action(rename),
-    setIcon: action(({ page, icon }) =>
-      edit(page, "icon", { op: "icon", page, icon }, { edit: "set_icon", icon }),
-    ),
+    setIcon: action(({ page, icon }) => edit(page, "icon", { op: "icon", page, icon }, { icon })),
     clearIcon: action(({ page }) =>
-      edit(page, "icon", { op: "icon", page, icon: null }, { edit: "clear_icon" }),
+      edit(page, "icon", { op: "icon", page, icon: null }, { icon: "" }),
     ),
+    // Nothing is shown before the answer: it can change three things at once.
+    putBack: action(({ page, was }) => edit(page, "put_back", null, was)),
     move: action((input) => move([input], unasked, [input.page])),
     moveAll: action((moves) => move(moves, unasked, standing(moves))),
     trash: action(trash),

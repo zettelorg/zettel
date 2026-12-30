@@ -118,8 +118,6 @@ fn few_fields_have_a_null_that_says_something() -> Result<()> {
         "PublicLinkSettings.name",
         "RecoverBody.from",
         "RenameVersion.name",
-        "WriteBody.expected",
-        "WriteMarkdown.expected",
     ];
     assert_eq!(found, BTreeSet::from(expected.map(str::to_owned)));
     Ok(())

@@ -2,7 +2,7 @@
 
 use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow};
 
-use super::exchange::{Exchange, Exchanged, exchange};
+use super::exchange::{Exchange, Exchanged, count, exchange};
 use super::merge::{Kept, merge};
 use super::pairs::{Origin, origins};
 use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
@@ -190,6 +190,21 @@ pub fn rewrite(
         lost,
         exchanged,
     })
+}
+
+/// In how many places of the page `current` each of these pieces is, for whoever has to know how much text comes of them
+/// before it is read. [`rewrite`] with the same arguments changes as many.
+///
+/// # Errors
+///
+/// As for [`rewrite`], but for a piece that is written in another way there and means something else. That one is not
+/// found out before the change.
+pub fn count_places(
+    current: &[Block],
+    names: &Names,
+    pieces: &[Exchange],
+) -> Result<Vec<Exchanged>, RewriteError> {
+    count(&render(current, names)?.markdown, pieces)
 }
 
 /// What Markdown cannot say about a block.

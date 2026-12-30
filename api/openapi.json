@@ -3411,6 +3411,14 @@
         "minLength": 1,
         "type": "string"
       },
+      "BlocksMode": {
+        "description": "`append` adds blocks, and `replace` makes them all there is.",
+        "enum": [
+          "append",
+          "replace"
+        ],
+        "type": "string"
+      },
       "CellKind": {
         "enum": [
           "data",
@@ -3441,6 +3449,56 @@
         "description": "Tells one change from all others of its account: a new random UUID for each, and the same one when the\nsame request is sent again.",
         "format": "uuid",
         "type": "string"
+      },
+      "ChangePage": {
+        "additionalProperties": false,
+        "description": "What a page is to be called from now on, and its icon. Say one of `title`, `icon` and `other_names`, or several:\nall of them are changed, or none is. What is left out stays. `expected_titles`, `expected_icon` and\n`expected_other_names` say what may be replaced, each beside the one that it is about. Left out, the last change wins.",
+        "properties": {
+          "edit": {
+            "deprecated": true,
+            "description": "What a new title was sent as up to 0.2: `set_title`, with `title` and `expected`. A tab of the web app that was\nopen when the server was updated still does. It goes with 0.4, and `expected` as well.",
+            "type": "string"
+          },
+          "expected": {
+            "deprecated": true,
+            "description": "What `expected_titles` was called then.",
+            "items": {
+              "$ref": "#/components/schemas/PageTitle"
+            },
+            "type": "array"
+          },
+          "expected_icon": {
+            "$ref": "#/components/schemas/IconOrNone",
+            "description": "The icon that `icon` may replace, `\"\"` for none. If the page has another one by now: `value_changed`."
+          },
+          "expected_other_names": {
+            "description": "The other names that `other_names` may replace, all of them in their order. If the page has others by now:\n`value_changed`.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "expected_titles": {
+            "$ref": "#/components/schemas/KnownTitles",
+            "description": "The titles that `title` may replace. If the page has another one by now, nothing is changed, and the answer is\n`title_changed`."
+          },
+          "icon": {
+            "$ref": "#/components/schemas/IconOrNone"
+          },
+          "other_names": {
+            "description": "All the other names there are to be, at most 10. `[]` takes them away.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "type": "object"
       },
       "ChangePassword": {
         "additionalProperties": false,
@@ -3473,6 +3531,54 @@
         "required": [
           "edit",
           "seen"
+        ],
+        "type": "object"
+      },
+      "ChangedPage": {
+        "description": "A page with its new title, icon or other names.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "$ref": "#/components/schemas/PageNode"
+          },
+          "path": {
+            "description": "From the space down, without the page itself.",
+            "items": {
+              "$ref": "#/components/schemas/PathStep"
+            },
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageState"
+          },
+          "url": {
+            "description": "Where a browser opens the page.",
+            "type": "string"
+          },
+          "was": {
+            "$ref": "#/components/schemas/PageWas",
+            "description": "What was there before. Send it as a change to undo this one, for as long as nobody has made another change to the\nsame. Only there if something is another one now."
+          }
+        },
+        "required": [
+          "node",
+          "state",
+          "created_at",
+          "path",
+          "url"
         ],
         "type": "object"
       },
@@ -4657,6 +4763,28 @@
         ],
         "type": "string"
       },
+      "ExchangedPiece": {
+        "description": "What became of one of the `pieces`.",
+        "properties": {
+          "alike": {
+            "description": "How many others are only like it, written with other escapes, quotes or spaces. They are as they were. It is\ncounted for a piece with `all`, and is 0 for every other.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "changed": {
+            "description": "How many places of the page have the new text now.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "alike"
+        ],
+        "type": "object"
+      },
       "ExportFormat": {
         "description": "What the pages of an export are written as. The archive has the files that Zettel reads back with either.\n\n- `markdown`: for other programs, and for people who edit.\n- `html`: to read in a browser, without any program.",
         "enum": [
@@ -5201,6 +5329,13 @@
         ],
         "type": "string"
       },
+      "HeadingWords": {
+        "description": "All that a heading of a page says, with or without the `#` in front of it.",
+        "format": "several-lines",
+        "maxLength": 10000,
+        "minLength": 1,
+        "type": "string"
+      },
       "Health": {
         "description": "Liveness of the server, plus the state of its dependencies.",
         "properties": {
@@ -5241,6 +5376,12 @@
         "format": "emoji",
         "maxLength": 16,
         "minLength": 1,
+        "type": "string"
+      },
+      "IconOrNone": {
+        "description": "The icon that something has or is to have: an emoji, or `\"\"` for none.",
+        "format": "emoji",
+        "maxLength": 16,
         "type": "string"
       },
       "ImageWidth": {
@@ -7886,6 +8027,10 @@
           "url": {
             "description": "Where a browser opens the page.",
             "type": "string"
+          },
+          "was": {
+            "$ref": "#/components/schemas/PlaceWas",
+            "description": "Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, if\nthat is in the trash, and for a page that came out of the trash to where it had been."
           }
         },
         "required": [
@@ -8150,7 +8295,7 @@
             "$ref": "#/components/schemas/Icon"
           },
           "markdown": {
-            "description": "The text of the page, as Markdown. Left out, the page is empty.",
+            "description": "The text of the page, as Markdown. Left out, the page is empty. Do not repeat the title in it: a first heading that\nsays the same is left out.",
             "maxLength": 1048576,
             "type": "string"
           },
@@ -9473,91 +9618,6 @@
         ],
         "type": "object"
       },
-      "PageEdit": {
-        "description": "One change to a page.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "set_title"
-                ],
-                "type": "string"
-              },
-              "expected": {
-                "$ref": "#/components/schemas/KnownTitles",
-                "description": "The titles that this may replace. If the page has another one by now, nothing is changed, and the\nanswer is `title_changed`. Left out, the last change wins."
-              },
-              "title": {
-                "$ref": "#/components/schemas/PageTitle"
-              }
-            },
-            "required": [
-              "title",
-              "edit"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "set_icon"
-                ],
-                "type": "string"
-              },
-              "icon": {
-                "$ref": "#/components/schemas/Icon"
-              }
-            },
-            "required": [
-              "icon",
-              "edit"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "clear_icon"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "edit"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Makes these, at most 10, all there are. The date of the last edit stays.",
-            "properties": {
-              "edit": {
-                "enum": [
-                  "set_other_names"
-                ],
-                "type": "string"
-              },
-              "names": {
-                "items": {
-                  "$ref": "#/components/schemas/OtherName"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "names",
-              "edit"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "PageId": {
         "description": "A page.",
         "format": "uuid",
@@ -10015,6 +10075,40 @@
         "pattern": "^[0-9a-f]{48}$",
         "type": "string"
       },
+      "PageWas": {
+        "description": "What a page was called and its icon, before a change: only what the change made another one. Beside each is what the\nchange made of it, as what may be replaced. So sent back as it is, it undoes that change, and is refused if somebody\nhas made something else of it since.",
+        "properties": {
+          "expected_icon": {
+            "$ref": "#/components/schemas/IconOrNone",
+            "description": "The icon that the change gave it, beside `icon`. `\"\"` if it took the icon away."
+          },
+          "expected_other_names": {
+            "description": "The other names that the change gave it, beside `other_names`.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "expected_titles": {
+            "$ref": "#/components/schemas/KnownTitles",
+            "description": "The title that the change gave it. There is just one, beside `title`."
+          },
+          "icon": {
+            "$ref": "#/components/schemas/IconOrNone",
+            "description": "`\"\"` if it had none."
+          },
+          "other_names": {
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "type": "object"
+      },
       "ParentRef": {
         "description": "What a page is put in: the top of a space, or another page.",
         "oneOf": [
@@ -10445,6 +10539,28 @@
         "maximum": 2000,
         "minimum": 40,
         "type": "integer"
+      },
+      "PlaceWas": {
+        "description": "Where a page was before it was moved. It is in the words of a move, so sent back as it is it puts the page there\nagain.",
+        "properties": {
+          "after_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page directly before it, of those that the caller can see."
+          },
+          "parent_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page that it was in."
+          },
+          "position": {
+            "$ref": "#/components/schemas/ListEnd",
+            "description": "`first`, if there was none before it."
+          },
+          "space_id": {
+            "$ref": "#/components/schemas/SpaceId",
+            "description": "The space that it was in, at the top."
+          }
+        },
+        "type": "object"
       },
       "Placement": {
         "description": "Where a page is, as far as the reader may know.",
@@ -12535,6 +12651,19 @@
         },
         "required": [
           "from"
+        ],
+        "type": "object"
+      },
+      "RecoveredBody": {
+        "description": "A damaged page that has begun again.",
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/PageVersion",
+            "description": "The version that it began again with."
+          }
+        },
+        "required": [
+          "version"
         ],
         "type": "object"
       },
@@ -15946,12 +16075,17 @@
         "additionalProperties": false,
         "description": "A piece of the Markdown of a page, and what to put in its place.",
         "properties": {
+          "all": {
+            "description": "Changes every place that is written like `old`. Left out, it is `false`.",
+            "type": "boolean"
+          },
           "new": {
+            "description": "`\"\"` takes the piece away.",
             "maxLength": 8388608,
             "type": "string"
           },
           "old": {
-            "description": "It has to occur exactly once in the page.",
+            "description": "As the page writes it. It has to be there exactly once, if `all` is not said.",
             "maxLength": 8388608,
             "type": "string"
           }
@@ -16502,6 +16636,17 @@
           },
           "via": {
             "$ref": "#/components/schemas/TokenVia"
+          },
+          "was": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageWas",
+                "description": "What a page was called and its icon, before its title, its icon or its other names were changed: what the change\nmade another one, with what it made of it as `expected_titles`, `expected_icon` and `expected_other_names`. `null` for everything else, for a page that is gone or that the reader cannot see, and for a\nchange from before this was written down."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -18136,157 +18281,88 @@
         "type": "object"
       },
       "WriteBody": {
-        "description": "What to do with the content of a page. A block that has the id of one on the page takes its place; one\nwithout an id is new, unless it equals a block that is there.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "description": "Adds them at the end.",
-            "properties": {
-              "blocks": {
-                "items": {
-                  "$ref": "#/components/schemas/Block"
-                },
-                "type": "array"
-              },
-              "mode": {
-                "enum": [
-                  "append"
-                ],
-                "type": "string"
-              }
+        "additionalProperties": false,
+        "description": "What to do with the content of a page, as blocks. One that has the id of a block on the page takes its place; one\nwithout an id is new, unless it equals a block that is there. `heading` goes with `append` alone.",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/Block"
             },
-            "required": [
-              "blocks",
-              "mode"
-            ],
-            "type": "object"
+            "type": "array"
           },
-          {
-            "additionalProperties": false,
-            "description": "Makes them all there is. `expected` is the version that was read, and nothing is written if the\npage has another one by now. `null` replaces whatever is there, and has to be said.",
-            "properties": {
-              "blocks": {
-                "items": {
-                  "$ref": "#/components/schemas/Block"
-                },
-                "type": "array"
-              },
-              "expected": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/PageVersion"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "mode": {
-                "enum": [
-                  "replace"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "blocks",
-              "expected",
-              "mode"
-            ],
-            "type": "object"
+          "expected": {
+            "$ref": "#/components/schemas/PageVersion",
+            "description": "The version that was read: nothing is written if the page has another one by now. Left out, it is written\nwhatever is there."
+          },
+          "heading": {
+            "$ref": "#/components/schemas/HeadingWords",
+            "description": "What a heading of the page says. The blocks go to the end of what stands under it. Left out, they go to the end\nof the page."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/BlocksMode"
           }
-        ]
+        },
+        "required": [
+          "mode",
+          "blocks"
+        ],
+        "type": "object"
       },
       "WriteMarkdown": {
-        "description": "What to do with the content of a page, in Markdown.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "description": "Adds it at the end.",
-            "properties": {
-              "markdown": {
-                "maxLength": 8388608,
-                "type": "string"
-              },
-              "mode": {
-                "enum": [
-                  "append"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "markdown",
-              "mode"
-            ],
-            "type": "object"
+        "additionalProperties": false,
+        "description": "What to do with the text of a page. `append` and `replace` take `markdown`, and `exchange` takes `pieces`.\n`heading` goes with `append` alone. What is as before keeps all it has, also what Markdown cannot say.",
+        "properties": {
+          "expected": {
+            "$ref": "#/components/schemas/MarkdownVersion",
+            "description": "The version that was read: nothing is written if the page has another one by now. Left out, it is written\nwhatever is there."
           },
-          {
-            "additionalProperties": false,
-            "description": "Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.\n`expected` is the version that was read, and nothing is written if the page or a name in it has\nchanged since. `null` replaces whatever is there, and has to be said.",
-            "properties": {
-              "expected": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/MarkdownVersion"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "markdown": {
-                "maxLength": 8388608,
-                "type": "string"
-              },
-              "mode": {
-                "enum": [
-                  "replace"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "markdown",
-              "expected",
-              "mode"
-            ],
-            "type": "object"
+          "heading": {
+            "$ref": "#/components/schemas/HeadingWords",
+            "description": "What a heading of the page says. The text goes to the end of what stands under it. Left out, it goes to the end\nof the page."
           },
-          {
-            "additionalProperties": false,
-            "description": "Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once\nin the Markdown that was read, and no two may overlap.",
-            "properties": {
-              "expected": {
-                "$ref": "#/components/schemas/MarkdownVersion"
-              },
-              "mode": {
-                "enum": [
-                  "exchange"
-                ],
-                "type": "string"
-              },
-              "pieces": {
-                "items": {
-                  "$ref": "#/components/schemas/TextExchange"
-                },
-                "type": "array"
-              }
+          "markdown": {
+            "maxLength": 8388608,
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/WriteMode",
+            "description": "Needed with `markdown`. Only `pieces` alone say `exchange`, and `markdown` with a `heading` says `append`."
+          },
+          "pieces": {
+            "description": "1 to 50, and no two may overlap.",
+            "items": {
+              "$ref": "#/components/schemas/TextExchange"
             },
-            "required": [
-              "pieces",
-              "expected",
-              "mode"
-            ],
-            "type": "object"
+            "type": "array"
           }
-        ]
+        },
+        "type": "object"
+      },
+      "WriteMode": {
+        "description": "`append` adds text, `replace` makes it all there is, and `exchange` puts other text in the place of single pieces.",
+        "enum": [
+          "append",
+          "replace",
+          "exchange"
+        ],
+        "type": "string"
       },
       "WrittenBody": {
         "properties": {
+          "undo_version_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VersionId",
+                "description": "What was on the page before: restore this version to undo the change. `null` after `append`, and if the page had\nthese blocks already."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "$ref": "#/components/schemas/PageVersion",
-            "description": "The version with the change. After `append` it does not do as `expected`: somebody else may have\nwritten something that the caller has not read. Read the page to replace it."
+            "description": "The version with the change. It does as `expected` for whoever has read the page and said so with `expected`.\nAfter `append`, and for everybody else, it does not: somebody may have written something that the caller has\nnot read."
           }
         },
         "required": [
@@ -18303,14 +18379,33 @@
             },
             "type": "array"
           },
+          "pieces": {
+            "description": "What became of each of the `pieces`, in their order. Empty if there were none.",
+            "items": {
+              "$ref": "#/components/schemas/ExchangedPiece"
+            },
+            "type": "array"
+          },
+          "undo_version_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VersionId",
+                "description": "What was on the page before: restore this version to undo the change. `null` after `append`, which is undone by\nexchanging the new text for `\"\"`, with some of the text around it if the page had the same before. `null` too if\nnothing was changed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "$ref": "#/components/schemas/MarkdownVersion",
-            "description": "The version with the change. After `append`, and when a name in the text has changed since it was read,\nit only does for the next `exchange`. Before a `replace` the page has to be read: it has something\nin it that the caller may not know."
+            "description": "The version with the change. As `expected` of a `replace` it only does for whoever has read the whole page and\nsaid so with `expected`. After `append`, and for everybody else, it does for the next `exchange` or `append`."
           }
         },
         "required": [
           "version",
-          "lost"
+          "lost",
+          "pieces"
         ],
         "type": "object"
       }
@@ -26212,7 +26307,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. Leave the title out of the `markdown`: the page shows it above its\ntext, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
         "operationId": "create_page",
         "parameters": [
           {
@@ -26436,7 +26531,7 @@
         "x-token": "read"
       },
       "patch": {
-        "description": "`title_changed`: the page has a title that is not among the `expected` ones.\n`page_trashed`: the page is in the trash.",
+        "description": "What is left out stays. An `icon` of `\"\"` and `other_names` of `[]` take away what is there. All of it is changed, or\nnothing is. `was` in the answer has what is another one now, as it was before: send it back to undo the change. It says\nwith `expected_titles`, `expected_icon` and `expected_other_names` what it may replace, so it replaces nothing that\nsomebody has written since. `title_changed`: the page has a title that is not among the `expected_titles`.\n`value_changed`: the same for its icon and its other names.\n`page_trashed`: the page is in the trash.",
         "operationId": "change_page",
         "parameters": [
           {
@@ -26469,7 +26564,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PageEdit"
+                "$ref": "#/components/schemas/ChangePage"
               }
             }
           },
@@ -26480,7 +26575,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/ChangedPage"
                 }
               }
             },
@@ -26517,7 +26612,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes the title, the icon or the other names of a page.",
+        "summary": "Changes the title, the icon or the other names of a page, or several of them.",
         "tags": [
           "pages"
         ],
@@ -27064,7 +27159,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It answers once the change is stored. People who have the page open see it at once, and what they\ntype meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`\nalso for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its\ncontent has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would\nget too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
+        "description": "It answers once the change is stored. People who have the page open see it at once, and what they\ntype meanwhile stays. What a `replace` takes away is kept as the version `undo_version_id`: restore it to undo that.\n`body_changed`: the page is not the version in `expected` any more. `bad_request`\nalso for a block that can only be read, and for a `heading` that the page has not, or more than once. `page_trashed`: the page is in the trash. `page_damaged`: its\ncontent has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would\nget too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
         "operationId": "write_page_blocks",
         "parameters": [
           {
@@ -27145,7 +27240,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Writes blocks at the end of a page, or in place of all that is there.",
+        "summary": "Writes blocks at the end of a page or under a heading, or in place of all that is there.",
         "tags": [
           "pages"
         ],
@@ -27202,7 +27297,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WrittenBody"
+                  "$ref": "#/components/schemas/RecoveredBody"
                 }
               }
             },
@@ -28718,7 +28813,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its\ncolours and comments. People who have the page open see it at once, and what they type meanwhile stays.\n`body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does\nnot stand for all of the text. `bad_request`\nalso for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
+        "description": "`append` adds `markdown`, `replace` makes it all there is, and `exchange` puts the `new` of each of the `pieces` where\nits `old` is: prefer that for a small change. It answers once the change is stored. Only blocks that differ are\nchanged, and the rest keeps its colours and comments. People who have the page open see it at once, and what they\ntype meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an\n`exchange`. An `append` is undone by exchanging the new text for `\"\"`; if the page had the same text before, name some of\nthe text around the new one with it.\n`body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does\nnot stand for all of the text. `bad_request`\nalso for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the\nmessage quotes what the page has. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
         "operationId": "write_page",
         "parameters": [
           {
@@ -28799,7 +28894,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Writes Markdown at the end of a page, in place of all that is there, or in place of single pieces.",
+        "summary": "Writes Markdown at the end of a page or under a heading, in place of all that is there, or in place of single pieces.",
         "tags": [
           "pages"
         ],
@@ -28813,7 +28908,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nIf one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or\nnothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope\n`full`, and the answer says then who has come and who has gone (`readers`). With `access_change` as `ask` it moves\nnothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes\n`full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.\n`page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or\nget other readers, than one move takes along.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nIf one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or\nnothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope\n`full`, and the answer says then who has come and who has gone (`readers`). With `access_change` as `ask` it moves\nnothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes\n`full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.\n`page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or\nget other readers, than one move takes along. `was` in the answer is where the page was: send it back to undo the move.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -29836,7 +29931,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
       "post": {
-        "description": "It goes back to where it was if nothing else is said. `parent_trashed`: that is not possible, say another place, with\n`parent_page_id`, `space_id`, `before_page_id` or `after_page_id`. That is by the rules of a move,\n`access_would_change` included. `would_be_public`: a public link would show it there, and only a person can agree to\nthat. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\n`readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access\nfrom another place now, and says nothing about pages below that have lists of their own.",
+        "description": "It goes back to where it was if nothing else is said. `parent_trashed`: that is not possible, say another place, with\n`parent_page_id`, `space_id`, `before_page_id` or `after_page_id`. That is by the rules of a move,\n`access_would_change` included. `would_be_public`: a public link would show it there, and only a person can agree to\nthat. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\n`readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access\nfrom another place now, and says nothing about pages below that have lists of their own. `was` is where it was, if it\ngoes to another place.",
         "operationId": "restore_page",
         "parameters": [
           {

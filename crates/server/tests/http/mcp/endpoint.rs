@@ -368,10 +368,19 @@ async fn a_page_is_made_and_changed_with_one_call_each() -> Result<()> {
     let assistant = Assistant::new(&app, token);
     let new = json!({ "parent_page_id": pages.root, "title": "Holiday" });
     let made = assistant.call("create_page", new).await?.done()?;
-    let rename = json!({ "page_id": made["node"]["id"],
-                         "body": { "edit": "set_title", "title": "Holidays" } });
+    let id = &made["node"]["id"];
+    let rename =
+        json!({ "page_id": id, "title": "Holidays", "icon": "\u{1f3d6}", "other_names": null });
     let renamed = assistant.call("change_page", rename).await?.done()?;
     assert_eq!(renamed["node"]["title"], "Holidays");
+    // What was there before is what undoes it.
+    let was = json!({ "title": "Holiday", "icon": "", "expected_titles": ["Holidays"], "expected_icon": "\u{1f3d6}" });
+    assert_eq!(renamed["was"], was);
+    let mut back = renamed["was"].clone();
+    back["page_id"] = id.clone();
+    let undone = assistant.call("change_page", back).await?.done()?;
+    assert_eq!(undone["node"]["title"], "Holiday");
+    assert_eq!(undone["node"]["icon"], Value::Null);
     // A client that still has the definition of before hears what is wrong.
     let old = json!({ "page_id": made["node"]["id"], "destination": "Read by 4 people: General" });
     let Told::Refused(error) = assistant.call("trash_page", old).await? else {

@@ -33,6 +33,8 @@ interface Ahead {
 /** A change of the names, which sends the whole list. */
 interface NewList {
   names: OtherName[];
+  /** The list that it was made from. The server refuses it over any other: somebody may have added a name to that. */
+  over: readonly OtherName[];
   /** The one that somebody typed for it, or `null` when one is taken away. */
   added: OtherName | null;
 }
@@ -60,10 +62,10 @@ export function OtherNames({ page }: OtherNamesProps) {
   // The page has said something new since the last answer: what it says counts again.
   if (ahead?.flying === 0 && ahead.of !== page.other_names) setAhead(null);
   const change = useChange({
-    send: ({ names }: NewList) =>
+    send: ({ names, over }: NewList) =>
       request("PATCH /api/workspaces/{workspace_id}/pages/{page_id}", {
         path: { workspace_id: id, page_id: page.id },
-        body: { edit: "set_other_names", names },
+        body: { other_names: names, expected_other_names: [...over] },
       }),
     notDone: () => `The other names of ${called(page)} were not changed.`,
     row: () => page.id,
@@ -83,7 +85,7 @@ export function OtherNames({ page }: OtherNamesProps) {
   const editable = mayEdit[page.level];
   const send = (next: OtherName[], added: OtherName | null) => {
     setAhead((was) => ({ names: next, flying: (was?.flying ?? 0) + 1, of: page.other_names }));
-    change.mutate({ names: next, added });
+    change.mutate({ names: next, over: names, added });
   };
 
   const add = (event: SubmitEvent<HTMLFormElement>) => {

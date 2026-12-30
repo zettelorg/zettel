@@ -301,7 +301,7 @@ async fn a_copied_subpage_has_its_icon_and_belongs_to_whoever_copied_it() -> Res
     let stage = Stage::new().await?;
     let (db, pages, member) = (&stage.db, &stage.pages, &stage.member);
     let icon = Icon::try_from("\u{1f41f}".to_owned())?;
-    let edit = PageEdit::SetIcon { icon: icon.clone() };
+    let edit = PageEdit::of_icon(Some(icon.clone()).into());
     db.edit_page(&stage.owner, pages.child, &edit).await?;
     copy_pages(db, member, pages.root, SubpageCopy::All).await?;
     let copies = with_title(&stage, "Budget").await?;

@@ -35,7 +35,7 @@ describe("a title that the server never got", () => {
     await open(addressOf(plan.node), served);
     await waitFor(async () => expect(await titleField()).toHaveValue("Plan B"));
     await waitFor(() =>
-      expect(served.sent).toEqual([{ edit: "set_title", title: "Plan B", expected: ["Plan"] }]),
+      expect(served.sent).toEqual([{ title: "Plan B", expected_titles: ["Plan"] }]),
     );
     await waitFor(() => expect(hasDraft(KEPT)).toBe(false));
   });

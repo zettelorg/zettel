@@ -280,7 +280,7 @@ test("6. the address of a new link stays on the screen, unasked, while the addre
   // And once more when the page gets another title, from whomever.
   const renamed = await call(page, `PATCH ${P}`, {
     path: await path(page, letters),
-    body: { edit: "set_title", title: "Letters to Lisbon" },
+    body: { title: "Letters to Lisbon" },
   });
   expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
   await expect(page).toHaveURL(/\/p\/letters-to-lisbon-[0-9a-f]{32}$/);

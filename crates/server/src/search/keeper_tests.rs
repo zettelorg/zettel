@@ -61,10 +61,7 @@ async fn change(
             made.map(|page| pages.push(page.node.id))
         }
         2 => {
-            let edit = PageEdit::SetTitle {
-                title: title(format!("Changed {number}")),
-                expected: None,
-            };
+            let edit = PageEdit::of_title(title(format!("Changed {number}")), None);
             db.edit_page(owner, page, &edit).await.map(drop)
         }
         3 => db.trash_page(owner, page).await,

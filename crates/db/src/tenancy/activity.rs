@@ -9,14 +9,15 @@ use sqlx::types::time::{Date, OffsetDateTime};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, ParentRef, SpaceId, TokenActivity,
-    TokenActivityId, TokenActivityPage, TokenReads, UserId, WorkspaceId,
+    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, PageSwap, PageWas, ParentRef, SpaceId, Swap,
+    TokenActivity, TokenActivityId, TokenActivityPage, TokenReads, UserId, WorkspaceId,
 };
 
 use super::read_all;
 use crate::access::{as_reader, readable_cte};
 use crate::audit::{PAGE_ROWS, without_the_extra_row};
 use crate::codec::decode;
+use crate::tree::texts;
 use crate::write::{WorkspaceTx, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -90,6 +91,12 @@ struct ActivityRow {
     subject_id: Option<Uuid>,
     old_space: Option<Uuid>,
     old_parent: Option<Uuid>,
+    old_title: Option<String>,
+    new_title: Option<String>,
+    old_icon: Option<String>,
+    new_icon: Option<String>,
+    old_names: Option<Vec<String>>,
+    new_names: Option<Vec<String>>,
     outcome: Option<String>,
     attempts: i32,
 }
@@ -113,6 +120,13 @@ impl TryFrom<ActivityRow> for TokenActivity {
             operation: row.operation,
             subject: row.subject_id.map(|id| id.to_string()),
             moved_from: below.or(on_top),
+            was: PageWas::of(PageSwap {
+                title: swap((row.old_title, row.new_title), decode)?,
+                icon: swap((row.old_icon, row.new_icon), decode)?,
+                other_names: swap((row.old_names, row.new_names), |names| {
+                    names.into_iter().map(decode).collect()
+                })?,
+            }),
             attempts: count(row.attempts)?,
             outcome: match row.outcome.as_deref() {
                 None => ActivityOutcome::Unknown,
@@ -122,6 +136,17 @@ impl TryFrom<ActivityRow> for TokenActivity {
                 },
             },
         })
+    }
+}
+
+/// What a change replaced, and by what. A check of the table keeps the two together.
+fn swap<Stored, T: PartialEq>(
+    (was, became): (Option<Stored>, Option<Stored>),
+    read: impl Fn(Stored) -> Result<T, DbError>,
+) -> Result<Option<Swap<T>>, DbError> {
+    match was.zip(became) {
+        Some((was, became)) => Ok(Swap::between(read(was)?, read(became)?)),
+        None => Ok(None),
     }
 }
 
@@ -311,7 +336,8 @@ impl Db {
         scope: &Scope,
         before: Option<TokenActivityId>,
     ) -> Result<TokenActivityPage, DbError> {
-        // The page may have been below one that its owner could not see even then.
+        // The page may have been below one that its owner could not see even then. And what a page was called is for
+        // whoever can open it, also after the token had it.
         let rows = as_reader::<ActivityRow>(
             concat!(
                 readable_cte!(),
@@ -323,8 +349,18 @@ impl Db {
                             AND l.id IN (SELECT id FROM readable)) AS old_space,
                         (SELECT p.id FROM pages p
                           WHERE p.workspace_id = $1 AND p.id = a.was_parent_id
-                            AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent
+                            AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent,
+                        CASE WHEN changed.is_shown THEN a.was_title END AS old_title,
+                        CASE WHEN changed.is_shown THEN a.became_title END AS new_title,
+                        CASE WHEN changed.is_shown THEN a.was_icon END AS old_icon,
+                        CASE WHEN changed.is_shown THEN a.became_icon END AS new_icon,
+                        CASE WHEN changed.is_shown THEN a.was_other_names END AS old_names,
+                        CASE WHEN changed.is_shown THEN a.became_other_names END AS new_names
                    FROM token_activity a
+                   LEFT JOIN LATERAL (
+                     SELECT p.access_list_id IN (SELECT id FROM readable) AS is_shown FROM pages p
+                      WHERE p.workspace_id = $1 AND p.id = a.subject_id
+                   ) changed ON TRUE
                   WHERE a.workspace_id = $1 AND a.user_id = $2 AND a.id < $5
                   ORDER BY a.id DESC LIMIT $6"
             ),
@@ -447,6 +483,37 @@ pub(crate) async fn note_old_place(
     .bind(line.id.0)
     .bind(space.0)
     .bind(parent.map(|page| page.0))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The same for what a page was called and its icon, in the transaction that changes them: what the change made another
+/// one, if it did, and what it made of it. Without the second nobody could say later whether it is still that.
+pub(crate) async fn note_swap(tx: &mut WorkspaceTx, swap: &PageSwap) -> Result<(), DbError> {
+    let line = tx.scope().activity();
+    let Some(line) = line.filter(|_| *swap != PageSwap::default()) else {
+        return Ok(());
+    };
+    let PageSwap {
+        title,
+        icon,
+        other_names: names,
+    } = swap;
+    sqlx::query(
+        "UPDATE token_activity
+            SET was_title = $3, became_title = $4, was_icon = $5, became_icon = $6,
+                was_other_names = $7, became_other_names = $8
+          WHERE workspace_id = $1 AND id = $2",
+    )
+    .bind(line.workspace.0)
+    .bind(line.id.0)
+    .bind(title.as_ref().map(|it| it.was().as_str()))
+    .bind(title.as_ref().map(|it| it.became().as_str()))
+    .bind(icon.as_ref().map(|it| it.was().as_str()))
+    .bind(icon.as_ref().map(|it| it.became().as_str()))
+    .bind(names.as_ref().map(|it| texts(it.was())))
+    .bind(names.as_ref().map(|it| texts(it.became())))
     .execute(tx.conn())
     .await?;
     Ok(())

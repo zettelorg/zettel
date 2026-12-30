@@ -1,5 +1,8 @@
 /** Wire types from P to R: a part of `../types.ts`, which alone imports it. */
+export type { RecoveredBody } from "../generated/RecoveredBody";
 export type { PageVersion } from "../generated/PageVersion";
+export type { PageWas } from "../generated/PageWas";
+export type { PlaceWas } from "../generated/PlaceWas";
 export type { RemovedFromGroup } from "../generated/RemovedFromGroup";
 export type { ProviderGift } from "../generated/ProviderGift";
 export type { PreviewDescription } from "../generated/PreviewDescription";
@@ -7,7 +10,6 @@ export type { PreviewHost } from "../generated/PreviewHost";
 export type { PreviewTitle } from "../generated/PreviewTitle";
 export type { Page } from "../generated/Page";
 export type { PageBody } from "../generated/PageBody";
-export type { PageEdit } from "../generated/PageEdit";
 export type { PageId } from "../generated/PageId";
 export type { PageList } from "../generated/PageList";
 export type { PageNode } from "../generated/PageNode";

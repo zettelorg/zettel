@@ -112,19 +112,19 @@ describe("rename and icon", () => {
     {
       name: "a new title",
       run: () => actions.rename.mutateAsync({ page: page(2), title: "Two", known: ["Page 2"] }),
-      body: { edit: "set_title", title: "Two", expected: ["Page 2"] },
+      body: { title: "Two", expected_titles: ["Page 2"] },
       answer: aNode(2, { title: "Two" }),
     },
     {
       name: "a new icon",
       run: () => actions.setIcon.mutateAsync({ page: page(2), icon: "🌱" }),
-      body: { edit: "set_icon", icon: "🌱" },
+      body: { icon: "🌱" },
       answer: aNode(2, { icon: "🌱" }),
     },
     {
       name: "no icon",
       run: () => actions.clearIcon.mutateAsync({ page: page(2) }),
-      body: { edit: "clear_icon" },
+      body: { icon: "" },
       answer: aNode(2),
     },
   ])("sends $name and shows it at once", async ({ run, body, answer }) => {
@@ -166,16 +166,15 @@ describe("rename and icon", () => {
     await settled();
     expect(titles()).toEqual(["Page 1", "Tw", "Three"]);
     expect(api.calls(`PATCH ${P}/{page_id}`).map(({ body }) => body)).toEqual([
-      { edit: "set_title", title: "T", expected: ["Page 2"] },
-      { edit: "set_title", title: "Three", expected: ["Page 3"] },
+      { title: "T", expected_titles: ["Page 2"] },
+      { title: "Three", expected_titles: ["Page 3"] },
     ]);
 
     replies[0]?.release(aPage(aNode(2, { title: "T" })));
     await settled();
     expect(api.calls(`PATCH ${P}/{page_id}`)[2]?.body).toEqual({
-      edit: "set_title",
       title: "Tw",
-      expected: ["Page 2", "T"],
+      expected_titles: ["Page 2", "T"],
     });
     expect(titles()).toEqual(["Page 1", "Tw", "Three"]);
   });

@@ -6,7 +6,8 @@ use anyhow::{Context as _, Result};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use zettel_api::{
-    ApiErrorBody, ApiErrorCode, MarkdownBody, WorkspaceEvent, WriteMarkdown, WrittenMarkdown,
+    ApiErrorBody, ApiErrorCode, MarkdownBody, MarkdownWrite, WorkspaceEvent, WriteMarkdown,
+    WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Fault, Settings, Stage, Wire, until};
 use zettel_test_support::TestDb;
@@ -146,7 +147,7 @@ async fn whoever_stops_in_the_middle_of_a_long_text_is_told_that_it_changed_noth
     assert_eq!(read.await?.markdown, "");
     let markdown = "all of it ".repeat(150_000);
     let write = member.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await?;
     stage.end().await
 }

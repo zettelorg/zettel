@@ -215,7 +215,7 @@ test("a program reads and writes it as Markdown, and a search finds what it show
     path,
     body: {
       mode: "exchange",
-      pieces: [{ old: "Lighthouse", new: "Harbour" }],
+      pieces: [{ old: "Lighthouse", new: "Harbour", all: false }],
       expected: read(text.body, "version"),
     },
   });

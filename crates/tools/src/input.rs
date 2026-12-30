@@ -8,8 +8,7 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
 use zettel_ops::{
-    Asked, Body, Kind, Method, Named, Need, Operation, Parameter as Described, Place, SchemaRef,
-    Schemas,
+    Body, Kind, Method, Named, Operation, Parameter as Described, Place, SchemaRef, Schemas,
 };
 
 use crate::JsonObject;
@@ -23,9 +22,6 @@ const WORKSPACE: &str = "workspace_id";
 
 /// The one argument for a body that is a union, whose variants cannot be put side by side.
 const BODY: &str = "body";
-
-/// Which version of a text the caller has read.
-const EXPECTED: &str = "expected";
 
 /// The type that says whether somebody is still typing. A program never is.
 const TYPING: &str = "Typing";
@@ -45,8 +41,6 @@ pub(crate) struct Input {
     pub(crate) schema: Arc<JsonObject>,
     parameters: Vec<Parameter>,
     body: Shape,
-    /// When the body has to say which version it replaces.
-    expected: Option<Asked>,
 }
 
 #[derive(Debug, Clone)]
@@ -124,7 +118,6 @@ impl Input {
             schema: Arc::default(),
             parameters,
             body: Shape::None,
-            expected: None,
         };
         match &operation.body {
             Body::None => {}
@@ -152,10 +145,6 @@ impl Input {
         arguments: &mut Arguments,
     ) -> Result<(), Fault> {
         let fields = schemas.fields(body);
-        let mut all = fields.iter().flat_map(|fields| &fields.all);
-        let expected = all.find(|it| it.name == EXPECTED && it.need == Need::ValueOrNull);
-        self.expected = expected.map(|it| it.asked.clone());
-
         let mut written = schemas.written_out(body);
         for field in fields.iter().flat_map(|fields| &fields.all) {
             let is_typing = field.of.as_ref().is_some_and(|of| of.name() == TYPING);
@@ -295,32 +284,7 @@ impl Input {
                 }
             },
         };
-        self.replaces_only_what_was_read(&body)?;
         Ok(Sent::Json(Value::Object(body).to_string().into()))
-    }
-
-    /// The API lets a caller replace a text without having seen it. A model must not: it would undo what
-    /// somebody else has just written, and not know.
-    fn replaces_only_what_was_read(&self, body: &Map<String, Value>) -> Result<(), Failure> {
-        let is_missing = body.get(EXPECTED).is_none_or(Value::is_null);
-        let is_asked = (self.expected.as_ref()).is_some_and(|asked| is_asked(asked, body));
-        if is_asked && is_missing {
-            let message = "`expected` has to say which version this replaces: read the page first, and \
-                           send the version that came with it";
-            return Err(Failure::bad_request(message, EXPECTED));
-        }
-        Ok(())
-    }
-}
-
-/// Whether a field belongs to this body.
-fn is_asked(asked: &Asked, body: &Map<String, Value>) -> bool {
-    match asked {
-        Asked::Always => true,
-        Asked::With { tag, words } => {
-            let word = body.get(tag).and_then(Value::as_str);
-            word.is_some_and(|word| words.contains(word))
-        }
     }
 }
 

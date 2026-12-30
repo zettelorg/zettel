@@ -80,7 +80,7 @@ async fn orders(stage: &Stage, name: &str) -> Result<[(&'static str, Value, Stri
             "change_page",
             json!({
                 "page_id": page(stage, &old).await?,
-                "body": { "edit": "set_title", "title": renamed },
+                "title": renamed,
             }),
             renamed,
         ),
@@ -181,7 +181,7 @@ async fn ztl_changes_a_thing_once_and_asks_again_wherever_the_connection_breaks(
                 format!("Original-{moment:?} (copy)"),
             ),
             (
-                format!("pages change {old} --edit set_title --title Renamed-{moment:?}"),
+                format!("pages change {old} --title Renamed-{moment:?}"),
                 String::new(),
                 format!("Renamed-{moment:?}"),
             ),

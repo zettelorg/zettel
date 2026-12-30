@@ -5,8 +5,8 @@ use std::pin::pin;
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    ChangeKey, FileKind, LinkPreview, LinkPreviewList, LinkPreviewState, MarkdownBody, PageId,
-    PreviewTitle, UploadedFile, WriteMarkdown, WrittenMarkdown,
+    ChangeKey, FileKind, LinkPreview, LinkPreviewList, LinkPreviewState, MarkdownBody,
+    MarkdownWrite, PageId, PreviewTitle, UploadedFile, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Settings, Site, Stage, rounds, until};
 use zettel_test_support::TestDb;
@@ -18,7 +18,7 @@ use crate::imports::gate;
 async fn paste(who: &Member, page: PageId, href: &str) -> Result<LinkPreview> {
     let markdown = format!("[a link]({href})");
     let write = who.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await?;
     ask(who, page, href).await
 }

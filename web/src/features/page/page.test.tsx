@@ -161,7 +161,7 @@ describe("typing a title", () => {
     const sent: string[] = [];
     served.api.mock({
       [`PATCH ${P}`]: ({ body }) => {
-        if (body.edit === "set_title") sent.push(body.title);
+        if (body.title !== undefined) sent.push(body.title);
         return refuse ? apiFailure("forbidden") : edited(plan, body);
       },
     });

@@ -36,12 +36,12 @@ fn flags_make_the_body_that_the_route_takes() {
             json!({ "parent_page_id": ID, "title": "New page" }),
         ),
         (
-            "pages change ID --edit set_title --title Money",
-            json!({ "edit": "set_title", "title": "Money" }),
+            "pages change ID --title Money --icon 🌳",
+            json!({ "title": "Money", "icon": "🌳" }),
         ),
         (
-            "pages change ID --edit set_title --title Money --expected Budget --expected=",
-            json!({ "edit": "set_title", "title": "Money", "expected": ["Budget", ""] }),
+            "pages change ID --title Money --expected-titles Budget --expected-titles=",
+            json!({ "title": "Money", "expected_titles": ["Budget", ""] }),
         ),
         (
             "pages move ID --space-id ID --position first --access-change ask",
@@ -91,11 +91,6 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
             "say --icon <ICON> or --no-icon",
         ),
         (
-            "pages change ID",
-            "say --edit <set_title|set_icon|clear_icon|set_other_names>",
-        ),
-        ("pages change ID --edit set_title", "say --title <TITLE>"),
-        (
             "favorites set ID --order.to before",
             "say --order.page-id <PAGE> (`ztl pages list-tree` shows its id)",
         ),
@@ -121,10 +116,6 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
 fn flags_that_do_not_go_together_are_refused() {
     for (line, want) in [
         (
-            "pages change ID --edit set_title --title Money --icon 🌳",
-            "--icon does not go with --edit set_title",
-        ),
-        (
             "tokens create --name S --scope read --lifetime month --reach.kind workspace \
              --reach.mcp allowed --reach.space-id ID",
             "--reach.space-id does not go with --reach.kind workspace",
@@ -145,9 +136,9 @@ fn flags_that_do_not_go_together_are_refused() {
 #[test]
 fn a_value_of_the_wrong_kind_is_refused() {
     for line in [
-        "pages change 0192 --edit clear_icon",
-        "pages change ID --edit paint",
-        "pages change ../../me --edit clear_icon",
+        "pages change 0192 --title Money",
+        "pages write ID --mode paint --markdown x",
+        "pages change ../../me --title Money",
         "members change-role ID --role king",
     ] {
         assert!(refused(line).starts_with("error: invalid value"), "{line}");

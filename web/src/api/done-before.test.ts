@@ -45,7 +45,7 @@ describe("a change that the server has made before", () => {
       "GET /api/session": () => signedIn(),
     });
     const path = { workspace_id, page_id };
-    const body = { edit: "clear_icon" } as const;
+    const body = { icon: "" } as const;
     expect(await request(`PATCH ${W}/pages/{page_id}`, { path, body })).toEqual(page);
     expect(await request("PATCH /api/me", { body: { display_name: "Ana" } })).toEqual(aPerson());
   });
@@ -101,7 +101,7 @@ describe("a change that the server has made before", () => {
     const send = (title: string, expected?: string[]) =>
       request(`PATCH ${W}/pages/{page_id}`, {
         path,
-        body: { edit: "set_title", title, ...(expected && { expected }) },
+        body: { title, ...(expected && { expected_titles: expected }) },
       }).catch((error: unknown) => errorCode(error));
     expect(await send("Soup", ["Plan"])).toBe("title_changed");
     // The server trims it.

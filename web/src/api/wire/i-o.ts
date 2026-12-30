@@ -1,4 +1,5 @@
 /** Wire types from I to O: a part of `../types.ts`, which alone imports it. */
+export type { IconOrNone } from "../generated/IconOrNone";
 export type { KeptVersion } from "../generated/KeptVersion";
 export type { Loss } from "../generated/Loss";
 export type { Icon } from "../generated/Icon";

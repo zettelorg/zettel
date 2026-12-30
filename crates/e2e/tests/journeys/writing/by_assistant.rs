@@ -38,7 +38,7 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         ),
         Change::Rename(page) => (
             "change_page",
-            json!({ "page_id": book.id(page), "body": { "edit": "set_title", "title": title } }),
+            json!({ "page_id": book.id(page), "title": title }),
         ),
         Change::Move { page, below } => (
             "move_page",
@@ -71,10 +71,10 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         Change::Tag(TagChange::Put { page, tag }) => ("tag_page", on_page(page, tag)),
         Change::Tag(TagChange::TakeOff { page, tag }) => ("untag_page", on_page(page, tag)),
         Change::Text(page) => {
-            let text = json!({ "mode": "append", "markdown": line_of(&title) });
+            let line = line_of(&title);
             (
                 "write_page",
-                json!({ "page_id": book.id(page), "body": text }),
+                json!({ "page_id": book.id(page), "mode": "append", "markdown": line }),
             )
         }
         // No program may publish a page or take that back, or say anything about another assistant or about the server. A

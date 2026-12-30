@@ -28,7 +28,7 @@ describe("the icon of a page", () => {
     await user.click(first);
     expect(await screen.findByRole("button", { name: "Change icon, 😀" })).toBeInTheDocument();
     expect(screen.getByRole("treeitem", { name: "Plan" })).toHaveTextContent("😀");
-    await waitFor(() => expect(served.sent).toEqual([{ edit: "set_icon", icon: "😀" }]));
+    await waitFor(() => expect(served.sent).toEqual([{ icon: "😀" }]));
     expect(screen.queryByRole("searchbox", { name: "Search emoji" })).not.toBeInTheDocument();
   });
 
@@ -40,7 +40,7 @@ describe("the icon of a page", () => {
     await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
     await user.click(await screen.findByRole("button", { name: "Remove" }));
     expect(await screen.findByRole("button", { name: "Add icon" })).toBeInTheDocument();
-    await waitFor(() => expect(served.sent).toEqual([{ edit: "clear_icon" }]));
+    await waitFor(() => expect(served.sent).toEqual([{ icon: "" }]));
   });
 
   it("is put back when no answer comes about the new one, which may have been taken", async () => {

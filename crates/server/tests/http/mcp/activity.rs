@@ -67,11 +67,11 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     let assistant = Assistant::new(&scene.app, &token);
     let (root, closed) = (scene.pages.root, scene.pages.closed.id);
     let new = |title: &str| json!({ "parent_page_id": root, "title": title });
-    let edit = json!({ "edit": "set_title", "title": "Budget 2027" });
+    let edit = json!({ "title": "Budget 2027" });
     let page = scene.pages.child.0.to_string();
 
     let made = assistant.call("create_page", new("By MCP")).await?.done()?;
-    let change = json!({ "page_id": page, "body": edit });
+    let change = json!({ "page_id": page, "title": edit["title"] });
     assistant.call("change_page", change).await?.done()?;
     assistant.call("list_spaces", json!({})).await?.done()?;
     let elsewhere = json!({ "page_id": page, "space_id": closed });
@@ -222,7 +222,7 @@ async fn what_a_token_may_not_do_is_listed_as_tried() -> Result<()> {
         .space_token(&scene.db, member, TokenScope::Write, space)
         .await?;
     let page = scene.pages.child.0.to_string();
-    let edit = json!({ "edit": "set_title", "title": "Budget 2027" });
+    let edit = json!({ "title": "Budget 2027" });
     let name = json!({ "name": "Parents" });
 
     // A token that only reads, on a page: three times over REST, once as an AI client.
@@ -232,7 +232,7 @@ async fn what_a_token_may_not_do_is_listed_as_tried() -> Result<()> {
             send_with_token(&scene.app, &reads, Method::PATCH, &title, edit.clone()).await?;
         assert_eq!(answer.status, StatusCode::FORBIDDEN);
     }
-    let change = json!({ "page_id": page, "body": edit });
+    let change = json!({ "page_id": page, "title": edit["title"] });
     let told = Assistant::new(&scene.app, &reads)
         .call("change_page", change)
         .await?;

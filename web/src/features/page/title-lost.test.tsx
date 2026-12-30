@@ -1,7 +1,7 @@
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { PageEdit } from "@/api/types";
+import type { ChangePage } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 
 import { addressOf, edited, open, P, plan, serve, titleField } from "./testing";
@@ -12,10 +12,10 @@ function serveLost(renamedTo: string | null) {
   const sent: string[] = [];
   served.api.mock({
     [`PATCH ${P}`]: ({ body }) => {
-      const title = body.edit === "set_title" ? body.title : "";
+      const { title = "" } = body;
       sent.push(title);
       if (sent.length > 1) return apiFailure("internal");
-      const theirs: PageEdit = { edit: "set_title", title: renamedTo ?? title };
+      const theirs: ChangePage = { title: renamedTo ?? title };
       served.change(edited(served.now(plan), theirs));
       return apiFailure("already_done");
     },

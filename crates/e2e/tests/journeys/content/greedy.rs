@@ -3,9 +3,9 @@
 use anyhow::{Context as _, Result, ensure};
 use futures_util::future::join_all;
 use zettel_api::{
-    ApiErrorCode, Block, CHANGE_KEY, ChangeKey, DuplicatePage, DuplicatedPage, MarkdownBody,
-    PageId, ParentRef, SubpageCopy, WIRE_LIMITS, WriteBody, WriteMarkdown, WrittenBody,
-    WrittenMarkdown,
+    ApiErrorCode, Block, BodyWrite, CHANGE_KEY, ChangeKey, DuplicatePage, DuplicatedPage,
+    MarkdownBody, MarkdownWrite, PageId, ParentRef, SubpageCopy, WIRE_LIMITS, WriteBody,
+    WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 use zettel_e2e::{Member, refused, until};
 use zettel_test_support::fixtures::Tree;
@@ -16,7 +16,7 @@ use crate::typing::measure::memory;
 async fn append(member: &Member, page: PageId, markdown: &str) -> Result<Option<ApiErrorCode>> {
     let markdown = markdown.to_owned();
     let write = member.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     let written = write.get::<WrittenMarkdown>().await;
     Ok(match written {
         Ok(_) => None,
@@ -70,12 +70,14 @@ async fn one_person_does_not_take_the_memory_of_all_others() -> Result<()> {
         assert_eq!(told, Some(ApiErrorCode::PayloadTooLarge));
     }
     let bold = page("Letters").await?;
-    let blocks = letters(120_000)?;
+    let blocks = WriteBody::from(BodyWrite::Append {
+        blocks: letters(120_000)?,
+        under: None,
+        expected: None,
+    });
     for _ in 0..2 {
         let write = greedy.call("write_page_blocks", &[&bold]);
-        let write = write.body(&WriteBody::Append {
-            blocks: blocks.clone(),
-        });
+        let write = write.body(&blocks);
         let told = refused(write.get::<WrittenBody>().await)?;
         assert_eq!(told, ApiErrorCode::PayloadTooLarge);
     }

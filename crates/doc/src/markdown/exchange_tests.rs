@@ -73,6 +73,33 @@ fn whoever_names_what_is_not_there_is_shown_what_is() {
     assert_eq!(why(page, ""), NotOne::Empty);
 }
 
+/// Memory is claimed by this, so it says what the exchange says, and refuses what that refuses.
+#[test]
+fn the_places_are_counted_before_anything_is_changed() {
+    let everywhere = |old: &str, new: &str| Exchange {
+        occurs: Occurs::Everywhere,
+        ..piece(old, new)
+    };
+    let page = "a &amp; b, a & c, a";
+    let pieces = [everywhere("a", "x"), piece("c", "y"), everywhere("&", "+")];
+    let counted = count(page, &pieces);
+    let changed = super::exchange(page, &pieces, |_| true).map(|(_, done)| done);
+    assert_eq!(counted, changed);
+    let places: Vec<_> = counted.unwrap().iter().map(|it| it.places()).collect();
+    assert_eq!(places, [3, 1, 1]);
+    for wrong in [
+        vec![piece("a", "x")],
+        vec![piece("nowhere", "x")],
+        vec![piece("a & c", "x"), everywhere("c", "y")],
+        // Together they are more than a request may bring.
+        vec![everywhere("a", &"x".repeat(4 << 20))],
+    ] {
+        let refused = count(page, &wrong).unwrap_err();
+        let changed = super::exchange(page, &wrong, |_| true);
+        assert_eq!(changed.unwrap_err(), refused);
+    }
+}
+
 proptest! {
     /// Whatever is on a page and whatever is looked for: at most one stretch is replaced. It is written just like the
     /// piece, or the only one that is like it, and with the piece in its place the page is the same.

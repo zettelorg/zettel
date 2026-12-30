@@ -11,7 +11,7 @@ use zettel_api::{
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
-use super::moves::relocate;
+use super::moves::{Relocated, relocate};
 use super::read::read_page;
 use super::{LivePage, PageInTrash, part};
 use crate::access::{account, as_reader, named, readable_cte, readable_level};
@@ -314,7 +314,7 @@ impl Db {
     ) -> Result<MovedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
         let trashed = tx.page_in_trash(page, AccessLevel::Edit).await?;
-        let readers = match *to {
+        let Relocated { readers, was } = match *to {
             PageRestore::Original => {
                 if !trashed.can_go_back(&mut tx).await? {
                     return Err(Refusal::PARENT_TRASHED.into());
@@ -323,7 +323,11 @@ impl Db {
                 // A link was made while it was in the trash, or ended there. Whoever may take it out may say this.
                 let before = Publicity::NotPublic;
                 tx.agree_to_publish(page, before, AccessLevel::Full).await?;
-                None
+                // Nobody has another access to it, and it is where it was.
+                Relocated {
+                    readers: None,
+                    was: None,
+                }
             }
             PageRestore::Into(to) => {
                 let live = trashed.restore(&mut tx).await?;
@@ -332,6 +336,6 @@ impl Db {
         };
         let restored = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        Ok(MovedPage::new(restored, readers))
+        Ok(MovedPage::new(restored, readers, was))
     }
 }

@@ -144,9 +144,11 @@ async fn a_long_text_goes_through() {
     let id = "00000000-0000-7000-8000-000000000001";
     let caller = caller(TokenScope::Write);
     let long = "x".repeat(300_000);
-    let body = json!({ "mode": "append", "markdown": long });
     for (name, arguments) in [
-        ("write_page", json!({ "page_id": id, "body": body })),
+        (
+            "write_page",
+            json!({ "page_id": id, "mode": "append", "markdown": long }),
+        ),
         (
             "create_page",
             json!({ "space_id": id, "title": "x", "markdown": long }),

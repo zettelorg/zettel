@@ -12,7 +12,7 @@ use zettel_test_support::{TestDb, until_equal};
 use crate::desk::{ALL, BOTH, Desk, Way};
 
 fn rename(page: PageId, title: &str) -> Value {
-    json!({ "page_id": page, "body": { "edit": "set_title", "title": title } })
+    json!({ "page_id": page, "title": title })
 }
 
 /// The title of a page, as it is stored.
@@ -75,6 +75,8 @@ async fn changes(way: Way) -> Result<()> {
     assert!(owner.titles().await?.contains(&"Money".to_owned()));
 
     write_and_attach(&desk, budget).await?;
+    undo(&desk, budget).await?;
+    assert_eq!(title(&stage, budget).await?, "Budget");
 
     let share = json!({
         "page_id": stage.pages.restricted,
@@ -91,14 +93,47 @@ async fn changes(way: Way) -> Result<()> {
     stage.end().await
 }
 
+async fn done(desk: &Desk, tool: &'static str, arguments: Value) -> Result<Value> {
+    match desk.call(tool, arguments).await? {
+        Told::Done(answer) => Ok(answer),
+        told => anyhow::bail!("{tool}: {told:?}"),
+    }
+}
+
+/// What an answer says about before is all that it takes to go back there.
+async fn undo(desk: &Desk, page: PageId) -> Result<()> {
+    let text = async || {
+        let mut read = done(desk, "read_page", json!({ "page_id": page })).await?;
+        anyhow::Ok(read["markdown"].take())
+    };
+    let before = text().await?;
+    let all = json!({ "page_id": page, "mode": "replace", "markdown": "Nothing" });
+    let written = done(desk, "write_page", all).await?;
+    ensure!(text().await? != before, "{written}");
+    let version = json!({ "page_id": page, "version_id": written["undo_version_id"] });
+    // The usual list does not have this one.
+    let restore = json!({ "name": "restore_version", "arguments": version });
+    done(desk, "run_tool", restore).await?;
+    ensure!(text().await? == before, "the text is not back");
+
+    let change = json!({ "page_id": page, "title": "Budget", "icon": "\u{1f4b0}" });
+    let mut was = done(desk, "change_page", change).await?["was"].take();
+    let expected = json!({ "title": "Money", "icon": "", "expected_titles": ["Budget"], "expected_icon": "\u{1f4b0}" });
+    ensure!(was == expected, "{was}");
+    was["page_id"] = json!(page);
+    // The icon goes with what it was, and the title is the one that the page had first.
+    was["title"] = json!("Budget");
+    done(desk, "change_page", was).await?;
+    Ok(())
+}
+
 /// A page with its text, and a file on it, each in one call. Also by way of `ztl mcp`, which passes
 /// on whatever length a message has.
 async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
-    let text = format!(
-        "# Costs\n\n{}\n",
-        "A line about money. ".repeat(500).trim_end()
-    );
-    let page = json!({ "parent_page_id": below, "title": "Costs", "markdown": text });
+    let text = format!("{}\n", "A line about money. ".repeat(500).trim_end());
+    // The title is on the page once, though the assistant says it in the text as well.
+    let markdown = format!("# Costs\n\n{text}");
+    let page = json!({ "parent_page_id": below, "title": "Costs", "markdown": markdown });
     let made = desk.call("create_page", page).await?;
     let Told::Done(made) = made else {
         anyhow::bail!("{made:?}");
@@ -341,8 +376,7 @@ async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Resul
             // Text goes another way: through the room of its page, which stores it with what others type.
             let line = format!("A line that was {commit:?} by {number}");
             postgres.set(commit.of(&line));
-            let body = json!({ "mode": "append", "markdown": line });
-            let write = json!({ "page_id": id, "body": body });
+            let write = json!({ "page_id": id, "mode": "append", "markdown": line });
             let told = desk.call("write_page", write).await?;
             assert_eq!(told.code(), "done", "{way:?}: {commit:?}: {told:?}");
             postgres.has_failed().await?;

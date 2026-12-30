@@ -34,12 +34,12 @@ pub struct Exchange {
 }
 
 impl From<TextExchange> for Exchange {
-    fn from(piece: TextExchange) -> Self {
-        Self {
-            old: piece.old,
-            new: piece.new,
-            occurs: Occurs::Once,
-        }
+    fn from(TextExchange { old, new, all }: TextExchange) -> Self {
+        let occurs = match all {
+            true => Occurs::Everywhere,
+            false => Occurs::Once,
+        };
+        Self { old, new, occurs }
     }
 }
 
@@ -55,6 +55,26 @@ pub enum Exchanged {
         /// were.
         alike: usize,
     },
+}
+
+impl Exchanged {
+    /// How many places are another now.
+    #[must_use]
+    pub fn places(self) -> usize {
+        match self {
+            Self::Once => 1,
+            Self::Everywhere { places, .. } => places,
+        }
+    }
+
+    /// How many others are only like the piece. Nobody has counted them for a piece that is meant once.
+    #[must_use]
+    pub fn alike(self) -> usize {
+        match self {
+            Self::Once => 0,
+            Self::Everywhere { alike, .. } => alike,
+        }
+    }
 }
 
 /// A stretch of the page, and what is written there instead.
@@ -74,6 +94,79 @@ enum Found {
     Alike(Range<usize>),
 }
 
+/// The places of all pieces, and what is to become of them.
+struct Plan<'a> {
+    page: Page<'a>,
+    /// In the order of the page, and none overlaps another one.
+    changes: Vec<Change<'a>>,
+    /// Where the page is not written like a piece: that piece in its place. In the order of the page too.
+    claims: Vec<Change<'a>>,
+    exchanged: Vec<Exchanged>,
+}
+
+impl<'a> Plan<'a> {
+    /// Looks for each piece. Whether one that is written in another way means the same there is still to be asked.
+    fn of(page: &'a str, pieces: &'a [Exchange]) -> Result<Self, RewriteError> {
+        if pieces.len() > MAX_PIECES {
+            return Err(RewriteError::TooManyPieces {
+                found: pieces.len(),
+                max: MAX_PIECES,
+            });
+        }
+        let page = Page::of(page);
+        let mut changes = Vec::with_capacity(pieces.len());
+        let mut claims = Vec::new();
+        let mut exchanged = Vec::with_capacity(pieces.len());
+        for (piece, exchange) in (1..).zip(pieces) {
+            let Exchange { old, new, occurs } = exchange;
+            let occurs = *occurs;
+            let change = |place, new| Change {
+                place,
+                new,
+                piece,
+                occurs,
+            };
+            let (places, alike) = match page.find(piece, exchange, changes.len())? {
+                Found::Exactly(places) => {
+                    let alike = match occurs {
+                        Occurs::Once => 0,
+                        Occurs::Everywhere => page.text.count_beside(old, &places),
+                    };
+                    (places, alike)
+                }
+                Found::Alike(place) => {
+                    claims.push(change(place.clone(), old));
+                    (vec![place], 0)
+                }
+            };
+            exchanged.push(match occurs {
+                Occurs::Once => Exchanged::Once,
+                Occurs::Everywhere => Exchanged::Everywhere {
+                    places: places.len(),
+                    alike,
+                },
+            });
+            changes.extend(places.into_iter().map(|place| change(place, new)));
+        }
+        check_length(&changes)?;
+        changes.sort_by_key(|change| change.place.start);
+        check_overlaps(&changes)?;
+        claims.sort_by_key(|claim| claim.place.start);
+        Ok(Self {
+            page,
+            changes,
+            claims,
+            exchanged,
+        })
+    }
+}
+
+/// What would become of each piece, in the order in which they are given: how many places it has. It is refused for all
+/// that [`exchange`] refuses, but for a piece that the page writes in another way and that means something else there.
+pub(super) fn count(page: &str, pieces: &[Exchange]) -> Result<Vec<Exchanged>, RewriteError> {
+    Ok(Plan::of(page, pieces)?.exchanged)
+}
+
 /// The page with other pieces in it, and what became of each. Every place has the new text to the letter, and nothing
 /// of the page is another one outside of the places that were found.
 ///
@@ -83,53 +176,12 @@ pub(super) fn exchange(
     pieces: &[Exchange],
     is_same_page: impl Fn(&str) -> bool,
 ) -> Result<(String, Vec<Exchanged>), RewriteError> {
-    if pieces.len() > MAX_PIECES {
-        return Err(RewriteError::TooManyPieces {
-            found: pieces.len(),
-            max: MAX_PIECES,
-        });
-    }
-    let page = Page::of(page);
-    let mut changes = Vec::with_capacity(pieces.len());
-    // Where the page is not written like a piece: that piece in its place.
-    let mut claims = Vec::new();
-    let mut exchanged = Vec::with_capacity(pieces.len());
-    for (piece, exchange) in (1..).zip(pieces) {
-        let Exchange { old, new, occurs } = exchange;
-        let occurs = *occurs;
-        let change = |place, new| Change {
-            place,
-            new,
-            piece,
-            occurs,
-        };
-        let (places, alike) = match page.find(piece, exchange, changes.len())? {
-            Found::Exactly(places) => {
-                let alike = match occurs {
-                    Occurs::Once => 0,
-                    Occurs::Everywhere => page.text.count_beside(old, &places),
-                };
-                (places, alike)
-            }
-            Found::Alike(place) => {
-                claims.push(change(place.clone(), old));
-                (vec![place], 0)
-            }
-        };
-        exchanged.push(match occurs {
-            Occurs::Once => Exchanged::Once,
-            Occurs::Everywhere => Exchanged::Everywhere {
-                places: places.len(),
-                alike,
-            },
-        });
-        changes.extend(places.into_iter().map(|place| change(place, new)));
-    }
-    check_length(&changes)?;
-    changes.sort_by_key(|change| change.place.start);
-    check_overlaps(&changes)?;
-
-    claims.sort_by_key(|claim| claim.place.start);
+    let Plan {
+        page,
+        changes,
+        claims,
+        exchanged,
+    } = Plan::of(page, pieces)?;
     let put_in = |changes: &[Change<'_>]| put_in(page.text.text(), changes);
     match first_wrong(&claims, |claims| is_same_page(&put_in(claims))) {
         Some(claim) => Err(page.unlike(&claim.place, claim.piece, claim.occurs)),

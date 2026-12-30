@@ -23,10 +23,12 @@ mod purge;
 mod read;
 mod relabel;
 mod trash;
+mod was;
 mod way;
 
 pub(crate) use announce::announce_changed;
 pub use copies::{CopiedFile, CopiedText, CopyPlan, CopySource};
+pub(crate) use edit::texts;
 pub use facts::PageFacts;
 pub(crate) use imported::{ImportedPlace, Landed, insert_import_root, insert_imported};
 pub use locate::{PageAccess, PagePlace};

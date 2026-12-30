@@ -157,10 +157,7 @@ mod tests {
         let write = schema(crate::WriteMarkdown::schema());
         let most = u64::try_from(WIRE_LIMITS.body_request_bytes).unwrap();
         assert_eq!(longest(&exchange["properties"]["new"]), Some(most));
-        assert_eq!(
-            longest(&write["oneOf"][0]["properties"]["markdown"]),
-            Some(most)
-        );
+        assert_eq!(longest(&write["properties"]["markdown"]), Some(most));
         // The request that makes a page is one of the usual size, which the server says to be 1 MiB.
         let new = schema(crate::NewPage::schema());
         assert_eq!(longest(&new["properties"]["markdown"]), Some(1 << 20));

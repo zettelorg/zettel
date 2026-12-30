@@ -31,6 +31,7 @@ after_page_id?: PageId,
  */
 position?: ListEnd, icon?: Icon, 
 /**
- * The text of the page, as Markdown. Left out, the page is empty.
+ * The text of the page, as Markdown. Left out, the page is empty. Do not repeat the title in it: a first heading that
+ * says the same is left out.
  */
 markdown?: string, };

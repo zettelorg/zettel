@@ -1,7 +1,9 @@
 //! Every change of the tree is made again when Postgres undoes it because of what others were doing.
 
 use anyhow::Result;
-use zettel_api::{AccessChangeConsent, NewPlace, PageEdit, PageMove, PageRestore, SubpageCopy};
+use zettel_api::{
+    AccessChangeConsent, IconOrNone, NewPlace, PageEdit, PageMove, PageRestore, SubpageCopy,
+};
 use zettel_test_support::TestDb;
 
 use super::support::{Stage, below, new};
@@ -41,8 +43,8 @@ async fn a_change_that_a_deadlock_undid_is_made_again() -> Result<()> {
     let made = new(NewPlace::last_in(below(pages.root)), "New")?;
     db.create_page(owner, &made).await?;
     tried("create").await?;
-    db.edit_page(owner, pages.child, &PageEdit::ClearIcon)
-        .await?;
+    let no_icon = PageEdit::of_icon(IconOrNone::NONE);
+    db.edit_page(owner, pages.child, &no_icon).await?;
     tried("edit").await?;
     let to = PageMove {
         place: NewPlace::first_in(pages.team.top()),

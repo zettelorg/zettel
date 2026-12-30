@@ -5,14 +5,15 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessLevel, Block, PageBody, PageId, PageVersion, WorkspaceId, WriteBody, WrittenBody,
+    AccessLevel, Block, BodyWrite, PageBody, PageId, PageVersion, WorkspaceId, WriteBody,
+    WrittenBody,
 };
 use zettel_doc::blocks::{KnownThreads, held};
 
 use super::incoming::PageText;
 use super::memory::{Claim, Size, Work, check_new};
 use super::stored::{self, Content};
-use super::writing::{Change, Expected, Wanted, Writing};
+use super::writing::{Change, Expected, Replaced, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
@@ -55,11 +56,12 @@ pub(crate) async fn get_page_blocks(
     Ok(Json(PageBody { version, blocks }))
 }
 
-/// Writes blocks at the end of a page, or in place of all that is there.
+/// Writes blocks at the end of a page or under a heading, or in place of all that is there.
 ///
 /// It answers once the change is stored. People who have the page open see it at once, and what they
-/// type meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`
-/// also for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its
+/// type meanwhile stays. What a `replace` takes away is kept as the version `undo_version_id`: restore it to undo that.
+/// `body_changed`: the page is not the version in `expected` any more. `bad_request`
+/// also for a block that can only be read, and for a `heading` that the page has not, or more than once. `page_trashed`: the page is in the trash. `page_damaged`: its
 /// content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
 /// get too large. `page_busy` (429): nothing was changed, and the same can be sent again.
 #[utoipa::path(
@@ -94,21 +96,34 @@ pub(crate) async fn write_page_blocks(
         text: write,
         turn,
     } = text;
-    let (WriteBody::Append { blocks } | WriteBody::Replace { blocks, .. }) = &write;
+    let write = BodyWrite::try_from(write)?;
+    let (BodyWrite::Append { blocks, .. } | BodyWrite::Replace { blocks, .. }) = &write;
     // They wait for the page to open, so they must not be much.
     check_new(&state, Work::Blocks.takes(Size::of_blocks(blocks)))?;
     let page = Writing::begin(&state, &scope, page_id).await?;
-    let at = match write {
-        WriteBody::Append { blocks } => page.append(blocks).await?.unread(),
-        WriteBody::Replace { blocks, expected } => {
-            let expected =
-                expected.map_or(Expected::Any, |read| Expected::Version(read.on(page_id)));
-            page.replace(expected, &WholePage(blocks)).await?.at
+    let on = |read: Option<PageVersion>| read.map(|read| read.on(page_id));
+    let (at, undo_version_id) = match write {
+        BodyWrite::Append {
+            blocks,
+            under,
+            expected,
+        } => {
+            let at = page.add(blocks, under, Expected::of(on(expected))).await?;
+            (at.unread(), None)
+        }
+        BodyWrite::Replace { blocks, expected } => {
+            let read = on(expected);
+            let change = WholePage(blocks);
+            let Replaced { at, kept, .. } = page.replace(Expected::of(read), &change).await?;
+            // Whoever has not said what they have read may have taken away what they do not know.
+            (if read.is_some() { at } else { at.unread() }, kept)
         }
     };
     drop(turn);
-    let version = PageVersion::of(page_id, at);
-    Ok(Json(WrittenBody { version }))
+    Ok(Json(WrittenBody {
+        version: PageVersion::of(page_id, at),
+        undo_version_id,
+    }))
 }
 
 /// These blocks, whatever was there.

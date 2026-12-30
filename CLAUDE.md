@@ -20,7 +20,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
   blocks and back), `markdown/` (`Rendered::parts` cuts a long text for a model), `media` (what a file is, by its bytes), `embeds` (which links are
-  shown in a frame, and the one list of their sites). A change to `schema::describe()` is a
+  shown in a frame, and the one list of their sites), `words/` (finding a heading, a quote or a piece by what it says). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
   `crates/search-eval` measures whether it finds the right page: tests only.
@@ -288,6 +288,11 @@ private `…_once` through `retry` (deadlocks). That one does, in this order:
 `Db::write(by)` is for accounts and sessions, outside any workspace. Only `LockedTx::join` adds a
 membership. Take locks in this order: the workspace, then `users`.
 
+**Whatever replaces something says what was there** (`was`), read in the same transaction and in the words of the request, so that it
+can be sent back as it is: `tree/edit.rs` for a title, an icon and other names, `tree/was.rs` for a place. For a program it is also
+in its line of `token_activity` (`note_old_page`, `note_old_place`), which shows it only to whoever can open the page still. A text
+that is replaced is a version of the page, and the answer names it (`undo_version_id`).
+
 **A change happens once** (`crates/db/src/once`). Whoever sends one names it with the header `Change-Key`, and the
 transaction stores that name before anything else, so a request that arrives twice changes nothing the second time and is
 told `already_done`. `Open::begin` asks every transaction in whose name it is (`By`): pass on the `Scope`, `SessionPrincipal` or
@@ -375,6 +380,8 @@ no refusal tells anybody of it.
    which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
+   An answer that says what was there before (`was`) says as well what the change made of it, as `expected_…`, and so does
+   the line of the token (`was_…` and `became_…` in `token_activity`): nothing is put back over what somebody has written since.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
    `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes

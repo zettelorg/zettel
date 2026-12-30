@@ -136,8 +136,8 @@ async fn an_image_is_uploaded_and_shown() -> Result<()> {
         .await?
         .done()?;
     assert_eq!(text_of(&scene, page).await?, shown);
-    let body = json!({ "mode": "append", "markdown": file["markdown"] });
-    let show = json!({ "page_id": page, "body": body });
+    let line = &file["markdown"];
+    let show = json!({ "page_id": page, "mode": "append", "markdown": line });
     scene.assistant.call("write_page", show).await?.done()?;
     let line = file["markdown"].as_str().context("no line")?;
     let shown = text_of(&scene, page).await?;

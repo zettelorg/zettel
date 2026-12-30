@@ -4,14 +4,15 @@
 //! another place, so nobody gets around its rules by a trip through the trash.
 
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovedPage, PageId, PageMove,
-    Position, ReadersChange,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovedPage, OldPlace, PageId,
+    PageMove, Position, ReadersChange,
 };
 
 use super::announce::announce_relisted;
 use super::order::position_in;
 use super::read::read_page;
 use super::relabel::{Goes, Relisted, relist};
+use super::was::place_of;
 use super::{Container, LivePage};
 use crate::access::{PageList, WhoReads, list_in, prune_invites_below};
 use crate::public::Publicity;
@@ -85,21 +86,28 @@ fn access_effect(list: PageList, destination: AccessListId) -> AccessEffect {
     }
 }
 
+/// What there is to say about a page that went to another place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Relocated {
+    /// Who reads it now and who did before, if it takes its access from another place then.
+    pub(super) readers: Option<ReadersChange>,
+    /// Where it was, if the caller can put it back there. See [`place_of`].
+    pub(super) was: Option<OldPlace>,
+}
+
 /// Puts `page` in another place, or in another order in the place where it is. It decides everything
 /// first: the caller has read `page` as somebody who may edit it, and here they need `edit` on the
 /// place as well. If the move changes who can read the page they need `full` on it, and to agree. So they do, with
 /// another yes, if a public link shows the page there and did not `before`.
 ///
 /// Every page below goes with it, also those that are in the trash or hidden from the caller.
-///
-/// If the page takes its access from another place then, the answer says who reads it now and who did before.
 pub(super) async fn relocate(
     tx: &mut WorkspaceTx,
     mut page: LivePage,
     to: &PageMove,
     before: Publicity,
-) -> Result<Option<ReadersChange>, DbError> {
-    page.belongs_to(tx)?;
+) -> Result<Relocated, DbError> {
+    let was = place_of(tx, &page).await?;
     let (place, order) = tx.place(to.place, AccessLevel::Edit).await?;
     refuse_a_circle(tx, &page, &place).await?;
     let effect = access_effect(page.list(), list_in(tx, &place).await?);
@@ -158,13 +166,14 @@ pub(super) async fn relocate(
     }
     tx.agree_to_publish(page.page_id(), before, page.level())
         .await?;
-    match readers {
-        None => Ok(None),
+    let readers = match readers {
+        None => None,
         Some(readers) => {
             let now = WhoReads::now(tx, page.page_id()).await?;
-            readers.until(&now, tx).await.map(Some)
+            Some(readers.until(&now, tx).await?)
         }
-    }
+    };
+    Ok(Relocated { readers, was })
 }
 
 /// Refuses a place that is the page itself or below it, which would cut the pages off from their space.
@@ -267,10 +276,10 @@ impl Db {
         let live = tx.live_page(page, AccessLevel::Edit).await?;
         note_old_place(&mut tx, live.space_id(), live.parent_id()).await?;
         let shown = tx.publicity(page).await?;
-        let readers = relocate(&mut tx, live, to, shown).await?;
+        let Relocated { readers, was } = relocate(&mut tx, live, to, shown).await?;
         let moved = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        Ok(MovedPage::new(moved, readers))
+        Ok(MovedPage::new(moved, readers, was))
     }
 }
 

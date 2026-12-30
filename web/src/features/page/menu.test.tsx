@@ -281,9 +281,7 @@ describe("what else a page is called", () => {
     });
     expect(await within(dialog).findByRole("listitem")).toHaveTextContent("Roadmap 2027");
     await user.type(within(dialog).getByRole("textbox", { name: "Other names" }), "Q3 plan{Enter}");
-    await waitFor(() =>
-      expect(sent).toEqual([{ edit: "set_other_names", names: ["Roadmap 2027", "Q3 plan"] }]),
-    );
+    await waitFor(() => expect(sent).toEqual([{ other_names: ["Roadmap 2027", "Q3 plan"] }]));
   });
 
   it("is offered to a reader only where there is something to read, and without a way to change it", async () => {

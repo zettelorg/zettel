@@ -9,6 +9,7 @@ use zettel_api::{
 use zettel_test_support::fixtures::{TagWorld, Tree};
 
 use super::support::{Stage, append, exchange, refused, replace};
+use crate::mcp::Told;
 use crate::support::Answer;
 
 fn names(path: &[PathStep]) -> Vec<&str> {
@@ -224,7 +225,7 @@ async fn another_name_in_the_text_is_another_version_of_its_parts() -> Result<()
     let link = format!("See [Budget](zettel:page/{})", named.0);
     stage.write(page, append(&link)).await?.json::<Value>()?;
     let before = part(&stage, page, 1).await?;
-    let rename = json!({ "edit": "set_title", "title": "Money" });
+    let rename = json!({ "title": "Money" });
     let renamed = stage.ask(stage.member(), Method::PATCH, (named, ""), rename);
     renamed.await?.json::<Value>()?;
     let after = part(&stage, page, 1).await?;
@@ -255,5 +256,46 @@ async fn an_ai_client_gets_the_first_part_by_itself() -> Result<()> {
     let last = json!({ "page_id": page, "part": first.parts });
     let last = assistant.call("read_page", last).await?.done()?;
     assert_eq!(last["version"], json!(first.version));
+    stage.close().await
+}
+
+/// The way that `read_page` tells a model to go: every part, and then the page as a whole without a version.
+#[tokio::test]
+async fn an_ai_client_reads_every_part_and_replaces_the_page() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = long(&stage).await?;
+    let before = stage.markdown(page).await?.markdown;
+    let a = &stage.world.a;
+    let token = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
+    let assistant = crate::mcp::Assistant::new(&stage.app, token);
+    let read = assistant.call("read_page", json!({ "page_id": page }));
+    let mut read = read.await?.done()?;
+    let mut text = read["markdown"].as_str().context("no text")?.to_owned();
+    let parts = read["parts"].as_u64().context("no number")?;
+    ensure!(parts > 2, "{parts} parts");
+    for part in 2..=parts {
+        let next = json!({ "page_id": page, "part": part, "expected": read["version"] });
+        read = assistant.call("read_page", next).await?.done()?;
+        text += read["markdown"].as_str().context("no text")?;
+    }
+    assert_eq!(text, before);
+
+    // The version of a part stands for that part, and the refusal says how it goes.
+    let mut all = json!({ "page_id": page, "mode": "replace", "markdown": "Short\n" });
+    all["expected"] = read["version"].clone();
+    let told = assistant.call("write_page", all.clone()).await?;
+    let says_how =
+        matches!(&told, Told::Refused(error) if error.to_string().contains("leave `expected` out"));
+    ensure!(says_how, "{told:?}");
+    assert_eq!(stage.markdown(page).await?.markdown, before);
+    all.as_object_mut()
+        .context("no arguments")?
+        .remove("expected");
+    let written = assistant.call("write_page", all).await?.done()?;
+    assert_eq!(stage.markdown(page).await?.markdown, "Short\n");
+    // And there is a way back to what was there.
+    let kept = json!({ "page_id": page, "version_id": written["undo_version_id"] });
+    assistant.call("restore_version", kept).await?.done()?;
+    assert_eq!(stage.markdown(page).await?.markdown, before);
     stage.close().await
 }

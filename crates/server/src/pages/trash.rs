@@ -124,7 +124,8 @@ pub(crate) async fn trash_several_pages(
 /// that. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
 /// `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
 /// `readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access
-/// from another place now, and says nothing about pages below that have lists of their own.
+/// from another place now, and says nothing about pages below that have lists of their own. `was` is where it was, if it
+/// goes to another place.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/restore",

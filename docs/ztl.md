@@ -113,7 +113,7 @@ ztl pages list-tree --all
 ztl pages create --title "Soup" --space-id <SPACE>
 
 # 3. Another title
-ztl pages change <PAGE> --edit set_title --title "Tomato soup"
+ztl pages change <PAGE> --title "Tomato soup" --icon 🍅
 
 # 4. Below another page. You are asked if other people could then read it.
 ztl pages move <PAGE> --parent-page-id <PAGE> --position first

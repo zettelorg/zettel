@@ -74,12 +74,12 @@ async fn a_page_says_who_edited_it_last_and_through_what() -> Result<()> {
     .await?;
 
     // A new title is an edit as well, and an icon is none.
-    let title = json!({ "edit": "set_title", "title": "Shopping" });
+    let title = json!({ "title": "Shopping" });
     let titled = stage.ask(&a.owner, Method::PATCH, (page, ""), title);
     let titled: Page = titled.await?.json()?;
     let last = titled.node.edited_by.context("nobody")?;
     assert_eq!((last.person.user_id, &last.through), (a.owner.id, &None));
-    let icon = json!({ "edit": "set_icon", "icon": "\u{1f95a}" });
+    let icon = json!({ "icon": "\u{1f95a}" });
     let changed = stage.ask(&a.member, Method::PATCH, (page, ""), icon);
     let changed: Page = changed.await?.json()?;
     assert_eq!(changed.node.edited_by, Some(last));

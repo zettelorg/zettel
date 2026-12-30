@@ -5,32 +5,39 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    ApiErrorCode, MarkdownVersion, PageId, WorkspaceId, WriteMarkdown, WrittenMarkdown,
+    ApiErrorCode, ExchangedPiece, MarkdownVersion, MarkdownWrite, PageId, WorkspaceId,
+    WriteMarkdown, WrittenMarkdown,
 };
 use zettel_db::Scope;
 use zettel_doc::blocks::KnownThreads;
 use zettel_doc::markdown::{
-    Exchange, Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rewrite, RewriteError,
-    Rewritten, parse, rewrite, weigh_markdown,
+    Exchange, Exchanged, Losses, NamesFingerprint, Occurs, ParseError, Parsed, RenderError,
+    Rewrite, RewriteError, Rewritten, count_places, parse, rewrite, weigh_markdown,
 };
+use zettel_doc::words::{Likeness, NotOne};
 
 use super::incoming::PageText;
-use super::memory::{Claim, check_new, claim, whose};
+use super::memory::{Claim, check_new, claim, is_too_much, whose};
 use super::names::NameBook;
-use super::refused::{BODY_CHANGED, NOT_ALL_READ, TOO_LARGE};
+use super::refused::{BODY_CHANGED, NOT_ALL_READ, TOO_LARGE, TOO_MANY_PLACES_AT_ONCE};
 use super::stored::Content;
 use super::writing::{Change, Expected, Replaced, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::error::Refusals;
 use crate::{ApiError, AppState, Lane};
 
-/// Writes Markdown at the end of a page, in place of all that is there, or in place of single pieces.
+/// Writes Markdown at the end of a page or under a heading, in place of all that is there, or in place of single pieces.
 ///
-/// It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its
-/// colours and comments. People who have the page open see it at once, and what they type meanwhile stays.
+/// `append` adds `markdown`, `replace` makes it all there is, and `exchange` puts the `new` of each of the `pieces` where
+/// its `old` is: prefer that for a small change. It answers once the change is stored. Only blocks that differ are
+/// changed, and the rest keeps its colours and comments. People who have the page open see it at once, and what they
+/// type meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an
+/// `exchange`. An `append` is undone by exchanging the new text for `""`; if the page had the same text before, name some of
+/// the text around the new one with it.
 /// `body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does
 /// not stand for all of the text. `bad_request`
-/// also for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.
+/// also for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the
+/// message quotes what the page has. `page_trashed`: the page is in the trash.
 /// `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
 /// or the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.
 #[utoipa::path(
@@ -66,33 +73,39 @@ pub(crate) async fn write_page(
         text: write,
         turn: _turn,
     } = text;
+    let write = MarkdownWrite::try_from(write)?;
     let page = Writing::begin(&state, &scope, page_id).await?;
     match write {
-        WriteMarkdown::Append { markdown } => append(&state, &page, markdown).await,
-        WriteMarkdown::Replace { markdown, expected } => {
+        MarkdownWrite::Append {
+            markdown,
+            under,
+            expected,
+        } => {
+            let Parsed { blocks, lost } = parsed(&state, &scope, markdown).await?;
+            let expected = expected_of(&page, expected);
+            let version = page.version(page.add(blocks, under, expected).await?);
+            Ok(Json(WrittenMarkdown {
+                version: MarkdownVersion::unread(version),
+                undo_version_id: None,
+                lost: lost.into_iter().collect(),
+                pieces: Vec::new(),
+            }))
+        }
+        MarkdownWrite::Replace { markdown, expected } => {
             if expected.is_some_and(|read| !read.is_whole()) {
                 return Err(NOT_ALL_READ.into());
             }
             rewrite_page(&state, &page, Text::Whole(markdown), expected).await
         }
-        WriteMarkdown::Exchange { pieces, expected } => {
+        MarkdownWrite::Exchange { pieces, expected } => {
             let pieces = pieces.into_iter().map(Exchange::from).collect();
-            rewrite_page(&state, &page, Text::Pieces(pieces), Some(expected)).await
+            rewrite_page(&state, &page, Text::Pieces(pieces), expected).await
         }
     }
 }
 
-async fn append(
-    state: &AppState,
-    page: &Writing<'_>,
-    markdown: String,
-) -> Result<Json<WrittenMarkdown>, AppError> {
-    let Parsed { blocks, lost } = parsed(state, page.scope(), markdown).await?;
-    let version = page.version(page.append(blocks).await?);
-    Ok(Json(WrittenMarkdown {
-        version: MarkdownVersion::unread(version),
-        lost: lost.into_iter().collect(),
-    }))
+fn expected_of(page: &Writing<'_>, read: Option<MarkdownVersion>) -> Expected {
+    Expected::of(read.map(|read| read.body().on(page.id())))
 }
 
 /// New Markdown as blocks. The memory for reading it is given back: what comes next asks again, by what the text has
@@ -130,10 +143,57 @@ enum Text {
 }
 
 impl Text {
-    fn new_bytes(&self) -> usize {
+    /// The memory that it takes to read what the page becomes, beside what it takes to read the page. `counted` says in how
+    /// many places each piece is. One that nobody has counted is in one.
+    fn takes(&self, counted: &[Exchanged]) -> usize {
+        let places = counted.iter().map(|piece| piece.places());
+        let places = places.chain(std::iter::repeat(1));
+        let of = |(piece, places): (&Exchange, usize)| {
+            let new = weigh_markdown(&piece.new);
+            // The first place counts for itself, and each other one for what the new text has more than the old one.
+            let more = new.saturating_sub(weigh_markdown(&piece.old));
+            new.saturating_add(more.saturating_mul(places.saturating_sub(1)))
+        };
+        match self {
+            Self::Whole(markdown) => weigh_markdown(markdown),
+            Self::Pieces(pieces) => {
+                let pieces = pieces.iter().zip(places).map(of);
+                pieces.fold(0, usize::saturating_add)
+            }
+        }
+    }
+
+    /// The pieces, if the page alone says in how many places they are.
+    fn to_count(&self) -> Option<&[Exchange]> {
+        match self {
+            Self::Whole(_) => None,
+            Self::Pieces(pieces) => {
+                let is_everywhere = |piece: &Exchange| piece.occurs == Occurs::Everywhere;
+                pieces.iter().any(is_everywhere).then_some(pieces)
+            }
+        }
+    }
+
+    /// Whether this piece, counted from 1, is only taken away.
+    fn only_takes_away(&self, piece: usize) -> bool {
+        match self {
+            Self::Whole(_) => false,
+            Self::Pieces(pieces) => {
+                let piece = piece.checked_sub(1).and_then(|at| pieces.get(at));
+                piece.is_some_and(|piece| piece.new.is_empty())
+            }
+        }
+    }
+
+    /// How much of it is new on the page: `exchanged` says in how many places each piece is.
+    fn new_bytes(&self, exchanged: &[Exchanged]) -> usize {
         match self {
             Self::Whole(markdown) => markdown.len(),
-            Self::Pieces(pieces) => pieces.iter().map(|piece| piece.new.len()).sum(),
+            Self::Pieces(pieces) => {
+                let done = pieces.iter().zip(exchanged);
+                done.map(|(piece, done)| piece.new.len() * done.places())
+                    .sum()
+            }
         }
     }
 
@@ -157,9 +217,10 @@ struct Rewriting<'a> {
 /// What the answer says.
 #[derive(Debug)]
 struct Note {
-    /// `None`: a name in the text is not the one that the author has read.
+    /// `None`: the author has not read all of the page as it was, or has not said so.
     names: Option<NamesFingerprint>,
     lost: Losses,
+    exchanged: Vec<Exchanged>,
 }
 
 async fn rewrite_page(
@@ -168,35 +229,67 @@ async fn rewrite_page(
     text: Text,
     read: Option<MarkdownVersion>,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
-    let expected = read.map_or(Expected::Any, |read| {
-        Expected::Version(read.body().on(page.id()))
-    });
+    let expected = expected_of(page, read);
     let change = Rewriting {
         state,
         scope: page.scope(),
         text: Arc::new(text),
         read,
     };
-    let Replaced { at, note, .. } = page.replace(expected, &change).await?;
-    let Note { names, lost } = note;
+    let Replaced { at, kept, note } = page.replace(expected, &change).await?;
+    let Note {
+        names,
+        lost,
+        exchanged,
+    } = note;
     let version = page.version(at);
     Ok(Json(WrittenMarkdown {
         version: match names {
             Some(names) => MarkdownVersion::new(version, names.to_bytes()),
             None => MarkdownVersion::unread(version),
         },
+        undo_version_id: kept,
         lost: lost.into_iter().collect(),
+        pieces: exchanged.into_iter().map(counted).collect(),
     }))
+}
+
+/// More of them than a number can say are as many as it can.
+fn counted(piece: Exchanged) -> ExchangedPiece {
+    let count = |places: usize| u32::try_from(places).unwrap_or(u32::MAX);
+    ExchangedPiece {
+        changed: count(piece.places()),
+        alike: count(piece.alike()),
+    }
 }
 
 impl Change for Rewriting<'_> {
     type Note = Note;
 
     fn takes(&self) -> usize {
-        match &*self.text {
-            Text::Whole(markdown) => weigh_markdown(markdown),
-            Text::Pieces(pieces) => pieces.iter().map(|it| weigh_markdown(&it.new)).sum(),
+        self.text.takes(&[])
+    }
+
+    /// Only the page says how often a piece with `all` is there. So its places are counted before anything is made of
+    /// them.
+    async fn takes_on(&self, current: &Arc<Content>, claim: &Claim) -> Result<usize, AppError> {
+        if self.text.to_count().is_none() {
+            return Ok(self.takes());
         }
+        let mut book = NameBook::new(self.state.db(), self.scope);
+        book.learn(&current.blocks).await?;
+        let (have, names) = (Arc::clone(current), book.names().clone());
+        let (text, claim) = (Arc::clone(&self.text), claim.clone());
+        let counted = self.state.cpu().run(Lane::Interactive, move || {
+            let _claim = claim;
+            count_places(&have.blocks, &names, text.to_count().unwrap_or_default())
+        });
+        let counted = counted.await?.map_err(|why| self.refusal(why))?;
+        let takes = self.text.takes(&counted);
+        if is_too_much(self.state, takes) {
+            return Err(TOO_MANY_PLACES_AT_ONCE.into());
+        }
+        Ok(takes)
     }
 
     async fn make(
@@ -208,19 +301,24 @@ impl Change for Rewriting<'_> {
         let mut book = NameBook::new(self.state.db(), self.scope);
         book.learn(&current.blocks).await?;
         let today = book.names().fingerprint(&current.blocks);
-        let knows_names = (self.read).is_none_or(|read| read.knows(today.to_bytes()));
+        let knows_all = (self.read).is_some_and(|read| read.knows(today.to_bytes()));
         match *self.text {
-            Text::Whole(_) if !knows_names => return Err(BODY_CHANGED.into()),
+            Text::Whole(_) if self.read.is_some() && !knows_all => return Err(BODY_CHANGED.into()),
             // Pieces are looked for in the text with the names of today.
             Text::Whole(_) | Text::Pieces(_) => {}
         }
-        let Rewritten { blocks, lost, .. } = self.rewritten(current, &mut book, claim).await?;
+        let Rewritten {
+            blocks,
+            lost,
+            exchanged,
+        } = self.rewritten(current, &mut book, claim).await?;
+        let new_bytes = self.text.new_bytes(&exchanged);
         let names = book.names().fingerprint(&blocks);
         let note = Note {
-            names: knows_names.then_some(names),
+            names: knows_all.then_some(names),
             lost,
+            exchanged,
         };
-        let new_bytes = self.text.new_bytes();
         Ok((Wanted { blocks, new_bytes }, note))
     }
 }
@@ -240,11 +338,41 @@ impl Rewriting<'_> {
                 let _claim = claim;
                 rewrite(&have.blocks, &names, text.as_rewrite())
             });
-            let rewritten = rewritten.await?.map_err(not_rewritten)?;
+            let rewritten = rewritten.await?.map_err(|why| self.refusal(why))?;
             // The new text can name what the old one did not.
             if !book.learn(&rewritten.blocks).await? {
                 return Ok(rewritten);
             }
+        }
+    }
+
+    fn refusal(&self, error: RewriteError) -> AppError {
+        let wrong = |message: String| AppError::BadRequest {
+            message,
+            field: Some("pieces".to_owned()),
+        };
+        match error {
+            // Whoever takes a text away may mean the one that they have added, and not those that were there before.
+            RewriteError::NotOne {
+                piece,
+                why:
+                    NotOne::Several {
+                        how: Likeness::Exact,
+                        ..
+                    },
+            } if !self.text.only_takes_away(piece) => wrong(format!(
+                "{error}\nTo change it in every place, say `all` for this piece"
+            )),
+            RewriteError::NotOne { .. }
+            | RewriteError::Unlike { .. }
+            | RewriteError::OtherEnds { .. }
+            | RewriteError::Cut { .. }
+            | RewriteError::TooManyPlaces { .. }
+            | RewriteError::TooManyPieces { .. }
+            | RewriteError::Overlap { .. } => wrong(error.to_string()),
+            RewriteError::Parse(error) => unreadable(&error),
+            RewriteError::Render(error) => no_markdown(error),
+            RewriteError::Unequal { .. } => AppError::Internal(error.into()),
         }
     }
 }
@@ -266,20 +394,6 @@ fn unreadable(error: &ParseError) -> AppError {
     }
 }
 
-fn not_rewritten(error: RewriteError) -> AppError {
-    match error {
-        RewriteError::NotOne { .. }
-        | RewriteError::Unlike { .. }
-        | RewriteError::OtherEnds { .. }
-        | RewriteError::Cut { .. }
-        | RewriteError::TooManyPlaces { .. }
-        | RewriteError::TooManyPieces { .. }
-        | RewriteError::Overlap { .. } => AppError::BadRequest {
-            message: error.to_string(),
-            field: Some("pieces".to_owned()),
-        },
-        RewriteError::Parse(error) => unreadable(&error),
-        RewriteError::Render(error) => no_markdown(error),
-        RewriteError::Unequal { .. } => AppError::Internal(error.into()),
-    }
-}
+#[cfg(test)]
+#[path = "markdown_tests.rs"]
+mod tests;
