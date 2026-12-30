@@ -1,9 +1,10 @@
 //! Holds the arguments of a call to the definition of the tool, at every depth.
 //!
-//! A route passes over a field that it does not know, so a model that writes one wrong would never hear of it. Here
-//! such a call is refused, and so is a text that is longer than it can be.
+//! Which names there are is asked where the server asks it for every request (`zettel_ops::unknown_name`). What is only
+//! here is how much a call may bring: a text or a list has an end, also where the document names none.
 
 use serde_json::{Map, Value};
+use zettel_ops::unknown_name;
 
 use crate::failure::Failure;
 
@@ -14,28 +15,30 @@ const TEXT: usize = 1000;
 /// The longest list.
 const ITEMS: usize = 200;
 
-/// How much of a wrong name comes back in the message.
-const NAME: usize = 60;
-
 /// Whether `arguments` are what `definition`, the schema of a tool, says.
 pub(crate) fn check(definition: &Map<String, Value>, arguments: &Value) -> Result<(), Failure> {
     let defs = definition.get("$defs");
     let root = Value::Object(definition.clone());
+    if let Some(unknown) = unknown_name(&root, arguments) {
+        return Err(Failure::bad_request(unknown.to_string(), unknown.field()));
+    }
     Checking { defs }.value(&root, arguments, &Path::Root)
 }
 
-/// Where a value is, for the message: `parent.page_id`.
+/// Where a value is, for the message: `blocks[2].kind`.
 enum Path<'a> {
     Root,
     In(&'a Path<'a>, &'a str),
+    Item(&'a Path<'a>, usize),
 }
 
 impl Path<'_> {
     fn text(&self) -> String {
         match self {
             Self::Root => String::new(),
-            Self::In(Self::Root, name) => cut(name),
-            Self::In(above, name) => format!("{}.{}", above.text(), cut(name)),
+            Self::In(Self::Root, name) => (*name).to_owned(),
+            Self::In(above, name) => format!("{}.{name}", above.text()),
+            Self::Item(above, index) => format!("{}[{index}]", above.text()),
         }
     }
 
@@ -43,10 +46,6 @@ impl Path<'_> {
         let path = self.text();
         Failure::bad_request(format!("`{path}` {why}"), &path)
     }
-}
-
-fn cut(name: &str) -> String {
-    name.chars().take(NAME).collect()
 }
 
 struct Checking<'a> {
@@ -95,7 +94,7 @@ impl Checking<'_> {
             return Err(path.refuse(&format!("has at most {ITEMS} items")));
         }
         for (n, item) in items.iter().enumerate() {
-            self.value(schema, item, &Path::In(path, &n.to_string()))?;
+            self.value(schema, item, &Path::Item(path, n))?;
         }
         Ok(())
     }
@@ -111,7 +110,8 @@ impl Checking<'_> {
         for (name, value) in fields {
             let path = Path::In(path, name);
             let field = schema["properties"].get(name);
-            let field = field.ok_or_else(|| path.refuse("is not known here"))?;
+            // Of a variant that is only tried: a name that nothing here has was refused before.
+            let field = field.ok_or_else(|| path.refuse("belongs to something else"))?;
             // Many programs send what they leave out as `null`.
             if !value.is_null() || required.clone().any(|it| it == name) {
                 self.value(field, value, &path)?;
@@ -260,11 +260,11 @@ mod tests {
             (json!({ "place": space, "icon": 1 }), Some("icon")),
             (
                 json!({ "place": space, "ids": ["a", { "b": 1 }] }),
-                Some("ids.1"),
+                Some("ids[1]"),
             ),
             (
                 json!({ "place": space, "ids": ["a", "abcd"] }),
-                Some("ids.1"),
+                Some("ids[1]"),
             ),
             (
                 json!({ "place": space, "ids": vec!["a"; ITEMS + 1] }),
@@ -280,7 +280,5 @@ mod tests {
             let found = field_of(&schema, &value).err();
             assert_eq!(found.as_deref(), expected, "{value}");
         }
-        let long = json!({ "place": space, ("n".repeat(9000)): 1 });
-        assert_eq!(field_of(&schema, &long), Err("n".repeat(NAME)));
     }
 }

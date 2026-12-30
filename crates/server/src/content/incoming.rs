@@ -29,7 +29,7 @@ use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::http::lines::Turn;
 use crate::http::speed::{Patience, Speed};
-use crate::http::{BODY_LIMIT, PathParams, is_json, parse, weigh_request};
+use crate::http::{BODY_LIMIT, Documented, PathParams, is_json, weigh_request};
 use crate::pages::PagePath;
 use crate::{AppState, Lane};
 
@@ -88,7 +88,8 @@ impl<T: DeserializeOwned + Send + 'static> FromRequest<AppState> for PageText<T>
             Some(incoming) => incoming,
             None => receive(state, scope.user_id(), &parts.headers, body).await?,
         };
-        let text = read(state, &scope, bytes).await?;
+        let documented = Documented::of(&parts.method, &parts.extensions)?;
+        let text = read(state, &scope, bytes, documented).await?;
         Ok(Self {
             scope,
             page_id,
@@ -143,10 +144,11 @@ async fn read<T: DeserializeOwned + Send + 'static>(
     state: &AppState,
     scope: &Scope,
     bytes: Bytes,
+    documented: Documented,
 ) -> Result<T, AppError> {
     if bytes.len() <= QUICK {
         let _claim = claim(state, whose(scope), weigh_request(&bytes)).await?;
-        return parse(&bytes);
+        return documented.read(&bytes);
     }
     let weigh = move || (weigh_request(&bytes), bytes);
     let (takes, bytes) = state.cpu().run(Lane::Interactive, weigh).await?;
@@ -154,7 +156,7 @@ async fn read<T: DeserializeOwned + Send + 'static>(
     let claim = claim(state, whose(scope), takes).await?;
     let read = state.cpu().run(Lane::Interactive, move || {
         let _claim = claim;
-        parse(&bytes)
+        documented.read(&bytes)
     });
     read.await?
 }

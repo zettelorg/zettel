@@ -228,6 +228,8 @@ fn collect(schemas: &Schemas, schema: &SchemaRef, within: &Within<'_>, all: &mut
         return;
     };
     let tag = fields.tag.take();
+    // An older `ztl` said it that way.
+    fields.all.retain(|field| !field.is_deprecated);
     fields.all.sort_by_key(|field| {
         (
             Some(&field.name) != tag.as_ref(),
