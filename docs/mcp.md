@@ -114,8 +114,14 @@ A long list comes in parts of about 40,000 characters, and each says how to get 
 `search_pages` gives up to 20 pages at a time, or fewer with `limit`, and of each only what it takes to choose one: the
 title, where it is, a piece of its text, when it was edited and its address. `get_page` and `read_page` have the rest.
 
-**A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
-together or not at all.
+**A new page can have its text and its tags from the start**: `create_page` takes them as `markdown` and `tags`, and stores
+the page with both or not at all.
+
+**Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do it
+to all of these pages or to none. If one cannot be changed, the answer says which one and why. A page that is below
+another one in the list goes along with that and stays in it. Tags go by their names: a name that differs from one that
+is there only in case or accents is that one, and any other makes a new tag. A guest, and a token for one space, can use
+only the tags that they see.
 
 **Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
 out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
@@ -128,8 +134,8 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 
 - `run_read_tool` only reads, so you can allow it for good without allowing anything else.
 - `run_tool` runs every tool that the token may use, also those that share or delete for good.
-- `move_page` and `restore_page` also put a page where other people can read it. That takes a token with the scope
-  `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
+- `move_pages` and `restore_pages`, and the same for one page, also put a page where other people can read it. That takes a
+  token with the scope `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
   moved then. Where a public link would show the page, only you can agree to that, in Zettel.
 
 A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
@@ -154,6 +160,7 @@ or was not allowed to read, is not in the list. The API has it as
 | Copied a page                  | put the copy in the trash: the list names the copy, not the original    |
 | Put a page in the trash        | restore it, as long as nobody has deleted it for good                   |
 | Put several pages in the trash | restore them there: the list says that it was done, and not which       |
+| Moved or tagged several pages  | the assistant was told how each was before: the list does not say which |
 | Moved a page                   | the list says where it was; its position among its siblings is not kept |
 | **Changed a title or an icon** | **not at all: the old one is not kept**                                 |
 | Shared or restricted a page    | in the share dialog. Whoever has read it meanwhile has read it          |

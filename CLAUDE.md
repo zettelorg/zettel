@@ -285,6 +285,11 @@ private `…_once` through `retry` (deadlocks). That one does, in this order:
 `Db::write(by)` is for accounts and sessions, outside any workspace. Only `LockedTx::join` adds a
 membership. Take locks in this order: the workspace, then `users`.
 
+**A change of several things says which one it refuses**: `Refusal::about` (`crates/db/src/one_of_several.rs`) names the page or
+the tag, and the answer has the field that it is in. The change of one page is the same code with one page in it, and its
+caller takes the name off with `about_the_only_one`. Which of several pages go along with another one is asked in one place,
+`Nesting` in `crates/db/src/tree/several.rs`.
+
 **A change happens once** (`crates/db/src/once`). Whoever sends one names it with the header `Change-Key`, and the
 transaction stores that name before anything else, so a request that arrives twice changes nothing the second time and is
 told `already_done`. `Open::begin` asks every transaction in whose name it is (`By`): pass on the `Scope`, `SessionPrincipal` or
