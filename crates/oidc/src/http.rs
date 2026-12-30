@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use reqwest::{RequestBuilder, StatusCode, redirect, retry};
+use reqwest::{RequestBuilder, Response, StatusCode, redirect, retry};
 use url::Url;
 use zettel_tls::use_ring;
 
@@ -61,7 +61,13 @@ async fn read(
     request: RequestBuilder,
     check: fn(StatusCode) -> Result<(), Error>,
 ) -> Result<Answer, Error> {
-    let mut response = request.send().await?;
+    answer(request.send().await?, check).await
+}
+
+async fn answer(
+    mut response: Response,
+    check: fn(StatusCode) -> Result<(), Error>,
+) -> Result<Answer, Error> {
     let status = response.status();
     check(status)?;
     let mut body = Vec::new();
@@ -72,6 +78,28 @@ async fn read(
         body.extend_from_slice(&chunk);
     }
     Ok(Answer { status, body })
+}
+
+/// Why there is no answer to a request.
+pub(crate) enum Unsent {
+    /// There was no connection for it, so the provider got nothing.
+    NotSent(Error),
+    /// It may have got all of it.
+    Sent(Error),
+}
+
+/// As [`send`], for a request that does something at the provider which can be done one time only.
+pub(crate) async fn send_once(request: RequestBuilder) -> Result<Answer, Unsent> {
+    let response = request.send().await.map_err(|error| {
+        let nothing_was_sent = error.is_connect() || error.is_builder();
+        let error = Error::from(error);
+        if nothing_was_sent {
+            Unsent::NotSent(error)
+        } else {
+            Unsent::Sent(error)
+        }
+    })?;
+    answer(response, check_reply).await.map_err(Unsent::Sent)
 }
 
 /// Asks for something that the provider may refuse, which is for the caller to read. Redirects and

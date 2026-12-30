@@ -4,6 +4,7 @@ mod answers;
 mod chance;
 mod copies;
 mod logouts;
+mod overlaps;
 mod people;
 mod refusals;
 mod turns;
@@ -165,7 +166,7 @@ impl Watched {
     async fn can_be_known_to_be_gone(&self) -> Result<BTreeSet<String>> {
         let sql = "SELECT u.display_name FROM sso_refresh_tokens t
                      JOIN identities i USING (issuer, subject) JOIN users u ON u.id = i.user_id
-                    WHERE t.refused_at IS NOT NULL AND NOT t.maybe_used
+                    WHERE t.refused_at IS NOT NULL AND t.doubted_at IS NULL
                       AND EXISTS (SELECT 1 FROM sso_refresh_tokens w
                                    WHERE w.refused_at IS NULL AND w.signed_in_at < t.began_at
                                      AND (t.last_refused_at - t.given_at <= interval '1 hour'
@@ -211,6 +212,7 @@ async fn passes(test: &TestDb, time: &str, subject: &str) -> Result<()> {
                       asked_at = asked_at - $1::text::interval, refused_at = refused_at - $1::text::interval,
                       last_refused_at = last_refused_at - $1::text::interval,
                       logged_out_at = logged_out_at - $1::text::interval,
+                      doubted_at = doubted_at - $1::text::interval, called_at = called_at - $1::text::interval,
                       next_at = next_at - $1::text::interval
                 WHERE $2 = '' OR subject = $2";
     test.run(sql, &[time, subject]).await?;

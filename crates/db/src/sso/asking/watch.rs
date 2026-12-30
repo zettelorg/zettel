@@ -63,7 +63,7 @@ impl Db {
             Some(it) if it.is_unbroken => None,
             Some(_) => Some(
                 "UPDATE sso_refresh_tokens
-                    SET maybe_used = TRUE, refused_at = NULL, last_refused_at = NULL, logged_out_at = NULL",
+                    SET doubted_at = now(), refused_at = NULL, last_refused_at = NULL, logged_out_at = NULL",
             ),
         };
         if let Some(sql) = doubt {

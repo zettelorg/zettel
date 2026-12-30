@@ -83,6 +83,7 @@ impl Asking {
                           asked_at = asked_at - $1::text::interval, refused_at = refused_at - $1::text::interval,
                           last_refused_at = last_refused_at - $1::text::interval,
                           logged_out_at = logged_out_at - $1::text::interval,
+                          doubted_at = doubted_at - $1::text::interval, called_at = called_at - $1::text::interval,
                           next_at = next_at - $1::text::interval";
         self.0.db.run(sql, &[time]).await?;
         let stop = CancellationToken::new();

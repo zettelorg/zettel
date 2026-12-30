@@ -167,6 +167,23 @@ async fn a_provider_that_is_away_gets_no_token() -> Result<()> {
     Ok(())
 }
 
+/// It was there a moment ago, so nobody asks whether it is. Now nothing answers where the token goes, and it never left.
+#[tokio::test]
+async fn a_token_that_found_no_connection_was_not_used() -> Result<()> {
+    let mut asked = Asked::new().await?;
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let address = json!(format!("http://{nobody}/token"));
+    let provider = &asked.rig.provider;
+    provider.misbehave(Misbehaviour::Discovery("token_endpoint", address));
+    asked.rig.client = client_asking(provider, OFFLINE)?;
+    let error = asked.ask().await.err().context("accepted")?;
+    assert!(
+        matches!(&error, Unrefreshed::NotAsked(Error::Unavailable(_))),
+        "{error}"
+    );
+    Ok(())
+}
+
 /// One that was not asked for ends with the session at the provider. Its end would say nothing about the person.
 #[tokio::test]
 async fn a_token_that_nobody_asked_for_is_not_kept() -> Result<()> {

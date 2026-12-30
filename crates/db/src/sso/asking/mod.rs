@@ -28,16 +28,16 @@
 //!   for the only one there is. It needs a session at the provider, which somebody may no longer have.
 //!
 //! All of it within ten minutes, or it begins anew with the next refusal. A token that may have been used before says
-//! nothing (`maybe_used`), and is given up when it is refused: nothing happens to the person.
+//! nothing (`doubted_at`), and is given up when it is refused: nothing happens to the person.
 //!
 //! **There may be more than one copy of a token,** because a used one is worth nothing, and may end the others:
 //!
 //! | Copies | What keeps them from doing harm |
 //! | --- | --- |
-//! | a server never heard the answer, or was gone before it stored it | whoever asks next marks the token `maybe_used` |
-//! | an answer waits for the database to be there | nobody else is asked about by this server meanwhile, and an answer that comes after a later question marks what it brings (`question`) |
+//! | a server never heard the answer, or was gone before it stored it | whoever asks next has the token in doubt (`doubted_at`) |
+//! | an answer waits for the database to be there | nobody else is asked about by this server meanwhile, and an answer that was overtaken by a later question brings a token in doubt (`note.rs`) |
 //! | a backup was put back, or is looked into, made by a dump | the tables are others. It has no tokens any more, and asks about nobody before they sign in there (`watch.rs`) |
-//! | a disk was put back, or the database to a point in time, or a failover lost the last moment | there is a gap in the watch, or another timeline, and all tokens are `maybe_used` |
+//! | a disk was put back, or the database to a point in time, or a failover lost the last moment | there is a gap in the watch, or another timeline, and all tokens are in doubt |
 //! | a copy of the disk that runs beside the real one | nobody can see it. `docs/backup.md` says to start it without the key |
 //! | two servers at an update | only one has the lock of the server, and each question is claimed in the database |
 //!
@@ -53,6 +53,8 @@
 //! What cannot be found out keeps the person in: they are listed for admins as somebody who is not asked about, until
 //! the provider knows them again or they sign in.
 //!
+//! **What an answer may overwrite,** when others have written while it was under way, is in `note.rs`.
+//!
 //! **What can meet whom.** An account is enabled, suspended or disabled by an admin. In each of the three:
 //!
 //! | What happens | enabled | suspended | disabled by an admin |
@@ -67,7 +69,7 @@
 //! | a reset link is used | the connection and the token go | the same, so it counts as disabled by an admin | the connection and the token go |
 //! | they disconnect | the connection and the token go | they cannot | they cannot |
 //! | the keeper of a link loses the page | it ends | it ends (`public/ends.rs`) | it has ended |
-//! | a server starts again | whoever was being asked about is asked again after [`LEASE`], and `maybe_used` | the same | nothing |
+//! | a server starts again | whoever was being asked about is asked again after [`LEASE`], with the token in doubt | the same | nothing |
 //! | a backup is put back | see the copies above | the same: without a token only a sign-in or an admin brings them back | nothing |
 //! | the provider begins anew, or is another one | refused until they sign in; the tokens of another one are deleted | the same | nothing |
 //!
@@ -76,6 +78,7 @@
 
 mod answer;
 mod due;
+mod note;
 mod overview;
 mod refusal;
 mod turn_away;
@@ -199,8 +202,8 @@ pub(super) async fn keep_token(
          ON CONFLICT (issuer, subject) DO UPDATE
             SET id = excluded.id, sealed = excluded.sealed, signed_in_at = now(),
                 began_at = CASE WHEN $5::timestamptz IS NULL THEN t.began_at ELSE excluded.began_at END,
-                given_at = now(), accepted_at = NULL, accepted_age = NULL, asked_at = NULL, maybe_used = FALSE, refused_at = NULL, last_refused_at = NULL,
-                logged_out_at = NULL, next_at = NULL",
+                given_at = now(), accepted_at = NULL, accepted_age = NULL, asked_at = NULL, question = NULL, doubted_at = NULL, refused_at = NULL,
+                last_refused_at = NULL, logged_out_at = NULL, called_at = NULL, next_at = NULL",
     )
     .bind(person.issuer)
     .bind(person.subject)
@@ -215,12 +218,12 @@ pub(super) async fn keep_token(
 /// Somebody else has a better word about the person than a refusal of the token that is there: they have signed in at the
 /// provider since, or an admin of the server has enabled their account. The provider is asked with it at once. If it
 /// takes it, all is as ever. If not, the token is given up and nothing happens to the person, as with one that may
-/// have been used before (`maybe_used`). An answer that is under way comes too late.
+/// have been used before (`doubted_at`). An answer that is under way is about the time before, and brings only its token.
 pub(crate) async fn distrust_token(conn: &mut PgConnection, user: UserId) -> Result<(), DbError> {
     sqlx::query(
         "UPDATE sso_refresh_tokens t
-            SET id = gen_random_uuid(), maybe_used = TRUE, refused_at = NULL, last_refused_at = NULL,
-                logged_out_at = NULL, next_at = now()
+            SET doubted_at = now(), refused_at = NULL, last_refused_at = NULL, logged_out_at = NULL,
+                called_at = now(), next_at = now()
            FROM identities i WHERE i.issuer = t.issuer AND i.subject = t.subject AND i.user_id = $1",
     )
     .bind(user.0)
@@ -243,7 +246,8 @@ pub(super) async fn heard_of_a_logout(
 ) -> Result<(), DbError> {
     sqlx::query(
         "UPDATE sso_refresh_tokens
-            SET next_at = CASE WHEN refused_at IS NULL THEN least(next_at, now() + interval '5 seconds')
+            SET called_at = now(),
+                next_at = CASE WHEN refused_at IS NULL THEN least(next_at, now() + interval '5 seconds')
                                ELSE next_at END,
                 logged_out_at = CASE WHEN coalesce(accepted_at, given_at) > now() - $4
                                       AND coalesce(accepted_at, given_at) < $3 + $5

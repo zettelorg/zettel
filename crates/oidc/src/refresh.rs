@@ -7,10 +7,12 @@
 use std::fmt;
 use std::time::Duration;
 
+use reqwest::RequestBuilder;
+
 use crate::Error;
 use crate::cache::Need;
 use crate::client::{Client, within};
-use crate::http::{Answer, TIMEOUT, send};
+use crate::http::{Answer, TIMEOUT, Unsent, send_once};
 use crate::object::Object;
 use crate::person::{Person, Profile, ProviderSession, Subject};
 use crate::redemption::{Grant, GrantedScopes, Tokens, refresh_token, refusal, request};
@@ -152,8 +154,7 @@ impl Client {
             Ok(request(post, &self.settings, metadata.secret_in, grant))
         });
         let request = ready.await.map_err(Unrefreshed::NotAsked)?;
-        let answer = within(TIMEOUT, send(request)).await;
-        match reply(answer.map_err(Unrefreshed::Unanswered)?)? {
+        match reply(sent(request).await?)? {
             Reply::Refused => Ok(Refreshed::Refused),
             Reply::Taken(answer) => {
                 let body = Object::read("its token answer", &answer.body);
@@ -176,6 +177,16 @@ impl Client {
             .await?;
         let provider = self.provider(Need::Fresh).await?.value;
         self.completed(person, &provider.metadata, &tokens).await
+    }
+}
+
+/// Sends the token. Whether the provider got it is what matters most if there is no answer.
+async fn sent(request: RequestBuilder) -> Result<Answer, Unrefreshed> {
+    let sending = async { Ok(send_once(request).await) };
+    match within(TIMEOUT, sending).await {
+        Ok(Ok(answer)) => Ok(answer),
+        Ok(Err(Unsent::NotSent(error))) => Err(Unrefreshed::NotAsked(error)),
+        Ok(Err(Unsent::Sent(error))) | Err(error) => Err(Unrefreshed::Unanswered(error)),
     }
 }
 

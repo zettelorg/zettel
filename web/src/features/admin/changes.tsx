@@ -14,7 +14,7 @@ export interface Target {
 
 /** What an admin decides against when they enable an account that the provider let go. */
 const againstTheProvider =
-  " The sign-in provider had let them go. What you say counts more than that: this server does not disable the account again by itself before they have signed in there once more.";
+  " The sign-in provider had let them go. What you say counts more than that: this server does not disable the account again by itself before the provider has let them in once more, at a sign-in or when this server asks about them.";
 
 interface ChangeTexts {
   /** The menu item. It ends in "…", because each of them asks first. */

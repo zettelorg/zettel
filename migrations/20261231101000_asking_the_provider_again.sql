@@ -12,18 +12,21 @@ CREATE TABLE sso_refresh_tokens (
     -- be long before.
     began_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     given_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- When the provider last took a token of theirs since they signed in, and how old the oldest was that it took.
+    -- When the last question began to which the provider has said that it knows them since they signed in, and how old the
+    -- oldest token was that it took.
     accepted_at TIMESTAMPTZ,
     accepted_age INTERVAL,
     asked_at TIMESTAMPTZ, -- since when a server is asking. Still there after a while: it never heard an answer
     question UUID, -- another one each time that a server begins to ask
-    -- The provider got it, and nobody knows what it answered. It may be good for nothing now.
-    maybe_used BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Since when it may be good for nothing for a reason of its own, such as that the provider got it and nobody knows what
+    -- it answered. Over when the provider takes it at a question that began later.
+    doubted_at TIMESTAMPTZ,
     refused_at TIMESTAMPTZ, -- when the provider first refused it, and when it did last
     last_refused_at TIMESTAMPTZ,
     -- When the provider last said that a session of theirs is over, if it had taken this token shortly before.
     logged_out_at TIMESTAMPTZ,
     next_at TIMESTAMPTZ, -- when to ask next, if not as usual
+    called_at TIMESTAMPTZ, -- when somebody last wanted that sooner. An older answer does not change it
     PRIMARY KEY (issuer, subject),
     CONSTRAINT sso_refresh_tokens_accepted_check CHECK ((accepted_at IS NULL) = (accepted_age IS NULL)),
     CONSTRAINT sso_refresh_tokens_refused_check CHECK ((refused_at IS NULL) = (last_refused_at IS NULL)),

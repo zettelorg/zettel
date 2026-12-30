@@ -114,7 +114,9 @@ describe("changing an account", () => {
 
     await act(user, "Cy", "Enable account…");
     const dialog = await screen.findByRole("alertdialog", { name: "Enable the account of Cy?" });
-    expect(dialog).toHaveTextContent(/The sign-in provider had let them go\. What you say counts/);
+    expect(dialog).toHaveTextContent(
+      /had let them go\. What you say counts .* before the provider has let them in once more, at a sign-in or/,
+    );
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await act(user, "Dee", "Enable account…");

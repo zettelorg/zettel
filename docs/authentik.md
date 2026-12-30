@@ -208,7 +208,9 @@ asks about everybody who is signed in or has an API token every 5 minutes, and a
 - **When authentik lets them in again,** signing in there enables the account, and everything is there, public links and API tokens too. An account that an admin of Zettel
   disabled stays disabled, and its public links end for good. So do that as well for somebody who will not come back.
 
-**Turn it on for a server that runs already:** change both, restart Zettel, and have everybody sign in with authentik once more. **Server admin → Single sign-on** says
+**Turn it on for a server that runs already.** At authentik's provider, add the grant type _Refresh Token_ and the scope `offline_access` (section 1). An earlier version of
+this guide said that the grant type can be cleared, and without it authentik refuses to say anything. In Zettel, add `offline_access` to `ZETTEL_OIDC_SCOPES` and set a
+`ZETTEL_SECRET_KEY` (section 2). Restart Zettel, and have everybody sign in with authentik once more. **Server admin → Single sign-on** says
 under _Changes at authentik_ about how many people it asks, and lists those about whom it cannot ask yet. Without all of this Zettel works as before: groups are read when
 somebody signs in, and a deactivated person keeps API tokens and sessions that began with a password, until you disable the account in Zettel.
 

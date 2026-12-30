@@ -5,6 +5,7 @@ use uuid::Uuid;
 use zettel_api::{DisabledBy, SessionId, UserId};
 
 use super::due::FRESH;
+use super::note::{Came, Noted, note};
 use super::{Asking, Refused};
 use crate::identity::disabling::{disable_account, enable_account, is_last_admin, lock_admins};
 use crate::identity::locks::lock_enabled;
@@ -26,18 +27,8 @@ impl Db {
         let is_enabled = lock_enabled(tx.conn(), user).await?;
         // Whoever signs in locks the account too, and brings another token.
         // The token stays: they are asked about again, and the provider may know them one day.
-        let is_the_same = sqlx::query(
-            "UPDATE sso_refresh_tokens
-                SET asked_at = NULL, last_refused_at = now(), next_at = now() + interval '45 minutes'
-              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4",
-        )
-        .bind(&asking.issuer)
-        .bind(&asking.subject)
-        .bind(asking.id)
-        .bind(asking.question)
-        .execute(tx.conn())
-        .await?;
-        if !is_enabled || is_the_same.rows_affected() == 0 {
+        let noted = note(tx.conn(), asking, Came::Refused).await?;
+        if !is_enabled || noted == Noted::TooLate {
             return Ok(Refused::TooLate);
         }
         let refused = if is_last_admin(tx.conn(), user).await? {

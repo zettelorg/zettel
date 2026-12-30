@@ -1,8 +1,7 @@
 //! What came of asking, for all answers but a refusal. Each of them ends what a refusal before it had begun: only two
 //! that follow each other say something about the person.
 
-use uuid::Uuid;
-
+use super::note::{Came, Noted, note};
 use super::{Asking, SealedRefreshToken, let_in_again};
 use crate::identity::locks::lock_enabled;
 use crate::once::Unnamed;
@@ -15,8 +14,8 @@ use crate::{Actor, Db, DbError};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Heard {
     InTime,
-    /// The person has signed in since, was disabled, or is not connected any more. What the provider said is older
-    /// than that.
+    /// The person has signed in since, was enabled or disabled by an admin, or is not connected any more. What the
+    /// provider said is older than that.
     TooLate,
 }
 
@@ -48,24 +47,8 @@ impl Db {
         let mut tx = self.write(Unnamed::Machine).await?;
         // Whoever was suspended has their account back: the provider knows them.
         let is_enabled = lock_enabled(tx.conn(), asking.user).await?;
-        let stored = sqlx::query(
-            "UPDATE sso_refresh_tokens
-                SET id = $4, sealed = coalesce($5, sealed),
-                    given_at = CASE WHEN $5::bytea IS NULL THEN given_at ELSE now() END,
-                    accepted_at = now(), accepted_age = greatest(accepted_age, now() - given_at), asked_at = NULL,
-                    maybe_used = question IS DISTINCT FROM $6, refused_at = NULL, last_refused_at = NULL,
-                    logged_out_at = NULL, next_at = NULL
-              WHERE issuer = $1 AND subject = $2 AND id = $3",
-        )
-        .bind(&asking.issuer)
-        .bind(&asking.subject)
-        .bind(asking.id)
-        .bind(Uuid::now_v7())
-        .bind(person.refresh.map(SealedRefreshToken::as_bytes))
-        .bind(asking.question)
-        .execute(tx.conn())
-        .await?;
-        let is_in_time = stored.rows_affected() == 1;
+        let is_in_time =
+            note(tx.conn(), asking, Came::Known(person.refresh)).await? == Noted::Newest;
         let is_back = is_in_time && !is_enabled && let_in_again(tx.conn(), asking.user).await?;
         let heard = if is_in_time && (is_enabled || is_back) {
             let is_known = groups.is_some();
@@ -85,6 +68,18 @@ impl Db {
         Ok(heard)
     }
 
+    /// For what is all there is to write down. A second time finds it stored.
+    pub(super) async fn note_alone(
+        &self,
+        asking: &Asking,
+        came: Came<'_>,
+    ) -> Result<Noted, DbError> {
+        let mut tx = self.write(Unnamed::Machine).await?;
+        let noted = note(tx.conn(), asking, came).await?;
+        tx.commit().await?;
+        Ok(noted)
+    }
+
     /// The provider did not get the token. Somebody else comes first now, or one person whose question fails each time
     /// would keep all others from being asked about.
     ///
@@ -92,16 +87,7 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn was_not_asked(&self, asking: &Asking) -> Result<(), DbError> {
-        sqlx::query(
-            "UPDATE sso_refresh_tokens SET asked_at = NULL, refused_at = NULL, last_refused_at = NULL, next_at = now() + interval '1 minute'
-              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4",
-        )
-        .bind(&asking.issuer)
-        .bind(&asking.subject)
-        .bind(asking.id)
-        .bind(asking.question)
-        .execute(&self.pool)
-        .await?;
+        self.note_alone(asking, Came::NotAsked).await?;
         Ok(())
     }
 
@@ -112,18 +98,7 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn got_no_answer(&self, asking: &Asking) -> Result<(), DbError> {
-        sqlx::query(
-            "UPDATE sso_refresh_tokens
-                SET asked_at = NULL, refused_at = NULL, last_refused_at = NULL, maybe_used = TRUE,
-                    next_at = now() + CASE WHEN maybe_used THEN interval '1 minute' ELSE interval '5 seconds' END
-              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4 AND asked_at IS NOT NULL",
-        )
-        .bind(&asking.issuer)
-        .bind(&asking.subject)
-        .bind(asking.id)
-        .bind(asking.question)
-        .execute(&self.pool)
-        .await?;
+        self.note_alone(asking, Came::Unheard).await?;
         Ok(())
     }
 
@@ -138,22 +113,7 @@ impl Db {
         asking: &Asking,
         next: Option<&SealedRefreshToken>,
     ) -> Result<(), DbError> {
-        sqlx::query(
-            "UPDATE sso_refresh_tokens
-                SET id = $4, sealed = coalesce($5, sealed),
-                    given_at = CASE WHEN $5::bytea IS NULL THEN given_at ELSE now() END,
-                    asked_at = NULL, refused_at = NULL, last_refused_at = NULL, maybe_used = $5::bytea IS NULL OR question IS DISTINCT FROM $6,
-                    next_at = now() + interval '5 minutes'
-              WHERE issuer = $1 AND subject = $2 AND id = $3",
-        )
-        .bind(&asking.issuer)
-        .bind(&asking.subject)
-        .bind(asking.id)
-        .bind(Uuid::now_v7())
-        .bind(next.map(SealedRefreshToken::as_bytes))
-        .bind(asking.question)
-        .execute(&self.pool)
-        .await?;
+        self.note_alone(asking, Came::Unusable(next)).await?;
         Ok(())
     }
 

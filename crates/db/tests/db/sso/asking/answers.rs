@@ -5,7 +5,7 @@ use zettel_api::{DisplayName, PasswordSignIn};
 use zettel_db::sso::{Admit, ConfirmedBy, Heard, KnownGroups, NewPurpose, Provider, Refused};
 use zettel_test_support::fixtures::ISSUER;
 
-use super::{Says, Watched, known, token};
+use super::{Says, Watched, token};
 use crate::identity::sessions::verified;
 use crate::sso::support::{Claims, GROUP, Server, pending, rules, secret, session, user};
 
@@ -227,7 +227,7 @@ async fn admins_see_whom_nobody_can_ask_about() -> Result<()> {
     assert_eq!(seen().await?, (2, false, vec![gone.clone()]));
     let heard = people.round(|_| Says::Known).await?;
     assert_eq!(heard.len(), 2);
-    assert!(!heard.contains(&known("Root")));
+    assert!(heard.iter().all(|(name, _)| *name != gone));
     assert_eq!(seen().await?, (2, true, vec![gone]));
     // Refused, and nobody knows yet what that means.
     people.passes("6 minutes").await?;

@@ -251,11 +251,7 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // names the token that it asked with: the second one finds another token or none, or nobody who is being asked
         // about, or writes the same again.
         "sso/asking/answer.rs: give_token_up",
-        "sso/asking/answer.rs: got_no_answer",
-        "sso/asking/answer.rs: was_answered_badly",
-        "sso/asking/answer.rs: was_not_asked",
         "sso/asking/due.rs: ask_about",
-        "sso/asking/refusal.rs: leave_open",
         // Takes a row away. The second one finds none.
         "sso/attempts.rs: take_sso_attempt",
         "sso/links.rs: drop_connection",

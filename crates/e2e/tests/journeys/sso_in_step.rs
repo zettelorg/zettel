@@ -46,6 +46,7 @@ async fn six_minutes_later(db: &TestDb) -> Result<()> {
                       asked_at = asked_at - interval '6 minutes', refused_at = refused_at - interval '6 minutes',
                           last_refused_at = last_refused_at - interval '6 minutes',
                           logged_out_at = logged_out_at - interval '6 minutes',
+                          doubted_at = doubted_at - interval '6 minutes', called_at = called_at - interval '6 minutes',
                       next_at = next_at - interval '6 minutes'";
     db.run(sql, &[]).await?;
     Ok(())
@@ -149,7 +150,7 @@ async fn a_server_that_dies_while_it_asks_signs_nobody_out() -> Result<()> {
         six_minutes_later(&stage.db).await?;
         until("nobody is being asked about", async || {
             let asking = "SELECT subject FROM sso_refresh_tokens
-                           WHERE asked_at IS NOT NULL OR maybe_used OR given_at < now() - interval '5 minutes'";
+                           WHERE asked_at IS NOT NULL OR doubted_at IS NOT NULL OR given_at < now() - interval '5 minutes'";
             Ok(stage.db.texts(asking, &[]).await?.is_empty())
         })
         .await?;

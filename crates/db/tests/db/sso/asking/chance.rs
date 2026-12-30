@@ -1,4 +1,4 @@
-//! Random people, answers and accidents, against a provider that is written down here in a few lines. Two things have to
+//! Random people, answers that overlap with all else, and accidents, against a provider that is written down here in a few lines. Two things have to
 //! hold whatever happens: nobody is ever let go whom the provider had not deactivated, but for a coincidence that nobody
 //! can tell from it (`has_it_both_ways`), and whoever it did is let go
 //! once it is well, if they had a session there or somebody else had signed in before them. Every other provider ends all that came of a
@@ -125,6 +125,10 @@ struct World {
     provider: Provider,
     chance: Chance,
     sign_ins: u8,
+    /// Questions that the provider has answered, while nobody has stored that yet.
+    under_way: Vec<(Asking, Said)>,
+    /// When the tokens were kept that can be put back.
+    kept_at: Option<u64>,
     /// How many answers there are for each that gets lost, if any does.
     accident_in: Option<u64>,
     suspended: BTreeSet<String>,
@@ -154,6 +158,8 @@ impl World {
             },
             chance: Chance(seed),
             sign_ins: 0,
+            under_way: Vec::new(),
+            kept_at: None,
             accident_in: Some(400),
             suspended: BTreeSet::new(),
             trusted: BTreeSet::new(),
@@ -241,9 +247,35 @@ impl World {
         self.people.is_logged_out(name, ago).await
     }
 
-    /// One question, whose answer now and then gets lost, or whose server dies before it is written down.
-    async fn ask(&mut self, asking: &Asking) -> Result<()> {
+    /// One question. The provider answers it now, and what it says is stored now or later. It may get lost as well.
+    async fn ask(&mut self, asking: Asking) -> Result<()> {
         let answer = self.provider.answer(asking.token());
+        let is_slow = self.accident_in.is_some() && self.chance.below(4) == 0;
+        if is_slow {
+            self.under_way.push((asking, answer));
+            return Ok(());
+        }
+        self.store(&asking, answer).await
+    }
+
+    /// What was under way is stored, in any order. Or a server is started anew, and it is lost.
+    async fn answers_arrive(&mut self) -> Result<()> {
+        while !self.under_way.is_empty() && self.chance.below(3) > 0 {
+            let most = u64::try_from(self.under_way.len())?;
+            let at = usize::try_from(self.chance.below(most))?;
+            let (asking, answer) = self.under_way.swap_remove(at);
+            self.store(&asking, answer).await?;
+        }
+        if self
+            .accident_in
+            .is_some_and(|most| self.chance.below(most) < 5)
+        {
+            self.under_way.clear();
+        }
+        Ok(())
+    }
+
+    async fn store(&mut self, asking: &Asking, answer: Said) -> Result<()> {
         let accident = self.accident_in.map(|most| self.chance.below(most));
         if accident == Some(0) {
             return Ok(());
@@ -273,8 +305,10 @@ impl World {
             db.run("DROP TABLE IF EXISTS kept", &[]).await?;
             db.run("CREATE TABLE kept AS SELECT * FROM sso_refresh_tokens", &[])
                 .await?;
+            self.kept_at = Some(self.provider.now);
             return Ok(());
         }
+        let kept_at = *self.kept_at.get_or_insert(self.provider.now);
         db.run(
             "CREATE TABLE IF NOT EXISTS kept AS SELECT * FROM sso_refresh_tokens",
             &[],
@@ -284,6 +318,9 @@ impl World {
         let put_back = "INSERT INTO sso_refresh_tokens SELECT k.* FROM kept k
                           JOIN identities i ON i.issuer = k.issuer AND i.subject = k.subject";
         db.run(put_back, &[]).await?;
+        // They have got older meanwhile.
+        let ago = self.provider.now - kept_at;
+        self.people.passes(&format!("{ago} seconds")).await?;
         db.run(
             if self.chance.below(2) == 0 {
                 "UPDATE sso_watch SET seen_at = seen_at - interval '1 hour'"
@@ -303,8 +340,9 @@ impl World {
             let Some(asking) = self.people.next().await? else {
                 break;
             };
-            self.ask(&asking).await?;
+            self.ask(asking).await?;
         }
+        self.answers_arrive().await?;
         self.check().await
     }
 
@@ -417,6 +455,9 @@ impl World {
     async fn is_well(&mut self) -> Result<()> {
         self.provider.health = Health::Well;
         self.accident_in = None;
+        for (asking, answer) in std::mem::take(&mut self.under_way) {
+            self.store(&asking, answer).await?;
+        }
         self.a_day_goes_by().await?;
         let known = self.people.can_be_known_to_be_gone().await?;
         for name in &known {
@@ -462,7 +503,7 @@ async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()>
         world.people.close().await?;
     }
     // Otherwise hardly anybody was gone, and this shows nothing.
-    assert!(let_go > 60, "{let_go}");
+    assert!(let_go > 40, "{let_go}");
     assert!(mistaken * 10 < let_go, "{mistaken} of {let_go}");
     Ok(())
 }

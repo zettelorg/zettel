@@ -24,7 +24,7 @@ struct DueRow {
     id: Uuid,
     sealed: Vec<u8>,
     question: Uuid,
-    maybe_used: bool,
+    is_doubtful: bool,
     is_proven: bool,
 }
 
@@ -37,7 +37,7 @@ impl From<DueRow> for Asking {
             id: row.id,
             token: SealedRefreshToken(row.sealed),
             question: row.question,
-            is_doubtful: row.maybe_used,
+            is_doubtful: row.is_doubtful,
             is_proven: row.is_proven,
         }
     }
@@ -105,9 +105,9 @@ impl Db {
         WHERE d.due_at <= now() AND (t.asked_at IS NULL OR t.asked_at < now() - $5)
         ORDER BY d.due_at, d.given_at, d.subject LIMIT 1 FOR UPDATE OF t SKIP LOCKED
      )
-     UPDATE sso_refresh_tokens t SET asked_at = now(), question = gen_random_uuid(), maybe_used = t.maybe_used OR n.was_given_up
+     UPDATE sso_refresh_tokens t SET asked_at = now(), question = gen_random_uuid(), doubted_at = CASE WHEN n.was_given_up THEN now() ELSE t.doubted_at END
        FROM next n WHERE t.issuer = n.issuer AND t.subject = n.subject
-     RETURNING t.issuer, t.subject, n.user_id, t.id, t.sealed, t.question, t.maybe_used, n.is_proven",
+     RETURNING t.issuer, t.subject, n.user_id, t.id, t.sealed, t.question, t.doubted_at IS NOT NULL AS is_doubtful, n.is_proven",
         )
             .bind(issuer)
             .bind(YOUNG)
