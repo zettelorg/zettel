@@ -3,7 +3,7 @@
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{CreatedPage, MovedPages, PageId, Tag, TaggedPages, TokenScope};
+use zettel_api::{CreatedPage, MovedPages, PageId, Tag, TaggedPages, TokenScope, TrashedPages};
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told};
 use zettel_test_support::shell::Shell;
 
@@ -19,10 +19,6 @@ impl Hand {
     /// Runs the command, or calls the tool with these arguments.
     async fn does(&self, line: &str, (tool, arguments): (&'static str, Value)) -> Result<Value> {
         let assistant = match self {
-            Self::Shell(shell) if tool == "trash_pages" => {
-                shell.run(line).await?.printed();
-                return Ok(Value::Null);
-            }
             Self::Shell(shell) => return answer_of(shell, line).await,
             Self::Assistant(assistant) => assistant,
         };
@@ -98,7 +94,9 @@ async fn tidies_up(stage: &Stage, hand: &Hand, tag: &str) -> Result<()> {
     let ids = format!("--page-ids {} --page-ids {}", one.0, folder.0);
     let several = json!({ "page_ids": [one, folder] });
     let line = format!("pages trash-several {ids}");
-    hand.does(&line, ("trash_pages", several.clone())).await?;
+    let trashed = hand.does(&line, ("trash_pages", several.clone())).await?;
+    let trashed: TrashedPages = serde_json::from_value(trashed)?;
+    assert_eq!(trashed.went_along, [one]);
     assert!(titles_in(&owner, folder).await?.is_empty());
     let line = format!("pages restore-several {ids}");
     let back = hand.does(&line, ("restore_pages", several)).await?;

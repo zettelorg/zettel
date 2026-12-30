@@ -360,7 +360,7 @@ impl Sweep<'_> {
             let both = Credential::cookie(&self.world.both);
             let answer = both.add_to(self.call(&params)?).send().await?;
             let unknown = answer.status == StatusCode::NOT_FOUND
-                || (self.method()? == Method::DELETE && says_nothing_was_there(&answer));
+                || (self.method()? == Method::DELETE && self.had_no_such_thing(name, &answer));
             ensure!(
                 unknown || self.is_stub(&answer),
                 "{name} of another workspace: {answer:?}"
@@ -374,6 +374,19 @@ impl Sweep<'_> {
             "workspace B changed: {before:?} became {after:?}"
         );
         Ok(())
+    }
+
+    /// Whether a DELETE that names something in another workspace as `name` has found nothing to take away. Only a page
+    /// that is asked to lose a tag is there all the same: it says what tags it has, and that they are what they were.
+    fn had_no_such_thing(&self, name: &str, answer: &Answer) -> bool {
+        match answer.status {
+            StatusCode::NO_CONTENT => true,
+            StatusCode::OK if name == "tag_id" => answer.json::<TagsOfPage>().is_ok_and(|now| {
+                let page = ("page_id", now.id.0.to_string());
+                now.was.is_none() && self.params().contains(&page)
+            }),
+            _ => false,
+        }
     }
 
     /// The same for ids after the `?` and in the body: the call is refused, or finds nothing.
@@ -511,15 +524,6 @@ impl Sweep<'_> {
     /// Whether the request got through to a handler that is not written yet.
     fn is_stub(&self, answer: &Answer) -> bool {
         !self.is_built && answer.is_stub
-    }
-}
-
-/// Whether a DELETE has found nothing to take away. A page may have been told what tags it has all the same.
-fn says_nothing_was_there(answer: &Answer) -> bool {
-    match answer.status {
-        StatusCode::NO_CONTENT => true,
-        StatusCode::OK => (answer.json::<TagsOfPage>()).is_ok_and(|now| now.was.is_none()),
-        _ => false,
     }
 }
 
