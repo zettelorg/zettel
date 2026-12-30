@@ -16,7 +16,7 @@ async fn a_name_that_is_taken_is_named() -> Result<()> {
     let tags = TagWorld::create(&db, a, &pages).await?;
     let of = |tag: TagId| uri(a, &format!("/tags/{}", tag.0));
     let blue = json!({ "name": "READ ME", "color": "blue" });
-    let rename = json!({ "edit": "rename", "name": "read me" });
+    let rename = json!({ "name": "read me" });
     for (method, at, body) in [
         (Method::POST, uri(a, "/tags"), blue),
         (Method::PATCH, of(tags.internal), rename.clone()),

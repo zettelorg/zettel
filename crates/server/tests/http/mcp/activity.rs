@@ -169,7 +169,7 @@ async fn a_move_to_other_readers_takes_a_token_that_shares_and_is_listed() -> Re
     let shares = a.api_token(&scene.db, owner, TokenScope::Full).await?;
     let shares = Assistant::new(&scene.app, shares);
     let moved = shares.call("move_page", to_the_guest).await?.done()?;
-    let gained = moved["readers"]["gained"].as_array();
+    let gained = moved["readers"]["gained"]["people"].as_array();
     assert!(gained.is_some_and(|it| !it.is_empty()), "{moved}");
 
     let lines = scene.settled(owner).await?;

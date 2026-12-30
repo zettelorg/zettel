@@ -3,12 +3,12 @@
 
 use anyhow::{Context as _, Result, bail, ensure};
 use zettel_api::{
-    AiAgreementInput, AiChoice, AiConnection, AiConnectionInput, AiKeyChange, AiProvider, AiReach,
-    AiSettingsInput, AiStanding, BlockColor, ChangeKey, Comment, CommentInput, CreatedPublicLink,
-    FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview, LinkPreviewList,
-    LinkPreviewState, MarkdownWrite, NewPage, NewPlace, NewTag, NewThread, Page, PageDraft, PageId,
-    PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, StartImport,
-    StoredFile, Tag, Thread, ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
+    AddComment, AddedComment, AiAgreementInput, AiChoice, AiConnection, AiConnectionInput,
+    AiKeyChange, AiProvider, AiReach, AiSettingsInput, AiStanding, BlockColor, ChangeKey,
+    CreatedPublicLink, FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview,
+    LinkPreviewList, LinkPreviewState, MarkdownWrite, NewPage, NewPlace, NewTag, Page, PageDraft,
+    PageId, PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach,
+    StartImport, StoredFile, Tag, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::words;
@@ -55,22 +55,19 @@ async fn tag(owner: &Member, page: PageId) -> Result<()> {
 /// The member asks, and the guest answers.
 async fn talk(member: &Member, guest: &Member, page: PageId) -> Result<()> {
     let [question, answer] = shipped::THREAD;
-    let new = NewThread {
-        target: ThreadTarget::Page,
-        text: words(question).try_into()?,
+    let new = AddComment {
+        text: Some(words(question).try_into()?),
+        ..AddComment::default()
     };
-    let thread: Thread = member
-        .call("create_thread", &[&page])
-        .body(&new)
-        .get()
-        .await?;
-    let answer = CommentInput {
-        text: words(answer).try_into()?,
+    let ask = member.call("add_comment", &[&page]).body(&new);
+    let asked: AddedComment = ask.get().await?;
+    let answer = AddComment {
+        thread_id: Some(asked.thread_id),
+        text: Some(words(answer).try_into()?),
+        ..AddComment::default()
     };
-    let add = guest
-        .call("add_comment", &[&page, &thread.id])
-        .body(&answer);
-    add.get::<Comment>().await?;
+    let add = guest.call("add_comment", &[&page]).body(&answer);
+    add.get::<AddedComment>().await?;
     Ok(())
 }
 

@@ -80,9 +80,9 @@ async fn arguments_go_where_the_route_wants_them() {
         ),
         (
             "change_space",
-            json!({ "space_id": ONE, "body": { "edit": "rename", "name": "Home" } }),
+            json!({ "space_id": ONE, "name": "Home", "icon": "" }),
             format!("PATCH /api/workspaces/W/spaces/{ONE}"),
-            json!({ "edit": "rename", "name": "Home" }),
+            json!({ "name": "Home", "icon": "" }),
         ),
     ] {
         assert_eq!(sent(name, arguments).await, (route, body), "{name}");
@@ -132,12 +132,6 @@ async fn an_argument_that_is_wrong_is_an_error_and_names_itself() {
             json!({ "space_id": ONE, "edit": "clear_icon" }),
             "edit",
         ),
-        (
-            "change_space",
-            json!({ "space_id": ONE, "body": "clear_icon" }),
-            "body",
-        ),
-        ("change_space", json!({ "space_id": ONE }), "body"),
     ] {
         assert_eq!(
             refused(name, arguments.clone()).await,

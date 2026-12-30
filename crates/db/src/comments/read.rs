@@ -6,14 +6,14 @@ use std::slice;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, CommentId, PageId, ThreadId, ThreadList, ThreadState,
-    ThreadWithComments, UserId,
+    AccessLevel, ApiErrorCode, CommentBody, CommentId, CommentNames, PageId, ThreadId, ThreadList,
+    ThreadState, ThreadWithComments, UserId,
 };
 use zettel_doc::markdown::Names;
 
 use super::rows::{Kept, Row, gather, named, shown};
 use crate::access::{as_reader, list_of, readable_cte, readable_level};
-use crate::body::names_of_people;
+use crate::body::{names_of_people, titles_of};
 use crate::codec::decode;
 use crate::tree::{LivePage, PageAccess, part};
 use crate::write::WorkspaceTx;
@@ -339,16 +339,15 @@ pub(super) async fn thread_of(
     Ok(gather(rows.fetch_all(conn).await?)?.pop())
 }
 
-/// The names of the people of threads, for an answer that names no page.
-pub(super) async fn people_of(
-    conn: impl PgExecutor<'_>,
+/// What these people and pages are called, as the caller may know it in this transaction.
+pub(super) async fn names_of(
+    tx: &mut WorkspaceTx,
     scope: &Scope,
-    threads: &[Kept],
+    CommentNames { people, pages }: &CommentNames,
 ) -> Result<Names, DbError> {
-    let people = names_of_people(conn, scope, &named(threads).people).await?;
     Ok(Names {
-        people,
-        ..Names::default()
+        pages: titles_of(tx.conn(), scope, pages).await?,
+        people: names_of_people(tx.conn(), scope, people).await?,
     })
 }
 
@@ -473,6 +472,22 @@ impl Db {
             next,
             named: shown(&names),
         })
+    }
+
+    /// What a comment says at this moment, for whoever is about to change it. Nothing for one that is damaged, or that
+    /// the caller cannot read, which [`Db::change_comment`] tells apart.
+    ///
+    /// # Errors
+    ///
+    /// If a query fails.
+    pub async fn comment_body(
+        &self,
+        scope: &Scope,
+        (page, thread, comment): (PageId, ThreadId, CommentId),
+    ) -> Result<Option<CommentBody>, DbError> {
+        let only = Said::Only(comment);
+        let found = thread_of(&self.pool, scope, (page, thread), only).await?;
+        Ok(found.and_then(Kept::into_first_body))
     }
 
     /// What the people and the pages of these threads are called, as far as the caller may know.

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::body::left_out;
 use crate::tags::some_tags_if_any;
 use crate::{
     Icon, ListEnd, MarkdownLoss, NewPlace, OldPlace, PageId, PageNode, PageTitle, PathStep, Person,
@@ -251,15 +252,20 @@ impl MovedPage {
 
 /// What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,
 /// but for those with a restricted access list of their own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SubpageCopy {
+    #[default]
     None,
     All,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct DuplicatePage {
+    /// Left out, it is `none`.
+    #[serde(default, deserialize_with = "left_out")]
     pub subpages: SubpageCopy,
 }
 

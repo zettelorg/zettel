@@ -146,6 +146,7 @@ pub(crate) async fn move_page(
 
 /// Copies a page with its text and files next to the original, with or without the pages below it.
 ///
+/// `subpages` as `all` copies those too. Left out, they are not copied.
 /// It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
 /// copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
 /// Links between the pages that are copied lead to the copies. Comments and older versions stay behind.

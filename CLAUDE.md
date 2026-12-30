@@ -320,6 +320,12 @@ Two routes with the same fields share the wire type and have a `TryFrom` each, a
 A field that may be left out is an `Option` with `#[serde(default, skip_serializing_if = …)]`, `#[schema(nullable = false)]` and
 `#[ts(optional)]`, or has a default and is read with `left_out`: `null` says the same as nothing. Where `null` has to say something the
 field is required and read with `decided`, and `few_fields_have_a_null_that_says_something` has the list, which does not grow.
+Clearing something is a word of its own: `icon: ""` (`IconOrNone`), `name: ""` (`VersionNameInput`), `level: "none"` (`GivenLevel`).
+A name in a request that is not one thing here (a person, a tag) fails as `DbError::RefusedNamed` with a `Named` of its own, which has
+the field and lists what the caller may see. What a tag's name means is said in one place, `KnownTags` in `crates/db/src/tags/by_name.rs`, for
+whoever puts it on a page and for a search. What a comment says comes as `markdown` or `text`, and `CommentWords` (`crates/api/src/saying.rs`) is the one reading of
+the two. A comment is read as `Reading::Remark`, with what it names already: that stays linked, whatever its Markdown calls it. A model
+gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.rs`).
 **Names that the document does not have are refused** in every body and every query, by one walk over the document
 (`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
 (`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but
@@ -339,6 +345,8 @@ no refusal tells anybody of it.
    `PageScoped`. A `POST` that only asks, such as a search, has the effect `read` and the gate
    `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
+   A route that a better tool replaces, and that the app still needs, has `("x-mcp" = json!("off"))`: it is no tool then. A
+   change below `/access` answers with `AccessChanged` or nothing, read before the commit: the caller may have lost what they changed.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400; a name in the query that the route
    does not have is refused before all of them, because the document tells everybody which there are):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
@@ -443,6 +451,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
+- **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
+  `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`).
 - **Places:** the tree thinks of a place as a parent and an order (`PagePlace`). Only `web/src/api/place.ts` makes a request
   of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed

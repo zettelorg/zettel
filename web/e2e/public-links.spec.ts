@@ -56,7 +56,7 @@ test("1. Ana makes a public link, and its address is shown to her once", async (
     path: await path(page, presents),
     body: { keep: "only_me" },
   });
-  expect(restricted.status).toBe(204);
+  expect(restricted.status).toBe(200);
   const diary = await makePage(page, "Diary", { in: "space", space_id: await ownSpace(page) });
   const picture = await upload(page, known.plan, "dot.png", png, "image/png");
   const letter = await upload(

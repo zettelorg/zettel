@@ -210,12 +210,12 @@ mod tests {
                 format!("about the tag {}", tag_id.0),
             ),
             (
-                "create_thread",
+                "add_comment",
                 Some(Made::Thread { thread_id }),
                 format!("about the thread {}", thread_id.0),
             ),
             (
-                "add_comment",
+                "answer_thread",
                 Some(Made::Comment { comment_id }),
                 format!("about the comment {}", comment_id.0),
             ),

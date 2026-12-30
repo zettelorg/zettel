@@ -30,9 +30,10 @@ assistant set-settings (--choice.… | --no-choice) [--choice.connection-id <CON
 assistant set-space <SPACE> --assistant <open|closed>
 assistant settings
 audit list [--before <ID>]
-comments add <PAGE> <THREAD> --text <JSON>...
-comments change <PAGE> <THREAD> <COMMENT> --text <JSON>...
-comments create-thread <PAGE> --target.on <page|text> [--target.end <END>] [--target.start <START>] --text <JSON>...
+comments add <PAGE> [--markdown <MARKDOWN>] [--quote <QUOTE>] [--text <JSON>...] [--thread-id <THREAD>]
+comments answer-thread <PAGE> <THREAD> [--markdown <MARKDOWN>] [--text <JSON>...]
+comments change <PAGE> <THREAD> <COMMENT> [--markdown <MARKDOWN>] [--text <JSON>...]
+comments create-thread <PAGE> [--end <END>] [--markdown <MARKDOWN>] [--start <START>] [--text <JSON>...]
 comments delete <PAGE> <THREAD> <COMMENT>
 comments delete-thread <PAGE> <THREAD>
 comments list-threads <PAGE> [--state <open|resolved>] [--after <ID>]
@@ -82,7 +83,7 @@ pages blocks <PAGE>
 pages change <PAGE> [--expected-icon <EXPECTED_ICON>] [--expected-other-names <EXPECTED_OTHER_NAMES>...] [--expected-titles <EXPECTED_TITLES>...] [--icon <ICON>] [--other-names <OTHER_NAMES>...] [--title <TITLE>]
 pages create [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--icon <ICON>] [--markdown <MARKDOWN>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>] [--tags <TAGS>...] --title <TITLE>
 pages delete <PAGE>
-pages duplicate <PAGE> --subpages <none|all>
+pages duplicate <PAGE> [--subpages <none|all>]
 pages get <PAGE>
 pages list --ids <ID>...
 pages list-backlinks <PAGE> [--after <ID>]
@@ -97,7 +98,7 @@ pages recover <PAGE> (--from <FROM> | --no-from)
 pages recovery <PAGE>
 pages restore <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
 pages restore-several [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] --page-ids <ID>... [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
-pages search [--after <AFTER>] [--filters <JSON>...] [--limit <LIMIT>] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] --text <TEXT> [--typing <in_progress|complete>]
+pages search [--after <AFTER>] [--below-page-ids <ID>...] [--created-by-ids <ID>...] [--created-from <CREATED_FROM>] [--created-to <CREATED_TO>] [--edited-from <EDITED_FROM>] [--edited-to <EDITED_TO>] [--limit <LIMIT>] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] [--space-ids <ID>...] [--tag-ids <ID>...] [--tags <TAGS>...] [--text <TEXT>] [--title-only <true|false>] [--typing <in_progress|complete>]
 pages trash <PAGE>
 pages trash-several --page-ids <ID>...
 pages tree [--after <AFTER>] [--depth <DEPTH>] [--limit <LIMIT>] [--page-ids <ID>...] [--space-id <SPACE>]
@@ -127,18 +128,18 @@ sharing list-guest-invites <PAGE>
 sharing list-orphans
 sharing page-access <PAGE>
 sharing renew-guest-invite-link <PAGE> <INVITE>
-sharing restrict-page <PAGE> --keep <only_me|current_people>
+sharing restrict-page <PAGE> [--keep <only_me|current_people>]
 sharing revoke-guest-invite <PAGE> <INVITE>
-sharing set-page-access <PAGE> --change.change <set|remove> [--change.level <view|comment|edit|full>] --grantee.kind <everyone|user|group> [--grantee.group-id <GROUP>] [--grantee.user-id <USER>]
+sharing set-page-access <PAGE> [--email <EMAIL>] [--everyone <true|false>] [--group-id <GROUP>] --level <none|view|comment|edit|full> [--person <PERSON>] [--user-id <USER>]
 sharing take-over-orphan <ACCESS_LIST> --reason <REASON>
 spaces access <SPACE>
 spaces audience <SPACE>
-spaces change <SPACE> --edit <rename|set_icon|clear_icon|reorder> [--icon <ICON>] [--name <NAME>] [--order.to <first|last|before|after>] [--order.space-id <SPACE>]
-spaces create (--everyone <view|comment|edit|full> | --no-everyone) (--icon <ICON> | --no-icon) --name <NAME>
+spaces change <SPACE> [--after-space-id <AFTER_SPACE>] [--before-space-id <BEFORE_SPACE>] [--icon <ICON>] [--name <NAME>] [--position <first|last>]
+spaces create [--everyone <view|comment|edit|full>] [--icon <ICON>] --name <NAME>
 spaces delete <SPACE>
 spaces list
-spaces set-access <SPACE> --change.change <set|remove> [--change.level <view|comment|edit|full>] --grantee.kind <everyone|user|group> [--grantee.group-id <GROUP>] [--grantee.user-id <USER>]
-tags change <TAG> --edit <rename|set_color> [--color <grey|blue|green|amber|rose|violet>] [--name <NAME>]
+spaces set-access <SPACE> [--email <EMAIL>] [--everyone <true|false>] [--group-id <GROUP>] --level <none|view|comment|edit|full> [--person <PERSON>] [--user-id <USER>]
+tags change <TAG> [--color <grey|blue|green|amber|rose|violet>] [--name <NAME>]
 tags create [--color <grey|blue|green|amber|rose|violet>] --name <NAME>
 tags delete <TAG>
 tags list [--name <NAME>]
@@ -157,7 +158,7 @@ versions changes <PAGE> <VERSION> [--with <before|now>]
 versions get <PAGE> <VERSION>
 versions list <PAGE> [--before <BEFORE>]
 versions read <PAGE> <VERSION>
-versions rename <PAGE> <VERSION> (--name <NAME> | --no-name)
+versions rename <PAGE> <VERSION> --name <NAME>
 versions restore <PAGE> <VERSION>
 workspaces create --name <NAME> --slug <SLUG>
 workspaces delete --confirm <CONFIRM>

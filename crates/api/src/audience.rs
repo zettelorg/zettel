@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::{Person, SpaceName};
+use crate::{ChangedPeople, SpaceName};
 
 /// Who reads a page, or a space, as numbers: enough to notice that a program is about to write where
 /// others read.
@@ -29,9 +29,9 @@ pub struct ReadersChange {
     /// How many read it now.
     pub after: u32,
     /// Whoever reads it now and did not before.
-    pub gained: Vec<Person>,
+    pub gained: ChangedPeople,
     /// Whoever read it before and does not now.
-    pub lost: Vec<Person>,
+    pub lost: ChangedPeople,
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

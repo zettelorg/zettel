@@ -112,7 +112,7 @@ fn titles(answer: &SearchResponse) -> Vec<String> {
 }
 
 fn query(text: &str) -> Value {
-    json!({ "text": text, "typing": "in_progress", "filters": [], "sort": "best" })
+    json!({ "text": text, "typing": "in_progress", "sort": "best" })
 }
 
 /// `search` with these fields instead.
@@ -123,8 +123,9 @@ fn with(mut search: Value, fields: &Value) -> Value {
     search
 }
 
+/// The same with what narrows it.
 fn filtered(text: &str, filters: &Value) -> Value {
-    with(query(text), &json!({ "filters": filters }))
+    with(query(text), filters)
 }
 
 /// What is marked in a text, and all of it.

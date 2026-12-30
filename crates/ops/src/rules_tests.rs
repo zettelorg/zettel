@@ -12,7 +12,7 @@ fn types() -> Value {
     let holds = |name: &str| json!({ "type": "object", "properties": { "it": reference(name) } });
     let secret = json!({ "type": "string", "format": "secret" });
     json!({
-        "AccessLevel": words, "Grantee": words, "GuestLevel": words,
+        "AccessLevel": words, "Grantee": words, "GivenLevel": words, "GuestLevel": words,
         "InviteRole": words, "WorkspaceRole": words,
         "Invite": { "oneOf": [holds("InviteRole"), { "type": "null" }] },
         "Link": secret,
@@ -195,6 +195,10 @@ fn every_rule_is_enforced() {
             "the type Grantee, so",
         ),
         (
+            json!({ "requestBody": sends("GivenLevel") }),
+            "the type GivenLevel, so",
+        ),
+        (
             json!({ "requestBody": sends("GuestLevel") }),
             "the type GuestLevel, so",
         ),
@@ -331,7 +335,7 @@ fn what_only_reads_needs_only_a_token_that_reads() {
 }
 
 #[test]
-fn a_change_of_access_answers_without_the_new_state() {
+fn a_change_of_access_answers_only_what_somebody_without_access_may_be_told() {
     let share = json!({ "x-effect": "share", "x-token": "full" });
     let nothing = json!({ "responses": { "204": { "description": "" } } });
     for path in [
@@ -345,6 +349,10 @@ fn a_change_of_access_answers_without_the_new_state() {
             problems(&[(path, with(with(good(), &share), &nothing))]),
             [""; 0]
         );
+        let changed = json!({ "responses": answers(&reference("AccessChanged")) });
+        let changed = with(with(good(), &share), &changed);
+        let types = json!({ "AccessChanged": { "type": "object", "properties": {} } });
+        assert!(Catalog::read(&document(&[(path, changed)], &types)).is_ok());
     }
     let get = json!({ "x-effect": null, "requestBody": null });
     let get = with(good(), &get);

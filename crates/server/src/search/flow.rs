@@ -58,7 +58,9 @@ pub(super) async fn search(
     request: SearchRequest,
     own: OwnChanges,
 ) -> Result<SearchResponse, AppError> {
-    let wanted = Arc::new(Wanted::read(request, OffsetDateTime::now_utc())?);
+    let called = state.db().tags_called(scope, &request.tags).await?;
+    let wanted = Wanted::read(request, called, OffsetDateTime::now_utc())?;
+    let wanted = Arc::new(wanted);
     let line = &state.search().shared.line;
     let _turn = line.turn(scope.user_id(), PATIENCE).await?;
     let mut broken = None;

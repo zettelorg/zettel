@@ -317,7 +317,7 @@ async fn the_readers_are_said_once_for_each_list() -> Result<()> {
     // The owner alone, and the owner with the guest.
     assert_eq!(readers, [(&alike[..], 1), (&[pages.extended][..], 2)]);
     for readers in &moved.readers {
-        assert!(readers.change.gained.is_empty() && !readers.change.lost.is_empty());
+        assert!(readers.change.gained.people.is_empty() && !readers.change.lost.people.is_empty());
     }
     let told = announced(&mut signals)?;
     let access = access_moved(pages.team.list, pages.empty.list);

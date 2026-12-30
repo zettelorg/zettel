@@ -6,7 +6,7 @@ import type { PageSharing } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
-import { aPublicLink } from "@/test/sharing";
+import { accessChanged, aPublicLink } from "@/test/sharing";
 
 import { ShareButton } from "./ShareButton";
 import {
@@ -65,7 +65,7 @@ describe("restricting a page", () => {
     const { api, change } = serveSharing(inherited, {
       [`POST ${P}/access/restrict`]: () => {
         change(restricted);
-        return null;
+        return accessChanged;
       },
     });
     const { user, toggle } = await open();
@@ -86,7 +86,7 @@ describe("restricting a page", () => {
     serveSharing(inherited, {
       [`POST ${P}/access/restrict`]: async () => {
         await answer.promise;
-        return null;
+        return accessChanged;
       },
     });
     const { user, toggle } = await open();
@@ -181,7 +181,7 @@ describe("ending a restriction", () => {
       ...underRoadmap,
       [`POST ${P}/access/inherit`]: () => {
         change(inherited);
-        return null;
+        return accessChanged;
       },
     });
     await user.click(within(confirm).getByRole("button", { name: "Stop restricting" }));
@@ -232,7 +232,7 @@ describe("ending a restriction", () => {
           [inherits]: ({ query }) => {
             if (query["public"] !== "accept") return apiFailure("would_be_public");
             change(inherited);
-            return null;
+            return accessChanged;
           },
         }),
       );

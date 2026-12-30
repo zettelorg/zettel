@@ -220,7 +220,7 @@ async fn an_inbox_that_changes_is_told_to_its_person_alone() -> Result<()> {
 
     let mention = |person: &Actor| json!({ "type": "mention", "id": null, "user_id": person.id.0 });
     let text = json!([mention(&a.member), mention(both)]);
-    let new = json!({ "target": { "on": "page" }, "text": text });
+    let new = json!({ "text": text });
     let threads = format!("/pages/{}/threads", root.0);
     rig.send_in(&a.owner, Method::POST, &threads, new).await?;
     // What everybody in the first workspace hears next, and what is heard in the other one.

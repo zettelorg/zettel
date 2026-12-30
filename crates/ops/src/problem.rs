@@ -133,7 +133,9 @@ pub enum Broken {
     // What a route does.
     #[error("it takes the type {0}, so its effect is `share`")]
     Shares(String),
-    #[error("changes who has access, so it answers with 204: the caller may have lost theirs")]
+    #[error(
+        "changes who has access, so it answers with `AccessChanged` or a 204: the caller may have lost theirs"
+    )]
     AnswersAfterShare,
     #[error("`x-level: full` on a change needs `x-token: full`, `admin` or `none`")]
     FullLevel,

@@ -8,11 +8,12 @@ use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, ChangePage, CreatedPublicLink,
-    DuplicatePage, DuplicatedPage, Grantee, Group, GroupInput, MarkdownWrite, MovePage, NewPlace,
-    NewTag, Page, PageEdit, PageId, PageMove, ParentRef, PublicLinkSettings, PublicReach,
-    RenameVersion, RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread,
-    TokenScope, UserId, VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
+    AccessChangeConsent, AccessChanged, AccessLevel, AddedComment, ApiErrorCode, BlockColor,
+    ChangePage, ChangeTag, CreatedPublicLink, DuplicatePage, DuplicatedPage, Grantee, Group,
+    GroupInput, MarkdownWrite, MovePage, NewPlace, NewTag, Page, PageEdit, PageId, PageMove,
+    ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep, RestrictPage,
+    StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId, VersionId, VersionList,
+    WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
     Assistant, Call, CallError, Commit, Member, Person, Speaks, Stage, Wire, refused, typed, until,
@@ -306,9 +307,12 @@ impl Writer {
             Change::Restrict(page) => {
                 let keep = RestrictKeep::OnlyMe;
                 let restrict = call("restrict_page", page).body(&RestrictPage { keep });
-                restrict.done().await?;
+                restrict.get::<AccessChanged>().await?;
             }
-            Change::Inherit(page) => agreed(call("inherit_page_access", page)).done().await?,
+            Change::Inherit(page) => {
+                let inherit = agreed(call("inherit_page_access", page));
+                inherit.get::<AccessChanged>().await?;
+            }
             Change::Publish(page) => {
                 let settings = PublicLinkSettings {
                     name: None,
@@ -345,7 +349,7 @@ impl Writer {
             Change::NameVersion(page) => {
                 let page = self.book.id(page);
                 let version = self.oldest_version(page).await?;
-                let name = Some(typed(&title)?);
+                let name = typed(&title)?;
                 let rename = self.member.call("rename_version", &[&page, &version]);
                 rename.body(&RenameVersion { name }).done().await?;
             }
@@ -355,15 +359,12 @@ impl Writer {
                 group.body(&GroupInput { name }).get::<Group>().await?;
             }
             Change::Comment(page) => {
-                let new = json!({ "target": { "on": "page" }, "text": self.says(&title) });
-                call("create_thread", page)
-                    .body(&new)
-                    .get::<Thread>()
-                    .await?;
+                let new = json!({ "text": self.says(&title) });
+                let comment = call("add_comment", page).body(&new);
+                comment.get::<AddedComment>().await?;
             }
             Change::CommentWords(page) => {
-                let target = json!({ "on": "text", "start": WORDS.0, "end": WORDS.1 });
-                let new = json!({ "target": target, "text": self.says(&title) });
+                let new = json!({ "start": WORDS.0, "end": WORDS.1, "text": self.says(&title) });
                 let thread: Thread = call("create_thread", page).body(&new).get().await?;
                 return Ok(Some(Made::Thread(thread.id)));
             }
@@ -431,7 +432,7 @@ impl Writer {
             TagChange::Rename(tag) => {
                 let name = typed(&title)?;
                 let rename = self.member.call("change_tag", &[&self.book.tag_id(tag)]);
-                let rename = rename.body(&TagEdit::Rename { name });
+                let rename = rename.body(&ChangeTag::from(TagEdit::Rename { name }));
                 rename.get::<Tag>().await?;
             }
             TagChange::Delete(tag) => {

@@ -151,3 +151,40 @@ async fn many_pages_with_a_tag_come_in_parts_without_gaps() -> Result<()> {
     assert_eq!(refused_as(guest), Some(ApiErrorCode::NotFound));
     stage.close().await
 }
+
+/// For a search that names tags. What the caller may not know of is not told from what is not there.
+#[tokio::test]
+async fn tags_are_found_by_what_they_are_called() -> Result<()> {
+    let (stage, tags) = tagged().await?;
+    let made = Tags::new(&stage.test_db, &stage.world.a).await?;
+    let plain = made.tag("Cafe", BlockColor::Blue, &[]).await?;
+    let accent = made.tag("Café", BlockColor::Blue, &[]).await?;
+    let all = stage.db.tags(&stage.member).await?;
+    let name_of = |id| {
+        let found = all.iter().find(|tag| tag.id == id);
+        found.map(|tag| tag.name.clone()).context("no such tag")
+    };
+    let called = async |who: &Scope, name: &str| {
+        let names = [name.to_owned().try_into()?];
+        anyhow::Ok(stage.db.tags_called(who, &names).await)
+    };
+    let member = &stage.member;
+    // Its own case and accents come first, and then whoever is alike.
+    assert_eq!(called(member, "CAFE").await??, [plain]);
+    assert_eq!(called(member, "café").await??, [accent]);
+    let mut alike = called(member, "cafë").await??;
+    alike.sort_unstable();
+    let mut both = [plain, accent];
+    both.sort_unstable();
+    assert_eq!(alike, both);
+    assert_eq!(stage.db.tags_called(member, &[]).await?, []);
+
+    let part = called(member, "Caf").await?.unwrap_err();
+    assert_eq!(part.to_string().matches("\"Caf").count(), 3, "{part}");
+    let hidden = name_of(tags.internal)?;
+    let refused = |name| called(&stage.guest, name);
+    let (there, nowhere) = (refused(hidden.as_str()).await?, refused("Nowhere").await?);
+    let [there, nowhere] = [there, nowhere].map(|it| it.unwrap_err().to_string());
+    assert_eq!(there.replace(hidden.as_str(), "Nowhere"), nowhere);
+    stage.close().await
+}

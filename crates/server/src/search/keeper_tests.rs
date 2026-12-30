@@ -70,7 +70,10 @@ async fn change(
             .restore_page(owner, page, &PageRestore::Original)
             .await
             .map(drop),
-        5 => db.restrict_page(owner, page, RestrictKeep::OnlyMe).await,
+        5 => db
+            .restrict_page(owner, page, RestrictKeep::OnlyMe)
+            .await
+            .map(drop),
         6 => db.delete_page(owner, page).await,
         _ => {
             let to = PageMove {

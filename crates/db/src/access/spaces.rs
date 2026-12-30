@@ -4,14 +4,14 @@ use anyhow::anyhow;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, Grantee, Icon, Made, NewSpace, Position, SetGrant,
-    Space, SpaceAssistant, SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId, WorkspaceId,
-    WorkspaceRole,
+    AccessChanged, AccessLevel, AccessListId, ApiErrorCode, GrantWish, Grantee, Icon, IconOrNone,
+    Made, NewSpace, Position, Space, SpaceAssistant, SpaceEdit, SpaceId, SpaceKind, SpaceName,
+    UserId, WorkspaceId, WorkspaceRole,
 };
 
-use super::grants::{change_grant, check_grantee, commit_access, grant};
+use super::grants::{change_grant, commit_access, grant, granted};
 use super::space_order::{in_order_of_spaces, last_position, reorder};
-use super::{account, as_reader, readable_cte, readers_of};
+use super::{WhoReads, account, as_reader, readable_cte, readers_of};
 use crate::assistant::is_open;
 use crate::codec::{decode, space_kind};
 use crate::tenancy::{TokensOf, end_tokens};
@@ -256,7 +256,7 @@ impl Db {
         Ok(made)
     }
 
-    /// Renames a space, changes its icon, or moves it among the others.
+    /// Renames a space, changes its icon and moves it among the others: all that `edit` says, or nothing.
     ///
     /// # Errors
     ///
@@ -280,20 +280,20 @@ impl Db {
     ) -> Result<Space, DbError> {
         let mut tx = self.write_in(scope).await?;
         let space = tx.space(space, AccessLevel::Full).await?;
-        match edit {
-            SpaceEdit::Rename { name } => {
-                team_only(&space)?;
-                rename(&mut tx, &space, name).await?;
-                let space = space.space_id();
-                tx.audit(&WorkspaceAudit::SpaceRenamed { space, to: name })
-                    .await?;
-            }
-            SpaceEdit::SetIcon { icon } => set_icon(&mut tx, &space, Some(icon)).await?,
-            SpaceEdit::ClearIcon => set_icon(&mut tx, &space, None).await?,
-            SpaceEdit::Reorder { order } => {
-                team_only(&space)?;
-                reorder(&mut tx, &space, *order).await?;
-            }
+        let SpaceEdit { name, icon, order } = edit;
+        if let Some(name) = name {
+            team_only(&space)?;
+            rename(&mut tx, &space, name).await?;
+            let space = space.space_id();
+            tx.audit(&WorkspaceAudit::SpaceRenamed { space, to: name })
+                .await?;
+        }
+        if let Some(icon) = icon {
+            set_icon(&mut tx, &space, icon).await?;
+        }
+        if let Some(order) = order {
+            team_only(&space)?;
+            reorder(&mut tx, &space, *order).await?;
         }
         let changed = space_of(&mut tx, space.space_id()).await?;
         tx.commit().await?;
@@ -329,40 +329,44 @@ impl Db {
         tx.commit().await
     }
 
-    /// Gives somebody access to a team space, changes their level, or takes it away.
+    /// Gives somebody access to a team space, changes their level, or takes it away. The answer says who can do more or
+    /// less there then.
     ///
     /// # Errors
     ///
     /// [`Refusal::NO_SPACE`] or [`Refusal::LEVEL_TOO_LOW`] below full access. `conflict` for a private
-    /// space and for full access for a guest, `not_found` for somebody who is not in the workspace,
+    /// space and for full access for a guest, `not_found` for somebody who is not in the workspace, `bad_request` for a
+    /// name that several people have,
     /// `last_full_access` if nobody would have full access. Otherwise fails if a query fails.
     pub async fn set_space_grant(
         &self,
         scope: &Scope,
         space: SpaceId,
-        wish: SetGrant,
-    ) -> Result<(), DbError> {
-        retry(|| self.set_space_grant_once(scope, space, wish)).await
+        wish: impl Into<GrantWish>,
+    ) -> Result<AccessChanged, DbError> {
+        let wish = wish.into();
+        retry(|| self.set_space_grant_once(scope, space, &wish)).await
     }
 
     async fn set_space_grant_once(
         &self,
         scope: &Scope,
         space: SpaceId,
-        wish: SetGrant,
-    ) -> Result<(), DbError> {
+        wish: &GrantWish,
+    ) -> Result<AccessChanged, DbError> {
         let mut tx = self.write_in(scope).await?;
         let space = tx.space(space, AccessLevel::Full).await?;
         team_only(&space)?;
-        check_grantee(&mut tx, wish).await?;
+        let wish = granted(&mut tx, wish).await?;
         let list = space.access_list_id();
+        let before = WhoReads::on(&mut tx, list).await?;
         change_grant(&mut tx, list, wish).await?;
         let entry = WorkspaceAudit::SpaceAccessChanged {
             space: space.space_id(),
         };
         tx.audit(&entry).await?;
         let readers = readers_of(&mut tx, wish.grantee).await?;
-        commit_access(tx, list, readers).await
+        commit_access(tx, list, (before, readers)).await
     }
 }
 
@@ -385,13 +389,13 @@ async fn rename(
 async fn set_icon(
     tx: &mut WorkspaceTx,
     space: &LockedSpace,
-    icon: Option<&Icon>,
+    icon: &IconOrNone,
 ) -> Result<(), DbError> {
     space.belongs_to(tx)?;
     sqlx::query("UPDATE spaces SET icon = $3 WHERE workspace_id = $1 AND id = $2")
         .bind(tx.scope().workspace_id().0)
         .bind(space.space_id().0)
-        .bind(icon.map(Icon::as_str))
+        .bind(icon.icon().map(Icon::as_str))
         .execute(tx.conn())
         .await?;
     tx.signal(WorkspaceSignal::SpacesChanged(space.access_list_id()));

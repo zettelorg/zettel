@@ -2,11 +2,22 @@
 
 use std::fmt;
 
-use zettel_api::{PageId, TagName};
+use zettel_api::{DisplayName, EmailAddress, PageId, Person, TagName};
 
 use crate::{DbError, Refusal};
 
-/// What a refusal is about.
+/// How many of the things that can be meant a refusal lists.
+pub(crate) const MOST_LISTED: u8 = 10;
+
+/// Somebody who can be meant by a name, with what tells them from others who are called alike.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub person: Person,
+    pub email: EmailAddress,
+}
+
+/// What a refusal is about. It repeats what the request says, and lists only what whoever has sent that may see: who
+/// makes one says how that is held.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Named {
     /// Some of `page_ids`: all for which the refusal is the reason.
@@ -15,8 +26,27 @@ pub enum Named {
     Unfit(Vec<PageId>),
     /// One of the names of tags in `field`.
     Tag { name: TagName, field: &'static str },
+    /// A name in `tags` that no tag has, and the names of the tags that have it as a part of theirs.
+    UnknownTag { name: TagName, alike: Vec<TagName> },
     /// The place where the pages go, which `field` says.
     Place { field: &'static str },
+    /// A name in `person` that is not that of one person, and who can be meant.
+    Person {
+        name: DisplayName,
+        candidates: Vec<Candidate>,
+    },
+    /// The address in `email`.
+    Address(EmailAddress),
+}
+
+/// The first of `all`, with commas between them.
+fn listed<T>(all: &[T], write: impl Fn(&T) -> String) -> String {
+    let most = usize::from(MOST_LISTED);
+    let mut first: Vec<String> = all.iter().take(most).map(write).collect();
+    if all.len() > most {
+        first.push("and more".to_owned());
+    }
+    first.join(", ")
 }
 
 impl Named {
@@ -26,20 +56,45 @@ impl Named {
         match self {
             Self::Pages(_) | Self::Unfit(_) => "page_ids",
             Self::Tag { field, .. } | Self::Place { field } => field,
+            Self::UnknownTag { .. } => "tags",
+            Self::Person { .. } => "person",
+            Self::Address(_) => "email",
         }
     }
 
     /// What whoever sent the request is told.
     #[must_use]
     pub fn says(&self, refusal: Refusal) -> String {
-        let advice = match self {
+        format!("{self}: {}{}", refusal.message, self.advice())
+    }
+
+    /// What to do about it, after the refusal itself.
+    fn advice(&self) -> String {
+        match self {
             Self::Unfit(pages) if pages.len() == 1 => {
-                ". Nothing was changed: send the request again without it"
+                ". Nothing was changed: send the request again without it".to_owned()
             }
-            Self::Unfit(_) => ". Nothing was changed: send the request again without them",
-            Self::Pages(_) | Self::Tag { .. } | Self::Place { .. } => "",
-        };
-        format!("{self}: {}{advice}", refusal.message)
+            Self::Unfit(_) => {
+                ". Nothing was changed: send the request again without them".to_owned()
+            }
+            Self::UnknownTag { alike, .. } if !alike.is_empty() => {
+                let alike = listed(alike, |name| format!("\"{}\"", name.as_str()));
+                format!(". These have it in their name: {alike}")
+            }
+            Self::Person { candidates, .. } if !candidates.is_empty() => {
+                let candidates = listed(candidates, |Candidate { person, email }| {
+                    let (name, id) = (person.display_name.as_str(), person.user_id.0);
+                    format!("{name} <{}> (`user_id` {id})", email.as_str())
+                });
+                format!(". Say who is meant with `email` or `user_id`: {candidates}")
+            }
+            Self::Pages(_)
+            | Self::Tag { .. }
+            | Self::UnknownTag { .. }
+            | Self::Place { .. }
+            | Self::Person { .. }
+            | Self::Address(_) => String::new(),
+        }
     }
 }
 
@@ -55,8 +110,12 @@ impl fmt::Display for Named {
                 }
                 Ok(())
             }
-            Self::Tag { name, .. } => write!(f, "tag \"{}\"", name.as_str()),
+            Self::Tag { name, .. } | Self::UnknownTag { name, .. } => {
+                write!(f, "tag \"{}\"", name.as_str())
+            }
             Self::Place { field } => write!(f, "the place in `{field}`"),
+            Self::Person { name, .. } => write!(f, "\"{}\"", name.as_str()),
+            Self::Address(email) => write!(f, "\"{}\"", email.as_str()),
         }
     }
 }
@@ -161,6 +220,26 @@ mod tests {
         assert_eq!(named.field(), "add");
         let tag = Refusal::NO_PAGE.about(named);
         assert_eq!(tag.to_string(), "tag \"Garden\": no such page");
+    }
+
+    #[test]
+    fn what_can_be_meant_is_listed_up_to_ten() {
+        let name = |n: usize| TagName::try_from(format!("Tag {n}")).unwrap();
+        let about = |alike: usize| {
+            let alike = (0..alike).map(name).collect();
+            let named = Named::UnknownTag {
+                name: name(100),
+                alike,
+            };
+            assert_eq!(named.field(), "tags");
+            Refusal::NO_SUCH_TAG.about(named).to_string()
+        };
+        let none = "tag \"Tag 100\": you can see no tag with this name";
+        assert_eq!(about(0), none);
+        let one = format!("{none}. These have it in their name: \"Tag 0\"");
+        assert_eq!(about(1), one);
+        assert!(about(10).ends_with("\"Tag 9\""));
+        assert!(about(11).ends_with("\"Tag 9\", and more"));
     }
 
     /// Ten old ids among a hundred take one more request, and not ten.

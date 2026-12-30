@@ -46,11 +46,11 @@ async function share(admin: Page, page_id: string, other: Page): Promise<void> {
   const { status } = await call(admin, `PUT ${P}/access`, {
     path: { workspace_id: known.workspace, page_id },
     body: {
-      grantee: { kind: "user", user_id: (await whoAmI(other)).id },
-      change: { change: "set", level: "edit" },
+      user_id: (await whoAmI(other)).id,
+      level: "edit",
     },
   });
-  expect(status).toBe(204);
+  expect(status).toBe(200);
 }
 
 test("1. tags are typed one after another, and are on the other person's screen without a reload", async ({

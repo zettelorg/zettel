@@ -1,7 +1,8 @@
 //! Tags by their names, as somebody says them who has not looked up what there is.
 //!
 //! A name is the tag that is written so. If there is none, it is one that differs in case only, and then one that also
-//! differs in accents. Only if there is none of these either is it a new tag.
+//! differs in accents. Only if there is none of these either is it a new tag. Whoever puts tags on pages and whoever
+//! searches by them ask this one place ([`KnownTags::meant_by`]), and a search makes no tag.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -25,6 +26,12 @@ impl Refusal {
     pub(crate) const NO_TAG_TO_USE: Self = Self::new(
         ApiErrorCode::NotFound,
         "you can see no tag with this name, and you cannot make one here: `list_tags` says which there are",
+    );
+
+    /// For whoever names a tag to find what has it. It does not say whether there is one that they may not know of.
+    pub(crate) const NO_SUCH_TAG: Self = Self::new(
+        ApiErrorCode::BadRequest,
+        "you can see no tag with this name",
     );
 }
 
@@ -59,7 +66,7 @@ impl TryFrom<NamedRow> for NamedTag {
 struct KnownTags {
     tags: Vec<NamedTag>,
     in_any_case: HashMap<String, Vec<usize>>,
-    in_any_accents: OnceLock<HashMap<FoldedName, usize>>,
+    in_any_accents: OnceLock<HashMap<FoldedName, Vec<usize>>>,
 }
 
 impl KnownTags {
@@ -76,32 +83,47 @@ impl KnownTags {
         }
     }
 
-    /// The first tag that is written so without case and accents.
-    fn folded(&self, name: &FoldedName) -> Option<&NamedTag> {
-        let folded = self.in_any_accents.get_or_init(|| {
-            let mut first = HashMap::with_capacity(self.tags.len());
+    /// Where the tags are, by how they are written without case and accents.
+    fn folded(&self) -> &HashMap<FoldedName, Vec<usize>> {
+        self.in_any_accents.get_or_init(|| {
+            let mut folded: HashMap<_, Vec<usize>> = HashMap::with_capacity(self.tags.len());
             for (at, tag) in self.tags.iter().enumerate() {
                 let name = FoldedName::of(tag.name.as_str());
-                first.entry(name).or_insert(at);
+                folded.entry(name).or_default().push(at);
             }
-            first
-        });
-        folded.get(name).and_then(|at| self.tags.get(*at))
+            folded
+        })
     }
 
-    /// The tag that `name` means, if there is one.
+    fn at(&self, places: Option<&Vec<usize>>) -> Vec<&NamedTag> {
+        let places = places.into_iter().flatten();
+        places.filter_map(|at| self.tags.get(*at)).collect()
+    }
+
+    /// The tags that `name` can mean, which are all as much like it: the one that is written so, or else those that differ
+    /// in case only, or else those that differ in accents as well.
+    fn meant_by(&self, name: &TagName) -> Vec<&NamedTag> {
+        let in_any_case = self.at(self.in_any_case.get(&name.as_str().to_lowercase()));
+        if let Some(as_written) = in_any_case.iter().find(|tag| tag.name == *name) {
+            return vec![as_written];
+        }
+        if !in_any_case.is_empty() {
+            return in_any_case;
+        }
+        self.at(self.folded().get(&FoldedName::of(name.as_str())))
+    }
+
+    /// The one tag that `name` means where it can be only one, if there is any.
     fn find(&self, name: &TagName) -> Option<&NamedTag> {
-        let alike = self.in_any_case.get(&name.as_str().to_lowercase());
-        let alike = || {
-            alike
-                .into_iter()
-                .flatten()
-                .filter_map(|at| self.tags.get(*at))
-        };
-        let as_written = alike().find(|tag| tag.name == *name);
-        let in_any_case = || alike().next();
-        let in_any_accents = || self.folded(&FoldedName::of(name.as_str()));
-        as_written.or_else(in_any_case).or_else(in_any_accents)
+        self.meant_by(name).into_iter().next()
+    }
+
+    /// The names of the tags that have this one as a part of theirs.
+    fn with_part(&self, name: &TagName) -> Vec<TagName> {
+        let part = FoldedName::of(name.as_str());
+        let has_it = |tag: &&NamedTag| FoldedName::of(tag.name.as_str()).contains(&part);
+        let tags = self.tags.iter().filter(has_it);
+        tags.map(|tag| tag.name.clone()).collect()
     }
 
     /// Those that `names` mean, each once, and the names that mean none, each once as well.
@@ -243,6 +265,34 @@ impl Db {
         }
         Ok(TagsBefore::Seen(seen_by(&self.pool, scope).await?))
     }
+
+    /// The tags with these names, of those that [`Db::tags`] gives the caller, for a search. If several are as much like a
+    /// name, all of them are meant.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_SUCH_TAG`] about the first name that means none. It lists only tags that the caller may know of.
+    /// Otherwise fails if the query fails.
+    pub async fn tags_called(
+        &self,
+        scope: &Scope,
+        names: &[TagName],
+    ) -> Result<Vec<TagId>, DbError> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let known = KnownTags::new(seen_by(&self.pool, scope).await?);
+        let mut found = Vec::new();
+        for name in names {
+            let meant = known.meant_by(name);
+            if meant.is_empty() {
+                let (name, alike) = (name.clone(), known.with_part(name));
+                return Err(Refusal::NO_SUCH_TAG.about(Named::UnknownTag { name, alike }));
+            }
+            found.extend(meant.iter().map(|tag| tag.id));
+        }
+        Ok(found)
+    }
 }
 
 #[cfg(test)]
@@ -278,6 +328,14 @@ mod tests {
             let found = known.find(&name(said)).map(|tag| tag.name.as_str());
             assert_eq!(found, meant, "{said}");
         }
+        // Whoever can take several gets all that are as much like it.
+        let several = |said| {
+            let meant = known.meant_by(&name(said)).into_iter();
+            meant.map(|tag| tag.name.as_str()).collect::<Vec<_>>()
+        };
+        assert_eq!(several("Cafè"), ["Cafe", "Café"]);
+        assert_eq!(several("CAFÉ"), ["Café"]);
+        assert_eq!(known.with_part(&name("Caf")), ["Cafe", "Café"].map(name));
     }
 
     #[test]

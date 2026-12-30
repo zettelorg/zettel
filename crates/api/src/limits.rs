@@ -36,7 +36,8 @@ pub struct WireLimits {
     pub other_names: usize,
     pub other_name_chars: usize,
     pub search_text_chars: usize,
-    pub search_filters: usize,
+    /// How many tags, pages, spaces or people each list of a search names at most.
+    pub search_named: usize,
     /// Of the id of a block or a mention in a document.
     pub id_chars: usize,
     /// The characters that such an id is made of. Whoever edits a page makes ids and reads them.
@@ -111,7 +112,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     other_names: PageEdit::MAX_OTHER_NAMES,
     other_name_chars: OtherName::MAX_CHARS,
     search_text_chars: SearchText::MAX_CHARS,
-    search_filters: SearchRequest::MAX_FILTERS,
+    search_named: SearchRequest::MAX_NAMED,
     id_chars: BlockId::MAX_CHARS,
     id_alphabet: ID_ALPHABET,
     comment_range_units: 5_000,
@@ -179,7 +180,7 @@ mod tests {
             "other_names": 10,
             "other_name_chars": 200,
             "search_text_chars": 500,
-            "search_filters": 20,
+            "search_named": 20,
             "id_chars": 200,
             "id_alphabet": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
             "comment_range_units": 5_000,

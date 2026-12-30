@@ -1,56 +1,67 @@
 use serde_json::{Value, json};
-use zettel_api::{SearchCertainty, SpaceId};
+use zettel_api::{SearchCertainty, SpaceId, TagId};
 
 use super::*;
 
 const NOW: i64 = 1_798_243_200 + 3_600; // 2026-12-26, one hour after midnight
 
 fn read(json: Value) -> Result<Wanted, AppError> {
-    let mut whole = json!({ "text": "soup", "typing": "complete", "filters": [], "sort": "best", "after": null });
+    called(json, Vec::new())
+}
+
+fn called(json: Value, tags: Vec<TagId>) -> Result<Wanted, AppError> {
+    let mut whole = json!({ "text": "soup" });
     let fields = json.as_object().unwrap().clone();
     whole.as_object_mut().unwrap().extend(fields);
     let request = serde_json::from_value(whole).unwrap();
-    Wanted::read(request, OffsetDateTime::from_unix_timestamp(NOW).unwrap())
-}
-
-fn edited(within: Value) -> String {
-    let wanted = read(json!({ "filters": [{ "filter": "edited", "within": within }] })).unwrap();
-    let range = wanted.filters.edited.first().unwrap();
-    format!("{} {}", range.start.date(), range.end.date())
+    Wanted::read(
+        request,
+        tags,
+        OffsetDateTime::from_unix_timestamp(NOW).unwrap(),
+    )
 }
 
 #[test]
 fn a_range_has_its_first_and_its_last_day() {
-    for (within, expected) in [
-        (json!({ "range": "today" }), "2026-12-26 2026-12-27"),
+    for (days, expected) in [
         (
-            json!({ "range": "last_days", "days": 1 }),
-            "2026-12-26 2026-12-27",
-        ),
-        (
-            json!({ "range": "last_days", "days": 7 }),
-            "2026-12-20 2026-12-27",
-        ),
-        // No day at all.
-        (
-            json!({ "range": "last_days", "days": 0 }),
-            "2026-12-27 2026-12-27",
-        ),
-        (
-            json!({ "range": "last_days", "days": u32::MAX }),
-            "-9999-01-01 2026-12-27",
-        ),
-        (
-            json!({ "range": "between", "from": "2026-01-01", "to": "2026-01-01" }),
+            json!({ "edited_from": "2026-01-01", "edited_to": "2026-01-01" }),
             "2026-01-01 2026-01-02",
         ),
         (
-            json!({ "range": "between", "from": "9999-12-31", "to": "9999-12-31" }),
+            json!({ "edited_from": "2026-12-20" }),
+            "2026-12-20 9999-12-31",
+        ),
+        (
+            json!({ "edited_to": "2026-12-20" }),
+            "0000-01-01 2026-12-21",
+        ),
+        (
+            json!({ "edited_from": "9999-12-31", "edited_to": "9999-12-31" }),
             "9999-12-31 9999-12-31",
         ),
     ] {
-        assert_eq!(edited(within.clone()), expected, "{within}");
+        let wanted = read(days.clone()).unwrap();
+        let [range] = wanted.filters.edited.as_slice() else {
+            panic!("{days}: {wanted:?}");
+        };
+        let found = format!("{} {}", range.start.date(), range.end.date());
+        assert_eq!(found, expected, "{days}");
+        assert!(wanted.filters.created.is_empty(), "{days}");
     }
+    let backwards = json!({ "created_from": "2026-01-02", "created_to": "2026-01-01" });
+    let refused = read(backwards).unwrap_err();
+    assert!(
+        matches!(&refused, AppError::BadRequest { field: Some(field), .. } if field == "created_from"),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_tag_by_its_name_is_as_good_as_by_its_id() {
+    let [by_id, by_name] = [(); 2].map(|()| TagId::generate());
+    let wanted = called(json!({ "tag_ids": [by_id] }), vec![by_name]).unwrap();
+    assert_eq!(wanted.filters.tags, [by_id, by_name]);
 }
 
 #[test]
@@ -101,14 +112,12 @@ fn a_cursor_goes_with_its_order() {
 
 #[test]
 fn a_filter_by_what_is_below_a_page_stays_one_if_nothing_is() {
-    let below = json!([{ "filter": "below", "page_id": PageId::generate() }]);
-    let wanted = read(json!({ "filters": below })).unwrap();
+    let below = json!({ "below_page_ids": [PageId::generate()] });
+    let wanted = read(below).unwrap();
     assert_eq!(wanted.for_index(Vec::new()).among, Some(Vec::new()));
     let space = SpaceId::generate();
-    let others = json!([{ "filter": "space", "space_id": space }, { "filter": "title_only" }]);
-    let filters = read(json!({ "filters": others }))
-        .unwrap()
-        .for_index(Vec::new());
+    let others = json!({ "space_ids": [space], "title_only": true });
+    let filters = read(others).unwrap().for_index(Vec::new());
     assert_eq!((filters.among, filters.look_in), (None, LookIn::Titles));
     assert_eq!(filters.spaces, [space]);
 }

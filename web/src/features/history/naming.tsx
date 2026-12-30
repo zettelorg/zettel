@@ -29,7 +29,8 @@ function useRename(where: Where, version: KeptVersion, onDone: () => void) {
     mutationFn: (name: string | null) =>
       request("PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name", {
         path: { ...where, version_id: version.id },
-        body: { name },
+        // An empty name takes the one that it has away.
+        body: { name: name ?? "" },
       }),
     onSuccess: onDone,
     onSettled: () =>

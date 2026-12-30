@@ -30,7 +30,7 @@ pub(crate) use in_order_of_spaces;
 /// For a space that does not exist and for one that the caller cannot open: they must not be told apart.
 const NO_NEIGHBOUR: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,
-    "`order` does not name another team space that you can open",
+    "`before_space_id` or `after_space_id` does not name another team space that you can open",
 );
 
 /// Every team space of the workspace in its order, hidden ones included. Nothing of them goes in an

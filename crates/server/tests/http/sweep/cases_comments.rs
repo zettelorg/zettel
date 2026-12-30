@@ -53,8 +53,16 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |_| {
                 let body = json!([{ "type": "text", "text": WORDS, "marks": [] }]);
-                json!({ "target": { "on": "page" }, "text": body })
+                json!({ "text": body })
             },
+            caller: Caller::Member,
+            success: StatusCode::CREATED,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/comments",
+            path: edited_by_members,
+            query: no_query,
+            body: |_| json!({ "markdown": "Who brings the **map**?" }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },

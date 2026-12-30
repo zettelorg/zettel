@@ -5,11 +5,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    CommentId, NewThread, PageId, SetThreadState, Thread, ThreadId, ThreadList, ThreadState,
-    ThreadWithComments, WorkspaceId,
+    CommentId, NewThread, PageId, SetThreadState, Thread, ThreadId, ThreadList, ThreadStart,
+    ThreadState, ThreadWithComments, WorkspaceId,
 };
 
 use super::ThreadPath;
+use super::remarks::body_of;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::content::{Words, start_thread_on, take_off};
@@ -78,10 +79,10 @@ pub(crate) async fn list_threads(
 /// public link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,
 /// which is the most.
 ///
-/// With `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:
+/// With `start` and `end` the thread is about the words between them, which get its mark:
 /// nothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an
 /// editor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark
-/// are stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one
+/// are stored together or not at all, and the answer comes when they are. `bad_request` about `start`: one
 /// of them is no place, there is no text between them that takes a comment, or it is more than 5,000
 /// UTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words
 /// have 20 threads already. `page_busy` and `rate_limited`: try again later.
@@ -95,6 +96,8 @@ pub(crate) async fn list_threads(
         ("x-effect" = json!("add")),
         ("x-level" = json!("comment")),
         ("x-in-space" = json!(true)),
+        // `add_comment` does it too, and finds the words by what they say.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -113,9 +116,11 @@ pub(crate) async fn create_thread(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(new): Body<NewThread>,
 ) -> Result<(StatusCode, Json<Thread>), AppError> {
-    let thread = match Words::of(&new.target) {
-        None => state.db().create_thread(&scope, page_id, &new).await?,
-        Some(words) => start_thread_on(&state, &scope, page_id, &new.text, words).await?,
+    let ThreadStart { target, says } = ThreadStart::try_from(new)?;
+    let says = body_of(&state, &scope, says).await?;
+    let thread = match Words::of(&target) {
+        None => state.db().create_thread(&scope, page_id, &says).await?,
+        Some(words) => start_thread_on(&state, &scope, page_id, &says, words).await?,
     };
     Ok((StatusCode::CREATED, Json(thread)))
 }

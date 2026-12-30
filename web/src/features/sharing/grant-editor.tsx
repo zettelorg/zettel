@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import type { AccessLevel, AccessStanding, GrantChange, UserId } from "@/api/types";
+import type { AccessLevel, AccessStanding, GivenLevel, UserId } from "@/api/types";
 import { Confirm } from "@/features/settings";
 import { Callout } from "@/ui";
 
@@ -95,11 +95,11 @@ export function GrantEditor({
     failures: grants.failures,
     removeLabel,
     wayOut,
-    onChange: (line: Line, change: GrantChange) =>
-      make({ grant: { grantee: line.grantee, change }, name: shownName(line), as: "change" }),
+    onChange: (line: Line, level: GivenLevel) =>
+      make({ grant: { grantee: line.grantee, level }, name: shownName(line), as: "change" }),
   };
   const add = ({ grantee, name }: Candidate, level: AccessLevel) =>
-    make({ grant: { grantee, change: { change: "set", level } }, name, as: "add" });
+    make({ grant: { grantee, level }, name, as: "add" });
 
   return (
     <div className="flex flex-col gap-4">

@@ -2,12 +2,13 @@
 
 use anyhow::Result;
 use zettel_api::{
-    ApiErrorCode, CommentId, PageId, ThreadAnchor, ThreadId, ThreadState, ThreadStatus, TokenScope,
+    ApiErrorCode, ChangedComment, CommentId, PageId, ThreadAnchor, ThreadId, ThreadState,
+    ThreadStatus, TokenScope,
 };
 use zettel_db::{Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::CommentWorld;
 
-use super::{author, body, commented, count, new, page_to_view, program, shown, text_of};
+use super::{author, body, commented, count, page_to_view, program, shown, text_of};
 use crate::support::refused_as;
 use crate::tree::support::{Stage, announced, refusal, same_list};
 
@@ -25,7 +26,7 @@ async fn a_thread_begins_with_a_comment_and_is_answered() -> Result<()> {
     let mut signals = db.signals();
     let told = [same_list(pages.extended_list, &[page])];
 
-    let boots = new("Bring boots.")?;
+    let boots = body("Bring boots.")?;
     let thread = db.create_thread(&stage.guest, page, &boots).await?;
     // Whoever made the page hears of the thread, and whoever wrote in it of the answer.
     let inbox =
@@ -64,7 +65,7 @@ async fn all_refused(
     let (db, at) = (&stage.db, (page, thread));
     let words = body("No.")?;
     Ok(vec![
-        refused_as(db.create_thread(who, page, &new("No.")?).await),
+        refused_as(db.create_thread(who, page, &body("No.")?).await),
         refused_as(db.add_comment(who, at, &words).await),
         refused_as(
             db.change_comment(who, (page, thread, comment), &words)
@@ -199,10 +200,15 @@ async fn only_its_author_has_a_comment_say_something_else() -> Result<()> {
     let mut signals = db.signals();
     let same = body(CommentWorld::QUESTION)?;
     let unchanged = db.change_comment(&stage.member, at, &same).await?;
-    assert_eq!(unchanged.edited_at, None);
+    assert_eq!(unchanged.comment.edited_at, None);
+    assert_eq!(unchanged.was, unchanged.comment.said);
     assert!(signals.try_recv().is_err(), "somebody was told of nothing");
 
-    let changed = db.change_comment(&stage.member, at, &words).await?;
+    let ChangedComment {
+        comment: changed,
+        was,
+    } = db.change_comment(&stage.member, at, &words).await?;
+    assert_eq!(was, unchanged.comment.said, "so that it can be put back");
     assert!(announced(&mut signals).is_ok());
     assert_eq!(text_of(&changed), "Is the cabin paid?");
     assert!(changed.edited_at.is_some_and(|at| at >= changed.created_at));
@@ -211,7 +217,7 @@ async fn only_its_author_has_a_comment_say_something_else() -> Result<()> {
     assert_eq!(whole.thread.first, changed);
     // A program of the author's is the author.
     let script = program(&stage, TokenScope::Write).await?;
-    let by_script = db.change_comment(&script, at, &same).await?;
+    let by_script = db.change_comment(&script, at, &same).await?.comment;
     assert_eq!(author(&by_script), author(&changed));
     assert_ne!(by_script.by, changed.by, "it says through what it came");
     stage.close().await

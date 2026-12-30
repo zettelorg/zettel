@@ -236,7 +236,7 @@ impl Db {
         Ok(tag)
     }
 
-    /// Gives a tag another name or colour, for members who are no guests.
+    /// Gives a tag another name, another colour, or both, for members who are no guests.
     ///
     /// # Errors
     ///
@@ -260,11 +260,11 @@ impl Db {
         tx.require(WorkspaceRole::Member)?;
         let before = stored(&mut tx, tag).await?;
         let before = before.ok_or(Constraint::TagUnknown.refusal())?;
-        let mut after = before.clone();
-        match edit {
-            TagEdit::Rename { name } => after.name.clone_from(name),
-            TagEdit::SetColor { color } => after.color = *color,
-        }
+        let after = Tag {
+            id: before.id,
+            name: edit.name().unwrap_or(&before.name).clone(),
+            color: edit.color().unwrap_or(before.color),
+        };
         if after == before {
             return Ok(before);
         }

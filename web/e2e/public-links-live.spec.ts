@@ -58,11 +58,11 @@ async function share(admin: Page, page_id: string, other: Page, level: "view" | 
   const shared = await call(admin, `PUT ${P}/access`, {
     path: await path(admin, page_id),
     body: {
-      grantee: { kind: "user", user_id: (await whoAmI(other)).id },
-      change: { change: "set", level },
+      user_id: (await whoAmI(other)).id,
+      level,
     },
   });
-  expect(shared.status, JSON.stringify(shared.body)).toBe(204);
+  expect(shared.status, JSON.stringify(shared.body)).toBe(200);
 }
 
 test("1. whoever has a page open sees that it becomes public and stops being public, without a reload", async ({
@@ -232,7 +232,7 @@ test("5. the list in the settings offers an admin no ending that the server woul
     path: await path(page, wishes),
     body: { keep: "only_me" },
   });
-  expect(restricted.status).toBe(204);
+  expect(restricted.status).toBe(200);
   const dans = await join(page, browser, dan, "admin");
   await share(page, wishes, dans, "edit");
   const { id: link_id } = await link(page, wishes, "page");

@@ -34,7 +34,7 @@ export type WireLimits = {
   public_links_per_page: 20;
   quote_chars: 200;
   row_changes: 100;
-  search_filters: 20;
+  search_named: 20;
   search_text_chars: 500;
   several_pages: 100;
   tag_name_chars: 100;

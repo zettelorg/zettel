@@ -124,7 +124,7 @@ ztl pages restore <PAGE>
 
 # 6. Who can open it, and one more person who may read it
 ztl sharing page-access <PAGE>
-ztl sharing set-page-access <PAGE> --grantee.kind user --grantee.user-id <USER> --change.change set --change.level view
+ztl sharing set-page-access <PAGE> --email ben@example.org --level view
 
 # 7. A group, and somebody in it
 ztl groups create --name "Parents"

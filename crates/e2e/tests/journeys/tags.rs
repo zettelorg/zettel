@@ -3,7 +3,9 @@
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
-use zettel_api::{BlockColor, NewTag, PageId, PageList, Tag, TagEdit, TagId, TokenScope};
+use zettel_api::{
+    BlockColor, ChangeTag, NewTag, PageId, PageList, Tag, TagEdit, TagId, TokenScope,
+};
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, typed};
 use zettel_test_support::shell::Shell;
 
@@ -84,17 +86,16 @@ impl Hand {
     async fn rename(&self, tag: TagId, name: &str) -> Result<()> {
         match self {
             Self::Browser(owner) => {
-                let edit = TagEdit::Rename { name: typed(name)? };
+                let edit = ChangeTag::from(TagEdit::Rename { name: typed(name)? });
                 let rename = owner.call("change_tag", &[&tag]).body(&edit);
                 rename.get::<Tag>().await?;
             }
             Self::Shell(shell) => {
-                let line = format!("tags change {} --edit rename --name {name}", tag.0);
+                let line = format!("tags change {} --name {name}", tag.0);
                 answer_of::<Tag>(shell, &line).await?;
             }
             Self::Assistant(assistant) => {
-                let edit = json!({ "edit": "rename", "name": name });
-                let what = json!({ "tag_id": tag, "body": edit });
+                let what = json!({ "tag_id": tag, "name": name });
                 does(assistant, "change_tag", what).await?;
             }
         }

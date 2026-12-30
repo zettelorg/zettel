@@ -117,7 +117,6 @@ fn few_fields_have_a_null_that_says_something() -> Result<()> {
         "PublicLinkSettings.ends_at",
         "PublicLinkSettings.name",
         "RecoverBody.from",
-        "RenameVersion.name",
     ];
     assert_eq!(found, BTreeSet::from(expected.map(str::to_owned)));
     Ok(())
@@ -125,13 +124,21 @@ fn few_fields_have_a_null_that_says_something() -> Result<()> {
 
 /// The rule finds these routes by their path, so it must still find them.
 #[test]
-fn a_change_of_access_answers_without_the_new_state() -> Result<()> {
+fn a_change_of_access_answers_only_what_somebody_without_access_may_be_told() -> Result<()> {
     let catalog = Catalog::read(&zettel_server::document())?;
     let changes = catalog.operations().iter().filter(|operation| {
         let path = operation.path.as_str();
         operation.effect != Effect::Read && (path.ends_with("/access") || path.contains("/access/"))
     });
-    let answers: Vec<_> = changes.map(|operation| &operation.answer).collect();
-    assert_eq!(answers, [&Answer::Nothing; 4]);
+    let answers = changes.map(|operation| match &operation.answer {
+        Answer::Json(shape) => Some(shape.schema().name()),
+        Answer::Nothing
+        | Answer::Bytes(_)
+        | Answer::Events(_)
+        | Answer::Socket
+        | Answer::Redirect => None,
+    });
+    let answers: Vec<_> = answers.collect();
+    assert_eq!(answers, [Some("AccessChanged"); 4]);
     Ok(())
 }

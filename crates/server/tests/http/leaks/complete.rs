@@ -85,8 +85,7 @@ pub(super) async fn complete(
     }
 
     // The server that has made all changes: its index is behind some of them.
-    let search =
-        json!({ "text": "SECRET TEXT", "typing": "in_progress", "filters": [], "sort": "best" });
+    let search = json!({ "text": "SECRET TEXT", "typing": "in_progress", "sort": "best" });
     let uri = format!("/api/workspaces/{workspace}/search");
     let found = caller
         .send(&stage.app, http::Method::POST, &uri, &search)

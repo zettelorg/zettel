@@ -145,6 +145,12 @@ page, which the answer names as `undo_version_id`.
 nothing. An `icon` of `""` takes the icon away. With `expected_titles`, `expected_icon` or `expected_other_names` nothing
 is changed if somebody has made something else of it meanwhile.
 
+**A comment** takes one call, `add_comment`: about the whole page, about words of it that the assistant only quotes, or as an
+answer in a thread. It is Markdown: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` for somebody
+who is to be told. Only somebody who can open the page is told. Words that are on the page more than once are refused, and the
+answer shows the places. Code takes no comment, so words in a block of code are not found. An assistant reads comments as
+Markdown too. When it changes one, the pages and people that the comment names already stay linked under their names of today.
+
 **Files and images** go on a page with one call of `upload_file`, and the page shows them at its end:
 
 - `url` is the address of a file on the web. Zettel fetches it itself, of any kind and as large as an upload may be
@@ -167,6 +173,10 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 - `move_pages` and `restore_pages`, and the same for one page, also put a page where other people can read it. That takes a
   token with the scope `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
   moved then. Where a public link would show the page, only you can agree to that, in Zettel.
+
+A page or a space is shared with somebody by their id, their email address or their name. If several people have that name,
+nothing is changed, and the answer lists them. It says afterwards who can do more or less than before, or only that it is
+done, if the owner of the token cannot open it any more.
 
 A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
 and lists those that there are.
@@ -201,6 +211,7 @@ or was not allowed to read, is not in the list. The API has it as
 | Moved a page                   | the list says where it was; not which page it stood after            |
 | Changed a title or an icon     | put it back: the list has what the page was called and its icon      |
 | Wrote on a page                | restore the version before it, in the history of the page            |
+| Changed a comment              | the answer to the assistant had what the comment said before         |
 | Shared or restricted a page    | in the share dialog. Whoever has read it meanwhile has read it       |
 | Deleted for good               | only from a backup                                                   |
 
