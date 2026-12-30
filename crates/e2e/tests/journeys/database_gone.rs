@@ -149,7 +149,7 @@ async fn every_kind_of_change_is_stored_as_a_whole_or_not_at_all() -> Result<()>
             (Commit::Unanswered, Fate::Stored),
         ] {
             let lose = |theirs: &[u8]| wire.set(commit.of(theirs));
-            let fates = writer.lose_every_answer(&stage.db, lose).await?;
+            let fates = writer.lose_every_answer(&stage.db, (&wire, commit)).await?;
             ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
             let on_words = writer.lose_a_thread_on_words(&stage.db, lose).await?;
             ensure!(on_words == [Fate::Undone, expected], "{on_words:?}");

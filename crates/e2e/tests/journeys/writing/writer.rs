@@ -15,7 +15,7 @@ use zettel_api::{
     VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
-    Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
+    Assistant, Call, CallError, Commit, Member, Person, Speaks, Stage, Wire, refused, typed, until,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
@@ -176,9 +176,10 @@ impl Writer {
         Ok(self)
     }
 
-    /// Makes a change of every kind while `lose_answer` sees to it that the server never learns how its
-    /// `COMMIT` went. It is given what the transaction of each change says: the id of whoever asks for it,
-    /// as it is sent to Postgres. Returns what became of each.
+    /// Makes a change of every kind while the `COMMIT` of each is lost, or its answer, so that the server never learns how
+    /// it went. The wire knows it by what its transaction says: the id of whoever asks for it, as it is sent to Postgres.
+    /// Returns what became of each that nobody made again. For an assistant the server does that by itself, under the
+    /// same name, and says that it is done: then it is there, and once.
     ///
     /// Not every transaction says who asks: one that makes a tag for somebody at a browser does not. One
     /// of a change that has a name stores that name first, with the id. So they name their changes from
@@ -186,7 +187,7 @@ impl Writer {
     pub(crate) async fn lose_every_answer(
         &mut self,
         db: &TestDb,
-        lose_answer: impl Fn(&[u8]),
+        (wire, commit): (&Wire, Commit),
     ) -> Result<Vec<Fate>> {
         self.member.name_changes();
         if let Some((root, _)) = &mut self.root {
@@ -210,7 +211,15 @@ impl Writer {
                 let other = self.book.change(Book::OVER_WITH_THE_ANSWER, &mut dice);
                 self.book = self.book.after(other, self.send(other).await?);
             };
-            lose_answer(self.asks_for(change).0.as_bytes());
+            wire.set(commit.of(self.asks_for(change).0.as_bytes()));
+            if self.is_for_the_assistant(change) {
+                let made = self.send(change).await;
+                let made = made.with_context(|| format!("{change:?}, {commit:?}"))?;
+                wire.has_failed().await?;
+                self.book = self.book.after(change, made);
+                self.compare(db).await?;
+                continue;
+            }
             let code = refused(self.send(change).await)?;
             ensure!(code == ApiErrorCode::OutcomeUnknown, "{change:?}: {code:?}");
             self.unanswered = Some((change, self.book.after(change, None)));
@@ -253,6 +262,12 @@ impl Writer {
             }
         };
         Ok(())
+    }
+
+    /// Whether their assistant makes this change for them.
+    fn is_for_the_assistant(&self, change: Change) -> bool {
+        self.assistant.is_some()
+            && by_assistant::call(&self.book, self.space.top(), change).is_some()
     }
 
     /// Asks the server for a change, and says what is new with it.
