@@ -1,5 +1,6 @@
 //! The engine on top of `y-octo`. Nothing outside this directory names that crate.
 
+mod anchors;
 mod children;
 mod convert;
 mod load;
@@ -36,7 +37,9 @@ use super::tree::Revision;
 use super::unseen::{AddedText, Erased, UnseenText, added_text};
 use super::update::{ROOT, UpdateScan, scan};
 use super::written::Written;
-use super::{Applied, ClientId, Config, DocEngine, Edit, Pays, RangeLimit, TextRange, Tree};
+use super::{
+    Applied, ClientId, Config, DocEngine, Edit, Pays, RangeLimit, TextPlace, TextRange, Tree,
+};
 
 /// Steps of work for each allowed struct when an update is put in place, y-octo's own ratio. It
 /// ends crafted updates in which every struct conflicts with every other.
@@ -227,6 +230,18 @@ impl DocEngine for OctoEngine {
         let holders = &self.config.mark_holders;
         let text = contained(|| range::text_to_mark(&self.doc, &self.root, range, most, holders))??;
         Ok(text)
+    }
+
+    fn range_between(
+        &self,
+        at: Revision,
+        places: &Range<TextPlace>,
+    ) -> Result<TextRange, EditError> {
+        self.check_usable()?;
+        if at != self.revision {
+            return Err(EditRefusal::Outdated.into());
+        }
+        contained(|| anchors::range_between(&self.root, places))?
     }
 
     fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {
