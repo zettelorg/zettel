@@ -9,6 +9,7 @@ import { type Allowed, countCharacters, Entries } from "./entries";
 import type { OperationName } from "./operations";
 import { Order } from "./order";
 import { History } from "./placement";
+import { Strays } from "./strays";
 import { Tally } from "./tally";
 import { TRACKED } from "./trace";
 import { followers, onlyPlace, readView, type Sighting, type View } from "./view";
@@ -22,6 +23,9 @@ const DELETING: ReadonlySet<OperationName> = new Set([
   "deleteColumn",
   "describeImage",
 ]);
+
+/** Operations that write new text where the caret is. */
+const TYPING: ReadonlySet<OperationName> = new Set(["type", "typeItalic"]);
 
 /** Operations that write text again although its block stays. */
 const REWRITING = ["split", "paste", "link", "undo", "redo"];
@@ -52,6 +56,9 @@ export interface Verdict {
   excused: string[];
   unmarked: string[];
   scrambled: string[];
+  strayed: string[];
+  /** In a line of its own, beside the text that it was typed into. */
+  apart: string[];
 }
 
 /**
@@ -81,6 +88,7 @@ export class Oracle {
   private readonly typedIn = new Map<string, string>();
   private readonly history = new History();
   private readonly order = new Order();
+  private readonly strays = new Strays();
   /** Typed in italics, which no operation here changes. */
   private readonly italic = new Set<string>();
   /** Blocks out of which somebody took italic text. */
@@ -163,6 +171,11 @@ export class Oracle {
     this.order.learn(after);
     this.order.forgive(after);
     this.learn(before, after);
+    this.strays.accept(before, after);
+    if (TYPING.has(name)) {
+      const isNew = (char: string) => !before.has(char);
+      this.strays.learn(after, new Set([...after.keys()].filter(isNew)));
+    }
     this.forgetTorn(before, after, name);
     this.forgetMarks(after);
     return [
@@ -269,8 +282,8 @@ export class Oracle {
 
   /**
    * Splitting a block, or putting a page link into it, writes what is behind that place again. So does
-   * an undo with what it restores. What somebody else types there meanwhile stays where the old text
-   * was. The page link itself stands beside the text and not in it, so its place is among other
+   * an undo with what it restores. What somebody else types there meanwhile follows it as a whole, for which
+   * `Strays` looks, and can change places with what others have typed there. The page link itself stands beside the text and not in it, so its place is among other
    * links and whole texts. And two people may each put back their own text at the same place.
    */
   private scrambled(view: View): string[] {
@@ -325,6 +338,13 @@ export class Oracle {
       if (count > 1) duplicated.set(char, this.history.whyDuplicated(char));
     }
     const unmarked = this.unmarked(view, known);
-    return { lost, duplicated, excused, unmarked, scrambled: this.scrambled(view) };
+    return {
+      lost,
+      duplicated,
+      excused,
+      unmarked,
+      scrambled: this.scrambled(view),
+      ...this.strays.find(view),
+    };
   }
 }

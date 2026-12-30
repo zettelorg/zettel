@@ -5,10 +5,11 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, ensure};
 use axum::http::Method;
 use serde_json::{Value, json};
-use zettel_api::SetupToken;
+use zettel_api::{AppSignInPurpose, SetupToken};
 use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
 
+use super::app::{QUESTION, TheApp};
 use super::rig::{Browser, CONNECT, Rig, START, link};
 use super::rules;
 use crate::described;
@@ -53,6 +54,15 @@ async fn what_cannot_succeed_in_the_sweep_succeeds_here() -> Result<()> {
     let (seen_by_root, answer) = rules::set(&rig, &mut root, &edit).await?;
     assert_eq!(seen_by_root["place"], "no_workspace");
     seen.success(&Method::POST, rules::RULES, &answer)?;
+    let app = TheApp::new(AppSignInPurpose::SignIn, 1);
+    rig.connect(&rig.root, &rig.who).await?;
+    rig.go(&mut ana, app.start(), &rig.who).await?;
+    let answer = ana.get(&rig.app, QUESTION).await?;
+    seen.success(&Method::GET, QUESTION, &answer)?;
+    let question: Value = answer.json()?;
+    let yes = json!({ "id": question["id"], "answer": "yes" });
+    let answer = ana.post(&rig.app, QUESTION, yes).await?;
+    seen.success(&Method::POST, QUESTION, &answer)?;
     rig.db.close().await?;
 
     assert_eq!(seen.0, SUCCEEDS_ELSEWHERE.map(str::to_owned).into());

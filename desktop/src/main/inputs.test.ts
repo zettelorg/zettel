@@ -36,6 +36,25 @@ describe("the inputs of a window", () => {
     expect(went[0]).toBe(true);
   });
 
+  it("let the page begin one thing for one press, in the place of an address", () => {
+    const inputs = new Inputs();
+    expect(inputs.letsPage()).toBe(false);
+    inputs.saw();
+    expect(inputs.letsPage(), "a press inside a frame").toBe(false);
+    inputs.onPage(null);
+    expect(inputs.letsPage()).toBe(true);
+    expect(inputs.letsPage()).toBe(false);
+    expect(inputs.lets(ANY, "page")).toBe(false);
+    // And the other way round.
+    pressOnPage(inputs);
+    expect(inputs.lets(ANY, "page")).toBe(true);
+    expect(inputs.letsPage()).toBe(false);
+    // Not for a press on the page before this one.
+    pressOnPage(inputs);
+    inputs.left();
+    expect(inputs.letsPage()).toBe(false);
+  });
+
   it("let nothing out for a press that the page did not say was on it, as one inside a frame", () => {
     const inputs = new Inputs();
     inputs.saw();

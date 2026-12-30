@@ -115,6 +115,29 @@ describe("eslint refuses", () => {
     }
   });
 
+  it("what sends a request, in the one module that listens for the browser", async () => {
+    const LISTENER = "src/main/sign-in/listener.ts";
+    const listens = `import { createServer, type Server } from "node:http"; export const f = (): Server => createServer();`;
+    expect(await broken(LISTENER, listens)).toEqual([]);
+    for (const code of [
+      `import { request } from "node:http"; void request;`,
+      `import { get } from "http"; void get;`,
+      `import { Agent } from "node:http"; void Agent;`,
+      `import http from "node:http"; void http;`,
+      `import * as http from "node:http"; void http;`,
+      `import { createServer } from "node:https"; void createServer;`,
+      `import { createServer } from "node:net"; void createServer;`,
+      `import { net } from "electron"; void net;`,
+      `import { shell } from "electron"; void shell;`,
+    ]) {
+      expect(await broken(LISTENER, `${code} export {};`), code).toContain(IMPORTS);
+    }
+    // And nobody else listens.
+    for (const path of [SHELL, "src/main/ask.ts", "src/main/sign-in/trips.ts"]) {
+      expect(await broken(path, listens), path).toContain(IMPORTS);
+    }
+  });
+
   it("a module of Node that is asked for by its name, without an import", async () => {
     const code = `void process.getBuiltinModule("node:child_process"); export {};`;
     for (const path of [SHELL, "src/main/ask.ts", OUTSIDE]) {

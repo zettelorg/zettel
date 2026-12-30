@@ -14,7 +14,7 @@ use self::only_a_bug::ONLY_A_BUG;
 mod only_a_bug;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 21] = [
+const GLOBAL: [&str; 22] = [
     "_sqlx_migrations",
     "ai_connections",
     "ai_models",
@@ -28,6 +28,7 @@ const GLOBAL: [&str; 21] = [
     "password_resets",
     "server_writer",
     "sessions",
+    "sso_app_sign_ins",
     "sso_attempts",
     // As they are in the settings, also for workspaces that there are not.
     "sso_group_rules",

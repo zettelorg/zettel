@@ -9,6 +9,7 @@ use zettel_test_support::page_client::Gone;
 use zettel_test_support::socket::Heard;
 
 use super::sso::{me, sign_in};
+use super::sso_app::signs_in_to_the_app;
 use super::sso_groups::hears_at_last;
 
 /// 4401: they are nobody here any more. 4403: they may not be there any more.
@@ -62,7 +63,7 @@ async fn everybody_was_asked_about(db: &TestDb) -> Result<()> {
     .await
 }
 
-/// She has two pages open and a program at work. Out of one group, she loses one page; deactivated, she loses
+/// She has two pages open, the desktop app and a program at work. Out of one group, she loses one page; deactivated, she loses
 /// everything, with nobody at the server doing anything. Sam is in the same groups, and notices nothing.
 #[tokio::test]
 async fn whoever_leaves_or_is_deactivated_loses_what_they_have_open() -> Result<()> {
@@ -101,6 +102,9 @@ async fn whoever_leaves_or_is_deactivated_loses_what_they_have_open() -> Result<
     let program = Person::program(stage.server.url(), &secret.await?)?;
     let program = program.member_of(stage.world.a.id);
     let mut listening = program.listen().await?;
+    let app = signs_in_to_the_app(stage.server.url(), (&provider, "cleo"), cleo.person()).await?;
+    let app = app.member_of(stage.world.a.id);
+    let mut in_app = app.listen().await?;
     provider.have_done("deactivate cleo").await?;
     six_minutes_later(&stage.db).await?;
     // It may be for a moment only, so she is asked about once more.
@@ -111,16 +115,16 @@ async fn whoever_leaves_or_is_deactivated_loses_what_they_have_open() -> Result<
     .await?;
     six_minutes_later(&stage.db).await?;
     assert_eq!(for_everyone.end().await?, Gone::Closed(SIGNED_OUT));
-    for of_hers in [&mut events, &mut listening] {
+    for of_hers in [&mut events, &mut in_app, &mut listening] {
         hears_at_last(of_hers, |heard| *heard == Heard::Closed(SIGNED_OUT)).await?;
     }
-    for who in [&cleo, &program] {
+    for who in [&cleo, &app, &program] {
         assert_eq!(refused(who.tree().await)?, ApiErrorCode::Unauthenticated);
     }
     of_sam.write("Wheat").await?;
     of_sam.saved().await?;
     assert!(sam.titles().await?.contains(&"Bread".to_owned()));
-    drop((events, for_bakers, for_everyone, listening, of_sam));
+    drop((events, in_app, for_bakers, for_everyone, listening, of_sam));
     stage.end().await
 }
 

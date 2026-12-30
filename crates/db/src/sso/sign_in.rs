@@ -107,7 +107,7 @@ pub(super) async fn account_of(
     admit: Admit,
 ) -> Result<Result<UserId, SsoFailure>, DbError> {
     match person.find(conn).await? {
-        Known::As(user) => Ok(Ok(user)),
+        Known::As(user) | Known::Back(user) => Ok(Ok(user)),
         Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
         Known::Unknown => match admit {
             Admit::Known => Ok(Err(why_unknown(conn, person).await?)),
@@ -119,7 +119,7 @@ pub(super) async fn account_of(
 
 /// Somebody who has an account with a password has to be told so, and not to ask for an invite. That the
 /// address is in use here is told to somebody who has it at the provider.
-async fn why_unknown(
+pub(super) async fn why_unknown(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
 ) -> Result<SsoFailure, DbError> {
@@ -164,7 +164,7 @@ async fn create_account(
     if added.rows_affected() == 0 {
         // It may have been this very person, in another tab.
         return Ok(match person.find(conn).await? {
-            Known::As(user) => Ok(user),
+            Known::As(user) | Known::Back(user) => Ok(user),
             Known::Disabled => Err(SsoFailure::AccountDisabled),
             Known::Unknown => Err(SsoFailure::EmailTaken),
         });

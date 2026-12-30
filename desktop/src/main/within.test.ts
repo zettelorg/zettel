@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ServerPath, TO_PAGE } from "../shared/bridge.ts";
 
 import { ServerAddress } from "./server.ts";
-import { goWithin, type Page } from "./within.ts";
+import { goAnew, goWithin, type Page } from "./within.ts";
 
 const ORIGIN = "https://notes.example.org";
 
@@ -40,6 +40,12 @@ describe("sending the page of a server on to another of its pages", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("loads a page once more that is there already, after a sign-in", () => {
+    const { page, send } = pageAt(`${ORIGIN}/w/family`);
+    goAnew(page, server(), path("/w/family"));
+    expect(send.mock.calls).toEqual([[TO_PAGE.go, "/w/family"]]);
+  });
+
   it.each([
     [
       "a page of another place, where the window is for a sign-in",
@@ -55,6 +61,7 @@ describe("sending the page of a server on to another of its pages", () => {
     ["a frame", pageAt(`${ORIGIN}/inner`, { parent: pageAt(`${ORIGIN}/`).page })],
   ])("asks nothing of %s", (_what, { page, send }) => {
     goWithin(page, server(), path("/w/family"));
+    goAnew(page, server(), path("/w/family"));
     expect(send).not.toHaveBeenCalled();
   });
 });

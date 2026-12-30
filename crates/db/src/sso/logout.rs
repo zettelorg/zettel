@@ -57,7 +57,8 @@ impl<'a> ProviderLogout<'a> {
 
 impl Db {
     /// Ends the sessions that `ended` names. Also forgets what somebody who logged in there was about to
-    /// connect, because saying yes would begin such a session. Says how many there were of both.
+    /// connect, or to let the desktop app in with, because that would begin such a session. Says how many there
+    /// were of all of them.
     ///
     /// If the server asks this provider about people again, it does so soon for whoever is named: maybe they did not
     /// sign out, and are gone. If the provider then refuses to say more about them, that is so.
@@ -91,6 +92,8 @@ impl Db {
     ) -> Result<u64, DbError> {
         let before = OffsetDateTime::from(issued_at) + CLOCK_SKEW;
         let mut tx = self.write(Unnamed::Machine).await?;
+        // Before the accounts: see `app.rs`.
+        let for_the_app = forget_app_sign_ins(tx.conn(), issuer, ended, before).await?;
         lock_accounts(tx.conn(), issuer, ended).await?;
         let sessions: Vec<(Uuid, String)> = sqlx::query_as(
             "DELETE FROM sessions s USING sso_sessions o
@@ -116,7 +119,13 @@ impl Db {
         .execute(tx.conn())
         .await?
         .rows_affected();
-        let count = questions.saturating_add(u64::try_from(sessions.len()).unwrap_or(u64::MAX));
+        let count = [
+            for_the_app,
+            questions,
+            u64::try_from(sessions.len()).unwrap_or(u64::MAX),
+        ]
+        .into_iter()
+        .fold(0, u64::saturating_add);
         let known = sessions.iter().map(|(_, subject)| subject.as_str());
         let known: Vec<&str> = known.chain(ended.subject()).collect();
         heard_of_a_logout(tx.conn(), issuer, &known, issued_at.into()).await?;
@@ -126,6 +135,27 @@ impl Db {
         tx.commit().await?;
         Ok(count)
     }
+}
+
+/// What the app has not taken yet. Whoever takes it at this moment is waited for, and has begun a session then.
+async fn forget_app_sign_ins(
+    conn: &mut PgConnection,
+    issuer: &str,
+    ended: ProviderLogout<'_>,
+    before: OffsetDateTime,
+) -> Result<u64, DbError> {
+    let forgotten = sqlx::query(
+        "DELETE FROM sso_app_sign_ins
+          WHERE issuer = $1 AND created_at < $4
+            AND (sid = $2 OR (subject = $3 AND (sid IS NULL OR $2 IS NULL)))",
+    )
+    .bind(issuer)
+    .bind(ended.sid())
+    .bind(ended.subject())
+    .bind(before)
+    .execute(conn)
+    .await?;
+    Ok(forgotten.rows_affected())
 }
 
 /// Locks every account that this may be about. A sign-in or a yes that is under way holds one of them

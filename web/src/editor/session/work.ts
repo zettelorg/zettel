@@ -1,4 +1,4 @@
-import { uploadsOf } from "../ui/files/uploads";
+import { uploadsOf } from "../ui/files/lazy";
 import { board, type UnsavedWork, type UnsentPage } from "./board";
 import { isUnsaved } from "./given-up";
 import type { Session } from "./session";

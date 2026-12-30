@@ -16,7 +16,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminSsoRules, ...andMore } = rest;
   const { adminAssistant, ...forAll } = andMore;
   const { session, info, devices, invitePreview, ...others } = forAll;
-  const { signInMethods, accountSignIn, pendingConnection, ...inOne } = others;
+  const { signInMethods, accountSignIn, pendingConnection, appQuestion, ...inOne } = others;
   const { pageTags, taggedPages, import: anImport, importItems, ...withValues } = inOne;
   const { pageProperties, database, rows, ...ofWorkspace } = withValues;
   const below = [
@@ -52,7 +52,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   ];
   const signIn = [
     ...[session, info, devices, signInMethods],
-    ...[accountSignIn, pendingConnection, invitePreview],
+    ...[accountSignIn, pendingConnection, appQuestion, invitePreview],
   ];
   const all = [...signIn, ...admin, workspace(w), ...below];
   expect(new Set(all.map((key) => JSON.stringify(key))).size).toBe(all.length);

@@ -10,7 +10,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use zettel_db::sso::ProviderLogout;
-use zettel_oidc::{Ended, Logout, Person};
+use zettel_oidc::{Ended, Logout, Subject};
+
+use super::person::Newcomer;
 
 /// More than can arrive while one sign-in is under way. The oldest go first.
 const ROOM: usize = 1000;
@@ -34,7 +36,7 @@ impl RecentLogouts {
 
     /// Those that arrived after `began` and are about the session in which `person` just logged in. The
     /// database decides in the same way.
-    pub(super) fn since(&self, began: Instant, person: &Person) -> Vec<Logout> {
+    pub(super) fn since(&self, began: Instant, person: &Newcomer) -> Vec<Logout> {
         let all = self.all();
         let newest = all.iter().rev().take_while(|(at, _)| *at >= began);
         newest
@@ -44,16 +46,17 @@ impl RecentLogouts {
     }
 }
 
-fn is_about(ended: &Ended, person: &Person) -> bool {
+fn is_about(ended: &Ended, person: &Newcomer) -> bool {
+    let is_them = |subject: &Subject| subject.as_str() == person.subject;
     match ended {
         // Another session of the same person is another matter: whoever logs in anew gets a new one, and
         // authentik then says that the old one is over.
-        Ended::SessionOf { subject, session } => match &person.session {
-            Some(theirs) => theirs == session,
-            None => *subject == person.subject,
+        Ended::SessionOf { subject, session } => match &person.sid {
+            Some(theirs) => theirs == session.as_str(),
+            None => is_them(subject),
         },
-        Ended::Session(session) => Some(session) == person.session.as_ref(),
-        Ended::AllOf(subject) => *subject == person.subject,
+        Ended::Session(session) => Some(session.as_str()) == person.sid.as_deref(),
+        Ended::AllOf(subject) => is_them(subject),
     }
 }
 

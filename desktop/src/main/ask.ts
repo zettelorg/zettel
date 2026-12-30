@@ -1,11 +1,16 @@
 /**
- * The one request that the app sends by itself: the question to an address whether it is a Zettel. It goes
- * through Chromium's network, so the proxy and the certificates of the system count for it as for a page. It
- * takes no cookie with it and keeps none, and it does not go where the address sends a browser.
+ * The two requests that the app sends by itself: the question to an address whether it is a Zettel, and the
+ * code of a sign-in that the browser of the system brought, for the server that made it. They go through
+ * Chromium's network, so the proxy and the certificates of the system count for them as for a page. Neither
+ * goes where the address sends a browser.
+ *
+ * The first one takes no cookie with it and keeps none. The second one goes out as from the server's own page:
+ * with the cookies that the server has in the app, where it also puts the one of the new session.
  */
-import { net, session, type ClientRequest, type IncomingMessage } from "electron";
+import { net, session, type ClientRequest, type IncomingMessage, type Session } from "electron";
 
-import type { Answer, Ask, Question } from "./server.ts";
+import type { Answer, Ask, Question, ServerAddress } from "./server.ts";
+import { CLAIM, type Claim } from "./sign-in/claim.ts";
 
 /** Kept in memory only, and shared with no window. */
 const PLACE = "check";
@@ -39,7 +44,11 @@ function read(
   });
 }
 
-function send(request: ClientRequest, { longest, signal }: Question): Promise<Answer> {
+function send(
+  request: ClientRequest,
+  { longest, signal }: Omit<Question, "url">,
+  body?: string,
+): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const stop = (): void => {
       request.abort();
@@ -64,7 +73,7 @@ function send(request: ClientRequest, { longest, signal }: Question): Promise<An
       });
     });
     request.on("error", reject);
-    request.end();
+    request.end(body);
   });
 }
 
@@ -80,3 +89,28 @@ export const ask: Ask = (question) => {
   });
   return send(request, question);
 };
+
+/** The answer to a code is one line. */
+const LONGEST_END = 4 * 1024;
+
+/** Brings a code to the server that made it. `place` is the session that its windows have. */
+export function bring(
+  place: Session,
+  server: ServerAddress,
+  claim: Claim,
+  signal: AbortSignal,
+): Promise<Answer> {
+  if (signal.aborted) return Promise.reject(new Error("nobody waits any more"));
+  const request = net.request({
+    method: "POST",
+    url: `${server.origin}${CLAIM}`,
+    session: place,
+    credentials: "include",
+    // The server takes a change from its own pages alone. This is said by the app, and by no page.
+    origin: server.origin,
+    redirect: "manual",
+    cache: "no-store",
+  });
+  request.setHeader("content-type", "application/json");
+  return send(request, { longest: LONGEST_END, signal }, JSON.stringify(claim));
+}

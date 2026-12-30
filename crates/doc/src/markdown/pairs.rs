@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use zettel_api::{Block, BlockContent, Inline};
 
-use crate::blocks::{Pair, best_pairs, between, common_sequence, lines};
+use crate::blocks::{Pair, Traits, best_pairs, between, common_sequence, lines};
 
 /// Where a new block comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +22,8 @@ pub(super) enum Origin {
 ///
 /// As many blocks as possible are the same in the same order. Of the others, those that are the same
 /// in another place have moved. What is left between two that are the same is paired in order, blocks of
-/// one kind with each other and so that most of the text stays.
+/// one kind with each other and so that most of the text stays. A paragraph that says something else is
+/// another one: whoever types in the old one means that.
 pub(super) fn origins(
     plain: &[Block],
     new: &[Block],
@@ -83,14 +84,14 @@ fn pair_alike(plain: &[Block], old: &[usize], new: &[Block], changed: &[usize]) 
     if old.len().saturating_mul(changed.len()) > MAX_COMBINATIONS {
         return pair_in_order(plain, old, new, changed);
     }
-    let texts = |blocks: &[Block], places: &[usize]| -> Vec<Vec<char>> {
-        let text = |place: &usize| text_of(&blocks[*place].content);
-        places.iter().map(text).collect()
+    let traits = |blocks: &[Block], places: &[usize]| -> Vec<Traits> {
+        let traits = |place: &usize| Traits::of(text_of(&blocks[*place].content).into_iter());
+        places.iter().map(traits).collect()
     };
-    let (old_texts, new_texts) = (texts(plain, old), texts(new, changed));
+    let (old_traits, new_traits) = (traits(plain, old), traits(new, changed));
     let value = |a: usize, b: usize| {
         let (have, want) = (&plain[old[a]].content, &new[changed[b]].content);
-        value(have, &old_texts[a], want, &new_texts[b])
+        value(have, &old_traits[a], want, &new_traits[b])
     };
     let pairs = best_pairs(old.len(), changed.len(), value).into_iter();
     let pairs = pairs.map(|pair| Pair {
@@ -134,22 +135,20 @@ fn is_same_kind(a: &BlockContent, b: &BlockContent) -> bool {
 
 /// How good it is to pair two blocks: mostly how much of the text can stay. `None` if they are not the
 /// same block, whatever they say.
-fn value(have: &BlockContent, old: &[char], want: &BlockContent, new: &[char]) -> Option<u32> {
-    /// Characters from each end that are looked at.
-    const ENOUGH: usize = 200;
+fn value(have: &BlockContent, old: &Traits, want: &BlockContent, new: &Traits) -> Option<u32> {
     let is_same_kind = is_same_kind(have, want);
     // A paragraph can become a heading.
-    let has_new_kind = have.as_line().is_some() && want.as_line().is_some() && !old.is_empty();
-    if !is_same_kind && !(has_new_kind && old == new) {
+    let is_text = have.as_line().is_some() && want.as_line().is_some();
+    let has_new_kind = is_text && !old.text().is_empty();
+    if !is_same_kind && !(has_new_kind && old.text() == new.text()) {
         return None;
     }
-    let is_same = |(a, b): &(&char, &char)| a == b;
-    let shorter = old.len().min(new.len());
-    let top = old.iter().zip(new).take(ENOUGH).take_while(is_same).count();
-    let from_bottom = old.iter().rev().zip(new.iter().rev());
-    let room = (shorter - top).min(ENOUGH);
-    let bottom = from_bottom.take(room).take_while(is_same).count();
-    u32::try_from(1 + 2 * (top + bottom)).ok()
+    // Whatever such a block has besides its text stays when that is translated.
+    let has_more = matches!(have, BlockContent::Callout { .. });
+    if is_text && !has_more && old.is_another(new) {
+        return None;
+    }
+    u32::try_from(1 + 2 * old.alike(new)).ok()
 }
 
 /// The text by which a block is told apart from others.

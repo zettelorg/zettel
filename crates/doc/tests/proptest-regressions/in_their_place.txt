@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a98831e046238dd12b4d370fd86a8491f762651365c069383326d3da1a233ca0 # shrinks to fates = [(Stays, false), (AtBothEnds, true), (AtBothEnds, false)], typing = Index(12297829382473034411), word = 1

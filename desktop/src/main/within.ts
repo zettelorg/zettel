@@ -5,6 +5,8 @@
  * person, by an address of their own, and the server gives such a request what it gives no link. So the
  * page that is there is asked to go itself (`preload/bridge.ts`), as for a link on it, and the request says
  * so. If the window does not show the server's own page, nothing goes anywhere.
+ *
+ * The same after a sign-in in the browser of the system: the page is loaded anew then, also where it is.
  */
 import type { WebFrameMain } from "electron";
 
@@ -18,6 +20,10 @@ import { toldOf, type Frame } from "./sender.ts";
 export type Page = Frame & Pick<WebFrameMain, "send">;
 
 export function goWithin(page: Page, server: ServerAddress, at: ServerPath): void {
-  if (!isOwnPage(toldOf(page), server.origin) || page.url === at.href) return;
-  page.send(TO_PAGE.go, at.path);
+  if (page.url !== at.href) goAnew(page, server, at);
+}
+
+/** The same, also for a page that is there already: it is loaded once more. */
+export function goAnew(page: Page, server: ServerAddress, at: ServerPath): void {
+  if (isOwnPage(toldOf(page), server.origin)) page.send(TO_PAGE.go, at.path);
 }

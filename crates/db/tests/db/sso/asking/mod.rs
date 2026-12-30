@@ -1,6 +1,7 @@
 //! Asking the provider about people again. Here the provider is a function of the test, and time passes in the table.
 
 mod answers;
+mod app;
 mod chance;
 mod copies;
 mod logouts;

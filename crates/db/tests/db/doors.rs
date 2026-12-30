@@ -134,6 +134,7 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "imports/over.rs: Machine",
         "previews/work.rs: Machine",
         "public/ends.rs: Machine",
+        "sso/app.rs: SigningIn",
         "sso/asking/answer.rs: Machine",
         "sso/asking/turn_away.rs: Machine",
         "sso/asking/watch.rs: Machine",
@@ -247,6 +248,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "public/opened.rs: add_opened",
         // No change: it asks whether Postgres is there.
         "lib.rs: ping",
+        // An answer about the desktop app counts once: the second one finds no question. A code that was refused is
+        // taken away.
+        "sso/app.rs: answer_app_sign_in",
+        "sso/app.rs: forget_code",
         // The server asks the sign-in provider about somebody again, and writes down what came of it. Each statement
         // names the token that it asked with: the second one finds another token or none, or nobody who is being asked
         // about, or writes the same again.

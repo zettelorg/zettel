@@ -23,7 +23,10 @@ const apiTarget = process.env["ZETTEL_API_URL"] ?? "http://127.0.0.1:8080";
  */
 const noHistory = fileURLToPath(new URL("src/editor/noHistory.ts", import.meta.url));
 
-/** In the place of two modules of Yjs' library, for the same reason: see the module itself. */
+/** In the place of ProseMirror's commands for lists, for the same reason: see the module itself. */
+const noLists = fileURLToPath(new URL("src/editor/noLists.ts", import.meta.url));
+
+/** In the place of three modules of Yjs' library, for the same reason: see the module itself. */
 const plainLib0 = fileURLToPath(new URL("src/editor/plainLib0.ts", import.meta.url));
 
 /**
@@ -120,16 +123,29 @@ const namedFiles: Plugin = {
   },
 };
 
+/** The library names the third of them by its file, from beside it, where no alias finds it. */
+const plainEnvironment: Plugin = {
+  name: "zettel:plain-environment",
+  apply: "build",
+  enforce: "pre",
+  resolveId(source, importer) {
+    const isInside = source === "./environment.js" && importer?.includes("/lib0/") === true;
+    return isInside || source === "lib0/environment" ? plainLib0 : null;
+  },
+};
+
 export default defineConfig({
   base: "/",
   define: { __ZETTEL_BUILD__: JSON.stringify(buildOf()) },
-  plugins: [react(), tailwindcss(), namedFiles],
+  plugins: [react(), tailwindcss(), namedFiles, plainEnvironment],
   resolve: {
     alias: {
       // The same alias as `paths` in tsconfig.app.json.
       "@": fileURLToPath(new URL("src", import.meta.url)),
       "@tiptap/pm/history": noHistory,
       "prosemirror-history": noHistory,
+      "@tiptap/pm/schema-list": noLists,
+      "prosemirror-schema-list": noLists,
       "lib0/dom": plainLib0,
       "lib0/logging": plainLib0,
     },

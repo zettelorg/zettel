@@ -26,6 +26,10 @@ export type FailureClass =
   | "crash"
   | "unmarked"
   | "scrambled"
+  /** It is not where it was typed, although all around it is. */
+  | "strayed"
+  /** It is in a line of its own. Counted, and no failure. */
+  | "apart"
   | "caret";
 
 export interface Failure {
@@ -37,7 +41,7 @@ export interface Failure {
 
 /** Yjs has no way to say that two people moved the same text, so some copies remain. */
 export const isSerious = ({ class: kind }: Pick<Failure, "class">): boolean =>
-  kind !== "duplicated" && kind !== "excused";
+  !["duplicated", "excused", "apart"].includes(kind);
 
 export type MakeNetwork = (clients: readonly Client[], page: Uint8Array) => Network;
 
@@ -162,12 +166,14 @@ export class World {
     const page = canonical(first.editor);
     for (const { editor } of others) this.compare("documents differ", page, editor);
     for (const client of this.clients) this.checkClient(client);
-    const { lost, duplicated, excused, unmarked, scrambled } = this.oracle.judge(
+    const { lost, duplicated, excused, unmarked, scrambled, strayed, apart } = this.oracle.judge(
       first,
       this.network.excused,
     );
     for (const char of unmarked) this.fail("unmarked", "typed in italics", char);
     for (const pair of scrambled) this.fail("scrambled", "typed next to each other", pair);
+    for (const place of apart) this.fail("apart", "in a line of its own", place);
+    for (const place of strayed) this.fail("strayed", "typed between two others", place);
     for (const [char, cause] of lost) this.fail("lost", cause, char);
     for (const [char, cause] of duplicated) this.fail("duplicated", cause, char);
     for (const cause of excused) this.fail("excused", cause, "");

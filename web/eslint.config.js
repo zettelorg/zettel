@@ -305,7 +305,7 @@ export default defineConfig(
   },
   {
     // Where the code of each screen is fetched.
-    files: ["src/app/code.ts", "src/app/routes.tsx"],
+    files: ["src/app/code.ts", "src/app/entrances.ts", "src/app/routes.tsx"],
     rules: restrict(everywhere, [...claims, unwatchedCode]),
   },
   {

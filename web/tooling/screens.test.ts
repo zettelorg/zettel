@@ -18,7 +18,10 @@ async function testedRoutes(): Promise<Set<unknown>> {
 
 /** The path of every route that shows something, as `createRoute` has it, below those it is in. */
 function shownRoutes(): string[] {
-  const source = readFileSync(new URL("../src/app/routes.tsx", import.meta.url), "utf8");
+  const files = ["entrances.ts", "routes.tsx"];
+  const read = (file: string) =>
+    readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8");
+  const source = files.map(read).join("\n");
   const routes = new Map<string, { parent: string; path: string; shows: boolean }>();
   for (const [, name = "", body = ""] of source.matchAll(
     /^const (\w+) = createRoute\(\{\n(.*?)^\}\);/gms,

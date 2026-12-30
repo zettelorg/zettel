@@ -30,7 +30,7 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `image`          | builds the container image and tries it                                                                                                    | 7:00 to 10:00  | 6:00         |
 | `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30   | the same     |
 | `operate`        | after `image`: restores a backup with it, and publishes image and chart to a registry of its own                                           | 2:20           | the same     |
-| `desktop-server` | after `image`: `test:desktop:server`, the desktop app against that image                                                                   | 1:30           | the same     |
+| `desktop-server` | after `image`: `test:desktop:server`, the desktop app against that image, and a browser beside it                                          | 1:30           | the same     |
 | `cli`            | `build:cli`: packs `ztl` for Linux as a release does, and starts it                                                                        | 3:40           | the same     |
 | `ci`             | fails unless every job above succeeded, or was rightly left out: the one required status check                                             | 0:05           | the same     |
 | `publish`        | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry                                                   | —              | —            |

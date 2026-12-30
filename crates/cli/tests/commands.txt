@@ -102,6 +102,9 @@ search state
 server health
 server info
 server readiness
+session answer-app-sign-in --answer <yes|no> --id <ID>
+session app-sign-in
+session claim-app --code-file <FILE> --purpose <sign_in|again|link> --verifier-file <FILE>
 session claim-instance --display-name <DISPLAY_NAME> --email <EMAIL> --password-file <FILE> --token-file <FILE> --workspace-name <WORKSPACE_NAME>
 session confirm-connection --id <ID>
 session drop-connection
@@ -109,7 +112,7 @@ session get
 session list-sign-in-methods
 session pending-connection
 session reset-password --password-file <FILE> --token-file <FILE>
-session start-sso-sign-in <PROVIDER> --purpose <sign_in|again|invite|link|password_link> [--email <EMAIL>] [--password-file <FILE>] [--return-to <RETURN_TO>] [--token-file <FILE>]
+session start-sso-sign-in <PROVIDER> --purpose <sign_in|again|invite|link|password_link|app> [--app.challenge <CHALLENGE>] [--app.port <PORT>] [--app.purpose <sign_in|again|link>] [--app.state <STATE>] [--email <EMAIL>] [--password-file <FILE>] [--return-to <RETURN_TO>] [--token-file <FILE>]
 sharing create-guest-invite <PAGE> --label <LABEL> --level <view|comment|edit> --lifetime <day|week|month>
 sharing inherit-page-access <PAGE> [--public <ask|accept>]
 sharing list-guest-invites <PAGE>

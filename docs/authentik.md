@@ -84,6 +84,10 @@ trusts an email address to find an account, and there is no setting for it.
 **Server admin → Single sign-on**, in the same menu, shows whether authentik answers and, if not, why. It cannot check the client secret:
 only a sign-in does.
 
+**The desktop app needs no setting in authentik.** It signs people in through the browser of their system, where their passkeys
+are, and the browser comes back to the same redirect address as for itself. Zettel then asks in the browser whether to let the
+app in. [desktop.md](desktop.md#sign-in-with-a-provider) says what people see, and what stays in the window of the app.
+
 ## 4. Optional
 
 | To                                                                   | Set                                                                                                                 |
@@ -202,7 +206,7 @@ Some things are still for you to take away in Zettel:
 | anything at once, and not in minutes | the same there, after authentik; or **disable the account** under Server admin → Users |
 
 **In this order,** authentik first. Whoever is still in the group there is let in again. The same goes for
-a sign-in that they had begun before you changed the group: it may still have the old groups for up to 10 minutes. The next time Zettel asks puts that right.
+a sign-in that they had begun before you changed the group: it may still have the old groups for up to 10 minutes, or 11 if it is for the desktop app. The next time Zettel asks puts that right.
 
 **Workspaces that somebody made themselves stay theirs,** whatever you take away, and whoever was let in as more than a guest can go on making them. Whoever should have neither
 gets their account disabled.
@@ -257,7 +261,8 @@ before, and while the grant type _Refresh Token_ is missing at its provider. So 
 - **authentik keeps each refresh token until it is too old,** used ones as well, and there is a new one for each question. With many people, a _Refresh Token validity_ of
   `days=3` keeps its database small. Whoever Zettel asks about counts as active in authentik.
 - **Signing out of Zettel does not sign out of authentik.** On a shared computer, the next person who chooses authentik is signed in as
-  the one before. Use the link to sign out there as well, which Zettel shows after signing out.
+  the one before. Use the link to sign out there as well, which Zettel shows after signing out. From the desktop app it is the browser of
+  the computer that authentik still knows them in.
 - **While authentik is down,** open sessions and passwords go on working. The sign-in page says that authentik does not answer. For
   the first ten seconds the button may still lead to an error page: go back to `https://notes.example.org/login?password`.
 

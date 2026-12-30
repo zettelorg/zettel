@@ -4,11 +4,12 @@ use std::fmt;
 use std::time::SystemTime;
 
 use sqlx::PgConnection;
+use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{DisplayName, EmailAddress, UserId};
 
 use super::KnownGroups;
-use super::asking::{SealedRefreshToken, let_in_again};
+use super::asking::{SealedRefreshToken, can_be_back, let_in_again};
 use crate::identity::locks::lock_enabled;
 use crate::{Actor, DbError, InstanceAudit};
 
@@ -31,6 +32,9 @@ pub struct ProviderPerson<'a> {
     pub groups: &'a [String],
     /// When they logged in there, if the provider says so. That may be long before they came here.
     pub logged_in_at: Option<SystemTime>,
+    /// When the provider said all this, if somebody had to be asked something before it counts. Whatever is known since
+    /// then is newer, and stays.
+    pub said_at: Option<SystemTime>,
     /// For asking the provider about them again, if it gave something for that.
     pub refresh: Option<&'a SealedRefreshToken>,
 }
@@ -47,6 +51,8 @@ impl fmt::Debug for ProviderPerson<'_> {
 pub(super) enum Known {
     /// Their account, with its row locked.
     As(UserId),
+    /// The same. The provider had let them go, and lets them in again.
+    Back(UserId),
     Disabled,
     Unknown,
 }
@@ -68,6 +74,16 @@ impl ProviderPerson<'_> {
     /// The provider has let the person in. So an account that is disabled because it had let them go is enabled again
     /// here, if the caller commits.
     pub(super) async fn find(&self, conn: &mut PgConnection) -> Result<Known, DbError> {
+        let known = self.look(&mut *conn).await?;
+        if let Known::Back(user) = known {
+            let_in_again(conn, user).await?;
+            return Ok(Known::As(user));
+        }
+        Ok(known)
+    }
+
+    /// The same, and changes nothing.
+    pub(super) async fn look(&self, conn: &mut PgConnection) -> Result<Known, DbError> {
         let Some(user) = self.account(conn).await? else {
             return Ok(Known::Unknown);
         };
@@ -75,11 +91,29 @@ impl ProviderPerson<'_> {
         if self.account(conn).await? != Some(user) {
             return Ok(Known::Unknown);
         }
-        Ok(if is_enabled || let_in_again(conn, user).await? {
+        Ok(if is_enabled {
             Known::As(user)
+        } else if can_be_back(conn, user, self.said_at).await? {
+            Known::Back(user)
         } else {
             Known::Disabled
         })
+    }
+
+    /// Whether the provider has said something about them since it said this.
+    async fn is_overtaken(&self, conn: &mut PgConnection) -> Result<bool, DbError> {
+        let Some(said_at) = self.said_at else {
+            return Ok(false);
+        };
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sso_refresh_tokens
+                             WHERE issuer = $1 AND subject = $2 AND greatest(signed_in_at, accepted_at) > $3)",
+        )
+        .bind(self.issuer)
+        .bind(self.subject)
+        .bind(OffsetDateTime::from(said_at))
+        .fetch_one(conn)
+        .await?)
     }
 
     /// Connects the person to `user`, whose row is locked or new and has the name `account_name` if it is from the
@@ -147,6 +181,9 @@ impl ProviderPerson<'_> {
         .bind(self.subject)
         .execute(&mut *conn)
         .await?;
+        if self.is_overtaken(&mut *conn).await? {
+            return Ok(());
+        }
         self.follow(conn, user, (admin_group, true), Actor::Account(user))
             .await
     }

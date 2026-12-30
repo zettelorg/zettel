@@ -1,5 +1,5 @@
 //! What a browser holds on its way through the provider: the secret of each attempt, and later that of
-//! the question before an account is connected.
+//! the question before an account is connected, or before the desktop app is let in.
 
 use std::time::Duration;
 
@@ -43,6 +43,11 @@ pub(super) fn attempt_secret(
 pub(super) fn of_question(state: &AppState) -> Option<HostCookie> {
     // Not as long as the other suffixes, so none of them can be this one.
     cookie(state).with_suffix("connect")
+}
+
+/// The same for the question whether to let the desktop app in.
+pub(super) fn of_app(state: &AppState) -> Option<HostCookie> {
+    cookie(state).with_suffix("app")
 }
 
 pub(super) fn question(

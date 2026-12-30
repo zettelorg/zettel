@@ -36,6 +36,8 @@ export const TESTED = [
   "api/openapi.json",
   "docs/desktop.md",
   "web/package.json",
+  "web/src/features/sso/app-search.ts",
+  "web/src/features/sso/leave.ts",
   "web/src/lib/desktop.ts",
 ] as const;
 

@@ -15,7 +15,8 @@
 //! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
 //!    statement of its own, so that it sees a token that a session made while the reset waited,
 //! 5. `sso_attempts`, `sso_pending_links`, `sso_refresh_tokens` and `identities`. All of them belong to an account, and
-//!    whoever changes one that others can see holds that account's lock,
+//!    whoever changes one that others can see holds that account's lock. `sso_app_sign_ins` comes before
+//!    `users`, because it can be about somebody who has no account yet (`sso/app.rs`),
 //! 6. the row of a connection in `ai_connections`. The admin of the server who changes or deletes it has
 //!    it `FOR UPDATE` (`assistant::told::lock`), after `instance_settings`. An admin of a workspace who
 //!    chooses it has it `FOR KEY SHARE`, after the workspace, in a statement of its own before the one that

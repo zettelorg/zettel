@@ -68,5 +68,6 @@ export function misplacedCaret({ around, view }: CaretPlace, state: EditorState)
   const wasAtEnd = around.after.length === 0 && now.after.length === 0;
   if (wasAtEnd && last !== undefined && now.before.includes(last)) return null;
   const isNextTo = left.some(([char, side]) => side.find((other) => view.has(other)) === char);
-  return isNextTo ? null : `${around.before[0] ?? ""}|${around.after[0] ?? ""}`;
+  const shown = ({ before, after }: Around) => `${before[0] ?? ""}|${after[0] ?? ""}`;
+  return isNextTo ? null : `${shown(around)}, and now ${shown(now)}`;
 }

@@ -72,6 +72,8 @@ export const screens: readonly Screen[] = [
   { route: "/reset", who: "nobody", address: ({ reset }) => reset },
   { route: "/invite", who: "nobody", address: ({ invite }) => invite },
   { route: "/connect", who: "nobody" },
+  { route: "/app-sign-in", who: "nobody" },
+  { route: "/app-sign-in/question", who: "nobody" },
   { route: "/no-workspace", who: "without a workspace" },
 
   // ── The quick note, which is shown without the app around it ────────────────────────────────────

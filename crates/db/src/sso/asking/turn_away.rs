@@ -1,6 +1,9 @@
 //! Somebody whom the provider has let go, and who may be back one day.
 
+use std::time::SystemTime;
+
 use sqlx::PgConnection;
+use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{DisabledBy, SessionId, UserId};
 
@@ -68,6 +71,23 @@ async fn end_sessions_from(tx: &mut WriteTx, user: UserId, issuer: &str) -> Resu
         tx.signal(AccountSignal::SessionEnded(SessionId(id)));
     }
     Ok(())
+}
+
+/// Whether the account is disabled because the provider had let them go, and it let them in after that: at `said_at`, or
+/// now. The caller has locked the account.
+pub(in crate::sso) async fn can_be_back(
+    conn: &mut PgConnection,
+    user: UserId,
+    said_at: Option<SystemTime>,
+) -> Result<bool, DbError> {
+    let can: Option<bool> = sqlx::query_scalar(
+        "SELECT disabled_by_provider AND ($2::timestamptz IS NULL OR disabled_at <= $2) FROM users WHERE id = $1",
+    )
+    .bind(user.0)
+    .bind(said_at.map(OffsetDateTime::from))
+    .fetch_optional(conn)
+    .await?;
+    Ok(can.unwrap_or(false))
 }
 
 /// Enables the account of somebody whom the provider lets in or knows again, if it was the provider that had let them

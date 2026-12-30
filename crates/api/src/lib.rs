@@ -54,6 +54,7 @@ mod account;
 mod activity;
 mod admin;
 mod ai;
+mod app_sign_in;
 mod audience;
 mod audit;
 mod blocks;
@@ -126,6 +127,11 @@ pub use ai::{
     AiOverview, AiPlace, AiProvider, AiReach, AiSaid, AiSecretKey, AiSettings, AiSettingsInput,
     AiStanding, AiTools, AiTrouble, AiWorkspace,
 };
+pub use app_sign_in::{
+    AnswerAppSignIn, AppPort, AppSignIn, AppSignInAddress, AppSignInAnswer, AppSignInChallenge,
+    AppSignInCode, AppSignInEnd, AppSignInPurpose, AppSignInQuestion, AppSignInState,
+    AppSignInVerifier, ClaimAppSession,
+};
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{
@@ -157,10 +163,10 @@ pub use export::ExportFormat;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
-    AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AuditEntryId, CommentId,
-    ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId, NotificationId, OptionId,
-    PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId, TagId, ThreadId,
-    TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
+    AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
+    AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
+    NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId,
+    TagId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -351,6 +357,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     public::export(&config)?;
     sso::export(&config)?;
     sso_rules::export(&config)?;
+    app_sign_in::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
     version::export(&config)?;

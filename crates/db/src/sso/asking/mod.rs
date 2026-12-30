@@ -60,6 +60,8 @@
 //! | What happens | enabled | suspended | disabled by an admin |
 //! | --- | --- | --- | --- |
 //! | they sign in at the provider | another token, and all begins anew; without one, see `distrust_token` | the same, and all of it is back | nothing: they are turned away |
+//! | they sign in to the desktop app (`app.rs`), for a session or `again` | the same as of when the provider said it, which is minutes before the app comes: what was heard since stays. The newest token stands for all sessions of a person, and all of them end together | nothing before the app comes. Then all of it is back, unless they were let go after the provider said it | nothing |
+//! | they connect their account, also from the app (`link`) | no session. The token waits with the question, and is kept with a yes | they cannot | they cannot |
 //! | the provider knows them | goes on, with their name and groups of now | all of it is back | nobody asks; an answer under way changes only the token |
 //! | it refuses them | the rule above; the last admin loses only the sessions from there | asked again after 45 minutes, later after 6 hours | an answer under way changes nothing |
 //! | it says that a session of theirs is over | the sessions from there end, and they are asked about after some seconds | the same question | nothing |
@@ -100,7 +102,7 @@ use due::AGAIN;
 pub use answer::Heard;
 pub use overview::AskedAbout;
 pub use refusal::Refused;
-pub(super) use turn_away::let_in_again;
+pub(super) use turn_away::{can_be_back, let_in_again};
 
 /// How often somebody is asked about who has a way in.
 pub const OFTEN: Duration = Duration::from_secs(5 * 60);
@@ -196,20 +198,23 @@ pub(super) async fn keep_token(
     let Some(token) = person.refresh else {
         return distrust_token(conn, user).await;
     };
+    // What was heard since stays, and with it the token that is there.
     sqlx::query(
-        "INSERT INTO sso_refresh_tokens AS t (issuer, subject, id, sealed, began_at)
-         VALUES ($1, $2, $3, $4, least(now(), $5))
+        "INSERT INTO sso_refresh_tokens AS t (issuer, subject, id, sealed, signed_in_at, given_at, began_at)
+         VALUES ($1, $2, $3, $4, least(now(), $6), least(now(), $6), least(now(), $6, $5))
          ON CONFLICT (issuer, subject) DO UPDATE
-            SET id = excluded.id, sealed = excluded.sealed, signed_in_at = now(),
+            SET id = excluded.id, sealed = excluded.sealed, signed_in_at = excluded.signed_in_at,
                 began_at = CASE WHEN $5::timestamptz IS NULL THEN t.began_at ELSE excluded.began_at END,
-                given_at = now(), accepted_at = NULL, accepted_age = NULL, asked_at = NULL, question = NULL, doubted_at = NULL, refused_at = NULL,
-                last_refused_at = NULL, logged_out_at = NULL, called_at = NULL, next_at = NULL",
+                given_at = excluded.given_at, accepted_at = NULL, accepted_age = NULL, asked_at = NULL, question = NULL, doubted_at = NULL, refused_at = NULL,
+                last_refused_at = NULL, logged_out_at = NULL, called_at = NULL, next_at = NULL
+          WHERE greatest(t.signed_in_at, t.accepted_at) <= excluded.signed_in_at",
     )
     .bind(person.issuer)
     .bind(person.subject)
     .bind(Uuid::now_v7())
     .bind(token.as_bytes())
     .bind(person.logged_in_at.map(OffsetDateTime::from))
+    .bind(person.said_at.map(OffsetDateTime::from))
     .execute(conn)
     .await?;
     Ok(())

@@ -47,6 +47,32 @@ fn provider_trouble(error: &zettel_oidc::Error) -> SsoFailure {
     }
 }
 
+/// What somebody brings back from the provider.
+pub(super) struct Attempt<'a> {
+    pub(super) began: SystemTime,
+    pub(super) answer: Option<Answer<'a>>,
+    pub(super) code: &'a str,
+    pub(super) issuer: Option<&'a str>,
+}
+
+impl<'a> Finish<'a> {
+    /// What begins now.
+    pub(super) fn new(
+        state: &'a AppState,
+        provider: &'a SsoProviderState,
+        replaced: Option<&'a SecretHash<SessionSecret>>,
+        client: &'a Client,
+    ) -> Self {
+        Self {
+            state,
+            provider,
+            replaced,
+            client,
+            began: Instant::now(),
+        }
+    }
+}
+
 impl Finish<'_> {
     /// Each purpose goes with one kind of attempt, and which kind this is comes from the browser's
     /// secret. If the row says another, something is wrong with one of them.
@@ -83,6 +109,15 @@ impl Finish<'_> {
                 self.ask(&connecting, self.newcomer(it.person, it.refresh), at)
                     .await
             }
+            (SsoPurpose::App(app), answer) => {
+                let attempt = Attempt {
+                    began: attempt.began,
+                    answer,
+                    code,
+                    issuer,
+                };
+                self.ask_for_app(app, attempt).await
+            }
             (SsoPurpose::SignIn(_) | SsoPurpose::Invite(_), Some(Answer::FreshLogin(_)) | None)
             | (
                 SsoPurpose::Again(_) | SsoPurpose::Link(_) | SsoPurpose::PasswordLink(_),
@@ -93,7 +128,7 @@ impl Finish<'_> {
 
     /// With what the provider can be asked with about them again, if it gave something for that. If it cannot be sealed,
     /// they sign in all the same.
-    fn newcomer(&self, person: Person, refresh: Option<RefreshToken>) -> Newcomer {
+    pub(super) fn newcomer(&self, person: Person, refresh: Option<RefreshToken>) -> Newcomer {
         if person.profile.groups == Groups::Malformed {
             tracing::warn!(
                 "the provider's `groups` is not a list of names, so nobody is an admin by it"
@@ -109,7 +144,7 @@ impl Finish<'_> {
         Newcomer::new(person, sealed)
     }
 
-    async fn redeem<L: Login>(
+    pub(super) async fn redeem<L: Login>(
         &self,
         returned: Returned<'_, L>,
         code: &str,
@@ -129,10 +164,7 @@ impl Finish<'_> {
         let secret = SessionSecret::from_bytes(&random_bytes().map_err(server_trouble)?);
         let token = SecretHash::of(&secret);
         let session = self.session(&token, logged_in_at);
-        let admit = match config.new_accounts {
-            NewAccounts::Invited => Admit::Known,
-            NewAccounts::Anyone => Admit::Anyone,
-        };
+        let admit = self.admit();
         let person = newcomer.at(&config.issuer);
         let rules = self.provider.rules();
         let signed_in = self.state.db().sso_sign_in(&person, &rules, admit, session);
@@ -159,7 +191,15 @@ impl Finish<'_> {
         Ok(Landing::at(path, self.state.session_cookie().set(&secret)))
     }
 
-    fn session<'b>(
+    /// Who gets in without an invite.
+    pub(super) fn admit(&self) -> Admit {
+        match self.provider.config().new_accounts {
+            NewAccounts::Invited => Admit::Known,
+            NewAccounts::Anyone => Admit::Anyone,
+        }
+    }
+
+    pub(super) fn session<'b>(
         &'b self,
         token: &'b SecretHash<SessionSecret>,
         logged_in_at: Option<SystemTime>,
@@ -174,7 +214,7 @@ impl Finish<'_> {
     /// Before the person sees the app, which would be empty without a workspace, and before the browser gets
     /// its cookie. If a rule could have taken something away and this failed, they are not let in: they would
     /// keep what their groups no longer give. Otherwise the next sign-in tries again.
-    async fn follow_groups(
+    pub(super) async fn follow_groups(
         &self,
         user: UserId,
         newcomer: &Newcomer,
@@ -231,7 +271,7 @@ impl Finish<'_> {
 
     /// Whether what was just stored may stay. If the provider ended the session meanwhile, its message
     /// may have found nothing to end, so it is followed once more. The browser gets no cookie then.
-    async fn settled(
+    pub(super) async fn settled(
         &self,
         outcome: Result<SsoOutcome, DbError>,
         newcomer: &Newcomer,
@@ -244,11 +284,20 @@ impl Finish<'_> {
                 return Err(why);
             }
         };
-        let missed = self.provider.logouts.since(self.began, &newcomer.person);
-        if missed.is_empty() {
-            tracing::info!(user = %user.0, "somebody came back from the provider");
-            return Ok((user, slug));
+        if self.has_ended_meanwhile(newcomer).await? {
+            return Err(SsoFailure::Expired);
         }
+        tracing::info!(user = %user.0, "somebody came back from the provider");
+        Ok((user, slug))
+    }
+
+    /// Follows the messages about this person once more that came since this began, and says whether they ended
+    /// what was just stored.
+    pub(super) async fn has_ended_meanwhile(
+        &self,
+        newcomer: &Newcomer,
+    ) -> Result<bool, SsoFailure> {
+        let missed = self.provider.logouts.since(self.began, newcomer);
         let issuer = &self.provider.config().issuer;
         let mut count = 0;
         for logout in missed {
@@ -257,12 +306,11 @@ impl Finish<'_> {
             let again = db.end_provider_sessions(issuer, ended, logout.issued_at);
             count += again.await.map_err(server_trouble)?;
         }
-        if count == 0 {
-            // They were written before this session began, and only arrived late.
-            return Ok((user, slug));
+        // Otherwise they were written before this session began, and only arrived late.
+        if count > 0 {
+            tracing::info!("the session at the provider ended during the sign-in");
         }
-        tracing::info!(user = %user.0, "the session at the provider ended during the sign-in");
-        Err(SsoFailure::Expired)
+        Ok(count > 0)
     }
 }
 
@@ -302,7 +350,7 @@ fn known_groups<'a>(
 }
 
 /// The browser can take the wish for a new login out of the address, so only its time is proof.
-fn require_fresh(
+pub(super) fn require_fresh(
     sign_in: &SignIn<FreshLogin>,
     began: SystemTime,
 ) -> Result<SystemTime, SsoFailure> {

@@ -38,17 +38,17 @@ fn setup(config: &mut Config) {
     }));
 }
 
-struct Asking(Rig);
+pub(super) struct Asking(pub(super) Rig);
 
 impl Asking {
-    async fn new() -> Result<Self> {
+    pub(super) async fn new() -> Result<Self> {
         let rig = Rig::asking_for(OFFLINE, setup).await?;
         workspaces(&rig).await?;
         Ok(Self(rig))
     }
 
     /// Somebody signs in at a new browser. They are in these groups from now on.
-    async fn signs_in(&self, name: &str, groups: &[&str]) -> Result<Browser> {
+    pub(super) async fn signs_in(&self, name: &str, groups: &[&str]) -> Result<Browser> {
         let mut who = Persona::new(name);
         who.groups = groups.iter().map(|&group| group.to_owned()).collect();
         self.0.provider.welcome(who.clone());
@@ -59,18 +59,22 @@ impl Asking {
     }
 
     /// Their groups change at the provider, and nobody signs in.
-    fn regroup(&self, name: &str, groups: &[&str]) {
+    pub(super) fn regroup(&self, name: &str, groups: &[&str]) {
         let mut who = Persona::new(name);
         who.groups = groups.iter().map(|&group| group.to_owned()).collect();
         self.0.provider.welcome(who);
     }
 
     /// Six minutes later, and until what is waited for is so, a server asks about whoever has a turn.
-    async fn asks_until(&self, what: &str, is_so: impl AsyncFnMut() -> Result<bool>) -> Result<()> {
+    pub(super) async fn asks_until(
+        &self,
+        what: &str,
+        is_so: impl AsyncFnMut() -> Result<bool>,
+    ) -> Result<()> {
         self.asks_after("6 minutes", what, is_so).await
     }
 
-    async fn asks_after(
+    pub(super) async fn asks_after(
         &self,
         time: &str,
         what: &str,
@@ -98,7 +102,7 @@ impl Asking {
     }
 
     /// Until every token was taken once more, but for those that were refused before.
-    async fn asks_about_everybody(&self) -> Result<()> {
+    pub(super) async fn asks_about_everybody(&self) -> Result<()> {
         let before = self.stored().await?;
         self.asks_until("everybody was asked about", async || {
             let now = self.stored().await?;
@@ -107,17 +111,17 @@ impl Asking {
         .await
     }
 
-    async fn stored(&self) -> Result<Vec<Option<String>>> {
+    pub(super) async fn stored(&self) -> Result<Vec<Option<String>>> {
         let sql =
             "SELECT encode(sealed, 'escape') FROM sso_refresh_tokens WHERE refused_at IS NULL";
         self.0.db.texts(sql, &[]).await
     }
 
-    async fn is_signed_in(&self, browser: &mut Browser) -> Result<bool> {
+    pub(super) async fn is_signed_in(&self, browser: &mut Browser) -> Result<bool> {
         Ok(self.0.me(browser).await?.is_some())
     }
 
-    async fn changes(&self) -> Result<ProviderChanges> {
+    pub(super) async fn changes(&self) -> Result<ProviderChanges> {
         let answer = Browser::of(&self.0.root)
             .get(&self.0.app, "/api/admin/sso")
             .await?;
@@ -125,7 +129,7 @@ impl Asking {
         Ok(shown.providers.pop().context("no provider")?.changes)
     }
 
-    async fn close(self) -> Result<()> {
+    pub(super) async fn close(self) -> Result<()> {
         self.0.db.close().await
     }
 }

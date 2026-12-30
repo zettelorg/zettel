@@ -29,6 +29,7 @@ import {
 } from "./navigation.ts";
 import { openFor } from "./outside.ts";
 import { complain, safely } from "./safely.ts";
+import type { SignInRequest } from "./sign-in/request.ts";
 import { sayWhere, whatIs, type ServerWindow } from "./windows.ts";
 
 /** What a step leads to that is not the page's own to do. */
@@ -37,6 +38,10 @@ export interface Ways {
   readonly lost: (window: ServerWindow) => void;
   /** A window that is at an address which nothing let it go to is taken back to its server. */
   readonly astray: (window: ServerWindow) => void;
+  /** The page of a window wants its person to sign in in the browser of the system. */
+  readonly signIn: (window: ServerWindow, request: SignInRequest) => void;
+  /** Whoever signs in there does it for no page any more: the page said so, or another one is shown, or none. */
+  readonly noSignIn: (window: ServerWindow) => void;
 }
 
 /** Not from inside the event of the window that this is about. */
@@ -54,6 +59,12 @@ function take(step: Step, window: ServerWindow, ways: Ways, asked: Asked): "go o
       return "go on";
     case "outside":
       openFor(window.inputs, step.link, asked);
+      return "stop";
+    case "sign_in":
+      ways.signIn(window, step.request);
+      return "stop";
+    case "no_sign_in":
+      ways.noSignIn(window);
       return "stop";
     case "nothing":
       return "stop";
@@ -121,6 +132,8 @@ function arrived(contents: WebContents, address: string, ways: Ways): void {
   if (window === null) return;
   // Whatever was pressed on the page before this one was not pressed on this one.
   window.inputs.left();
+  // Nor does this one wait for what that one began.
+  ways.noSignIn(window);
   const arrival = arrivedAt(address, window.server.address, window.journey);
   switch (arrival) {
     case "home":
@@ -187,6 +200,8 @@ function watchInputs(contents: WebContents): void {
 }
 
 export function guard(contents: WebContents, ways: Ways): void {
+  // Once they are gone, nothing says any more whose these contents were.
+  let shown: ServerWindow | null = null;
   contents.on("will-navigate", (details) => {
     leaving(contents, details, "inside", ways);
   });
@@ -207,7 +222,14 @@ export function guard(contents: WebContents, ways: Ways): void {
   contents.on(
     "did-navigate",
     safely("arriving at a page", (_event, address) => {
+      shown = serverWindow(contents);
       arrived(contents, address, ways);
+    }),
+  );
+  contents.once(
+    "destroyed",
+    safely("a window that is gone", () => {
+      if (shown !== null) ways.noSignIn(shown);
     }),
   );
   watchJourney(contents);

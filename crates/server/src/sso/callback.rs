@@ -10,6 +10,7 @@ use zettel_api::{ProviderKey, SsoFailure};
 use zettel_db::SecretHash;
 use zettel_db::sso::{AttemptState, SsoAttempt, SsoPurpose};
 
+use super::app::AppAddress;
 use super::finish::{Finish, server_trouble};
 use super::landing::Landing;
 use super::provider::{SsoProviderState, provider};
@@ -28,7 +29,8 @@ const TIME_LIMIT: Duration = Duration::from_secs(27);
 /// Always answers with a redirect, whatever is wrong with the request, the provider or this server:
 /// a person must not end on a page of JSON. It leads to where the attempt was meant to go, to
 /// `/connect` with a question before an account is connected, or to `/login?sso=…` or
-/// `/account/security?sso=…` with an `SsoFailure`.
+/// `/account/security?sso=…` with an `SsoFailure`. A browser that does this for the desktop app gets a question at
+/// `/app-sign-in/question`, and goes to the app on its own computer with an `SsoFailure`.
 // Nothing here may refuse a request before the handler runs, so what can be malformed is taken as
 // it is.
 #[utoipa::path(
@@ -66,18 +68,27 @@ pub(crate) async fn finish_sso_sign_in(
         return Landing::failed_at_login(SsoFailure::Expired).into_response(&state, None);
     };
     let finish = Finish {
-        state: &state,
-        provider: begun.provider,
-        replaced: replaced.as_ref(),
-        client: &client,
         began,
+        ..Finish::new(&state, begun.provider, replaced.as_ref(), &client)
     };
     let landing = tokio::time::timeout(TIME_LIMIT, begun.finish(&finish, &query)).await;
-    let landing = landing.unwrap_or_else(|_elapsed| {
-        tracing::error!("a sign-in through the provider took too long and was given up");
-        Landing::failed_at_login(SsoFailure::ServerTrouble)
-    });
+    // Whom the attempt was for is not known, or it would have ended a moment before (`in_time`).
+    let landing = landing.unwrap_or_else(|_elapsed| Landing::failed_at_login(gave_up()));
     landing.into_response(&state, Some(&begun.cookie))
+}
+
+fn gave_up() -> SsoFailure {
+    tracing::error!("a sign-in through the provider took too long and was given up");
+    SsoFailure::ServerTrouble
+}
+
+/// What comes of an attempt that was taken, or that it took too long: whoever waits for it hears that too.
+async fn in_time(
+    began: Instant,
+    finishing: impl Future<Output = Result<Landing, SsoFailure>>,
+) -> Result<Landing, SsoFailure> {
+    let landing = tokio::time::timeout_at((began + TIME_LIMIT).into(), finishing).await;
+    landing.unwrap_or_else(|_elapsed| Err(gave_up()))
 }
 
 /// The parameters, each only if it is there once. A second one could have been added by somebody who
@@ -141,28 +152,18 @@ impl<'a> Begun<'a> {
             Ok(attempt) => attempt,
             Err(why) => return Landing::failed_at_login(why),
         };
-        let is_link = match attempt.purpose {
-            SsoPurpose::Link(_) => true,
-            SsoPurpose::SignIn(_)
-            | SsoPurpose::Again(_)
-            | SsoPurpose::Invite(_)
-            | SsoPurpose::PasswordLink(_) => false,
-        };
+        let told = Told::of(&attempt.purpose);
         let landing = match query.outcome() {
             Ok(code) => {
                 let answer = self.secret.answer(self.state);
                 let issuer = query.issuer.as_deref();
-                finish.with(attempt, answer, code, issuer).await
+                // On the heap: it is large, and two limits are around it.
+                let finishing = Box::pin(finish.with(attempt, answer, code, issuer));
+                in_time(finish.began, finishing).await
             }
             Err(why) => Err(why),
         };
-        landing.unwrap_or_else(|why| {
-            if is_link {
-                Landing::failed_at_security(why)
-            } else {
-                Landing::failed_at_login(why)
-            }
-        })
+        landing.unwrap_or_else(|why| told.failed(why))
     }
 
     /// Uses the attempt up before the provider is asked, so that a second callback does nothing.
@@ -171,6 +172,34 @@ impl<'a> Begun<'a> {
         let issuer = &self.provider.config().issuer;
         let taken = finish.state.db().take_sso_attempt(&hash, issuer).await;
         taken.map_err(server_trouble)?.ok_or(SsoFailure::Expired)
+    }
+}
+
+/// Who hears why an attempt failed.
+enum Told {
+    AtLogin,
+    AtSecurity,
+    App(AppAddress),
+}
+
+impl Told {
+    fn of(purpose: &SsoPurpose) -> Self {
+        match purpose {
+            SsoPurpose::App(app) => Self::App(AppAddress::of(app)),
+            SsoPurpose::Link(_) => Self::AtSecurity,
+            SsoPurpose::SignIn(_)
+            | SsoPurpose::Again(_)
+            | SsoPurpose::Invite(_)
+            | SsoPurpose::PasswordLink(_) => Self::AtLogin,
+        }
+    }
+
+    fn failed(self, why: SsoFailure) -> Landing {
+        match self {
+            Self::AtLogin => Landing::failed_at_login(why),
+            Self::AtSecurity => Landing::failed_at_security(why),
+            Self::App(app) => Landing::failed_at_app(app, why),
+        }
     }
 }
 
@@ -213,6 +242,17 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The handler has the same limit around all of it, and knows nobody to tell. This one has to come first.
+    #[tokio::test(start_paused = true)]
+    async fn what_takes_too_long_is_an_answer_for_whoever_waits() {
+        // The clock of the test, which stands still, and not the one that runs.
+        let began = tokio::time::Instant::now().into_std();
+        let finishing = in_time(began, std::future::pending());
+        let answer = tokio::time::timeout(TIME_LIMIT, finishing).await;
+        let why = answer.map(|landing| landing.err());
+        assert_eq!(why, Ok(Some(SsoFailure::ServerTrouble)));
+    }
 
     #[test]
     fn a_parameter_counts_only_once() {

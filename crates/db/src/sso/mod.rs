@@ -15,6 +15,7 @@
 //! session still there, is the password still the one that was checked?
 
 pub(crate) mod accounts;
+mod app;
 mod asking;
 mod attempts;
 mod connection;
@@ -28,6 +29,7 @@ mod rules;
 mod settle;
 mod sign_in;
 
+pub use app::{AppAttempt, AppClaim, AppClaimed, AppGets, AppPerson, AppWaits, HeldAppSignIn};
 pub(crate) use asking::distrust_token;
 pub use asking::{AskedAbout, Asking, Heard, LEASE, OFTEN, Refused, SELDOM, SealedRefreshToken};
 pub use attempts::{AttemptState, NewPurpose, SsoAttempt, SsoPurpose};

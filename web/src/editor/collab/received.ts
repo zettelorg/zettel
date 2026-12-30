@@ -10,12 +10,14 @@ import {
   isAddedBy,
   isAlive,
   spansIn,
+  type Struct,
   wasThereBefore,
 } from "./changes";
 import { everythingIn, inCode, lastAttributes, nameOf, nodeUnit } from "./inlinePieces";
 import type { Copied, Lineage } from "./lineage";
-import { containerOf, type DeleteSet } from "./lostContent";
+import { containerOf } from "./lostContent";
 import { addedByOthers, blockAround, restOf, restoredBy, type Run, runsIn, runsOf } from "./runs";
+import { knownBy, type Told } from "./stranded";
 import { itemsIn, linksTo, type Span, SpanSet, spansOf } from "./spans";
 
 /** A whole character, or an inline node, as itself or as a part of the address that stands for it. */
@@ -68,19 +70,17 @@ const partOf = ({ client, clock }: Y.ID): Span => ({ client, clock, len: 1 });
 const isCopy = ({ span, root }: Copied): boolean =>
   span.client !== root.client || span.clock !== root.clock;
 
-/** An update of somebody else: whose it is, and what they deleted with it. */
-export interface Heard {
-  authors: ReadonlySet<number>;
-  named: DeleteSet;
-}
+/** An update of somebody else: whose it is, what they deleted with it, and what they knew. */
+export type Heard = Told;
 
 /**
  * Several can come at once. The bytes of each are those that its author made, or the server has sent the
  * whole page, which is by everybody. One that only deletes does not say whose it is.
  */
-export function readHeard(update: Uint8Array): Heard {
-  const { structs, ds } = Y.decodeUpdate(update);
-  return { authors: new Set(structs.map(({ id }) => id.client)), named: ds };
+export function readHeard(update: Uint8Array, client: number): Heard {
+  const read = Y.decodeUpdate(update);
+  const authors = new Set(read.structs.map(({ id }) => id.client));
+  return { authors, named: read.ds, knows: knownBy(read, client) };
 }
 
 /** What each of them has deleted. Those of whom the same can be said share it. */
@@ -100,6 +100,7 @@ function seenIn(heard: readonly Heard[]): Map<number, SpanSet> {
 
 /** What one of the others has taken away and written with the same change. */
 interface Moves {
+  author: number;
   added: ReadonlySet<Y.Item>;
   taken: readonly Y.Item[];
 }
@@ -185,7 +186,7 @@ export class Received {
     return addedByOthers(transaction).map(([author, added]) => {
       const seen = seenBy.get(author);
       const own = taken.filter(({ id }) => seen?.has(partOf(id)) === true);
-      return { added: new Set(added), taken: own };
+      return { author, added: new Set(added), taken: own };
     });
   }
 
@@ -215,10 +216,16 @@ export class Received {
    * Whoever splits or joins blocks, puts a page link into one, or cuts words and pastes them, deletes
    * some text and writes the same somewhere else. Only the whole of it counts: a letter is everywhere.
    */
-  private learnMoves({ added, taken: items }: Moves, counts: (item: Y.Item) => boolean): void {
+  private learnMoves(
+    { author, added, taken: items }: Moves,
+    counts: (item: Y.Item) => boolean,
+  ): void {
     const isNew = (item: Y.Item) => added.has(item) && counts(item);
     const known = new Set(items);
-    const runs = runsOf(items, (item) => known.has(item));
+    const isTaken = (item: Y.Item) => known.has(item);
+    // What others have typed in the middle of a text parts it here, and its mover may not have known of it.
+    const isTheirs = ({ id, deleted }: Struct) => !deleted && id.client === author;
+    const runs = [...runsOf(items, isTaken), ...runsOf(items, isTaken, isTheirs)];
     const isFree = (spans: readonly Span[]) => !spans.some((span) => this.explained.has(span));
     const taken = new Map<string, Span[][]>();
     // Of two that say the same, first the one that is nowhere else.
