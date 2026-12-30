@@ -60,7 +60,8 @@ async fn some(
     if due.is_empty() {
         return Ok(false);
     }
-    let rules = db.sso_rules_with(config.group_rules()).await?;
+    let settings = config.group_rules();
+    let rules = db.sso_rules_with(settings).await?;
     let mut failed = Ok(true);
     for person in &due {
         if stop.is_cancelled() {
@@ -68,7 +69,7 @@ async fn some(
         }
         let Due { user, groups, .. } = person;
         let groups = KnownGroups::new(groups);
-        match db.follow_groups(*user, rules.rules(), groups).await {
+        match db.follow_all_rules(*user, (settings, &rules), groups).await {
             Ok(_unknown) => db.was_followed(&config.issuer, person).await?,
             Err(error) => {
                 // They go to the end, so that nobody else waits for them for ever.

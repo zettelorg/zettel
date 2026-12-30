@@ -4,6 +4,8 @@
 //! each person. It is all that the rules do in that workspace from the change on, also if a rule that was there before
 //! has not done it yet: whoever says yes says it to everything that happens then.
 
+use std::collections::BTreeSet;
+
 use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -203,12 +205,14 @@ pub(super) async fn preview(
     let seen = seen((change.edit, change.about), place, &effects);
     let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
     let effect_count = count(effects.len());
+    let affected: BTreeSet<Uuid> = effects.iter().map(|effect| effect.user_id.0).collect();
     effects.truncate(MOST);
     Ok(SsoRulePreview {
         seen,
         place,
         effects,
         effect_count,
+        people_count: count(affected.len()),
         unknown: count(unknown(&people, change)),
     })
 }

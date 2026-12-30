@@ -11,7 +11,7 @@
 //!
 //! | What happens | What becomes of the rule, and of what it gave |
 //! | --- | --- |
-//! | it is set or changed | everybody is asked about soon, and gets or loses then what the preview has said, by what the provider says at that moment. Whoever cannot be asked about is looked at when they next sign in |
+//! | it is set or changed | with the yes everybody who is connected gets or loses what the preview has said, by the groups that the provider named last. Then everybody is asked about soon, for what is newer there. Whoever cannot be asked about is looked at again when they next sign in |
 //! | something moves between the look and the yes: a group, a person, a place, another admin | `conflict`, and nothing is changed |
 //! | the rule is gone by then, or whoever says yes is no admin any more | `not_found`, `forbidden` |
 //! | it is taken away | what it gave stays, and is changed by hand from then on |
@@ -100,7 +100,36 @@ pub struct Unknown {
     pub groups: Vec<GroupFill>,
 }
 
+/// How often somebody is looked at again because a rule was changed at that moment.
+const AGAIN: usize = 3;
+
 impl Db {
+    /// The same as [`Db::follow_groups`], with the rules in `settings` and those that were set in the browser. `all` are the
+    /// ones that were there a moment ago. If an admin has changed one since, that change was about this person too, and
+    /// this one may have come after it with the older rules: so they are looked at once more.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::follow_groups`].
+    pub async fn follow_all_rules(
+        &self,
+        user: UserId,
+        (settings, all): (GroupRules<'_>, &AllRules),
+        groups: Option<KnownGroups<'_>>,
+    ) -> Result<Unknown, DbError> {
+        let mut all = all.clone();
+        let mut unknown = self.follow_groups(user, all.rules(), groups).await?;
+        for _ in 0..AGAIN {
+            let now = self.sso_rules_with(settings).await?;
+            if now == all {
+                break;
+            }
+            all = now;
+            unknown = self.follow_groups(user, all.rules(), groups).await?;
+        }
+        Ok(unknown)
+    }
+
     /// Brings what `user` has in workspaces in line with their groups at the provider, as `rules` say. Returns
     /// what the rules name and nobody has made.
     ///

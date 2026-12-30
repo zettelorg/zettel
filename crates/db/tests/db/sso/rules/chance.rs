@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{GroupFill, SsoRuleEdit, SsoRulePlace};
+use zettel_db::DbError;
 
 use super::{Server, change, fills, joins, makes, remove, shown, stands};
 use crate::sso::support::Chance;
@@ -112,8 +113,10 @@ impl Run {
         self.life().await?;
         let edit = self.edit().await?;
         // Of the same rule twice, and of a workspace that is there, nobody is shown anything.
-        let Ok(preview) = self.server.preview(&edit).await else {
-            return Ok(());
+        let preview = match self.server.preview(&edit).await {
+            Ok(preview) => preview,
+            Err(DbError::Refused(_)) => return Ok(()),
+            Err(error) => return Err(error).with_context(|| format!("{edit:?}")),
         };
         let before = stands(&self.server).await?;
         let settings = self.server.settings();

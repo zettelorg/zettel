@@ -9,7 +9,7 @@ import { daysFromNow, testId, testSlug } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-import { overview } from "./testing";
+import { nothingElse, overview } from "./testing";
 
 const RULES = "GET /api/admin/sso/rules";
 const PREVIEW = "POST /api/admin/sso/rules/preview";
@@ -37,7 +37,15 @@ const parents: StoredSsoRule = {
 };
 
 function shows(changes: Partial<SsoRulePreview> = {}): SsoRulePreview {
-  return { seen: "abc", place: "there", effects: [], effect_count: 0, unknown: 0, ...changes };
+  return {
+    seen: "abc",
+    place: "there",
+    effects: [],
+    effect_count: 0,
+    people_count: 0,
+    unknown: 0,
+    ...changes,
+  };
 }
 
 function open(rules: StoredSsoRule[] = [], preview = shows()) {
@@ -45,6 +53,7 @@ function open(rules: StoredSsoRule[] = [], preview = shows()) {
   const api = mockApi({
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
     "GET /api/admin/sso": () => overview(),
+    ...nothingElse,
     [RULES]: () => now,
     [PREVIEW]: () => preview,
     [SAVE]: () => null,
@@ -130,6 +139,7 @@ describe("the rules that are set in the browser", () => {
           },
         ],
         effect_count: 3,
+        people_count: 2,
         unknown: 1,
       }),
     );
@@ -147,8 +157,8 @@ describe("the rules that are set in the browser", () => {
     const [first, second] = within(effect).getAllByRole("listitem");
     expect(first).toHaveTextContent("Ben is a member from then on, and no longer an admin.");
     expect(second).toHaveTextContent("Cy joins the workspace as a member.");
-    expect(effect).toHaveTextContent("It changes something for 3 people:");
-    expect(effect).toHaveTextContent("And 1 person more.");
+    expect(effect).toHaveTextContent("It changes 3 things for 2 people:");
+    expect(effect).toHaveTextContent("And 1 thing more.");
     expect(effect).toHaveTextContent(/It has named none yet for 1 person/);
     expect(api.calls(SAVE)).toHaveLength(0);
 

@@ -112,7 +112,8 @@ pub(crate) async fn rename_group(
 
 /// Deletes a group, and with it the access it gave.
 ///
-/// `conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.
+/// `conflict`: the sign-in provider fills it. That ends with the rule, which is in the settings of the server or was set
+/// by an admin of the server in the browser.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}",

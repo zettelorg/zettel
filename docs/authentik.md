@@ -230,8 +230,11 @@ asks about everybody who is signed in or has an API token every 5 minutes, and a
 **Turn it on for a server that runs already.** At authentik's provider, add the grant type _Refresh Token_ and the scope `offline_access` (section 1). An earlier version of
 this guide said that the grant type can be cleared, and without it authentik refuses to say anything. In Zettel, add `offline_access` to `ZETTEL_OIDC_SCOPES` and set a
 `ZETTEL_SECRET_KEY` (section 2). Restart Zettel, and have everybody sign in with authentik once more. **Server admin → Single sign-on** says
-under _Changes at authentik_ about how many people it asks, and lists those about whom it cannot ask yet. Without all of this Zettel works as before: groups are read when
-somebody signs in, and a deactivated person keeps API tokens and sessions that began with a password, until you disable the account in Zettel.
+under _Changes at authentik_ about how many people it asks, and lists those about whom it cannot ask yet. Without all of this Zettel works as before: groups are read only when
+somebody signs in through authentik, and a deactivated person keeps API tokens and sessions that began with a password, until you disable the account in Zettel. Whoever leaves a group
+and signs in with a password keeps what the group gave them for as long as they like, and their API tokens go on as well. So with rules that take something away, set
+`ZETTEL_PASSWORD_SIGN_IN=admins`, and to take something away at once, do it in Zettel too: remove them from the workspace, or take them out of the group there. A list that authentik
+sends by itself (section 7) does without all of this what it says there.
 
 **What Zettel does when it is not certain.** authentik gives the same answer for somebody who was deactivated, for a token that is too old, for one that was used
 before, and while the grant type _Refresh Token_ is missing at its provider. So Zettel disables nobody because of one such answer:

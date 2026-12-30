@@ -19,7 +19,11 @@ effects: Array<SsoRuleEffect>,
  */
 effect_count: number, 
 /**
+ * For how many people that is: one can join a workspace and two of its groups.
+ */
+people_count: number, 
+/**
  * Connected accounts whose groups nobody knows yet, if a rule about this workspace names a group: it looks at them
- * at their next sign-in.
+ * at their next sign-in, or within minutes if the server can ask the provider about them again.
  */
 unknown: number, };

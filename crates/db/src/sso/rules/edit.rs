@@ -15,7 +15,6 @@ use super::stored::{AllRules, Stored, edited, slug_of, stored};
 use crate::identity::disabling::lock_admins;
 use crate::principal::still_admin;
 use crate::sso::asking::ask_about_everybody;
-use crate::sso::scim::everybody_is_due;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Constraint, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
@@ -201,7 +200,7 @@ impl Db {
     }
 
     async fn change_sso_rules_once(&self, change: &Asked<'_>) -> Result<(), DbError> {
-        // Which workspace it is never changes for a rule. Its lock comes before all others.
+        // Which workspace it is never changes for a rule.
         let Some((slug, workspace)) = self.workspace_of(change.edit).await? else {
             let mut tx = self.write(change.admin).await?;
             let ready = change.take_up(tx.conn()).await?;
@@ -213,12 +212,12 @@ impl Db {
                         // Somebody has made it at this moment.
                         return Err(SOMETHING_ELSE.into());
                     }
-                    change.agree(&ready.about, place, &[])?;
+                    change.agree(tx.conn(), &ready.about, (place, &[])).await?;
                     tx.commit().await
                 }
             };
         };
-        let tx = self.write_as_invitee(workspace, change.admin).await;
+        let tx = self.write_for_the_server(workspace, change.admin).await;
         let mut tx = match tx {
             Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Err(SOMETHING_ELSE.into()),
             tx => tx?,
@@ -229,8 +228,9 @@ impl Db {
         }
         let place = place_of(tx.conn(), &ready.about).await?;
         let rules = ready.after.rules();
-        let (tx, effects) = carry_out(tx, (workspace, &slug), rules).await?;
-        change.agree(&ready.about, place, &effects)?;
+        let (mut tx, effects) = carry_out(tx, (workspace, &slug), rules).await?;
+        let done = (place, effects.as_slice());
+        change.agree(tx.conn(), &ready.about, done).await?;
         tx.commit().await
     }
 
@@ -261,7 +261,7 @@ struct Asked<'a> {
 }
 
 impl Asked<'_> {
-    /// Stores the change. If it leads into a workspace, that is locked already.
+    /// Stores the change. If it leads into a workspace, that is locked already, and this lock was taken before it.
     async fn take_up(&self, conn: &mut PgConnection) -> Result<Ready, DbError> {
         // Whoever changes rules takes turns here, too.
         lock_admins(&mut *conn).await?;
@@ -270,8 +270,6 @@ impl Asked<'_> {
         let ready = ready(self.settings, &stored, self.edit)?;
         let (by, issuer) = (self.admin.user_id(), self.settings.issuer);
         store(&mut *conn, self.edit, &ready.about, (by, issuer)).await?;
-        ask_about_everybody(&mut *conn, issuer).await?;
-        everybody_is_due(&mut *conn, issuer).await?;
         Ok(ready)
     }
 
@@ -289,24 +287,27 @@ impl Asked<'_> {
         let workspace_id = tx.scope().workspace_id();
         let into = (workspace_id, slug);
         let (tx, effects) = carry_out(tx.hand_over(), into, ready.after.rules()).await?;
-        self.agree(&ready.about, SsoRulePlace::WillBeMade, &effects)?;
         let mut tx = tx.go_on_as(by).await?;
         tx.tell_made(Made::Workspace { workspace_id });
+        let done = (SsoRulePlace::WillBeMade, effects.as_slice());
+        self.agree(tx.conn(), &ready.about, done).await?;
         tx.commit().await
     }
 
-    /// Refuses what was done, unless it is what was shown.
-    fn agree(
+    /// Refuses what was done, unless it is what was shown. Then everybody is asked about soon.
+    ///
+    /// The caller commits after it, and takes no other lock: this one has the tokens of everybody, without their accounts,
+    /// which come first for whoever signs somebody in or stores an answer.
+    async fn agree(
         &self,
+        conn: &mut PgConnection,
         about: &SsoRule,
-        place: SsoRulePlace,
-        effects: &[SsoRuleEffect],
-    ) -> Result<(), Refusal> {
-        if seen((self.edit, about), place, effects) == self.seen {
-            Ok(())
-        } else {
-            Err(SOMETHING_ELSE)
+        (place, effects): (SsoRulePlace, &[SsoRuleEffect]),
+    ) -> Result<(), DbError> {
+        if seen((self.edit, about), place, effects) != self.seen {
+            return Err(SOMETHING_ELSE.into());
         }
+        ask_about_everybody(conn, self.settings.issuer).await
     }
 }
 

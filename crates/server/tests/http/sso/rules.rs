@@ -1,4 +1,4 @@
-//! Rules that admins set in the browser, over HTTP. What a preview and a change do is in `crates/db/tests/db/sso/rules.rs`.
+//! Rules that admins set in the browser, over HTTP. What a preview and a change do is in `crates/db/tests/db/sso/rules`.
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};

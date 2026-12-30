@@ -34,11 +34,13 @@ const places: Record<SsoRulePlace, string | null> = {
     "The workspace has no group of this name, so the rule does nothing until an admin there makes it.",
 };
 
+/** One person can join a workspace and two of its groups. */
+const things = (count: number) => (count === 1 ? "1 thing" : `${count} things`);
 const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);
 
 /** What a change of the rules would do, before anybody says yes to it. */
 export function RulePreview({ preview }: { preview: SsoRulePreview }) {
-  const { place, effects, effect_count: count, unknown } = preview;
+  const { place, effects, effect_count: count, people_count: affected, unknown } = preview;
   const note = places[place];
   return (
     <section aria-label="What it does" className="grid gap-3 text-sm">
@@ -49,7 +51,9 @@ export function RulePreview({ preview }: { preview: SsoRulePreview }) {
         <p>Nobody gets or loses anything by it now.</p>
       ) : (
         <>
-          <p className="font-medium">It changes something for {people(count)}:</p>
+          <p className="font-medium">
+            It changes {things(count)} for {people(affected)}:
+          </p>
           <ul className="max-h-60 divide-y divide-line overflow-y-auto border-y border-line">
             {effects.map(({ user_id: id, display_name: name, outcome }) => (
               <li key={`${id} ${said(outcome)}`} className="py-2 wrap-anywhere">
@@ -57,7 +61,7 @@ export function RulePreview({ preview }: { preview: SsoRulePreview }) {
               </li>
             ))}
           </ul>
-          {count > effects.length && <p>And {people(count - effects.length)} more.</p>}
+          {count > effects.length && <p>And {things(count - effects.length)} more.</p>}
         </>
       )}
       <p className="text-ink-muted">

@@ -236,7 +236,7 @@ impl Finish<'_> {
             return Ok(());
         }
         let groups = known_groups(user, newcomer, rules);
-        match db.follow_groups(user, rules, groups).await {
+        match db.follow_all_rules(user, (settings, &all), groups).await {
             Ok(unknown) => {
                 warn_of(&unknown);
                 Ok(())

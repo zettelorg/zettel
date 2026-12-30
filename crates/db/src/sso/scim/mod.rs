@@ -20,7 +20,7 @@
 //! | an admin enables such an account | that counts until the list says again that they are active (`is_overruled`) |
 //! | an admin disables an account | that counts, whatever the list says |
 //! | they disconnect, or use a reset link | the account is no longer theirs at the provider. The list goes on without it, and makes no second account: the address is taken |
-//! | a rule changes | it is looked at for everybody on the list as well |
+//! | a rule changes | it counts for everybody at once (`rules`), by the groups that were named last. Whoever looks at the rules for somebody at that moment looks once more |
 //! | what the provider sends arrives twice, or late, or it makes its list anew | the same person is found by their subject, and the same group by its id there |
 //! | the first list comes piece by piece | nobody loses anything because of a group that has not come yet: only a group that somebody was in, and is not in any more, takes something away |
 //! | the server stops in between | who is still to be looked at is written down (`follow_due_at`) |
@@ -44,7 +44,6 @@ use zettel_api::{DisplayName, EmailAddress, ScimSecret};
 
 pub(super) use access::forget_lists;
 pub use due::Due;
-pub(super) use due::everybody_is_due;
 pub(crate) use person::overrule_list;
 
 use crate::SecretHash;

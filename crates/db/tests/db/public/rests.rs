@@ -101,6 +101,26 @@ async fn a_link_opens_again_when_its_keeper_is_back() -> Result<()> {
     stage.test_db.close().await
 }
 
+/// Somebody else with full access takes it over, and it is theirs whatever becomes of the one who kept it.
+#[tokio::test]
+async fn a_link_that_rests_opens_again_when_somebody_else_keeps_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, owner) = (&stage.db, &stage.owner);
+    stage.is_suspended(true).await?;
+    assert!(!stage.opens(&stage.shared).await?, "it opens");
+    let page = db.page_access(owner, stage.beds, AccessLevel::Full).await?;
+    let links = db.page_public_links(&page).await?.links;
+    let link = links.first().context("it has ended")?;
+    assert_eq!(link.standing, PublicLinkStanding::Rests);
+
+    let kept = db.keep_public_link(owner, (stage.beds, link.id)).await?;
+    assert_eq!(kept.standing, PublicLinkStanding::Open);
+    assert!(stage.opens(&stage.shared).await?, "it still rests");
+    // The other one is still in the hands of whoever is gone.
+    assert!(!stage.opens(&stage.own).await?, "it opens");
+    stage.test_db.close().await
+}
+
 /// Whoever puts a page there is asked now: nobody is when the keeper is back.
 #[tokio::test]
 async fn a_page_below_one_whose_link_rests_becomes_public_only_with_a_yes() -> Result<()> {
