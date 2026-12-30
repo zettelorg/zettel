@@ -19,6 +19,12 @@ pub(crate) enum ClientError {
         refusal: Box<Refusal>,
         server_version: Option<String>,
     },
+    /// The server refused what was sent, and it is of another version, which may take something else.
+    #[error("{}: {}", .refusal.code.as_str(), .refusal.message)]
+    OtherVersion {
+        refusal: Box<Refusal>,
+        server_version: String,
+    },
     /// Something in between answered, or this is the address of something else.
     #[error(
         "{address} answered {status} with something that is not from Zettel ({what}). Check the address, and the proxy in front of it if there is one"
@@ -144,7 +150,7 @@ impl Refusal {
 impl ClientError {
     pub(crate) fn exit(&self) -> Exit {
         match self {
-            Self::Refused(refusal) => refusal.exit(),
+            Self::Refused(refusal) | Self::OtherVersion { refusal, .. } => refusal.exit(),
             Self::TooOld { .. } => Exit::TooOld,
             // What a proxy says about its own trouble is as good as no answer. Anything else it says is
             // not about our pages, so 404 does not mean that one is gone.
@@ -171,6 +177,7 @@ impl ClientError {
             Self::Foreign { status, .. } => status.is_success() || status.is_server_error(),
             Self::TooLarge { .. } | Self::NotUnderstood { .. } => true,
             Self::TooOld { .. }
+            | Self::OtherVersion { .. }
             | Self::Redirected { .. }
             | Self::Path(_)
             | Self::NoRoute(_)
@@ -181,7 +188,9 @@ impl ClientError {
     /// The refusal that the server wrote, if it wrote one.
     pub(crate) fn refusal(&self) -> Option<&Refusal> {
         match self {
-            Self::Refused(refusal) | Self::TooOld { refusal, .. } => Some(refusal),
+            Self::Refused(refusal)
+            | Self::TooOld { refusal, .. }
+            | Self::OtherVersion { refusal, .. } => Some(refusal),
             Self::Foreign { .. }
             | Self::Redirected { .. }
             | Self::Unreachable { .. }

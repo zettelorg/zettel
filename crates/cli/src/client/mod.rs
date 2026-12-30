@@ -298,14 +298,26 @@ impl<'a> Client<'a> {
         Err(self.foreign(reply))
     }
 
-    /// Asks a server that is too old how old it is.
+    /// Asks a server that lacks a route, or did not take what this version sends, which version it is.
     async fn with_version(&self, error: ClientError) -> ClientError {
-        let ClientError::TooOld { refusal, .. } = error else {
+        if let ClientError::TooOld { refusal, .. } = error {
+            return ClientError::TooOld {
+                refusal,
+                server_version: self.version().await,
+            };
+        }
+        let ClientError::Refused(refusal) = error else {
             return error;
         };
-        ClientError::TooOld {
-            refusal,
-            server_version: self.version().await,
+        if refusal.code != Code::Known(ApiErrorCode::BadRequest) {
+            return ClientError::Refused(refusal);
+        }
+        match self.version().await {
+            Some(server_version) if server_version != crate::VERSION => ClientError::OtherVersion {
+                refusal,
+                server_version,
+            },
+            Some(_) | None => ClientError::Refused(refusal),
         }
     }
 
