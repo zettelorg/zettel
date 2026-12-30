@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use zettel_api::ParentRef;
 use zettel_e2e::{Assistant, CallError, Told};
 
-use super::book::{Book, Change, Made, TagChange, line_of};
+use super::book::{Book, Change, Made, TagChange, line_of, with_a_file};
 
 /// The tool for a change, and what it is called with. `top` is the space of the writer. `None` for what only the person
 /// can do themselves: a file, whose bytes a tool cannot send, and whatever may make a page public. And for a version, which
@@ -38,6 +38,11 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
             "create_page",
             placed(place(below), json!({ "title": title })),
         ),
+        Change::WriteWithFile { below } => {
+            let mut new = with_a_file(&title);
+            new["title"] = json!(title);
+            ("create_page", placed(place(Some(below)), new))
+        }
         Change::Rename(page) => (
             "change_page",
             json!({ "page_id": book.id(page), "title": title }),
@@ -116,7 +121,8 @@ pub(super) async fn send(
     match assistant.call(tool, arguments).await? {
         Told::Done(made) => {
             // Everything else answers with nothing new, or with something that nobody goes on with.
-            Ok(if matches!(change, Change::Write { .. }) {
+            let is_page = matches!(change, Change::Write { .. } | Change::WriteWithFile { .. });
+            Ok(if is_page {
                 Some(Made::Page(new_id(&made)?))
             } else if matches!(change, Change::Tag(TagChange::Make)) {
                 Some(Made::Tag(new_id(&made)?))
