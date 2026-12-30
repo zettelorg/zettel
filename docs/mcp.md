@@ -130,7 +130,9 @@ together or not at all.
 answer in a thread. It is Markdown: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` for somebody
 who is to be told. Only somebody who can open the page is told. Words that are on the page more than once are refused, and the
 answer shows the places. Code takes no comment, so words in a block of code are not found. An assistant reads comments as
-Markdown too. When it changes one, the pages and people that the comment names already stay linked under their names of today.
+Markdown too. When it changes one, a link to a page or a person that the comment names already has to say the name of today,
+or mark its words as the author's own with `<!-- -->` before the `]`. Other words are refused, because they can be an older name,
+and the refusal says the name of today.
 
 **Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
 out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of

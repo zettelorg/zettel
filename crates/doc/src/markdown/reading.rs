@@ -78,11 +78,13 @@ impl Reading {
 /// today. They can be its older name or words of the author, and what is right for one of the two is wrong for the other.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "`[{words}]` can be an older name or words of your own: this comment names that already, as `{today}` now. Write it \
-     like that, or end words of your own with `{mark}`: `[{words}{mark}]`",
+    "the link that says \"{words}\" leads to something that this comment names already, as `{today}` now. Its words can be \
+     an older name or your own: write the link like that, or, if they are your own, put `{mark}` before its `]`",
     mark = SEPARATOR
 )]
 pub struct OtherWords {
+    /// As a person reads them, without the Markdown of the link: they only say which link is meant, and nobody can copy
+    /// them back.
     words: String,
     /// The whole link as it is written today.
     today: String,
