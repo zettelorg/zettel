@@ -144,8 +144,8 @@ pub use body::{
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
     Comment, CommentAuthor, CommentBody, CommentBodyError, CommentInput, CommentNames,
-    CommentQuote, CommentSaid, LinkedPage, NamedInComments, NewThread, SetThreadState, Thread,
-    ThreadAnchor, ThreadList, ThreadState, ThreadStatus, ThreadTarget, ThreadWithComments,
+    CommentQuote, CommentSaid, DocAnchor, LinkedPage, NamedInComments, NewThread, SetThreadState,
+    Thread, ThreadAnchor, ThreadList, ThreadState, ThreadStatus, ThreadTarget, ThreadWithComments,
 };
 pub use conversation::{
     AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationTitle,

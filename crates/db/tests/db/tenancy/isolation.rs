@@ -38,6 +38,11 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
 const MENTIONED: &str = "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id)
      SELECT workspace_id, page_id, id::text, author_id FROM comments";
 
+/// A thread about words was deleted on every page that has a thread, everywhere, and its mark is still in the
+/// text. Only a room puts such a mark there, and none is here.
+const LEFT: &str = "INSERT INTO comment_marks_left (workspace_id, page_id, thread_id, deleted_by)
+     SELECT workspace_id, page_id, gen_random_uuid(), created_by FROM comment_threads";
+
 /// A new thread that mentions the owner and the member of each workspace, and whoever is in both.
 fn to_everybody(world: &World) -> Result<NewThread> {
     let (a, b) = (&world.a, &world.b);
@@ -70,6 +75,7 @@ pub(super) async fn tell_everywhere(
         let admin = scope(db, &workspace.admin, workspace.id).await?;
         db.create_thread(&admin, pages.root, &new).await?;
     }
+    test_db.run(LEFT, &[]).await?;
     let told = "SELECT count(*)::text FROM notifications GROUP BY workspace_id";
     let told = test_db.texts(told, &[]).await?;
     assert_eq!(told, [Some("3".to_owned()), Some("3".to_owned())]);
@@ -149,7 +155,7 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     let newest = db.notifications(&both, None, None).await?;
     let newest = newest.notifications.first().context("nothing here")?.id;
     db.set_notifications_read(&both, newest).await?;
-    db.delete_thread(&owner, (pages.root, more.id)).await?;
+    let _ = db.delete_thread(&owner, (pages.root, more.id)).await?;
     b.after("comments and what is told of them").await?;
 
     let family = GroupName::try_from("Family".to_owned())?;

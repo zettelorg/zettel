@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use zettel_api::{Block, CreatedPage, NewPage};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
 use zettel_db::{DbError, Scope};
-use zettel_doc::blocks::{read, seed};
+use zettel_doc::blocks::{KnownThreads, read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
 use zettel_doc::markdown::Parsed;
 use zettel_doc::schema::engine_config;
@@ -32,9 +32,9 @@ pub(crate) async fn create(
     let writer = state.collab().store().and_then(|store| store.writer());
     let writer = writer.ok_or_else(cannot_write)?;
     let Parsed { blocks, lost } = parsed(state, scope, markdown).await?;
-    // What the room of a page would refuse.
+    // What the room of a page would refuse. Nobody has said anything about a page that is not there yet.
     check_page(most_of_page(state), &blocks, 0)?;
-    check_replacement(&[], &blocks)?;
+    check_replacement(&[], &blocks, &KnownThreads::default())?;
     let takes = Work::Anew.takes(Size::of_blocks(&blocks));
     let claim = claim(state, whose(scope), takes).await?;
     let first = state.cpu().run(Lane::Interactive, move || {

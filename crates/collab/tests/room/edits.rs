@@ -9,7 +9,7 @@ use zettel_collab::{
     Allowance, CloseReason, EditName, EditRefused, EditTicket, Input, Output, Plan, Policy,
     Receipt, ReloadReason, SaveResult,
 };
-use zettel_doc::blocks::{COMMENT_RANGE, comment_mark};
+use zettel_doc::blocks::{COMMENT_RANGE, KnownThreads, comment_mark};
 use zettel_doc::engine::{
     DocEngine, Edit, EditRefusal, Element, MarkName, Node, NodePath, TextRange, TextRun,
 };
@@ -194,7 +194,7 @@ fn programs_and_browsers_make_no_page_of_too_many_blocks() {
         plan(&mut rig, 2, Plan::append(paragraphs(2), drop)),
         too_many
     );
-    let more = Plan::replace(at, paragraphs(max + 1), drop);
+    let more = Plan::replace(at, paragraphs(max + 1), KnownThreads::default(), drop);
     assert_eq!(plan(&mut rig, 3, more), too_many);
     // Nothing of it is there, and nobody else has noticed.
     assert_eq!(rig.text().len(), max - 1);
@@ -219,7 +219,12 @@ fn programs_and_browsers_make_no_page_of_too_many_blocks() {
     // And it can be made smaller.
     let bob = rig.join(2, 2);
     let at = rig.db.point(rig.db.last());
-    plan(&mut rig, 4, Plan::replace(at, paragraphs(3), drop)).unwrap();
+    plan(
+        &mut rig,
+        4,
+        Plan::replace(at, paragraphs(3), KnownThreads::default(), drop),
+    )
+    .unwrap();
     assert_eq!(rig.text().len(), 3);
     assert_eq!(rig.why_closed(&bob), None);
 }
@@ -314,7 +319,12 @@ fn comment(ticket: u64, who: u128, bytes: usize) -> (Input, MarkName) {
     let name = mark.name.clone();
     let plan = Plan::new(bytes, move |_, _| {
         let (range, most) = (TextRange::everything(), COMMENT_RANGE);
-        Ok(vec![Edit::AddMark { range, mark, most }])
+        Ok(vec![Edit::AddMark {
+            range,
+            mark,
+            most,
+            beside: zettel_doc::engine::Beside::Every,
+        }])
     });
     let input = Input::Edit {
         plan: plan.as_server(),

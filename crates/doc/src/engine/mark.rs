@@ -20,6 +20,13 @@ const HASH_BYTES: usize = 6;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MarkName(String);
 
+/// By its text, which is all that it is and what it is ordered by.
+impl std::borrow::Borrow<str> for MarkName {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
 impl MarkName {
     /// The name of a mark that cannot overlap itself: its type.
     #[must_use]

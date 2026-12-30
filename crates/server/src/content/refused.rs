@@ -1,9 +1,11 @@
 //! Why the text of a page was not changed, in the words of the API.
 
+use std::sync::LazyLock;
+
 use zettel_api::ApiErrorCode;
 use zettel_collab::{CloseReason, EditRefused};
 use zettel_db::{DbError, Refusal};
-use zettel_doc::blocks::WriteError;
+use zettel_doc::blocks::{COMMENT_RANGE, WriteError};
 use zettel_doc::engine::EditRefusal;
 
 use super::stored::PAGE_DAMAGED;
@@ -33,6 +35,71 @@ const CANNOT_WRITE: Refusal = Refusal::new(
     ApiErrorCode::Unavailable,
     "the text of pages cannot be changed on this server",
 );
+
+const WORDS_GONE: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "the words to comment on are not on the page: read it again and select them once more",
+);
+
+/// The words of a limit, with the number that the limit is.
+static WORDS_FULL: LazyLock<String> = LazyLock::new(|| {
+    let most = COMMENT_RANGE.overlap;
+    format!("some of these words have {most} comment threads, which is the most")
+});
+
+/// What is wrong with the words that somebody wants to comment on.
+fn about_target(message: &str) -> AppError {
+    AppError::BadRequest {
+        message: message.to_owned(),
+        field: Some("target".to_owned()),
+    }
+}
+
+/// For two ends of which one is no place in a document.
+pub(super) fn no_place() -> AppError {
+    about_target(
+        "`start` and `end` are places in the text, as an editor names the ends of a selection",
+    )
+}
+
+/// Why the words of a new comment thread were not marked. Then the page is as it was, and the thread is not
+/// there.
+pub(super) fn not_marked(why: EditRefused) -> AppError {
+    let about_words = match &why {
+        EditRefused::Refused(EditRefusal::RangeGone) => Some(WORDS_GONE.into()),
+        EditRefused::Refused(EditRefusal::TooManyMarks { .. }) => Some(AppError::refused(
+            ApiErrorCode::Conflict,
+            WORDS_FULL.as_str(),
+        )),
+        EditRefused::Refused(EditRefusal::EmptyRange) => Some(about_target(
+            "there is no text between `start` and `end` that takes a comment",
+        )),
+        EditRefused::Refused(EditRefusal::RangeTooLong { most }) => Some(about_target(&format!(
+            "a comment is about at most {} characters in {} pieces of text: select less",
+            most.units, most.texts,
+        ))),
+        // What a mark is refused for as any other edit is.
+        EditRefused::Refused(
+            EditRefusal::NoSuchElement
+            | EditRefusal::IndexOutOfRange { .. }
+            | EditRefusal::NoSuchText
+            | EditRefusal::TextOutOfRange { .. }
+            | EditRefusal::InsideCharacter { .. }
+            | EditRefusal::NestedTooDeeply { .. }
+            | EditRefusal::DocumentTooLarge { .. }
+            | EditRefusal::TooManyClients { .. }
+            | EditRefusal::Outdated
+            | EditRefusal::EmptyName
+            | EditRefusal::ForeignContent
+            | EditRefusal::NumberInMark(_),
+        )
+        | EditRefused::TooManyBlocks { .. }
+        | EditRefused::Changed
+        | EditRefused::Busy
+        | EditRefused::Ended(_) => None,
+    };
+    about_words.unwrap_or_else(|| refused(why, Reached::Nothing))
+}
 
 /// How far a change has come when the room said no.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +211,46 @@ mod tests {
                 code(ended(), Reached::Nothing),
                 ApiErrorCode::OutcomeUnknown
             );
+        }
+    }
+
+    /// Whoever comments chooses two places, and hears what is wrong with them in words of their own.
+    #[test]
+    fn words_that_take_no_comment_are_refused_by_what_is_wrong_with_them() {
+        let most = zettel_doc::blocks::COMMENT_RANGE;
+        for (refusal, expected, field) in [
+            (EditRefusal::RangeGone, ApiErrorCode::Conflict, None),
+            (
+                EditRefusal::TooManyMarks { most },
+                ApiErrorCode::Conflict,
+                None,
+            ),
+            (
+                EditRefusal::EmptyRange,
+                ApiErrorCode::BadRequest,
+                Some("target"),
+            ),
+            (
+                EditRefusal::RangeTooLong { most },
+                ApiErrorCode::BadRequest,
+                Some("target"),
+            ),
+        ] {
+            let error = not_marked(EditRefused::Refused(refusal.clone()));
+            assert_eq!(about(&error).as_deref(), field, "{refusal:?}");
+            assert_eq!(ApiError::from(error).code(), expected, "{refusal:?}");
+        }
+        let busy = ApiError::from(not_marked(EditRefused::Busy));
+        assert_eq!(busy.code(), ApiErrorCode::PageBusy);
+        assert_eq!(about(&no_place()).as_deref(), Some("target"));
+    }
+
+    /// The part of the request that an error is about.
+    fn about(error: &AppError) -> Option<String> {
+        if let AppError::BadRequest { field, .. } = error {
+            field.clone()
+        } else {
+            None
         }
     }
 

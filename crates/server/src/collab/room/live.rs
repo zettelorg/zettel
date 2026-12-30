@@ -305,6 +305,14 @@ impl Live {
                 drop(loads);
                 Ok(())
             }
+            ToRoom::Words { range, reply } => {
+                let is_large = self.room.as_ref().is_some_and(|room| room.is_large());
+                let words = self.with_room(is_large, move |room| room.words_between(&range));
+                let (words, outputs) = words.await?;
+                // Whoever asked may have stopped waiting.
+                let _ = reply.send(words);
+                outputs.into_iter().try_for_each(|it| self.carry_out(it))
+            }
             ToRoom::HowFar {
                 point,
                 weight,
@@ -436,26 +444,39 @@ impl Live {
         Ok(())
     }
 
-    /// Something that takes long, such as a change on a page of several megabytes, goes to another thread
-    /// with the whole room.
     async fn decide(&mut self, input: Input) -> Result<Vec<Output>, End> {
         let now = now();
+        let is_costly = self
+            .room
+            .as_ref()
+            .is_some_and(|room| room.is_costly(&input));
+        let outputs = self.with_room(is_costly, move |room| room.handle(input, now));
+        outputs.await
+    }
+
+    /// Something that takes long, such as a change on a page of several megabytes, goes to another thread
+    /// with the whole room.
+    async fn with_room<T: Send + 'static>(
+        &mut self,
+        is_costly: bool,
+        work: impl FnOnce(&mut Room<OctoEngine>) -> T + Send + 'static,
+    ) -> Result<T, End> {
         let Some(mut room) = self.room.take() else {
             return Err(End::Broken);
         };
-        if !room.is_costly(&input) {
-            let outputs = room.handle(input, now);
+        if !is_costly {
+            let done = work(&mut room);
             self.room = Some(room);
-            return Ok(outputs);
+            return Ok(done);
         }
         let work = self.rooms.cpu.run(Lane::Interactive, move || {
-            let outputs = room.handle(input, now);
-            (room, outputs)
+            let done = work(&mut room);
+            (room, done)
         });
         match work.await {
-            Ok((room, outputs)) => {
+            Ok((room, done)) => {
                 self.room = Some(room);
-                Ok(outputs)
+                Ok(done)
             }
             Err(panic) => {
                 self.report(&panic, "a room has a fault, and is opened again");

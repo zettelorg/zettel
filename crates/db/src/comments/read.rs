@@ -32,22 +32,59 @@ impl Refusal {
         Self::new(ApiErrorCode::NotFound, "no such comment in this thread");
 }
 
+/// What a thread is about while it is not there: nothing yet. No `ThreadAnchor` is this word, so a statement
+/// that reads such a row for somebody cannot show it.
+pub(crate) const PLACING: &str = "placing";
+
+/// Whether the thread `$t` is there. One about a page is, from its first moment. One about words of a page is
+/// there once the mark on those words is stored, and stays from then on, whatever becomes of the words. Until
+/// then it is the half of a change that is being made (`place.rs`), in a state of its own, and nobody reads
+/// it, answers in it or is told of it.
+///
+/// **Every statement that names `comment_threads`, `comments` or `notifications` says this, or `not_there!`**,
+/// by itself or in a macro that is made of one. `crates/db/tests/db/comments/there.rs` reads every source
+/// for it, and has the few statements that say neither by name, each with its reason.
+macro_rules! there {
+    ($t:literal) => {
+        concat!($t, ".anchor <> 'placing'")
+    };
+}
+pub(crate) use there;
+
+/// The other threads: about words that are not marked yet, or never will be.
+macro_rules! not_there {
+    ($t:literal) => {
+        concat!($t, ".anchor = 'placing'")
+    };
+}
+pub(crate) use not_there;
+
+/// The threads `t` of the pages `p` of the workspace `$1` on which the caller of [`as_reader`] has the level
+/// `$level`, of which `$which` says whether they are there.
+macro_rules! threads_on_readable {
+    ($level:literal, $which:expr) => {
+        concat!(
+            "pages p
+             JOIN readable r ON r.id = p.access_list_id AND r.level >= ",
+            $level,
+            "
+             JOIN comment_threads t ON t.workspace_id = $1 AND t.page_id = p.id AND ",
+            $which
+        )
+    };
+}
+pub(crate) use threads_on_readable;
+
 /// The threads `t` that the caller of [`as_reader`] reads at this moment, each with its page `p`, and with what
 /// the caller may do there as `r.level`: those of the pages of the workspace `$1` on which they have the level
 /// `$level`, which is [`TO_READ_COMMENTS`] for whoever binds it.
 ///
 /// This is the one piece of SQL that lets anybody at a thread, and so at a comment. It follows `FROM` in a
 /// statement that begins with [`readable_cte`], and gives nothing to somebody who cannot read the page now,
-/// whatever they could do before.
+/// whatever they could do before. Nor does it give a thread that is not there yet (`there!`).
 macro_rules! readable_threads {
     ($level:literal) => {
-        concat!(
-            "pages p
-             JOIN readable r ON r.id = p.access_list_id AND r.level >= ",
-            $level,
-            "
-             JOIN comment_threads t ON t.workspace_id = $1 AND t.page_id = p.id"
-        )
+        $crate::comments::threads_on_readable!($level, $crate::comments::there!("t"))
     };
 }
 pub(crate) use readable_threads;
@@ -58,15 +95,39 @@ macro_rules! readable_comments {
         concat!(
             $crate::comments::readable_threads!($level),
             " JOIN comments c ON ",
-            $crate::comments::said_in!("c", "t.page_id", "t.id")
+            $crate::comments::comment_of!("c", "t.page_id", "t.id")
         )
     };
 }
 pub(crate) use readable_comments;
 
-/// The thread `$thread` of the page `$page` of the workspace `$1`, where `$t` is `comment_threads`. A thread is
-/// of its page, and every statement that reads, changes or deletes one says so in these words.
+/// The thread `$thread` of the page `$page` of the workspace `$1`, where `$t` is `comment_threads`, if it is
+/// there (`there!`). A thread is of its page, and every statement that reads, changes or deletes one says so in
+/// these words.
 macro_rules! this_thread {
+    ($t:literal, $page:literal, $thread:literal) => {
+        concat!(
+            $crate::comments::thread_by_page!($t, $page, $thread),
+            " AND ",
+            $crate::comments::there!($t)
+        )
+    };
+}
+pub(crate) use this_thread;
+
+/// The same thread while it is not there yet: only what makes it there, or takes it away again, says so.
+macro_rules! unplaced_thread {
+    ($t:literal, $page:literal, $thread:literal) => {
+        concat!(
+            $crate::comments::thread_by_page!($t, $page, $thread),
+            " AND ",
+            $crate::comments::not_there!($t)
+        )
+    };
+}
+pub(crate) use unplaced_thread;
+
+macro_rules! thread_by_page {
     ($t:literal, $page:literal, $thread:literal) => {
         concat!(
             $t,
@@ -81,10 +142,31 @@ macro_rules! this_thread {
         )
     };
 }
-pub(crate) use this_thread;
+pub(crate) use thread_by_page;
 
-/// The comments of that thread, where `$c` is `comments`.
+/// The comments of the thread `$thread` of the page `$page` of the workspace `$1`, where `$c` is `comments`,
+/// if that thread is there (`there!`): a thread that is not there has no comment for anybody. Every statement
+/// that reads, changes or deletes a comment by its thread says so in these words.
 macro_rules! said_in {
+    ($c:literal, $page:literal, $thread:literal) => {
+        concat!(
+            $crate::comments::comment_of!($c, $page, $thread),
+            " AND EXISTS (SELECT 1 FROM comment_threads of_said WHERE of_said.workspace_id = ",
+            $c,
+            ".workspace_id AND of_said.page_id = ",
+            $c,
+            ".page_id AND of_said.id = ",
+            $c,
+            ".thread_id AND ",
+            $crate::comments::there!("of_said"),
+            ")"
+        )
+    };
+}
+pub(crate) use said_in;
+
+/// The same comments, whatever their thread is: for a statement that has said itself which threads it means.
+macro_rules! comment_of {
     ($c:literal, $page:literal, $thread:literal) => {
         concat!(
             $c,
@@ -99,7 +181,7 @@ macro_rules! said_in {
         )
     };
 }
-pub(crate) use said_in;
+pub(crate) use comment_of;
 
 /// What `rows::SaidRow` reads of a comment `c`.
 macro_rules! said_columns {
@@ -140,13 +222,22 @@ pub(crate) async fn writers_before(
 /// many there are, and `c.listed` is `$listed`: the place of a comment among those that were asked for, or 0.
 macro_rules! threads_of {
     ($which:literal, $listed:literal, $said:literal) => {
+        threads_from!(readable_threads!("$6"), "t.anchor", $which, $listed, $said)
+    };
+}
+
+/// The same of the threads that `$from` gives, each about what `$anchor` says.
+macro_rules! threads_from {
+    ($from:expr, $anchor:literal, $which:literal, $listed:literal, $said:literal) => {
         concat!(
             readable_cte!(),
             ", part AS (
-               SELECT t.id, t.page_id, t.anchor, t.quote, t.state, t.resolved_by, t.resolved_at,
+               SELECT t.id, t.page_id, ",
+            $anchor,
+            " AS anchor, t.quote, t.state, t.resolved_by, t.resolved_at,
                       r.level AS reader
                  FROM ",
-            readable_threads!("$6"),
+            $from,
             "
                 WHERE p.workspace_id = $1 AND p.id = $5 AND ",
             $which,
@@ -163,7 +254,7 @@ macro_rules! threads_of {
             " AS listed
                         FROM comments c
                        WHERE ",
-            said_in!("c", "part.page_id", "part.id"),
+            comment_of!("c", "part.page_id", "part.id"),
             "
                     ) c ON ",
             $said,
@@ -186,6 +277,15 @@ const PART_OF_ONE: &str = threads_of!(
 );
 const ENDS: &str = threads_of!("t.id = $7", "0::bigint", "c.nth = 1 OR c.nth = c.total");
 const ONE_COMMENT: &str = threads_of!("t.id = $7", "1::bigint", "c.id = $8");
+/// A thread that is not there yet, as it is once its words are marked, for the transaction that has just
+/// written it.
+const UNPLACED: &str = threads_from!(
+    threads_on_readable!("$6", not_there!("t")),
+    "'text'",
+    "t.id = $7",
+    "0::bigint",
+    "c.nth = 1 OR c.nth = c.total"
+);
 
 /// The threads of a page that somebody asks for.
 #[derive(Debug, Clone, Copy)]
@@ -205,6 +305,9 @@ pub(super) enum Said {
     },
     /// The first and the last, which is what a [`zettel_api::Thread`] has.
     BothEnds,
+    /// The same of a thread that is not there yet. Only whoever has just written it asks so, in its own
+    /// transaction: nobody else can see such a row, and nobody gets it before it is there.
+    BothEndsUnplaced,
     Only(CommentId),
 }
 
@@ -229,6 +332,7 @@ pub(super) async fn thread_of(
             rows(PART_OF_ONE).bind(after).bind(more)
         }
         Said::BothEnds => rows(ENDS),
+        Said::BothEndsUnplaced => rows(UNPLACED),
         Said::Only(comment) => rows(ONE_COMMENT).bind(comment.0),
     };
     Ok(gather(rows.fetch_all(conn).await?)?.pop())

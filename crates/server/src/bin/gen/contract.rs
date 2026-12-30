@@ -93,6 +93,7 @@ fn update(
             range: TextRange::everything(),
             mark: comment_mark(thread),
             most: COMMENT_RANGE,
+            beside: zettel_doc::engine::Beside::Every,
         };
         document.edit(document.revision(), &edit)?;
     }

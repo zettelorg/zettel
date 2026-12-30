@@ -20,6 +20,26 @@ use crate::schema::{AS_HTML, MarkKind, NodeKind, attribute};
 /// The comments that a page has already and may keep.
 pub(super) type Threads<'a> = HashSet<&'a ThreadId>;
 
+/// The comment threads that a page has, by what is stored about them, whether or not any of its words carry
+/// their marks now. Whoever writes blocks may name these, so a thread that lost its words can be put back on
+/// them, and a mark that names none of them is the mark of no thread.
+///
+/// Only threads of the one page belong in it: a thread is of its page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KnownThreads(HashSet<ThreadId>);
+
+impl KnownThreads {
+    pub(super) fn set(&self) -> Threads<'_> {
+        self.0.iter().collect()
+    }
+}
+
+impl FromIterator<ThreadId> for KnownThreads {
+    fn from_iter<T: IntoIterator<Item = ThreadId>>(threads: T) -> Self {
+        Self(threads.into_iter().collect())
+    }
+}
+
 pub(super) fn threads(blocks: &[Block]) -> Threads<'_> {
     let lines = blocks.iter().flat_map(|block| lines(&block.content));
     let inlines = lines.flatten();
@@ -101,7 +121,22 @@ pub fn write(blocks: &[Block]) -> Result<Vec<Node>, WriteError> {
 /// For the first block with such content for which the page has none left. Of two that read the same,
 /// [`replace`](super::replace()) can name the other one as new: it looks at the ends of a page first.
 pub fn check_new(current: &[Block], wanted: &[Block]) -> Result<(), WriteError> {
-    let threads_there = threads(current);
+    check_new_among(current, wanted, &KnownThreads::default())
+}
+
+/// The same for a page whose threads are `known`: a comment can be written if the page has its mark, or if its
+/// thread is one of them.
+///
+/// # Errors
+///
+/// As [`check_new`].
+pub fn check_new_among(
+    current: &[Block],
+    wanted: &[Block],
+    known: &KnownThreads,
+) -> Result<(), WriteError> {
+    let mut threads_there = threads(current);
+    threads_there.extend(known.set());
     // As they would be on the page: a comment on no text is none, and an id is that of the first block with it.
     let wanted = canonical(wanted);
     let is_new = |block: &Block| {

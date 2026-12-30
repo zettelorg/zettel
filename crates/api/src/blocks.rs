@@ -359,7 +359,8 @@ pub enum Mark {
         text: Option<BlockColor>,
         background: Option<BlockColor>,
     },
-    /// It can be read, not written.
+    /// Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no
+    /// thread that the page does not have: one is started with `create_thread`.
     Comment {
         thread_id: ThreadId,
     },

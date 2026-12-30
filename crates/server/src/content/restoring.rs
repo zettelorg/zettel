@@ -14,7 +14,7 @@ use zettel_api::{
     VersionId, WorkspaceId,
 };
 use zettel_db::body::{TextChange, VersionText};
-use zettel_doc::blocks::{Extent, bring_back, held};
+use zettel_doc::blocks::{Extent, KnownThreads, bring_back, held};
 
 use super::memory::Claim;
 use super::stored::Content;
@@ -101,16 +101,20 @@ impl Change for Restoring<'_> {
         takes(&self.text)
     }
 
+    /// A comment thread that was deleted since the version does not come back with its words, and one that is
+    /// still there stands on them again.
     async fn make(
         &self,
         current: &Arc<Content>,
+        known: &KnownThreads,
         claim: &Claim,
     ) -> Result<(Wanted, Self::Note), AppError> {
         let older = self.text.clone().blocks().await?;
         let (current, claim) = (Arc::clone(current), claim.clone());
+        let known = known.clone();
         let made = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = claim;
-            let (blocks, lost) = bring_back(&current.blocks, older);
+            let (blocks, lost) = bring_back(&current.blocks, older, &known);
             let new_bytes = held(&blocks);
             (Wanted { blocks, new_bytes }, lost)
         });

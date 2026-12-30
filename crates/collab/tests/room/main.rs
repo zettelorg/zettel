@@ -14,6 +14,8 @@ mod faults;
 #[cfg(test)]
 mod joining;
 #[cfg(test)]
+mod marking;
+#[cfg(test)]
 mod model;
 #[cfg(test)]
 mod presence;

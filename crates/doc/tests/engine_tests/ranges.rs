@@ -39,6 +39,7 @@ pub(crate) fn add(range: TextRange, mark: &Mark, most: RangeLimit) -> Edit {
         range,
         mark: mark.clone(),
         most,
+        beside: zettel_doc::engine::Beside::Every,
     }
 }
 
@@ -160,6 +161,52 @@ fn a_range_goes_over_several_blocks_from_one_letter_to_another() {
         let refusal = refused(&mut engine, &add(range.clone(), &comment(), most));
         assert_eq!(refusal, EditRefusal::RangeTooLong { most });
     }
+}
+
+/// Whoever asks before marking hears the very text that the mark then lies on, and the same refusals.
+#[test]
+fn the_text_that_a_mark_would_lie_on_is_the_text_that_it_then_lies_on() {
+    let inside = TextRange {
+        start: before(3),
+        end: after(12),
+    };
+    for (range, text) in [
+        (TextRange::everything(), "abc|def|ghi"),
+        (inside, "bc|def|g"),
+    ] {
+        let mut engine = page(&["abc", "def", "ghi"]);
+        let stored = everything(&engine);
+        let read = engine.text_to_mark(&range, COMMENT_RANGE).unwrap();
+        assert_eq!(read.join("|"), text);
+        assert_eq!(everything(&engine), stored, "asking changes nothing");
+        let mark = comment();
+        let edit = add(range, &mark, COMMENT_RANGE);
+        assert!(engine.edit(engine.revision(), &edit).unwrap().is_some());
+        assert_eq!(marked(&engine, &mark.name), text);
+    }
+    // A letter of two units is one letter.
+    let fire = "a\u{1f525}b";
+    let letters = page(&[fire]);
+    let read = letters.text_to_mark(&TextRange::everything(), COMMENT_RANGE);
+    assert_eq!(read.unwrap(), [fire]);
+
+    let engine = page(&["abcd"]);
+    let few = RangeLimit {
+        units: 3,
+        texts: 1,
+        ..COMMENT_RANGE
+    };
+    let refusal = |range: &TextRange, most| match engine.text_to_mark(range, most) {
+        Err(EditError::Refused(refusal)) => refusal,
+        other => panic!("expected a refusal, not {other:?}"),
+    };
+    let too_long = EditRefusal::RangeTooLong { most: few };
+    assert_eq!(refusal(&TextRange::everything(), few), too_long);
+    let nothing = TextRange {
+        start: before(3),
+        end: before(3),
+    };
+    assert_eq!(refusal(&nothing, COMMENT_RANGE), EditRefusal::EmptyRange);
 }
 
 #[test]

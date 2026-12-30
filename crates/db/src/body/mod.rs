@@ -54,6 +54,7 @@ mod writer;
 pub use agree::{Beginning, TextChange};
 pub use behind::{Behind, Needs};
 pub use catch_up::LogPage;
+pub(crate) use column::{generation_column, seq_column};
 pub use damage::{Damage, DamagedBody};
 pub use history::{PageHistory, StoredVersion, VersionText};
 pub use inspect::{FollowUp, Inspected};
@@ -104,6 +105,11 @@ pub struct BodyRef {
 }
 
 impl BodyRef {
+    /// Of a page that a row of the workspace names.
+    pub(crate) const fn of(workspace: WorkspaceId, page: PageId) -> Self {
+        Self { workspace, page }
+    }
+
     /// Of a page that a query for `scope` has found.
     pub(crate) fn found(scope: &Scope, page: PageId) -> Self {
         Self {

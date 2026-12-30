@@ -41,7 +41,8 @@ async fn a_comment_and_a_thread_take_their_notifications_with_them() -> Result<(
     assert_eq!(looked(&stage).await?.looked_at, 7);
     let mut signals = db.signals();
 
-    db.delete_comment(&stage.member, (page, thread.id, answer))
+    let _ = db
+        .delete_comment(&stage.member, (page, thread.id, answer))
         .await?;
     assert_eq!(told_of(&stage, answer).await?.len(), 0);
     assert_eq!(stored(&stage).await?, 5);
@@ -55,7 +56,7 @@ async fn a_comment_and_a_thread_take_their_notifications_with_them() -> Result<(
     };
     db.set_page_grant(&stage.owner, page, none).await?;
     announced(&mut signals)?;
-    db.delete_thread(&stage.owner, at).await?;
+    let _ = db.delete_thread(&stage.owner, at).await?;
     assert_eq!(stored(&stage).await?, 0);
     let heard = announced(&mut signals)?;
     let people = vec![a.admin.id, owner, member];

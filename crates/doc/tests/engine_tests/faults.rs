@@ -344,7 +344,15 @@ fn a_mark_never_cuts_a_character_in_two() {
         overlap: 1,
     };
     engine
-        .edit(engine.revision(), &Edit::AddMark { range, mark, most })
+        .edit(
+            engine.revision(),
+            &Edit::AddMark {
+                range,
+                mark,
+                most,
+                beside: zettel_doc::engine::Beside::Every,
+            },
+        )
         .unwrap();
     let tree = engine.tree().unwrap();
     assert_eq!(tree.plain_text(), "a🔥b");

@@ -16,6 +16,8 @@
 //! | what is different in two versions          | [`compare()`]                         |
 //! | an older version, for the page to have it  | [`bring_back()`]                      |
 //! | the mark of a comment thread on its words  | [`comment_mark()`], [`COMMENT_RANGE`] |
+//! | the words that each thread is about        | [`marked()`]                          |
+//! | the threads that a write may name          | [`KnownThreads`]                      |
 //! | how long the text is, for a person         | [`count_letters()`]                   |
 //! | how much memory blocks take                | [`held()`]                            |
 //! | how much a page takes that has them        | [`weigh()`], [`weigh_json()`]         |
@@ -65,6 +67,7 @@ mod extent;
 mod line;
 mod lines;
 mod links;
+mod marked;
 mod numbers;
 mod one_link;
 mod outline;
@@ -96,13 +99,14 @@ pub use extent::{Extent, count_letters};
 pub use line::canonical_line;
 pub use lines::lines_mut;
 pub use links::{Links, links};
+pub use marked::{MarkedWords, marked};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};
 pub use one_link::{OneLink, ShownAs};
 pub use people::without_people;
 pub use read::read;
-pub use replace::replace;
+pub use replace::{replace, replace_among};
 pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;
 pub use weight::{weigh, weigh_json};
-pub use write::{WriteError, check_new, write};
+pub use write::{KnownThreads, WriteError, check_new, check_new_among, write};

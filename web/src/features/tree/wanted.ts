@@ -54,7 +54,9 @@ export class Wanted {
    */
   keep(read: Map<PageId, PageNode>, tree: Tree): PageId[] {
     const held = this.#held((id) => read.get(id) ?? tree.byId.get(id));
-    for (const id of tree.byId.keys()) if (isRowIn(tree, id)) held.add(id);
+    // The reading may be the first to say that the page above is a database.
+    const kindOf = (id: PageId) => (read.get(id) ?? tree.byId.get(id))?.kind;
+    for (const page of tree.byId.values()) if (isRow(page, kindOf)) held.add(page.id);
     const rows = [...held].filter((id) => !read.has(id));
     this.#asked.clear();
     for (const id of rows) {

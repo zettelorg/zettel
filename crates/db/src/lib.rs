@@ -123,6 +123,8 @@ pub struct Db {
     new_workspaces: NewWorkspaceRules,
     /// What time it is for the ids of comments.
     clock: Clock,
+    /// The comment threads about words that this server is making.
+    placings: comments::Placings,
     /// Running commits, and what is written after an answer. They finish even if the request that
     /// started them does not.
     commits: TaskTracker,
@@ -157,6 +159,7 @@ impl Db {
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
             clock: Clock::default(),
+            placings: comments::Placings::default(),
             commits: TaskTracker::new(),
         }
     }

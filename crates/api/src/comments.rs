@@ -31,6 +31,24 @@ wire_text! {
     }
 }
 
+wire_text! {
+    /// One end of a selection in the text of a page: a relative position of Yjs, as
+    /// `Y.encodeRelativePosition` writes it, in lower-case hex digits. It stays with its letter while others
+    /// type around it.
+    #[derive(Debug)]
+    DocAnchor {
+        what: "position in the text",
+        rule: "lower-case hex digits, two for each byte",
+        format: "text-anchor",
+        chars: 2..=128,
+        normalize: |raw| raw,
+        accept: |text| text.len() % 2 == 0
+            && text.bytes().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f')),
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
 /// What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.
 /// Its author replaces it whole.
 ///
@@ -261,12 +279,17 @@ impl From<CommentBody> for Vec<Inline> {
     }
 }
 
-/// What a new thread is about. Only the whole page can be named so far.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// What a new thread is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "on", rename_all = "snake_case")]
 pub enum ThreadTarget {
     /// The whole page.
     Page,
+    /// The words between two places in the text of the page, as it is when the server has stored everything
+    /// that the sender typed. At most 5,000 UTF-16 units in 100 pieces of text, and no more than 20 threads
+    /// on one letter. Code takes no comment: of a selection across it, the text around it is what the thread
+    /// is about.
+    Text { start: DocAnchor, end: DocAnchor },
 }
 
 /// A thread to start, with its first comment.

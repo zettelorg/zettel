@@ -63,6 +63,12 @@ impl Server {
             .body())
     }
 
+    /// The page as the member may write on it.
+    pub(super) async fn page(&self, page: PageId) -> Result<zettel_db::PageAccess> {
+        let access = self.db().page_access(&self.scope, page, AccessLevel::View);
+        Ok(access.await?)
+    }
+
     /// Reads a page for its room.
     pub(super) async fn read_for_room(&self, page: PageId) -> Result<OpenBody> {
         let body = self.body(page).await?;

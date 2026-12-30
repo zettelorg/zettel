@@ -129,6 +129,17 @@ describe("the rows of a database", () => {
     expect(hooks.gone).not.toHaveBeenCalled();
   });
 
+  it("a page below one that has become a database stays as its row, until it is gone", async () => {
+    const { store, parts, pages, hooks } = await loadedWith(aNode(1), row(5), row(6));
+    store.reload();
+    await parts[1]?.answer(aPart([database]));
+    expect(store.view().tree.byId.has(page(5))).toBe(true);
+    expect(hooks.gone).not.toHaveBeenCalled();
+    expect(pages[0]?.question).toEqual([page(5), page(6)]);
+    await pages[0]?.answer([row(5)]);
+    expect(hooks.gone).toHaveBeenCalledWith([page(6)]);
+  });
+
   it("a row that is not there is asked for once", async () => {
     const { store, pages } = await loadedWith(database);
     store.want(page(5));

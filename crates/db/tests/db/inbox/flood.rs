@@ -85,10 +85,10 @@ async fn one_writer_pushes_out_no_more_than_their_share_of_a_full_inbox() -> Res
     assert_eq!(db.thin_inboxes().await?, 3 * share);
     assert_eq!(db.thin_inboxes().await?, 0);
     for at in by_guest {
-        db.delete_comment(&stage.guest, at).await?;
+        let _ = db.delete_comment(&stage.guest, at).await?;
     }
     for at in by_member {
-        db.delete_comment(&stage.member, at).await?;
+        let _ = db.delete_comment(&stage.member, at).await?;
     }
     let left = full - usize::try_from(KEPT_OF_ONE)?;
     for reader in victims {
