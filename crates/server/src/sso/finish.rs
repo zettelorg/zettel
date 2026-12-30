@@ -8,7 +8,7 @@ use zettel_db::sso::{
     SsoSession, Unknown,
 };
 use zettel_db::{DbError, SecretHash, SessionSecret};
-use zettel_oidc::{Answer, FreshLogin, Login, Person, RefreshToken, Returned, SignIn};
+use zettel_oidc::{Answer, FreshLogin, Groups, Login, Person, RefreshToken, Returned, SignIn};
 
 use super::landing::Landing;
 use super::person::Newcomer;
@@ -94,6 +94,11 @@ impl Finish<'_> {
     /// With what the provider can be asked with about them again, if it gave something for that. If it cannot be sealed,
     /// they sign in all the same.
     fn newcomer(&self, person: Person, refresh: Option<RefreshToken>) -> Newcomer {
+        if person.profile.groups == Groups::Malformed {
+            tracing::warn!(
+                "the provider's `groups` is not a list of names, so nobody is an admin by it"
+            );
+        }
         let sealed = self.provider.vault().zip(refresh);
         let sealed =
             sealed.map(|(vault, token)| tokens::seal(vault, &token, person.subject.as_str()));

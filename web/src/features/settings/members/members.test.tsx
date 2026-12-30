@@ -199,7 +199,7 @@ describe("removing someone", () => {
     renderApp(path);
 
     expect(await askToRemove(user, "Ben")).toHaveTextContent(
-      "If a group at authentik adds them here, take them out of that group first, or they are back at their next sign-in.",
+      "If a group at authentik adds them here, take them out of that group first, or they are back within minutes, or at their next sign-in.",
     );
   });
 

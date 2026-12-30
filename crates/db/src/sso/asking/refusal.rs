@@ -8,7 +8,7 @@ use crate::{Db, DbError};
 pub enum Refused {
     /// It can still be the token or the provider. Others are asked about first.
     Open,
-    /// The token was used before, or nobody could find out in a day. It is given up, and nothing happened to them.
+    /// The token may have been used before. It is given up, and nothing happened to them.
     GivenUp,
     /// The provider has let the person go. Their account is disabled.
     Disabled,
@@ -51,28 +51,26 @@ impl Db {
         }
     }
 
-    /// Writes down when it was refused first. If nobody shows meanwhile what it means, it is tried again now and then:
-    /// the provider may have refused everybody, and be well again.
+    /// Writes down when it was refused first. If nobody shows meanwhile what it means, it is tried again now and then,
+    /// for as long as it takes: the provider may have refused everybody, and be well again.
     async fn leave_open(&self, asking: &Asking) -> Result<Refused, DbError> {
-        let is_new: Option<bool> = sqlx::query_scalar(
+        let noted = sqlx::query(
             "UPDATE sso_refresh_tokens
-                SET asked_at = NULL, refused_at = coalesce(refused_at, now()), next_at = now() + interval '45 minutes'
-              WHERE issuer = $1 AND subject = $2 AND id = $3
-             RETURNING refused_at > now() - interval '1 day'",
+                SET asked_at = NULL, refused_at = coalesce(refused_at, now()),
+                    next_at = now() + CASE WHEN refused_at < now() - interval '1 day' THEN interval '6 hours'
+                                           ELSE interval '45 minutes' END
+              WHERE issuer = $1 AND subject = $2 AND id = $3",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
         .bind(asking.id)
-        .fetch_optional(&self.pool)
+        .execute(&self.pool)
         .await?;
-        match is_new {
-            None => Ok(Refused::TooLate),
-            Some(true) => Ok(Refused::Open),
-            Some(false) => {
-                self.give_token_up(asking).await?;
-                Ok(Refused::GivenUp)
-            }
-        }
+        Ok(if noted.rows_affected() == 1 {
+            Refused::Open
+        } else {
+            Refused::TooLate
+        })
     }
 }
 

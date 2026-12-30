@@ -138,7 +138,7 @@ Separate several rules with a comma. `*` in the place of the group is everyone w
   gives.
 - **What someone in the workspace gave by hand stays.** That is everybody who was there before the rules or before Zettel could follow them, who was
   invited, or who was given another role by an admin of the workspace: from then on the rules leave them alone. To let a rule decide about them,
-  remove them from the workspace, and the rule lets them in at their next sign-in. **That costs them** their API tokens, what was shared with them by hand
+  remove them from the workspace, and the rule lets them in again when it looks at them next. **That costs them** their API tokens, what was shared with them by hand
   and their private pages, as above. The audit log says who came in by a rule. No rule removes an owner.
 - **If you delete a rule,** what it gave stays, until someone in the workspace takes it away or another rule with `:follow` lets the same person in. To take
   it away, empty the group first and wait until its people have signed in.
@@ -151,7 +151,7 @@ Separate several rules with a comma. `*` in the place of the group is everyone w
   group shows who that is: "put in by hand before". Take those out once who should be there only by the rule.
 - From then on nobody can be put in by hand, and the group cannot be renamed or deleted. An admin can take anybody out.
 - **Several rules may fill one group.** A person stays for as long as any of them gives them the place. If you delete one of them, whoever has the place by
-  no other leaves it at their next sign-in. If you delete the last one, everybody who is in the group stays, and it is changed by hand again.
+  no other leaves it when they are looked at next. If you delete the last one, everybody who is in the group stays, and it is changed by hand again.
 
 **When a group gets a new name at authentik,** have both names in the rules for a while, before you rename it:
 `old=smith-family:member:follow, new=smith-family:member:follow`. Settings count after a restart, and whoever is looked at in between with a group that no
@@ -214,8 +214,10 @@ somebody signs in, and a deactivated person keeps API tokens and sessions that b
 **What Zettel does when it is not certain.** authentik gives the same answer for somebody who was deactivated, for a token that is too old, for one that was used
 before, and while the grant type _Refresh Token_ is missing at its provider. So Zettel disables nobody because of one such answer:
 
-- It asks about somebody else, and a minute later about the same person once more. If authentik refuses everybody, nothing happens to anybody. If there is nobody else,
-  authentik must have answered about this person before.
+- It asks about others, and a minute later about the same person once more. More people have to be known to authentik since then than were refused. So if it refuses
+  everybody, or most people, nothing happens to anybody, however long that lasts.
+- **With only one connected person nobody can tell,** so nothing happens to them. Connect your own account as well (section 3), or disable that account by hand.
+- When you set authentik's provider up anew, everybody has to sign in once more before they can be asked about. Nothing happens to them until then.
 - If authentik is away, or answers with something else, nothing happens. Zettel asks less and less often, up to once a minute, and the page above says why.
 - If Zettel was stopped in the middle of a question, was off for longer than authentik's tokens last, or runs on a restored backup, it may not find out. Then it leaves the
   person alone, and lists them on that page until they sign in again. **Look at that list after such a thing,** and disable by hand who is gone.

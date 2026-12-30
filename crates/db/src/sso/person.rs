@@ -143,17 +143,19 @@ impl ProviderPerson<'_> {
         .bind(self.subject)
         .execute(&mut *conn)
         .await?;
-        self.follow(conn, user, admin_group, true).await
+        self.follow(conn, user, (admin_group, true), Actor::Account(user))
+            .await
     }
 
     /// The same for what it says when it is asked about them again, which is no sign-in. If it `is_known` which groups
-    /// they are in, not being in the one of the admins ends that role.
+    /// they are in, not being in the one of the admins ends that role. `by` is whose doing it is: nobody has to be there
+    /// when the server asks.
     pub(super) async fn follow(
         &self,
         conn: &mut PgConnection,
         user: UserId,
-        admin_group: Option<&str>,
-        is_known: bool,
+        (admin_group, is_known): (Option<&str>, bool),
+        by: Actor,
     ) -> Result<(), DbError> {
         self.rename(&mut *conn, user).await?;
         let is_in = |group: &&str| self.groups.iter().any(|name| name == group);
@@ -175,6 +177,6 @@ impl ProviderPerson<'_> {
             (true, false) => InstanceAudit::SsoAdminRevoked { user },
             (true, true) | (false, false) => return Ok(()),
         };
-        entry.record(conn, Actor::Account(user)).await
+        entry.record(conn, by).await
     }
 }

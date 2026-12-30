@@ -1,5 +1,7 @@
 //! Asking about somebody again without them.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result, bail};
 use serde_json::json;
 use zettel_oidc::{Client, Error, Groups, Person, RefreshToken, Refreshed, Unrefreshed};
@@ -107,6 +109,13 @@ async fn trouble_says_nothing_about_the_person_and_what_became_of_the_token() ->
         (at_token(Trouble::Status(503, String::new())), "unanswered"),
         (at_token(Trouble::Status(429, String::new())), "unanswered"),
         (at_token(Trouble::TooLarge), "unanswered"),
+        // Something in between answered in its place, and may have thrown the next token away.
+        (
+            at_token(Trouble::Status(200, "<h1>".to_owned())),
+            "unanswered",
+        ),
+        (at_token(Trouble::Status(200, String::new())), "unanswered"),
+        (at_token(Trouble::Status(204, String::new())), "unanswered"),
         (
             at_token(Trouble::Status(400, "<h1>".to_owned())),
             "not asked",
@@ -142,11 +151,12 @@ async fn trouble_says_nothing_about_the_person_and_what_became_of_the_token() ->
 }
 
 /// A client that knows the provider still asks whether it is there, so that the token is not used up.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_provider_that_is_away_gets_no_token() -> Result<()> {
-    let mut asked = Asked::new().await?;
+    let asked = Asked::new().await?;
     asked.rig.provider.misbehave(Misbehaviour::Down);
-    asked.rig.client = client_asking(&asked.rig.provider, OFFLINE)?;
+    // What it knows is still good, and no longer says that the provider is there.
+    tokio::time::advance(Duration::from_secs(10)).await;
     let before = asked.rig.provider.requests().token;
     let error = asked.ask().await.err().context("accepted")?;
     assert!(

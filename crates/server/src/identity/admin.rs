@@ -44,7 +44,7 @@ pub(crate) async fn list_accounts(
 /// sign-in provider: after a break-in, only a password reset does, or the person.
 /// Disabling signs it out everywhere and stops its API tokens. A change of the
 /// role also takes back what the provider's group gave, until the next sign-in
-/// there. `last_admin`: no enabled admin would be left, not counting those who are
+/// there, or for a few minutes if the server asks the provider again. `last_admin`: no enabled admin would be left, not counting those who are
 /// one only through the provider. `conflict`: nobody can disable themselves or
 /// make themselves an admin.
 #[utoipa::path(

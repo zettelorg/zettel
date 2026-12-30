@@ -162,7 +162,8 @@ impl Turns {
 struct Asker {
     db: Db,
     provider: Arc<SsoProviderState>,
-    /// Whether the provider said last which groups somebody is in. It is in the log once and not every five minutes.
+    /// Until the provider names no groups for somebody the first time. That is in the log once for each run of the
+    /// server, and not every five minutes.
     knows_groups: AtomicBool,
 }
 
@@ -255,9 +256,12 @@ impl Asker {
         }
     }
 
+    /// It is about one person, and others may have groups. So it is said once, and not again after somebody who has some.
     fn note_groups(&self, are_known: bool) {
-        let were_known = self.knows_groups.swap(are_known, Ordering::Relaxed);
-        if were_known && !are_known && self.provider.config().group_rules().name_a_group() {
+        if are_known || !self.provider.config().group_rules().name_a_group() {
+            return;
+        }
+        if self.knows_groups.swap(false, Ordering::Relaxed) {
             tracing::warn!(
                 "the sign-in provider does not say which groups somebody is in, so nothing is taken from them"
             );

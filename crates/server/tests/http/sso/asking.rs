@@ -65,7 +65,8 @@ impl Asking {
     /// Six minutes later, and until what is waited for is so, a server asks about whoever has a turn.
     async fn asks_until(&self, what: &str, is_so: impl AsyncFnMut() -> Result<bool>) -> Result<()> {
         let sql = "UPDATE sso_refresh_tokens
-                      SET given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
+                      SET signed_in_at = signed_in_at - interval '6 minutes',
+                      given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
                           asked_at = asked_at - interval '6 minutes', refused_at = refused_at - interval '6 minutes',
                           next_at = next_at - interval '6 minutes'";
         self.0.db.run(sql, &[]).await?;
@@ -285,10 +286,14 @@ async fn trouble_at_the_provider_removes_nobody() -> Result<()> {
     })
     .await?;
     let asked = it.0.provider.requests().token;
-    it.asks_until("both are refused again", async || {
-        Ok(it.0.provider.requests().token > asked || it.0.count(refused).await? == 2)
+    // Otherwise they have their next turn only after 45 minutes.
+    let turn = "UPDATE sso_refresh_tokens SET next_at = now()";
+    it.0.db.run(turn, &[]).await?;
+    it.asks_until("both are asked about again", async || {
+        Ok(it.0.provider.requests().token >= asked + 2)
     })
     .await?;
+    assert_eq!(it.0.count(refused).await?, 2);
     assert!(it.is_signed_in(&mut cy).await? && it.is_signed_in(&mut dan).await?);
     it.close().await
 }

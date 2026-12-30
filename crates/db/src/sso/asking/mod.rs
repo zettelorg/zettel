@@ -11,17 +11,22 @@
 //!
 //! - *It was used before*, because a server asked and never heard the answer (`maybe_used`), or because the database
 //!   is a backup that was restored (`kept_in`). Such a token is given up, and nothing happens to the person.
-//! - *It is too old, or the provider refuses everybody.* Somebody else has to be known to it after the refusal,
-//!   and the provider must have taken a token of theirs that was as old, give or take [`YOUNG`]. Others are asked about
-//!   at once for that.
-//! - *There is nobody else to ask about.* Then the provider has to have taken a token of theirs before, and this one
-//!   has to be young.
+//! - *It is too old, or the provider refuses everybody.* Somebody else has to be known to it after the refusal, and
+//!   not long ago, and it must have taken a token of theirs that was as old, give or take [`YOUNG`]. They have to have
+//!   signed in before the refusal: whoever signs in at a provider that was set up anew is known there, and shows
+//!   nothing about those whose tokens it forgot.
+//! - *It refuses most people.* More have to be known since than were refused around that time.
 //! - *It was only for a moment.* Then the person is asked about once more, a minute after the first refusal, and only
 //!   a second one counts.
 //!
+//! All of that has to be shown anew each time, by what the provider says now. **Nothing may be concluded from somebody
+//! not being there**, such as "nobody else is connected": people go, their accounts are deleted, their tokens are given
+//! up, and whoever is left over would be the one who is gone. So with only one person nobody can find out, and a
+//! token that is refused is never given up because of the time that has passed.
+//!
 //! What cannot be ruled out keeps the person in: they are listed for admins as somebody who is not asked about, until
-//! they sign in again. And an account that was disabled wrongly in spite of all that is enabled by signing in through
-//! the provider, with everything in it.
+//! the provider knows them again or they sign in. And an account that was disabled wrongly in spite of all that is
+//! enabled by signing in through the provider, with everything in it.
 //!
 //! **A crash.** A server says that it is asking before it does, in the database. If it is gone, the next one asks again
 //! after [`LEASE`], which is within the time that a provider such as authentik still takes a used token.
@@ -146,7 +151,7 @@ pub(super) async fn keep_token(
         "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, kept_in)
          VALUES ($1, $2, $3, $4, 'sso_refresh_tokens'::regclass::oid::bigint)
          ON CONFLICT (issuer, subject) DO UPDATE
-            SET id = excluded.id, sealed = excluded.sealed, given_at = now(), accepted_at = NULL,
+            SET id = excluded.id, sealed = excluded.sealed, signed_in_at = now(), given_at = now(), accepted_at = NULL,
                 accepted_age = NULL, asked_at = NULL, maybe_used = FALSE, refused_at = NULL,
                 next_at = NULL, kept_in = excluded.kept_in",
     )

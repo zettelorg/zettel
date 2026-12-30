@@ -67,7 +67,8 @@ pub enum Unrefreshed {
     /// The provider did not get it, or would not hear this server at all. The token is as good as before.
     #[error(transparent)]
     NotAsked(Error),
-    /// It was sent, and no answer came back. It may have been used up.
+    /// It was sent, and no answer came back, or one that says nothing at all, such as the page of a proxy. It may have
+    /// been used up.
     #[error(transparent)]
     Unanswered(Error),
     /// The provider took it, and what it says about the person cannot be used.
@@ -80,12 +81,20 @@ pub enum Unrefreshed {
 
 /// The refresh token of a sign-in, if it is one that this server asked for and that outlives the person's session.
 pub(crate) fn usable(tokens: &Tokens, settings: &Settings) -> Option<RefreshToken> {
-    let is_granted = match &tokens.scopes {
-        GrantedScopes::NotStated => true,
-        GrantedScopes::Stated(scopes) => scopes.iter().any(|scope| scope == OFFLINE_ACCESS),
-    };
-    let token = tokens.refresh.clone();
-    token.filter(|_| is_granted && settings.asks_to_ask_again())
+    if !settings.asks_to_ask_again() {
+        return None;
+    }
+    let token = tokens.refresh.clone()?;
+    if let GrantedScopes::Stated(scopes) = &tokens.scopes
+        && !scopes.iter().any(|scope| scope == OFFLINE_ACCESS)
+    {
+        tracing::warn!(
+            "the sign-in provider gave a refresh token, and does not say that it granted offline_access: it is not \
+             kept, because it may end with the session there"
+        );
+        return None;
+    }
+    Some(token)
 }
 
 /// The ID token of an answer to a refresh token. There is no attempt that it belongs to, so it need not have a nonce,
@@ -146,8 +155,8 @@ impl Client {
         match reply(answer.map_err(Unrefreshed::Unanswered)?)? {
             Reply::Refused => Ok(Refreshed::Refused),
             Reply::Taken(answer) => {
-                let next = Object::read("its token answer", &answer.body).ok();
-                let next = next.as_ref().and_then(refresh_token);
+                let body = Object::read("its token answer", &answer.body);
+                let next = refresh_token(&body.map_err(Unrefreshed::Unanswered)?);
                 match within(AFTER, self.renewed(&answer, subject)).await {
                     Ok(person) => Ok(Refreshed::Known {
                         person: Box::new(person),

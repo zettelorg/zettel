@@ -114,6 +114,13 @@ const looked = {
   within_minutes: "when somebody signs in, and every few minutes from then on",
 } as const satisfies Record<ProviderChanges["count"], string>;
 
+/** When somebody is back who was removed from the workspace, and is still in the group. */
+const back = {
+  at_sign_in: "at their next sign-in",
+  without_secret_key: "at their next sign-in",
+  within_minutes: "within minutes",
+} as const satisfies Record<ProviderChanges["count"], string>;
+
 interface RulesOf<Rule> {
   rules: readonly Rule[];
   provider: ProviderName;
@@ -121,7 +128,12 @@ interface RulesOf<Rule> {
   when: string;
 }
 
-function WorkspaceRules({ rules, provider, when }: RulesOf<GroupRule>) {
+interface JoinRulesProps extends RulesOf<GroupRule> {
+  /** See `back`. */
+  isBack: string;
+}
+
+function WorkspaceRules({ rules, provider, when, isBack }: JoinRulesProps) {
   if (rules.length === 0) {
     return <Rule>No group at {provider} adds anyone to a workspace.</Rule>;
   }
@@ -143,7 +155,7 @@ function WorkspaceRules({ rules, provider, when }: RulesOf<GroupRule>) {
         <Aside>
           A rule without <code className="font-mono text-code">:follow</code> removes nobody. To
           take somebody out of the workspace, take them out of both: somebody removed only from the
-          workspace joins again at their next sign-in. It changes no role either.
+          workspace joins again {isBack}. It changes no role either.
         </Aside>
       )}
     </Rule>
@@ -229,7 +241,12 @@ export function Rules({ settings, password }: RulesProps) {
           </Aside>
         </Rule>
       )}
-      <WorkspaceRules rules={settings.workspaces} provider={name} when={when} />
+      <WorkspaceRules
+        rules={settings.workspaces}
+        provider={name}
+        when={when}
+        isBack={back[settings.changes.count]}
+      />
       <FillRules rules={settings.groups} provider={name} when={when} />
       <Rule setting={`ZETTEL_OIDC_SESSION_DAYS=${days}`}>
         A session that began at {name} ends after {inDays(days)}. Signing in again takes one click.

@@ -583,7 +583,7 @@ What Zettel asks the provider to tell it about somebody.
 token with each sign-in, and the server asks with it again every few minutes: whoever leaves a group loses what it gave them, and whoever is deactivated has their account
 disabled, with all sessions and API tokens. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says what that takes at the provider, and what happens if
 it does not answer. Add it only if your provider knows that scope and lets this server have it: some refuse every sign-in that asks for one they do not know. It has to give a
-token that outlives the session there, for a day at least. A provider that gives none changes nothing, and **Server admin → Single sign-on** says so.
+token that outlives the session there, for a day at least, and if it says which scopes it granted, `offline_access` has to be among them. A provider that gives none changes nothing, and **Server admin → Single sign-on** says so.
 
 ```console
 ZETTEL_OIDC_SCOPES=profile email
@@ -910,7 +910,8 @@ again at any time, and each time is a line in the audit log of the workspace. Wi
 the settings of a workspace has their names and pages, and never an address.
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
-`ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a
+`ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, or within minutes with
+[`offline_access`](#zettel_oidc_scopes). Without it, disable the account of somebody who is gone. After a
 backup is put back, links that were withdrawn since are there again: see [backup.md](backup.md#public-links).
 
 The address of a link is all that somebody needs to read the page. Zettel leaves it out of its own log. The log of a proxy in front may have it: keep that

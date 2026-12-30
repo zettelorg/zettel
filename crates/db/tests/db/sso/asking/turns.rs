@@ -120,9 +120,9 @@ async fn whoever_a_server_was_asking_about_when_it_died_is_asked_about_again() -
     let other = people.next().await?.context("only one")?;
     people.known(&other).await?;
     assert_eq!(people.next().await?, None, "the first is still asking");
-    people.passes("24 seconds").await?;
+    people.passes("20 seconds").await?;
     assert_eq!(people.next().await?, None);
-    people.passes("2 seconds").await?;
+    people.passes("6 seconds").await?;
     let again = people.next().await?.context("given up")?;
     assert_eq!(again.user_id(), dead.user_id());
     assert_eq!(people.db().was_refused(&again).await?, Refused::GivenUp);
@@ -159,6 +159,20 @@ async fn trouble_with_one_leaves_the_others_their_turn() -> Result<()> {
     assert_eq!(people.next().await?, None);
     people.passes("70 seconds").await?;
     assert_eq!(people.round(everybody_is_known).await?.len(), 2);
+    people.close().await
+}
+
+/// The connection to the database broke after that was stored, and the server says it once more. She is asked about
+/// again as soon as after the first time: later, the provider would not take the token any more.
+#[tokio::test]
+async fn an_answer_that_did_not_come_is_written_down_once() -> Result<()> {
+    let people = Watched::new(&["Cleo"]).await?;
+    people.passes("6 minutes").await?;
+    let cleo = people.next_is("Cleo").await?;
+    people.db().got_no_answer(&cleo).await?;
+    people.db().got_no_answer(&cleo).await?;
+    people.passes("6 seconds").await?;
+    people.next_is("Cleo").await?;
     people.close().await
 }
 

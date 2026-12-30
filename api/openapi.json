@@ -4664,7 +4664,7 @@
             "type": "object"
           },
           {
-            "description": "The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor\nput somebody in. An admin can take somebody out, who comes back at their next sign-in there if they are\nstill in the group of the provider.",
+            "description": "The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor\nput somebody in. An admin can take somebody out, who comes back if they are still in the group of the\nprovider: at their next sign-in there, or within minutes if the server asks it again.",
             "properties": {
               "by": {
                 "enum": [
@@ -17187,7 +17187,7 @@
     },
     "/api/admin/users/{user_id}": {
       "patch": {
-        "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
+        "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere, or for a few minutes if the server asks the provider again. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
         "operationId": "change_account",
         "parameters": [
           {
@@ -22001,7 +22001,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
       "delete": {
-        "description": "Also succeeds when they are not in it, but not for somebody who is not in the workspace.\n\nIf the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in\nthrough it. Take them out there first.",
+        "description": "Also succeeds when they are not in it, but not for somebody who is not in the workspace.\n\nIf the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in\nthrough it, or within minutes if the server asks it again. Take them out there first.",
         "operationId": "remove_group_member",
         "parameters": [
           {
@@ -23076,7 +23076,7 @@
     },
     "/api/workspaces/{workspace_id}/members/{user_id}": {
       "delete": {
-        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in\nthere. Take them out of the group first, or disable the account.",
+        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in\nthere, or within minutes if the server asks the provider again. Take them out of the group first, or disable the account.",
         "operationId": "remove_member",
         "parameters": [
           {

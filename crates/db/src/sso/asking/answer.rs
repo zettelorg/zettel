@@ -9,7 +9,7 @@ use crate::once::Unnamed;
 use crate::sso::KnownGroups;
 use crate::sso::person::ProviderPerson;
 use crate::write::retry;
-use crate::{Db, DbError};
+use crate::{Actor, Db, DbError};
 
 /// Whether an answer still counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +65,12 @@ impl Db {
         let heard = if stored.rows_affected() == 1 && is_enabled {
             let is_known = groups.is_some();
             person
-                .follow(tx.conn(), asking.user, admin_group, is_known)
+                .follow(
+                    tx.conn(),
+                    asking.user,
+                    (admin_group, is_known),
+                    Actor::Provider,
+                )
                 .await?;
             Heard::InTime
         } else {
@@ -95,7 +100,7 @@ impl Db {
     }
 
     /// The provider got the token, and nobody knows what became of it. It is asked again soon: many take a used one
-    /// once more, for a short time.
+    /// once more, for a short time. Saying so twice changes nothing more.
     ///
     /// # Errors
     ///
@@ -105,7 +110,7 @@ impl Db {
             "UPDATE sso_refresh_tokens
                 SET asked_at = NULL, refused_at = NULL, maybe_used = TRUE,
                     next_at = now() + CASE WHEN maybe_used THEN interval '1 minute' ELSE interval '5 seconds' END
-              WHERE issuer = $1 AND subject = $2 AND id = $3",
+              WHERE issuer = $1 AND subject = $2 AND id = $3 AND asked_at IS NOT NULL",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
@@ -116,7 +121,7 @@ impl Db {
     }
 
     /// The provider took the token, and said something about the person that cannot be used. `next` is for the next
-    /// time.
+    /// time. Without it, the one that it took may be used up.
     ///
     /// # Errors
     ///
@@ -130,7 +135,7 @@ impl Db {
             "UPDATE sso_refresh_tokens
                 SET id = $4, sealed = coalesce($5, sealed),
                     given_at = CASE WHEN $5::bytea IS NULL THEN given_at ELSE now() END,
-                    asked_at = NULL, refused_at = NULL, maybe_used = maybe_used AND $5::bytea IS NULL,
+                    asked_at = NULL, refused_at = NULL, maybe_used = $5::bytea IS NULL,
                     next_at = now() + interval '5 minutes'
               WHERE issuer = $1 AND subject = $2 AND id = $3",
         )

@@ -7,6 +7,7 @@ CREATE TABLE sso_refresh_tokens (
     subject TEXT NOT NULL,
     id UUID NOT NULL, -- another one with each token: an answer about an older one comes too late
     sealed BYTEA NOT NULL, -- with ZETTEL_SECRET_KEY
+    signed_in_at TIMESTAMPTZ NOT NULL DEFAULT now(), -- when the first of these tokens came, each made of the one before
     given_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- When the provider last took a token of theirs since they signed in, and how old the oldest was that it took.
     accepted_at TIMESTAMPTZ,

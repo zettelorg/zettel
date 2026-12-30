@@ -109,7 +109,7 @@ interface RemoveDialogProps {
 /** What a removal does not undo: a rule at a provider that puts people into this workspace. */
 function comesBack(providers: readonly string[]): string {
   if (providers.length === 0) return "";
-  return ` If a group at ${providers.join(" or ")} adds them here, take them out of that group first, or they are back at their next sign-in.`;
+  return ` If a group at ${providers.join(" or ")} adds them here, take them out of that group first, or they are back within minutes, or at their next sign-in.`;
 }
 
 function RemoveDialog({ member, providers, onClose }: RemoveDialogProps) {

@@ -125,6 +125,30 @@ const stillRunning = {
     "It does not stop their API tokens, and an admin of this server can still sign in with a password and keeps the sessions that began with one.",
 } as const satisfies Record<PasswordSignIn, string>;
 
+/** For whom deactivating them at the provider ends nothing more than the sessions from there. */
+function NotEnough({ changes, provider }: { changes: WithinMinutes; provider: ProviderName }) {
+  const { people, others, trouble } = changes;
+  if (trouble !== null) {
+    return (
+      <Callout tone="warn" title={`Right now, deactivating them in ${provider} is not enough`}>
+        This server cannot ask {provider} at the moment. Until it can, only the sessions that began
+        there end. Disable their account here too: that ends all of it.
+      </Callout>
+    );
+  }
+  // With only one person, a refusal could as well be about everybody.
+  if (others.length === 0 && people > 1) return null;
+  return (
+    <Callout tone="warn" title={`For some, deactivating them in ${provider} is not enough`}>
+      {others.length > 0
+        ? `This server cannot ask about whoever is listed under “Changes at ${provider}”.`
+        : `With only one person to ask about, this server cannot tell whether ${provider} let them go or refuses everybody.`}{" "}
+      Only their sessions that began at {provider} end then. Disable their account here too: that
+      ends all of it.
+    </Callout>
+  );
+}
+
 interface LeavingProps {
   password: PasswordSignIn;
   provider: ProviderName;
@@ -137,13 +161,17 @@ export function Leaving({ password, provider, changes }: LeavingProps) {
     <Section title="When somebody leaves">
       <div className="grid max-w-[64ch] gap-3">
         {changes.count === "within_minutes" ? (
-          <p className="text-base text-pretty">
-            Deactivate them in {provider}. The sessions that they began there end within seconds,
-            and all else within minutes: every other session, what they have open, their password
-            and their API tokens. Their account is disabled here, and enabled again when {provider}{" "}
-            lets them in once more. Only the last admin of this server keeps their account, so that
-            somebody can still get in. To end everything at once, disable the account here.
-          </p>
+          <>
+            <NotEnough changes={changes} provider={provider} />
+            <p className="text-base text-pretty">
+              Deactivate them in {provider}. The sessions that they began there end within seconds,
+              and all else within minutes: every other session, what they have open, their password
+              and their API tokens. Their account is disabled here, and enabled again when{" "}
+              {provider} lets them in once more. Only the last admin of this server keeps their
+              account, so that somebody can still get in. To end everything at once, disable the
+              account here.
+            </p>
+          </>
         ) : (
           <Callout tone="warn" title={`Deactivating them in ${provider} is not enough`}>
             Deactivating someone in {provider} ends the sessions they began there, within seconds.{" "}

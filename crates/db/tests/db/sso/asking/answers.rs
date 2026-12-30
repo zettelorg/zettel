@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{DisplayName, PasswordSignIn};
-use zettel_db::sso::{Admit, ConfirmedBy, Heard, KnownGroups, NewPurpose, Provider};
+use zettel_db::sso::{Admit, ConfirmedBy, Heard, KnownGroups, NewPurpose, Provider, Refused};
 use zettel_test_support::fixtures::ISSUER;
 
 use super::{Says, Watched, known, token};
@@ -53,9 +53,27 @@ async fn what_the_provider_says_counts_as_after_a_sign_in() -> Result<()> {
     assert_eq!(ask("Ben", &["cooks"]).await?, "Benny - never");
     assert_eq!(
         people.server.log().await?,
-        ["sso_admin_granted Benjamin", "sso_admin_revoked Benjamin"]
-            .map(|line| line.replace("Benjamin", "Benny"))
+        [
+            "sso_admin_granted Benjamin by another",
+            "sso_admin_revoked Benjamin by another"
+        ]
+        .map(|line| line.replace("Benjamin", "Benny"))
     );
+    people.close().await
+}
+
+/// What the provider said cannot be used, and it gave no other token. Maybe the one that it took is good for nothing now,
+/// so a refusal after that says nothing about him.
+#[tokio::test]
+async fn a_token_that_was_taken_without_another_one_may_be_used_up() -> Result<()> {
+    let people = Watched::new(&["Ben"]).await?;
+    people.passes("6 minutes").await?;
+    let asking = people.next().await?.context("nobody")?;
+    people.db().was_answered_badly(&asking, None).await?;
+    people.passes("6 minutes").await?;
+    let asking = people.next().await?.context("nobody")?;
+    let refused = people.db().was_refused(&asking).await?;
+    assert_eq!(refused, Refused::GivenUp);
     people.close().await
 }
 

@@ -22,11 +22,6 @@ impl Newcomer {
             .as_ref()
             .map(|email| email.address.clone());
         let email = address.and_then(|address| EmailAddress::try_from(address).ok());
-        if person.profile.groups == Groups::Malformed {
-            tracing::warn!(
-                "the provider's `groups` is not a list of names, so nobody is an admin by it"
-            );
-        }
         Self {
             display_name: display_name(&person.profile, email.as_ref()),
             name: person.profile.name.as_deref().and_then(as_name),

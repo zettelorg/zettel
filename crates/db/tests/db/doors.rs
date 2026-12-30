@@ -247,7 +247,8 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // No change: it asks whether Postgres is there.
         "lib.rs: ping",
         // The server asks the sign-in provider about somebody again, and writes down what came of it. Each statement
-        // names the token that it asked with, and the second one finds another.
+        // names the token that it asked with: the second one finds another token or none, or nobody who is being asked
+        // about, or writes the same again.
         "sso/asking/answer.rs: give_token_up",
         "sso/asking/answer.rs: got_no_answer",
         "sso/asking/answer.rs: was_answered_badly",

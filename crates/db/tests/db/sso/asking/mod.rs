@@ -149,7 +149,7 @@ fn token(n: u8) -> SealedRefreshToken {
 async fn give_token(test: &TestDb, actor: &Actor) -> Result<()> {
     let sql = "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, kept_in)
                VALUES ($1, $2, gen_random_uuid(), 'token', 'sso_refresh_tokens'::regclass::oid::bigint)
-               ON CONFLICT (issuer, subject) DO UPDATE SET id = excluded.id, given_at = now()";
+               ON CONFLICT (issuer, subject) DO UPDATE SET id = excluded.id, signed_in_at = now(), given_at = now()";
     test.run(sql, &[ISSUER, &actor.subject()]).await?;
     Ok(())
 }
@@ -157,7 +157,8 @@ async fn give_token(test: &TestDb, actor: &Actor) -> Result<()> {
 /// Puts all that is written down about asking into the past, or only what is about `subject`.
 async fn passes(test: &TestDb, time: &str, subject: &str) -> Result<()> {
     let sql = "UPDATE sso_refresh_tokens
-                  SET given_at = given_at - $1::text::interval, accepted_at = accepted_at - $1::text::interval,
+                  SET signed_in_at = signed_in_at - $1::text::interval,
+                      given_at = given_at - $1::text::interval, accepted_at = accepted_at - $1::text::interval,
                       asked_at = asked_at - $1::text::interval, refused_at = refused_at - $1::text::interval,
                       next_at = next_at - $1::text::interval
                 WHERE $2 = '' OR subject = $2";

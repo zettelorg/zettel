@@ -41,7 +41,8 @@ async fn signs_in(stage: &Stage, provider: &Provider, name: &str) -> Result<Memb
 /// Six minutes pass for whoever is asked about.
 async fn six_minutes_later(db: &TestDb) -> Result<()> {
     let sql = "UPDATE sso_refresh_tokens
-                  SET given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
+                  SET signed_in_at = signed_in_at - interval '6 minutes',
+                      given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
                       asked_at = asked_at - interval '6 minutes', refused_at = refused_at - interval '6 minutes',
                       next_at = next_at - interval '6 minutes'";
     db.run(sql, &[]).await?;
