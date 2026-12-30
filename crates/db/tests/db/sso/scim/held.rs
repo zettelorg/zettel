@@ -1,11 +1,13 @@
 //! The list would take something from too many people at once.
 
 use anyhow::Result;
+use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, ScimDecision, ScimHeldAccount};
 use zettel_db::sso::{ScimMembers, ScimPerson};
 use zettel_test_support::fixtures::ISSUER;
 
 use super::{Listed, is_active};
+use crate::identity::still_waits;
 use crate::support::refused_as;
 
 const NAMES: [&str; 8] = ["Ana", "Ben", "Cleo", "Dan", "Eve", "Finn", "Gil", "Hana"];
@@ -238,5 +240,60 @@ async fn a_thousand_are_decided_about_in_pieces() -> Result<()> {
     assert_eq!(left, [(750, 200), (550, 200), (350, 200), (150, 150)]);
     let still = "SELECT subject FROM identities WHERE provider_groups <> '{}'";
     assert!(server.test.texts(still, &[]).await?.is_empty());
+    server.test.close().await
+}
+
+/// Whoever is held waits for the admin, also when nobody else has lost anything for hours and the list says more.
+#[tokio::test]
+async fn whoever_is_held_stays_so_until_somebody_decides() -> Result<()> {
+    let server = Listed::new("").await?;
+    let people = everybody(&server).await?;
+    let all: Vec<&ScimPerson> = people.iter().collect();
+    let cooks = server.group("cooks", &all).await?;
+    let bakers = server.group("bakers", &all).await?;
+    server.members(&cooks, ScimMembers::Are(Vec::new())).await?;
+    let later = "UPDATE scim_people SET losing_at = losing_at - interval '2 hours'";
+    server.test.run(later, &[]).await?;
+    let hana = people.last().map(|person| vec![person.id]);
+    let gone = ScimMembers::Remove(hana.unwrap_or_default());
+    server.members(&bakers, gone).await?;
+    let access = server.access().await?;
+    let held = access.held.iter();
+    let hers = held.filter(|it| it.display_name.as_str() == "Hana");
+    let hers: Vec<&str> = hers.flat_map(|it| &it.groups).map(String::as_str).collect();
+    assert_eq!(hers, ["bakers", "cooks"]);
+    server.test.close().await
+}
+
+/// The provider answers about somebody while the yes is carried out, and names another group. So something is different
+/// afterwards that nobody was shown: all of it is taken back, and the admin looks again.
+#[tokio::test]
+async fn a_yes_that_does_something_else_after_all_is_taken_back() -> Result<()> {
+    let server = Listed::new("").await?;
+    let people = everybody(&server).await?;
+    let all: Vec<&ScimPerson> = people.iter().collect();
+    let cooks = server.group("cooks", &all).await?;
+    let bakers = server.group("bakers", &all).await?;
+    for group in [&cooks, &bakers] {
+        server.members(group, ScimMembers::Are(Vec::new())).await?;
+    }
+    let shown = seen(&server).await?;
+    let mut answer = server.test.pool().begin().await?;
+    let hana = "SELECT id FROM users WHERE display_name = 'Hana' FOR UPDATE";
+    sqlx::query(hana).execute(&mut *answer).await?;
+    let (db, root) = (server.db.clone(), server.root.clone());
+    let mut admin: JoinSet<Option<ApiErrorCode>> = JoinSet::new();
+    admin.spawn(async move {
+        let yes = (ScimDecision::Apply, shown.as_str());
+        refused_as(db.decide_about_held(&root, ISSUER, yes).await)
+    });
+    still_waits(&server.test, &mut admin, 1).await?;
+    let said = "UPDATE identities SET provider_groups = '{bakers,cooks,guests}'
+                 WHERE user_id = (SELECT id FROM users WHERE display_name = 'Hana')";
+    sqlx::query(said).execute(&mut *answer).await?;
+    answer.commit().await?;
+    let decided = admin.join_next().await.transpose()?.flatten();
+    assert_eq!(decided, Some(ApiErrorCode::Conflict));
+    assert_eq!(held(&server).await?.len(), 5);
     server.test.close().await
 }

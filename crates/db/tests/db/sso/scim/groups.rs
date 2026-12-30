@@ -3,6 +3,8 @@
 use anyhow::Result;
 use zettel_db::sso::{Admit, ScimGroupChange, ScimMembers, ScimWanted};
 
+use zettel_test_support::fixtures::ISSUER;
+
 use super::{Listed, ids, is_active};
 use crate::sso::support::{Claims, rules, secret, session, user};
 
@@ -214,5 +216,22 @@ async fn a_group_is_found_by_its_name_and_shows_who_is_in_it() -> Result<()> {
         .scim_groups(&server.caller, &named, (0, 5))
         .await?;
     assert_eq!(found.items[0].members, ids(&[&cleo]));
+    server.test.close().await
+}
+
+/// Something is said about her while the server looks at the rules for what was said before.
+#[tokio::test]
+async fn whoever_is_spoken_of_again_is_looked_at_again() -> Result<()> {
+    let server = Listed::new(RULES).await?;
+    let cleo = server.add("Cleo").await?;
+    server.group("cooks", &[&cleo]).await?;
+    let before = server.db.due_to_follow(ISSUER, 9).await?;
+    server.group("bakers", &[&cleo]).await?;
+    for due in &before {
+        server.db.was_followed(ISSUER, due).await?;
+        server.db.is_due_later(ISSUER, due).await?;
+    }
+    assert_eq!(server.follow().await?, 1);
+    assert_eq!(server.stands().await?, ["a Cleo member", "b Cleo guest"]);
     server.test.close().await
 }

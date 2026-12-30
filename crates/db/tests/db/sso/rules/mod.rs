@@ -576,3 +576,43 @@ async fn a_change_is_for_five_hundred_things_at_most() -> Result<()> {
     assert_eq!(server.test.texts(there, &[]).await?.len(), 500);
     server.test.close().await
 }
+
+/// The rule that is taken away does nothing by it, so what it does looks the same. But it is another rule by then.
+#[tokio::test]
+async fn a_yes_is_for_the_rule_as_it_was_shown() -> Result<()> {
+    let server = Server::new("").await?;
+    server
+        .set(&joins("family", "a", "member", "follow")?)
+        .await?;
+    let id = server.id().await?;
+    let gone = remove(&id)?;
+    let seen = server.preview(&gone).await?.seen;
+    server.set(&change(&id, "admin", "add")?).await?;
+    let settings = server.settings();
+    let yes = server
+        .db
+        .change_sso_rules(&server.root, settings, &gone, &seen);
+    assert_eq!(refused_as(yes.await), Some(ApiErrorCode::Conflict));
+    assert_eq!(server.rules().await?.len(), 1);
+    server.test.close().await
+}
+
+/// Somebody is looked at with the rules of a moment ago, and an admin has changed them since. What the older ones say is
+/// not what stays.
+#[tokio::test]
+async fn whoever_is_looked_at_by_older_rules_is_looked_at_once_more() -> Result<()> {
+    let server = Server::new("").await?;
+    let older = server.db.sso_rules_with(server.settings()).await?;
+    server
+        .set(&joins("family", "a", "member", "follow")?)
+        .await?;
+    let cy = &server.world.outsider;
+    server.in_groups(cy, &["family"]).await?;
+    let groups = ["family".to_owned()];
+    let known = KnownGroups::new(&groups);
+    let rules = (server.settings(), &older);
+    server.db.follow_all_rules(cy.id, rules, known).await?;
+    let there = stands(&server).await?;
+    assert!(there.contains(&"a Outsider member".to_owned()));
+    server.test.close().await
+}
