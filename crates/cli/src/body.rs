@@ -1,5 +1,5 @@
 //! The body of a request, from the flags of its command or from a file. Nothing is filled in: what was not
-//! said is asked for, and until then nothing is sent.
+//! said is asked for, and until then nothing is sent. The one exception is in `readers.rs`.
 
 use clap::ArgMatches;
 use serde_json::{Map, Value};
@@ -13,7 +13,7 @@ use crate::question::{Detail, details};
 use crate::terminal;
 
 /// A body that has everything but its secrets.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Draft {
     body: Option<Value>,
     hidden: Vec<Hidden>,
@@ -82,6 +82,19 @@ impl Draft {
             body: Some(body),
             hidden: Vec::new(),
         })
+    }
+
+    /// Whether the body has something to say in this field. `null` says nothing.
+    pub(crate) fn says(&self, name: &str) -> bool {
+        let said = self.body.as_ref().and_then(|body| body.get(name));
+        said.is_some_and(|value| !value.is_null())
+    }
+
+    /// Puts a word into a field. What is no object has none, and the server says so.
+    pub(crate) fn say(&mut self, name: &str, word: &str) {
+        if let Some(Value::Object(body)) = &mut self.body {
+            body.insert(name.to_owned(), word.into());
+        }
     }
 
     /// What somebody has to know before they agree to send this. The secrets are not read yet.
