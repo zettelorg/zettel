@@ -1,6 +1,6 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { claim, newPerson, ORIGIN, read, whoAmI } from "./support/app.ts";
+import { claim, newPerson, ORIGIN, read } from "./support/app.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";
 import {
   known,
@@ -94,7 +94,8 @@ test("an admin turns it on, and people come and go as the provider says", async 
   const answer = await sends.put(`Users/${sam}`, { data: atProvider("sam", false) });
   expect(answer.status()).toBe(200);
   await expect(sams.getByRole("button", { name: `Continue with ${NAME}` })).toBeVisible();
-  await expect.poll(async () => JSON.stringify(await whoAmI(sams))).not.toContain("family");
+  const session: unknown = await (await sams.request.get("/api/session")).json();
+  expect(session).toEqual({ state: "anonymous" });
 
   // Many at once look like a mistake, and wait for Ana.
   const names = ["Ben", "Dee", "Eve", "Finn", "Gil"];

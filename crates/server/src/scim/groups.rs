@@ -20,13 +20,19 @@ fn ids(ids: Vec<String>) -> Vec<Uuid> {
         .collect()
 }
 
+/// Several that come one after another and do the same are one: authentik sends one for each member.
 fn steps(members: Vec<Members>) -> Vec<ScimMembers> {
-    let steps = members.into_iter().map(|step| match step {
-        Members::Add(some) => ScimMembers::Add(ids(some)),
-        Members::Remove(some) => ScimMembers::Remove(ids(some)),
-        Members::Are(all) => ScimMembers::Are(ids(all)),
-    });
-    steps.collect()
+    let mut steps: Vec<ScimMembers> = Vec::new();
+    for step in members {
+        match (step, steps.last_mut()) {
+            (Members::Add(some), Some(ScimMembers::Add(all)))
+            | (Members::Remove(some), Some(ScimMembers::Remove(all))) => all.extend(ids(some)),
+            (Members::Add(some), _) => steps.push(ScimMembers::Add(ids(some))),
+            (Members::Remove(some), _) => steps.push(ScimMembers::Remove(ids(some))),
+            (Members::Are(all), _) => steps.push(ScimMembers::Are(ids(all))),
+        }
+    }
+    steps
 }
 
 /// A group that is sent as a whole. Without a list of members they stay as they are: authentik sends them one by one.
@@ -132,4 +138,32 @@ pub(super) async fn delete(
     state.db().delete_scim_group(&caller.list, id).await?;
     follow::soon(&state);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_comes_one_by_one_is_done_at_once_and_in_order() {
+        let id = |n: u128| Uuid::from_u128(n);
+        let one = |n: u128| vec![id(n).to_string()];
+        let sent = vec![
+            Members::Add(one(1)),
+            Members::Add(one(2)),
+            Members::Remove(one(1)),
+            Members::Remove(vec!["none".to_owned()]),
+            Members::Add(one(3)),
+            Members::Are(one(4)),
+            Members::Are(Vec::new()),
+        ];
+        let expected = [
+            ScimMembers::Add(vec![id(1), id(2)]),
+            ScimMembers::Remove(vec![id(1)]),
+            ScimMembers::Add(vec![id(3)]),
+            ScimMembers::Are(vec![id(4)]),
+            ScimMembers::Are(Vec::new()),
+        ];
+        assert_eq!(steps(sent), expected);
+    }
 }

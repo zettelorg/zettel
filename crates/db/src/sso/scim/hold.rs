@@ -22,10 +22,10 @@ use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
 /// So many may lose something in an hour in any case.
-const FEW: i64 = 3;
+const FEW: usize = 3;
 
 /// And one in so many of those who have an account.
-const ONE_IN: i64 = 4;
+const ONE_IN: usize = 4;
 
 /// How many are shown, and decided about at once.
 const MOST: i64 = 200;
@@ -35,32 +35,54 @@ const SOMETHING_ELSE: Refusal = Refusal::new(
     "this would do something else by now than what was shown: look at them again",
 );
 
-/// Whether the list may take something from this person now. If so, they are counted. If not, they are held.
+/// Somebody of whom the list says something now, and what is known of them from before.
+#[derive(sqlx::FromRow)]
+struct LosingRow {
+    id: Uuid,
+    is_held: bool,
+    is_losing: bool,
+}
+
+/// From whom of these people the list may take something now, one after another. They are counted. All others are held.
 pub(super) async fn may_lose(
     conn: &mut PgConnection,
     issuer: &str,
-    person: Uuid,
-) -> Result<bool, DbError> {
-    Ok(sqlx::query_scalar(
-        "WITH everybody AS (
-           SELECT count(*) AS connected,
-                  count(*) FILTER (WHERE p.id <> $2 AND p.losing_at > now() - interval '1 hour') AS losing
-             FROM scim_people p JOIN identities i ON i.issuer = p.issuer AND i.subject = p.subject
-            WHERE p.issuer = $1
-         )
-         UPDATE scim_people p
-            SET losing_at = now(),
-                held_since = CASE WHEN p.held_since IS NULL AND e.losing < greatest($3, e.connected / $4) THEN NULL
-                                  ELSE coalesce(p.held_since, now()) END
-           FROM everybody e WHERE p.id = $2
-         RETURNING p.held_since IS NULL",
+    people: &[Uuid],
+) -> Result<BTreeSet<Uuid>, DbError> {
+    let everybody: Vec<LosingRow> = sqlx::query_as(
+        "SELECT p.id, p.held_since IS NOT NULL AS is_held,
+                coalesce(p.losing_at > now() - interval '1 hour', FALSE) AS is_losing
+           FROM scim_people p JOIN identities i ON i.issuer = p.issuer AND i.subject = p.subject
+          WHERE p.issuer = $1",
     )
     .bind(issuer)
-    .bind(person)
-    .bind(FEW)
-    .bind(ONE_IN)
-    .fetch_one(conn)
-    .await?)
+    .fetch_all(&mut *conn)
+    .await?;
+    let of = |is: fn(&LosingRow) -> bool| {
+        let some = everybody.iter().filter(move |row| is(row));
+        some.map(|row| row.id).collect::<BTreeSet<_>>()
+    };
+    let (held, mut losing) = (of(|row| row.is_held), of(|row| row.is_losing));
+    let most = FEW.max(everybody.len() / ONE_IN);
+    let mut may = BTreeSet::new();
+    for person in people {
+        let others = losing.len() - usize::from(losing.contains(person));
+        if others < most && !held.contains(person) {
+            may.insert(*person);
+        }
+        losing.insert(*person);
+    }
+    let allowed: Vec<Uuid> = may.iter().copied().collect();
+    sqlx::query(
+        "UPDATE scim_people
+            SET losing_at = now(), held_since = CASE WHEN id = ANY($2) THEN NULL ELSE coalesce(held_since, now()) END
+          WHERE id = ANY($1)",
+    )
+    .bind(people)
+    .bind(allowed)
+    .execute(conn)
+    .await?;
+    Ok(may)
 }
 
 /// Somebody who is held, and has something to lose. Whoever lost it in another way meanwhile, or has only what the

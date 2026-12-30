@@ -292,7 +292,9 @@ impl Db {
             }
         } else if is_enabled
             && is_still_out(tx.conn(), user).await?
-            && may_lose(tx.conn(), &caller.issuer, person.id).await?
+            && !may_lose(tx.conn(), &caller.issuer, &[person.id])
+                .await?
+                .is_empty()
         {
             suspend(tx, user, &caller.issuer).await?;
         }

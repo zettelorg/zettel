@@ -302,6 +302,7 @@ pub(super) async fn moved(
 ) -> Result<(), DbError> {
     let after = names_of(&mut *conn, people).await?;
     let none = BTreeSet::new();
+    let mut all_left = Vec::new();
     for &person in people {
         let was = before.get(&person).unwrap_or(&none);
         let is = after.get(&person).unwrap_or(&none);
@@ -310,21 +311,28 @@ pub(super) async fn moved(
         if !joined.is_empty() {
             joins(&mut *conn, issuer, person, &joined).await?;
         }
-        if left.is_empty() {
+        if !left.is_empty() {
+            all_left.push((person, left));
+        }
+    }
+    if all_left.is_empty() {
+        return Ok(());
+    }
+    let who: Vec<Uuid> = all_left.iter().map(|(person, _)| *person).collect();
+    let may = may_lose(&mut *conn, issuer, &who).await?;
+    for (person, left) in all_left {
+        if may.contains(&person) {
+            leaves(&mut *conn, issuer, person, &left).await?;
             continue;
         }
-        if may_lose(&mut *conn, issuer, person).await? {
-            leaves(&mut *conn, issuer, person, &left).await?;
-        } else {
-            sqlx::query(
-                "UPDATE scim_people SET held_groups = ARRAY(SELECT DISTINCT unnest(held_groups || $2) ORDER BY 1)
-                  WHERE id = $1",
-            )
-            .bind(person)
-            .bind(&left)
-            .execute(&mut *conn)
-            .await?;
-        }
+        sqlx::query(
+            "UPDATE scim_people SET held_groups = ARRAY(SELECT DISTINCT unnest(held_groups || $2) ORDER BY 1)
+              WHERE id = $1",
+        )
+        .bind(person)
+        .bind(&left)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }

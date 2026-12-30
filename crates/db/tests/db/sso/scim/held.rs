@@ -205,3 +205,38 @@ async fn the_last_admin_is_shown_as_somebody_who_stays() -> Result<()> {
     assert_eq!(late, Some(ApiErrorCode::Conflict));
     server.test.close().await
 }
+
+/// A group of a thousand is emptied with one request. A quarter goes, and an admin decides about all others, two hundred at
+/// a time, as they are shown.
+#[tokio::test]
+async fn a_thousand_are_decided_about_in_pieces() -> Result<()> {
+    let server = Listed::new("").await?;
+    let many = "WITH new AS (INSERT INTO users (id, email, display_name, let_in)
+                    SELECT gen_random_uuid(), 'new-' || n || '@example.org', 'New ' || n, 'by_provider'
+                      FROM generate_series(1, 1000) AS n RETURNING id, email),
+                 p AS (INSERT INTO scim_people (id, issuer, subject, user_name, is_active)
+                    SELECT gen_random_uuid(), $1, email, email, TRUE FROM new RETURNING id)
+                INSERT INTO identities (issuer, subject, user_id, provider_groups)
+                SELECT $1, email, id, '{}' FROM new";
+    server.test.run(many, &[ISSUER]).await?;
+    let all = "SELECT id::text FROM scim_people";
+    let all = server.test.texts(all, &[]).await?.into_iter().flatten();
+    let all: Vec<uuid::Uuid> = all.map(|id| id.parse()).collect::<Result<_, _>>()?;
+    let cooks = server.group("cooks", &[]).await?;
+    server.members(&cooks, ScimMembers::Add(all)).await?;
+    server.members(&cooks, ScimMembers::Are(Vec::new())).await?;
+    let mut left = Vec::new();
+    loop {
+        let access = server.access().await?;
+        if access.held.is_empty() {
+            break;
+        }
+        left.push((access.held_count, access.held.len()));
+        let done = decide(&server, &access.held_seen, ScimDecision::Apply).await;
+        assert_eq!(done, None);
+    }
+    assert_eq!(left, [(750, 200), (550, 200), (350, 200), (150, 150)]);
+    let still = "SELECT subject FROM identities WHERE provider_groups <> '{}'";
+    assert!(server.test.texts(still, &[]).await?.is_empty());
+    server.test.close().await
+}
