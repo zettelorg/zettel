@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 
 import { Folder } from "./folder.ts";
-import { decide, type Repository, tested, TESTED } from "./tested.ts";
+import { decide, type Repository, repositoryIn, type Run, tested, TESTED } from "./tested.ts";
 
 // A test with a repository of its own starts git a dozen times, and a machine of Windows takes a tenth of a
 // second for each start. So such a test has one repository, and far more time than it needs.
@@ -95,12 +95,71 @@ const unasked: Repository = {
   },
 };
 
-it("runs the jobs for whatever is not a pull request, without a look at what changed", () => {
+it("runs the jobs for whatever is neither a pull request nor a tag, without a look at what changed", () => {
   for (const event of ["push", "workflow_dispatch", "schedule", "pull_request_target", ""]) {
     const run = { ...PULL, GITHUB_EVENT_NAME: event };
     expect(decide(run, unasked).answer, event).toBe("yes");
   }
   expect(decide({}, unasked).answer).toBe("yes");
+});
+
+/** A run for a tag, with the commit that is checked out in the folder. */
+const tagged = (folder: Folder, tag = "1.2.3"): Run => ({
+  GITHUB_EVENT_NAME: "push",
+  GITHUB_REF: `refs/tags/${tag}`,
+  GITHUB_SHA: folder.git("rev-parse", "HEAD"),
+});
+
+/** A repository whose last commit is a release, with what else that commit changes. */
+function release(more?: (folder: Folder) => void): Folder {
+  const folder = new Folder();
+  folder.write(".release-please-manifest.json", '{".":"1.2.3"}\n');
+  folder.write("CHANGELOG.md", "1.2.3\n");
+  more?.(folder);
+  folder.commit("chore(release): 1.2.3");
+  return folder;
+}
+
+it("leaves the jobs out for the tag of a release, and runs them for main at the same commit", () => {
+  const folder = release();
+  const run = tagged(folder);
+  expect(folder.decide(run)).toBe(
+    "no: the commit of the release changes the version and the changelog alone",
+  );
+  expect(folder.decide({ ...run, GITHUB_REF: "refs/heads/main" })).toMatch(/^yes: /);
+  expect(folder.decide({ ...run, GITHUB_EVENT_NAME: "workflow_dispatch" })).toMatch(/^yes: /);
+  expect(folder.decide({ ...run, GITHUB_SHA: "0" })).toMatch(/^yes: another commit/);
+  // A list with one of the two files on it: the jobs read what the release changes.
+  const { answer } = decide(run, repositoryIn(folder.at), [...TESTED, "CHANGELOG.md"]);
+  expect(answer).toBe("yes");
+});
+
+it("runs them for a tag that is not three numbers, without a look at what changed", () => {
+  for (const tag of ["v1.2.3", "1.2", "1.2.3-rc.1", "01.2.3", "1.2.3/x", "main", ""]) {
+    const run = { GITHUB_EVENT_NAME: "push", GITHUB_REF: `refs/tags/${tag}`, GITHUB_SHA: "0" };
+    expect(decide(run, unasked).answer, tag).toBe("yes");
+  }
+});
+
+it("runs them for the tag of a commit that changes more than a release does, or no version", () => {
+  for (const path of ["desktop/src/app.ts", "crates/db/lib.rs", "docs/notes.md"]) {
+    const folder = release((more) => more.write(path, "second\n"));
+    expect(folder.decide(tagged(folder))).toBe(`yes: the commit of the release changes ${path}`);
+  }
+  const other = new Folder();
+  other.write("CHANGELOG.md", "by hand\n");
+  other.commit("no release");
+  expect(other.decide(tagged(other))).toBe(
+    "yes: the commit does not change .release-please-manifest.json",
+  );
+});
+
+it("runs them for the tag of a merge, and of a commit whose parent is not there", () => {
+  const folder = new Folder();
+  expect(folder.decide(tagged(folder))).toMatch(/^yes: the commit has 0 parents here/);
+  folder.branch((work) => work.write(".release-please-manifest.json", '{".":"1.2.3"}\n'));
+  folder.merged();
+  expect(folder.decide(tagged(folder))).toMatch(/^yes: the commit has 2 parents here/);
 });
 
 it("says nothing by a list that does not have itself, for any run", () => {

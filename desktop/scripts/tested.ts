@@ -3,8 +3,9 @@
  * something for them to test.
  *
  * A pull request that changes none of these files cannot change what those jobs find, so they are left out
- * for it. For main, for a release and for a run by hand they always run. `changed.ts` says which it is to
- * the workflow, in a job of its own.
+ * for it. So they are for the tag of a release, whose commit changes the version and the changelog alone. For
+ * main and for a run by hand they always run. `changed.ts` says which it is to the workflow, in a job of its
+ * own.
  *
  * `TESTED` is the one list. `tooling/tested.test.ts` holds it against what this package reaches for outside
  * of itself, and a test of `tooling/` reads a file of the repository through `tooling/repo.ts`, which gives
@@ -129,9 +130,43 @@ const MAIN = "main";
 
 const yes = (why: string): Decision => ({ answer: "yes", why });
 
+/** The ref of the tag of a release, which is three numbers. */
+const RELEASE = /^refs\/tags\/(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/;
+
+/** Where release-please writes the version, which every release changes, and the one other file it writes. */
+const VERSION = ".release-please-manifest.json";
+const WRITTEN: readonly string[] = [VERSION, "CHANGELOG.md"];
+
+const isTag = (run: Run): boolean => run.GITHUB_REF?.startsWith("refs/tags/") === true;
+
 /**
- * Whether the jobs run. "no" is said of one thing only: the merge that GitHub made of a pull request for
- * `main`, with no file of the list among what it changes. Whatever else a run is, and whatever is not as expected, is "yes".
+ * Whether the jobs run for a tag. The commit of a release is one of main, and the run for main tests the app
+ * there, on all three systems. The run for the tag begins seconds later, so it cannot ask how that ended. It
+ * looks at the commit instead: if that changes nothing but what release-please writes, the app is the one of
+ * the commit before.
+ */
+function decideForTag(run: Run, repository: Repository, list: readonly string[]): Decision {
+  if (!RELEASE.test(run.GITHUB_REF ?? "")) return yes("the tag is not the tag of a release");
+  const { id, parents } = repository.head();
+  if (id !== run.GITHUB_SHA) return yes("another commit is checked out than the one of the run");
+  const [before] = parents;
+  if (parents.length !== 1 || before === undefined) {
+    return yes(`the commit has ${parents.length} parents here, and the one of a release has one`);
+  }
+  const changed = repository.changedSince(before);
+  if (!changed.includes(VERSION)) return yes(`the commit does not change ${VERSION}`);
+  const one = changed.find((path) => !WRITTEN.includes(path) || tested(path, list));
+  if (one !== undefined) return yes(`the commit of the release changes ${one}`);
+  return {
+    answer: "no",
+    why: "the commit of the release changes the version and the changelog alone",
+  };
+}
+
+/**
+ * Whether the jobs run. "no" is said of two things only: the merge that GitHub made of a pull request for
+ * `main`, with no file of the list among what it changes, and the tag of a release (`decideForTag`).
+ * Whatever else a run is, and whatever is not as expected, is "yes".
  *
  * A list that does not have this file is no list, and ends the step: the tests that hold the list are in
  * the jobs that it would leave out.
@@ -143,6 +178,7 @@ export function decide(
 ): Decision {
   if (!tested(ITSELF, list)) throw new Error(`the list of what is tested does not have ${ITSELF}`);
   const event = run.GITHUB_EVENT_NAME ?? "";
+  if (event === "push" && isTag(run)) return decideForTag(run, repository, list);
   if (event !== "pull_request") return yes(`the run is not for a pull request (${event})`);
   if (!MERGED.test(run.GITHUB_REF ?? ""))
     return yes("the run is not for the merge of a pull request");
