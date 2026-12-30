@@ -15,6 +15,7 @@ use zettel_test_support::TestDb;
 
 use super::archives;
 use super::complete::complete;
+use super::facts;
 use super::inbox;
 use super::known::{Known, has_secret, ids_in, marks};
 use super::links;
@@ -271,6 +272,11 @@ impl Reading<'_> {
                 (Place::Query, "format") => {
                     queries.extend(["", "?format=html"].map(str::to_owned));
                 }
+                // Of its text. Whoever asks for none gets the same of a short page.
+                (Place::Query, "part") => queries.push("?part=1".to_owned()),
+                // Whether they have read what is there now. Only an answer tells anybody a version, and with one of
+                // their own they get nothing else, or a refusal.
+                (Place::Query, "expected") => {}
                 // With the version before it, or with the page. The one before it is read by itself as well.
                 (Place::Query, "with") => queries.push("?with=now".to_owned()),
                 // Of a tag. Nobody finds one by its name that they do not know of.
@@ -424,6 +430,7 @@ impl Reading<'_> {
             } else {
                 let reader = (self.truth, self.workspace, self.caller);
                 said::all_there(self.threads, reader, id, (operation, uri), &answer)?;
+                facts::all_there(reader, id, operation, &answer)?;
             }
         }
         Ok(())

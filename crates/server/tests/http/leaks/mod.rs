@@ -10,6 +10,7 @@ mod assistants;
 pub(crate) mod chance;
 mod complete;
 mod databases;
+mod facts;
 mod inbox;
 mod known;
 mod links;

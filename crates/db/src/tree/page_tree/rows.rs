@@ -41,6 +41,20 @@ macro_rules! top_pages {
     };
 }
 
+/// The live pages directly below the page `$parent` that the caller can read, after a `FROM`: `k`. More conditions follow
+/// after an `AND`.
+macro_rules! pages_below {
+    ($parent:literal) => {
+        concat!(
+            "pages k WHERE k.parent_id = ",
+            $parent,
+            " AND k.workspace_id = $1 AND k.trashed_at IS NULL
+               AND (k.access_list_id IN (SELECT id FROM readable)) IS TRUE"
+        )
+    };
+}
+pub(in crate::tree) use pages_below;
+
 /// A query for pages as lines of the tree. `$chosen` gives `(at, place, id, title, icon)` for the pages, and what
 /// `$more` names as columns of `c`; they come by `at` and then by `place`. `$5` is the most that is counted, and its
 /// own values start at `$6`.
@@ -52,11 +66,9 @@ macro_rules! lines {
             $($chosen),+,
             ")
              SELECT c.at, c.place, c.id, c.title, c.icon, d.page_id IS NOT NULL AS is_database,
-                    (SELECT count(*) FROM (
-                       SELECT 1 FROM pages k
-                        WHERE k.parent_id = c.id AND k.workspace_id = $1 AND k.trashed_at IS NULL
-                          AND (k.access_list_id IN (SELECT id FROM readable)) IS TRUE LIMIT $5
-                     ) counted)::int AS subpages",
+                    (SELECT count(*) FROM (SELECT 1 FROM ",
+            pages_below!("c.id"),
+            " LIMIT $5) counted)::int AS subpages",
             $more,
             " FROM chosen c
                LEFT JOIN databases d ON d.workspace_id = $1 AND d.page_id = c.id
@@ -100,10 +112,9 @@ const BELOW: &str = lines!(
     "SELECT w.at, p.position AS place, p.id, p.title, p.icon
        FROM unnest($6::uuid[], $7::int[]) WITH ORDINALITY AS w (above, most, at)
       CROSS JOIN LATERAL (
-        SELECT p.id, p.title, p.icon, p.position FROM pages p
-         WHERE p.parent_id = w.above AND p.workspace_id = $1 AND p.trashed_at IS NULL
-           AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE AND p.position > $8
-         ORDER BY p.position LIMIT w.most
+        SELECT k.id, k.title, k.icon, k.position FROM ",
+    pages_below!("w.above"),
+    " AND k.position > $8 ORDER BY k.position LIMIT w.most
       ) p"
 );
 
@@ -218,12 +229,12 @@ pub(super) struct LineIn {
     pub(super) page: PageLine,
 }
 
-fn count(stored: i32) -> Result<SubpageCount, DbError> {
+pub(in crate::tree) fn count(stored: i32) -> Result<SubpageCount, DbError> {
     decode(decode::<_, u16>(stored)?)
 }
 
 /// The most that is counted, for `$5`.
-fn most_counted() -> i32 {
+pub(in crate::tree) fn most_counted() -> i32 {
     SubpageCount::MAX.get().into()
 }
 

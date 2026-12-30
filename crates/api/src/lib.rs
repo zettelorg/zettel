@@ -109,6 +109,7 @@ mod tags;
 mod text;
 mod time;
 mod token;
+mod trash;
 mod tree;
 mod value;
 mod version;
@@ -153,8 +154,8 @@ pub use blocks::{
     TableCell, TableRow, TextExchange, TextKind, TodoState,
 };
 pub use body::{
-    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,
-    RecoveredBody,
+    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, PartNumber,
+    RecoverBody, RecoveredBody, Subpage, Subpages,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
@@ -206,8 +207,8 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    CreatedPage, DuplicatePage, DuplicatedPage, MovedPage, NewPage, Page, PageDraft, PageState,
-    RestorePlace, SubpageCopy, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
+    CreatedPage, DuplicatePage, DuplicatedPage, LiveOrTrashed, MovedPage, NewPage, Page, PageDraft,
+    PageState, SubpageCopy,
 };
 pub use page_edit::{
     ChangePage, ChangedPage, IconOrNone, KnownTitles, KnownTitlesError, PageEdit, PageWas,
@@ -288,6 +289,9 @@ pub use time::{Day, Timestamp};
 pub use token::{
     ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
     TokenScope,
+};
+pub use trash::{
+    RestorePlace, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use value::{
@@ -376,6 +380,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     member::export(&config)?;
     invite::export(&config)?;
     token::export(&config)?;
+    trash::export(&config)?;
     audience::export(&config)?;
     audit::export(&config)?;
     activity::export(&config)?;

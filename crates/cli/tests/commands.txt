@@ -89,7 +89,7 @@ pages list-recent
 pages list-trashed [--after <AFTER>]
 pages list-tree [--after <ID>]
 pages move <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
-pages read <PAGE>
+pages read <PAGE> [--part <PART>] [--expected <EXPECTED>]
 pages record-visit <PAGE>
 pages recover <PAGE> (--from <FROM> | --no-from)
 pages recovery <PAGE>

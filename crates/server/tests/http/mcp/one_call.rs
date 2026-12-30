@@ -54,9 +54,13 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     let page = json!({ "parent_page_id": parent, "title": "Soup", "markdown": text });
     let made = scene.assistant.call("create_page", page).await?.done()?;
     assert_eq!(made["lost"], json!([]));
+    assert_eq!(made["path"], json!(["General", "Plan"]));
     let id = json!({ "page_id": made["node"]["id"] });
     let read = scene.assistant.call("read_page", id).await?.done()?;
     assert_eq!(read["markdown"], text);
+    // Where it is says the same as when it was made.
+    assert_eq!((&read["path"], &read["url"]), (&made["path"], &made["url"]));
+    ensure!(made["url"].as_str().is_some_and(|url| url.contains("/w/")));
     // It is the last one below its parent.
     let sibling = json!({ "page_id": scene.pages.extended });
     let sibling = scene.assistant.call("get_page", sibling).await?.done()?;

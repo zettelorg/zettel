@@ -1,5 +1,5 @@
 import { parseText, timestamp } from "@/api/boundary";
-import type { PageNode, Position, Space, TreePage } from "@/api/types";
+import type { Page, PageNode, Position, Space, TreePage } from "@/api/types";
 
 import { testId, testTime } from "./ids";
 
@@ -33,6 +33,12 @@ export function aNode(n: number, changes: Partial<PageNode> = {}): PageNode {
     ...changes,
   };
 }
+
+/** What the server says of where a page is, beside the page: at the top of space 1. */
+export const whereIs = ({ id }: Pick<PageNode, "id">): Pick<Page, "path" | "url"> => ({
+  path: [{ step: "space", name: "Space 1" }],
+  url: `https://notes.example.org/w/family/p/${id.replaceAll("-", "")}`,
+});
 
 /** Page `n` below page `parent`. */
 export function aChild(n: number, parent: number, changes: Partial<PageNode> = {}): PageNode {

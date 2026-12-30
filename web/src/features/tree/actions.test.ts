@@ -6,6 +6,7 @@ import { AnswerLost } from "@/api/outcome";
 import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { whereIs } from "@/test/pages";
 
 import { treeActions, type MoveQuestion, type TreeActions } from "./actions";
 import { TreeStore } from "./store";
@@ -23,6 +24,7 @@ function aPage(node: PageNode): Page {
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),
+    ...whereIs(node),
   };
 }
 

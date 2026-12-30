@@ -6,7 +6,7 @@ import { pageRef } from "@/features/tree";
 
 import { apiFailure, mockApi, type MockHandlers } from "./api-mock";
 import { testId, testTime } from "./ids";
-import { aPart, aSpace } from "./pages";
+import { aPart, aSpace, whereIs } from "./pages";
 import { signedIn } from "./people";
 import { renderApp } from "./render-app";
 import { mockSockets, workspaceSockets } from "./socket-mock";
@@ -29,6 +29,7 @@ export function aPage(node: PageNode): Page {
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),
+    ...whereIs(node),
   };
 }
 

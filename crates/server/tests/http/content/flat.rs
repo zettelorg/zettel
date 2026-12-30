@@ -130,7 +130,7 @@ async fn without_a_version_nothing_is_lost_and_nothing_is_taken_for_read() -> Re
     let of = |version: MarkdownVersion| json!(version);
     for version in [replaced.version, exchanged.version] {
         let again = stage.write(page, replace("x", of(version))).await?;
-        refused(&again, ApiErrorCode::BodyChanged, "read it again")?;
+        refused(&again, ApiErrorCode::BodyChanged, "leave `expected` out")?;
     }
     // It does for a piece, and for a text that is added.
     let piece = json!([{ "old": "Ours", "new": "All ours" }]);

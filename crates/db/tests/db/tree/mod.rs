@@ -5,6 +5,7 @@ mod create;
 mod deadlock;
 mod duplicate;
 mod edit;
+mod facts;
 mod fixtures;
 mod model;
 mod moves;
