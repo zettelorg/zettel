@@ -16,6 +16,15 @@ pub(crate) enum Subject {
     Pages(usize),
 }
 
+impl From<&SeveralPages> for Subject {
+    fn from(pages: &SeveralPages) -> Self {
+        match pages.only() {
+            Some(page) => Self::One(page.0),
+            None => Self::Pages(pages.as_slice().len()),
+        }
+    }
+}
+
 /// What the functions that write have said so far.
 #[derive(Debug, Default)]
 pub(super) struct Told {
@@ -39,10 +48,7 @@ impl WorkspaceTx {
     /// Says which pages a change of several is about. The address names none of them, and the line about the change names the
     /// page if it is only one.
     pub(crate) fn tell_pages(&mut self, pages: &SeveralPages) {
-        self.told.subject = Some(match pages.only() {
-            Some(page) => Subject::One(page.0),
-            None => Subject::Pages(pages.as_slice().len()),
-        });
+        self.told.subject = Some(pages.into());
     }
 }
 

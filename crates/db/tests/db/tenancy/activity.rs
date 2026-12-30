@@ -2,7 +2,9 @@
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, NewTag, TagName, TokenActivityId, TokenScope};
+use zettel_api::{
+    ApiErrorCode, NewTag, PageId, SeveralPages, TagName, TokenActivityId, TokenScope,
+};
 use zettel_db::NewReads;
 use zettel_test_support::{Seen, until_seen};
 
@@ -141,6 +143,46 @@ async fn the_tries_of_one_call_are_one_line_which_says_that_it_was_made() -> Res
     let late = db.begin_activity(program.clone(), tag, "create_tag", None);
     let late = refused_as(late.await);
     assert_eq!(late, Some(ApiErrorCode::Unauthenticated));
+    test_db.close().await
+}
+
+/// A change of several pages says what it is about before it begins. So a line that stays open says it as well, and
+/// another try of the same call neither changes that nor makes a line that is done another one.
+#[tokio::test]
+async fn an_open_line_says_which_pages_it_is_about() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = &world.a;
+    let program = token_scope(&test_db, &db, a, &a.member, TokenScope::Write).await?;
+    let about: &str = "SELECT coalesce(outcome, 'open') || ' ' || coalesce(subject_id::text, 'none') || ' '
+                              || coalesce(page_count::text, 'none') FROM token_activity ORDER BY id";
+    let [soup, stew] = [1, 2].map(|it| PageId(Uuid::from_u128(it)));
+    let one = SeveralPages::try_from(vec![soup, soup])?;
+    let two = SeveralPages::try_from(vec![soup, stew])?;
+    let (first, second) = (new_line(), new_line());
+    for (line, pages) in [(first, &one), (second, &two)] {
+        let begun = db.begin_activity(program.clone(), line, "trash_pages", None);
+        db.name_activity(&begun.await?, pages).await?;
+    }
+    let of_one = format!("{} none", soup.0);
+    let lines = test_db.texts(about, &[]).await?;
+    let open = [format!("open {of_one}"), "open none 2".to_owned()];
+    assert_eq!(lines, open.map(Some));
+
+    test_db
+        .run("UPDATE token_activity SET outcome = 'done'", &[])
+        .await?;
+    for (line, pages) in [(first, &two), (second, &one)] {
+        let again = db.begin_activity(program.clone(), line, "trash_pages", None);
+        db.name_activity(&again.await?, pages).await?;
+    }
+    let lines = test_db.texts(about, &[]).await?;
+    let done = [format!("done {of_one}"), "done none 2".to_owned()];
+    assert_eq!(lines, done.map(Some));
+
+    // Somebody at a browser has no line.
+    let person = scope(&db, &a.member, a.id).await?;
+    db.name_activity(&person, &one).await?;
+    assert_eq!(test_db.texts(about, &[]).await?.len(), 2);
     test_db.close().await
 }
 

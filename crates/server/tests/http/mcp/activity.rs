@@ -1,5 +1,7 @@
 //! What programs changed, for the person whose tokens they have, whichever way they came.
 
+mod several;
+
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
@@ -115,8 +117,8 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
         [
             (mcp, "create_page", made.as_str(), done),
             (mcp, "change_page", page, done),
-            // The address names no page, and nobody has looked further.
-            (mcp, "move_pages", None, refused(ApiErrorCode::NotFound)),
+            // The address names no page, but the request does.
+            (mcp, "move_pages", page, refused(ApiErrorCode::NotFound)),
             (rest, "create_page", by_rest.as_str(), done),
             (rest, "change_page", page, done),
             (rest, "move_page", page, refused(ApiErrorCode::NotFound)),

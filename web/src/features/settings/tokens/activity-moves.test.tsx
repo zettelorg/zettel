@@ -75,6 +75,30 @@ describe("a page that a program moved", () => {
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("says of what was refused which page it was about, or how many", async () => {
+    const outcome = { kind: "refused", code: "not_found" } as const;
+    const one = { subject: stews.id, outcome };
+    const several = { subject: null, page_count: 2, outcome };
+    await open({
+      entries: [
+        did(5, { ...one, operation: "move_pages" }),
+        did(4, { ...several, operation: "trash_pages" }),
+        did(3, { ...one, operation: "tag_pages" }),
+        did(2, { ...several, operation: "tag_pages" }),
+        did(1, { subject: stews.id, operation: "tag_pages" }),
+      ],
+    });
+    const lines = [
+      /^Backup script tried to move the page “Stews”/,
+      /^Backup script tried to put 2 pages in the trash/,
+      /^Backup script tried to change the tags of the page “Stews”/,
+      /^Backup script tried to change the tags of 2 pages/,
+      /^Backup script changed the tags of the page “Stews”/,
+    ];
+    for (const words of lines)
+      expect(within(await line(words)).queryByRole("button")).not.toBeInTheDocument();
+  });
+
   // A newer line can push this one under a pointer that was about to press something else.
   it("does not move anything with the second click of a double click", async () => {
     const { api } = await open({ entries: [move()] });

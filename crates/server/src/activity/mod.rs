@@ -1,6 +1,8 @@
 //! What programs do, for whoever made their tokens, whichever way they come: a line before each change
-//! (`begin`), what became of it (`follow`), and how much they read (`reads.rs`).
+//! (`begin`), with the pages that its body names (`pages.rs`), what became of it (`follow`), and how much they read
+//! (`reads.rs`).
 
+mod pages;
 mod reads;
 
 use std::sync::{Arc, OnceLock};
@@ -26,6 +28,7 @@ use crate::error::Refusals;
 use crate::http::{Before, Query};
 use crate::openapi::operation;
 
+pub(crate) use pages::name_pages;
 pub(crate) use reads::ReadCounts;
 pub use reads::keep_token_reads;
 

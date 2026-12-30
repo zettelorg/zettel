@@ -144,6 +144,7 @@ fn whatever_does_not_wait_for_the_copies_of_the_database_is_listed() -> Result<(
         "tenancy/activity.rs: begin_activity",
         "tenancy/activity.rs: count_refusal",
         "tenancy/activity.rs: forget_activity",
+        "tenancy/activity.rs: name_activity",
         "tenancy/activity.rs: store_outcome",
         // The bytes of a file, before the change that makes a file of them. That one waits for them too.
         "files/pg_chunks.rs: insert",
@@ -315,6 +316,7 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "tenancy/activity.rs: begin_activity",
         "tenancy/activity.rs: count_refusal",
         "tenancy/activity.rs: forget_activity",
+        "tenancy/activity.rs: name_activity",
         "tenancy/activity.rs: store_outcome",
     ]);
     assert_eq!(found, listed);

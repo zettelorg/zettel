@@ -294,7 +294,7 @@ membership. Take locks in this order: the workspace, then `users`.
 
 **Whatever replaces something says what was there** (`was`), read in the same transaction and in the words of the request, so that it
 can be sent back as it is: `tree/edit.rs` for a title, an icon and other names, `tree/was.rs` for a place. For a program it is also
-in its line of `token_activity` (`note_swap`, `note_old_place`), which shows it only to whoever can open the page still, or how many pages there were (`tell_pages`). A text
+in its line of `token_activity` (`note_swap`, `note_old_place`), which shows it only to whoever can open the page still, or how many pages there were (`tell_pages`). A route that takes `page_ids` calls `activity::name_pages` first: so the line says it also of what is refused. A text
 that is replaced is a version of the page, and the answer names it (`undo_version_id`).
 
 **A change of several things says which ones it refuses**: `all_or_none` (`crates/db/src/one_of_several.rs`) names all pages that

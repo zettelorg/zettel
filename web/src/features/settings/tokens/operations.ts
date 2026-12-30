@@ -207,12 +207,13 @@ export const deeds: Record<string, Deed> = {
 export const CHANGING_ACCESS = "_changing_access";
 
 /**
- * The same for one page, where there is an operation for several. Of one that was not made nobody
+ * The same for one page, where there is an operation for several. Of one that the token was not let in for nobody
  * has written down which pages it was about.
  */
 const forOne: Record<string, Deed | undefined> = {
   move_pages: deeds["move_page"],
   restore_pages: deeds["restore_page"],
+  tag_pages: deed("changed the tags of {page}", "change the tags of {page}"),
   trash_pages: deeds["trash_page"],
 };
 

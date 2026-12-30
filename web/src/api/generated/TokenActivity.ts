@@ -26,8 +26,8 @@ operation: string,
  */
 subject: string | null, 
 /**
- * How many pages it changed, if it was more than one: `subject` is `null` then. `null` for everything else, and for
- * what was not made.
+ * How many pages it is about, if it is more than one, also for what was not made: `subject` is `null` then. `null`
+ * for everything else, and for what the token was not let in for.
  */
 page_count: number | null, 
 /**

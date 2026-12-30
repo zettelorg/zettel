@@ -9,8 +9,9 @@ use sqlx::types::time::{Date, OffsetDateTime};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, PageSwap, PageWas, ParentRef, SpaceId, Swap,
-    TokenActivity, TokenActivityId, TokenActivityPage, TokenReads, UserId, WorkspaceId,
+    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, PageSwap, PageWas, ParentRef, SeveralPages,
+    SpaceId, Swap, TokenActivity, TokenActivityId, TokenActivityPage, TokenReads, UserId,
+    WorkspaceId,
 };
 
 use super::read_all;
@@ -55,6 +56,18 @@ const STORE_OUTCOME: &str = concat!(
         SET outcome = $3 WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4 AND ",
     waits_for_nothing!(),
 );
+
+/// `subject_id` and `page_count` of what a line is about.
+fn columns(about: Option<Subject>) -> Result<(Option<Uuid>, Option<i32>), DbError> {
+    let (one, pages) = match about {
+        None => (None, None),
+        Some(Subject::One(id)) => (Some(id), None),
+        Some(Subject::Pages(count)) => (None, Some(count)),
+    };
+    let pages = pages.map(i32::try_from).transpose();
+    let pages = pages.map_err(|error| DbError::Internal(error.into()))?;
+    Ok((one, pages))
+}
 
 /// How many outcomes wait at most, with everything else that is written after an answer. Those of others
 /// stay open.
@@ -230,6 +243,34 @@ impl Db {
             return Err(Refusal::SIGN_IN_FIRST.into());
         }
         Ok(scope.with_activity(line))
+    }
+
+    /// Adds to the line of a program which pages it is about to change, where the address of the change does not say it.
+    /// Somebody at a browser has no line.
+    ///
+    /// A line that says it already stays as it is. So another try of the same call does not wait here for one that is at
+    /// work, and holds no connection for that.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be written. The program must not get any further then.
+    pub async fn name_activity(&self, scope: &Scope, pages: &SeveralPages) -> Result<(), DbError> {
+        let Some(line) = scope.activity() else {
+            return Ok(());
+        };
+        let (one, count) = columns(Some(pages.into()))?;
+        sqlx::query(concat!(
+            "UPDATE token_activity SET subject_id = $3, page_count = $4
+              WHERE workspace_id = $1 AND id = $2 AND subject_id IS NULL AND page_count IS NULL AND ",
+            waits_for_nothing!(),
+        ))
+        .bind(line.workspace.0)
+        .bind(line.id.0)
+        .bind(one)
+        .bind(count)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Writes down what became of it, and returns at once. If it cannot be written, the line stays open. A
@@ -458,13 +499,7 @@ pub(crate) async fn note_done(tx: &mut WorkspaceTx, about: Option<Subject>) -> R
     let Some(line) = tx.scope().activity() else {
         return Ok(());
     };
-    let (one, pages) = match about {
-        None => (None, None),
-        Some(Subject::One(id)) => (Some(id), None),
-        Some(Subject::Pages(count)) => (None, Some(count)),
-    };
-    let pages = pages.map(i32::try_from).transpose();
-    let pages = pages.map_err(|error| DbError::Internal(error.into()))?;
+    let (one, pages) = columns(about)?;
     sqlx::query(STORE_DONE)
         .bind(line.workspace.0)
         .bind(line.id.0)
