@@ -53,7 +53,7 @@ search_pages
 trash_page
 write_page
 
-=== write, a space, tools=all: 50 tools, 35127 characters
+=== write, a space, tools=all: 50 tools, 35057 characters
 add_comment
 change_comment
 change_page
@@ -165,7 +165,7 @@ search_pages
 trash_page
 write_page
 
-=== write, the workspace, tools=all: 57 tools, 38056 characters
+=== write, the workspace, tools=all: 57 tools, 37986 characters
 add_comment
 change_comment
 change_page
@@ -252,7 +252,7 @@ set_space_access
 trash_page
 write_page
 
-=== full, the workspace, tools=all: 68 tools, 44867 characters
+=== full, the workspace, tools=all: 68 tools, 44797 characters
 add_comment
 change_comment
 change_page
@@ -360,7 +360,7 @@ set_space_access
 trash_page
 write_page
 
-=== admin, the workspace, tools=all: 81 tools, 51899 characters
+=== admin, the workspace, tools=all: 81 tools, 51829 characters
 add_comment
 add_group_member
 change_comment

@@ -1141,7 +1141,7 @@ nothing else of the page changes, and nobody has edited it by that. Each is a pl
 editor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark
 are stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one
 of them is no place, there is no text between them that takes a comment, or it is more than 5,000
-characters in 100 pieces of text. `conflict`: the page does not have these places, or some of the words
+UTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words
 have 20 threads already. `page_busy` and `rate_limited`: try again later.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
@@ -3403,7 +3403,7 @@ Sets a notification of the caller and every older one as read, and answers how m
 
 `through` is the newest one that the caller has seen. What came after it stays unread. One about a page
 that was closed to the caller while they looked, and is open to them again by now, is older than that one
-and is set as read with the rest. `not_found`: `through` is not in the list of the caller.
+and is set as read with the rest, and so is one about words whose mark was still being stored then. `not_found`: `through` is not in the list of the caller.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {

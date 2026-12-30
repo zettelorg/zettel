@@ -23276,7 +23276,7 @@
     },
     "/api/workspaces/{workspace_id}/notifications/read": {
       "put": {
-        "description": "`through` is the newest one that the caller has seen. What came after it stays unread. One about a page\nthat was closed to the caller while they looked, and is open to them again by now, is older than that one\nand is set as read with the rest. `not_found`: `through` is not in the list of the caller.",
+        "description": "`through` is the newest one that the caller has seen. What came after it stays unread. One about a page\nthat was closed to the caller while they looked, and is open to them again by now, is older than that one\nand is set as read with the rest, and so is one about words whose mark was still being stored then. `not_found`: `through` is not in the list of the caller.",
         "operationId": "set_notifications_read",
         "parameters": [
           {
@@ -27662,7 +27662,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.\n\nWith `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:\nnothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an\neditor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark\nare stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one\nof them is no place, there is no text between them that takes a comment, or it is more than 5,000\ncharacters in 100 pieces of text. `conflict`: the page does not have these places, or some of the words\nhave 20 threads already. `page_busy` and `rate_limited`: try again later.",
+        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.\n\nWith `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:\nnothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an\neditor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark\nare stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one\nof them is no place, there is no text between them that takes a comment, or it is more than 5,000\nUTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words\nhave 20 threads already. `page_busy` and `rate_limited`: try again later.",
         "operationId": "create_thread",
         "parameters": [
           {
