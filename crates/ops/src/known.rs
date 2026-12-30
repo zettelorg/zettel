@@ -20,9 +20,6 @@ use crate::schema::{SchemaRef, Schemas};
 /// How much of an unknown name is repeated, in characters.
 const MOST_OF_A_NAME: usize = 60;
 
-/// How alike two names are when one may be the other misspelt. `ztl` tells unknown flags the same way.
-const ALIKE: f64 = 0.7;
-
 /// The types beside a schema that stands by itself.
 const DEFS: &str = "#/$defs/";
 
@@ -38,12 +35,9 @@ pub struct UnknownName {
 
 impl UnknownName {
     fn new(at: &At<'_>, name: &str, known: BTreeSet<String>) -> Self {
-        let alike = known.iter().map(|it| (strsim::jaro(name, it), it));
-        let alike = alike.filter(|(alike, _)| *alike > ALIKE);
-        let meant = alike.max_by(|(one, _), (other, _)| one.total_cmp(other));
         Self {
             path: at.to_string(),
-            meant: meant.map(|(_, it)| it.clone()),
+            meant: meant_by(name, &known).cloned(),
             known,
         }
     }
@@ -69,6 +63,49 @@ impl fmt::Display for UnknownName {
         let known: Vec<_> = self.known.iter().map(|name| format!("`{name}`")).collect();
         write!(f, " There are {}", known.join(", "))
     }
+}
+
+/// The one of the names that somebody meant who wrote `name`: it has a whole word of it, or is the same but for a letter
+/// or two. Names that only have letters in common mean different things, as `content` and `icon` do, and whoever is sent
+/// to the wrong one tries that.
+fn meant_by<'k>(name: &str, known: &'k BTreeSet<String>) -> Option<&'k String> {
+    let words = words_of(name);
+    let alike = known.iter().filter_map(|it| {
+        let theirs = words_of(it);
+        let shared = words.iter().filter(|word| theirs.contains(word)).count();
+        let may_be = shared > 0 || is_misspelt(&words.concat(), &theirs.concat());
+        may_be.then(|| (shared, strsim::jaro(name, it), it))
+    });
+    let best = alike.max_by(|(one, near, _), (other, nearer, _)| {
+        one.cmp(other).then_with(|| near.total_cmp(nearer))
+    });
+    best.map(|(_, _, it)| it)
+}
+
+/// The words in a name, which is written as `page_id` or as `pageId`. `id` is none of them: names of quite different
+/// things have it.
+fn words_of(name: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    // What is much longer is no name of ours.
+    for letter in name.chars().take(MOST_OF_A_NAME) {
+        if !letter.is_alphanumeric() || letter.is_uppercase() {
+            words.push(String::new());
+        }
+        if letter.is_alphanumeric()
+            && let Some(word) = words.last_mut()
+        {
+            word.extend(letter.to_lowercase());
+        }
+    }
+    words.retain(|word| !word.is_empty() && word != "id");
+    words
+}
+
+/// Whether one is the other with a letter or two that are wrong. In a short one each letter says too much for two.
+fn is_misspelt(one: &str, other: &str) -> bool {
+    let wrong = strsim::osa_distance(one, other);
+    let letters = one.chars().count().max(other.chars().count());
+    wrong <= 2 && wrong * 3 <= letters
 }
 
 impl Schemas {
@@ -262,50 +299,60 @@ impl<'a> Walk<'a> {
 }
 
 impl<'de, 'a> DeserializeSeed<'de> for Look<'a, '_> {
-    type Value = Option<&'a str>;
+    type Value = Seen<'a>;
 
-    fn deserialize<D: Deserializer<'de>>(self, json: D) -> Result<Option<&'a str>, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(self, json: D) -> Result<Seen<'a>, D::Error> {
         json.deserialize_any(self)
     }
 }
 
-/// What comes back is a word that the document lists, if the value is one: it can say which variant is meant.
+/// What a value was, as far as it says something about the object that it is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Seen<'a> {
+    /// It says the same as nothing.
+    Null,
+    /// A word that the document lists. It can say which variant is meant.
+    Word(&'a str),
+    Other,
+}
+
 impl<'de, 'a> Visitor<'de> for Look<'a, '_> {
-    type Value = Option<&'a str>;
+    type Value = Seen<'a>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("JSON")
     }
 
-    fn visit_bool<E: Error>(self, _: bool) -> Result<Option<&'a str>, E> {
-        Ok(None)
+    fn visit_bool<E: Error>(self, _: bool) -> Result<Seen<'a>, E> {
+        Ok(Seen::Other)
     }
 
-    fn visit_i64<E: Error>(self, _: i64) -> Result<Option<&'a str>, E> {
-        Ok(None)
+    fn visit_i64<E: Error>(self, _: i64) -> Result<Seen<'a>, E> {
+        Ok(Seen::Other)
     }
 
-    fn visit_u64<E: Error>(self, _: u64) -> Result<Option<&'a str>, E> {
-        Ok(None)
+    fn visit_u64<E: Error>(self, _: u64) -> Result<Seen<'a>, E> {
+        Ok(Seen::Other)
     }
 
-    fn visit_f64<E: Error>(self, _: f64) -> Result<Option<&'a str>, E> {
-        Ok(None)
+    fn visit_f64<E: Error>(self, _: f64) -> Result<Seen<'a>, E> {
+        Ok(Seen::Other)
     }
 
-    fn visit_unit<E: Error>(self) -> Result<Option<&'a str>, E> {
-        Ok(None)
+    fn visit_unit<E: Error>(self) -> Result<Seen<'a>, E> {
+        Ok(Seen::Null)
     }
 
-    fn visit_str<E: Error>(self, text: &str) -> Result<Option<&'a str>, E> {
+    fn visit_str<E: Error>(self, text: &str) -> Result<Seen<'a>, E> {
         let mut lists = self.schemas.iter().filter_map(|it| it["enum"].as_array());
-        Ok(lists.find_map(|words| {
+        let word = lists.find_map(|words| {
             let mut words = words.iter().filter_map(Value::as_str);
             words.find(|word| *word == text)
-        }))
+        });
+        Ok(word.map_or(Seen::Other, Seen::Word))
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Option<&'a str>, A::Error> {
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Seen<'a>, A::Error> {
         let Self { schemas, at, walk } = self;
         let of = schemas.iter().copied().map(|it| &it["items"]);
         let schemas = walk.types.told_apart(of.filter(|it| it.is_object()));
@@ -317,48 +364,59 @@ impl<'de, 'a> Visitor<'de> for Look<'a, '_> {
                 walk: &mut *walk,
             };
             if items.next_element_seed(item)?.is_none() {
-                return Ok(None);
+                return Ok(Seen::Other);
             }
             index += 1;
         }
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Option<&'a str>, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Seen<'a>, A::Error> {
         let Self { schemas, at, walk } = self;
         let is_open = schemas.iter().any(|it| names(it) == Names::Any);
         let objects = schemas.iter().copied();
-        let mut variants: Vec<_> = objects.filter(|it| names(it) == Names::Its).collect();
-        if is_open || variants.is_empty() {
+        let all: Vec<_> = objects.filter(|it| names(it) == Names::Its).collect();
+        if is_open || all.is_empty() {
             while fields.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-            return Ok(None);
+            return Ok(Seen::Other);
         }
-        let mut seen = Vec::new();
+        // Those that it can still be.
+        let mut variants = all.clone();
+        let mut said = Vec::new();
         while let Some(name) = fields.next_key::<String>()? {
-            let of = variants.iter().copied();
-            let found: Vec<_> = of.filter_map(|it| field(it, &name)).collect();
-            let Some((name, _)) = found.first().copied() else {
+            let Some((name, _)) = all.iter().copied().find_map(|it| field(it, &name)) else {
                 walk.unknown((at, &name), &variants);
                 fields.next_value::<IgnoredAny>()?;
                 continue;
             };
-            seen.push(name);
-            let schemas = walk.types.told_apart(found.into_iter().map(|(_, it)| it));
-            let word = fields.next_value_seed(Look {
+            let of = variants.iter().copied().filter_map(|it| field(it, name));
+            let schemas = walk.types.told_apart(of.map(|(_, it)| it));
+            let value = fields.next_value_seed(Look {
                 schemas: &schemas,
                 at: &At::Field(at, name),
                 walk: &mut *walk,
             })?;
-            let Some(marked) = word.and_then(|word| marked(&variants, name, word)) else {
+            let marked = match value {
+                // It can be of another variant: many programs send every field that there is, and `null` for what they
+                // leave out.
+                Seen::Null => continue,
+                Seen::Word(word) => marked(&variants, name, word),
+                Seen::Other => None,
+            };
+            said.push(name);
+            if variants.iter().all(|it| field(it, name).is_none()) {
+                walk.unknown((at, name), &variants);
+            }
+            let Some(marked) = marked else {
                 continue;
             };
             variants = marked;
             // Those that came before the word were looked for in every variant.
             let is_strange = |name: &&str| variants.iter().all(|it| field(it, name).is_none());
-            if let Some(name) = seen.iter().copied().find(is_strange) {
+            if let Some(name) = said.iter().copied().find(is_strange) {
                 walk.unknown((at, name), &variants);
             }
         }
-        Ok(None)
+        Ok(Seen::Other)
     }
 }
 

@@ -242,6 +242,42 @@ fn fits(schema: &SchemaRef, json: &Value) -> Result<()> {
     check(&written, &written.schema, json).with_context(|| schema.name().to_owned())
 }
 
+/// Takes out what is `null` and only belongs to another variant than the one whose word is there: it says nothing either.
+fn leave_out_of_others(written: &Written, variants: &[Value], json: &mut Value) {
+    let Some(object) = json.as_object_mut() else {
+        return;
+    };
+    let resolved = variants
+        .iter()
+        .map(|variant| match variant["$ref"].as_str() {
+            Some(name) => written.defs.get(name.trim_start_matches("#/$defs/")),
+            None => Some(variant),
+        });
+    let fields = resolved.filter_map(|it| it?["properties"].as_object());
+    let fields: Vec<_> = fields.collect();
+    // A field in which every variant has words of its own.
+    let is_mark = |name: &String| {
+        fields
+            .iter()
+            .all(|all| all.get(name).is_some_and(|it| it["enum"].is_array()))
+    };
+    let is_meant = |all: &&serde_json::Map<String, Value>| {
+        let mut marks = all.iter().filter(|(name, _)| is_mark(name));
+        let has_word = |(name, field): (&String, &Value)| {
+            let words = field["enum"].as_array();
+            words.is_some_and(|words| object.get(name).is_some_and(|it| words.contains(it)))
+        };
+        marks.clone().next().is_some() && marks.all(has_word)
+    };
+    let Some(meant) = fields.iter().copied().find(is_meant) else {
+        return;
+    };
+    let is_of_another = |name: &String| {
+        !meant.contains_key(name) && fields.iter().any(|all| all.contains_key(name))
+    };
+    object.retain(|name, value| !(value.is_null() && is_of_another(name)));
+}
+
 /// In a request, `null` for a field that may be left out says that it was. Only there: an answer has what its schema says.
 fn leave_out_nulls(written: &Written, schema: &Value, json: &mut Value) {
     if let Some(name) = schema["$ref"].as_str() {
@@ -249,6 +285,9 @@ fn leave_out_nulls(written: &Written, schema: &Value, json: &mut Value) {
             leave_out_nulls(written, target, json);
         }
         return;
+    }
+    if let Some(variants) = schema["oneOf"].as_array() {
+        leave_out_of_others(written, variants, json);
     }
     for variant in schema["oneOf"].as_array().into_iter().flatten() {
         // `check` finds the one that is meant: a field that another one does not have is no field of it.

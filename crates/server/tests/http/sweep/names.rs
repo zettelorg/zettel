@@ -97,20 +97,23 @@ fn has_object_inside(json: &Value) -> bool {
     }
 }
 
-/// `body` with `null` for every field that it leaves out and may leave out. Many programs send it so.
+/// `body` with `null` for every field that it leaves out and may leave out, also for what only another variant of it has.
+/// Many programs send it so.
 pub(super) fn with_nulls(operation: &Operation, mut body: Value) -> Result<Value> {
     let (Body::Json(schema), Some(sent)) = (&operation.body, body.as_object_mut()) else {
         return Ok(body);
     };
-    let schema = described::catalog()?.schemas().written_out(schema).schema;
-    let required = schema["required"].as_array();
-    let is_required = |name: &String| {
-        required.is_some_and(|all| all.iter().any(|it| it.as_str() == Some(name.as_str())))
-    };
-    // Of a union each variant has its own, and none of those is at the top.
-    let fields = schema["properties"].as_object().into_iter().flatten();
-    for (name, _) in fields.filter(|(name, _)| !is_required(name)) {
-        sent.entry(name.clone()).or_insert(Value::Null);
+    let written = described::catalog()?.schemas().written_out(schema);
+    let mut open = vec![&written.schema];
+    while let Some(schema) = open.pop() {
+        if let Some(name) = schema["$ref"].as_str() {
+            let name = name.trim_start_matches("#/$defs/");
+            open.extend(written.defs.get(name));
+        }
+        open.extend(schema["oneOf"].as_array().into_iter().flatten());
+        for (name, _) in schema["properties"].as_object().into_iter().flatten() {
+            sent.entry(name.clone()).or_insert(Value::Null);
+        }
     }
     Ok(body)
 }

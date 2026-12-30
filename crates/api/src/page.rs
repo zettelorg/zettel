@@ -7,7 +7,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::lists::a_few;
+use crate::lists::{a_few, a_few_if_any};
 use crate::newtypes::branded;
 use crate::{
     AccessLevel, Icon, ListEnd, MarkdownLoss, NewPlace, OtherName, PageId, PageNode, PageTitle,
@@ -226,7 +226,7 @@ impl PageEdit {
 }
 
 fn some_names<'de, D: Deserializer<'de>>(json: D) -> Result<Option<Vec<OtherName>>, D::Error> {
-    a_few(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names").map(Some)
+    a_few_if_any(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names")
 }
 
 /// At most 20 titles.
@@ -508,6 +508,16 @@ mod tests {
         let without = json!({ "edit": "set_title", "title": "New" });
         let edit: PageEdit = serde_json::from_value(without.clone()).unwrap();
         assert_eq!(serde_json::to_value(edit).unwrap(), without);
+    }
+
+    /// Many programs send every field that any edit has.
+    #[test]
+    fn what_another_edit_has_may_be_null() {
+        let edit = json!({ "edit": "clear_icon", "title": null, "expected": null, "icon": null, "names": null });
+        let edit: PageEdit = serde_json::from_value(edit).unwrap();
+        assert_eq!(edit, PageEdit::ClearIcon);
+        let none = json!({ "edit": "set_other_names", "names": null });
+        assert!(serde_json::from_value::<PageEdit>(none).is_err());
     }
 
     #[test]

@@ -109,13 +109,14 @@ impl Checking<'_> {
         let mut required = required.filter_map(Value::as_str);
         for (name, value) in fields {
             let path = Path::In(path, name);
+            // Many programs send what they leave out as `null`, also what only another variant has.
+            if value.is_null() && !required.clone().any(|it| it == name) {
+                continue;
+            }
             let field = schema["properties"].get(name);
             // Of a variant that is only tried: a name that nothing here has was refused before.
             let field = field.ok_or_else(|| path.refuse("belongs to something else"))?;
-            // Many programs send what they leave out as `null`.
-            if !value.is_null() || required.clone().any(|it| it == name) {
-                self.value(field, value, &path)?;
-            }
+            self.value(field, value, &path)?;
         }
         match required.find(|name| !fields.contains_key(*name)) {
             Some(name) => Err(Path::In(path, name).refuse("is missing")),
@@ -249,6 +250,7 @@ mod tests {
             ),
             (json!({ "place": { "in": "space" } }), Some("place.id")),
             (json!({ "place": { "in": "last" }, "count": null }), None),
+            (json!({ "place": { "in": "last", "id": null } }), None),
             (
                 json!({ "place": { "in": "space", "id": "x", "as": "y" } }),
                 Some("place.as"),

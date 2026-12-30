@@ -85,6 +85,10 @@ fn a_name_of_another_variant_is_unknown() {
         (r#"{ "space_id": "x" }"#, None),
         (r#"{ "kind": "moon", "space_id": "x" }"#, None),
         (r#"{ "kind": "moon", "x": 1 }"#, Some("reach.x")),
+        // One that says nothing does no harm, wherever it is from. One that nothing has is a mistake all the same.
+        (r#"{ "kind": "workspace", "space_id": null }"#, None),
+        (r#"{ "space_id": null, "kind": "workspace" }"#, None),
+        (r#"{ "kind": "workspace", "x": null }"#, Some("reach.x")),
         ("null", None),
         ("7", None),
     ] {
@@ -136,6 +140,32 @@ fn the_name_that_was_meant_is_told_with_all_that_there_are() {
     // Nobody gets back a name of any length.
     let long = unknown("Move", &format!(r#"{{ "{}": 1 }}"#, "n".repeat(9000)));
     assert_eq!(long.unwrap().field(), "n".repeat(MOST_OF_A_NAME));
+}
+
+/// Whoever is sent to the wrong field tries that one next.
+#[test]
+fn a_name_is_only_told_as_meant_if_it_can_be() {
+    let text = json!({ "type": "string" });
+    let schema = object(&json!({
+        "title": text, "parent_page_id": text, "space_id": text, "before_page_id": text, "after_page_id": text,
+        "icon": text, "markdown": text, "of": text,
+    }));
+    for (name, meant) in [
+        ("content", None),
+        ("page_id", Some("parent_page_id")),
+        ("space", Some("space_id")),
+        ("titel", Some("title")),
+        ("afterPageId", Some("after_page_id")),
+        ("markdwon", Some("markdown")),
+        ("id", None),
+        ("on", None),
+        ("page", Some("parent_page_id")),
+    ] {
+        let mut json = serde_json::Map::new();
+        json.insert(name.to_owned(), 1.into());
+        let unknown = unknown_name(&schema, &Value::Object(json)).unwrap();
+        assert_eq!(unknown.meant.as_deref(), meant, "{name}");
+    }
 }
 
 /// Whoever reads the value finds that again, and says it better.
