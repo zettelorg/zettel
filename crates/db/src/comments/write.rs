@@ -13,6 +13,7 @@ use std::slice;
 use std::sync::LazyLock;
 
 use anyhow::anyhow;
+use sqlx::PgExecutor;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, ChangedComment, Comment, CommentBody, CommentId, CommentSaid, Made,
@@ -20,7 +21,7 @@ use zettel_api::{
 };
 
 use super::gone::{LeftInText, MarkLeft, one_row, remove_comment, remove_thread};
-use super::read::{Said, names_of, said_in, there, this_thread, thread_of};
+use super::read::{Said, comment_of, names_of, said_in, there, this_thread, thread_of};
 use super::rows::{named, read_body, told};
 use super::told::{Written, tell_people};
 use crate::body::BodyRef;
@@ -106,8 +107,8 @@ struct ThreadNow {
     left: LeftInText,
 }
 
-/// A thread of a page that is there, as it is under the lock. Whatever is done to a thread or to one of its
-/// comments begins here.
+/// A thread of a page that is there, as it is under the lock. Whatever is done to a thread begins here, and what is done
+/// to a comment with [`comment_in`].
 async fn thread_on(
     tx: &mut WorkspaceTx,
     page: &LivePage,
@@ -140,26 +141,47 @@ async fn thread_on(
     })
 }
 
-/// Who wrote a comment of a thread, and what it says if that can be read, under the lock.
+/// Who wrote a comment of a thread, and what it says if that can be read. The caller has looked at the page.
 async fn comment_in(
-    tx: &mut WorkspaceTx,
-    page: &LivePage,
-    (thread, comment): (ThreadId, CommentId),
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    (page, thread, comment): (PageId, ThreadId, CommentId),
 ) -> Result<(UserId, Option<CommentBody>), DbError> {
-    page.belongs_to(tx)?;
-    let found: Option<(Uuid, String)> = sqlx::query_as(concat!(
-        "SELECT c.author_id, c.body::text FROM comments c WHERE ",
-        said_in!("c", "$2", "$3"),
-        " AND c.id = $4",
+    // A row for the thread, with nothing in it if the comment is not there.
+    let found: Option<(Option<Uuid>, Option<String>)> = sqlx::query_as(concat!(
+        "SELECT c.author_id, c.body::text FROM comment_threads t LEFT JOIN comments c ON ",
+        comment_of!("c", "t.page_id", "t.id"),
+        " AND c.id = $4 WHERE ",
+        this_thread!("t", "$2", "$3"),
     ))
-    .bind(tx.scope().workspace_id().0)
-    .bind(page.page_id().0)
+    .bind(scope.workspace_id().0)
+    .bind(page.0)
     .bind(thread.0)
     .bind(comment.0)
-    .fetch_optional(tx.conn())
+    .fetch_optional(conn)
     .await?;
-    let (author, body) = found.ok_or(Refusal::NO_COMMENT)?;
+    let (author, body) = found.ok_or(Refusal::NO_THREAD)?;
+    let (author, body) = author.zip(body).ok_or(Refusal::NO_COMMENT)?;
     Ok((UserId(author), read_body(&body)))
+}
+
+/// What a comment of the caller says, if that can be read. The one place that says who may change a comment on a page
+/// where they may comment: asked before the new words are judged, and again under the lock.
+///
+/// # Errors
+///
+/// [`Refusal::NO_THREAD`], [`Refusal::NO_COMMENT`], and `forbidden` for a comment of somebody else. Otherwise fails if the
+/// query fails.
+pub(super) async fn own_comment(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    at: (PageId, ThreadId, CommentId),
+) -> Result<Option<CommentBody>, DbError> {
+    let (author, body) = comment_in(conn, scope, at).await?;
+    if author != scope.user_id() {
+        return Err(NOT_THE_AUTHOR.into());
+    }
+    Ok(body)
 }
 
 /// Writes down a new comment of the caller in a thread, with the program that they came by, and returns its
@@ -366,8 +388,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page`, where the caller needs `comment`; [`Refusal::NO_COMMENT`]; and
-    /// `forbidden` for a comment of somebody else. Otherwise fails if a query fails.
+    /// As for `WorkspaceTx::live_page`, where the caller needs `comment`; [`Refusal::NO_THREAD`];
+    /// [`Refusal::NO_COMMENT`]; and `forbidden` for a comment of somebody else. Otherwise fails if a query fails.
     pub async fn change_comment(
         &self,
         scope: &Scope,
@@ -386,11 +408,7 @@ impl Db {
         let json = to_store(body)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
-        thread_on(&mut tx, &live, thread).await?;
-        let (author, before) = comment_in(&mut tx, &live, (thread, comment)).await?;
-        if author != scope.user_id() {
-            return Err(NOT_THE_AUTHOR.into());
-        }
+        let before = own_comment(tx.conn(), scope, (page, thread, comment)).await?;
         let was = said_before(&mut tx, before.as_ref()).await?;
         // What could not be read is said anew by any words.
         if before.as_ref() == Some(body) {
@@ -502,7 +520,7 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let now = thread_on(&mut tx, &live, thread).await?;
-        let (author, _) = comment_in(&mut tx, &live, (thread, comment)).await?;
+        let (author, _) = comment_in(tx.conn(), scope, (page, thread, comment)).await?;
         let whose = if author == scope.user_id() {
             Whose::Own
         } else if live.level() >= AccessLevel::Full {

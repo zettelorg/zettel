@@ -12,6 +12,7 @@ use zettel_api::{
 use zettel_doc::markdown::Names;
 
 use super::rows::{Kept, Row, gather, named, shown};
+use super::write::own_comment;
 use crate::access::{as_reader, readable_cte};
 use crate::body::{names_of_people, titles_of};
 use crate::codec::decode;
@@ -473,20 +474,19 @@ impl Db {
         })
     }
 
-    /// What a comment says at this moment, for whoever is about to change it. Nothing for one that is damaged, or that
-    /// the caller cannot read, which [`Db::change_comment`] tells apart.
+    /// What a comment says at this moment, for whoever is about to change it, and may: whoever may not learns that before
+    /// anything about their new words. [`Db::change_comment`] asks again under the lock. Nothing for one that is damaged.
     ///
     /// # Errors
     ///
-    /// If a query fails.
+    /// As for [`Db::change_comment`].
     pub async fn comment_body(
         &self,
         scope: &Scope,
         (page, thread, comment): (PageId, ThreadId, CommentId),
     ) -> Result<Option<CommentBody>, DbError> {
-        let only = Said::Only(comment);
-        let found = thread_of(&self.pool, scope, (page, thread), only).await?;
-        Ok(found.and_then(Kept::into_first_body))
+        self.page_to_comment(scope, page).await?;
+        own_comment(&self.pool, scope, (page, thread, comment)).await
     }
 
     /// What the people and the pages of these threads are called, as far as the caller may know.

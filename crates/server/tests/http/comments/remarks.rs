@@ -4,7 +4,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    AddedComment, ChangedComment, CommentSaid, NotificationList, ThreadList, ThreadWithComments,
+    AddedComment, ApiErrorCode, ChangedComment, CommentSaid, NotificationList, ThreadList,
+    ThreadWithComments,
 };
 
 use super::{commented, thread, threads};
@@ -99,7 +100,7 @@ async fn a_comment_in_markdown_is_told_and_read_as_markdown() -> Result<()> {
         json!({ "markdown": format!("{named}, not [the old one](zettel:page/{})", pages.child.0) });
     let words = send(&app, &a.member, Method::PUT, &one, words).await?;
     assert_eq!(words.status, StatusCode::BAD_REQUEST);
-    assert!(words.error()?.message.contains("`[Budget]`"));
+    assert!(words.error()?.message.contains("\"Budget\""));
     let later = json!({ "markdown": named.replace("[Budget]", "[Costs]") });
     let later = send(&app, &a.member, Method::PUT, &one, later).await?;
     let later: ChangedComment = later.json()?;
@@ -113,6 +114,32 @@ async fn a_comment_in_markdown_is_told_and_read_as_markdown() -> Result<()> {
     let theirs = json!({ "markdown": read });
     let refused = send(&app, &a.guest, Method::PUT, &one, theirs).await?;
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    db.close().await
+}
+
+/// Whoever wrote a comment is told first that its page is in the trash, and not to correct a name for nothing.
+#[tokio::test]
+async fn on_a_page_in_the_trash_nobody_is_told_to_correct_a_name() -> Result<()> {
+    let (db, people, app, pages, _) = commented().await?;
+    let a = &people.a;
+    let page = uri(a, &format!("/pages/{}", pages.extended.0));
+    let link =
+        |words: &str| json!({ "markdown": format!("[{words}](zettel:page/{})", pages.child.0) });
+    let at = format!("{page}/comments");
+    let made = send(&app, &a.member, Method::POST, &at, link("")).await?;
+    let made: AddedComment = made.json()?;
+    let one = format!(
+        "{}/comments/{}",
+        thread(a, pages.extended, made.thread_id),
+        made.comment.id.0
+    );
+    let older = send(&app, &a.member, Method::PUT, &one, link("Older")).await?;
+    assert_eq!(older.refused_as()?, (400, ApiErrorCode::BadRequest));
+    let trash = format!("{page}/trash");
+    let trashed = send(&app, &a.owner, Method::POST, &trash, Value::Null).await?;
+    assert!(trashed.status.is_success(), "{}", trashed.status);
+    let older = send(&app, &a.member, Method::PUT, &one, link("Older")).await?;
+    assert_eq!(older.refused_as()?, (409, ApiErrorCode::PageTrashed));
     db.close().await
 }
 
