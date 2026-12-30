@@ -195,7 +195,9 @@ fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
     match (runs, runner_of(tool)) {
         (Runs::Everything, _) | (Runs::OnlyReading, Runs::OnlyReading) => Ok(()),
         (Runs::OnlyReading, Runs::Everything) => {
-            let message = format!("`{}` changes something: `run_tool` runs it", tool.name());
+            let name = tool.name();
+            let message =
+                format!("call `run_tool` with the same arguments: `{name}` changes something");
             Err(Failure::bad_request(message, "name"))
         }
     }
