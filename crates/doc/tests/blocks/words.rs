@@ -3,7 +3,9 @@
 use proptest::prelude::*;
 use zettel_api::{Block, BlockContent, HeadingLevel, Inline, Mark, PageTitle, ThreadTarget};
 use zettel_doc::blocks::{COMMENT_RANGE, read, thread_target, write};
-use zettel_doc::engine::{DocEngine, Edit, NodePath, OctoEngine};
+use zettel_doc::engine::{
+    DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextPlace, TextRun,
+};
 use zettel_doc::markdown::render;
 use zettel_doc::words::{
     HeadingError, Likeness, NotOne, QuoteError, quoted, section, without_title,
@@ -94,6 +96,36 @@ fn a_quote_goes_over_breaks_people_and_pages_and_ends_with_text() {
     assert_eq!(found(&markdown).unwrap(), "one|ask | about |!");
 }
 
+/// A document can have a text without a letter, such as one between a break and a mention that somebody has emptied.
+#[test]
+fn a_text_without_letters_is_no_end_of_a_quote() {
+    let mention = || {
+        let line = write(&line(vec![mention()])).unwrap();
+        let [Node::Element(line)] = line.as_slice() else {
+            panic!("one block");
+        };
+        line.children[0].clone()
+    };
+    let line = Element::new("textBlock")
+        .with_child(TextRun::new("one"))
+        .with_child(Element::new("hardBreak"))
+        .with_child(Node::Text(Vec::new()))
+        .with_child(mention())
+        .with_child(Node::Text(Vec::new()))
+        .with_child(Element::new("hardBreak"))
+        .with_child(TextRun::new("two"));
+    let tree = support::tree(vec![line.into()]);
+    let found = |quote: &str| {
+        let places = quoted(&tree, &names(), quote).unwrap();
+        let place = |at: TextPlace| (at.text, at.offset);
+        (place(places.start), place(places.end))
+    };
+    let (one, two) = (NodePath::from([0, 0]), NodePath::from([0, 6]));
+    assert_eq!(found("one\n@Ana_B"), ((one.clone(), 0), (one.clone(), 3)));
+    assert_eq!(found("@Ana_B\ntwo"), ((two.clone(), 0), (two.clone(), 3)));
+    assert_eq!(found("one\n@Ana_B\ntwo"), ((one, 0), (two, 3)));
+}
+
 #[test]
 fn a_quote_is_in_one_block_or_cell_and_never_in_code() {
     let have = page(vec![
@@ -110,6 +142,8 @@ fn a_quote_is_in_one_block_or_cell_and_never_in_code() {
         "AnaMonday",
         "let x = 1",
         "one\0two",
+        "one&#0;two",
+        "one&#x0;two",
     ] {
         let result = words(&have, quote);
         assert!(
@@ -255,6 +289,10 @@ fn a_heading_that_is_not_one_is_refused_with_all_that_there_are() {
                 .to_string()
                 .ends_with(":\n# Notes\n## Notes\n## Plan\n## Plan")
         );
+        let says_what_to_do = error
+            .to_string()
+            .contains("exchange a piece of the section");
+        assert_eq!(says_what_to_do, count > 0, "{error}");
     }
     let error = put_under(&one(paragraph("a")), "a").unwrap_err();
     assert!(
@@ -268,13 +306,16 @@ fn the_title_at_the_top_of_a_new_page_is_dropped() {
     let title = |title: &str| PageTitle::try_from(title.to_owned()).unwrap();
     let left = |markdown: &str, of: &str| without_title(blocks_of(markdown), &title(of));
     assert_eq!(
-        left("# “Trip” & more\n\ntext", "\"Trip\" & more"),
+        left("# “Trip” &amp; more\n\ntext", "“Trip” & more"),
         blocks_of("text")
     );
     assert_eq!(left("## **Trip**\n\n# Trip", "Trip"), blocks_of("# Trip"));
     assert_eq!(left("# Trip", "Trip"), []);
     for (markdown, of) in [
         ("# Trip 2\n\ntext", "Trip"),
+        // Only like it: whoever wrote the quotes would lose them.
+        ("# “Trip”\n\ntext", "\"Trip\""),
+        ("# a\\*b\n\ntext", "a\\*b"),
         ("text\n\n# Trip", "Trip"),
         ("Trip\n\ntext", "Trip"),
         // It would take the link along.

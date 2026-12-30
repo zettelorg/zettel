@@ -109,7 +109,9 @@ pub enum HeadingError {
     #[error("no heading of the page says this. {headings}")]
     Missing { headings: Headings },
     #[error(
-        "{found} headings of the page say this, so it is not clear which one is meant. {headings}"
+        "{found} headings of the page say this, so it is not clear which one is meant. The number of # can tell \
+         them apart. Where it is the same, exchange a piece of the section that is meant, for that piece with the new \
+         text behind it. {headings}"
     )]
     Ambiguous { found: usize, headings: Headings },
 }

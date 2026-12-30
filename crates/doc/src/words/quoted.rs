@@ -100,7 +100,10 @@ impl PageText {
 
     /// From the first letter of the document in a stretch of this text to the last one.
     fn letters_in(&self, stretch: &Range<usize>) -> Option<Range<TextPlace>> {
-        let is_in_it = |it: &&Letters| it.place.start < stretch.end && it.place.end > stretch.start;
+        // A text without a letter is no place to begin or to end.
+        let is_in_it = |it: &&Letters| {
+            !it.place.is_empty() && it.place.start < stretch.end && it.place.end > stretch.start
+        };
         let mut inside = self.letters.iter().filter(is_in_it);
         let first = inside.next()?;
         let last = inside.next_back().unwrap_or(first);

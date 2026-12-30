@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use super::excerpt::BLOCK_END;
+
 /// One sign of a text as it is compared, and the stretch of the text that says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Atom {
@@ -44,7 +46,7 @@ impl Iterator for Atoms<'_> {
 }
 
 /// The character that a text begins with, however it is written, and the bytes that it takes.
-fn character(text: &str) -> Option<(char, usize)> {
+pub(crate) fn character(text: &str) -> Option<(char, usize)> {
     if let Some(end) = line_end(text) {
         return Some(('\n', end));
     }
@@ -104,7 +106,9 @@ fn reference(after: &str) -> Option<(char, usize)> {
         Some(hex) => u32::from_str_radix(hex, 16),
         None => digits.parse(),
     };
-    Some((char::from_u32(code.ok()?)?, end + 2))
+    // The number 0 is no character of any text, and what stands between two blocks.
+    let c = char::from_u32(code.ok()?).filter(|c| *c != BLOCK_END)?;
+    Some((c, end + 2))
 }
 
 /// All the white space that a text begins with is one space, or one end of a line if there is an empty line in
