@@ -62,30 +62,30 @@ async function goOnInBrowser(address: string, question: string, yes: string): Pr
   expect(await tab.context().cookies(origin)).toEqual([]);
 }
 
-/** Presses a button as a person does (`pressOn`): the app counts that. */
-async function press(page: Page, label: string | RegExp): Promise<void> {
+/**
+ * Presses a button that opens the browser. The address, once the page says to go on there. The page is pressed
+ * and asked by itself (`pressOn`): the tool of the test hears nothing of a page whose navigation the app has
+ * stopped, until the page after it.
+ */
+async function pressForBrowser(app: ElectronApplication, label: string): Promise<string> {
+  const page = await windowAt(app, `${origin}/`);
+  const before = (await opened(app)).length;
   const button = page.getByRole("button", { name: label });
   await expect(button).toBeEnabled();
   await button.evaluate((found) => {
     found.id = "to-be-pressed";
   });
   await pressOn(page, "#to-be-pressed");
-}
-
-/**
- * The same, for a button that opens the browser. The address, once the page says to go on there. The page is
- * asked for that itself: the tool of the test hears nothing of a page whose navigation the app has stopped,
- * until the page after it.
- */
-async function pressForBrowser(app: ElectronApplication, label: string): Promise<string> {
-  const page = await windowAt(app, `${origin}/`);
-  const before = (await opened(app)).length;
-  await press(page, label);
   await expect.poll(async () => (await opened(app)).length).toBe(before + 1);
   const says = (): Promise<string> => page.evaluate(() => document.body.innerText);
   await expect.poll(says).toContain("Go on in your browser");
   expect(await says()).toContain("Open the browser again");
   return (await opened(app)).at(-1) ?? "";
+}
+
+async function disconnect(page: Page): Promise<void> {
+  await page.getByRole("button", { name: `Disconnect ${name}…` }).click();
+  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
 }
 
 test("somebody whose provider takes only a passkey connects it, signs in with it and proves who they are", async () => {
@@ -106,7 +106,7 @@ test("somebody whose provider takes only a passkey connects it, signs in with it
   );
   await expect(page).toHaveURL(`${origin}/connect`);
   await expect(page.getByRole("main")).toContainText(ana.email);
-  await press(page, "Connect");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page).toHaveURL(`${origin}/account/security`);
   await expect(page.getByRole("button", { name: `Disconnect ${name}…` })).toBeVisible();
 
@@ -123,8 +123,7 @@ test("somebody whose provider takes only a passkey connects it, signs in with it
 
   // That was no proof of who she is now, which disconnecting asks for.
   await page.goto(`${origin}/account/security`);
-  await press(page, `Disconnect ${name}…`);
-  await press(page, "Disconnect");
+  await disconnect(page);
   const dialog = page.getByRole("dialog", { name: "Sign in again" });
   await expect(dialog).toBeVisible();
   await goOnInBrowser(
@@ -134,8 +133,7 @@ test("somebody whose provider takes only a passkey connects it, signs in with it
   );
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(`${origin}/account/security`);
-  await press(page, `Disconnect ${name}…`);
-  await press(page, "Disconnect");
+  await disconnect(page);
   await expect(page.getByRole("button", { name: `Connect ${name}` })).toBeVisible();
 });
 
