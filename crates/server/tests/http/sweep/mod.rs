@@ -94,6 +94,10 @@ pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 10] = [
     "POST /api/admin/sso/scim/held",
 ];
 
+/// A parameter that a route refuses beside another one, which its case sends. `the_tree_of_a_space_is_a_list_and_for_a_model_a_text` in `pages/mod.rs`
+/// sends this one.
+const NOT_TOGETHER: [(&str, &str); 1] = [("get_page_tree", "space_id")];
+
 const WORKSPACE: &str = "/api/workspaces/{workspace_id}";
 
 /// One case against one fresh world.
@@ -252,9 +256,10 @@ impl Sweep<'_> {
             .filter(|it| it.place == Place::Query);
         for parameter in known {
             let name = parameter.name.as_str();
+            let is_left_out = NOT_TOGETHER.contains(&(operation.id.as_str(), name));
             ensure!(
-                sent.contains(name),
-                "the case does not send {name}: {query:?}"
+                sent.contains(name) != is_left_out,
+                "the case does not send {name}, or need not leave it out: {query:?}"
             );
         }
         let success = self.case.success.as_u16();

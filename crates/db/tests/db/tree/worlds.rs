@@ -9,10 +9,11 @@ use zettel_api::{
     AccessLevel, InstanceRole, PageId, PageNode, PageState, Placement, RestorePlace, SpaceId,
     WorkspaceId,
 };
-use zettel_db::{Db, PageIds, Scope};
+use zettel_db::{Db, PageIds, Scope, TreeFrom};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
+use super::outline::Outline;
 use crate::support::{handle, refused_as, scope};
 
 /// How many pairs of workspaces there are.
@@ -184,6 +185,35 @@ async fn compare(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
     Ok(())
 }
 
+/// The levels of the tree, against the list of all pages: from the beginning, from every tenth page and its space, and from all
+/// of those pages at once, whether the reader can open them or not.
+async fn compare_levels(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
+    let outline = Outline::read(db, scope).await?;
+    let asks = (db, scope);
+    let everything = TreeFrom::Everything;
+    outline.compare(asks, &everything, (5, 7)).await?;
+    let some = walked.iter().step_by(10);
+    for (page, depth) in some.clone().zip((1..=5).cycle()) {
+        let page_ids = PageIds::try_from(vec![PageId(page.id)])?;
+        for (from, limit) in [
+            (TreeFrom::Space(SpaceId(page.space_id)), 4),
+            (TreeFrom::Pages(page_ids), 2),
+        ] {
+            let compared = outline.compare(asks, &from, (depth, limit));
+            compared.await.with_context(|| format!("{from:?}"))?;
+        }
+    }
+    let some: Vec<_> = some.map(|page| PageId(page.id)).collect();
+    for ids in some.chunks(PageIds::MAX) {
+        let from = TreeFrom::Pages(ids.to_vec().try_into()?);
+        for limit in [1, 3, 10] {
+            let compared = outline.compare(asks, &from, (2, limit));
+            compared.await.with_context(|| format!("{from:?}"))?;
+        }
+    }
+    Ok(())
+}
+
 /// The pages of `both` workspaces, for somebody in one of them.
 async fn walk(pool: &PgPool, scope: &Scope, both: [Uuid; 2]) -> Result<Vec<Walked>> {
     let walked = sqlx::query_as(WALK)
@@ -246,6 +276,9 @@ async fn everybody_reads_what_a_walk_up_the_tree_gives_them() -> Result<()> {
                 compare(&db, &reader, &walked)
                     .await
                     .with_context(|| format!("world {world}, {reader:?}"))?;
+                compare_levels(&db, &reader, &walked)
+                    .await
+                    .with_context(|| format!("levels in world {world}, {reader:?}"))?;
             }
         }
     }

@@ -25,6 +25,7 @@ pub mod inbox;
 mod inspect;
 mod last_used;
 mod once;
+mod one_moment;
 mod password;
 mod personal;
 pub mod previews;
@@ -68,7 +69,7 @@ pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceS
 pub use steps::in_time;
 pub use stub::NotBuilt;
 pub use tenancy::{ActivityLine, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
-pub use tree::{PageAccess, PageIds, PagePlace};
+pub use tree::{PageAccess, PageIds, PagePlace, TreeFrom, WantedTree};
 pub use write::WRITE_LIMIT;
 
 use std::sync::Arc;

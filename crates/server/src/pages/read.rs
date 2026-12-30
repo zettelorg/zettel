@@ -21,12 +21,27 @@ pub(crate) struct Wanted {
     ids: PageIds,
 }
 
-fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Error> {
+/// The same where the list can be left out.
+pub(super) fn comma_separated_if_any<'de, D: Deserializer<'de>>(
+    text: D,
+) -> Result<Option<PageIds>, D::Error> {
     let text = String::deserialize(text)?;
+    if text.is_empty() {
+        let why = "this needs 1 to 100 ids: leave it out for everything";
+        return Err(D::Error::custom(why));
+    }
+    read_ids(&text).map(Some)
+}
+
+fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Error> {
+    read_ids(&String::deserialize(text)?)
+}
+
+fn read_ids<E: serde::de::Error>(text: &str) -> Result<PageIds, E> {
     let ids = text
         .split(',')
         .map(|id| PageId::deserialize(id.into_deserializer()));
-    PageIds::try_from(ids.collect::<Result<Vec<_>, _>>()?).map_err(D::Error::custom)
+    PageIds::try_from(ids.collect::<Result<Vec<_>, E>>()?).map_err(E::custom)
 }
 
 /// Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.

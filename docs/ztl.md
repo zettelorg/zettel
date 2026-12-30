@@ -106,6 +106,7 @@ What stands in `<…>` is an id. The help of each command says which other one l
 ```sh
 # 1. What is there
 ztl spaces list
+ztl pages tree --space-id <SPACE>
 ztl pages list-tree --all
 
 # 2. A new page at the end of a space, without an icon

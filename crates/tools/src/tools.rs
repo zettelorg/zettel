@@ -17,6 +17,7 @@ use crate::hits;
 use crate::input::{Call, Fault, Input};
 use crate::reply::Reply;
 use crate::tool_call::{Standing, ToolCall};
+use crate::tree;
 use crate::{Caller, JsonObject};
 
 /// A route that no tool can be made of.
@@ -216,7 +217,8 @@ impl Tool {
         };
         let about_file = self.input.takes_a_file().then(file::about);
         let about_hits = (id.as_str() == hits::SEARCH).then(|| hits::ABOUT.to_owned());
-        let ours = [about_consent, about_file, about_hits];
+        let about_tree = (id.as_str() == tree::TREE).then(|| tree::ABOUT.to_owned());
+        let ours = [about_consent, about_file, about_hits, about_tree];
         let ours = ours.iter().map(Option::as_ref);
         let details = match self.consent {
             Consent::Withheld => Some(details),
@@ -268,6 +270,10 @@ impl Tool {
         let Value::Object(mut arguments) = arguments else {
             return Err(Failure::internal());
         };
+        if self.route.id.as_str() == tree::TREE {
+            let by = ToolCall::new(self.name(), standing);
+            return Ok(tree::read(self, arguments, (api, &by)).await?.into());
+        }
         let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
         let call = self.call(arguments, api.caller.workspace_id.0)?;
         let by = ToolCall::new(self.name(), standing);

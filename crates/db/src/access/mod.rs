@@ -37,6 +37,7 @@ pub use lists::PageList;
 pub(crate) use lists::{list_in, stored_list};
 pub(crate) use orphans::{held, stamp};
 pub(crate) use readers::readers_of;
+pub(crate) use space_order::in_order_of_spaces;
 pub(crate) use spaces::space_of;
 pub use visits::{Standing, Visit};
 pub(crate) use who_reads::WhoReads;

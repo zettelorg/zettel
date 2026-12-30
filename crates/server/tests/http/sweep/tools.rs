@@ -74,9 +74,11 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
             ensure!(properties[name].is_null(), "a program is asked");
             continue;
         }
-        let is_list = properties[name]["type"] == "array";
-        let list = || value.split(',').map(Value::from).collect::<Value>();
-        let value = if is_list { list() } else { value.into() };
+        let value = match properties[name]["type"].as_str() {
+            Some("array") => value.split(',').map(Value::from).collect::<Value>(),
+            Some("integer") => value.parse::<i64>()?.into(),
+            Some(_) | None => value.into(),
+        };
         arguments.insert(name.to_owned(), value);
     }
     let mut body = (case.body)(world);

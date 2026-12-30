@@ -60,6 +60,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
   the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
   is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.
+  `Db::page_tree` (`tree/page_tree/`) gives a few levels in the order that people see, for programs: it asks for one level after the other, so that it costs
+  what it shows and not what there is. A list is in an answer as a whole or not at all, and only one that is longer than any answer is cut: whoever asks again
+  for what has something below it and shows nothing gets everything once, in few calls, which `crates/db/tests/db/tree/crawl.rs` counts.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
@@ -319,7 +322,7 @@ one transaction that commits: a second one would be told that it is done.
    so where it is declared, with `("x-not-built" = json!(true))` among its extensions. Such a route is offered to nobody: it is no
    tool, `ztl` has no command for it, and no word of the UI or the docs promises it. The sweep holds the mark to what the route
    does, both ways, so take it off when you write the handler.
-   The case sends every query parameter that the document has, ends with the documented status, and a list
+   The case sends every query parameter that the document has (but for one that its route refuses beside another: `NOT_TOGETHER`), ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. The one thing that a `read` leaves behind is the line in the audit log which says that the address of a
    public link was shown again (`is_note_of_a_reading` in `sweep/effects.rs`). An answer with a secret in it is that of a POST, never of a GET:

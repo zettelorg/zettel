@@ -81,6 +81,7 @@ mod member;
 mod newtypes;
 mod once;
 mod page;
+mod page_tree;
 mod personal;
 mod previews;
 mod property;
@@ -197,6 +198,10 @@ pub use page::{
     AccessChangeConsent, CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError,
     MovePage, MovedPage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace,
     SubpageCopy, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
+};
+pub use page_tree::{
+    PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,
+    TreeDepth, TreeItem, TreeItemError, TreeItemId, TreeItemKind, TreeLimit, TreePlace, TreeThing,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{
@@ -357,6 +362,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     editor::export(&config)?;
     tree::export(&config)?;
     page::export(&config)?;
+    page_tree::export(&config)?;
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;

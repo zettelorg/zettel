@@ -1,6 +1,7 @@
 //! The pages of a workspace, as a tree.
 
 mod change;
+mod page_tree;
 mod read;
 mod trash;
 
@@ -20,6 +21,7 @@ pub(crate) struct PagePath {
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(read::list_page_tree))
+        .routes(routes!(page_tree::get_page_tree))
         .routes(routes!(read::list_pages, change::create_page))
         .routes(routes!(
             read::get_page,

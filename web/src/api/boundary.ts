@@ -4,6 +4,7 @@ import { randomUuid } from "@/lib/random-uuid";
 
 import { limits } from "./limits";
 import type { RouteTable } from "./route";
+import type { SavedTreeHead } from "./saved-tree";
 import type {
   AccessLevel,
   AccessListId,
@@ -51,7 +52,9 @@ import type {
   ThreadId,
   Timestamp,
   TokenActivityId,
+  TreeItemId,
   TrashCursor,
+  TreeCursor,
   UserId,
   VersionId,
   WorkspaceEvent,
@@ -97,6 +100,7 @@ export interface WireIds {
   ViewId: ViewId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
+  TreeItemId: TreeItemId;
   UserId: UserId;
   VersionId: VersionId;
   WorkspaceId: WorkspaceId;
@@ -140,6 +144,7 @@ interface WireTexts {
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   TrashCursor: TrashCursor;
+  TreeCursor: TreeCursor;
   WorkspaceSlug: WorkspaceSlug;
 }
 
@@ -171,6 +176,7 @@ const shapes = {
   SetupToken: token,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
   TrashCursor: /^\d{1,19}_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,
+  TreeCursor: /^[a-z]+(?:_[0-9A-Za-z-]+){1,2}$/,
   WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
 } as const satisfies Record<keyof WireTexts, RegExp>;
 
@@ -359,17 +365,6 @@ export function restored(saved: unknown): PersistedClient | null {
   if (typeof clientState !== "object" || clientState === null) return null;
   const whole = "queries" in clientState && "mutations" in clientState;
   return whole ? (saved as PersistedClient) : null;
-}
-
-/** The head of a tree that was saved in parts: which build wrote it, when, and how much there is. */
-export interface SavedTreeHead {
-  buster: string;
-  /** When the server last answered before it was written. */
-  timestamp: number;
-  complete: boolean;
-  /** How many parts follow, and how many pages they hold in all. */
-  parts: number;
-  pages: number;
 }
 
 /** The head of a saved tree read back from this browser's disk, or `null` when it is not one. */

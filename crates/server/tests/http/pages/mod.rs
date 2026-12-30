@@ -5,12 +5,13 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, DuplicatedPage, Page, PageId, PageNode, PageState, Placement, RestorePlace,
-    TokenScope, TrashPart, TreePage,
+    ApiErrorCode, DuplicatedPage, Page, PageId, PageNode, PageState, PageTree, Placement,
+    RestorePlace, TokenScope, TrashPart, TreeItem, TreePage,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 
+use crate::mcp::Assistant;
 use crate::support::{Answer, App};
 
 struct Stage {
@@ -118,6 +119,51 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let tree: TreePage = stage.get(owner, "/tree").await?.json()?;
     let ids: Vec<PageId> = tree.pages.iter().map(|page| page.id).collect();
     assert!(ids.contains(&copied.id) && !ids.contains(&page), "{ids:?}");
+    stage.db.close().await
+}
+
+/// The tree of a space for a browser, and the same for a model, which gets it as a text.
+#[tokio::test]
+async fn the_tree_of_a_space_is_a_list_and_for_a_model_a_text() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, pages) = (&stage.world.a, &stage.pages);
+    let query = format!("?space_id={}&depth=2&limit=2", pages.team.id.0);
+    let tree = stage.get(&a.owner, &format!("/page-tree{query}")).await?;
+    let tree: PageTree = tree.json()?;
+    let ids: Vec<_> = tree.items.iter().map(TreeItem::id).collect();
+    let expected = [pages.team.id.into(), pages.root.into()];
+    assert_eq!((ids.as_slice(), tree.next), (expected.as_slice(), None));
+
+    let token = a.api_token(&stage.db, &a.owner, TokenScope::Read).await?;
+    let assistant = Assistant::new(&App::for_ai_clients(&stage.db), token);
+    let ask = async |asked| {
+        let told = assistant.call_through(Some("run_read_tool"), "get_page_tree", asked);
+        told.await?.done()
+    };
+    let (team, root, child) = (pages.team.id.0, pages.root.0, pages.child.0);
+    // There was room for one of the two pages below `Plan`, so there is none of them.
+    let told = ask(json!({ "space_id": team, "limit": 2 })).await?;
+    let text = format!("General [space {team}]\n  Plan [{root}] +2");
+    assert_eq!(told, json!({ "tree": text, "next": null }));
+    // Alone it is a list that is too long, and goes on behind what is shown.
+    let told = ask(json!({ "page_ids": [root], "limit": 1 })).await?;
+    let text = format!("Plan [{root}] first 1 of 2\n  Budget [{child}]");
+    assert_eq!(told["tree"], text);
+    let told = ask(json!({ "after": told["next"], "limit": 1 })).await?;
+    let text = format!("  Notes for Gus [{}]", pages.extended.0);
+    assert_eq!(told, json!({ "tree": text, "next": null }));
+
+    let nowhere = format!("/page-tree?after=below_{}_a0", PageId::generate().0);
+    let refused = stage.get(&a.owner, &nowhere).await?;
+    assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+    assert_eq!(refused.error()?.field.as_deref(), Some("after"));
+    let both = format!(
+        "/page-tree?space_id={}&page_ids={}",
+        pages.team.id.0, pages.root.0
+    );
+    let refused = stage.get(&a.owner, &both).await?;
+    assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+    assert_eq!(refused.error()?.field.as_deref(), Some("space_id"));
     stage.db.close().await
 }
 

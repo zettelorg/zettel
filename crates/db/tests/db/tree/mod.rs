@@ -1,5 +1,6 @@
 //! The order and the structure of pages.
 
+mod crawl;
 mod create;
 mod deadlock;
 mod duplicate;
@@ -7,6 +8,8 @@ mod edit;
 mod fixtures;
 mod model;
 mod moves;
+mod outline;
+mod page_tree;
 mod positions;
 mod purge;
 mod random;

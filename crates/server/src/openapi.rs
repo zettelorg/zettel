@@ -41,6 +41,8 @@ use crate::router::documented;
             zettel_api::ImportItemFilter,
             zettel_api::CompareWith,
             zettel_api::PublicConsent,
+            zettel_api::TreeDepth,
+            zettel_api::TreeLimit,
             // In the path of what a visitor asks for.
             zettel_api::PublicLinkSecret,
             // The values of `kind` on a text in a document.

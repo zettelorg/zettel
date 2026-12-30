@@ -40,6 +40,20 @@ impl Api<'_> {
         self.ask(call, by, None).await
     }
 
+    /// The same as a value, for this crate. Not for the text of a page or a list, which can be long, unless the route says how
+    /// long that can be, as the one for the tree does.
+    pub(crate) async fn get<T: DeserializeOwned>(
+        &self,
+        call: &Call,
+        by: &ToolCall,
+    ) -> Result<T, Failure> {
+        let (_, json) = self.bytes(call, by, None).await?;
+        serde_json::from_slice(&json).map_err(|error| {
+            tracing::error!(%error, "a route does not answer with its type");
+            Failure::internal()
+        })
+    }
+
     /// The same for one that changes something. The change is made once, however often it has to be sent: see
     /// `repeat.rs`.
     pub(crate) async fn change(&self, call: &Call, by: &ToolCall) -> Result<Reply, Failure> {
@@ -73,6 +87,19 @@ impl Api<'_> {
         by: &ToolCall,
         key: Option<&HeaderValue>,
     ) -> Result<Reply, Failure> {
+        let (status, json) = self.bytes(call, by, key).await?;
+        if status == StatusCode::NO_CONTENT {
+            return Ok(Reply::done());
+        }
+        Reply::read(&json).ok_or_else(|| not_ours(status))
+    }
+
+    async fn bytes(
+        &self,
+        call: &Call,
+        by: &ToolCall,
+        key: Option<&HeaderValue>,
+    ) -> Result<(StatusCode, Bytes), Failure> {
         let request = self.request(call, by, key).map_err(|error| {
             tracing::error!(%error, "a tool made a request that is none");
             Failure::internal()
@@ -125,17 +152,14 @@ impl Api<'_> {
 /// Where the connection comes from.
 type Address = axum::extract::ConnectInfo<std::net::SocketAddr>;
 
-async fn read(answer: Response) -> Result<Reply, Failure> {
+async fn read(answer: Response) -> Result<(StatusCode, Bytes), Failure> {
     let (parts, body) = answer.into_parts();
     let body = to_bytes(body, ANSWER_LIMIT).await.map_err(|error| {
         tracing::error!(%error, "the answer of a route cannot be read");
         Failure::internal()
     })?;
-    if parts.status == StatusCode::NO_CONTENT {
-        return Ok(Reply::done());
-    }
     if parts.status.is_success() {
-        return Reply::read(&body).ok_or_else(|| not_ours(parts.status));
+        return Ok((parts.status, body));
     }
     let failure = serde_json::from_slice(&body).ok();
     let failure = failure.and_then(Failure::from_api);

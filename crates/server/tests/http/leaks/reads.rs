@@ -18,6 +18,7 @@ use super::complete::complete;
 use super::inbox;
 use super::known::{Known, has_secret, ids_in, marks};
 use super::links;
+use super::page_tree;
 use super::people::{Caller, Stage};
 use super::rows;
 use super::said::{self, Thread};
@@ -44,6 +45,8 @@ pub(super) struct Tally {
 struct Question {
     /// What decides who may know of what is asked about, if it is about one thing.
     about: Option<Uuid>,
+    /// Which parameter of the query says that, if one does: each refuses in words of its own.
+    named_in: &'static str,
     uri: String,
     body: Value,
 }
@@ -354,17 +357,33 @@ impl Reading<'_> {
 
     /// The first one is about an id that nothing has, if there are any about one.
     fn questions(&self, operation: &Operation) -> Result<Vec<Question>> {
-        let (queries, bodies) = (self.queries(operation)?, self.bodies(operation)?);
+        let bodies = self.bodies(operation)?;
+        let queries = if page_tree::is_asked(operation) {
+            page_tree::queries(self.truth)
+        } else {
+            let plain = |text| page_tree::Query {
+                about: None,
+                named_in: "nothing",
+                text,
+            };
+            self.queries(operation)?.into_iter().map(plain).collect()
+        };
         let databases = &self.truth.databases;
         let mut questions = Vec::new();
         for (id, address) in self.addresses(operation)?.into_iter().rev() {
             for query in &queries {
+                let page_tree::Query {
+                    about,
+                    named_in,
+                    text,
+                } = query;
                 let asked = bodies.iter().rev().filter(|(_, body)| {
-                    databases.asks(id, query) && databases.asks(id, &body.to_string())
+                    databases.asks(id, text) && databases.asks(id, &body.to_string())
                 });
                 questions.extend(asked.map(|(named, body)| Question {
-                    about: id.or(*named),
-                    uri: format!("{address}{query}"),
+                    about: id.or(*named).or(*about),
+                    named_in,
+                    uri: format!("{address}{text}"),
                     body: body.clone(),
                 }));
             }
@@ -373,9 +392,14 @@ impl Reading<'_> {
     }
 
     async fn read(&mut self, operation: &Operation) -> Result<()> {
-        let mut nothing_there = None;
+        let mut nothing_there = BTreeMap::new();
         for question in self.questions(operation)? {
-            let Question { about, uri, body } = &question;
+            let Question {
+                about,
+                named_in,
+                uri,
+                body,
+            } = &question;
             let answer = self.ask(operation, &question).await;
             let answer =
                 answer.with_context(|| format!("{} read {uri} {body}", self.caller.name))?;
@@ -388,7 +412,9 @@ impl Reading<'_> {
             let Some(id) = *about else {
                 continue;
             };
-            let nothing = nothing_there.get_or_insert_with(|| answer.clone());
+            let nothing = nothing_there
+                .entry(*named_in)
+                .or_insert_with(|| answer.clone());
             if self.truth.hides(self.workspace, self.caller, id) {
                 ensure!(
                     (answer.status, &answer.body) == (nothing.status, &nothing.body),
@@ -531,6 +557,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/files",
         "/pages/{page_id}/link-previews",
         "/notifications",
+        "/page-tree",
         "/pages/{page_id}/markdown",
         "/pages/{page_id}/properties",
         "/pages/{page_id}/recovery",

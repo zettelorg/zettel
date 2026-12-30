@@ -17,6 +17,18 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::OK,
         },
         Case {
+            op: "GET /api/workspaces/{workspace_id}/page-tree",
+            path: in_workspace,
+            // Behind a place before all others is the database below the page.
+            query: |w| {
+                let page = w.pages.extended.0;
+                format!("?page_ids={page}&depth=1&limit=10&after=below_{page}_00")
+            },
+            body: no_body,
+            caller: Caller::Guest,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "GET /api/workspaces/{workspace_id}/pages",
             path: in_workspace,
             query: |w| format!("?ids={}", w.pages.extended.0),
