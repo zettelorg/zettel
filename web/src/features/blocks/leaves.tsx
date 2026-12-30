@@ -92,7 +92,7 @@ export function FileLeaf({ content, sources }: LeafProps<"file">) {
   return (
     <a href={address} download={content.name} className="rb-file">
       <Icon icon={FileIcon} className="text-ink-muted" />
-      <bdi className="rb-file-name">{content.name}</bdi>
+      <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
     </a>
   );
 }
@@ -142,7 +142,7 @@ export function UnknownLeaf({ content }: LeafProps<"unsupported">) {
   const named = "name" in content ? ` (${content.name})` : "";
   return (
     <div className="rb-unknown">
-      <span className="rb-unknown-note">
+      <span className="block text-xs text-ink-muted">
         A block that this version of Zettel cannot show{named}. Its text:
       </span>
       {content.text}

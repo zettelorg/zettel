@@ -143,18 +143,19 @@
   }
 
   .rb-code > pre {
-    margin: 0;
     padding: 0.5rem 0.875rem 0.875rem;
     font-family: var(--font-code);
     font-size: 0.8438rem;
     line-height: 1.6;
     tab-size: 4;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 
-  .rb-code > pre[data-scrolls] {
-    white-space: pre;
+  /* Paper does not scroll: there every line is broken, so that it is whole. */
+  @media screen {
+    .rb-code > pre[data-scrolls] {
+      white-space: pre;
+    }
   }
 
   /* In the place of what is on its way: as high as a small diagram, and as an HTML block with its
@@ -172,7 +173,6 @@
   .rb-figure {
     min-inline-size: 3rem;
     max-inline-size: 100%;
-    margin: 0;
   }
 
   .rb-figure[data-align="center"] {
@@ -184,9 +184,6 @@
   }
 
   .rb-picture {
-    display: block;
-    max-inline-size: 100%;
-    block-size: auto;
     border-radius: var(--radius-md);
     background: var(--sunken);
   }
@@ -221,14 +218,6 @@
 
   .rb-file[data-missing] {
     color: var(--ink-muted);
-  }
-
-  .rb-file-name {
-    min-inline-size: 0;
-    overflow: hidden;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* A table scrolls sideways in its own box: the page itself never does. */
@@ -286,11 +275,5 @@
     flex: 1;
     min-inline-size: 0;
     white-space: pre-wrap;
-  }
-
-  .rb-unknown-note {
-    display: block;
-    color: var(--ink-muted);
-    font-size: 0.75rem;
   }
 }

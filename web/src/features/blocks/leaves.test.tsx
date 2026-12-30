@@ -1,5 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import type { BlockContent } from "@/api/types";
 import { testId } from "@/test/ids";
@@ -25,6 +25,27 @@ describe("how code and pictures look to a reader", () => {
     expect(screen.getAllByRole("button")).toEqual([
       within(long ?? container).getByRole("button", { name: "Code. The arrow keys scroll it." }),
     ]);
+  });
+
+  it("leaves up and down to the page while the keyboard is on code, which scrolls only sideways", () => {
+    const { container } = show([
+      of({ type: "code", language: null, long_lines: "scroll", text: "long" }),
+    ]);
+    const stop = screen.getByRole("button", { name: "Code. The arrow keys scroll it." });
+    const scrollBy = vi.fn();
+    const area = container.querySelector("pre");
+    if (!area) throw new Error("There is no code");
+    Object.assign(area, { scrollBy });
+    for (const key of ["ArrowDown", "ArrowUp", "PageDown", "PageUp"]) {
+      expect(fireEvent.keyDown(stop, { key })).toBe(true);
+    }
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(stop, { key: "ArrowRight" })).toBe(false);
+    expect(scrollBy).toHaveBeenCalledWith({ left: 48, top: 0 });
+    // Something that is higher than its place takes them.
+    Object.defineProperty(area, "scrollHeight", { value: 100 });
+    expect(fireEvent.keyDown(stop, { key: "ArrowDown" })).toBe(false);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 0, top: 48 });
   });
 
   it("puts a picture where its block says", () => {

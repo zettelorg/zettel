@@ -85,6 +85,9 @@ test("long lines of code scroll until somebody wraps them, for everybody who rea
     .poll(() => theirs.evaluate<number>(`document.querySelector("main pre").scrollLeft`))
     .toBeGreaterThan(0);
   await expectAccessible(theirs);
+  // Paper does not scroll, so nothing of the code may be beside its block there.
+  await theirs.emulateMedia({ media: "print" });
+  expect(await isCut(theirs)).toBe(false);
 });
 
 test("a picture is put to the left, in the middle or to the right, and is pulled at its free side", async ({
@@ -96,10 +99,11 @@ test("a picture is put to the left, in the middle or to the right, and is pulled
   await expect(picture).toBeVisible();
   const room = block.locator(".blk-figure-room");
   const handle = block.getByRole("slider", { name: "Width" });
-  const choose = async (name: string) => {
+  // The picture goes from under the pointer, and its buttons with it. So the block says where it is.
+  const choose = async (name: string, align: string) => {
     await picture.hover();
     await block.getByRole("button", { name }).click();
-    await expect(block.getByRole("button", { name, pressed: true })).toBeVisible();
+    await expect(block).toHaveAttribute("data-align", align);
   };
 
   // Half as wide as the text, so that every place is another one.
@@ -111,13 +115,13 @@ test("a picture is put to the left, in the middle or to the right, and is pulled
   const left = await gaps(picture, room);
   expect(left.before).toBeLessThan(1);
 
-  await choose("Centre");
+  await choose("Centre", "center");
   const middle = await gaps(picture, room);
   expect(Math.abs(middle.before - middle.after)).toBeLessThan(2);
   expect(middle.before).toBeGreaterThan(20);
   await expectAccessible(page);
 
-  await choose("Right");
+  await choose("Right", "end");
   const right = await gaps(picture, room);
   expect(right.after).toBeLessThan(1);
   expect(right.before).toBeGreaterThan(40);

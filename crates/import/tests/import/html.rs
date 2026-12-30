@@ -314,6 +314,8 @@ fn an_image_stands_on_the_side_that_was_chosen_for_it() -> Result<()> {
             "image image-style-block-align-right",
             Some(ImageAlign::Right),
         ),
+        ("image image-style-align-left", Some(ImageAlign::Left)),
+        ("image image-style-align-right", Some(ImageAlign::Right)),
         ("image image-style-side", Some(ImageAlign::Right)),
     ] {
         let of_figure = format!("<figure class=\"{class}\"><img src=\"Home_photo.png\"></figure>");
