@@ -101,6 +101,27 @@ describe("changing an account", () => {
     await waitFor(() => expect(within(enabledRow).queryByText("Disabled")).not.toBeInTheDocument());
   });
 
+  it("says before enabling one that the provider let go that this counts more than its word", async () => {
+    const user = userEvent.setup();
+    const at = daysFromNow(-1);
+    const { change } = serve();
+    change([
+      ana,
+      { ...cy, account: { status: "disabled", by: "provider", at } },
+      { ...dee, account: { status: "disabled", by: "admin", at } },
+    ]);
+    renderApp(path);
+
+    await act(user, "Cy", "Enable account…");
+    const dialog = await screen.findByRole("alertdialog", { name: "Enable the account of Cy?" });
+    expect(dialog).toHaveTextContent(/The sign-in provider had let them go\. What you say counts/);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await act(user, "Dee", "Enable account…");
+    const other = await screen.findByRole("alertdialog", { name: "Enable the account of Dee?" });
+    expect(other).not.toHaveTextContent(/sign-in provider/);
+  });
+
   it("offers a reset link once an account is enabled, until something else is asked", async () => {
     const user = userEvent.setup();
     const enabled = { ...cy, account: { status: "enabled" } } as const;

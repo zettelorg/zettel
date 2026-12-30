@@ -215,19 +215,22 @@ somebody signs in, and a deactivated person keeps API tokens and sessions that b
 **What Zettel does when it is not certain.** authentik gives the same answer for somebody who was deactivated, for a token that is too old, for one that was used
 before, and while the grant type _Refresh Token_ is missing at its provider. So Zettel disables nobody because of one such answer:
 
-- It asks about others, and a minute later about the same person once more. In between, authentik has to know somebody else who had signed in before that person did, and if
-  the person's token was older than an hour, by one that was at least as old. So if it refuses everybody, nothing happens to anybody, however long that lasts, and it never
-  counts against somebody what happens to the others.
-- **For whoever signed in longest ago nobody can tell,** nor for the only one who is connected, so nothing happens to them. After you have deactivated somebody, look at the
-  page above: if they are on its list, disable their account by hand. Connect your own account as well (section 3), so that there is somebody
-  else.
+- It asks about the same person once more, a minute later. In between, one of two things has to show that it is about them:
+  - **authentik has said that a session of theirs is over,** and had still taken their token within the hour before. It ends every session of somebody whom you deactivate or
+    delete, and says so at the _Logout URI_ (section 1). It says the same when they sign out, but then it goes on taking the token.
+  - **authentik still knows somebody else** who had signed in before that person did. If the person's token was older than an hour, it has to take one that was at least as old.
+- So if it refuses everybody, nothing happens to anybody, however long that lasts, and it never counts against somebody what happens to the others.
+- **For some nobody can tell,** and nothing happens to them: whoever has no session at authentik any more, if nobody else had signed in before them. After you have
+  deactivated somebody, look at the page above. If they are on its list, disable their account by hand.
 - When you set authentik's provider up anew, everybody has to sign in once more before they can be asked about. Nothing happens to them until then.
 - If authentik is away, or answers with something else, nothing happens. Zettel asks less and less often, up to once a minute, and the page above says why.
-- If Zettel was stopped in the middle of a question, was off for more than an hour, or runs on a restored backup, it may not find out. Then it leaves the
-  person alone, and lists them on that page until they sign in again. **Look at that list after such a thing,** and disable by hand who is gone.
+- If Zettel was stopped in the middle of a question, was off for more than two minutes, or runs on a database that was put back, a refusal may be about a token that was used already. Then it
+  leaves the person alone, and lists them on that page until they sign in again. **Look at that list after such a thing,** and disable by hand who is gone.
+  [backup.md](backup.md#people-who-are-gone) says more.
 - **The last server admin keeps their account,** and only loses the sessions that began at authentik. So a mistake there never locks everybody out.
 - Should an account be disabled by mistake all the same, nothing of it is lost. Zettel goes on asking, and enables it as soon as authentik knows the person again, without
-  anybody doing anything. If authentik has lost only the token, as after a backup of authentik was put back, the person signs in there once.
+  anybody doing anything. If authentik has lost only the token, the person signs in there once. That is so when a backup of authentik was put back, and when somebody deletes
+  the token in authentik, as people can do themselves. Changing a password there or signing out everywhere ends no token.
 
 **Not tried with authentik itself:** how it handles refresh tokens was read in the source of authentik 2026.11.1, and Zettel is tested with a provider that does the same.
 

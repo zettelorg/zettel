@@ -584,7 +584,7 @@ token with each sign-in, and the server asks with it again every few minutes: wh
 disabled, with all sessions and API tokens. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says what that takes at the provider, and what happens if
 it does not answer. Add it only if your provider knows that scope and lets this server have it: some refuse every sign-in that asks for one they do not know. It has to give a
 token that outlives the session there, for a day at least, and it must not end what came of a sign-in after a fixed time, however often it is renewed (in Keycloak: no maximum
-for offline sessions). Otherwise nobody can be asked about after that time until they sign in again, and Zettel may take somebody for gone. If the provider says which scopes it granted, `offline_access` has to be among them. A provider that gives none changes nothing, and **Server admin → Single sign-on** says so.
+for offline sessions). Signing out there must not end it either: that is what `offline_access` means. Otherwise nobody can be asked about after that time until they sign in again, and Zettel may take somebody for gone. If the provider says which scopes it granted, `offline_access` has to be among them. A provider that gives none changes nothing, and **Server admin → Single sign-on** says so.
 
 ```console
 ZETTEL_OIDC_SCOPES=profile email

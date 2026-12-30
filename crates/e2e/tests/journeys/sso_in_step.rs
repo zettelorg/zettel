@@ -41,10 +41,11 @@ async fn signs_in(stage: &Stage, provider: &Provider, name: &str) -> Result<Memb
 /// Six minutes pass for whoever is asked about.
 async fn six_minutes_later(db: &TestDb) -> Result<()> {
     let sql = "UPDATE sso_refresh_tokens
-                  SET signed_in_at = signed_in_at - interval '6 minutes',
+                  SET signed_in_at = signed_in_at - interval '6 minutes', began_at = began_at - interval '6 minutes',
                       given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
                       asked_at = asked_at - interval '6 minutes', refused_at = refused_at - interval '6 minutes',
                           last_refused_at = last_refused_at - interval '6 minutes',
+                          logged_out_at = logged_out_at - interval '6 minutes',
                       next_at = next_at - interval '6 minutes'";
     db.run(sql, &[]).await?;
     Ok(())
@@ -71,8 +72,10 @@ async fn whoever_leaves_or_is_deactivated_loses_what_they_have_open() -> Result<
         group_id: stage.world.a.group,
     };
     owner.share(bread, bakers, AccessLevel::Edit).await?;
-    // He came first, so he can show that a refusal of hers is about her.
+    // He came long before her, so he can show that a refusal of hers is about her.
     let sam = signs_in(&stage, &provider, "sam").await?;
+    let long_ago = "UPDATE sso_refresh_tokens SET signed_in_at = signed_in_at - interval '1 hour'";
+    stage.db.run(long_ago, &[]).await?;
     let cleo = signs_in(&stage, &provider, "cleo").await?;
     let events = cleo.listen().await?;
     let mut for_bakers = cleo.open_page(bread, 1).await?;

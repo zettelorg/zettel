@@ -1,6 +1,7 @@
 //! Who signed in, as the provider sees it.
 
 use std::fmt;
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -103,6 +104,9 @@ pub struct Profile {
 pub struct Person {
     pub subject: Subject,
     pub session: Option<ProviderSession>,
+    /// When they logged in at the provider (`auth_time`). `None` if it does not say, or not in a way that can be read:
+    /// where it has to be proven, [`crate::SignIn::is_fresh`] does that.
+    pub logged_in_at: Option<SystemTime>,
     pub profile: Profile,
 }
 
@@ -276,6 +280,7 @@ mod tests {
         let person = |value: &Value| Person {
             subject: Subject::required(&claims(value)).unwrap(),
             session: None,
+            logged_in_at: None,
             profile: Profile::read(&claims(value)),
         };
         let thin = person(&json!({"sub": "u1", "name": "Ana"}));
@@ -312,6 +317,7 @@ mod tests {
         let person = Person {
             subject: Subject::required(&it).unwrap(),
             session: ProviderSession::optional(&it).unwrap(),
+            logged_in_at: None,
             profile: Profile::read(&it),
         };
         let text = format!(

@@ -52,6 +52,7 @@ impl Newcomer {
                 Groups::Of(names) => names,
                 Groups::Missing | Groups::Malformed => &[],
             },
+            logged_in_at: self.person.logged_in_at,
             refresh: self.refresh.as_ref(),
         }
     }

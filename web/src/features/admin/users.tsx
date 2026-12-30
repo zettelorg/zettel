@@ -61,7 +61,12 @@ function AllUsers() {
   };
 
   const start = (user: AdminUser, wanted: UserChange) => {
-    const target = { name: user.display_name, whose: whose(user), role: user.instance_role };
+    const target = {
+      name: user.display_name,
+      whose: whose(user),
+      role: user.instance_role,
+      account: user.account,
+    };
     ask({ kind: "change", user, change: wanted, question: changes[wanted].ask(target) });
   };
 

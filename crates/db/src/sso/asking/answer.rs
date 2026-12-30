@@ -28,7 +28,8 @@ impl Db {
     /// # Errors
     ///
     /// Fails if a query fails. Try again then: the token that came with this answer is the only one that is good for
-    /// the next time.
+    /// the next time. If somebody has asked with the older one since, it may have ended this one too, and that is
+    /// written down.
     pub async fn still_there(
         &self,
         asking: &Asking,
@@ -52,8 +53,8 @@ impl Db {
                 SET id = $4, sealed = coalesce($5, sealed),
                     given_at = CASE WHEN $5::bytea IS NULL THEN given_at ELSE now() END,
                     accepted_at = now(), accepted_age = greatest(accepted_age, now() - given_at), asked_at = NULL,
-                    maybe_used = FALSE, refused_at = NULL, last_refused_at = NULL, next_at = NULL,
-                    kept_in = 'sso_refresh_tokens'::regclass::oid::bigint
+                    maybe_used = question IS DISTINCT FROM $6, refused_at = NULL, last_refused_at = NULL,
+                    logged_out_at = NULL, next_at = NULL
               WHERE issuer = $1 AND subject = $2 AND id = $3",
         )
         .bind(&asking.issuer)
@@ -61,6 +62,7 @@ impl Db {
         .bind(asking.id)
         .bind(Uuid::now_v7())
         .bind(person.refresh.map(SealedRefreshToken::as_bytes))
+        .bind(asking.question)
         .execute(tx.conn())
         .await?;
         let is_in_time = stored.rows_affected() == 1;
@@ -92,11 +94,12 @@ impl Db {
     pub async fn was_not_asked(&self, asking: &Asking) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE sso_refresh_tokens SET asked_at = NULL, refused_at = NULL, last_refused_at = NULL, next_at = now() + interval '1 minute'
-              WHERE issuer = $1 AND subject = $2 AND id = $3",
+              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
         .bind(asking.id)
+        .bind(asking.question)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -113,11 +116,12 @@ impl Db {
             "UPDATE sso_refresh_tokens
                 SET asked_at = NULL, refused_at = NULL, last_refused_at = NULL, maybe_used = TRUE,
                     next_at = now() + CASE WHEN maybe_used THEN interval '1 minute' ELSE interval '5 seconds' END
-              WHERE issuer = $1 AND subject = $2 AND id = $3 AND asked_at IS NOT NULL",
+              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4 AND asked_at IS NOT NULL",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
         .bind(asking.id)
+        .bind(asking.question)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -138,7 +142,7 @@ impl Db {
             "UPDATE sso_refresh_tokens
                 SET id = $4, sealed = coalesce($5, sealed),
                     given_at = CASE WHEN $5::bytea IS NULL THEN given_at ELSE now() END,
-                    asked_at = NULL, refused_at = NULL, last_refused_at = NULL, maybe_used = $5::bytea IS NULL,
+                    asked_at = NULL, refused_at = NULL, last_refused_at = NULL, maybe_used = $5::bytea IS NULL OR question IS DISTINCT FROM $6,
                     next_at = now() + interval '5 minutes'
               WHERE issuer = $1 AND subject = $2 AND id = $3",
         )
@@ -147,26 +151,28 @@ impl Db {
         .bind(asking.id)
         .bind(Uuid::now_v7())
         .bind(next.map(SealedRefreshToken::as_bytes))
+        .bind(asking.question)
         .execute(&self.pool)
         .await?;
         Ok(())
     }
 
     /// Gives a token up that is good for nothing, such as one that does not open. Nothing happens to the person, and
-    /// their next sign-in brings another one.
+    /// their next sign-in brings another one. `false` if it is not there any more, or somebody has asked with it since.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn give_token_up(&self, asking: &Asking) -> Result<(), DbError> {
-        sqlx::query(
-            "DELETE FROM sso_refresh_tokens WHERE issuer = $1 AND subject = $2 AND id = $3",
+    pub async fn give_token_up(&self, asking: &Asking) -> Result<bool, DbError> {
+        let gone = sqlx::query(
+            "DELETE FROM sso_refresh_tokens WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
         .bind(asking.id)
+        .bind(asking.question)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(gone.rows_affected() == 1)
     }
 }

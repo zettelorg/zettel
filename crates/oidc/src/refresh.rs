@@ -115,6 +115,7 @@ impl Kind for RenewedIdToken<'_> {
         Ok(Person {
             subject,
             session: ProviderSession::optional(claims)?,
+            logged_in_at: crate::id_token::said_login(claims),
             profile: Profile::read(claims),
         })
     }

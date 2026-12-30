@@ -5,12 +5,12 @@ use std::time::Duration;
 use uuid::Uuid;
 use zettel_api::UserId;
 
-use super::{Asking, Doubt, LEASE, OFTEN, SELDOM, SealedRefreshToken, YOUNG};
+use super::{Asking, LEASE, OFTEN, SELDOM, SealedRefreshToken, YOUNG};
 use crate::{Db, DbError};
 
 /// How long after the first refusal somebody is asked about again. A provider that is being changed or started anew may
 /// refuse for a moment what it takes in the next.
-const AGAIN: Duration = Duration::from_secs(60);
+pub(super) const AGAIN: Duration = Duration::from_secs(60);
 
 /// How long after a refusal it can still be shown to be about the person. After that it takes another one, and all of it
 /// begins anew. Longer than [`AGAIN`] and what comes between.
@@ -23,25 +23,21 @@ struct DueRow {
     user_id: Uuid,
     id: Uuid,
     sealed: Vec<u8>,
+    question: Uuid,
     maybe_used: bool,
-    is_from_a_backup: bool,
     is_proven: bool,
 }
 
 impl From<DueRow> for Asking {
     fn from(row: DueRow) -> Self {
-        let doubt = match (row.maybe_used, row.is_from_a_backup) {
-            (true, _) => Some(Doubt::MaybeUsed),
-            (false, true) => Some(Doubt::FromABackup),
-            (false, false) => None,
-        };
         Self {
             issuer: row.issuer,
             subject: row.subject,
             user: UserId(row.user_id),
             id: row.id,
             token: SealedRefreshToken(row.sealed),
-            doubt,
+            question: row.question,
+            is_doubtful: row.maybe_used,
             is_proven: row.is_proven,
         }
     }
@@ -58,15 +54,16 @@ impl Db {
         // `known`: everybody at the provider `$1` who can be asked about, with how old a refused token was when it was refused last. `tried`: whoever
         // was refused a moment ago, unless they are suspended already. `shown`: those of them whose refusal is not about
         // everybody, because somebody was accepted since who could show that (`could_show`). `proven`: who is to be
-        // asked about once more, and then a refusal counts. As long as somebody is tried and nothing is shown, whoever
+        // asked about once more, and then a refusal counts, because of that or because the provider has said that a
+        // session of theirs is over. As long as somebody is tried and nothing is shown, whoever
         // could show it is `due`. The module says why it is all of this and nothing more.
         //
         // The last part looks at `asked_at` once more: another server may have been faster, and Postgres then looks at
         // the row as it is now, but not at what was made of it.
         let row: Option<DueRow> = sqlx::query_as(
             "WITH known AS MATERIALIZED (
-       SELECT t.issuer, t.subject, t.signed_in_at, t.given_at, t.accepted_at, t.accepted_age, t.refused_at,
-              t.last_refused_at, t.next_at, u.disabled_by_provider AS is_suspended,
+       SELECT t.issuer, t.subject, t.signed_in_at, t.began_at, t.given_at, t.accepted_at, t.accepted_age, t.refused_at,
+              t.last_refused_at, t.logged_out_at, t.next_at, u.disabled_by_provider AS is_suspended,
               t.last_refused_at - t.given_at AS refused_age, u.id AS user_id,
               EXISTS (SELECT 1 FROM sessions s
                        WHERE s.user_id = u.id AND s.expires_at > now()
@@ -84,13 +81,14 @@ impl Db {
               coalesce(w.accepted_at > t.last_refused_at
                        AND (t.refused_age <= $2 OR w.accepted_age >= t.refused_age), FALSE) AS has_shown
          FROM tried t JOIN known w
-           ON w.refused_at IS NULL AND w.signed_in_at < t.signed_in_at
+           ON w.refused_at IS NULL AND w.signed_in_at < t.began_at
           AND (t.refused_age <= $2 OR greatest(w.accepted_age, now() - w.given_at) >= t.refused_age)
      ), shown AS MATERIALIZED (
        SELECT subject FROM could_show WHERE has_shown
      ), proven AS MATERIALIZED (
        SELECT subject FROM tried
-        WHERE last_refused_at <= now() - $6 AND subject IN (SELECT subject FROM shown)
+        WHERE last_refused_at <= now() - $6
+          AND (subject IN (SELECT subject FROM shown) OR logged_out_at > now() - $7)
      ), asked_for AS MATERIALIZED (
        SELECT witness FROM could_show WHERE subject NOT IN (SELECT subject FROM shown)
      ), due AS MATERIALIZED (
@@ -107,10 +105,9 @@ impl Db {
         WHERE d.due_at <= now() AND (t.asked_at IS NULL OR t.asked_at < now() - $5)
         ORDER BY d.due_at, d.given_at, d.subject LIMIT 1 FOR UPDATE OF t SKIP LOCKED
      )
-     UPDATE sso_refresh_tokens t SET asked_at = now(), maybe_used = t.maybe_used OR n.was_given_up
+     UPDATE sso_refresh_tokens t SET asked_at = now(), question = gen_random_uuid(), maybe_used = t.maybe_used OR n.was_given_up
        FROM next n WHERE t.issuer = n.issuer AND t.subject = n.subject
-     RETURNING t.issuer, t.subject, n.user_id, t.id, t.sealed, t.maybe_used, n.is_proven,
-               t.kept_in <> 'sso_refresh_tokens'::regclass::oid::bigint AS is_from_a_backup",
+     RETURNING t.issuer, t.subject, n.user_id, t.id, t.sealed, t.question, t.maybe_used, n.is_proven",
         )
             .bind(issuer)
             .bind(YOUNG)

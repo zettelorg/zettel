@@ -80,6 +80,7 @@ describe("when a change at the provider counts", () => {
     expect(list).toHaveTextContent(/looked at when somebody signs in, and every few minutes/);
     expect(list).not.toHaveTextContent(/not before/);
     expect(list).toHaveTextContent(/is an admin no more within minutes/);
+    expect(list).toHaveTextContent(/cannot ask authentik about them, they stay one/);
     expect(list).toHaveTextContent(/removed only from the workspace joins again within minutes/);
   });
 
@@ -103,7 +104,7 @@ describe("when a change at the provider counts", () => {
     expect(leaving).toHaveTextContent(/Disable their account here too/);
   });
 
-  it("says that nobody can tell about the only one there is", async () => {
+  it("says of the only one there is what of anybody, for the provider tells of them itself", async () => {
     changesAt({
       count: "within_minutes",
       people: 1,
@@ -111,36 +112,9 @@ describe("when a change at the provider counts", () => {
       trouble: null,
       others: [],
     });
-    const leaving = within(await region("When somebody leaves")).getByRole("note");
-    expect(leaving).toHaveTextContent(/With only one person to ask about/);
-    expect(leaving).not.toHaveTextContent(/whoever is listed/);
-    expect(leaving).toHaveTextContent(/Disable their account here too/);
-  });
-
-  it("gives both reasons where there are both", async () => {
-    changesAt({
-      count: "within_minutes",
-      people: 1,
-      heard_at: daysFromNow(0),
-      trouble: null,
-      others: [unlinked(2, "Ben")],
-    });
-    const leaving = within(await region("When somebody leaves")).getByRole("note");
-    expect(leaving).toHaveTextContent(/whoever is listed under “Changes at authentik”/);
-    expect(leaving).toHaveTextContent(/With only one person to ask about/);
-  });
-
-  it("does not speak of only one person where there is none", async () => {
-    changesAt({
-      count: "within_minutes",
-      people: 0,
-      heard_at: null,
-      trouble: null,
-      others: [unlinked(2, "Ben")],
-    });
-    const leaving = within(await region("When somebody leaves")).getByRole("note");
-    expect(leaving).toHaveTextContent(/whoever is listed under “Changes at authentik”/);
-    expect(leaving).not.toHaveTextContent(/only one person/);
+    const leaving = await region("When somebody leaves");
+    expect(leaving).toHaveTextContent(/no session at authentik any more, if nobody else had/);
+    expect(within(leaving).queryByRole("note")).not.toBeInTheDocument();
   });
 
   it("lists whom nobody can ask about, and says where to look if that is everybody", async () => {

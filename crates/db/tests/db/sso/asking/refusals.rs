@@ -1,5 +1,7 @@
 //! When a refusal is about the person, and when it is not.
 
+use std::time::{Duration, SystemTime};
+
 use anyhow::Result;
 use zettel_db::sso::{Admit, Refused};
 
@@ -291,6 +293,27 @@ async fn whoever_signed_in_first_may_only_have_to_do_so_again() -> Result<()> {
     people.close().await
 }
 
+/// Such a provider may count from the login there. Cleo came here again within the same session, after Ben had signed in,
+/// so what she has is older than what he has.
+#[tokio::test]
+async fn a_second_sign_in_does_not_make_what_the_provider_gave_younger() -> Result<()> {
+    for (logged_in, is_let_go) in [("before him", false), ("after him", true)] {
+        let people = Watched::new(&["Cleo", "Ben"]).await?;
+        people.passes("1 hour").await?;
+        let mut claims = Claims::of("Cleo")?;
+        let ago = Duration::from_secs(if is_let_go { 5 } else { 5 * 60 * 60 });
+        claims.logged_in_at = Some(SystemTime::now() - ago);
+        claims.refresh = Some(token(1));
+        user(people.server.sign_in(&claims, Admit::Known, 1).await?)?;
+        people.passes("6 minutes").await?;
+        people.two_rounds(without("Cleo")).await?;
+        let is_out = people.suspended().await?.contains("Cleo");
+        assert_eq!(is_out, is_let_go, "she logged in {logged_in}");
+        people.close().await?;
+    }
+    Ok(())
+}
+
 /// With nobody else to ask about, nobody can tell a person who is gone from a provider that refuses everybody.
 #[tokio::test]
 async fn whoever_is_the_only_one_is_never_let_go() -> Result<()> {
@@ -302,24 +325,6 @@ async fn whoever_is_the_only_one_is_never_let_go() -> Result<()> {
         people.two_rounds(without("Cleo")).await?;
     }
     people.assert_enabled(&["Cleo"]).await?;
-    people.close().await
-}
-
-/// What a backup has in it may have been used since. A table that was restored is another one to Postgres.
-#[tokio::test]
-async fn a_token_from_a_backup_says_nothing_before_it_is_taken_once() -> Result<()> {
-    let people = Watched::new(&["Ben", "Cleo"]).await?;
-    let restored = "UPDATE sso_refresh_tokens SET kept_in = kept_in + 1";
-    people.server.test.run(restored, &[]).await?;
-    people.passes("6 minutes").await?;
-    let mut heard = people.round(without("Cleo")).await?;
-    heard.sort();
-    assert_eq!(heard, [known("Ben"), came("Cleo", Refused::GivenUp)]);
-    people.assert_enabled(&["Ben", "Cleo"]).await?;
-    // His next one was stored here.
-    people.passes("6 minutes").await?;
-    let heard = people.round(without("Ben")).await?;
-    assert_eq!(heard, [came("Ben", Refused::Open)]);
     people.close().await
 }
 

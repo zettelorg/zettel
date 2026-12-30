@@ -136,6 +136,7 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "public/ends.rs: Machine",
         "sso/asking/answer.rs: Machine",
         "sso/asking/turn_away.rs: Machine",
+        "sso/asking/watch.rs: Machine",
         "sso/attempts.rs: SigningIn",
         "sso/invites.rs: SigningIn",
         "sso/issuer.rs: Machine",

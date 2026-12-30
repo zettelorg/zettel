@@ -1,6 +1,7 @@
 //! Somebody at the provider, and the account they are connected to.
 
 use std::fmt;
+use std::time::SystemTime;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -27,6 +28,8 @@ pub struct ProviderPerson<'a> {
     /// Empty also when the provider says nothing about groups, or nothing that can be read: a claim
     /// that is missing never counts in somebody's favour.
     pub groups: &'a [String],
+    /// When they logged in there, if the provider says so. That may be long before they came here.
+    pub logged_in_at: Option<SystemTime>,
     /// For asking the provider about them again, if it gave something for that.
     pub refresh: Option<&'a SealedRefreshToken>,
 }

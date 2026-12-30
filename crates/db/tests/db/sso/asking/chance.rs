@@ -1,9 +1,11 @@
 //! Random people, answers and accidents, against a provider that is written down here in a few lines. Two things have to
-//! hold whatever happens: nobody is ever let go whom the provider had not deactivated, and whoever it did is let go
-//! once it is well, if there is somebody else who had signed in before them. Every other provider ends all that came of a
+//! hold whatever happens: nobody is ever let go whom the provider had not deactivated, but for a coincidence that nobody
+//! can tell from it (`has_it_both_ways`), and whoever it did is let go
+//! once it is well, if they had a session there or somebody else had signed in before them. Every other provider ends all that came of a
 //! sign-in after some days.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
 use zettel_api::{PasswordSignIn, UserChange};
@@ -67,11 +69,17 @@ struct Provider {
     /// Who was deactivated since they last signed in, also if they no longer are.
     lost_all: BTreeSet<&'static str>,
     made: u64,
+    /// Who has a session at the provider, and since when. It says when one is over. All that comes of it counts from there.
+    sessions: BTreeMap<&'static str, u64>,
+    /// When it last knew somebody, and when it last said that a session of theirs is over.
+    known_at: BTreeMap<&'static str, u64>,
+    said_at: BTreeMap<&'static str, u64>,
 }
 
 impl Provider {
     fn give(&mut self, name: &'static str, since: u64) -> SealedRefreshToken {
         self.made += 1;
+        self.known_at.insert(name, self.now);
         let token = format!("token {}", self.made).into_bytes();
         self.tokens.insert(token.clone(), (name, self.now, since));
         SealedRefreshToken::new(token)
@@ -97,7 +105,15 @@ impl Provider {
         self.now - given < TOO_OLD && !is_over
     }
 
-    fn deactivate(&mut self, name: &'static str) {
+    /// Whether it refuses somebody's token for a reason of its own in the very minutes in which they signed out. Then
+    /// nobody can tell, and they have to sign in once more.
+    fn has_it_both_ways(&self, name: &str) -> bool {
+        let said = self.said_at.get(name).copied();
+        let known = self.known_at.get(name).copied();
+        said.is_some_and(|said| Some(said) >= known && self.now - said <= 12 * MINUTE)
+    }
+
+    fn end_tokens(&mut self, name: &'static str) {
         self.deactivated.insert(name);
         self.lost_all.insert(name);
         self.tokens.retain(|_, (whose, ..)| *whose != name);
@@ -116,6 +132,8 @@ struct World {
     trusted: BTreeSet<&'static str>,
     /// How often somebody was let go.
     let_go: usize,
+    /// How often that was a mistake, because of what nobody can tell apart.
+    mistaken: usize,
 }
 
 impl World {
@@ -130,6 +148,9 @@ impl World {
                 deactivated: BTreeSet::new(),
                 lost_all: BTreeSet::new(),
                 made: 0,
+                sessions: BTreeMap::new(),
+                known_at: BTreeMap::new(),
+                said_at: BTreeMap::new(),
             },
             chance: Chance(seed),
             sign_ins: 0,
@@ -137,10 +158,12 @@ impl World {
             suspended: BTreeSet::new(),
             trusted: BTreeSet::new(),
             let_go: 0,
+            mistaken: 0,
         };
         for name in NAMES {
             world.sign_in_with(name, true).await?;
         }
+        world.people.db().watch_over_tokens().await?;
         Ok(world)
     }
 
@@ -161,9 +184,21 @@ impl World {
             return Ok(());
         }
         let mut claims = Claims::of(name)?;
+        let now = self.provider.now;
+        let since = *self.provider.sessions.entry(name).or_insert(now);
+        claims.logged_in_at = Some(SystemTime::now() - Duration::from_secs(now - since));
+        // Whoever comes when its time is over has to log in there once more.
+        if self
+            .provider
+            .grants_last
+            .is_some_and(|most| now - since >= most)
+        {
+            self.provider.sessions.insert(name, now);
+            claims.logged_in_at = Some(SystemTime::now());
+        }
         if has_token {
-            let now = self.provider.now;
-            claims.refresh = Some(self.provider.give(name, now));
+            let since = self.provider.sessions[name];
+            claims.refresh = Some(self.provider.give(name, since));
         }
         self.provider.lost_all.remove(name);
         self.trusted.remove(name);
@@ -174,6 +209,36 @@ impl World {
             .sign_in(&claims, Admit::Known, self.sign_ins);
         user(came.await?)?;
         Ok(())
+    }
+
+    async fn is_deactivated(&mut self, name: &'static str) -> Result<()> {
+        self.provider.end_tokens(name);
+        self.signs_out(name).await
+    }
+
+    /// Whoever has no session there any more signs out of nothing, and it says nothing.
+    async fn signs_out(&mut self, name: &'static str) -> Result<()> {
+        let is_away = self.provider.health == Health::Away;
+        if self.provider.sessions.remove(name).is_none()
+            || is_away
+            || self.people.is_gone(name).await?
+        {
+            return Ok(());
+        }
+        self.provider.said_at.insert(name, self.provider.now);
+        self.people.is_logged_out(name, Duration::ZERO).await
+    }
+
+    /// What it said about them once arrives again.
+    async fn is_told_again(&mut self, name: &'static str) -> Result<()> {
+        let Some(said) = self.provider.said_at.get(name) else {
+            return Ok(());
+        };
+        let ago = Duration::from_secs(self.provider.now - said);
+        if self.people.is_gone(name).await? {
+            return Ok(());
+        }
+        self.people.is_logged_out(name, ago).await
     }
 
     /// One question, whose answer now and then gets lost, or whose server dies before it is written down.
@@ -200,8 +265,40 @@ impl World {
         Ok(())
     }
 
+    /// Somebody keeps the tokens as they are now, or puts the ones back that were kept. A server is started on that, and
+    /// can tell by the time that has passed, or by the timeline.
+    async fn is_put_back(&mut self) -> Result<()> {
+        let db = &self.people.server.test;
+        if self.chance.below(2) == 0 {
+            db.run("DROP TABLE IF EXISTS kept", &[]).await?;
+            db.run("CREATE TABLE kept AS SELECT * FROM sso_refresh_tokens", &[])
+                .await?;
+            return Ok(());
+        }
+        db.run(
+            "CREATE TABLE IF NOT EXISTS kept AS SELECT * FROM sso_refresh_tokens",
+            &[],
+        )
+        .await?;
+        db.run("DELETE FROM sso_refresh_tokens", &[]).await?;
+        let put_back = "INSERT INTO sso_refresh_tokens SELECT k.* FROM kept k
+                          JOIN identities i ON i.issuer = k.issuer AND i.subject = k.subject";
+        db.run(put_back, &[]).await?;
+        db.run(
+            if self.chance.below(2) == 0 {
+                "UPDATE sso_watch SET seen_at = seen_at - interval '1 hour'"
+            } else {
+                "UPDATE sso_watch SET timeline = '00000000'"
+            },
+            &[],
+        )
+        .await?;
+        Ok(())
+    }
+
     /// A server asks about everybody whose turn it is.
     async fn round(&mut self) -> Result<()> {
+        self.people.db().watch_over_tokens().await?;
         for _ in 0..40 {
             let Some(asking) = self.people.next().await? else {
                 break;
@@ -217,8 +314,13 @@ impl World {
         for name in now.difference(&self.suspended) {
             let is_gone = self.provider.lost_all.contains(name.as_str())
                 && !self.trusted.contains(name.as_str());
-            assert!(is_gone, "{name} was let go, and was not deactivated");
+            let nobody_can_tell = self.provider.has_it_both_ways(name);
+            assert!(
+                is_gone || nobody_can_tell,
+                "{name} was let go, and was not deactivated"
+            );
             self.let_go += 1;
+            self.mistaken += usize::from(!is_gone);
         }
         self.suspended = now;
         Ok(())
@@ -248,16 +350,24 @@ impl World {
     async fn step(&mut self) -> Result<()> {
         let name = self.chance.one();
         match self.chance.below(20) {
-            0 | 15 => self.provider.deactivate(name),
+            0 | 15 => self.is_deactivated(name).await?,
             1..=2 => drop(self.provider.deactivated.remove(name)),
             3..=5 | 16..=17 => self.sign_in(name).await?,
             6 if self.chance.below(2) == 0 => self.provider.health = Health::RefusesEverybody,
             7 if self.chance.below(2) == 0 => self.provider.health = Health::Away,
             8..=9 | 12..=13 => self.provider.health = Health::Well,
             // It was set up anew.
-            10 if self.chance.below(3) == 0 => self.provider.tokens.clear(),
+            10 if self.chance.below(3) == 0 => {
+                self.provider.tokens.clear();
+                self.provider.sessions.clear();
+            }
             11 if self.chance.below(4) == 0 => self.people.delete(name).await?,
+            11 if self.chance.below(2) == 0 => self.is_put_back().await?,
             14 => self.is_enabled_by_an_admin(name).await?,
+            18 => self.signs_out(name).await?,
+            // The session has run out long ago, or what was said comes a second time.
+            19 if self.chance.below(2) == 0 => drop(self.provider.sessions.remove(name)),
+            19 => self.is_told_again(name).await?,
             _ => {}
         }
         // From a moment to days: the server may have been off meanwhile.
@@ -291,7 +401,19 @@ impl World {
         Ok(())
     }
 
-    /// The provider is well. Whoever is gone, and can be known to be, is let go, and so is the next one who goes.
+    async fn is_let_go(&mut self, name: &'static str) -> Result<()> {
+        self.a_day_goes_by().await?;
+        self.is_deactivated(name).await?;
+        for _ in 0..7 {
+            self.passes(AGAIN).await?;
+            self.round().await?;
+        }
+        let is_out = self.suspended.contains(name);
+        assert!(is_out, "{name} has gone, and stays in");
+        Ok(())
+    }
+
+    /// The provider is well. Whoever is gone, and can be known to be, is let go, and so is the next one who goes, within minutes.
     async fn is_well(&mut self) -> Result<()> {
         self.provider.health = Health::Well;
         self.accident_in = None;
@@ -301,7 +423,8 @@ impl World {
             let is_out = self.suspended.contains(name);
             assert!(is_out, "{name} is gone, and stays in");
         }
-        // Everybody who can signs in, one after another, with a token each.
+        // Everybody who can logs in there anew, one after another, and has a token.
+        self.provider.sessions.clear();
         let mut here = Vec::new();
         for name in NAMES {
             if !self.provider.deactivated.contains(name) && !self.people.is_gone(name).await? {
@@ -309,24 +432,22 @@ impl World {
                 here.push(name);
             }
         }
-        // Not the one who came first: nobody can find out about them.
-        let [_, .., next] = here[..] else {
-            return Ok(());
-        };
-        self.a_day_goes_by().await?;
-        self.provider.deactivate(next);
-        self.a_day_goes_by().await?;
-        assert!(
-            self.suspended.contains(next),
-            "{next} has gone, and stays in"
-        );
+        // Whoever came first has a session there, which ends. So nobody else is needed for them.
+        if let Some(first) = here.first().copied() {
+            self.is_let_go(first).await?;
+        }
+        // Whoever came last has none any more, and somebody else came before them.
+        if let [_, _, .., last] = here[..] {
+            self.provider.sessions.remove(last);
+            self.is_let_go(last).await?;
+        }
         Ok(())
     }
 }
 
 #[tokio::test]
 async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()> {
-    let mut let_go = 0;
+    let (mut let_go, mut mistaken) = (0, 0);
     for seed in 0..24 {
         let mut world = World::new(seed).await?;
         let lived = async {
@@ -337,9 +458,11 @@ async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()>
         };
         lived.await.with_context(|| format!("seed {seed}"))?;
         let_go += world.let_go;
+        mistaken += world.mistaken;
         world.people.close().await?;
     }
     // Otherwise hardly anybody was gone, and this shows nothing.
-    assert!(let_go > 30, "{let_go}");
+    assert!(let_go > 60, "{let_go}");
+    assert!(mistaken * 10 < let_go, "{mistaken} of {let_go}");
     Ok(())
 }

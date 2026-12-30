@@ -78,11 +78,12 @@ For a page that somebody has deleted, for example. Leave the second database the
 
 ```sh
 sh scripts/try-backup.sh --keep backups/zettel-2026-12-26-150700.dump
-docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 zettel
+docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 -e ZETTEL_SECRET_KEY= -e ZETTEL_SECRET_KEY_FILE= zettel
 ```
 
-Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. `Ctrl+C` ends
-it. Then take the second database away:
+Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. It has no secret key, so it
+cannot use what the real one asks your sign-in provider with: each of those tokens is good for one time. For the same reason it copies no address of a public link. **Do the same with a copy
+of the disk, or of the whole database, that runs beside the real one.** `Ctrl+C` ends it. Then take the second database away:
 
 ```sh
 docker compose exec db dropdb --username zettel zettel_check
@@ -129,8 +130,9 @@ without looking, turn public links off for the workspace and on again: that ends
 ### People who are gone
 
 **An account that was disabled since the backup is enabled again**, with its password and its API tokens. Disable it once more under **Server admin → Users**.
-If Zettel asks your sign-in provider about people again (`offline_access`), it may not find out by itself who was deactivated there meanwhile. Look at the list under
-**Server admin → Single sign-on**, and disable by hand who is gone. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says why.
+If Zettel asks your sign-in provider about people again (`offline_access`), it cannot find out by itself who was deactivated there meanwhile. After a backup was put back it asks
+about nobody before they sign in there again. After a disk was put back, or the database to a point in time, it goes on asking, and takes no refusal for a sign that somebody is gone before
+the provider has said something about them once. Look at the list under **Server admin → Single sign-on**, and disable by hand who is gone. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says why.
 
 ### The way back
 

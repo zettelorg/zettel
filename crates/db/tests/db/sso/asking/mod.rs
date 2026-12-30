@@ -2,16 +2,19 @@
 
 mod answers;
 mod chance;
+mod copies;
+mod logouts;
 mod people;
 mod refusals;
 mod turns;
 
 use std::collections::BTreeSet;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::InstanceRole;
 use zettel_db::Db;
-use zettel_db::sso::{Asking, Refused, SealedRefreshToken};
+use zettel_db::sso::{Asking, ProviderLogout, Refused, SealedRefreshToken};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER};
 
@@ -129,6 +132,17 @@ impl Watched {
         Ok(())
     }
 
+    /// The provider says that a session of theirs is over, as it wrote `ago`.
+    async fn is_logged_out(&self, name: &str, ago: Duration) -> Result<()> {
+        let subject = self.actor(name)?.subject();
+        let issued_at = SystemTime::now() - ago;
+        let named = ProviderLogout::AllOf(&subject);
+        self.db()
+            .end_provider_sessions(ISSUER, named, issued_at)
+            .await?;
+        Ok(())
+    }
+
     /// Whose account is disabled because the provider let them go.
     async fn suspended(&self) -> Result<BTreeSet<String>> {
         let sql = "SELECT display_name FROM users WHERE disabled_by_provider";
@@ -153,7 +167,7 @@ impl Watched {
                      JOIN identities i USING (issuer, subject) JOIN users u ON u.id = i.user_id
                     WHERE t.refused_at IS NOT NULL AND NOT t.maybe_used
                       AND EXISTS (SELECT 1 FROM sso_refresh_tokens w
-                                   WHERE w.refused_at IS NULL AND w.signed_in_at < t.signed_in_at
+                                   WHERE w.refused_at IS NULL AND w.signed_in_at < t.began_at
                                      AND (t.last_refused_at - t.given_at <= interval '1 hour'
                                           OR w.accepted_age >= t.last_refused_at - t.given_at))";
         let names = self.server.test.texts(sql, &[]).await?;
@@ -179,11 +193,10 @@ fn token(n: u8) -> SealedRefreshToken {
 
 /// What signing in through the provider an hour ago leaves behind, with a token that was given just now.
 async fn give_token(test: &TestDb, actor: &Actor) -> Result<()> {
-    let sql = "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, signed_in_at, kept_in)
-               VALUES ($1, $2, gen_random_uuid(), 'token', now() - interval '1 hour',
-                       'sso_refresh_tokens'::regclass::oid::bigint)
+    let sql = "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, signed_in_at, began_at)
+               VALUES ($1, $2, gen_random_uuid(), 'token', now() - interval '1 hour', now() - interval '1 hour')
                ON CONFLICT (issuer, subject) DO UPDATE
-                  SET id = excluded.id, signed_in_at = excluded.signed_in_at, given_at = now()";
+                  SET id = excluded.id, signed_in_at = excluded.signed_in_at, began_at = excluded.began_at, given_at = now()";
     test.run(sql, &[ISSUER, &actor.subject()]).await?;
     Ok(())
 }
@@ -193,9 +206,11 @@ async fn give_token(test: &TestDb, actor: &Actor) -> Result<()> {
 async fn passes(test: &TestDb, time: &str, subject: &str) -> Result<()> {
     let sql = "UPDATE sso_refresh_tokens
                   SET signed_in_at = signed_in_at - CASE WHEN $2 = '' THEN $1::text::interval ELSE interval '0' END,
+                      began_at = began_at - CASE WHEN $2 = '' THEN $1::text::interval ELSE interval '0' END,
                       given_at = given_at - $1::text::interval, accepted_at = accepted_at - $1::text::interval,
                       asked_at = asked_at - $1::text::interval, refused_at = refused_at - $1::text::interval,
                       last_refused_at = last_refused_at - $1::text::interval,
+                      logged_out_at = logged_out_at - $1::text::interval,
                       next_at = next_at - $1::text::interval
                 WHERE $2 = '' OR subject = $2";
     test.run(sql, &[time, subject]).await?;

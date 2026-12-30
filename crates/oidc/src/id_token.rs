@@ -26,6 +26,7 @@ impl<L: Login> Kind for IdToken<'_, '_, L> {
         let person = Person {
             subject: Subject::required(claims)?,
             session: ProviderSession::optional(claims)?,
+            logged_in_at: said_login(claims),
             profile: Profile::read(claims),
         };
         Ok((person, L::time(|| login_time(claims, now))?))
@@ -37,6 +38,11 @@ fn login_time(claims: &Object, now: Now) -> Result<SystemTime, Error> {
     let at = claims.time("auth_time")?;
     now.check_not_ahead(at, "login time")?;
     moment(at).ok_or_else(|| claims.unusable("auth_time"))
+}
+
+/// The same, if the token says it, and nobody relies on it as proof.
+pub(crate) fn said_login(claims: &Object) -> Option<SystemTime> {
+    moment(claims.optional_time("auth_time").ok()??)
 }
 
 pub(crate) fn check_age(claims: &Object, now: Now) -> Result<(), Error> {

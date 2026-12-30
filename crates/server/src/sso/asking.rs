@@ -5,7 +5,7 @@
 //! Here are the requests. The provider is not to feel them: a few at once, a pause between two, and longer ones while
 //! it is in trouble, in which nobody loses anything. With very many people it takes longer until all had their turn.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -91,6 +91,7 @@ pub async fn run_sso_questions(state: AppState, stop: CancellationToken) {
         db: state.db().clone(),
         provider,
         knows_groups: AtomicBool::new(true),
+        unstored: Unstored::default(),
     });
     let mut tasks = JoinSet::new();
     let mut turns = Turns::new();
@@ -121,6 +122,8 @@ struct Turns {
     next: Instant,
     pause: Duration,
     paused_until: Instant,
+    /// Until then it is known that the tokens in the database are those that this server has looked after.
+    watched_until: Instant,
 }
 
 impl Turns {
@@ -130,6 +133,7 @@ impl Turns {
             next: now,
             pause: PAUSE,
             paused_until: now,
+            watched_until: now,
         }
     }
 
@@ -165,11 +169,18 @@ struct Asker {
     /// Until the provider names no groups for somebody the first time. That is in the log once for each run of the
     /// server, and not every five minutes.
     knows_groups: AtomicBool,
+    unstored: Unstored,
 }
 
 impl Asker {
     async fn begin(self: &Arc<Self>, tasks: &mut JoinSet<Came>, turns: &mut Turns) {
-        match self.db.ask_about(&self.provider.config().issuer).await {
+        // As soon as the database is there again, somebody whose answer waits could be asked about once more, with the
+        // token that was used for it. The provider may then end the good one.
+        if self.unstored.is_any() {
+            turns.in_(TRY_AGAIN);
+            return;
+        }
+        match self.next(turns).await {
             Ok(Some(asking)) => {
                 turns.in_(BETWEEN);
                 let asker = Arc::clone(self);
@@ -183,6 +194,14 @@ impl Asker {
         }
     }
 
+    async fn next(&self, turns: &mut Turns) -> Result<Option<Asking>, DbError> {
+        if turns.watched_until <= Instant::now() {
+            self.db.watch_over_tokens().await?;
+            turns.watched_until = Instant::now() + LOOK_AGAIN;
+        }
+        self.db.ask_about(&self.provider.config().issuer).await
+    }
+
     async fn ask(&self, asking: &Asking) -> Came {
         let opened = self.provider.vault().zip(self.token(asking));
         let Some((vault, token)) = opened else {
@@ -191,7 +210,7 @@ impl Asker {
                 "ZETTEL_SECRET_KEY does not open what the sign-in provider is asked with about somebody. Their next \
                  sign-in brings another one"
             );
-            self.store(|| self.db.give_token_up(asking)).await;
+            self.unstored.store(|| self.db.give_token_up(asking)).await;
             return Came::ToNothing;
         };
         match self
@@ -206,22 +225,22 @@ impl Asker {
                 Came::Well
             }
             Ok(Refreshed::Refused) => {
-                let refused = self.store(|| self.db.was_refused(asking)).await;
+                let refused = self.unstored.store(|| self.db.was_refused(asking)).await;
                 log_refusal(asking, refused);
                 Came::Well
             }
             Err(Unrefreshed::NotAsked(error)) => {
-                self.store(|| self.db.was_not_asked(asking)).await;
+                self.unstored.store(|| self.db.was_not_asked(asking)).await;
                 Came::Trouble(error.to_string())
             }
             Err(Unrefreshed::Unanswered(error)) => {
-                self.store(|| self.db.got_no_answer(asking)).await;
+                self.unstored.store(|| self.db.got_no_answer(asking)).await;
                 Came::Trouble(error.to_string())
             }
             Err(Unrefreshed::Unusable { error, next }) => {
                 let next = sealed(vault, next.as_ref(), asking);
                 let store = || self.db.was_answered_badly(asking, next.as_ref());
-                self.store(store).await;
+                self.unstored.store(store).await;
                 Came::Trouble(error.to_string())
             }
         }
@@ -242,7 +261,7 @@ impl Asker {
         let groups = groups.ok();
         let admins = config.admin_group.as_deref();
         let store = || self.db.still_there(asking, &said, (groups, admins));
-        if self.store(store).await != Some(Heard::InTime) {
+        if self.unstored.store(store).await != Some(Heard::InTime) {
             return;
         }
         let rules = config.group_rules();
@@ -270,6 +289,16 @@ impl Asker {
             );
         }
     }
+}
+
+/// How many answers wait for the database. Each has the only copy of a token that is good.
+#[derive(Debug, Default)]
+struct Unstored(AtomicUsize);
+
+impl Unstored {
+    fn is_any(&self) -> bool {
+        self.0.load(Ordering::Acquire) > 0
+    }
 
     /// Stores what came of it, for as long as it takes while the database is gone: nobody else knows it. `None` if it
     /// cannot be stored.
@@ -277,10 +306,14 @@ impl Asker {
         &self,
         store: impl Fn() -> F,
     ) -> Option<T> {
+        let mut waiting = None;
         loop {
             match store().await {
                 Ok(stored) => return Some(stored),
-                Err(DbError::Unavailable(_) | DbError::OutcomeUnknown(_)) => sleep(TRY_AGAIN).await,
+                Err(DbError::Unavailable(_) | DbError::OutcomeUnknown(_)) => {
+                    waiting.get_or_insert_with(|| Waiting::begin(&self.0));
+                    sleep(TRY_AGAIN).await;
+                }
                 Err(
                     error @ (DbError::Constraint { .. }
                     | DbError::Refused(_)
@@ -291,6 +324,22 @@ impl Asker {
                 }
             }
         }
+    }
+}
+
+/// An answer that waits for the database, for as long as this is there.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn begin(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::AcqRel);
+        Self(count)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 

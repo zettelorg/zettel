@@ -8,13 +8,13 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::SessionId;
 
-use super::asking::ask_soon;
+use super::asking::heard_of_a_logout;
 use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{AccountSignal, Db, DbError};
 
 /// How far the clocks of the provider and of this server may be apart.
-const CLOCK_SKEW: Duration = Duration::from_secs(60);
+pub(super) const CLOCK_SKEW: Duration = Duration::from_secs(60);
 
 /// What is over at the provider, as its verified token says.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,7 +60,7 @@ impl Db {
     /// connect, because saying yes would begin such a session. Says how many there were of both.
     ///
     /// If the server asks this provider about people again, it does so soon for whoever is named: maybe they did not
-    /// sign out, and are gone.
+    /// sign out, and are gone. If the provider then refuses to say more about them, that is so.
     ///
     /// Only sessions that began before `issued_at`, give or take a minute: a token may arrive late, and
     /// authentik keeps the name of a session after its end.
@@ -119,7 +119,7 @@ impl Db {
         let count = questions.saturating_add(u64::try_from(sessions.len()).unwrap_or(u64::MAX));
         let known = sessions.iter().map(|(_, subject)| subject.as_str());
         let known: Vec<&str> = known.chain(ended.subject()).collect();
-        ask_soon(tx.conn(), issuer, &known).await?;
+        heard_of_a_logout(tx.conn(), issuer, &known, issued_at.into()).await?;
         for (id, _) in sessions {
             tx.signal(AccountSignal::SessionEnded(SessionId(id)));
         }

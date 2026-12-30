@@ -26,3 +26,26 @@ async fn a_provider_in_trouble_is_left_in_peace_for_longer_each_time() {
     fail(&mut turns, &trouble);
     assert_eq!(turns.next - now, Duration::from_secs(5));
 }
+
+/// Longer than the lease of a question, so the same person could be asked about once more with the token that was used.
+#[tokio::test(start_paused = true)]
+async fn nobody_is_asked_about_while_an_answer_waits_for_the_database() {
+    let (unstored, tries) = (Unstored::default(), AtomicUsize::new(0));
+    let store = || async {
+        assert_eq!(unstored.is_any(), tries.load(Ordering::Relaxed) > 0);
+        if tries.fetch_add(1, Ordering::Relaxed) < 40 {
+            Err(DbError::Unavailable(anyhow::anyhow!("away")))
+        } else {
+            Ok("stored")
+        }
+    };
+    let began = Instant::now();
+    assert_eq!(unstored.store(store).await, Some("stored"));
+    assert!(began.elapsed() > LEASE);
+    assert!(!unstored.is_any());
+
+    // The server stops while one waits.
+    let never = || async { Err::<(), _>(DbError::Unavailable(anyhow::anyhow!("away"))) };
+    let stopped = timeout(Duration::from_secs(5), unstored.store(never)).await;
+    assert!(stopped.is_err() && !unstored.is_any());
+}

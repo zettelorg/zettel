@@ -27,6 +27,7 @@ pub(super) struct Claims {
     pub(super) email: Option<EmailAddress>,
     pub(super) name: Option<DisplayName>,
     pub(super) groups: Vec<String>,
+    pub(super) logged_in_at: Option<SystemTime>,
     pub(super) refresh: Option<SealedRefreshToken>,
 }
 
@@ -41,6 +42,7 @@ impl Claims {
             email: Some(email.try_into()?),
             name: Some(name.to_owned().try_into()?),
             groups: Vec::new(),
+            logged_in_at: None,
             refresh: None,
         })
     }
@@ -59,6 +61,7 @@ impl Claims {
             display_name: self.name.as_ref(),
             name: self.name.as_ref(),
             groups: &self.groups,
+            logged_in_at: self.logged_in_at,
             refresh: self.refresh.as_ref(),
         }
     }

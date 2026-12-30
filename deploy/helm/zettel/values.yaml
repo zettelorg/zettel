@@ -88,7 +88,8 @@ controllers:
           # Not needed: the server finds the memory limit below by itself, and stays under it.
           # ZETTEL_MEMORY: 1GiB
           #
-          # Single sign-on: deploy/examples/values-authentik.yaml has these four, and docs/authentik.md the steps.
+          # Single sign-on: deploy/examples/values-authentik.yaml has the first four, the scopes and the secret key,
+          # and docs/authentik.md the steps.
           # ZETTEL_OIDC_ISSUER: https://auth.example.org/application/o/zettel/
           # ZETTEL_OIDC_CLIENT_ID: zettel
           # From a Secret. In its place there can be a file that has it.

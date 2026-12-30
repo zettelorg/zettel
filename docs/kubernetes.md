@@ -201,7 +201,8 @@ Everything is in the database, files too, and [backup.md](backup.md#what-is-in-i
 ways, and one of them is enough.
 
 **CloudNativePG** can write its whole log to an object store, and go back to any minute:
-[its documentation](https://cloudnative-pg.io/documentation/current/backup/) says how.
+[its documentation](https://cloudnative-pg.io/documentation/current/backup/) says how. If your sign-in provider is asked about people again, read
+[what that means after going back](backup.md#people-who-are-gone), and give a Zettel on a second cluster beside the real one no `ZETTEL_SECRET_KEY`.
 
 **Or a file every night.** This makes one at a quarter past three, reads it back, and keeps the newest 14, in a volume of its own. The files are the same as
 those of `scripts/backup.sh`, so they also go from Docker to Kubernetes and back:

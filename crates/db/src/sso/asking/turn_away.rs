@@ -29,11 +29,12 @@ impl Db {
         let is_the_same = sqlx::query(
             "UPDATE sso_refresh_tokens
                 SET asked_at = NULL, last_refused_at = now(), next_at = now() + interval '45 minutes'
-              WHERE issuer = $1 AND subject = $2 AND id = $3",
+              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
         .bind(asking.id)
+        .bind(asking.question)
         .execute(tx.conn())
         .await?;
         if !is_enabled || is_the_same.rows_affected() == 0 {

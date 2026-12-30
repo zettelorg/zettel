@@ -127,7 +127,7 @@ const stillRunning = {
 
 /** For whom deactivating them at the provider ends nothing more than the sessions from there. */
 function NotEnough({ changes, provider }: { changes: WithinMinutes; provider: ProviderName }) {
-  const { people, others, trouble } = changes;
+  const { others, trouble } = changes;
   if (trouble !== null) {
     return (
       <Callout tone="warn" title={`Right now, deactivating them in ${provider} is not enough`}>
@@ -136,17 +136,12 @@ function NotEnough({ changes, provider }: { changes: WithinMinutes; provider: Pr
       </Callout>
     );
   }
-  // With only one person, a refusal could as well be about everybody.
-  const isAlone = people === 1;
-  if (others.length === 0 && !isAlone) return null;
+  if (others.length === 0) return null;
   return (
     <Callout tone="warn" title={`For some, deactivating them in ${provider} is not enough`}>
-      {others.length > 0 &&
-        `This server cannot ask about whoever is listed under “Changes at ${provider}”. `}
-      {isAlone &&
-        `With only one person to ask about, this server cannot tell whether ${provider} let them go or refuses everybody. `}
-      Only their sessions that began at {provider} end then. Disable their account here too: that
-      ends all of it.
+      This server cannot ask about whoever is listed under “Changes at {provider}”. Only their
+      sessions that began at {provider} end then. Disable their account here too: that ends all of
+      it.
     </Callout>
   );
 }
@@ -176,8 +171,8 @@ export function Leaving({ password, provider, changes }: LeavingProps) {
             <p className="text-base text-pretty">
               Then look at the list under “Changes at {provider}”. Whoever is still on it was not
               found to be gone, and keeps what they have until you disable their account here. That
-              is so for whoever signed in through {provider} longest ago: nobody else can show that
-              it is about them.
+              can happen to somebody who has no session at {provider} any more, if nobody else had
+              signed in before them.
             </p>
           </>
         ) : (

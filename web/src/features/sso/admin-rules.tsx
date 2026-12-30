@@ -230,7 +230,11 @@ export function Rules({ settings, password }: RulesProps) {
           signed in through {name}.
           <Aside>
             {settings.changes.count === "within_minutes" ? (
-              <>Somebody taken out of the group is an admin no more within minutes.</>
+              <>
+                Somebody taken out of the group is an admin no more within minutes. If this server
+                cannot ask {name} about them, they stay one in a session that is open, until they
+                next sign in through {name}: {inDays(days)} at most.
+              </>
             ) : (
               <>
                 Somebody taken out of the group stays an admin in a session that is open, until they

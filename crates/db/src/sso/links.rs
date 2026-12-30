@@ -236,6 +236,7 @@ impl Db {
             display_name: None,
             name: None,
             groups: &[],
+            logged_in_at: Some(row.auth_time.into()),
             refresh: refresh.as_ref(),
         };
         if !person.connect(tx.conn(), user, None).await? {

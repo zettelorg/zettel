@@ -343,11 +343,16 @@ async fn an_account_that_an_admin_disabled_stays_disabled() -> Result<()> {
     };
     people.two_rounds(gone).await?;
     assert_eq!(by(cleo).await?, Some(DisabledBy::Provider));
+    // The provider is being asked about Ben while an admin disables him, and knows him.
+    people.passes("6 minutes").await?;
+    let under_way = people.next_is("Ben").await?;
     for actor in [ben, cleo] {
         db.change_user(&root, actor.id, UserChange::Disable, policy)
             .await?;
         assert_eq!(by(actor).await?, Some(DisabledBy::Admin));
     }
+    people.known(&under_way).await?;
+    assert_eq!(by(ben).await?, Some(DisabledBy::Admin));
     for (name, n) in [("Ben", 1), ("Cleo", 2)] {
         let claims = Claims::of(name)?;
         let refused = people.server.sign_in(&claims, Admit::Anyone, n).await?;
@@ -400,6 +405,12 @@ async fn the_last_admin_keeps_their_account() -> Result<()> {
         assert_eq!(db.ask_about(ISSUER).await?, None, "again already");
         passes(&server.test, "1 minute", "").await?;
     }
+    passes(&server.test, "45 minutes", "").await?;
+    let mut asked = Vec::new();
+    while let Some(asking) = db.ask_about(ISSUER).await? {
+        asked.push(asking.user_id());
+    }
+    assert!(asked.contains(&root.id), "never again");
     assert!(session(db, root).await?.is_some());
     assert!(session(db, &phone).await?.is_none());
     server.test.close().await

@@ -1,6 +1,6 @@
 //! The provider refuses a token. The module above says when that is about the person.
 
-use super::{Asking, Doubt};
+use super::Asking;
 use crate::{Db, DbError};
 
 /// What came of it.
@@ -26,11 +26,11 @@ enum Verdict {
     LetGo,
 }
 
-fn judge(doubt: Option<Doubt>, is_proven: bool) -> Verdict {
-    match (doubt, is_proven) {
-        (Some(Doubt::MaybeUsed | Doubt::FromABackup), _) => Verdict::GiveUp,
-        (None, true) => Verdict::LetGo,
-        (None, false) => Verdict::Wait,
+fn judge(is_doubtful: bool, is_proven: bool) -> Verdict {
+    match (is_doubtful, is_proven) {
+        (true, _) => Verdict::GiveUp,
+        (false, true) => Verdict::LetGo,
+        (false, false) => Verdict::Wait,
     }
 }
 
@@ -41,11 +41,15 @@ impl Db {
     ///
     /// Fails if a query fails.
     pub async fn was_refused(&self, asking: &Asking) -> Result<Refused, DbError> {
-        match judge(asking.doubt, asking.is_proven) {
+        match judge(asking.is_doubtful, asking.is_proven) {
             Verdict::Wait => self.leave_open(asking).await,
             Verdict::GiveUp => {
-                self.give_token_up(asking).await?;
-                Ok(Refused::GivenUp)
+                let is_given_up = self.give_token_up(asking).await?;
+                Ok(if is_given_up {
+                    Refused::GivenUp
+                } else {
+                    Refused::TooLate
+                })
             }
             Verdict::LetGo => self.turn_away(asking).await,
         }
@@ -59,11 +63,12 @@ impl Db {
                 SET asked_at = NULL, refused_at = coalesce(refused_at, now()), last_refused_at = now(),
                     next_at = now() + CASE WHEN refused_at < now() - interval '1 day' THEN interval '6 hours'
                                            ELSE interval '45 minutes' END
-              WHERE issuer = $1 AND subject = $2 AND id = $3",
+              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
         .bind(asking.id)
+        .bind(asking.question)
         .execute(&self.pool)
         .await?;
         Ok(if noted.rows_affected() == 1 {
@@ -80,12 +85,10 @@ mod tests {
 
     #[test]
     fn nobody_is_let_go_while_the_token_may_be_to_blame() {
-        for doubt in [Doubt::MaybeUsed, Doubt::FromABackup] {
-            for is_proven in [false, true] {
-                assert_eq!(judge(Some(doubt), is_proven), Verdict::GiveUp);
-            }
+        for is_proven in [false, true] {
+            assert_eq!(judge(true, is_proven), Verdict::GiveUp);
         }
-        assert_eq!(judge(None, false), Verdict::Wait);
-        assert_eq!(judge(None, true), Verdict::LetGo);
+        assert_eq!(judge(false, false), Verdict::Wait);
+        assert_eq!(judge(false, true), Verdict::LetGo);
     }
 }

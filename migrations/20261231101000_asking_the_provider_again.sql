@@ -8,24 +8,37 @@ CREATE TABLE sso_refresh_tokens (
     id UUID NOT NULL, -- another one with each token: an answer about an older one comes too late
     sealed BYTEA NOT NULL, -- with ZETTEL_SECRET_KEY
     signed_in_at TIMESTAMPTZ NOT NULL DEFAULT now(), -- when the first of these tokens came, each made of the one before
+    -- The earliest that the provider may count all that came of that sign-in from: when they logged in there, which may
+    -- be long before.
+    began_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     given_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- When the provider last took a token of theirs since they signed in, and how old the oldest was that it took.
     accepted_at TIMESTAMPTZ,
     accepted_age INTERVAL,
     asked_at TIMESTAMPTZ, -- since when a server is asking. Still there after a while: it never heard an answer
+    question UUID, -- another one each time that a server begins to ask
     -- The provider got it, and nobody knows what it answered. It may be good for nothing now.
     maybe_used BOOLEAN NOT NULL DEFAULT FALSE,
     refused_at TIMESTAMPTZ, -- when the provider first refused it, and when it did last
     last_refused_at TIMESTAMPTZ,
+    -- When the provider last said that a session of theirs is over, if it had taken this token shortly before.
+    logged_out_at TIMESTAMPTZ,
     next_at TIMESTAMPTZ, -- when to ask next, if not as usual
-    -- This table, as Postgres knows it (its oid), when the token was stored. Another one means that a backup was
-    -- restored since, and the provider may have taken the token after that backup.
-    kept_in BIGINT NOT NULL,
     PRIMARY KEY (issuer, subject),
     CONSTRAINT sso_refresh_tokens_accepted_check CHECK ((accepted_at IS NULL) = (accepted_age IS NULL)),
     CONSTRAINT sso_refresh_tokens_refused_check CHECK ((refused_at IS NULL) = (last_refused_at IS NULL)),
     CONSTRAINT sso_refresh_tokens_identity_fkey FOREIGN KEY (issuer, subject)
         REFERENCES identities ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+-- That a server has looked after those tokens without a gap: it says so every half minute. After a gap this may be
+-- an older state of the database, and the provider may have taken a token since.
+CREATE TABLE sso_watch (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CONSTRAINT sso_watch_singleton CHECK (singleton),
+    seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- The table of the tokens, as Postgres knows it (its oid). Another one: this database was made from a dump.
+    table_oid BIGINT NOT NULL,
+    timeline TEXT -- of Postgres: another one after a failover, or after it was put back to a point in time
 );
 
 -- The token of somebody who has not yet said whether to connect.

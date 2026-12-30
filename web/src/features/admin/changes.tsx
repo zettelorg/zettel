@@ -9,7 +9,12 @@ export interface Target {
   name: string;
   whose: Whose;
   role: AccountRole;
+  account: AccountStatus;
 }
+
+/** What an admin decides against when they enable an account that the provider let go. */
+const againstTheProvider =
+  " The sign-in provider had let them go. What you say counts more than that: this server does not disable the account again by itself before they have signed in there once more.";
 
 interface ChangeTexts {
   /** The menu item. It ends in "…", because each of them asks first. */
@@ -63,9 +68,9 @@ export const changes: Record<UserChange, ChangeTexts> = {
   enable: {
     item: "Enable account…",
     // Disabling ended every session of the account, and enabling brings none of them back.
-    ask: ({ name }) => ({
+    ask: ({ name, account }) => ({
       title: `Enable the account of ${name}?`,
-      description: `${name} was signed out everywhere when the account was disabled, and has to sign in again. The password they had works again at once, and so do their API tokens and the invites they made. If they should choose a new password first, cancel this and make a reset link: it works while the account is disabled, too.`,
+      description: `${name} was signed out everywhere when the account was disabled, and has to sign in again. The password they had works again at once, and so do their API tokens and the invites they made. If they should choose a new password first, cancel this and make a reset link: it works while the account is disabled, too.${account.status === "disabled" && account.by === "provider" ? againstTheProvider : ""}`,
       confirmLabel: "Enable account",
       tone: "default",
     }),

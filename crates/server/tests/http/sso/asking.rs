@@ -1,6 +1,8 @@
 //! The server asks the provider about people again, without them. `crates/db/tests/db/sso/asking` has what an answer
 //! means and whose turn it is. Here is what goes to the provider, and what comes of its answers.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use anyhow::{Context as _, Result};
 use axum::http::{Method, header};
 use serde_json::{Value, json};
@@ -10,12 +12,13 @@ use zettel_api::{
     ApiTokenSecret, GroupEffect, GroupRule, InstanceRole, InviteRole, NewAccounts, ProviderChanges,
     SsoOverview, WorkspaceRole,
 };
-use zettel_oidc_mock::{Endpoint, Misbehaviour, Persona, Trouble};
+use zettel_oidc_mock::{Ended, Endpoint, Misbehaviour, Persona, Trouble};
 use zettel_server::sso::run_sso_questions;
 use zettel_server::{Config, SecretKey};
 use zettel_test_support::until;
 
 use super::join::{roles, workspaces};
+use super::logout::send;
 use super::rig::{Browser, GROUP, Rig, landed, link, sign_in};
 
 const OFFLINE: &str = "openid profile email offline_access";
@@ -64,13 +67,24 @@ impl Asking {
 
     /// Six minutes later, and until what is waited for is so, a server asks about whoever has a turn.
     async fn asks_until(&self, what: &str, is_so: impl AsyncFnMut() -> Result<bool>) -> Result<()> {
+        self.asks_after("6 minutes", what, is_so).await
+    }
+
+    async fn asks_after(
+        &self,
+        time: &str,
+        what: &str,
+        is_so: impl AsyncFnMut() -> Result<bool>,
+    ) -> Result<()> {
         let sql = "UPDATE sso_refresh_tokens
-                      SET signed_in_at = signed_in_at - interval '6 minutes',
-                      given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
-                          asked_at = asked_at - interval '6 minutes', refused_at = refused_at - interval '6 minutes',
-                          last_refused_at = last_refused_at - interval '6 minutes',
-                          next_at = next_at - interval '6 minutes'";
-        self.0.db.run(sql, &[]).await?;
+                      SET signed_in_at = signed_in_at - $1::text::interval,
+                          began_at = began_at - $1::text::interval,
+                          given_at = given_at - $1::text::interval, accepted_at = accepted_at - $1::text::interval,
+                          asked_at = asked_at - $1::text::interval, refused_at = refused_at - $1::text::interval,
+                          last_refused_at = last_refused_at - $1::text::interval,
+                          logged_out_at = logged_out_at - $1::text::interval,
+                          next_at = next_at - $1::text::interval";
+        self.0.db.run(sql, &[time]).await?;
         let stop = CancellationToken::new();
         let mut server = JoinSet::new();
         server.spawn(run_sso_questions(self.0.state.clone(), stop.clone()));
@@ -187,8 +201,10 @@ async fn an_answer_without_groups_takes_nothing_away() -> Result<()> {
 #[tokio::test]
 async fn whoever_is_deactivated_is_out_and_nobody_else() -> Result<()> {
     let it = Asking::new().await?;
-    // He came before her, so he can show that her refusal is about her.
+    // He came long before her, so he can show that her refusal is about her.
     let mut dan = it.signs_in("dan", &["family"]).await?;
+    let long_ago = "UPDATE sso_refresh_tokens SET signed_in_at = signed_in_at - interval '1 hour'";
+    it.0.db.run(long_ago, &[]).await?;
     let mut cy = it.signs_in("cy", &["family"]).await?;
     let new = json!({ "name": "script", "scope": "write", "lifetime": "week",
                       "reach": { "kind": "workspace", "mcp": "refused" } });
@@ -229,6 +245,79 @@ async fn whoever_is_deactivated_is_out_and_nobody_else() -> Result<()> {
     let mut back = it.signs_in("cy", &["family"]).await?;
     assert_eq!(roles(&it.0.me(&mut back).await?.context("out")?), [FAMILY]);
     assert_eq!(program().await?, 200);
+    it.close().await
+}
+
+/// She is the only one who is connected. The provider says that her session is over, and refuses her token: that is
+/// enough. But only its own word counts, about this server, and written now. And if she only signs out there, she stays.
+#[tokio::test]
+async fn whoever_is_the_only_one_is_out_by_the_word_of_the_provider() -> Result<()> {
+    let it = Asking::new().await?;
+    let mut cy = it.signs_in("cy", &["family"]).await?;
+    let who = Persona::new("cy");
+    let new = json!({ "name": "script", "scope": "read", "lifetime": "week",
+                      "reach": { "kind": "workspace", "mcp": "refused" } });
+    let me = it.0.me(&mut cy).await?.context("signed in")?;
+    let workspace = me.workspaces.first().context("no workspace")?.id.0;
+    let uri = format!("/api/workspaces/{workspace}/tokens");
+    let made: Value = cy.post(&it.0.app, &uri, new).await?.json()?;
+    let secret: ApiTokenSecret = serde_json::from_value(made["secret"].clone())?;
+    let program = async || {
+        let uri = format!("/api/workspaces/{workspace}/spaces");
+        let call = it.0.app.call(Method::GET, &uri);
+        let key = format!("Bearer {}", secret.expose());
+        let answer = call.header(header::AUTHORIZATION, key).send().await?;
+        anyhow::Ok(answer.status.as_u16())
+    };
+    let told = async |how: Option<Misbehaviour>| {
+        let provider = &it.0.provider;
+        how.into_iter().for_each(|how| provider.misbehave(how));
+        let token = provider.logout_token(Ended::AllOf(&who))?;
+        provider.behave();
+        let answer = send(&it.0.app, format!("logout_token={token}"), None).await?;
+        anyhow::Ok(answer.status.as_u16())
+    };
+    let said = "SELECT subject FROM sso_refresh_tokens WHERE logged_out_at IS NOT NULL";
+
+    assert_eq!(told(None).await?, 204);
+    assert_eq!(it.0.count(said).await?, 1);
+    it.asks_about_everybody().await?;
+    assert_eq!(it.0.count(said).await?, 0, "she is still known");
+    assert_eq!(program().await?, 200);
+
+    let ago = |seconds: u64| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        anyhow::Ok(json!(now?.as_secs().saturating_sub(seconds)))
+    };
+    it.0.provider.deactivate(&who);
+    for (how, status) in [
+        (Misbehaviour::ForeignKey, 400),
+        (
+            Misbehaviour::Claim("iss", json!("https://sso.example.net/")),
+            400,
+        ),
+        (Misbehaviour::Claim("aud", json!("another-client")), 400),
+        (Misbehaviour::Claim("exp", ago(3600)?), 400),
+        // It holds, and is older than the last time that the provider knew her.
+        (Misbehaviour::Claim("iat", ago(600)?), 204),
+    ] {
+        assert_eq!(told(Some(how.clone())).await?, status, "{how:?}");
+        assert_eq!(it.0.count(said).await?, 0, "{how:?}");
+    }
+
+    assert_eq!(told(None).await?, 204);
+    let refused = "SELECT subject FROM sso_refresh_tokens WHERE refused_at IS NOT NULL";
+    it.asks_until("she is refused", async || {
+        Ok(it.0.count(refused).await? == 1)
+    })
+    .await?;
+    assert_eq!(program().await?, 200, "it may be for a moment only");
+    let suspended = "SELECT id::text FROM users WHERE disabled_by_provider";
+    it.asks_after("1 minute", "she is let go", async || {
+        Ok(it.0.count(suspended).await? == 1)
+    })
+    .await?;
+    assert_eq!(program().await?, 401);
     it.close().await
 }
 

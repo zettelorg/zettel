@@ -13,24 +13,42 @@
 //! server goes on asking about them, and as soon as the provider knows them, or lets them in, all of it is back. An
 //! admin who disables an account by hand ends its links as ever.
 //!
-//! *There is one rule for it*, about this person and the provider, and never about how many others there are:
+//! *Whoever is let go was refused twice, a minute apart, and between the two something showed that it is about them.* There
+//! are two ways to show that. Each is about this person and the provider, and never about how many others there are:
 //!
-//! 1. The provider refuses the person's token.
-//! 2. After that, it takes the token of somebody else who had signed in before the person did. If the person's is older
-//!    than [`YOUNG`], it has taken one from them that was at least as old. So it is well, it has not forgotten the
-//!    tokens of that time, it does not end them at that age, and it does not end them so long after a sign-in, however
-//!    often they are renewed. Others are asked about at once for that.
-//! 3. It refuses the person's token again, a minute after the first refusal.
+//! - **Somebody else.** After the first refusal, the provider takes the token of somebody who had signed in before the
+//!   person logged in at the provider (`began_at`: a second sign-in here within the same session there may begin nothing
+//!   new). If the person's token is older than [`YOUNG`], it has taken one from them that was at least as old. So it is
+//!   well, it has not forgotten the tokens of that time, it does not end them at that age, and it does not end them so
+//!   long after a sign-in, however often they are renewed. Others are asked about at once for that.
+//! - **The provider's own word.** It says, signed, that a session of the person is over (`logout.rs`), and refuses their
+//!   token right after that, which it had still taken within [`YOUNG`] before. A provider ends every session of somebody
+//!   whom it deactivates. It says the same when they only sign out, but then their token is good: one for
+//!   `offline_access` outlives that. This needs nobody else, so it is the only way for whoever signed in longest ago, and
+//!   for the only one there is. It needs a session at the provider, which somebody may no longer have.
 //!
 //! All of it within ten minutes, or it begins anew with the next refusal. A token that may have been used before says
-//! nothing (`maybe_used`): a server asked and never heard the answer, or the database is a backup that was restored
-//! (`kept_in`). It is given up, and nothing happens to the person.
+//! nothing (`maybe_used`), and is given up when it is refused: nothing happens to the person.
+//!
+//! **There may be more than one copy of a token,** because a used one is worth nothing, and may end the others:
+//!
+//! | Copies | What keeps them from doing harm |
+//! | --- | --- |
+//! | a server never heard the answer, or was gone before it stored it | whoever asks next marks the token `maybe_used` |
+//! | an answer waits for the database to be there | nobody else is asked about by this server meanwhile, and an answer that comes after a later question marks what it brings (`question`) |
+//! | a backup was put back, or is looked into, made by a dump | the tables are others. It has no tokens any more, and asks about nobody before they sign in there (`watch.rs`) |
+//! | a disk was put back, or the database to a point in time, or a failover lost the last moment | there is a gap in the watch, or another timeline, and all tokens are `maybe_used` |
+//! | a copy of the disk that runs beside the real one | nobody can see it. `docs/backup.md` says to start it without the key |
+//! | two servers at an update | only one has the lock of the server, and each question is claimed in the database |
 //!
 //! **Nothing is counted, and nothing is concluded from somebody not being there.** Others sign in again, are deleted or
 //! refused for reasons of their own, and none of that may turn "in doubt" into "gone". What happens to them can only
-//! take evidence away. So nobody can find out about whoever signed in longest ago, nor about the only one there is, and
-//! they stay in, listed for admins (`overview.rs`). `tests/db/sso/asking/chance.rs`
-//! tries that with random people and accidents.
+//! take evidence away. `tests/db/sso/asking/chance.rs` tries that with random people and accidents.
+//!
+//! **What looks the same as being let go**, and is undone by signing in: the person's token was deleted at the provider,
+//! by themselves or an admin there; the provider lost it, as with a backup that was put back; it ends tokens when
+//! somebody signs out, which it should not; or it ended the token for its own reasons in the very minutes in which the
+//! person signed out.
 //!
 //! What cannot be found out keeps the person in: they are listed for admins as somebody who is not asked about, until
 //! the provider knows them again or they sign in.
@@ -42,6 +60,7 @@
 //! | they sign in at the provider | another token, and all begins anew; without one, see `distrust_token` | the same, and all of it is back | nothing: they are turned away |
 //! | the provider knows them | goes on, with their name and groups of now | all of it is back | nobody asks; an answer under way changes only the token |
 //! | it refuses them | the rule above; the last admin loses only the sessions from there | asked again after 45 minutes, later after 6 hours | an answer under way changes nothing |
+//! | it says that a session of theirs is over | the sessions from there end, and they are asked about after some seconds | the same question | nothing |
 //! | no answer, or a bad one | what a refusal began is over; if the token may be used up, the next refusal gives it up | the same; without a token only a sign-in or an admin brings them back | as for a refusal |
 //! | an admin enables | nothing | enabled, and `distrust_token` | the same |
 //! | an admin disables | links and reset links end | the same, and they do not come back by themselves | nothing |
@@ -49,7 +68,7 @@
 //! | they disconnect | the connection and the token go | they cannot | they cannot |
 //! | the keeper of a link loses the page | it ends | it ends (`public/ends.rs`) | it has ended |
 //! | a server starts again | whoever was being asked about is asked again after [`LEASE`], and `maybe_used` | the same | nothing |
-//! | a backup is put back | the next refusal gives the token up | the same | nothing |
+//! | a backup is put back | see the copies above | the same: without a token only a sign-in or an admin brings them back | nothing |
 //! | the provider begins anew, or is another one | refused until they sign in; the tokens of another one are deleted | the same | nothing |
 //!
 //! **A crash.** A server says that it is asking before it does, in the database. If it is gone, the next one asks again
@@ -60,16 +79,20 @@ mod due;
 mod overview;
 mod refusal;
 mod turn_away;
+mod watch;
 
 use std::fmt;
 use std::time::Duration;
 
 use sqlx::PgConnection;
+use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::UserId;
 
+use super::logout::CLOCK_SKEW;
 use super::person::ProviderPerson;
 use crate::DbError;
+use due::AGAIN;
 
 pub use answer::Heard;
 pub use overview::AskedAbout;
@@ -122,16 +145,12 @@ pub struct Asking {
     /// Of the token.
     id: Uuid,
     token: SealedRefreshToken,
-    doubt: Option<Doubt>,
+    /// Of this question, so that what comes of it is not taken for what comes of a later one.
+    question: Uuid,
+    /// Whether the token may be good for nothing for another reason, so that a refusal says nothing about the person.
+    is_doubtful: bool,
     /// Whether the refusal before this one can only be about the person. See the module.
     is_proven: bool,
-}
-
-/// Why a refusal says nothing about the person.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Doubt {
-    MaybeUsed,
-    FromABackup,
 }
 
 impl Asking {
@@ -175,17 +194,19 @@ pub(super) async fn keep_token(
         return distrust_token(conn, user).await;
     };
     sqlx::query(
-        "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, kept_in)
-         VALUES ($1, $2, $3, $4, 'sso_refresh_tokens'::regclass::oid::bigint)
+        "INSERT INTO sso_refresh_tokens AS t (issuer, subject, id, sealed, began_at)
+         VALUES ($1, $2, $3, $4, least(now(), $5))
          ON CONFLICT (issuer, subject) DO UPDATE
-            SET id = excluded.id, sealed = excluded.sealed, signed_in_at = now(), given_at = now(), accepted_at = NULL,
-                accepted_age = NULL, asked_at = NULL, maybe_used = FALSE, refused_at = NULL, last_refused_at = NULL,
-                next_at = NULL, kept_in = excluded.kept_in",
+            SET id = excluded.id, sealed = excluded.sealed, signed_in_at = now(),
+                began_at = CASE WHEN $5::timestamptz IS NULL THEN t.began_at ELSE excluded.began_at END,
+                given_at = now(), accepted_at = NULL, accepted_age = NULL, asked_at = NULL, maybe_used = FALSE, refused_at = NULL, last_refused_at = NULL,
+                logged_out_at = NULL, next_at = NULL",
     )
     .bind(person.issuer)
     .bind(person.subject)
     .bind(Uuid::now_v7())
     .bind(token.as_bytes())
+    .bind(person.logged_in_at.map(OffsetDateTime::from))
     .execute(conn)
     .await?;
     Ok(())
@@ -198,7 +219,8 @@ pub(super) async fn keep_token(
 pub(crate) async fn distrust_token(conn: &mut PgConnection, user: UserId) -> Result<(), DbError> {
     sqlx::query(
         "UPDATE sso_refresh_tokens t
-            SET id = gen_random_uuid(), maybe_used = TRUE, refused_at = NULL, last_refused_at = NULL, next_at = now()
+            SET id = gen_random_uuid(), maybe_used = TRUE, refused_at = NULL, last_refused_at = NULL,
+                logged_out_at = NULL, next_at = now()
            FROM identities i WHERE i.issuer = t.issuer AND i.subject = t.subject AND i.user_id = $1",
     )
     .bind(user.0)
@@ -207,20 +229,34 @@ pub(crate) async fn distrust_token(conn: &mut PgConnection, user: UserId) -> Res
     Ok(())
 }
 
-/// Asks about these people soon, because the provider has ended a session of theirs. It does so for somebody who
-/// signs out, and also for somebody whom it deactivates. In a moment and not at once: it may tell this server
-/// before it is done with that.
-pub(super) async fn ask_soon(
+/// The provider has ended a session of these people, as it says in what it wrote at `issued_at`. It does so for somebody
+/// who signs out, and also for somebody whom it deactivates. So they are asked about soon: in a moment and not at once,
+/// because it may tell this server before it is done with that.
+///
+/// What it says is kept for whoever's token it had taken shortly before, and since then has not refused for longer than
+/// a moment: it may come after the first refusal.
+pub(super) async fn heard_of_a_logout(
     conn: &mut PgConnection,
     issuer: &str,
     subjects: &[&str],
+    issued_at: OffsetDateTime,
 ) -> Result<(), DbError> {
     sqlx::query(
-        "UPDATE sso_refresh_tokens SET next_at = least(next_at, now() + interval '5 seconds')
-          WHERE issuer = $1 AND subject = ANY($2) AND refused_at IS NULL",
+        "UPDATE sso_refresh_tokens
+            SET next_at = CASE WHEN refused_at IS NULL THEN least(next_at, now() + interval '5 seconds')
+                               ELSE next_at END,
+                logged_out_at = CASE WHEN coalesce(accepted_at, given_at) > now() - $4
+                                      AND coalesce(accepted_at, given_at) < $3 + $5
+                                      AND coalesce(refused_at > now() - $6, TRUE)
+                                     THEN now() ELSE logged_out_at END
+          WHERE issuer = $1 AND subject = ANY($2)",
     )
     .bind(issuer)
     .bind(subjects)
+    .bind(issued_at)
+    .bind(YOUNG)
+    .bind(CLOCK_SKEW)
+    .bind(AGAIN)
     .execute(conn)
     .await?;
     Ok(())
