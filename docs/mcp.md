@@ -117,6 +117,10 @@ title, where it is, a piece of its text, when it was edited and its address. `ge
 **A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
 together or not at all.
 
+**A comment** takes one call, `add_comment`: about the whole page, about words of it that the assistant only quotes, or as an
+answer in a thread. It is Markdown: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` for somebody
+who is to be told. Words that are on the page more than once are refused, and the answer shows the places.
+
 **Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
 out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
 its text names it.
@@ -131,6 +135,10 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 - `move_page` and `restore_page` also put a page where other people can read it. That takes a token with the scope
   `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
   moved then. Where a public link would show the page, only you can agree to that, in Zettel.
+
+A page or a space is shared with somebody by their id, their email address or their name. If several people have that name,
+nothing is changed, and the answer lists them. It says afterwards who can do more or less than before, or only that it is
+done, if the owner of the token cannot open it any more.
 
 A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
 and lists those that there are.
@@ -156,6 +164,7 @@ or was not allowed to read, is not in the list. The API has it as
 | Put several pages in the trash | restore them there: the list says that it was done, and not which       |
 | Moved a page                   | the list says where it was; its position among its siblings is not kept |
 | **Changed a title or an icon** | **not at all: the old one is not kept**                                 |
+| Changed a comment              | the answer to the assistant had what the comment said before            |
 | Shared or restricted a page    | in the share dialog. Whoever has read it meanwhile has read it          |
 | Deleted for good               | only from a backup                                                      |
 
