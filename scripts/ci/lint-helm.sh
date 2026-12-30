@@ -184,4 +184,4 @@ try_values gateway values-gateway.yaml
 check_cache "$out/ingress.yaml"
 try_values authentik values-ingress.yaml values-authentik.yaml
 check_app_template
-known "$examples"/{postgres-cloudnative-pg,backup-cronjob,restore-job,flux-chart,flux-app-template}.yaml
+known "$examples"/{postgres-cloudnative-pg,backup-cronjob,restore-job,move-issuer-job,flux-chart,flux-app-template}.yaml

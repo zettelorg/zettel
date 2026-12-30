@@ -80,11 +80,12 @@ impl SsoConfig {
             issuer: &self.issuer,
             admin_group: self.admin_group.as_deref(),
             fills: &self.groups,
+            is_asked_again: self.settings.asks_to_ask_again(),
         }
     }
 
     /// For `Db::follow_groups`.
-    pub(super) fn group_rules(&self) -> GroupRules<'_> {
+    pub(crate) fn group_rules(&self) -> GroupRules<'_> {
         GroupRules {
             issuer: &self.issuer,
             workspaces: &self.workspaces,

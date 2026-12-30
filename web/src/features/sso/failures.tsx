@@ -83,7 +83,9 @@ const sentences = {
   account_disabled: {
     tone: "warn",
     next: "elsewhere",
-    say: () => "Your account on this server is disabled. Ask an admin of this server to enable it.",
+    // The provider's list can have somebody as gone who has no account here, or one that is open.
+    say: (provider) =>
+      `Your account on this server is disabled, or ${provider} says that you are not active there. Ask an admin of this server.`,
   },
   already_linked: {
     tone: "warn",

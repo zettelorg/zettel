@@ -126,15 +126,42 @@ impl Provider {
     }
 
     /// Changes the groups of somebody, written as `name:group,group`. As with a real provider, nobody hears of
-    /// it before they sign in again.
+    /// it before they sign in again, or somebody asks.
     ///
     /// # Errors
     ///
     /// Fails if it has ended.
     pub async fn change(&mut self, person: &str) -> Result<()> {
-        let answer = self.tell(&format!("person {person}")).await?;
+        self.have_done(&format!("person {person}")).await
+    }
+
+    /// Tells it to do one of the things that `oidc-provider` lists, such as `deactivate cleo`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it does not know that, or has ended.
+    pub async fn have_done(&mut self, what: &str) -> Result<()> {
+        let answer = self.tell(what).await?;
         ensure!(answer == "done", "the provider answered {answer}");
         Ok(())
+    }
+
+    /// Has it send its list `times` times, whatever becomes of the server meanwhile. How often that went through.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it has ended.
+    pub async fn keep_sending(&mut self, times: u32) -> Result<u32> {
+        Ok(self.tell(&format!("keep-sending {times}")).await?.parse()?)
+    }
+
+    /// How often somebody asked for tokens so far.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it has ended.
+    pub async fn asked(&mut self) -> Result<u32> {
+        Ok(self.tell("asked").await?.parse()?)
     }
 
     async fn tell(&mut self, line: &str) -> Result<String> {

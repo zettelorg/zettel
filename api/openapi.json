@@ -294,6 +294,9 @@
               "at": {
                 "$ref": "#/components/schemas/Timestamp"
               },
+              "by": {
+                "$ref": "#/components/schemas/DisabledBy"
+              },
               "status": {
                 "enum": [
                   "disabled"
@@ -303,6 +306,7 @@
             },
             "required": [
               "at",
+              "by",
               "status"
             ],
             "type": "object"
@@ -2555,12 +2559,22 @@
           "sso_account_created",
           "sso_connected",
           "sso_disconnected",
+          "sso_account_given_up",
           "ai_connection_added",
           "ai_connection_changed",
           "ai_connection_key_changed",
           "ai_connection_deleted",
           "sso_admin_granted",
           "sso_admin_revoked",
+          "sso_account_disabled",
+          "sso_account_enabled",
+          "sso_rule_added",
+          "sso_rule_changed",
+          "sso_rule_removed",
+          "sso_rule_applied",
+          "scim_secret_made",
+          "scim_turned_off",
+          "scim_held_decided",
           "workspace_renamed",
           "member_joined",
           "member_joined_by_group",
@@ -2569,6 +2583,7 @@
           "member_removed",
           "member_removed_by_group",
           "member_disconnected",
+          "member_given_up",
           "member_left",
           "owner_recovered",
           "group_created",
@@ -3409,6 +3424,23 @@
         ],
         "type": "object"
       },
+      "ChangeSsoRules": {
+        "description": "A change of the rules, by somebody who was shown what it does.",
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/SsoRuleEdit"
+          },
+          "seen": {
+            "description": "`seen` of the preview. If the change would do something else by now, it is refused.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edit",
+          "seen"
+        ],
+        "type": "object"
+      },
       "ChangedRows": {
         "properties": {
           "values": {
@@ -3949,6 +3981,18 @@
         ],
         "type": "object"
       },
+      "CreatedScimSecret": {
+        "description": "The secret for the provider, which is shown this one time.",
+        "properties": {
+          "secret": {
+            "$ref": "#/components/schemas/ScimSecret"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "type": "object"
+      },
       "CurrentToken": {
         "description": "The API token that a request came with, for a program that wants to know what it may do.",
         "properties": {
@@ -4272,6 +4316,22 @@
           }
         ]
       },
+      "DecideScimHeld": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ScimDecision"
+          },
+          "seen": {
+            "description": "`held_seen` of what was shown. If this would do something else by now, nothing is done.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "seen"
+        ],
+        "type": "object"
+      },
       "DeletedColumn": {
         "description": "A column that was deleted and can still be brought back.",
         "properties": {
@@ -4331,6 +4391,14 @@
         "enum": [
           "ascending",
           "descending"
+        ],
+        "type": "string"
+      },
+      "DisabledBy": {
+        "description": "Who disabled an account.",
+        "enum": [
+          "admin",
+          "provider"
         ],
         "type": "string"
       },
@@ -4860,7 +4928,7 @@
             "type": "object"
           },
           {
-            "description": "The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor\nput somebody in. An admin can take somebody out, who comes back at their next sign-in there if they are\nstill in the group of the provider.",
+            "description": "The sign-in provider, by a rule in the settings of the server or one that an admin of the server set in the\nbrowser. Nobody can rename or delete the group, nor put somebody in. An admin can take somebody out, who comes\nback if they are still in the group of the provider: at their next sign-in there, or within minutes if the\nserver asks it again.",
             "properties": {
               "by": {
                 "enum": [
@@ -8007,6 +8075,17 @@
         ],
         "type": "object"
       },
+      "NewScimSecret": {
+        "properties": {
+          "before": {
+            "$ref": "#/components/schemas/OldScimSecret"
+          }
+        },
+        "required": [
+          "before"
+        ],
+        "type": "object"
+      },
       "NewSpace": {
         "description": "A new team space. Whoever makes it has full access.",
         "properties": {
@@ -8039,6 +8118,79 @@
           "name"
         ],
         "type": "object"
+      },
+      "NewSsoRule": {
+        "description": "A rule that is to be made.",
+        "oneOf": [
+          {
+            "properties": {
+              "effect": {
+                "$ref": "#/components/schemas/GroupEffect"
+              },
+              "gives": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "group": {
+                "$ref": "#/components/schemas/ProviderGroup"
+              },
+              "make": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WorkspaceName",
+                    "description": "Makes the workspace as well, with this name. Whoever makes the rule owns it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              },
+              "workspace": {
+                "$ref": "#/components/schemas/WorkspaceSlug"
+              }
+            },
+            "required": [
+              "group",
+              "workspace",
+              "role",
+              "effect",
+              "gives"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "fills": {
+                "$ref": "#/components/schemas/GroupName",
+                "description": "The group in the workspace, letter by letter. It has to be there for the rule to do something."
+              },
+              "gives": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              },
+              "group": {
+                "$ref": "#/components/schemas/ProviderGroup"
+              },
+              "workspace": {
+                "$ref": "#/components/schemas/WorkspaceSlug"
+              }
+            },
+            "required": [
+              "group",
+              "workspace",
+              "fills",
+              "gives"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "NewTag": {
         "properties": {
@@ -8523,6 +8675,14 @@
         "enum": [
           "on",
           "off"
+        ],
+        "type": "string"
+      },
+      "OldScimSecret": {
+        "description": "What becomes of the secret that was good until now.",
+        "enum": [
+          "until_the_new_one_is_used",
+          "ends_now"
         ],
         "type": "string"
       },
@@ -9749,13 +9909,18 @@
               "string",
               "null"
             ]
+          },
+          "replaces_unused": {
+            "description": "Whether this ends an account that the provider's list made for the same person, and that nobody has used.",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "kind",
           "provider",
-          "account_email"
+          "account_email",
+          "replaces_unused"
         ],
         "type": "object"
       },
@@ -10523,6 +10688,88 @@
           }
         ]
       },
+      "ProviderChanges": {
+        "description": "When something that changes at the provider counts here: somebody leaves a group, gets another name, or is\ndeactivated.",
+        "oneOf": [
+          {
+            "description": "When they next sign in through it. The scope `offline_access`, with which the server could ask again without\nthem, is not among those that it asks for.",
+            "properties": {
+              "count": {
+                "enum": [
+                  "at_sign_in"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The same, although the scope is there: the server has no secret key, with which it would keep what it asks with.",
+            "properties": {
+              "count": {
+                "enum": [
+                  "without_secret_key"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Within minutes: the server asks about people again.",
+            "properties": {
+              "count": {
+                "enum": [
+                  "within_minutes"
+                ],
+                "type": "string"
+              },
+              "heard_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "others": {
+                "description": "Enabled accounts that are connected, and about whom nobody can ask before they sign in again.",
+                "items": {
+                  "$ref": "#/components/schemas/UnlinkedAccount"
+                },
+                "type": "array"
+              },
+              "people": {
+                "description": "About how many.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "trouble": {
+                "description": "Why nobody can be asked about right now. Nobody loses anything meanwhile.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "people",
+              "others",
+              "count"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProviderCheck": {
         "description": "Whether the provider answers the way it should.",
         "oneOf": [
@@ -10575,6 +10822,14 @@
           "loss"
         ],
         "type": "object"
+      },
+      "ProviderGroup": {
+        "description": "A group of the provider, letter by letter as it is written there. `*` is everyone who signs in.",
+        "format": "single-line",
+        "maxLength": 500,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
       },
       "ProviderKey": {
         "description": "A sign-in provider in an address: a lower-case ASCII letter, then letters, digits and\nhyphens.",
@@ -11213,7 +11468,7 @@
           },
           "kept_by": {
             "$ref": "#/components/schemas/Person",
-            "description": "Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the\npage any more, leave the workspace, or have their account disabled."
+            "description": "Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the\npage any more, leave the workspace, or have their account disabled by an admin."
           },
           "last_opened_at": {
             "oneOf": [
@@ -11247,11 +11502,15 @@
           },
           "settings": {
             "$ref": "#/components/schemas/PublicLinkSettings"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PublicLinkStanding"
           }
         },
         "required": [
           "id",
           "settings",
+          "standing",
           "address",
           "made_at",
           "kept_by",
@@ -11428,6 +11687,14 @@
           "ends_at"
         ],
         "type": "object"
+      },
+      "PublicLinkStanding": {
+        "description": "Whether a public link opens its page now.",
+        "enum": [
+          "open",
+          "rests"
+        ],
+        "type": "string"
       },
       "PublicLinksAllowed": {
         "description": "Whether there can be public links here.",
@@ -12802,6 +13069,269 @@
           }
         ]
       },
+      "ScimAccess": {
+        "properties": {
+          "groups": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "held": {
+            "description": "The list would take something from these people, and from too many at once. They keep it until an admin decides. At\nmost 200, by name: a decision is about those.",
+            "items": {
+              "$ref": "#/components/schemas/ScimHeld"
+            },
+            "type": "array"
+          },
+          "held_count": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "held_seen": {
+            "description": "Send it back with a decision about them.",
+            "type": "string"
+          },
+          "is_replaced": {
+            "description": "Whether the secret before this one is still good. It is until the provider has used this one.",
+            "type": "boolean"
+          },
+          "known": {
+            "description": "Accounts of people on the list who have signed in through the provider. If there are none, while others have\nsigned in, the provider calls people something else on the list than in its ID tokens.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_used_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "To the minute. `null` until the provider has used it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "made_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "made_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName",
+                "description": "Who made the secret. `null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "people": {
+            "description": "How many people the provider has on its list here.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "silent": {
+            "description": "People with an account that is open, whom the provider last sent more than a day before it last sent anybody. They may\nbe gone there without this server having heard it, or the provider sends only what changes. Nothing follows from it.\nAt most 200, the longest first.",
+            "items": {
+              "$ref": "#/components/schemas/ScimSilent"
+            },
+            "type": "array"
+          },
+          "silent_count": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unlisted": {
+            "description": "Enabled accounts that have signed in through the provider, and that nobody on the list has. Nothing happens to them\nbecause of the list.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Active people on the list who have no account here. At most 200.",
+            "items": {
+              "$ref": "#/components/schemas/ScimWaiting"
+            },
+            "type": "array"
+          },
+          "waiting_count": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "made_at",
+          "is_replaced",
+          "people",
+          "groups",
+          "known",
+          "unlisted",
+          "held",
+          "held_seen",
+          "held_count",
+          "waiting",
+          "waiting_count",
+          "silent",
+          "silent_count"
+        ],
+        "type": "object"
+      },
+      "ScimDecision": {
+        "description": "Whether the list is right about the people who are held.",
+        "enum": [
+          "apply",
+          "keep"
+        ],
+        "type": "string"
+      },
+      "ScimHeld": {
+        "description": "Somebody from whom the list would take something.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ScimHeldAccount"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "groups": {
+            "description": "The groups of the provider that they have left. They lose what rules gave them for these.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "account",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "ScimHeldAccount": {
+        "description": "What would become of the account of somebody who is held.",
+        "enum": [
+          "stays",
+          "is_suspended",
+          "loses_sessions"
+        ],
+        "type": "string"
+      },
+      "ScimSecret": {
+        "description": "Lets the sign-in provider say who there is and who is in which group (SCIM), and nothing else.",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
+        "type": "string"
+      },
+      "ScimSettings": {
+        "description": "What the provider needs, and whether it may.",
+        "properties": {
+          "access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScimAccess",
+                "description": "`null` while nobody may."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "description": "Where the provider sends what it has to say.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "ScimSilent": {
+        "description": "Somebody whom the provider has not sent for long.",
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "last_sent_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "sent_since": {
+            "description": "How many of the people on the list it has sent since.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "last_sent_at",
+          "sent_since"
+        ],
+        "type": "object"
+      },
+      "ScimWaiting": {
+        "description": "Somebody whom the provider has told this server about, and who has no account.",
+        "properties": {
+          "email": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EmailAddress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_name": {
+            "description": "What they sign in with at the provider.",
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/ScimWaitingFor"
+          }
+        },
+        "required": [
+          "user_name",
+          "why"
+        ],
+        "type": "object"
+      },
+      "ScimWaitingFor": {
+        "enum": [
+          "connection",
+          "address",
+          "disconnected"
+        ],
+        "type": "string"
+      },
       "SearchCertainty": {
         "description": "Whether a page has all that was typed. All `complete` ones come before the first `guessed` one.",
         "enum": [
@@ -14037,6 +14567,304 @@
         ],
         "type": "object"
       },
+      "SsoRule": {
+        "description": "What a rule gives the people in a group of the provider.",
+        "oneOf": [
+          {
+            "description": "A place in a workspace.",
+            "properties": {
+              "gives": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/GroupRule"
+              }
+            },
+            "required": [
+              "rule",
+              "gives"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A place in a group of a workspace.",
+            "properties": {
+              "gives": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/GroupFill"
+              }
+            },
+            "required": [
+              "rule",
+              "gives"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SsoRuleEdit": {
+        "description": "One change of the rules.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "add"
+                ],
+                "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/NewSsoRule"
+              }
+            },
+            "required": [
+              "rule",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "For a rule that gives a workspace. Whom it is for and where it leads stay.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "change"
+                ],
+                "type": "string"
+              },
+              "effect": {
+                "$ref": "#/components/schemas/GroupEffect"
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              },
+              "rule_id": {
+                "$ref": "#/components/schemas/SsoRuleId"
+              }
+            },
+            "required": [
+              "rule_id",
+              "role",
+              "effect",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What the rule gave stays, until somebody takes it away or another rule that follows its group fits.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "remove"
+                ],
+                "type": "string"
+              },
+              "rule_id": {
+                "$ref": "#/components/schemas/SsoRuleId"
+              }
+            },
+            "required": [
+              "rule_id",
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SsoRuleEffect": {
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SsoRuleOutcome"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "SsoRuleId": {
+        "description": "A rule about a group of the sign-in provider that was set in the browser.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "SsoRuleOutcome": {
+        "description": "What a rule does for somebody.",
+        "oneOf": [
+          {
+            "properties": {
+              "role": {
+                "$ref": "#/components/schemas/WorkspaceRole"
+              },
+              "what": {
+                "enum": [
+                  "joins"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "from": {
+                "$ref": "#/components/schemas/WorkspaceRole"
+              },
+              "to": {
+                "$ref": "#/components/schemas/WorkspaceRole"
+              },
+              "what": {
+                "enum": [
+                  "gets_role"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "They lose their place in the workspace, with all that goes with it.",
+            "properties": {
+              "what": {
+                "enum": [
+                  "leaves"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group": {
+                "$ref": "#/components/schemas/GroupName"
+              },
+              "what": {
+                "enum": [
+                  "joins_group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group",
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group": {
+                "$ref": "#/components/schemas/GroupName"
+              },
+              "what": {
+                "enum": [
+                  "leaves_group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group",
+              "what"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SsoRulePlace": {
+        "description": "Where a rule leads.",
+        "enum": [
+          "there",
+          "will_be_made",
+          "no_workspace",
+          "no_group"
+        ],
+        "type": "string"
+      },
+      "SsoRulePreview": {
+        "description": "What a change of the rules would do, for the groups that the provider named last.",
+        "properties": {
+          "effect_count": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "effects": {
+            "description": "Those that lose something first, and then by name. At most 200.",
+            "items": {
+              "$ref": "#/components/schemas/SsoRuleEffect"
+            },
+            "type": "array"
+          },
+          "people_count": {
+            "description": "For how many people that is: one can join a workspace and two of its groups.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "place": {
+            "$ref": "#/components/schemas/SsoRulePlace"
+          },
+          "seen": {
+            "description": "Send it back with the change.",
+            "type": "string"
+          },
+          "unknown": {
+            "description": "Connected accounts whose groups nobody knows yet, if a rule about this workspace names a group: it looks at them\nat their next sign-in, or within minutes if the server can ask the provider about them again.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen",
+          "place",
+          "effects",
+          "effect_count",
+          "people_count",
+          "unknown"
+        ],
+        "type": "object"
+      },
+      "SsoRuleStanding": {
+        "description": "Whether a rule does something.",
+        "enum": [
+          "counts",
+          "overruled",
+          "no_workspace",
+          "no_group"
+        ],
+        "type": "string"
+      },
       "SsoSettings": {
         "description": "How a provider is set up, for this server's admins. The client secret is not in it.",
         "properties": {
@@ -14046,6 +14874,9 @@
               "string",
               "null"
             ]
+          },
+          "changes": {
+            "$ref": "#/components/schemas/ProviderChanges"
           },
           "check": {
             "$ref": "#/components/schemas/ProviderCheck"
@@ -14104,7 +14935,8 @@
           "workspaces",
           "groups",
           "session_days",
-          "check"
+          "check",
+          "changes"
         ],
         "type": "object"
       },
@@ -14280,6 +15112,41 @@
           "name",
           "kind",
           "size_bytes"
+        ],
+        "type": "object"
+      },
+      "StoredSsoRule": {
+        "description": "A rule that was set in the browser.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SsoRuleId"
+          },
+          "made_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "made_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName",
+                "description": "`null` if the account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SsoRule"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/SsoRuleStanding"
+          }
+        },
+        "required": [
+          "id",
+          "rule",
+          "standing",
+          "made_at"
         ],
         "type": "object"
       },
@@ -17264,6 +18131,446 @@
         "x-token": "none"
       }
     },
+    "/api/admin/sso/rules": {
+      "get": {
+        "description": "Those in the settings of the server are in `GET /api/admin/sso`.",
+        "operationId": "list_sso_rules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StoredSsoRule"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The rules, by where they lead"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The rules about groups of the sign-in provider that were set in the browser.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "With the change everybody gets or loses what the preview said, by the groups that the provider named last. After it\nthe provider is asked about everybody again, and what is newer there counts then. Refuses as the preview does, and\nalso with `conflict` if the change did something else by now than what `seen` is of: then nothing is changed.",
+        "operationId": "change_sso_rules",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSsoRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The rules are changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes the rules, after somebody has seen what that does.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/rules/preview": {
+      "post": {
+        "description": "It goes by the groups that the provider named last for each person. `not_found`: there is no such rule.\n`conflict`: there is a rule for the same group and place, here or in the settings, there are 200 rules, or the\nchange would do more than 500 things at once.\n`slug_taken`: the workspace that is to be made is there.",
+        "operationId": "preview_sso_rules",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoRuleEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoRulePreview"
+                }
+              }
+            },
+            "description": "What it would do"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Shows what a change of the rules would do, and changes nothing.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "read",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/scim": {
+      "delete": {
+        "description": "Accounts stay as they are. Somebody whom the list had suspended is back when the provider lets them sign in. Succeeds\nalso when it was off.",
+        "operationId": "remove_scim_access",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is off"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends what the sign-in provider may tell this server by itself, and forgets its list.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      },
+      "get": {
+        "operationId": "get_scim_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimSettings"
+                }
+              }
+            },
+            "description": "Where it sends that, and what is on its list"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Whether the sign-in provider may tell this server about people and groups by itself (SCIM), and what came of it.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/scim/held": {
+      "post": {
+        "description": "`seen` is `held_seen` of what was shown. `conflict`: it would do something else by now, or nobody is held any more.\nThen nothing is changed.",
+        "operationId": "answer_scim_held",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideScimHeld"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Says whether the provider's list is right about the people from whom it would take something, from too many at once.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/scim/secret": {
+      "post": {
+        "description": "It is shown this one time. `before` says what becomes of the one that was good until now. The list of the provider\nstays. `not_found`: this server has no sign-in provider.",
+        "operationId": "create_scim_secret",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewScimSecret"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedScimSecret"
+                }
+              }
+            },
+            "description": "The secret"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes the secret with which the sign-in provider may tell this server about people and groups by itself.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
     "/api/admin/users": {
       "get": {
         "operationId": "list_accounts",
@@ -17316,7 +18623,7 @@
     },
     "/api/admin/users/{user_id}": {
       "patch": {
-        "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
+        "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere, or for a few minutes if the server asks the provider again. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
         "operationId": "change_account",
         "parameters": [
           {
@@ -22148,7 +23455,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}": {
       "delete": {
-        "description": "`conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.",
+        "description": "`conflict`: the sign-in provider fills it. That ends with the rule, which is in the settings of the server or was set\nby an admin of the server in the browser.",
         "operationId": "delete_group",
         "parameters": [
           {
@@ -22310,7 +23617,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
       "delete": {
-        "description": "Also succeeds when they are not in it, but not for somebody who is not in the workspace.\n\nIf the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in\nthrough it. Take them out there first.",
+        "description": "Also succeeds when they are not in it, but not for somebody who is not in the workspace.\n\nIf the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in\nthrough it, or within minutes if the server asks it again. Take them out there first.",
         "operationId": "remove_group_member",
         "parameters": [
           {
@@ -23385,7 +24692,7 @@
     },
     "/api/workspaces/{workspace_id}/members/{user_id}": {
       "delete": {
-        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in\nthere. Take them out of the group first, or disable the account.",
+        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.\n\nIt does not last for somebody whom a group of the sign-in provider brings into\nthe workspace (`ZETTEL_OIDC_WORKSPACES`, or a rule that an admin of the server set\nin the browser): they join again at their next sign-in there, or within minutes if\nthe server asks the provider again. Take them out of the group first, or disable\nthe account.",
         "operationId": "remove_member",
         "parameters": [
           {

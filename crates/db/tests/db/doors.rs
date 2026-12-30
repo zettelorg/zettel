@@ -135,13 +135,20 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "previews/work.rs: Machine",
         "public/ends.rs: Machine",
         "sso/app.rs: SigningIn",
+        "sso/asking/answer.rs: Machine",
+        "sso/asking/turn_away.rs: Machine",
+        "sso/asking/watch.rs: Machine",
         "sso/attempts.rs: SigningIn",
+        // An account that nobody has ever used leaves what it is in.
+        "sso/given_up.rs: Machine",
         "sso/invites.rs: SigningIn",
         "sso/issuer.rs: Machine",
         "sso/links.rs: SigningIn",
         "sso/logout.rs: Machine",
         "sso/rules/apply.rs: SigningIn",
         "sso/rules/give_back.rs: Disconnecting",
+        // A program of the provider, with a secret of its own.
+        "sso/scim/access.rs: Machine",
         "sso/settle.rs: Machine",
         "sso/sign_in.rs: SigningIn",
         "write/apart.rs: Machine",
@@ -249,6 +256,19 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // taken away.
         "sso/app.rs: answer_app_sign_in",
         "sso/app.rs: forget_code",
+        // The server asks the sign-in provider about somebody again, and writes down what came of it. Each statement
+        // names the token that it asked with: the second one finds another token or none, or nobody who is being asked
+        // about, or writes the same again.
+        "sso/asking/answer.rs: give_token_up",
+        "sso/asking/due.rs: ask_about",
+        // When the secret of the provider was used, to the minute. Its first use ends the one before, and the second finds
+        // that done.
+        "sso/scim/access.rs: admit_scim",
+        // An account that was given up is in no workspace any more, so nothing is left to be written down about it.
+        "sso/given_up.rs: empty_given_up",
+        // The server has looked at the rules for somebody. Each names what it has looked at.
+        "sso/scim/due.rs: is_due_later",
+        "sso/scim/due.rs: was_followed",
         // Takes a row away. The second one finds none.
         "sso/attempts.rs: take_sso_attempt",
         "sso/links.rs: drop_connection",

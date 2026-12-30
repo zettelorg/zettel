@@ -4,18 +4,19 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccountStatus, AdminUser, ApiErrorCode, AuditEntryId, AuditPage, InstanceRole, PasswordSignIn,
-    UserChange, UserId,
+    AccountStatus, AdminUser, ApiErrorCode, AuditEntryId, AuditPage, DisabledBy, InstanceRole,
+    PasswordSignIn, UserChange, UserId,
 };
 
-use super::resets::{forget_links_made_by, forget_own_link};
-use crate::audit::{LinkEnd, PAGE_ROWS, older_than, page};
+use super::disabling::{disable_account, enable_account, is_last_admin, lock_admins};
+use super::resets::forget_links_made_by;
+use crate::audit::{PAGE_ROWS, older_than, page};
 use crate::codec::decode;
 use crate::principal::still_admin;
-use crate::public::end_links_of;
-use crate::sso::accounts::{clear_admin_grant, end_password_sessions, forget_attempts};
+use crate::sso::accounts::{clear_admin_grant, end_password_sessions};
+use crate::sso::{distrust_token, keep_after_all, overrule_list};
 use crate::write::{WriteTx, retry};
-use crate::{AccountSignal, Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
+use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
 const NOT_YOURSELF: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "you cannot do this to yourself");
@@ -34,7 +35,14 @@ struct Current {
     id: UserId,
     /// What another admin gave, and not what the provider says.
     role: InstanceRole,
-    is_enabled: bool,
+    standing: Standing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    Enabled,
+    DisabledByAdmin,
+    DisabledByProvider,
 }
 
 #[derive(sqlx::FromRow)]
@@ -44,6 +52,7 @@ struct UserRow {
     display_name: String,
     instance_role: String,
     disabled_at: Option<OffsetDateTime>,
+    disabled_by_provider: bool,
     created_at: OffsetDateTime,
     last_seen_at: Option<OffsetDateTime>,
 }
@@ -59,7 +68,14 @@ impl TryFrom<UserRow> for AdminUser {
             instance_role: decode(row.instance_role.as_str())?,
             account: match row.disabled_at {
                 None => AccountStatus::Enabled,
-                Some(at) => AccountStatus::Disabled { at: at.into() },
+                Some(at) => AccountStatus::Disabled {
+                    at: at.into(),
+                    by: if row.disabled_by_provider {
+                        DisabledBy::Provider
+                    } else {
+                        DisabledBy::Admin
+                    },
+                },
             },
             created_at: row.created_at.into(),
             last_seen_at: row.last_seen_at.map(Into::into),
@@ -68,8 +84,8 @@ impl TryFrom<UserRow> for AdminUser {
 }
 
 /// Whether the provider's group makes the account `$user` an admin, outside any session: as far as is
-/// known, because this is what the provider said when the person last signed in there. Leaving the group
-/// shows here at the next sign-in, or when an admin takes the role away, or the person disconnects.
+/// known, because this is what the provider said last. Leaving the group shows here at the next sign-in, or when the
+/// server asks about them again, or when an admin takes the role away, or the person disconnects.
 macro_rules! has_admin_grant {
     ($user:literal) => {
         concat!(
@@ -85,7 +101,8 @@ pub(super) use has_admin_grant;
 macro_rules! select_users {
     ($which:literal) => {
         concat!(
-            "SELECT u.id, u.email, u.display_name, u.disabled_at, u.created_at,
+            "SELECT u.id, u.email, u.display_name, u.disabled_at, u.disabled_by_provider,
+                    u.created_at,
                     CASE WHEN u.instance_role = 'admin' THEN 'admin'
                          WHEN ",
             has_admin_grant!("u.id"),
@@ -176,9 +193,7 @@ impl Db {
     ) -> Result<AdminUser, DbError> {
         let mut tx = self.write(admin).await?;
         // First, so that two admins who remove each other take turns: the second one is none any more.
-        sqlx::query("SELECT 1 FROM instance_settings FOR UPDATE")
-            .execute(tx.conn())
-            .await?;
+        lock_admins(tx.conn()).await?;
         let account = lock_account(tx.conn(), user).await?;
         still_admin(tx.conn(), admin).await?;
         let account = account.ok_or(Refusal::NO_ACCOUNT)?;
@@ -196,17 +211,22 @@ impl Db {
 
 /// Decides nothing: whether `admin` may know about the account is asked after this lock, too.
 async fn lock_account(conn: &mut PgConnection, user: UserId) -> Result<Option<Current>, DbError> {
-    let row: Option<(String, bool)> = sqlx::query_as(
-        "SELECT instance_role, disabled_at IS NULL FROM users WHERE id = $1 FOR NO KEY UPDATE",
+    let row: Option<(String, bool, bool)> = sqlx::query_as(
+        "SELECT instance_role, disabled_at IS NULL, disabled_by_provider FROM users
+          WHERE id = $1 FOR NO KEY UPDATE",
     )
     .bind(user.0)
     .fetch_optional(conn)
     .await?;
-    row.map(|(role, is_enabled)| {
+    row.map(|(role, is_enabled, by_provider)| {
         Ok(Current {
             id: user,
             role: decode(role.as_str())?,
-            is_enabled,
+            standing: match (is_enabled, by_provider) {
+                (true, _) => Standing::Enabled,
+                (false, true) => Standing::DisabledByProvider,
+                (false, false) => Standing::DisabledByAdmin,
+            },
         })
     })
     .transpose()
@@ -214,21 +234,10 @@ async fn lock_account(conn: &mut PgConnection, user: UserId) -> Result<Option<Cu
 
 /// Refuses to lose the last enabled admin whom another admin made one.
 async fn require_another_admin(conn: &mut PgConnection, account: &Current) -> Result<(), DbError> {
-    if account.role != InstanceRole::Admin || !account.is_enabled {
-        return Ok(());
+    if is_last_admin(conn, account.id).await? {
+        return Err(LAST_ADMIN.into());
     }
-    let another: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM users
-                         WHERE instance_role = 'admin' AND disabled_at IS NULL AND id <> $1)",
-    )
-    .bind(account.id.0)
-    .fetch_one(conn)
-    .await?;
-    if another {
-        Ok(())
-    } else {
-        Err(LAST_ADMIN.into())
-    }
+    Ok(())
 }
 
 async fn disable(
@@ -240,35 +249,25 @@ async fn disable(
     if user == admin.user_id() {
         return Err(NOT_YOURSELF.into());
     }
-    if !account.is_enabled {
+    if account.standing == Standing::DisabledByAdmin {
         return Ok(());
     }
     require_another_admin(tx.conn(), account).await?;
-    sqlx::query("UPDATE users SET disabled_at = now() WHERE id = $1")
-        .bind(user.0)
-        .execute(tx.conn())
-        .await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
-        .bind(user.0)
-        .execute(tx.conn())
-        .await?;
-    forget_own_link(tx.conn(), user).await?;
-    forget_links_made_by(tx.conn(), user).await?;
-    forget_attempts(tx.conn(), user).await?;
-    end_links_of(tx, user, LinkEnd::KeeperDisabled, None).await?;
-    tx.signal(AccountSignal::UserDisabled(user));
+    // Also for one that the provider let go: it does not come back by itself any more.
+    disable_account(tx, user, DisabledBy::Admin).await?;
     record(tx, admin, InstanceAudit::UserDisabled { user }).await
 }
 
 async fn enable(tx: &mut WriteTx, admin: &InstanceAdmin, account: &Current) -> Result<(), DbError> {
     let user = account.id;
-    if account.is_enabled {
+    if account.standing == Standing::Enabled {
         return Ok(());
     }
-    sqlx::query("UPDATE users SET disabled_at = NULL WHERE id = $1")
-        .bind(user.0)
-        .execute(tx.conn())
-        .await?;
+    enable_account(tx.conn(), user).await?;
+    // Their word stands against a refusal of the provider, until the person signs in there again.
+    distrust_token(tx.conn(), user).await?;
+    overrule_list(tx.conn(), user).await?;
+    keep_after_all(tx.conn(), user).await?;
     record(tx, admin, InstanceAudit::UserEnabled { user }).await
 }
 

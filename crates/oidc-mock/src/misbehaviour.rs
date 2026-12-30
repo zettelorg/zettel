@@ -20,6 +20,12 @@ pub enum Misbehaviour {
     TokenAnswer(&'static str, Value),
     /// The token endpoint refuses, and repeats all it was sent in the `error`.
     EchoedRequest,
+    /// Refresh tokens are given and never taken: `invalid_grant`, as authentik says while the grant type is not among
+    /// those of its provider. They stay good.
+    RefusesToRefresh,
+
+    /// The token endpoint does all that it is asked for, and its answer never comes.
+    LosesTheAnswer,
 
     /// Tokens have this claim.
     Claim(&'static str, Value),

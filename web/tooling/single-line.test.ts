@@ -35,6 +35,7 @@ it("the document says for every text of one line which characters it may hold", 
     "PageTitle",
     "PreviewDescription",
     "PreviewTitle",
+    "ProviderGroup",
     "SearchText",
   ]);
   // One rule for all of them, and it is the one the browser holds a copy of.

@@ -8,12 +8,13 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::SessionId;
 
+use super::asking::heard_of_a_logout;
 use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{AccountSignal, Db, DbError};
 
 /// How far the clocks of the provider and of this server may be apart.
-const CLOCK_SKEW: Duration = Duration::from_secs(60);
+pub(super) const CLOCK_SKEW: Duration = Duration::from_secs(60);
 
 /// What is over at the provider, as its verified token says.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,6 +60,9 @@ impl Db {
     /// connect, or to let the desktop app in with, because that would begin such a session. Says how many there
     /// were of all of them.
     ///
+    /// If the server asks this provider about people again, it does so soon for whoever is named: maybe they did not
+    /// sign out, and are gone. If the provider then refuses to say more about them, that is so.
+    ///
     /// Only sessions that began before `issued_at`, give or take a minute: a token may arrive late, and
     /// authentik keeps the name of a session after its end.
     ///
@@ -91,11 +95,11 @@ impl Db {
         // Before the accounts: see `app.rs`.
         let for_the_app = forget_app_sign_ins(tx.conn(), issuer, ended, before).await?;
         lock_accounts(tx.conn(), issuer, ended).await?;
-        let sessions: Vec<Uuid> = sqlx::query_scalar(
+        let sessions: Vec<(Uuid, String)> = sqlx::query_as(
             "DELETE FROM sessions s USING sso_sessions o
               WHERE o.session_id = s.id AND o.issuer = $1 AND s.created_at < $4
                 AND (o.sid = $2 OR (o.subject = $3 AND (o.sid IS NULL OR $2 IS NULL)))
-             RETURNING s.id",
+             RETURNING s.id, o.subject",
         )
         .bind(issuer)
         .bind(ended.sid())
@@ -122,7 +126,10 @@ impl Db {
         ]
         .into_iter()
         .fold(0, u64::saturating_add);
-        for id in sessions {
+        let known = sessions.iter().map(|(_, subject)| subject.as_str());
+        let known: Vec<&str> = known.chain(ended.subject()).collect();
+        heard_of_a_logout(tx.conn(), issuer, &known, issued_at.into()).await?;
+        for (id, _) in sessions {
             tx.signal(AccountSignal::SessionEnded(SessionId(id)));
         }
         tx.commit().await?;

@@ -8,13 +8,13 @@ use zettel_db::sso::{
     SsoSession, Unknown,
 };
 use zettel_db::{DbError, SecretHash, SessionSecret};
-use zettel_oidc::{Answer, FreshLogin, Login, Returned, SignIn};
+use zettel_oidc::{Answer, FreshLogin, Groups, Login, Person, RefreshToken, Returned, SignIn};
 
 use super::landing::Landing;
 use super::person::Newcomer;
 use super::provider::SsoProviderState;
 use super::start::FRESH;
-use super::{cookie, logouts};
+use super::{cookie, logouts, tokens};
 use crate::app_error::AppError;
 use crate::auth::random_bytes;
 use crate::http::Client;
@@ -86,16 +86,19 @@ impl Finish<'_> {
         match (attempt.purpose, answer) {
             (SsoPurpose::SignIn(path), Some(Answer::AnyLogin(returned))) => {
                 let it = self.redeem(returned, code, issuer).await?;
-                self.sign_in(path, Newcomer::new(it.person), None).await
+                self.sign_in(path, self.newcomer(it.person, it.refresh), None)
+                    .await
             }
             (SsoPurpose::Again(path), Some(Answer::FreshLogin(returned))) => {
                 let it = self.redeem(returned, code, issuer).await?;
                 let at = require_fresh(&it, attempt.began)?;
-                self.sign_in(path, Newcomer::new(it.person), Some(at)).await
+                self.sign_in(path, self.newcomer(it.person, it.refresh), Some(at))
+                    .await
             }
             (SsoPurpose::Invite(invite), Some(Answer::AnyLogin(returned))) => {
                 let it = self.redeem(returned, code, issuer).await?;
-                self.accept(&invite, &Newcomer::new(it.person)).await
+                self.accept(&invite, &self.newcomer(it.person, it.refresh))
+                    .await
             }
             (
                 SsoPurpose::Link(connecting) | SsoPurpose::PasswordLink(connecting),
@@ -103,7 +106,8 @@ impl Finish<'_> {
             ) => {
                 let it = self.redeem(returned, code, issuer).await?;
                 let at = require_fresh(&it, attempt.began)?;
-                self.ask(&connecting, Newcomer::new(it.person), at).await
+                self.ask(&connecting, self.newcomer(it.person, it.refresh), at)
+                    .await
             }
             (SsoPurpose::App(app), answer) => {
                 let attempt = Attempt {
@@ -120,6 +124,24 @@ impl Finish<'_> {
                 Some(Answer::AnyLogin(_)) | None,
             ) => Err(SsoFailure::Expired),
         }
+    }
+
+    /// With what the provider can be asked with about them again, if it gave something for that. If it cannot be sealed,
+    /// they sign in all the same.
+    pub(super) fn newcomer(&self, person: Person, refresh: Option<RefreshToken>) -> Newcomer {
+        if person.profile.groups == Groups::Malformed {
+            tracing::warn!(
+                "the provider's `groups` is not a list of names, so nobody is an admin by it"
+            );
+        }
+        let sealed = self.provider.vault().zip(refresh);
+        let sealed =
+            sealed.map(|(vault, token)| tokens::seal(vault, &token, person.subject.as_str()));
+        let sealed = sealed.transpose().unwrap_or_else(|error| {
+            tracing::error!(?error, "what the provider can be asked with was not kept");
+            None
+        });
+        Newcomer::new(person, sealed)
     }
 
     pub(super) async fn redeem<L: Login>(
@@ -198,13 +220,23 @@ impl Finish<'_> {
         newcomer: &Newcomer,
         token: &SecretHash<SessionSecret>,
     ) -> Result<(), SsoFailure> {
-        let rules = self.provider.config().group_rules();
+        let db = self.state.db();
+        let settings = self.provider.config().group_rules();
+        let all = match db.sso_rules_with(settings).await {
+            Ok(all) => all,
+            // Nobody knows whether one of them would take something away.
+            Err(error) => {
+                let failure = server_trouble(error);
+                db.end_session(token).await.map_err(server_trouble)?;
+                return Err(failure);
+            }
+        };
+        let rules = all.rules();
         if rules.is_empty() {
             return Ok(());
         }
         let groups = known_groups(user, newcomer, rules);
-        let db = self.state.db();
-        match db.follow_groups(user, rules, groups).await {
+        match db.follow_all_rules(user, (settings, &all), groups).await {
             Ok(unknown) => {
                 warn_of(&unknown);
                 Ok(())
@@ -291,7 +323,7 @@ fn warn_of(unknown: &Unknown) {
         );
     }
     for rule in &unknown.groups {
-        tracing::warn!(%rule, "ZETTEL_OIDC_GROUPS names no group of that workspace: somebody has to make it");
+        tracing::warn!(%rule, "a rule for single sign-on names no group of that workspace: somebody has to make it");
     }
 }
 

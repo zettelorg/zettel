@@ -80,8 +80,10 @@ pub(crate) async fn change_member_role(
 /// be left.
 ///
 /// It does not last for somebody whom a group of the sign-in provider brings into
-/// the workspace (`ZETTEL_OIDC_WORKSPACES`): they join again at their next sign-in
-/// there. Take them out of the group first, or disable the account.
+/// the workspace (`ZETTEL_OIDC_WORKSPACES`, or a rule that an admin of the server set
+/// in the browser): they join again at their next sign-in there, or within minutes if
+/// the server asks the provider again. Take them out of the group first, or disable
+/// the account.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/members/{user_id}",

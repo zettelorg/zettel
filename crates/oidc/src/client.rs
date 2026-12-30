@@ -20,7 +20,8 @@ use crate::logout::{Logout, LogoutToken};
 use crate::metadata::{Metadata, check_callback_issuer};
 use crate::object::Object;
 use crate::person::Person;
-use crate::redemption::{GrantedScopes, Tokens, request};
+use crate::redemption::{Grant, GrantedScopes, Tokens, request};
+use crate::refresh::{RefreshToken, usable};
 use crate::settings::Settings;
 use crate::token::{CLOCK_SKEW, Expected, Kind, Now, read};
 
@@ -29,8 +30,8 @@ use crate::token::{CLOCK_SKEW, Expected, Kind, Now, read};
 const DEADLINE: Duration = Duration::from_secs(20);
 
 /// What was read from the provider: its discovery document and its keys.
-struct Provider {
-    metadata: Metadata,
+pub(crate) struct Provider {
+    pub(crate) metadata: Metadata,
     keys: Vec<Key>,
 }
 
@@ -39,7 +40,7 @@ struct Provider {
 /// Nothing is fetched before it is needed, so a provider that is down does not keep the server from
 /// starting. Share one client: it holds the provider's keys and limits how often they are read.
 pub struct Client {
-    settings: Arc<Settings>,
+    pub(crate) settings: Arc<Settings>,
     http: Arc<OnceCell<Http>>,
     cache: Cache<Provider>,
     /// Whether anything answers for the provider. See [`Client::authorization`].
@@ -65,6 +66,8 @@ pub struct SignIn<L: Login> {
     /// When the person last logged in at the provider, for a [`FreshLogin`]. Nothing for an
     /// [`crate::AnyLogin`], where nobody asked.
     pub logged_in_at: L::Time,
+    /// For asking about the person again without them, if [`Settings::asks_to_ask_again`] and the provider agreed.
+    pub refresh: Option<RefreshToken>,
 }
 
 impl SignIn<FreshLogin> {
@@ -163,19 +166,21 @@ impl Client {
         let metadata = &provider.metadata;
         check_callback_issuer(issuer, metadata.callback_issuer, &self.settings.issuer)?;
         let post = self.http().await?.post(&metadata.token_endpoint);
-        let proof = (code, &*returned.verifier());
-        let request = request(post, &self.settings, metadata.secret_in, proof);
+        let verifier = &*returned.verifier();
+        let grant = Grant::Code { code, verifier };
+        let request = request(post, &self.settings, metadata.secret_in, grant);
         let tokens = Tokens::read(&send(request).await?)?;
         let (person, logged_in_at) = self.token(&tokens.id_token, &IdToken(returned)).await?;
         Ok(SignIn {
             person: self.completed(person, metadata, &tokens).await?,
+            refresh: usable(&tokens, &self.settings),
             scopes: tokens.scopes,
             logged_in_at,
         })
     }
 
     /// Asks the userinfo endpoint, if there is one and the ID token left something important out.
-    async fn completed(
+    pub(crate) async fn completed(
         &self,
         person: Person,
         metadata: &Metadata,
@@ -216,7 +221,7 @@ impl Client {
     }
 
     /// The one way from a token's text to its content, for every kind.
-    async fn token<K: Kind>(&self, text: &str, kind: &K) -> Result<K::Content, Error> {
+    pub(crate) async fn token<K: Kind>(&self, text: &str, kind: &K) -> Result<K::Content, Error> {
         let token = Unverified::parse(text)?;
         let verified = self.verified(&token).await?;
         let expected = Expected {
@@ -250,7 +255,7 @@ impl Client {
 
     /// What the provider says about itself. Whatever goes wrong here, it could not be read: that is
     /// a reason to try again, and never the fault of a token that waits to be judged.
-    async fn provider(&self, need: Need) -> Result<Seen<Provider>, Error> {
+    pub(crate) async fn provider(&self, need: Need) -> Result<Seen<Provider>, Error> {
         let read = || read_provider(Arc::clone(&self.http), Arc::clone(&self.settings));
         self.cache.get(need, read).await.map_err(Error::for_now)
     }
@@ -258,7 +263,7 @@ impl Client {
     /// Fails if nothing answers for the provider, or only a proxy that says so. A document that is
     /// there but wrong is no reason, nor are keys that cannot be read: people still get in with what
     /// is known.
-    async fn require_presence(&self) -> Result<(), Error> {
+    pub(crate) async fn require_presence(&self) -> Result<(), Error> {
         let read = || {
             let (made, settings) = (Arc::clone(&self.http), Arc::clone(&self.settings));
             async move {
@@ -270,7 +275,7 @@ impl Client {
         seen.map(drop).map_err(Error::for_now)
     }
 
-    async fn http(&self) -> Result<&Http, Error> {
+    pub(crate) async fn http(&self) -> Result<&Http, Error> {
         http(&self.http, self.settings.reach).await
     }
 }
@@ -303,9 +308,21 @@ async fn read_provider(
 }
 
 async fn within_deadline<T>(work: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
-    match timeout(DEADLINE, work).await {
+    within(DEADLINE, work).await
+}
+
+pub(crate) async fn within<T>(
+    limit: Duration,
+    work: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    match timeout(limit, work).await {
         Ok(result) => result,
-        Err(_) => Err(Error::unavailable("it took more than 20 seconds")),
+        Err(_) => {
+            let seconds = limit.as_secs();
+            Err(Error::unavailable(format!(
+                "it took more than {seconds} seconds"
+            )))
+        }
     }
 }
 

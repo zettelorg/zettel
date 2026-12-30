@@ -14,7 +14,7 @@ use self::only_a_bug::ONLY_A_BUG;
 mod only_a_bug;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 19] = [
+const GLOBAL: [&str; 28] = [
     "_sqlx_migrations",
     "ai_connections",
     "ai_models",
@@ -26,14 +26,25 @@ const GLOBAL: [&str; 19] = [
     "instance_audit_log",
     "instance_settings",
     "password_resets",
+    // What the sign-in provider says by itself about people, who are in any workspace or none.
+    "scim_access",
+    "scim_groups",
+    "scim_members",
+    "scim_people",
     "server_writer",
     "sessions",
     "sso_app_sign_ins",
     "sso_attempts",
+    "sso_disconnected",
+    "sso_given_up",
     // As they are in the settings, also for workspaces that there are not.
     "sso_group_rules",
     "sso_pending_links",
+    "sso_refresh_tokens",
+    // For workspaces that there need not be.
+    "sso_rules",
     "sso_sessions",
+    "sso_watch",
     "users",
     "workspaces",
 ];

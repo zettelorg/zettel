@@ -13,7 +13,10 @@ import { act, ana, ben, cy, dee, path, row, serve, url } from "./users-setup";
 describe("changing an account", () => {
   it("disables one after saying what that does, and shows it once the server has", async () => {
     const user = userEvent.setup();
-    const disabled = { ...ben, account: { status: "disabled", at: daysFromNow(0) } } as const;
+    const disabled = {
+      ...ben,
+      account: { status: "disabled", at: daysFromNow(0), by: "admin" },
+    } as const;
     const { api, change } = serve({
       "PATCH /api/admin/users/{user_id}": () => {
         change([ana, disabled, cy, dee]);
@@ -26,7 +29,7 @@ describe("changing an account", () => {
     await act(user, "Ben", "Disable account…");
     const dialog = await screen.findByRole("alertdialog", { name: "Disable the account of Ben?" });
     expect(dialog).toHaveTextContent(
-      "Signs Ben out everywhere and stops their API tokens. Their workspaces, roles and pages stay, and you can enable the account again. If the account was broken into, also make a reset link before you enable it again. An intruder may have connected a sign-in of their own, and only a password reset removes that.",
+      "Signs Ben out everywhere and stops their API tokens. Their workspaces, roles and pages stay, and an admin of this server can enable the account again. Nobody else can, nor the sign-in provider. The public links that they keep end for good. If the account was broken into, also make a reset link before you enable it again. An intruder may have connected a sign-in of their own, and only a password reset removes that.",
     );
     expect(api.calls("PATCH /api/admin/users/{user_id}")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Disable account" }));
@@ -96,6 +99,29 @@ describe("changing an account", () => {
     );
     const enabledRow = await row("Cy");
     await waitFor(() => expect(within(enabledRow).queryByText("Disabled")).not.toBeInTheDocument());
+  });
+
+  it("says before enabling one that the provider let go that this counts more than its word", async () => {
+    const user = userEvent.setup();
+    const at = daysFromNow(-1);
+    const { change } = serve();
+    change([
+      ana,
+      { ...cy, account: { status: "disabled", by: "provider", at } },
+      { ...dee, account: { status: "disabled", by: "admin", at } },
+    ]);
+    renderApp(path);
+
+    await act(user, "Cy", "Enable account…");
+    const dialog = await screen.findByRole("alertdialog", { name: "Enable the account of Cy?" });
+    expect(dialog).toHaveTextContent(
+      /had let them go\. What you say counts .* before the provider has let them in once more, at a sign-in or/,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await act(user, "Dee", "Enable account…");
+    const other = await screen.findByRole("alertdialog", { name: "Enable the account of Dee?" });
+    expect(other).not.toHaveTextContent(/sign-in provider/);
   });
 
   it("offers a reset link once an account is enabled, until something else is asked", async () => {

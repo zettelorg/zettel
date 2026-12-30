@@ -576,8 +576,15 @@ What Zettel asks the provider to tell it about somebody.
 - **Default:** `openid profile email`
 - **Values:** words with a space between them. `openid` has to be one of them. Some providers tell the groups of a person only with `groups` as well; authentik does
   so by itself.
-- **Example:** `ZETTEL_OIDC_SCOPES=openid profile email groups`
-- **Depends on:** `ZETTEL_OIDC_ISSUER`
+- **Example:** `ZETTEL_OIDC_SCOPES=openid profile email offline_access`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`. `offline_access` does something only with a [`ZETTEL_SECRET_KEY`](#zettel_secret_key).
+
+**With `offline_access` changes at the provider count within minutes,** and not only when somebody signs in the next time. The provider then gives the server a refresh
+token with each sign-in, and the server asks with it again every few minutes: whoever leaves a group loses what it gave them, and whoever is deactivated has their account
+disabled, with all sessions and API tokens. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says what that takes at the provider, and what happens if
+it does not answer. Add it only if your provider knows that scope and lets this server have it: some refuse every sign-in that asks for one they do not know. It has to give a
+token that outlives the session there, for a day at least, and it must not end what came of a sign-in after a fixed time, however often it is renewed (in Keycloak: no maximum
+for offline sessions). Signing out there must not end it either: that is what `offline_access` means. Otherwise nobody can be asked about after that time until they sign in again, and Zettel may take somebody for gone. If the provider says which scopes it granted, `offline_access` has to be among them. A provider that gives none changes nothing, and **Server admin → Single sign-on** says so.
 
 ```console
 ZETTEL_OIDC_SCOPES=profile email
@@ -619,7 +626,7 @@ Which groups of the provider join which workspaces, when somebody signs in throu
 - **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`.
 
 Without `:follow` a rule lets people in who are not in the workspace, and that is all: it removes nobody and changes no role. With it, somebody who is no longer in the
-group loses what the rule gave them when they next sign in through the provider, and has the role of the rule for as long as they are in the group. What somebody in the
+group loses what the rule gave them when they next sign in through the provider, or within minutes with [`offline_access`](#zettel_oidc_scopes), and has the role of the rule for as long as they are in the group. What somebody in the
 workspace gave them by hand stays. If the provider names no group of theirs at all, nothing is taken away.
 [authentik.md](authentik.md#5-how-to-take-access-away) says how to take somebody out, and why everybody should be in one common group.
 
@@ -646,7 +653,7 @@ Which groups of the provider fill which groups of a workspace. Pages are shared 
 - **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`. It lets nobody into the workspace: that takes
   `ZETTEL_OIDC_WORKSPACES`, or an invite.
 
-When somebody signs in through the provider, a rule puts them into the group, or takes them out again if it had put them in. Whoever was in the group by hand before stays. While there is
+When somebody signs in through the provider, and every few minutes with [`offline_access`](#zettel_oidc_scopes), a rule puts them into the group, or takes them out again if it had put them in. Whoever was in the group by hand before stays. While there is
 such a rule nobody can add somebody to the group by hand, rename it or delete it. [authentik.md](authentik.md#rules-for-groups) has the details.
 
 ```console
@@ -654,14 +661,16 @@ ZETTEL_OIDC_GROUPS=parents=smith-family
 Error: ZETTEL_OIDC_GROUPS: "parents=smith-family" is not group=workspace:the name of a group there
 ```
 
-If the workspace has no such group, the log says `ZETTEL_OIDC_GROUPS names no group of that workspace: somebody has to make it` when somebody signs in.
+If the workspace has no such group, the log says `a rule for single sign-on names no group of that workspace: somebody has to make it` when somebody signs in.
+
+Server admins can also set such rules, and those of `ZETTEL_OIDC_WORKSPACES`, in the browser, without a restart: [authentik.md](authentik.md#rules-without-a-restart). There are at most 200 of them.
 
 ### `ZETTEL_OIDC_SESSION_DAYS`
 
 After how many days somebody who signed in through the provider has to do so again.
 
 - **Default:** `7`
-- **Values:** a whole number from 1 to 180. Groups are read when somebody signs in, so this is also how long somebody keeps what a group gave after leaving it, such as the role of a server admin.
+- **Values:** a whole number from 1 to 180. Without `offline_access` in `ZETTEL_OIDC_SCOPES`, groups are read only when somebody signs in, so this is also how long somebody keeps what a group gave after leaving it, such as the role of a server admin.
 - **Example:** `ZETTEL_OIDC_SESSION_DAYS=30`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`
 
@@ -829,12 +838,13 @@ Error: ZETTEL_EMBEDS="no" must be on or off, or true or false
 
 Server admins connect a provider of language models in the browser, under **Server admin**, then **Assistant**. [assistant.md](assistant.md) says how, and
 what leaves your server then. Here is what the server needs to keep the key of such a provider. The same key keeps the addresses of
-[public links](#pages-for-everybody), so that they can be copied again.
+[public links](#pages-for-everybody), so that they can be copied again, and what the server asks the [sign-in provider](#zettel_oidc_scopes) with.
 
 ### `ZETTEL_SECRET_KEY`
 
-What the server seals two things with before it stores them: the keys of providers, and the address of each public link. It is not in the database, so a copy of
-the database, such as a backup, gives nobody these keys, and opens no page by a link.
+What the server seals three things with before it stores them: the keys of providers of language models, the address of each public link, and the refresh token of each person who
+signs in through a provider that gives one (`offline_access`). It is not in the database, so a copy of the database, such as a backup, gives nobody these keys, opens no page by a link, and
+asks no provider about anybody.
 
 - **Default:** none. The server keeps no keys then, and the address of a public link is shown once, when it is made. A provider that asks for no key, such as a model on your own machine, works without it.
 - **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
@@ -845,6 +855,7 @@ With another one, or without it, the server starts, and everything else works. E
 Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only copying is over. A link
 that was made under no key, or any link on a server without one, says in the share dialog that its address cannot be copied, and offers a new address, which ends the old one. One
 that was made under another key still has **Copy address**, and says the same only once somebody has tried it.
+What the server asked the sign-in provider with does not open either: it is given up, and each person's next sign-in brings another one.
 [`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
 
 **Whoever has both the database and this key reads every page that has a public link**, as long as that link works, because the two together give its
@@ -901,8 +912,10 @@ workspace without that access, no API token, no AI client and not the assistant.
 again at any time, and each time is a line in the audit log of the workspace. Without it an address is shown once, when the link is made. The list of all links in
 the settings of a workspace has their names and pages, and never an address.
 
-A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
-`ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a
+A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when an admin disables their account, or when a rule of
+`ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, or within minutes with
+[`offline_access`](#zettel_oidc_scopes). Without it, disable the account of somebody who is gone. If the sign-in
+provider lets the keeper go, the link does not end but rests: it opens nothing until they are back, or somebody else with full access to the page keeps it. After a
 backup is put back, links that were withdrawn since are there again: see [backup.md](backup.md#public-links).
 
 The address of a link is all that somebody needs to read the page. Zettel leaves it out of its own log. The log of a proxy in front may have it: keep that
@@ -1080,16 +1093,18 @@ These are no variables. Server admins change them, and they count at once.
 **Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
 own server.
 
-| What                            | In the browser                                                                                            | At first                                     |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Who is a server admin           | **Users**, then _Make server admin…_ or _Remove server admin…_                                            | whoever opened the setup link                |
-| Whether an account can be used  | **Users**, then _Disable account…_ or _Enable account…_                                                   | it can                                       |
-| A new password for somebody     | **Users**, then _Make a reset link…_. It is good for 24 hours                                             | nobody has one                               |
-| Another workspace               | the menu with the workspaces, then _New workspace…_                                                       | the one that was made with the first account |
-| All workspaces                  | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one |                                              |
-| What happened                   | **Audit log**                                                                                             | it is kept from the first day                |
-| Which language models there are | **Assistant**. [assistant.md](assistant.md) goes through it                                               | none                                         |
-| Whether single sign-on works    | **Single sign-on**. It shows the settings, and only the variables can change them                         | off                                          |
+| What                                      | In the browser                                                                                                                                   | At first                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Who is a server admin                     | **Users**, then _Make server admin…_ or _Remove server admin…_                                                                                   | whoever opened the setup link                |
+| Whether an account can be used            | **Users**, then _Disable account…_ or _Enable account…_                                                                                          | it can                                       |
+| A new password for somebody               | **Users**, then _Make a reset link…_. It is good for 24 hours                                                                                    | nobody has one                               |
+| Another workspace                         | the menu with the workspaces, then _New workspace…_                                                                                              | the one that was made with the first account |
+| All workspaces                            | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one                                        |                                              |
+| What happened                             | **Audit log**                                                                                                                                    | it is kept from the first day                |
+| Which language models there are           | **Assistant**. [assistant.md](assistant.md) goes through it                                                                                      | none                                         |
+| Whether single sign-on works              | **Single sign-on**. It shows the settings, and only the variables can change those                                                               | off                                          |
+| Which groups of the provider give a place | **Single sign-on**, then _New rule…_ under _Rules set here_. [authentik.md](authentik.md#rules-without-a-restart) goes through it                | none                                         |
+| Whether the provider sends its people     | **Single sign-on**, then _Turn on_ under _People from …_. [authentik.md](authentik.md#authentik-sends-its-people-by-itself-scim) goes through it | off                                          |
 
 The same with `ztl`:
 
@@ -1170,8 +1185,34 @@ docker compose run --rm zettel sso-move-issuer https://old.example.org/applicati
 docker compose up --detach --wait
 ```
 
-It says how many accounts it has moved: `Accounts moved to https://auth.example.org/application/o/zettel/: 12`. On Kubernetes run it with `kubectl exec` right after the update that has the new
-address. It does the same, only that everybody who was signed in through the provider has to do so again.
+It says how many accounts it has moved: `Accounts moved to https://auth.example.org/application/o/zettel/: 12`. Everybody stays signed in, and what the provider
+[sends by itself](authentik.md#authentik-sends-its-people-by-itself-scim) goes on with the same secret.
+
+**On Kubernetes** a Job does it while Zettel is stopped. Write your own addresses into the command, and put the new `ZETTEL_OIDC_ISSUER` into your values before you begin:
+
+```sh
+kubectl scale deployment zettel --replicas 0 && \
+  kubectl wait --for delete pod --selector app.kubernetes.io/name=zettel --timeout 1m && \
+  sed -e "s|OLD_ISSUER|https://old.example.org/application/o/zettel/|" -e "s|NEW_ISSUER|https://auth.example.org/application/o/zettel/|" \
+    -e "s|: PUBLIC_URL|: https://notes.example.org|" \
+    -e "s|ZETTEL_IMAGE|$(kubectl get deployment zettel --output jsonpath='{.spec.template.spec.containers[0].image}')|" \
+    deploy/examples/move-issuer-job.yaml | kubectl create --filename - && \
+  kubectl wait --for condition=Complete job/zettel-move-issuer --timeout 5m && \
+  kubectl logs job/zettel-move-issuer && kubectl delete job zettel-move-issuer && \
+  helm upgrade zettel oci://ghcr.io/zettelorg/charts/zettel --devel --values my-values.yaml && \
+  kubectl scale deployment zettel --replicas 1
+```
+
+Each step begins only if the one before it worked. If the Job fails, the command ends after 5 minutes, and Zettel stays stopped. This says why, and takes the Job away. Then go on
+from `sed`:
+
+```sh
+kubectl logs job/zettel-move-issuer
+kubectl delete job zettel-move-issuer
+```
+
+**The order matters.** A server that starts with the new address first takes it for another provider, and signs out everybody who came from the old one. The command still moves the accounts
+after that, and the provider's secret and list, as long as no admin has made a new secret and nobody has connected their account again under the new address.
 
 If it says `nobody is connected under`, the old address is not written as it was. Mostly the `/` at the end is missing.
 

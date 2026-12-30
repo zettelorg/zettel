@@ -53,7 +53,8 @@ If you have something that watches over your machine already, let it run this on
 The search index needs no backup. It is in a volume of its own, `search-index`, and Zettel makes whatever is missing there from the database.
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
-another place than the backup: whoever has both can read the keys of your providers, and gets the address of every public link, which opens its page.
+another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
+provider about people as this server does.
 
 ## Try a backup out
 
@@ -77,11 +78,12 @@ For a page that somebody has deleted, for example. Leave the second database the
 
 ```sh
 sh scripts/try-backup.sh --keep backups/zettel-2026-12-26-150700.dump
-docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 zettel
+docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 -e ZETTEL_SECRET_KEY= -e ZETTEL_SECRET_KEY_FILE= zettel
 ```
 
-Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. `Ctrl+C` ends
-it. Then take the second database away:
+Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. It has no secret key, so it
+cannot use what the real one asks your sign-in provider with: each of those tokens is good for one time. For the same reason it copies no address of a public link. **Do the same with a copy
+of the disk, or of the whole database, that runs beside the real one.** `Ctrl+C` ends it. Then take the second database away:
 
 ```sh
 docker compose exec db dropdb --username zettel zettel_check
@@ -124,6 +126,16 @@ Whoever signed in after the backup has to sign in again. Whoever made an account
 that said so is gone as well. If there may be one, start Zettel with public links turned off: `ZETTEL_PUBLIC_LINKS=off` in `.env`, before `restore.sh`. Then no link
 opens anything. Go through the list of public links in the settings of each workspace (**Public links**), and end those that should not be there. To be sure
 without looking, turn public links off for the workspace and on again: that ends all of its links for good. Take the line out of `.env` when you are done, and run `docker compose up --detach --wait`.
+
+### People who are gone
+
+**An account that was disabled since the backup is enabled again**, with its password and its API tokens. Disable it once more under **Server admin → Users**.
+If Zettel asks your sign-in provider about people again (`offline_access`), it cannot find out by itself who was deactivated there meanwhile. After a backup was put back it asks
+about nobody before they sign in there again. After a disk was put back, or the database to a point in time, it goes on asking, and takes no refusal for a sign that somebody is gone before
+the provider has said something about them once. Look at the list under **Server admin → Single sign-on**, and disable by hand who is gone. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says why. If your provider also sends its
+people by itself, start a full synchronisation there: the list in the backup is as old as the backup. That puts right whoever it still has, active or not. **It never says anything about those
+whom it has deleted since the backup,** and their accounts are open. Compare with the provider, and disable them under **Server admin → Users**. A day later the page above also lists them under
+_People from_ your provider, as people whom it has not sent for long. An account that the list had made after the backup is made again.
 
 ### The way back
 

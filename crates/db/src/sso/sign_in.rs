@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use zettel_api::{EmailAddress, SsoFailure, UserId, WorkspaceSlug};
 
+use super::asking::keep_token;
 use super::person::{Known, ProviderPerson};
 use crate::identity::sessions::{end_replaced, insert_session};
 use crate::once::Unnamed;
@@ -106,14 +107,24 @@ pub(super) async fn account_of(
     admit: Admit,
 ) -> Result<Result<UserId, SsoFailure>, DbError> {
     match person.find(conn).await? {
-        Known::As(user) => Ok(Ok(user)),
+        Known::As(user) | Known::Back(user) => Ok(Ok(user)),
         Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
         Known::Unknown => match admit {
             Admit::Known => Ok(Err(why_unknown(conn, person).await?)),
-            Admit::Anyone => create_account(conn, person, Some(BY_PROVIDER)).await,
-            Admit::Invited => create_account(conn, person, None).await,
+            Admit::Anyone => create_account(conn, person, Some(BY_PROVIDER), Told::AtASignIn).await,
+            Admit::Invited => create_account(conn, person, None, Told::AtASignIn).await,
         },
     }
+}
+
+/// An account for somebody whom the provider tells this server about by itself, before they have ever signed in. `None` if
+/// there can be none, as when somebody else has their address.
+pub(super) async fn account_for(
+    conn: &mut PgConnection,
+    person: &ProviderPerson<'_>,
+) -> Result<Option<UserId>, DbError> {
+    let made = create_account(conn, person, Some(BY_PROVIDER), Told::ByItself).await?;
+    Ok(made.ok())
 }
 
 /// Somebody who has an account with a password has to be told so, and not to ask for an invite. That the
@@ -136,6 +147,15 @@ pub(super) async fn why_unknown(
 /// A word of `users.let_in`: see `tenancy/new_workspaces.rs`.
 const BY_PROVIDER: &str = "by_provider";
 
+/// How the provider came to say who somebody is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Told {
+    /// The person signs in.
+    AtASignIn,
+    /// It told this server about them, and nobody is there.
+    ByItself,
+}
+
 /// Makes an account without a password.
 ///
 /// An address that an account has already is never connected by itself, even if the provider vouches
@@ -144,6 +164,7 @@ async fn create_account(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
     let_in: Option<&'static str>,
+    told: Told,
 ) -> Result<Result<UserId, SsoFailure>, DbError> {
     let (Some(email), Some(name)) = (person.email, person.display_name) else {
         return Ok(Err(SsoFailure::EmailMissing));
@@ -163,7 +184,7 @@ async fn create_account(
     if added.rows_affected() == 0 {
         // It may have been this very person, in another tab.
         return Ok(match person.find(conn).await? {
-            Known::As(user) => Ok(user),
+            Known::As(user) | Known::Back(user) => Ok(user),
             Known::Disabled => Err(SsoFailure::AccountDisabled),
             Known::Unknown => Err(SsoFailure::EmailTaken),
         });
@@ -172,14 +193,19 @@ async fn create_account(
         // The other tab was first, and the provider has changed the address in between.
         return Ok(Err(SsoFailure::Expired));
     }
+    let by = match told {
+        Told::AtASignIn => Actor::Account(user),
+        Told::ByItself => Actor::Provider,
+    };
     InstanceAudit::SsoAccountCreated { user }
-        .record(conn, Actor::Account(user))
+        .record(conn, by)
         .await?;
     Ok(Ok(user))
 }
 
-/// Starts a session that belongs to the provider's. The caller has locked the account, and ended the
-/// session that this one replaces.
+/// Starts a session that belongs to the provider's, and keeps what the provider can be asked with about the person
+/// from then on. Every way in goes through here, so nobody gets in whom nobody asks about. The caller has locked the
+/// account, and ended the session that this one replaces.
 pub(super) async fn begin_session(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
@@ -187,6 +213,7 @@ pub(super) async fn begin_session(
     rules: &SsoRules,
     session: SsoSession<'_>,
 ) -> Result<(), DbError> {
+    keep_token(&mut *conn, user, person).await?;
     let id = insert_session(&mut *conn, user, session.new).await?;
     sqlx::query("UPDATE sessions SET expires_at = now() + $2 WHERE id = $1")
         .bind(id.0)

@@ -7,8 +7,8 @@ use zettel_api::{
     ConnectionId, DisplayName, EmailAddress, InstanceRole, SessionKind, SsoFailure, UserId,
 };
 use zettel_db::sso::{
-    Admit, AttemptState, Connecting, NewPurpose, PendingSecret, ProviderPerson, SsoOutcome,
-    SsoPurpose, SsoRules, SsoSession,
+    Admit, AttemptState, Connecting, NewPurpose, PendingSecret, ProviderPerson, SealedRefreshToken,
+    SsoOutcome, SsoPurpose, SsoRules, SsoSession,
 };
 use zettel_db::{ClientInfo, Db, NewSession, SecretHash, SessionPrincipal, SessionSecret};
 use zettel_test_support::TestDb;
@@ -27,6 +27,8 @@ pub(super) struct Claims {
     pub(super) email: Option<EmailAddress>,
     pub(super) name: Option<DisplayName>,
     pub(super) groups: Vec<String>,
+    pub(super) logged_in_at: Option<SystemTime>,
+    pub(super) refresh: Option<SealedRefreshToken>,
 }
 
 impl Claims {
@@ -40,6 +42,8 @@ impl Claims {
             email: Some(email.try_into()?),
             name: Some(name.to_owned().try_into()?),
             groups: Vec::new(),
+            logged_in_at: None,
+            refresh: None,
         })
     }
 
@@ -57,6 +61,9 @@ impl Claims {
             display_name: self.name.as_ref(),
             name: self.name.as_ref(),
             groups: &self.groups,
+            logged_in_at: self.logged_in_at,
+            said_at: None,
+            refresh: self.refresh.as_ref(),
         }
     }
 }
@@ -209,5 +216,27 @@ pub(super) fn user(outcome: SsoOutcome) -> Result<UserId> {
     match outcome {
         SsoOutcome::Done(user) | SsoOutcome::Joined(user, _) => Ok(user),
         SsoOutcome::Refused(why) => bail!("refused: {why:?}"),
+    }
+}
+
+/// The same numbers for the same seed (SplitMix64).
+pub(super) struct Chance(u64);
+
+impl Chance {
+    pub(super) fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    pub(super) fn below(&mut self, most: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (mixed ^ (mixed >> 31)) % most
+    }
+
+    pub(super) fn pick<T: Copy, const N: usize>(&mut self, all: &[T; N]) -> T {
+        let at = self.below(u64::try_from(N).unwrap_or(1));
+        all[usize::try_from(at).unwrap_or_default()]
     }
 }

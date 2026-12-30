@@ -251,19 +251,26 @@ async fn a_word_far_down_in_a_long_page_is_shown() -> Result<()> {
     library.close().await
 }
 
-/// Whoever wants fewer gets the first ones, and the rest afterwards.
+/// Whoever wants fewer gets the first ones, and the rest afterwards. The pages are not equally good: two searches that
+/// begin in two different seconds can say otherwise which of equals is the best.
 #[tokio::test]
 async fn a_search_answers_with_as_many_pages_as_are_wanted() -> Result<()> {
     let library = Library::new().await?;
     let place = zettel_api::ParentRef::Page {
         page_id: library.pages.root,
     };
-    for title in ["Kohlrabi one", "Kohlrabi two", "Kohlrabi three"] {
+    let by_title = ["Kohlrabi", "Kohlrabi soup", "Kohlrabi soup for guests"];
+    for title in by_title {
         library.page(place, title, &[]).await?;
     }
     let member = library.member();
     let all = query("kohlrabi");
     let found = library.until(member, &all, |it| it.hits.len() == 3).await?;
+    assert_eq!(
+        titles(&found),
+        by_title,
+        "the more of the title it is, the better"
+    );
     for by in ["best", "edited_newest"] {
         let all = with(all.clone(), &json!({ "sort": by }));
         let whole = library.titles(member, &all).await?;

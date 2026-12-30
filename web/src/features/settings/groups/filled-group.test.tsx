@@ -42,7 +42,10 @@ describe("a group that the sign-in provider fills", () => {
     const { dialog } = await openMembers("admin");
     expect(dialog).toHaveTextContent("It never takes out whoever was put in by hand before.");
     expect(dialog).toHaveTextContent(
-      "Whoever is still in the group at the provider comes back when they next sign in, so take them out there first.",
+      "when they sign in there, or within minutes if this server asks the provider again.",
+    );
+    expect(dialog).toHaveTextContent(
+      "Whoever is still in the group at the provider comes back within minutes, or when they next sign in, so take them out there first.",
     );
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     const buttons = await within(dialog).findAllByRole("button", { name: /^Take / });

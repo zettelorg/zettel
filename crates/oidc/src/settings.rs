@@ -47,7 +47,17 @@ pub struct Settings {
     pub(crate) other_audiences: Vec<String>,
 }
 
+/// The scope of a refresh token that outlives the session at the provider (OpenID Connect, 11).
+pub(crate) const OFFLINE_ACCESS: &str = "offline_access";
+
 impl Settings {
+    /// Whether the scopes ask the provider to let this server ask again without the person. A refresh token that
+    /// comes without that ends with their session there, so what became of it says nothing about them.
+    #[must_use]
+    pub fn asks_to_ask_again(&self) -> bool {
+        self.scopes.split(' ').any(|scope| scope == OFFLINE_ACCESS)
+    }
+
     /// # Errors
     ///
     /// Fails if the client could never work with these values, and says which one is wrong. The

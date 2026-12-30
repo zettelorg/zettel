@@ -10,8 +10,8 @@ use zettel_api::{
 use zettel_db::Db;
 use zettel_oidc::{Registration, Settings};
 use zettel_oidc_mock::{CLIENT_ID, MockProvider, Persona};
-use zettel_server::Config;
 use zettel_server::sso::{AutoRedirect, SsoConfig};
+use zettel_server::{AppState, Config};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{Cookies, TestDb};
 
@@ -26,7 +26,7 @@ pub(super) const GROUP: &str = "zettel admins";
 pub(super) fn config(provider: &MockProvider) -> Result<Config> {
     let config = Config::for_tests();
     let sso = SsoConfig {
-        settings: settings(provider, &config.public_url.link(CALLBACK))?,
+        settings: settings(provider, &config.public_url.link(CALLBACK), SCOPES)?,
         issuer: provider.issuer().to_owned(),
         client_id: CLIENT_ID.to_owned(),
         name: ProviderName::try_from("authentik".to_owned())?,
@@ -43,12 +43,18 @@ pub(super) fn config(provider: &MockProvider) -> Result<Config> {
     })
 }
 
-pub(super) fn settings(provider: &MockProvider, redirect_uri: &str) -> Result<Settings> {
+pub(super) const SCOPES: &str = "openid profile email";
+
+pub(super) fn settings(
+    provider: &MockProvider,
+    redirect_uri: &str,
+    scopes: &str,
+) -> Result<Settings> {
     Ok(Settings::new(Registration {
         issuer: provider.issuer(),
         client_id: CLIENT_ID,
         client_secret: provider.client_secret(),
-        scopes: "openid profile email",
+        scopes,
         redirect_uri,
         other_audiences: &[],
     })?)
@@ -60,6 +66,8 @@ pub(super) struct Rig {
     pub(super) db: TestDb,
     pub(super) provider: MockProvider,
     pub(super) app: App,
+    /// What the app has.
+    pub(super) state: AppState,
     pub(super) root: Actor,
     pub(super) ana: Actor,
     pub(super) who: Persona,
@@ -71,11 +79,19 @@ impl Rig {
     }
 
     pub(super) async fn with(change: impl FnOnce(&mut Config)) -> Result<Self> {
+        Self::asking_for(SCOPES, change).await
+    }
+
+    /// The same with other scopes.
+    pub(super) async fn asking_for(scopes: &str, change: impl FnOnce(&mut Config)) -> Result<Self> {
         let db = TestDb::new().await?;
         db.run("UPDATE instance_settings SET claimed_at = now()", &[])
             .await?;
         let provider = MockProvider::start().await?;
         let mut config = config(&provider)?;
+        if let Some(sso) = &mut config.sso {
+            sso.settings = settings(&provider, &config.public_url.link(CALLBACK), scopes)?;
+        }
         change(&mut config);
         // As the server does when it starts.
         let known = config.sso.as_ref().map(SsoConfig::provider);
@@ -83,10 +99,12 @@ impl Rig {
             .settle_sso(known, config.password_sign_in)
             .await?;
         provider.allow_redirect(&config.public_url.link(CALLBACK));
+        let state = AppState::new(Db::from_pool(db.pool().clone()), config);
         Ok(Self {
             root: Actor::create(db.pool(), "Root", InstanceRole::Admin).await?,
             ana: Actor::create(db.pool(), "Ana", InstanceRole::User).await?,
-            app: App::with_config(&db, config),
+            app: App::with_state(state.clone()),
+            state,
             who: Persona::new("ana"),
             provider,
             db,
@@ -206,6 +224,10 @@ impl Browser {
 
     pub(super) async fn delete(&mut self, app: &App, uri: &str) -> Result<Answer> {
         self.send(app, Method::DELETE, uri, None).await
+    }
+
+    pub(super) async fn patch(&mut self, app: &App, uri: &str, body: Value) -> Result<Answer> {
+        self.send(app, Method::PATCH, uri, Some(body)).await
     }
 
     pub(super) async fn post(&mut self, app: &App, uri: &str, body: Value) -> Result<Answer> {

@@ -22,6 +22,9 @@ import {
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 
+/** What the stand-in answers the browser with. Zettel says it nowhere, so whoever sees it is at the app. */
+const APP_SAYS = "This is the stand-in for the desktop app.";
+
 let provider: Provider | null = null;
 
 test.beforeAll(async () => {
@@ -52,7 +55,7 @@ async function startApp(purpose: "sign_in" | "again" = "sign_in"): Promise<TheAp
   });
   const server = createServer((asked, response) => {
     const { searchParams } = new URL(asked.url ?? "/", "http://127.0.0.1");
-    response.writeHead(200, { "content-type": "text/plain" }).end("You can close this tab.");
+    response.writeHead(200, { "content-type": "text/plain" }).end(APP_SAYS);
     if (searchParams.get("state") === state) tell(searchParams);
   });
   await new Promise<void>((resolve) => {
@@ -112,8 +115,8 @@ test("Cy signs in to the app in Ana's browser, whose own session stays as it is"
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   // The page of the app is what the browser shows now, on this computer.
-  await expect(page.getByText("You can close this tab.")).toBeVisible();
-  expect(new URL(page.url()).hostname).toBe("127.0.0.1");
+  await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:\d+\//);
+  await expect(page.getByText(APP_SAYS)).toBeVisible();
   const code = (await app.told).get("code") ?? "";
   expect(await app.claim(code)).toEqual({ end: "signed_in" });
   const session: unknown = await (await app.window.get("/api/session")).json();
@@ -145,7 +148,7 @@ test("somebody whom the provider knows is asked all the same, and a no tells the
   await expect(main(page)).toContainText(`${theApp} as ${known.sam.email}?`);
   expect(shown).toEqual([]);
   await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByText("You can close this tab.")).toBeVisible();
+  await expect(page.getByText(APP_SAYS)).toBeVisible();
   const told = await app.told;
   expect([told.get("error"), told.get("code")]).toEqual(["cancelled", null]);
 

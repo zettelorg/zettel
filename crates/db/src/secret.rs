@@ -7,7 +7,7 @@ use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 use zettel_api::{
     ApiTokenSecret, AppSignInCode, AppSignInVerifier, InviteToken, PublicLinkSecret, ResetToken,
-    SetupToken, is_hex_secret,
+    ScimSecret, SetupToken, is_hex_secret,
 };
 
 /// A secret that is stored as its hash.
@@ -33,6 +33,7 @@ secrets!(
     InviteToken,
     PublicLinkSecret,
     ResetToken,
+    ScimSecret,
     SetupToken,
     SessionSecret
 );

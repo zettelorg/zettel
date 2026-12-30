@@ -45,6 +45,19 @@ async fn says_yes(browser: &Person) -> Result<AppSignInCode> {
     typed(code.with_context(|| format!("another place: {url}"))?)
 }
 
+/// The desktop app of somebody, which is let in through this browser.
+pub(super) async fn signs_in_to_the_app(
+    server: String,
+    (provider, name): (&Provider, &str),
+    browser: &Person,
+) -> Result<Person> {
+    let app = Person::stranger(server)?;
+    to_question(provider, browser, name).await?;
+    let code = says_yes(browser).await?;
+    ensure!(brings(&app, &code).await? == AppSignInEnd::SignedIn);
+    Ok(app)
+}
+
 async fn brings(app: &Person, code: &AppSignInCode) -> Result<AppSignInEnd> {
     let claim = ClaimAppSession {
         purpose: AppSignInPurpose::SignIn,

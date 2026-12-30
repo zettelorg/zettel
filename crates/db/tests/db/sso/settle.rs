@@ -182,6 +182,7 @@ async fn check(case: &Case) -> Result<()> {
             issuer,
             admin_group: case.group,
             fills: &[],
+            is_asked_again: false,
         });
         let stranded = db.settle_sso(provider, case.policy).await?;
         let stranded: Vec<&str> = stranded.iter().map(|it| it.display_name.as_str()).collect();

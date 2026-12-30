@@ -64,7 +64,7 @@ const NOT_TOLD: [(&str, StatusCode, Second); 6] = [
 ];
 
 /// Its link takes the place of the one before, and has no id.
-const MAKES_NOTHING_WITH_AN_ID: &str = "POST /api/admin/users/{user_id}/reset-link";
+const MAKE_NOTHING_WITH_AN_ID: [&str; 1] = ["POST /api/admin/users/{user_id}/reset-link"];
 
 /// Whether the case changes something, in the world of the sweep.
 fn is_a_change(case: &Case, promise: &Promise) -> bool {
@@ -120,7 +120,7 @@ async fn twice(sweep: &Sweep<'_>) -> Result<()> {
     })
     .await?;
     let made = second.error()?.made;
-    if first.status == StatusCode::CREATED && sweep.case.op != MAKES_NOTHING_WITH_AN_ID {
+    if first.status == StatusCode::CREATED && !MAKE_NOTHING_WITH_AN_ID.contains(&sweep.case.op) {
         let made = made.context("it does not say what was made")?;
         let id = made.id().to_string();
         let is_shown = String::from_utf8_lossy(&first.body).contains(&id);
@@ -152,6 +152,8 @@ fn every_exception_is_a_route() -> Result<()> {
     for (op, ..) in NOT_TOLD {
         assert!(promises.contains_key(op), "{op}");
     }
-    assert!(promises.contains_key(MAKES_NOTHING_WITH_AN_ID));
+    for op in MAKE_NOTHING_WITH_AN_ID {
+        assert!(promises.contains_key(op));
+    }
     Ok(())
 }

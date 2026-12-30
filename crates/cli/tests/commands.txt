@@ -1,14 +1,21 @@
 admin add-assistant-connection --address <ADDRESS> --key.change <keep|none|set> [--key.key-file <FILE>] --models <MODELS>... --name <NAME> --person-daily-tokens <PERSON_DAILY_TOKENS> --provider <claude|compatible> --reach.to <made_by_admins|chosen> [--reach.workspace-ids <ID>...] --workspace-daily-tokens <WORKSPACE_DAILY_TOKENS>
+admin answer-scim-held --decision <apply|keep> --seen <SEEN>
 admin assistant-overview
 admin change-account <USER> --change <disable|enable|make_admin|remove_admin>
 admin change-assistant-connection <CONNECTION> --address <ADDRESS> --key.change <keep|none|set> [--key.key-file <FILE>] --models <MODELS>... --name <NAME> --person-daily-tokens <PERSON_DAILY_TOKENS> --provider <claude|compatible> --reach.to <made_by_admins|chosen> [--reach.workspace-ids <ID>...] --workspace-daily-tokens <WORKSPACE_DAILY_TOKENS>
+admin change-sso-rules --edit.edit <add|change|remove> [--edit.effect <add|follow>] [--edit.role <admin|member|guest>] [--edit.rule.gives <workspace|group>] [--edit.rule.group <GROUP>] [--edit.rule.workspace <WORKSPACE>] [--edit.rule.effect <add|follow>] [--edit.rule.fills <FILLS>] [--edit.rule.make <MAKE> | --no-edit.rule.make] [--edit.rule.role <admin|member|guest>] [--edit.rule-id <RULE>] --seen <SEEN>
 admin create-reset-link <USER>
+admin create-scim-secret --before <until_the_new_one_is_used|ends_now>
 admin delete-any-workspace --confirm <CONFIRM>
 admin delete-assistant-connection <CONNECTION>
 admin list-accounts
 admin list-all-workspaces
 admin list-instance-audit [--before <ID>]
+admin list-sso-rules
+admin preview-sso-rules --edit <add|change|remove> [--effect <add|follow>] [--role <admin|member|guest>] [--rule.gives <workspace|group>] [--rule.group <GROUP>] [--rule.workspace <WORKSPACE>] [--rule.effect <add|follow>] [--rule.fills <FILLS>] [--rule.make <MAKE> | --no-rule.make] [--rule.role <admin|member|guest>] [--rule-id <RULE>]
 admin preview-use
+admin remove-scim-access
+admin scim-settings
 admin sso-overview
 admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
 assistant confirm --origin <ORIGIN>

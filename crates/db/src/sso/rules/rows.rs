@@ -7,7 +7,7 @@ use uuid::Uuid;
 use zettel_api::{GroupEffect, GroupFill, GroupId, UserId, WorkspaceId, WorkspaceSlug};
 
 use super::GroupRules;
-use super::decide::{Given, Seat, Standing};
+use super::decide::{Given, KnownGroups, Seat, Standing};
 use crate::DbError;
 use crate::codec::decode;
 
@@ -22,6 +22,7 @@ pub(super) struct Place {
 
 #[derive(sqlx::FromRow)]
 struct SeatRow {
+    user_id: Uuid,
     slug: String,
     id: Uuid,
     name: String,
@@ -31,6 +32,7 @@ struct SeatRow {
 
 #[derive(sqlx::FromRow)]
 struct PlaceRow {
+    user_id: Uuid,
     slug: String,
     id: Uuid,
     role: Option<String>,
@@ -57,6 +59,20 @@ impl PlaceRow {
     }
 }
 
+impl Place {
+    /// In a workspace that is about to be made.
+    pub(super) fn nowhere() -> Self {
+        Self {
+            workspace: WorkspaceId(Uuid::nil()),
+            standing: Standing::Stranger,
+            seats: BTreeMap::new(),
+        }
+    }
+}
+
+/// Places by the address of their workspace.
+pub(super) type Places = BTreeMap<String, Place>;
+
 /// The workspaces of `slugs`, by address, with the groups that rules name. One that does not exist, or was deleted,
 /// is not among them.
 pub(super) async fn places(
@@ -64,11 +80,23 @@ pub(super) async fn places(
     user: UserId,
     slugs: &[&WorkspaceSlug],
     rules: GroupRules<'_>,
-) -> Result<BTreeMap<String, Place>, DbError> {
+) -> Result<Places, DbError> {
+    let mut of_one = places_of(conn, &[user], slugs, rules).await?;
+    Ok(of_one.remove(&user.0).unwrap_or_default())
+}
+
+/// The same for several people, by the id of each.
+pub(super) async fn places_of(
+    conn: &mut PgConnection,
+    users: &[UserId],
+    slugs: &[&WorkspaceSlug],
+    rules: GroupRules<'_>,
+) -> Result<BTreeMap<Uuid, Places>, DbError> {
+    let users: Vec<Uuid> = users.iter().map(|user| user.0).collect();
     let slugs: Vec<&str> = slugs.iter().map(|slug| slug.as_str()).collect();
-    let mut places = standings(&mut *conn, user, &slugs).await?;
+    let mut all = standings(&mut *conn, &users, &slugs).await?;
     if rules.groups.is_empty() {
-        return Ok(places);
+        return Ok(all);
     }
     let names: Vec<&str> = rules
         .groups
@@ -76,14 +104,15 @@ pub(super) async fn places(
         .map(|rule| rule.fills.as_str())
         .collect();
     let rows: Vec<SeatRow> = sqlx::query_as(
-        "SELECT w.slug, g.id, g.name, gm.user_id IS NOT NULL AS is_in, gm.provider_group
+        "SELECT p.user_id, w.slug, g.id, g.name, gm.user_id IS NOT NULL AS is_in, gm.provider_group
            FROM workspaces w
            JOIN groups g ON g.workspace_id = w.id AND g.name = ANY($3)
+           CROSS JOIN unnest($1::uuid[]) AS p (user_id)
            LEFT JOIN group_members gm
-             ON gm.workspace_id = w.id AND gm.group_id = g.id AND gm.user_id = $1
+             ON gm.workspace_id = w.id AND gm.group_id = g.id AND gm.user_id = p.user_id
           WHERE w.slug = ANY($2) AND w.deleted_at IS NULL",
     )
-    .bind(user.0)
+    .bind(users)
     .bind(slugs)
     .bind(names)
     .fetch_all(conn)
@@ -94,34 +123,37 @@ pub(super) async fn places(
             None => Seat::ByHand,
             Some(group) => Seat::ByRule(group),
         };
-        if let Some(place) = places.get_mut(&row.slug) {
+        let places = all.get_mut(&row.user_id);
+        if let Some(place) = places.and_then(|places| places.get_mut(&row.slug)) {
             place.seats.insert(row.name, (GroupId(row.id), seat));
         }
     }
-    Ok(places)
+    Ok(all)
 }
 
 async fn standings(
     conn: &mut PgConnection,
-    user: UserId,
+    users: &[Uuid],
     slugs: &[&str],
-) -> Result<BTreeMap<String, Place>, DbError> {
+) -> Result<BTreeMap<Uuid, Places>, DbError> {
     let rows: Vec<PlaceRow> = sqlx::query_as(
-        "SELECT w.slug, w.id, m.role, r.provider_group, r.role AS given_role, r.follows
+        "SELECT p.user_id, w.slug, w.id, m.role, r.provider_group, r.role AS given_role, r.follows
            FROM workspaces w
-           LEFT JOIN memberships m ON m.workspace_id = w.id AND m.user_id = $1
-           LEFT JOIN membership_rules r ON r.workspace_id = w.id AND r.user_id = $1
+           CROSS JOIN unnest($1::uuid[]) AS p (user_id)
+           LEFT JOIN memberships m ON m.workspace_id = w.id AND m.user_id = p.user_id
+           LEFT JOIN membership_rules r ON r.workspace_id = w.id AND r.user_id = p.user_id
           WHERE w.slug = ANY($2) AND w.deleted_at IS NULL
           ORDER BY r.provider_group COLLATE \"C\"",
     )
-    .bind(user.0)
+    .bind(users)
     .bind(slugs)
     .fetch_all(conn)
     .await?;
-    let mut places = BTreeMap::new();
+    let mut all: BTreeMap<Uuid, Places> = BTreeMap::new();
     for row in rows {
         let given = row.given()?;
         let role = row.role.as_deref().map(decode).transpose()?;
+        let places = all.entry(row.user_id).or_default();
         let place = places.entry(row.slug).or_insert_with(|| Place {
             workspace: WorkspaceId(row.id),
             standing: match role {
@@ -140,7 +172,7 @@ async fn standings(
             }
         }
     }
-    Ok(places)
+    Ok(all)
 }
 
 /// Whether the account is connected to somebody at this provider. To be asked with the account locked.
@@ -153,6 +185,26 @@ pub(super) async fn is_connected(
         "SELECT EXISTS (SELECT 1 FROM identities WHERE user_id = $1 AND issuer = $2)",
     );
     Ok(found.bind(user.0).bind(issuer).fetch_one(conn).await?)
+}
+
+/// Whether nothing newer is known than that they are in `groups`. Everybody who hears of other groups writes them down
+/// before the rules are looked at. To be asked with the account locked.
+pub(super) async fn is_said_last(
+    conn: &mut PgConnection,
+    user: UserId,
+    issuer: &str,
+    groups: Option<KnownGroups<'_>>,
+) -> Result<bool, DbError> {
+    let found = sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT 1 FROM identities
+                             WHERE user_id = $1 AND issuer = $2 AND provider_groups <> $3)",
+    );
+    Ok(found
+        .bind(user.0)
+        .bind(issuer)
+        .bind(groups.map(KnownGroups::names))
+        .fetch_one(conn)
+        .await?)
 }
 
 /// Writes down what rules give the member `user` now, in the place of what they gave before.

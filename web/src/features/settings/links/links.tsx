@@ -73,6 +73,11 @@ const columns: Column<WorkspacePublicLink>[] = [
             </>
           }
         />
+        {row.link.standing === "rests" && (
+          <span className="block text-xs text-pretty text-ink-muted">
+            It opens nothing for now: the sign-in provider has let go whoever keeps it.
+          </span>
+        )}
         {/* Below the detail and not in it: that is cut after two lines, and this has to be read. */}
         {!canEnd(row) && (
           <span className="block text-xs text-pretty text-ink-muted">

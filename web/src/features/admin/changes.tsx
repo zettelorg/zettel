@@ -1,4 +1,4 @@
-import type { AccountRole, AccountStatus, AdminUser, UserChange } from "@/api/types";
+import type { AccountRole, AccountStatus, AdminUser, DisabledBy, UserChange } from "@/api/types";
 import type { Question } from "@/features/settings";
 
 /** Whether the account is the viewer's own: some changes mean something else then. */
@@ -9,7 +9,12 @@ export interface Target {
   name: string;
   whose: Whose;
   role: AccountRole;
+  account: AccountStatus;
 }
+
+/** What an admin decides against when they enable an account that the provider let go. */
+const againstTheProvider =
+  " The sign-in provider had let them go. What you say counts more than that: this server does not disable the account again by itself before the provider has let them in once more, at a sign-in or when this server asks about them.";
 
 interface ChangeTexts {
   /** The menu item. It ends in "…", because each of them asks first. */
@@ -35,7 +40,7 @@ const takeAway: Record<AccountRole, (name: string) => string> = {
   user: (name) => `${name} is not a server admin.`,
   admin: (name) => `${name} can no longer open these pages. ${withTheRole}`,
   admin_by_provider: (name) =>
-    `${name} is an admin through a group at the sign-in provider, so this lasts only until they next sign in. To end it for good, take them out of that group at the provider. ${withTheRole}`,
+    `${name} is an admin through a group at the sign-in provider, so this lasts only until they next sign in, or for a few minutes if this server asks the provider again. To end it for good, take them out of that group at the provider. ${withTheRole}`,
 };
 
 /** Every change an admin can make to an account. */
@@ -47,7 +52,8 @@ export const changes: Record<UserChange, ChangeTexts> = {
       description: (
         <>
           Signs {name} out everywhere and stops their API tokens. Their workspaces, roles and pages
-          stay, and you can enable the account again.{" "}
+          stay, and an admin of this server can enable the account again. Nobody else can, nor the
+          sign-in provider. The public links that they keep end for good.{" "}
           <strong className="font-semibold text-ink">
             If the account was broken into, also make a reset link before you enable it again.
           </strong>{" "}
@@ -62,9 +68,9 @@ export const changes: Record<UserChange, ChangeTexts> = {
   enable: {
     item: "Enable account…",
     // Disabling ended every session of the account, and enabling brings none of them back.
-    ask: ({ name }) => ({
+    ask: ({ name, account }) => ({
       title: `Enable the account of ${name}?`,
-      description: `${name} was signed out everywhere when the account was disabled, and has to sign in again. The password they had works again at once, and so do their API tokens and the invites they made. If they should choose a new password first, cancel this and make a reset link: it works while the account is disabled, too.`,
+      description: `${name} was signed out everywhere when the account was disabled, and has to sign in again. The password they had works again at once, and so do their API tokens and the invites they made. If they should choose a new password first, cancel this and make a reset link: it works while the account is disabled, too.${account.status === "disabled" && account.by === "provider" ? againstTheProvider : ""}`,
       confirmLabel: "Enable account",
       tone: "default",
     }),
@@ -110,17 +116,28 @@ export const roles: Record<AccountRole, { badge: string | null; changes: readonl
 
 type Status = AccountStatus["status"];
 
-export const statuses: Record<Status, { badge: string | null; change: UserChange }> = {
-  enabled: { badge: null, change: "disable" },
-  disabled: { badge: "Disabled", change: "enable" },
+/** Whether an admin can enable or disable an account that is as it is. */
+function switches(account: AccountStatus): readonly UserChange[] {
+  if (account.status === "enabled") return ["disable"];
+  // One that the provider disabled comes back with a sign-in there, unless an admin disables it too.
+  return account.by === "provider" ? ["enable", "disable"] : ["enable"];
+}
+
+/** What a disabled account is shown as, by who disabled it. */
+const disabled: Record<DisabledBy, string> = {
+  admin: "Disabled",
+  provider: "Disabled by the sign-in provider",
 };
+
+export const standing = (account: AccountStatus): string | null =>
+  account.status === "disabled" ? disabled[account.by] : null;
 
 /** What the server refuses when it is done to one's own account. */
 const notToOneself: readonly UserChange[] = ["disable", "make_admin"];
 
 /** The changes on offer for an account, the most drastic last. */
 export function changesFor(user: AdminUser, whose: Whose): readonly UserChange[] {
-  const all = [...roles[user.instance_role].changes, statuses[user.account.status].change];
+  const all = [...roles[user.instance_role].changes, ...switches(user.account)];
   return whose === "own" ? all.filter((change) => !notToOneself.includes(change)) : all;
 }
 

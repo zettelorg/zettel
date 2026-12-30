@@ -267,6 +267,42 @@ fn a_name_that_only_looks_the_same_is_another_group() {
     assert_eq!(step("stranger", &rule, &[one]), format!("join {rule}"));
 }
 
+/// Somebody is back on the provider's list, and it has not said yet which groups they are in. What those of before gave stays
+/// as it was, and they give nothing that is new. Those that were named since count as ever.
+#[test]
+fn a_group_that_is_only_known_from_before_keeps_and_gives_nothing() {
+    for (stands, rules, expected) in [
+        (
+            "member cooks:member:follow",
+            "cooks:member:follow",
+            "nothing",
+        ),
+        (
+            "member cooks:member:follow",
+            "cooks:admin:follow",
+            "nothing",
+        ),
+        ("stranger", "cooks:member:follow", "nothing"),
+        (
+            "stranger",
+            "cooks:member:follow bakers:guest:follow",
+            "join bakers:guest:follow",
+        ),
+        (
+            "member cooks:member:follow",
+            "bakers:admin:follow cooks:member:follow",
+            "give bakers:admin:follow cooks:member:follow as admin",
+        ),
+    ] {
+        let rules: Vec<GroupRule> = rules.split_whitespace().map(rule).collect();
+        let rules: Vec<&GroupRule> = rules.iter().collect();
+        let names = ["cooks", "bakers"].map(str::to_owned);
+        let groups = KnownGroups::stored(&names, &names[..1]);
+        let done = told(&decide(&standing(stands), &rules, Some(groups)));
+        assert_eq!(done, expected, "{stands}, {rules:?}");
+    }
+}
+
 /// No rule gives that role, so a person did.
 #[test]
 fn no_rule_touches_an_owner() {

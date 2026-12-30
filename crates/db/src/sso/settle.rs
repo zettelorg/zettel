@@ -4,7 +4,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{GroupFill, PasswordSignIn, UnlinkedAccount, UserId};
 
-use super::rules::store_fills;
+use super::rules::{note_fills, store_fills};
 use crate::codec::decode;
 use crate::once::Unnamed;
 use crate::write::retry;
@@ -19,10 +19,12 @@ pub struct Provider<'a> {
     pub admin_group: Option<&'a str>,
     /// Its groups that fill groups of workspaces.
     pub fills: &'a [GroupFill],
+    /// Whether the server asks it about people again, without them.
+    pub is_asked_again: bool,
 }
 
 #[derive(sqlx::FromRow)]
-struct UnlinkedRow {
+pub(super) struct UnlinkedRow {
     id: Uuid,
     display_name: String,
     email: String,
@@ -49,6 +51,10 @@ impl Db {
     /// - The groups that the provider fills cannot be renamed, deleted or added to from now on, and all others can.
     /// - With [`PasswordSignIn::Admins`], sessions that began with a password end for everyone whose
     ///   password no longer signs them in. Otherwise the setting would only count once they expire.
+    ///
+    /// - What it could have asked another provider with is forgotten, and all of it if it asks none.
+    /// - The list of another provider and its secret stay, and open nothing: its address may only have changed, and then both
+    ///   move with [`Db::move_issuer`]. They go when an admin makes a secret for this one.
     ///
     /// Nobody listens yet, so nothing is announced. Run a second time, it changes nothing.
     ///
@@ -89,7 +95,15 @@ impl Db {
             }
         };
         revoke_old_grants(tx.conn(), provider).await?;
+        let asked = provider.filter(|provider| provider.is_asked_again);
+        sqlx::query("DELETE FROM sso_refresh_tokens WHERE issuer IS DISTINCT FROM $1")
+            .bind(asked.map(|provider| provider.issuer))
+            .execute(tx.conn())
+            .await?;
         store_fills(tx.conn(), provider.map_or(&[], |provider| provider.fills)).await?;
+        if provider.is_some() {
+            note_fills(tx.conn()).await?;
+        }
         tx.commit().await?;
         Ok(stranded)
     }

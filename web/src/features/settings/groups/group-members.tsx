@@ -98,9 +98,9 @@ function People({ group, members, editable }: Omit<GroupMembersDialogProps, "onC
 
 function described({ filling }: Group, editable: boolean): string {
   if (filling.by === "provider") {
-    const byProvider = `${trust} A rule of the sign-in provider puts people in and takes them out again, when they sign in there. It never takes out whoever was put in by hand before.`;
+    const byProvider = `${trust} A rule of the sign-in provider puts people in and takes them out again, when they sign in there, or within minutes if this server asks the provider again. It never takes out whoever was put in by hand before.`;
     return editable
-      ? `${byProvider} You can take anybody out at once. Whoever is still in the group at the provider comes back when they next sign in, so take them out there first.`
+      ? `${byProvider} You can take anybody out at once. Whoever is still in the group at the provider comes back within minutes, or when they next sign in, so take them out there first.`
       : byProvider;
   }
   return editable ? `${trust} A change counts at once.` : trust;

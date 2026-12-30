@@ -223,9 +223,10 @@ impl Finish<'_> {
             code,
             issuer,
         } = attempt;
-        let (person, logged_in_at) = match (app.purpose, answer) {
+        let (newcomer, logged_in_at) = match (app.purpose, answer) {
             (AppSignInPurpose::SignIn, Some(Answer::AnyLogin(returned))) => {
-                (self.redeem(returned, code, issuer).await?.person, None)
+                let it = self.redeem(returned, code, issuer).await?;
+                (self.newcomer(it.person, it.refresh), None)
             }
             (
                 AppSignInPurpose::Again | AppSignInPurpose::Link,
@@ -233,7 +234,7 @@ impl Finish<'_> {
             ) => {
                 let it = self.redeem(returned, code, issuer).await?;
                 let at = require_fresh(&it, began)?;
-                (it.person, Some(at))
+                (self.newcomer(it.person, it.refresh), Some(at))
             }
             (AppSignInPurpose::SignIn, Some(Answer::FreshLogin(_)) | None)
             | (
@@ -241,7 +242,6 @@ impl Finish<'_> {
                 Some(Answer::AnyLogin(_)) | None,
             ) => return Err(SsoFailure::Expired),
         };
-        let newcomer = Newcomer::new(person);
         let attempt = AppAttempt {
             app,
             began,
@@ -320,7 +320,7 @@ impl Finish<'_> {
     ) -> Result<(Newcomer, SsoOutcome), SsoFailure> {
         let claimed = self.state.db().claim_app_session(claim, gets).await;
         match claimed.map_err(server_trouble)? {
-            AppClaimed::By(person, outcome) => Ok((Newcomer::known(person), outcome)),
+            AppClaimed::By(person, outcome) => Ok((Newcomer::known(*person), outcome)),
             AppClaimed::Nothing => {
                 tracing::info!("somebody brought a code of the desktop app that is worth nothing");
                 Err(SsoFailure::Expired)

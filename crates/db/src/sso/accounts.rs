@@ -55,10 +55,28 @@ pub(crate) async fn forget_identities(
     user: UserId,
 ) -> Result<(), DbError> {
     forget_attempts(conn, user).await?;
+    remember_disconnected(conn, user).await?;
     sqlx::query("DELETE FROM identities WHERE user_id = $1")
         .bind(user.0)
         .execute(conn)
         .await?;
+    Ok(())
+}
+
+/// The account is about to be disconnected. The provider's list makes no second one for the same person then
+/// (`sso/scim`), until somebody connects them again.
+pub(super) async fn remember_disconnected(
+    conn: &mut PgConnection,
+    user: UserId,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "INSERT INTO sso_disconnected (issuer, subject, user_id)
+         SELECT issuer, subject, user_id FROM identities WHERE user_id = $1
+         ON CONFLICT (issuer, subject) DO UPDATE SET user_id = excluded.user_id",
+    )
+    .bind(user.0)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

@@ -16,7 +16,7 @@ use crate::support::{Answer, App};
 const LOGOUT: &str = "/api/auth/sso/oidc/logout";
 
 /// As the provider's server sends it: a form, and nothing about where it comes from.
-async fn send(app: &App, body: String, actor: Option<&Actor>) -> Result<Answer> {
+pub(super) async fn send(app: &App, body: String, actor: Option<&Actor>) -> Result<Answer> {
     let mut call = app.call_from_anywhere(Method::POST, LOGOUT);
     if let Some(actor) = actor {
         call = call.cookie(actor);

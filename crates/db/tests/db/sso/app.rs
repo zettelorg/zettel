@@ -8,11 +8,11 @@ use tokio::task::JoinSet;
 use zettel_api::{
     AppPort, AppSignIn, AppSignInCode, AppSignInPurpose, AppSignInVerifier, SsoFailure,
 };
-use zettel_db::SecretHash;
 use zettel_db::sso::{
     Admit, AppAttempt, AppClaim, AppClaimed, AppGets, NewPurpose, ProviderLogout, SsoOutcome,
     SsoPurpose,
 };
+use zettel_db::{Db, SecretHash};
 use zettel_test_support::fixtures::ISSUER;
 
 use super::support::{Claims, Server, by_secret, pending, rules, secret, session, state};
@@ -49,22 +49,21 @@ fn attempt(began: SystemTime) -> Result<AppAttempt> {
 
 /// Somebody comes back from the provider for the app, who began at `began`.
 async fn hold(
-    server: &Server,
+    db: &Db,
     claims: &Claims,
     admit: Admit,
     began: SystemTime,
 ) -> Result<Result<(), SsoFailure>> {
     let (secret, attempt) = (pending(1), attempt(began)?);
     let person = claims.person();
-    Ok((server.db)
+    Ok(db
         .hold_app_sign_in(&secret, &attempt, &person, admit)
         .await?)
 }
 
 /// Everything up to the code.
-async fn says_yes(server: &Server, claims: &Claims, admit: Admit) -> Result<()> {
-    let db = &server.db;
-    if let Err(why) = hold(server, claims, admit, SystemTime::now()).await? {
+pub(super) async fn says_yes(db: &Db, claims: &Claims, admit: Admit) -> Result<()> {
+    if let Err(why) = hold(db, claims, admit, SystemTime::now()).await? {
         bail!("refused: {why:?}");
     }
     let question = db.app_question(&pending(1), ISSUER).await?;
@@ -74,6 +73,26 @@ async fn says_yes(server: &Server, claims: &Claims, admit: Admit) -> Result<()> 
         .await?;
     assert_eq!(waits.port.get(), 4000);
     Ok(())
+}
+
+/// The app comes for its session with the code of a yes.
+pub(super) async fn comes(db: &Db, admit: Admit, n: u8) -> Result<SsoOutcome> {
+    let (token, rules) = (secret(n), rules());
+    let claim = AppClaim {
+        issuer: ISSUER,
+        purpose: AppSignInPurpose::SignIn,
+        code: &code(1),
+        verifier: &verifier(1),
+    };
+    let gets = AppGets::Session {
+        rules: &rules,
+        admit,
+        session: session(&token),
+    };
+    match db.claim_app_session(&claim, gets).await? {
+        AppClaimed::By(_, outcome) => Ok(outcome),
+        AppClaimed::Nothing => bail!("the code is worth nothing"),
+    }
 }
 
 #[tokio::test]
@@ -97,7 +116,7 @@ async fn an_attempt_for_the_app_comes_back_as_it_was() -> Result<()> {
 async fn no_secret_is_stored_as_it_is() -> Result<()> {
     let server = Server::new().await?;
     let cy = Claims::of("Cy")?;
-    says_yes(&server, &cy, Admit::Anyone).await?;
+    says_yes(&server.db, &cy, Admit::Anyone).await?;
     let stored = "SELECT to_jsonb(a)::text FROM sso_app_sign_ins a";
     let stored = server.test.texts(stored, &[]).await?;
     let stored = stored.into_iter().flatten().collect::<String>();
@@ -119,7 +138,7 @@ async fn the_whole_way_takes_ten_minutes_at_most() -> Result<()> {
     let cy = Claims::of("Cy")?;
     for (ago, is_there) in [(0, true), (9 * 60, true), (10 * 60, false)] {
         let began = SystemTime::now() - Duration::from_secs(ago);
-        let held = hold(&server, &cy, Admit::Anyone, began).await?;
+        let held = hold(&server.db, &cy, Admit::Anyone, began).await?;
         assert_eq!(held, Ok(()));
         let question = server.db.app_question(&pending(1), ISSUER).await?;
         assert_eq!(question.is_some(), is_there, "{ago}");
@@ -143,7 +162,7 @@ async fn nobody_is_asked_who_cannot_be_let_in() -> Result<()> {
         (&ana, Admit::Anyone, SsoFailure::EmailTaken),
         (&nameless, Admit::Anyone, SsoFailure::EmailMissing),
     ] {
-        let held = hold(&server, claims, admit, SystemTime::now()).await?;
+        let held = hold(&server.db, claims, admit, SystemTime::now()).await?;
         assert_eq!(held, Err(why));
         assert_eq!(server.count(WAITING).await?, 0);
     }
@@ -151,7 +170,7 @@ async fn nobody_is_asked_who_cannot_be_let_in() -> Result<()> {
         .test
         .run("UPDATE instance_settings SET claimed_at = NULL", &[])
         .await?;
-    let held = hold(&server, &ana, Admit::Anyone, SystemTime::now()).await?;
+    let held = hold(&server.db, &ana, Admit::Anyone, SystemTime::now()).await?;
     assert_eq!(held, Err(SsoFailure::SetupRequired));
     server.test.close().await
 }
@@ -168,7 +187,7 @@ async fn a_logout_waits_for_an_app_that_is_just_let_in() -> Result<()> {
         } else {
             Claims::of("Cy")?
         };
-        says_yes(&server, &claims, Admit::Anyone).await?;
+        says_yes(&server.db, &claims, Admit::Anyone).await?;
         let mut stop = server.test.pool().begin().await?;
         sqlx::query("LOCK TABLE sso_sessions IN SHARE MODE")
             .execute(&mut *stop)
@@ -176,21 +195,9 @@ async fn a_logout_waits_for_an_app_that_is_just_let_in() -> Result<()> {
         let mut tasks: JoinSet<Result<()>> = JoinSet::new();
         let db = server.db.clone();
         tasks.spawn(async move {
-            let (token, rules) = (secret(1), rules());
-            let claim = AppClaim {
-                issuer: ISSUER,
-                purpose: AppSignInPurpose::SignIn,
-                code: &code(1),
-                verifier: &verifier(1),
-            };
-            let gets = AppGets::Session {
-                rules: &rules,
-                admit: Admit::Anyone,
-                session: session(&token),
-            };
-            let claimed = db.claim_app_session(&claim, gets).await?;
-            let AppClaimed::By(_, SsoOutcome::Done(_)) = claimed else {
-                bail!("{claimed:?}");
+            let came = comes(&db, Admit::Anyone, 1).await?;
+            let SsoOutcome::Done(_) = came else {
+                bail!("{came:?}");
             };
             Ok(())
         });
@@ -242,9 +249,9 @@ async fn a_logout_forgets_only_what_it_is_about() -> Result<()> {
     ] {
         for is_answered in [false, true] {
             if is_answered {
-                says_yes(&server, &cy, Admit::Anyone).await?;
+                says_yes(&server.db, &cy, Admit::Anyone).await?;
             } else {
-                let held = hold(&server, &cy, Admit::Anyone, SystemTime::now()).await?;
+                let held = hold(&server.db, &cy, Admit::Anyone, SystemTime::now()).await?;
                 assert_eq!(held, Ok(()));
             }
             let count = server

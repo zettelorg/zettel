@@ -3,7 +3,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 
-use crate::grants::Grant;
 use crate::signer::random_text;
 use crate::{CLIENT_ID, Persona, Shared, State};
 
@@ -36,15 +35,19 @@ fn common(issuer: &str, lifetime: i64) -> Result<Map<String, Value>> {
     Ok(claims.as_object().cloned().unwrap_or_default())
 }
 
-pub(crate) fn id_claims(issuer: &str, grant: &Grant) -> Result<Map<String, Value>> {
+/// `nonce` is that of the sign-in. An answer to a refresh token belongs to none, and has none, like authentik's.
+pub(crate) fn id_claims(
+    issuer: &str,
+    who: &Persona,
+    nonce: Option<&str>,
+) -> Result<Map<String, Value>> {
     let mut claims = common(issuer, 300)?;
-    claims.extend(grant.who.claims());
-    claims.insert("sid".to_owned(), json!(grant.who.session));
-    claims.insert("nonce".to_owned(), json!(grant.request.nonce));
-    claims.insert(
-        "auth_time".to_owned(),
-        json!(now()? - grant.who.logged_in_ago),
-    );
+    claims.extend(who.claims());
+    claims.insert("sid".to_owned(), json!(who.session));
+    if let Some(nonce) = nonce {
+        claims.insert("nonce".to_owned(), json!(nonce));
+    }
+    claims.insert("auth_time".to_owned(), json!(now()? - who.logged_in_ago));
     claims.insert(
         "acr".to_owned(),
         json!("goauthentik.io/providers/oauth2/default"),

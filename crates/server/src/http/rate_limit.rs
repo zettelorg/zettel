@@ -14,7 +14,7 @@ use zettel_api::{ApiTokenId, EmailAddress, UserId};
 
 use super::Client;
 use super::buckets::{Buckets, Rate};
-use super::callers::Callers;
+use super::callers::{Callers, ProviderTurn};
 use super::connections::Connections;
 use super::fair::Key;
 use super::visits::Visits;
@@ -164,6 +164,9 @@ pub struct Limits {
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
+    /// For whoever says that they are the sign-in provider, and is not. Apart, or every task that makes a server would be
+    /// larger.
+    no_provider: Box<PerNetwork<()>>,
 }
 
 impl Default for Limits {
@@ -182,6 +185,7 @@ impl Default for Limits {
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
+            no_provider: Box::new(PerNetwork::new(PER_ADDRESS)),
         }
     }
 }
@@ -225,6 +229,22 @@ impl Limits {
     #[cfg(test)]
     pub(super) fn token_is_full_at(&self, token: ApiTokenId) -> Option<Instant> {
         self.tokens.lock().get(&token).copied()
+    }
+
+    /// See [`Callers::provider`].
+    pub(crate) async fn provider_turn(&self) -> Result<ProviderTurn, AppError> {
+        self.callers.provider().await
+    }
+
+    /// See [`Callers::stranger_at`].
+    pub(crate) async fn stranger(&self, client: &Client) -> Result<ProviderTurn, AppError> {
+        self.callers.stranger_at(client).await
+    }
+
+    /// Counts a request like one of the provider, with a wrong secret.
+    pub(crate) fn no_provider(&self, ip: Option<IpAddr>) -> Result<(), AppError> {
+        self.no_provider.attempt(ip, &(), Instant::now())?;
+        Ok(())
     }
 
     /// Counts a change that an AI client is about to make with this token.

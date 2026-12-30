@@ -1,7 +1,8 @@
 # Single sign-on with authentik, on top of the values for an Ingress or a Gateway. docs/authentik.md says what
-# to do in authentik. The Secret has the two values that authentik made:
+# to do in authentik. The first Secret has the two values that authentik made, the second a key of your own:
 #
 #   kubectl create secret generic zettel-oidc --from-literal=client-id=… --from-literal=client-secret=…
+#   kubectl create secret generic zettel --from-literal=secret-key=$(openssl rand -hex 32)
 controllers:
   zettel:
     containers:
@@ -20,3 +21,10 @@ controllers:
                 name: zettel-oidc
                 key: client-secret
           ZETTEL_OIDC_NAME: authentik
+          # Whoever leaves a group or is deactivated in authentik loses their access within minutes.
+          ZETTEL_OIDC_SCOPES: openid profile email offline_access
+          ZETTEL_SECRET_KEY:
+            valueFrom:
+              secretKeyRef:
+                name: zettel
+                key: secret-key

@@ -4,6 +4,7 @@ mod flow;
 mod keys;
 mod logout;
 mod network;
+mod refresh;
 mod refused;
 mod rig;
 mod secrets;

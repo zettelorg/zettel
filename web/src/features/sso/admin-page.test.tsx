@@ -8,7 +8,7 @@ import { testSlug } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-import { overview, settings, unlinked } from "./testing";
+import { nothingElse, overview, settings, unlinked } from "./testing";
 
 const OVERVIEW = "GET /api/admin/sso";
 
@@ -16,6 +16,7 @@ function open(answer: () => SsoOverview | ReturnType<typeof apiFailure>) {
   const api = mockApi({
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
     [OVERVIEW]: answer,
+    ...nothingElse,
   });
   return { api, user: userEvent.setup(), ...renderApp("/admin/sso") };
 }
@@ -156,7 +157,9 @@ describe("the rules, in words", () => {
     expect(list).toHaveTextContent(/Only people with an invite get an account\./);
     expect(list).toHaveTextContent(/Everyone who has a password can sign in with it/);
     expect(list).toHaveTextContent(/No group at authentik makes anyone an admin of this server\./);
-    expect(list).toHaveTextContent(/No group at authentik adds anyone to a workspace\./);
+    expect(list).toHaveTextContent(
+      /These settings let nobody into a workspace because of a group at authentik\./,
+    );
     expect(list).toHaveTextContent(/ends after 7 days/);
     expect(list).toHaveTextContent("/login?password");
   });

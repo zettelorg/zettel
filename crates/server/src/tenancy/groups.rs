@@ -112,7 +112,8 @@ pub(crate) async fn rename_group(
 
 /// Deletes a group, and with it the access it gave.
 ///
-/// `conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.
+/// `conflict`: the sign-in provider fills it. That ends with the rule, which is in the settings of the server or was set
+/// by an admin of the server in the browser.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}",
@@ -181,7 +182,7 @@ pub(crate) async fn add_group_member(
 /// Also succeeds when they are not in it, but not for somebody who is not in the workspace.
 ///
 /// If the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in
-/// through it. Take them out there first.
+/// through it, or within minutes if the server asks it again. Take them out there first.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",

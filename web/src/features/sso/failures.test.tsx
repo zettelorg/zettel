@@ -20,7 +20,7 @@ const expected = {
   email_missing:
     /needs an email address, and authentik did not pass one on.*Ask whoever manages authentik/,
   email_taken: /not connected to authentik\. Type your password below/,
-  account_disabled: /is disabled\. Ask an admin of this server to enable it/,
+  account_disabled: /is disabled, or authentik says that you are not active there\. Ask an admin/,
   already_linked:
     /connected already, to this account or to another one here.*ask an admin of this server/,
   invite_invalid: /invite no longer works.*Ask for a new one/,

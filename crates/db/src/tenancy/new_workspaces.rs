@@ -240,7 +240,7 @@ impl Db {
         let role = role_now(tx.conn(), person.session_id()).await?;
         let role = role.ok_or(Refusal::SIGN_IN_FIRST)?;
         self.require_right(tx.conn(), owner, role).await?;
-        if role != InstanceRole::Admin && self.new_workspaces.reserved.contains(&new.slug) {
+        if role != InstanceRole::Admin && self.is_reserved(tx.conn(), &new.slug).await? {
             return Err(Constraint::SlugTaken.refusal().into());
         }
         let tx = tx
@@ -258,6 +258,20 @@ impl Db {
         });
         tx.commit().await?;
         Ok(created)
+    }
+
+    /// Whether a rule names the address, in the settings or set in the browser.
+    async fn is_reserved(
+        &self,
+        conn: &mut PgConnection,
+        slug: &WorkspaceSlug,
+    ) -> Result<bool, DbError> {
+        if self.new_workspaces.reserved.contains(slug) {
+            return Ok(true);
+        }
+        let named = "SELECT EXISTS (SELECT 1 FROM sso_rules WHERE workspace_slug = $1)";
+        let named = sqlx::query_scalar(named).bind(slug.as_str());
+        Ok(named.fetch_one(conn).await?)
     }
 
     async fn require_right(

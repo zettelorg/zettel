@@ -11,4 +11,8 @@ export type PendingConnection = { id: ConnectionId, kind: ConnectionKind, provid
 /**
  * What the provider says, if it says anything.
  */
-provider_email: string | null, account_email: EmailAddress, };
+provider_email: string | null, account_email: EmailAddress, 
+/**
+ * Whether this ends an account that the provider's list made for the same person, and that nobody has used.
+ */
+replaces_unused: boolean, };

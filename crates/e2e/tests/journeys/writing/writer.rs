@@ -24,6 +24,7 @@ use super::assistant::{self, Hands, MODELS, Notes};
 use super::book::{Book, Change, Made, TagChange, line_of};
 use super::by_assistant;
 use super::picture::PICTURE;
+use super::rules::{self, Rules};
 
 mod words;
 
@@ -85,9 +86,17 @@ impl Writer {
             let (_, connection) = used.context("a workspace without an assistant")?;
             let mut writer = Self::new(&stage.db, server.clone(), workspace, actor).await?;
             if actor.id == workspace.owner.id {
-                writer.book = Book::of(writer.book.name(), Notes::of_the_owner(*connection));
+                writer.book = Book::of(
+                    writer.book.name(),
+                    Notes::of_the_owner(*connection),
+                    Rules::default(),
+                );
             } else if actor.id == workspace.admin.id {
-                writer.book = Book::of(writer.book.name(), Notes::of_an_admin_of_the_server());
+                writer.book = Book::of(
+                    writer.book.name(),
+                    Notes::of_an_admin_of_the_server(),
+                    Rules::of_an_admin_of_the_server(),
+                );
                 let root = &world.instance_admin;
                 writer.root = Some((Person::signed_in(server.clone(), root)?, root.id));
             }
@@ -121,7 +130,7 @@ impl Writer {
             assistant: None,
             space,
             reader,
-            book: Book::of(&name, Notes::default()),
+            book: Book::of(&name, Notes::default(), Rules::default()),
             unanswered: None,
         })
     }
@@ -188,7 +197,7 @@ impl Writer {
         let mut fates = Vec::new();
         for kind in 0..Book::OF_ONE_COMMIT {
             // One token makes only so many changes in a row.
-            if self.secret.is_some() && kind % 8 == 0 {
+            if self.secret.is_some() && kind % 6 == 0 {
                 self.get_token().await?;
                 self.connect().await?;
             }
@@ -218,10 +227,11 @@ impl Writer {
         ])
     }
 
-    /// Who asks the server for a change: the admin of the server for a connection to a provider, which is the
-    /// server's, and they themselves for everything else, also through their assistant.
+    /// Who asks the server for a change: the admin of the server for a connection to a provider and for a rule, which
+    /// are the server's, and they themselves for everything else, also through their assistant.
     fn asks_for(&self, change: Change) -> UserId {
-        let by_root = matches!(change, Change::Assistant(change) if change.is_of_the_server());
+        let by_root = matches!(change, Change::Rules(_))
+            || matches!(change, Change::Assistant(change) if change.is_of_the_server());
         let root = self.root.as_ref().filter(|_| by_root);
         root.map_or(self.id, |(_, id)| *id)
     }
@@ -351,6 +361,10 @@ impl Writer {
                 delete.done().await?;
             }
             Change::Tag(change) => return self.send_tag(change).await,
+            Change::Rules(change) => {
+                let root = self.root.as_ref().map(|(root, _)| root);
+                self.book.rules().send(change, root, &title).await?;
+            }
             Change::Assistant(change) => {
                 let hands = Hands {
                     member: &self.member,
@@ -424,11 +438,13 @@ impl Writer {
         let space = self.space.id.0.to_string();
         let chooses = self.book.assistant().chooses().to_string();
         let of_the_assistant = [&space, self.book.name(), &self.user, &chooses];
-        let (stored, of_the_assistant) = tokio::try_join!(
+        let whose = [self.book.name()];
+        let (stored, of_the_assistant, of_rules) = tokio::try_join!(
             db.texts(PICTURE, &of_the_assistant[..2]),
             db.texts(assistant::PICTURE, &of_the_assistant),
+            db.texts(rules::PICTURE, &whose),
         )?;
-        let stored = stored.into_iter().chain(of_the_assistant);
+        let stored = stored.into_iter().chain(of_the_assistant).chain(of_rules);
         let mut stored: Vec<String> = stored.flatten().collect();
         stored.sort();
         let Some((change, with_it)) = self.unanswered.take() else {

@@ -5,7 +5,8 @@
 //! this process and then by the lock on the workspace's row, so nothing a decision rests on can
 //! change under it. Nor can what the request was sent with: see [`Scope::hold`].
 //!
-//! Every transaction takes its locks in this order, and skips those it does not need:
+//! Every transaction takes its locks in this order, and skips those it does not need. Whoever changes the list of the
+//! sign-in provider or its secret has the row of `scim_access` before all of them, and so has whoever connects an account:
 //!
 //! 1. `instance_settings`, for whoever claims the server, changes who is an admin or makes a workspace, and
 //!    for an admin of the server who adds, changes or deletes a connection to a provider of language models,
@@ -14,9 +15,11 @@
 //! 3. `users`,
 //! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
 //!    statement of its own, so that it sees a token that a session made while the reset waited,
-//! 5. `sso_attempts`, `sso_pending_links` and `identities`. All of them belong to an account, and
+//! 5. `sso_attempts`, `sso_pending_links`, `sso_refresh_tokens` and `identities`. All of them belong to an account, and
 //!    whoever changes one that others can see holds that account's lock. `sso_app_sign_ins` comes before
-//!    `users`, because it can be about somebody who has no account yet (`sso/app.rs`),
+//!    `users`, because it can be about somebody who has no account yet (`sso/app.rs`), and so does the person's row on
+//!    the provider's list (`scim_people`). The change of a rule has the
+//!    tokens of everybody without their accounts, as the last thing before its commit (`sso/rules/edit.rs`),
 //! 6. the row of a connection in `ai_connections`. The admin of the server who changes or deletes it has
 //!    it `FOR UPDATE` (`assistant::told::lock`), after `instance_settings`. An admin of a workspace who
 //!    chooses it has it `FOR KEY SHARE`, after the workspace, in a statement of its own before the one that

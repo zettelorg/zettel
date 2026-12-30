@@ -10,6 +10,12 @@ fn provider(_: &World) -> Vec<(&'static str, String)> {
     vec![("provider", "oidc".to_owned())]
 }
 
+fn new_rule() -> serde_json::Value {
+    json!({ "edit": "add", "rule": {
+        "gives": "group", "group": "parents", "workspace": "a", "fills": "Friends",
+    } })
+}
+
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
@@ -118,6 +124,63 @@ pub(super) fn cases() -> Vec<Case> {
             body: no_body,
             caller: Caller::InstanceAdmin,
             success: StatusCode::OK,
+        },
+        Case {
+            op: "GET /api/admin/sso/rules",
+            path: no_params,
+            query: no_query,
+            body: no_body,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/admin/sso/rules/preview",
+            path: no_params,
+            query: no_query,
+            body: |_| new_rule(),
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/admin/sso/rules",
+            path: no_params,
+            query: no_query,
+            body: |_| json!({ "edit": new_rule(), "seen": "nothing" }),
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::CONFLICT,
+        },
+        Case {
+            op: "GET /api/admin/sso/scim",
+            path: no_params,
+            query: no_query,
+            body: no_body,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/admin/sso/scim/secret",
+            path: no_params,
+            query: no_query,
+            body: |_| json!({ "before": "ends_now" }),
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::NOT_FOUND,
+        },
+        Case {
+            op: "DELETE /api/admin/sso/scim",
+            path: no_params,
+            query: no_query,
+            body: no_body,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "POST /api/admin/sso/scim/held",
+            path: no_params,
+            query: no_query,
+            body: |_| json!({ "decision": "keep", "seen": "nothing" }),
+            caller: Caller::InstanceAdmin,
+            // Nobody is held.
+            success: StatusCode::CONFLICT,
         },
     ]
 }

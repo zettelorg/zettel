@@ -5,7 +5,8 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     PageId, PagePublicLinks, PublicAbove, PublicLink, PublicLinkEnding, PublicLinkId,
-    PublicLinkPage, PublicLinkSettings, WorkspacePublicLink, WorkspacePublicLinks, WorkspaceRole,
+    PublicLinkPage, PublicLinkSettings, PublicLinkStanding, WorkspacePublicLink,
+    WorkspacePublicLinks, WorkspaceRole,
 };
 
 use super::address::AddressKeeping;
@@ -25,7 +26,8 @@ macro_rules! link_columns {
     () => {
         concat!(
             "l.id, l.name, l.shows, l.ends_at, l.made_at, l.opened, l.last_opened_at,
-             l.made_by, maker.display_name AS maker_name, l.kept_by, keeper.display_name AS keeper_name, ",
+             l.made_by, maker.display_name AS maker_name, l.kept_by, keeper.display_name AS keeper_name,
+             keeper.disabled_by_provider AS rests, ",
             $crate::public::address::is_sealed!()
         )
     };
@@ -50,6 +52,7 @@ pub(super) struct LinkRow {
     maker_name: Option<String>,
     kept_by: Uuid,
     keeper_name: String,
+    rests: bool,
     is_sealed: bool,
 }
 
@@ -59,6 +62,11 @@ impl LinkRow {
         let row = self;
         let kept_by = person(Some(row.kept_by), Some(row.keeper_name))?;
         Ok(PublicLink {
+            standing: if row.rests {
+                PublicLinkStanding::Rests
+            } else {
+                PublicLinkStanding::Open
+            },
             id: PublicLinkId(row.id),
             settings: PublicLinkSettings {
                 name: row.name.map(decode).transpose()?,

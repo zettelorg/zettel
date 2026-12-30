@@ -18,6 +18,7 @@ use zettel_api::{
     AppSignInState, AppSignInVerifier, DisplayName, EmailAddress, SsoFailure,
 };
 
+use super::asking::SealedRefreshToken;
 use super::attempts::by_session;
 use super::links::{PendingSecret, hold_on};
 use super::person::{Known, ProviderPerson};
@@ -113,6 +114,11 @@ pub struct AppPerson {
     pub name: Option<DisplayName>,
     /// Empty also if it said nothing about them.
     pub groups: Vec<String>,
+    /// When they logged in there, if it said so.
+    pub logged_in_at: Option<SystemTime>,
+    /// When it said all this.
+    pub said_at: SystemTime,
+    pub refresh: Option<SealedRefreshToken>,
 }
 
 impl AppPerson {
@@ -126,6 +132,9 @@ impl AppPerson {
             display_name: self.display_name.as_ref(),
             name: self.name.as_ref(),
             groups: &self.groups,
+            logged_in_at: self.logged_in_at,
+            said_at: Some(self.said_at),
+            refresh: self.refresh.as_ref(),
         }
     }
 }
@@ -142,7 +151,7 @@ impl std::fmt::Debug for AppPerson {
 pub enum AppClaimed {
     /// Nothing: it is unknown, used or too old, or the app that brings it is not the one that began.
     Nothing,
-    By(AppPerson, SsoOutcome),
+    By(Box<AppPerson>, SsoOutcome),
 }
 
 #[derive(sqlx::FromRow)]
@@ -158,6 +167,9 @@ struct AnswerRow {
     name: Option<String>,
     groups: Vec<String>,
     auth_time: Option<OffsetDateTime>,
+    logged_in_at: Option<OffsetDateTime>,
+    created_at: OffsetDateTime,
+    refresh_sealed: Option<Vec<u8>>,
 }
 
 impl Db {
@@ -200,8 +212,9 @@ impl Db {
         };
         sqlx::query(
             "INSERT INTO sso_app_sign_ins (id, secret_sha256, purpose, challenge, state, port, issuer, subject,
-                                           sid, email, display_name, name, groups, auth_time, who, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                                           sid, email, display_name, name, groups, auth_time, who, expires_at,
+                                           logged_in_at, refresh_sealed)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
         )
         .bind(AppSignInId::generate().0)
         .bind(secret.as_bytes())
@@ -219,6 +232,8 @@ impl Db {
         .bind(attempt.logged_in_at.map(OffsetDateTime::from))
         .bind(who)
         .bind(OffsetDateTime::from(attempt.began + ALL_OF_IT))
+        .bind(person.logged_in_at.map(OffsetDateTime::from))
+        .bind(person.refresh.map(SealedRefreshToken::as_bytes))
         .execute(tx.conn())
         .await?;
         tx.commit().await?;
@@ -340,7 +355,7 @@ impl Db {
             SsoOutcome::Done(_) | SsoOutcome::Joined(..) => tx.commit().await?,
             SsoOutcome::Refused(_) => drop(tx),
         }
-        Ok(AppClaimed::By(who, outcome))
+        Ok(AppClaimed::By(Box::new(who), outcome))
     }
 
     /// Uses a code up that is worth nothing to whoever brings it, whatever it was for.
@@ -368,8 +383,9 @@ async fn whom(
     if purpose == AppSignInPurpose::Link {
         return Ok(Ok(theirs()));
     }
-    match person.find(conn).await? {
-        Known::As(user) => {
+    // Nobody has said yes yet, so nothing is enabled by it.
+    match person.look(conn).await? {
+        Known::As(user) | Known::Back(user) => {
             let email = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
                 .bind(user.0)
                 .fetch_one(conn)
@@ -394,7 +410,7 @@ async fn take_answer(
     Ok(sqlx::query_as(
         "DELETE FROM sso_app_sign_ins WHERE code_sha256 = $1
          RETURNING expires_at > now() AS in_time, issuer, purpose, challenge, subject, sid, email, display_name, name,
-                   groups, auth_time",
+                   groups, auth_time, logged_in_at, created_at, refresh_sealed",
     )
     .bind(claim.code.as_bytes())
     .fetch_optional(conn)
@@ -453,6 +469,9 @@ impl AnswerRow {
             display_name: self.display_name.map(decode).transpose()?,
             name: self.name.map(decode).transpose()?,
             groups: self.groups,
+            logged_in_at: self.logged_in_at.map(SystemTime::from),
+            said_at: self.created_at.into(),
+            refresh: self.refresh_sealed.map(SealedRefreshToken::new),
         })
     }
 }

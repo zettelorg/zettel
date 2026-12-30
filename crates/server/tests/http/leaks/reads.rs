@@ -307,6 +307,13 @@ impl Reading<'_> {
             "SearchRequest" => self.searches(),
             "RowsRequest" => rows::questions(self.truth, false),
             "CountRequest" => rows::questions(self.truth, true),
+            // Only for an admin of the server, who may know which workspaces there are, and not what is in them.
+            "SsoRuleEdit" => ["a", "b", "nowhere"]
+                .map(|workspace| {
+                    let rule = json!({ "gives": "group", "group": "SECRET", "workspace": workspace, "fills": "SECRET" });
+                    (None, json!({ "edit": "add", "rule": rule }))
+                })
+                .into(),
             // Somebody who has no link.
             "InviteTokenInput" => vec![(None, json!({ "token": "0".repeat(64) }))],
             other => bail!("teach this test what is asked with a {other}"),

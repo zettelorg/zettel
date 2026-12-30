@@ -1,7 +1,9 @@
 //! What this server takes from the claims of the provider.
 
+use std::time::SystemTime;
+
 use zettel_api::{DisplayName, EmailAddress};
-use zettel_db::sso::{AppPerson, KnownGroups, ProviderPerson};
+use zettel_db::sso::{AppPerson, KnownGroups, ProviderPerson, SealedRefreshToken};
 use zettel_oidc::{Groups, Person, Profile};
 
 /// Somebody whose token was verified, with the claims in this server's own types.
@@ -13,25 +15,28 @@ pub(super) struct Newcomer {
     email: Option<EmailAddress>,
     display_name: Option<DisplayName>,
     name: Option<DisplayName>,
+    logged_in_at: Option<SystemTime>,
+    /// When the provider said all this, if that was some time ago.
+    said_at: Option<SystemTime>,
+    /// For asking about them again.
+    refresh: Option<SealedRefreshToken>,
 }
 
 impl Newcomer {
-    pub(super) fn new(person: Person) -> Self {
+    pub(super) fn new(person: Person, refresh: Option<SealedRefreshToken>) -> Self {
         let address = person
             .profile
             .email
             .as_ref()
             .map(|email| email.address.clone());
         let email = address.and_then(|address| EmailAddress::try_from(address).ok());
-        if person.profile.groups == Groups::Malformed {
-            tracing::warn!(
-                "the provider's `groups` is not a list of names, so nobody is an admin by it"
-            );
-        }
         Self {
             display_name: display_name(&person.profile, email.as_ref()),
             name: person.profile.name.as_deref().and_then(as_name),
             email,
+            logged_in_at: person.logged_in_at,
+            said_at: None,
+            refresh,
             subject: person.subject.as_str().to_owned(),
             sid: (person.session.as_ref()).map(|session| session.as_str().to_owned()),
             groups: person.profile.groups,
@@ -51,6 +56,9 @@ impl Newcomer {
             email: person.email,
             display_name: person.display_name,
             name: person.name,
+            logged_in_at: person.logged_in_at,
+            said_at: Some(person.said_at),
+            refresh: person.refresh,
         }
     }
 
@@ -75,6 +83,9 @@ impl Newcomer {
                 Groups::Of(names) => names,
                 Groups::Missing | Groups::Malformed => &[],
             },
+            logged_in_at: self.logged_in_at,
+            said_at: self.said_at,
+            refresh: self.refresh.as_ref(),
         }
     }
 }

@@ -1,10 +1,24 @@
-import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 
 import { expect, type Page } from "@playwright/test";
 
 import { ORIGIN } from "./app.ts";
+import {
+  everyone,
+  known,
+  newState,
+  random,
+  readWho,
+  seconds,
+  type Attempt,
+  type Session,
+  type State,
+  type Who,
+} from "./provider-state.ts";
+
+export { known, type Who } from "./provider-state.ts";
 
 /** One of the server's settings, which the test's own process is started with as well. */
 function setting(name: string): string {
@@ -28,45 +42,6 @@ const CALLBACK = `${ORIGIN}/api/auth/sso/oidc/callback`;
 const BACK_CHANNEL = `${ORIGIN}/api/auth/sso/oidc/logout`;
 const LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
-/** Somebody the provider knows. Its sign-in page has one button for each, named by `name`. */
-interface Known {
-  name: string;
-  email: string;
-  groups: readonly string[];
-}
-
-/** Ana and Cy get accounts in the tests. Sam is known to the provider and to nobody else. */
-export const known = {
-  ana: { name: "Ana", email: "ana@sso.example.org", groups: [] },
-  cy: { name: "Cy", email: "cy@sso.example.org", groups: [] },
-  sam: { name: "Sam", email: "sam@sso.example.org", groups: [] },
-} as const satisfies Record<string, Known>;
-
-export type Who = keyof typeof known;
-
-const everyone: readonly Who[] = ["ana", "cy", "sam"];
-const readWho = (text: string | null): Who | null => everyone.find((who) => who === text) ?? null;
-
-/** What a sign-in asked for, kept here from the first request to the last. */
-interface Attempt {
-  state: string;
-  nonce: string;
-  challenge: string;
-}
-
-/** Somebody the provider has logged in, in one browser. Its cookie holds the key to this. */
-interface Session {
-  who: Who;
-  /** The provider's own name for the session, which its tokens carry. */
-  sid: string;
-  /** When the person logged in here, in seconds. */
-  since: number;
-}
-
-interface Grant extends Attempt {
-  session: Session;
-}
-
 const COOKIE = "test_provider_session";
 
 /** The key of the provider's session in this browser, from its cookie. */
@@ -78,22 +53,6 @@ function sessionKey(request: IncomingMessage): string {
 /** Whether a login is too old for what was asked: `max_age` is in seconds, and may be absent. */
 function tooOld({ since }: Session, maxAge: string | null): boolean {
   return maxAge !== null && seconds() - since > Number(maxAge);
-}
-
-const random = () => randomBytes(16).toString("hex");
-const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-const seconds = () => Math.floor(Date.now() / 1000);
-
-/** What one running provider keeps: its key, and who is on the way through it or logged in. */
-interface State {
-  /** Signs a token of this `typ` with the provider's key. */
-  token: (type: string, claims: object) => string;
-  /** The public half of that key, as the provider publishes it. */
-  keys: object;
-  attempts: Map<string, Attempt>;
-  grants: Map<string, Grant>;
-  /** The browsers the provider knows somebody in, by the key in their cookie. */
-  sessions: Map<string, Session>;
 }
 
 interface Asked {
@@ -165,12 +124,12 @@ const discovery: Handler = (_state, { response }) => {
     jwks_uri: `${ISSUER}/keys`,
     end_session_endpoint: `${ISSUER}/end-session`,
     response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
     subject_types_supported: ["public"],
     id_token_signing_alg_values_supported: ["EdDSA"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
-    scopes_supported: ["openid", "profile", "email"],
+    scopes_supported: ["openid", "profile", "email", "offline_access"],
     backchannel_logout_supported: true,
     backchannel_logout_session_supported: true,
   });
@@ -207,7 +166,7 @@ const approve: Handler = (state, { response, asked }) => {
   const attempt = state.attempts.get(id);
   const who = readWho(asked.get("who"));
   state.attempts.delete(id);
-  if (attempt === undefined || who === null) {
+  if (attempt === undefined || who === null || state.gone.has(who)) {
     send(response, 400, "text/plain", "this sign-in was answered already");
     return;
   }
@@ -217,8 +176,52 @@ const approve: Handler = (state, { response, asked }) => {
   sendBack(state, response, attempt, key);
 };
 
+/** What the provider says about somebody it lets in, and what to ask it with the next time. */
+function answerAbout(state: State, session: Session, nonce: string | undefined): object {
+  const { who, sid, since } = session;
+  const { name, email } = known[who];
+  const groups = state.groups.get(who) ?? known[who].groups;
+  const now = seconds();
+  const claims = {
+    iss: ISSUER,
+    sub: `test-${who}`,
+    aud: CLIENT_ID,
+    iat: now,
+    exp: now + 300,
+    auth_time: since,
+    nonce,
+    sid,
+    email,
+    name,
+    groups,
+  };
+  const next = random();
+  state.refreshes.set(next, session);
+  return {
+    token_type: "Bearer",
+    expires_in: 300,
+    access_token: random(),
+    refresh_token: next,
+    id_token: state.token("JWT", claims),
+  };
+}
+
+/** Like authentik, it takes a token once, and says no more about somebody who was deactivated. */
+function refresh(state: State, form: URLSearchParams): object | null {
+  const token = form.get("refresh_token") ?? "";
+  const session = state.refreshes.get(token);
+  state.refreshes.delete(token);
+  if (session === undefined || state.gone.has(session.who)) return null;
+  return answerAbout(state, session, undefined);
+}
+
 const exchange: Handler = async (state, { request, response }) => {
   const form = await readForm(request);
+  if (form.get("grant_type") === "refresh_token") {
+    const answer = clientSecret(request, form) === CLIENT_SECRET ? refresh(state, form) : null;
+    sendJson(response, answer === null ? 400 : 200, answer ?? { error: "invalid_grant" });
+    return;
+  }
   const code = form.get("code") ?? "";
   const grant = state.grants.get(code);
   // A code works once, whatever becomes of this request.
@@ -231,24 +234,7 @@ const exchange: Handler = async (state, { request, response }) => {
     sendJson(response, 400, { error: "invalid_grant" });
     return;
   }
-  const { who, sid, since } = grant.session;
-  const { name, email, groups } = known[who];
-  const now = seconds();
-  const claims = {
-    iss: ISSUER,
-    sub: `test-${who}`,
-    aud: CLIENT_ID,
-    iat: now,
-    exp: now + 300,
-    auth_time: since,
-    nonce: grant.nonce,
-    sid,
-    email,
-    name,
-    groups,
-  };
-  const answer = { token_type: "Bearer", expires_in: 300, access_token: random() };
-  sendJson(response, 200, { ...answer, id_token: state.token("JWT", claims) });
+  sendJson(response, 200, answerAbout(state, grant.session, grant.nonce));
 };
 
 const handlers: Record<string, Handler> = {
@@ -295,28 +281,18 @@ async function signOutEverywhere(state: State, who: Who): Promise<number> {
   return status;
 }
 
-/** A provider's own state, with a signing key made for this run. */
-function newState(): State {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  const kid = random();
-  return {
-    token: (type, claims) => {
-      const content = `${encode({ alg: "EdDSA", typ: type, kid })}.${encode(claims)}`;
-      return `${content}.${sign(null, Buffer.from(content), privateKey).toString("base64url")}`;
-    },
-    keys: { keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "EdDSA", use: "sig" }] },
-    attempts: new Map(),
-    grants: new Map(),
-    sessions: new Map(),
-  };
-}
-
 export interface Provider {
   /**
    * What the provider does when somebody signs out there: it forgets them, and tells Zettel,
    * server to server. The answer is Zettel's status, the worst of them if there were several.
    */
   signOut(who: Who): Promise<number>;
+  /** What an admin of the provider does when somebody leaves. It ends their sessions there, too. */
+  deactivate(who: Who): Promise<number>;
+  /** Puts somebody into these groups, and out of all others. */
+  regroup(who: Who, groups: readonly string[]): void;
+  /** They may log in again. */
+  letIn(who: Who): void;
   stop(): Promise<void>;
 }
 
@@ -341,6 +317,16 @@ export async function startProvider(): Promise<Provider> {
   });
   return {
     signOut: (who) => signOutEverywhere(state, who),
+    deactivate: (who) => {
+      state.gone.add(who);
+      return signOutEverywhere(state, who);
+    },
+    regroup: (who, groups) => {
+      state.groups.set(who, groups);
+    },
+    letIn: (who) => {
+      state.gone.delete(who);
+    },
     stop: () =>
       new Promise((resolve) => {
         server.closeAllConnections();

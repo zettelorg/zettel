@@ -132,6 +132,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/me/sessions": nothing,
   "DELETE /api/me/sessions/{session_id}": nothing,
   "DELETE /api/me/sign-in/{provider}": nothing,
+  "DELETE /api/admin/sso/scim": nothing,
   "DELETE /api/admin/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/assistant/agreement": nothing,
@@ -202,6 +203,10 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/auth/password-reset": asked,
   "POST /api/auth/sso/{provider}/start": never,
   "POST /api/setup": ({ ask, input }) => signIn(ask, input.body),
+  "POST /api/admin/sso/rules": nothing,
+  "POST /api/admin/sso/scim/held": nothing,
+  "POST /api/admin/sso/scim/secret": secret,
+  "POST /api/admin/sso/rules/preview": never,
   "POST /api/admin/assistant/connections": ({ ask, made }) =>
     connection(ask, idOf.connection(made)),
   "POST /api/admin/assistant/connections/{connection_id}/check": never,

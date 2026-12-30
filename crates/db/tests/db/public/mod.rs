@@ -6,6 +6,7 @@ mod consent;
 mod ends;
 mod kept;
 mod lost;
+mod rests;
 mod sealed;
 mod several;
 mod told;

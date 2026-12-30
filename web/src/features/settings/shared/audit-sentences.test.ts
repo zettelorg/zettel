@@ -32,15 +32,65 @@ describe("what the audit log says", () => {
     ["user_admin_removed", null, "Ana took the server admin role from Cy."],
     ["reset_link_created", null, "Ana made a password reset link for Cy."],
     ["password_reset", null, "Cy chose a new password with a reset link."],
-    ["sso_account_created", null, "Cy got an account by signing in with single sign-on."],
+    ["sso_account_created", null, "Cy got an account through the sign-in provider."],
     ["sso_connected", null, "Cy connected their account to single sign-on."],
     ["sso_disconnected", null, "The account of Cy was disconnected from single sign-on."],
+    [
+      "sso_account_given_up",
+      null,
+      "Ana connected their own account to single sign-on. The account of Cy, which the provider's list had made for them and nobody had used, was disabled.",
+    ],
     [
       "sso_admin_granted",
       null,
       "Cy became a server admin through a group at the sign-in provider.",
     ],
     ["sso_admin_revoked", null, "Cy stopped being a server admin through the sign-in provider."],
+    [
+      "sso_account_disabled",
+      null,
+      "The account of Cy was disabled, because the sign-in provider let them go.",
+    ],
+    [
+      "sso_account_enabled",
+      null,
+      "The account of Cy was enabled again, because the sign-in provider lets them in again.",
+    ],
+    [
+      "sso_rule_added",
+      "family=home:member:follow",
+      "Ana set the rule family=home:member:follow for groups of the sign-in provider.",
+    ],
+    [
+      "sso_rule_changed",
+      "family=home:guest",
+      "Ana changed a rule for groups of the sign-in provider. It is family=home:guest now.",
+    ],
+    [
+      "sso_rule_removed",
+      "family=home:guest",
+      "Ana removed the rule family=home:guest for groups of the sign-in provider.",
+    ],
+    [
+      "sso_rule_applied",
+      "joined home as member, by the rule staff (all)=home:member",
+      "Cy joined home as member, by the rule staff (all)=home:member.",
+    ],
+    [
+      "scim_secret_made",
+      null,
+      "Ana made a secret with which the sign-in provider can send its people and groups.",
+    ],
+    [
+      "scim_turned_off",
+      null,
+      "Ana ended that the sign-in provider can send its people and groups.",
+    ],
+    [
+      "scim_held_decided",
+      "applied 5 people",
+      "Ana decided about people from whom the provider’s list would take something: applied 5 people.",
+    ],
     [
       "ai_connection_added",
       "Claude (https://api.example.org)",
@@ -96,6 +146,11 @@ describe("what the audit log says", () => {
     ],
     ["member_role_changed", "member → admin", "Ana changed the role of Cy from member to admin."],
     ["member_removed", null, "Ana removed Cy from the workspace."],
+    [
+      "member_given_up",
+      null,
+      "The account of Cy is no longer a member: nobody had ever used it, and its person has connected another one.",
+    ],
     ["member_left", null, "Cy left the workspace."],
     ["owner_recovered", null, "Ana made Cy an owner, because no owner could sign in."],
     ["group_created", "Design", "Ana created the group Design."],
@@ -153,7 +208,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(67);
+    expect(Object.keys(sentences)).toHaveLength(78);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([

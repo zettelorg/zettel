@@ -55,6 +55,26 @@ describe("the public links of a page, for somebody with full access", () => {
     expect(item).toHaveTextContent(/It ended on .+, and opens nothing any more\./);
   });
 
+  it("says of a link whose keeper was let go that it opens nothing for now", async () => {
+    const { row } = await open(() =>
+      asked([
+        aPublicLink({ settings: { ...fresh, name: "Fair" }, standing: "rests" }),
+        aPublicLink({
+          id: testId("PublicLinkId", 2),
+          settings: { ...fresh, name: "Old", ends_at: daysFromNow(-1) },
+          standing: "rests",
+        }),
+      ]),
+    );
+    const item = await row("Fair");
+    expect(within(item).getByText("It rests")).toBeVisible();
+    expect(item).toHaveTextContent(/It works again when they are back, or when somebody else/);
+    // One whose time is over does not come back.
+    const old = await row("Old");
+    expect(within(old).getByText("Its time is over")).toBeVisible();
+    expect(old).not.toHaveTextContent(/It works again/);
+  });
+
   it("makes a link with a name, and shows its address in a dialog that holds nobody back", async () => {
     let now = asked();
     const made = aPublicLink({ settings: { ...fresh, name: "Press" } });

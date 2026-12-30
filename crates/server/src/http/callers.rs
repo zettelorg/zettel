@@ -46,8 +46,20 @@ const PER_STRANGERS: Room = Room {
     waiting: 1000,
 };
 
+/// For the sign-in provider, when it tells this server about people and groups. Each of its changes waits for the one
+/// before it in the database, and must not keep the connections from everybody else meanwhile. That is the only limit on
+/// how much it sends: one that has thousands of people sends them all in one go, skips over whoever is refused, and never
+/// says a second time that somebody is gone.
+const PER_PROVIDER: Room = Room {
+    running: 2,
+    waiting: 1000,
+};
+
 /// How long a request waits for its turn. Whatever takes that long would not become useful by waiting on.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The same for the sign-in provider, for which nobody sits and waits.
+const PATIENCE_WITH_PROVIDER: Duration = Duration::from_secs(25);
 
 /// How many secrets are remembered. One takes about 100 bytes.
 const MAX_KNOWN: usize = 10_000;
@@ -58,6 +70,13 @@ enum Lane {
     Programs(UserId),
     Account(UserId),
     Strangers(Network),
+    Provider,
+}
+
+/// The place of a request of the sign-in provider. It is held until there is an answer.
+#[derive(Debug)]
+pub(crate) struct ProviderTurn {
+    _held: Turn<Lane>,
 }
 
 /// Whose a secret is.
@@ -129,6 +148,19 @@ pub(super) struct Callers {
 }
 
 impl Callers {
+    /// While it is asked whether a request comes from the sign-in provider.
+    pub(super) async fn stranger_at(&self, client: &Client) -> Result<ProviderTurn, AppError> {
+        let _held = self.stranger(client).await?;
+        Ok(ProviderTurn { _held })
+    }
+
+    pub(super) async fn provider(&self) -> Result<ProviderTurn, AppError> {
+        let turn = self
+            .turns
+            .turn(&[(Lane::Provider, PER_PROVIDER)], PATIENCE_WITH_PROVIDER);
+        Ok(ProviderTurn { _held: turn.await? })
+    }
+
     async fn turn_of(&self, caller: Known) -> Result<Turn<Lane>, AppError> {
         let account = (Lane::Account(caller.user), PER_ACCOUNT);
         let programs = (Lane::Programs(caller.user), PER_PROGRAMS);

@@ -53,9 +53,10 @@ pub struct Group {
 pub enum GroupFilling {
     /// The admins of the workspace.
     People,
-    /// The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor
-    /// put somebody in. An admin can take somebody out, who comes back at their next sign-in there if they are
-    /// still in the group of the provider.
+    /// The sign-in provider, by a rule in the settings of the server or one that an admin of the server set in the
+    /// browser. Nobody can rename or delete the group, nor put somebody in. An admin can take somebody out, who comes
+    /// back if they are still in the group of the provider: at their next sign-in there, or within minutes if the
+    /// server asks it again.
     Provider {
         /// Those whom somebody had put in before. No rule takes them out. A rule has put in all others.
         by_hand_ids: Vec<UserId>,
@@ -69,7 +70,7 @@ pub enum AfterGroup {
     /// They stay out until somebody puts them in.
     StaysOut,
     /// The sign-in provider fills the group. If they are still in its group there, they come back when they next
-    /// sign in through it.
+    /// sign in through it, or within minutes if the server asks it again.
     MayComeBack,
 }
 

@@ -1446,7 +1446,8 @@ gone for good. `forbidden`: somebody else wrote it, and the caller has no full a
 === delete_group
 Deletes a group, and with it the access it gave.
 
-`conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.
+`conflict`: the sign-in provider fills it. That ends with the rule, which is in the settings of the server or was set
+by an admin of the server in the browser.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -2683,7 +2684,7 @@ Takes someone out of a group, so that they lose everything that is shared only w
 Also succeeds when they are not in it, but not for somebody who is not in the workspace.
 
 If the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in
-through it. Take them out there first.
+through it, or within minutes if the server asks it again. Take them out there first.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}

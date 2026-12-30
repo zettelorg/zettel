@@ -74,15 +74,33 @@ export const sentences = {
     `${actor} took the server admin role from ${subject}.`,
   reset_link_created: ({ actor, subject }) => `${actor} made a password reset link for ${subject}.`,
   password_reset: ({ subject }) => `${subject} chose a new password with a reset link.`,
-  sso_account_created: ({ subject }) =>
-    `${subject} got an account by signing in with single sign-on.`,
+  sso_account_created: ({ subject }) => `${subject} got an account through the sign-in provider.`,
   sso_connected: ({ subject }) => `${subject} connected their account to single sign-on.`,
   sso_disconnected: ({ subject }) =>
     `The account of ${subject} was disconnected from single sign-on.`,
+  sso_account_given_up: ({ actor, subject }) =>
+    `${actor} connected their own account to single sign-on. The account of ${subject}, which the provider's list had made for them and nobody had used, was disabled.`,
   sso_admin_granted: ({ subject }) =>
     `${subject} became a server admin through a group at the sign-in provider.`,
   sso_admin_revoked: ({ subject }) =>
     `${subject} stopped being a server admin through the sign-in provider.`,
+  sso_account_disabled: ({ subject }) =>
+    `The account of ${subject} was disabled, because the sign-in provider let them go.`,
+  sso_account_enabled: ({ subject }) =>
+    `The account of ${subject} was enabled again, because the sign-in provider lets them in again.`,
+  sso_rule_added: ({ actor, detail }) =>
+    `${actor} set the rule ${detail} for groups of the sign-in provider.`,
+  sso_rule_changed: ({ actor, detail }) =>
+    `${actor} changed a rule for groups of the sign-in provider. It is ${detail} now.`,
+  sso_rule_removed: ({ actor, detail }) =>
+    `${actor} removed the rule ${detail} for groups of the sign-in provider.`,
+  sso_rule_applied: ({ subject, detail }) => `${subject} ${detail}.`,
+  scim_secret_made: ({ actor }) =>
+    `${actor} made a secret with which the sign-in provider can send its people and groups.`,
+  scim_turned_off: ({ actor }) =>
+    `${actor} ended that the sign-in provider can send its people and groups.`,
+  scim_held_decided: ({ actor, detail }) =>
+    `${actor} decided about people from whom the provider’s list would take something: ${detail}.`,
   ai_connection_added: ({ actor, detail }) =>
     `${actor} connected a provider of language models: ${detail}.`,
   ai_connection_changed: ({ actor, detail }) =>
@@ -118,6 +136,8 @@ export const sentences = {
     `${subject} was removed from the workspace, because the sign-in provider no longer lists them in the group of the rule ${detail}.`,
   member_disconnected: ({ subject, detail }) =>
     `${subject} disconnected their account from the sign-in provider, and left the workspace with it. The rule ${detail} had let them in.`,
+  member_given_up: ({ subject }) =>
+    `The account of ${subject} is no longer a member: nobody had ever used it, and its person has connected another one.`,
   member_left: ({ subject }) => `${subject} left the workspace.`,
   owner_recovered: ({ actor, subject }) =>
     `${actor} made ${subject} an owner, because no owner could sign in.`,

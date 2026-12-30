@@ -147,23 +147,6 @@ async fn take(
     Ok(after)
 }
 
-/// Reads everything as everybody. It is done again if the server has kept a version meanwhile, which it does some time
-/// after a text was changed.
-async fn read_all(
-    stage: &Stage,
-    workspace: Uuid,
-    truth: &mut Truth,
-    tally: &mut Tally,
-) -> Result<()> {
-    loop {
-        *truth = truth.next(&stage.db).await?;
-        let read = everything(stage, workspace, truth, tally).await;
-        if read.is_ok() || !truth.next(&stage.db).await?.has_other_versions(truth) {
-            return read;
-        }
-    }
-}
-
 /// One world, in which `count` things happen.
 pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Result<Tally> {
     let mut stage = Stage::new().await?;
@@ -220,12 +203,17 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
             })?;
         }
         if number % 40 == 39 || number + 1 == count {
-            let read = read_all(&stage, steps.workspace, &mut truth, &mut tally).await;
+            // What the server does by itself would change what is there while it is read, which takes minutes on a slow
+            // machine.
+            stage.close_rooms().await?;
+            truth = truth.next(&stage.db).await?;
+            let read = everything(&stage, steps.workspace, &truth, &mut tally).await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
             let asked = super::links::everybody_asks(&stage, steps.workspace, &truth).await;
             asked.with_context(|| format!("world {seed}, addresses after step {number}"))?;
             let read = super::visitors::everything(&stage, &truth).await;
             read.with_context(|| format!("world {seed}, visitors after step {number}"))?;
+            stage.open_rooms().await?;
             // Whoever keeps a link has said something about its pages there.
             truth = truth.next(&stage.db).await?;
         }

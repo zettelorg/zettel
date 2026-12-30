@@ -6,8 +6,16 @@ use super::attempts::began;
 use super::commit::{Open, Row};
 use super::{LockedTx, TxId, WorkspaceTx, WriteTx};
 use crate::approval::Told;
+use crate::identity::disabling::lock_admins;
 use crate::once::By;
-use crate::{Db, DbError, Refusal, Scope};
+use crate::{Db, DbError, InstanceAdmin, Refusal, Scope};
+
+/// What is locked before the workspace: see the order in `write.rs`.
+enum First {
+    Nothing,
+    /// `instance_settings`.
+    Settings,
+}
 
 impl Db {
     /// A transaction outside any workspace, in the name of `by`.
@@ -20,16 +28,40 @@ impl Db {
     }
 
     /// A transaction that holds the workspace's lock, for someone who is no member yet.
-    pub(crate) async fn write_as_invitee(
+    pub(crate) fn write_as_invitee(
         &self,
         workspace: WorkspaceId,
         by: impl Into<By>,
+    ) -> impl Future<Output = Result<LockedTx, DbError>> {
+        // On the heap: every task that writes has this in it.
+        Box::pin(self.lock_workspace(workspace, by.into(), First::Nothing))
+    }
+
+    /// The same for an admin of the server who changes what counts for all of it and does something in this workspace
+    /// with that. Whoever changes who is an admin waits, and who that is was not looked at yet.
+    pub(crate) fn write_for_the_server(
+        &self,
+        workspace: WorkspaceId,
+        admin: &InstanceAdmin,
+    ) -> impl Future<Output = Result<LockedTx, DbError>> {
+        Box::pin(self.lock_workspace(workspace, admin.into(), First::Settings))
+    }
+
+    async fn lock_workspace(
+        &self,
+        workspace: WorkspaceId,
+        by: By,
+        first: First,
     ) -> Result<LockedTx, DbError> {
         let began = began();
         // Before a connection is taken: see `queue.rs`.
         let turn = self.queue.turn(workspace).await?;
         let pool = (self, &self.pool);
-        let mut open = Open::begin(pool, by.into(), Some(turn), Row::Locked, began).await?;
+        let mut open = Open::begin(pool, by, Some(turn), Row::Locked, began).await?;
+        match first {
+            First::Nothing => {}
+            First::Settings => lock_admins(open.conn()).await?,
+        }
         // A statement of its own: everything else is read by later ones, and so sees what was
         // committed while this one waited. One statement that locks and reads sees old rows.
         let found: Option<i32> = sqlx::query_scalar(

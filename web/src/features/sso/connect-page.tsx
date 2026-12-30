@@ -32,6 +32,7 @@ interface QuestionProps {
  */
 function Question({ pending, answering, confirming, onConfirm, onCancel }: QuestionProps) {
   const { kind, provider, provider_email: theirs, account_email: here } = pending;
+  const { replaces_unused: replaces } = pending;
   return (
     <>
       {theirs === null ? (
@@ -56,6 +57,13 @@ function Question({ pending, answering, confirming, onConfirm, onCancel }: Quest
             Connect only if both are yours.
           </p>
         </>
+      )}
+      {replaces && (
+        <p className="text-sm text-ink-muted">
+          {provider} had told this server about you before, so there is a second account for you,
+          which nobody has used. It is disabled with this. What somebody has shared with it by hand
+          has to be shared with you once more.
+        </p>
       )}
       <div className="mt-1 flex flex-wrap gap-2">
         <Button

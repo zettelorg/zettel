@@ -41,6 +41,7 @@ pub(crate) async fn get_pending_connection(
         kind,
         account_email,
         provider_email,
+        replaces_unused,
     } = question.read(&state).await?;
     Ok(Json(PendingConnection {
         id,
@@ -48,6 +49,7 @@ pub(crate) async fn get_pending_connection(
         provider: question.provider.config().name.clone(),
         provider_email,
         account_email,
+        replaces_unused,
     }))
 }
 
@@ -103,6 +105,8 @@ pub(crate) async fn confirm_connection(
             Some(state.session_cookie().set(&secret))
         }
     };
+    // What the provider's list knows about them counts for this account now.
+    crate::scim::soon(&state);
     Ok((question.cookie.clear(), signed_in, StatusCode::NO_CONTENT))
 }
 

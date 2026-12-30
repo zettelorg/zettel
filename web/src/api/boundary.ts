@@ -35,10 +35,12 @@ import type {
   PublicLinkId,
   PublicLinkSecret,
   ResetToken,
+  ScimSecret,
   SearchCursor,
   SessionId,
   SetupToken,
   SpaceId,
+  SsoRuleId,
   StorageState,
   TagId,
   OptionId,
@@ -84,6 +86,7 @@ export interface WireIds {
   PublicLinkId: PublicLinkId;
   SessionId: SessionId;
   SpaceId: SpaceId;
+  SsoRuleId: SsoRuleId;
   TagId: TagId;
   OptionId: OptionId;
   PropertyId: PropertyId;
@@ -126,9 +129,8 @@ export function newChangeKey(): ChangeKey {
 }
 
 /**
- * Other branded text that does not come in a response: what a person brings along, in a link or by
- * typing it, the names that a document gives its blocks and comments, and a position as a test or a saved
- * answer holds it. The server makes every position; nothing here can make a new one.
+ * Other branded text that does not come in a response: what a person brings along, in a link or by typing
+ * it, the names that a document gives its blocks and comments, and what a test's server answers with.
  */
 interface WireTexts {
   AppSignInChallenge: AppSignInChallenge;
@@ -140,6 +142,7 @@ interface WireTexts {
   Position: Position;
   PublicLinkSecret: PublicLinkSecret;
   ResetToken: ResetToken;
+  ScimSecret: ScimSecret;
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   TrashCursor: TrashCursor;
@@ -168,6 +171,7 @@ const shapes = {
   Position: /^[0-9A-Za-z]{2,200}$/,
   PublicLinkSecret: token,
   ResetToken: token,
+  ScimSecret: token,
   // The server makes every one, and reads its own. Here it is only what a test's server answers with.
   SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,

@@ -6,6 +6,13 @@ start_assistant_check            Refused  change   no: RefusesTokens  -         
 list_instance_audit              Refused  read     no: RefusesTokens  -              -              -
 get_preview_use                  Refused  read     no: RefusesTokens  -              -              -
 get_sso_overview                 Refused  read     no: RefusesTokens  -              -              -
+list_sso_rules                   Refused  read     no: RefusesTokens  -              -              -
+change_sso_rules                 Refused  share    no: RefusesTokens  -              -              -
+preview_sso_rules                Refused  read     no: RefusesTokens  -              -              -
+get_scim_settings                Refused  read     no: RefusesTokens  -              -              -
+remove_scim_access               Refused  share    no: RefusesTokens  -              -              -
+answer_scim_held                 Refused  share    no: RefusesTokens  -              -              -
+create_scim_secret               Refused  share    no: RefusesTokens  -              -              -
 list_accounts                    Refused  read     no: RefusesTokens  -              -              -
 change_account                   Refused  share    no: RefusesTokens  -              -              -
 create_reset_link                Refused  share    no: RefusesTokens  -              -              -

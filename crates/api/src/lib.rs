@@ -86,12 +86,14 @@ mod previews;
 mod property;
 mod public;
 mod rows;
+mod scim;
 mod search;
 mod secret;
 mod sharing;
 mod signs;
 mod space;
 mod sso;
+mod sso_rules;
 mod tags;
 mod text;
 mod time;
@@ -116,7 +118,8 @@ pub use account::{
 };
 pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
 pub use admin::{
-    AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, UpdateUser, UserChange,
+    AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, DisabledBy, UpdateUser,
+    UserChange,
 };
 pub use ai::{
     AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
@@ -163,8 +166,8 @@ pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
-    NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId, TagId,
-    ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
+    NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId,
+    TagId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -208,9 +211,10 @@ pub use property::{
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
     PublicInline, PublicLink, PublicLinkAddress, PublicLinkEnding, PublicLinkName, PublicLinkPage,
-    PublicLinkPreview, PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch, PublicMark,
-    PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow,
-    SetPublicLinks, ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
+    PublicLinkPreview, PublicLinkSettings, PublicLinkStanding, PublicLinksAllowed,
+    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
+    PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
+    WorkspacePublicLinks,
 };
 pub use rows::{
     ChangedRows, ChangedValue, CountRequest, DayRef, DaysTest, Direction, FilterPart, GroupCount,
@@ -219,6 +223,10 @@ pub use rows::{
     RowPlace, RowSort, RowTest, Rows, RowsBy, RowsChange, RowsPart, RowsRequest, RowsWanted,
     SortBy, TagAmong, TextTest, Today,
 };
+pub use scim::{
+    CreatedScimSecret, DecideScimHeld, NewScimSecret, OldScimSecret, ScimAccess, ScimDecision,
+    ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
+};
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,
     SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchLimit,
@@ -226,7 +234,7 @@ pub use search::{
     SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{
-    ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, SecretUrl, SetupToken,
+    ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
@@ -239,8 +247,12 @@ pub use space::{
 pub use sso::{
     AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupEffect, GroupFill,
     GroupRule, LinkState, Loss, NewAccounts, PasswordSignIn, PasswordState, PendingConnection,
-    ProviderCheck, ProviderGift, ProviderLink, SignInMethods, SsoFailure, SsoOverview, SsoProvider,
-    SsoRedirect, SsoSettings, StartSso, UnlinkedAccount,
+    ProviderChanges, ProviderCheck, ProviderGift, ProviderLink, SignInMethods, SsoFailure,
+    SsoOverview, SsoProvider, SsoRedirect, SsoSettings, StartSso, UnlinkedAccount,
+};
+pub use sso_rules::{
+    ChangeSsoRules, NewSsoRule, ProviderGroup, SsoRule, SsoRuleEdit, SsoRuleEffect, SsoRuleOutcome,
+    SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule,
 };
 pub use tags::{NewTag, Tag, TagEdit, TagName};
 pub use text::{
@@ -349,7 +361,9 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     previews::export(&config)?;
     public::export(&config)?;
     sso::export(&config)?;
+    sso_rules::export(&config)?;
     app_sign_in::export(&config)?;
+    scim::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
     version::export(&config)?;

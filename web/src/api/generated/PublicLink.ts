@@ -3,19 +3,20 @@ import type { Person } from "./Person";
 import type { PublicLinkAddress } from "./PublicLinkAddress";
 import type { PublicLinkId } from "./PublicLinkId";
 import type { PublicLinkSettings } from "./PublicLinkSettings";
+import type { PublicLinkStanding } from "./PublicLinkStanding";
 import type { Timestamp } from "./Timestamp";
 
 /**
  * A public link of a page.
  */
-export type PublicLink = { id: PublicLinkId, settings: PublicLinkSettings, address: PublicLinkAddress, 
+export type PublicLink = { id: PublicLinkId, settings: PublicLinkSettings, standing: PublicLinkStanding, address: PublicLinkAddress, 
 /**
  * `null` once that account is deleted.
  */
 made_by: Person | null, made_at: Timestamp, 
 /**
  * Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the
- * page any more, leave the workspace, or have their account disabled.
+ * page any more, leave the workspace, or have their account disabled by an admin.
  */
 kept_by: Person, 
 /**

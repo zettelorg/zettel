@@ -12,9 +12,9 @@ use zettel_test_support::fixtures::Actor;
 
 use super::rig::{Browser, Rig, START, landed, sign_in};
 
-const TOKEN: &str = "abababababababababababababababababababababababababababababababab";
+pub(super) const TOKEN: &str = "abababababababababababababababababababababababababababababababab";
 
-fn invite(token: &str) -> Value {
+pub(super) fn invite(token: &str) -> Value {
     json!({ "purpose": "invite", "token": token })
 }
 

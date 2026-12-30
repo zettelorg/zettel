@@ -167,6 +167,8 @@ pub struct PendingConnection {
     /// What the provider says, if it says anything.
     pub provider_email: Option<String>,
     pub account_email: EmailAddress,
+    /// Whether this ends an account that the provider's list made for the same person, and that nobody has used.
+    pub replaces_unused: bool,
 }
 
 /// A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.
@@ -309,6 +311,28 @@ impl fmt::Display for GroupFill {
     }
 }
 
+/// When something that changes at the provider counts here: somebody leaves a group, gets another name, or is
+/// deactivated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "count", rename_all = "snake_case")]
+pub enum ProviderChanges {
+    /// When they next sign in through it. The scope `offline_access`, with which the server could ask again without
+    /// them, is not among those that it asks for.
+    AtSignIn,
+    /// The same, although the scope is there: the server has no secret key, with which it would keep what it asks with.
+    WithoutSecretKey,
+    /// Within minutes: the server asks about people again.
+    WithinMinutes {
+        /// About how many.
+        people: u32,
+        heard_at: Option<Timestamp>,
+        /// Why nobody can be asked about right now. Nobody loses anything meanwhile.
+        trouble: Option<String>,
+        /// Enabled accounts that are connected, and about whom nobody can ask before they sign in again.
+        others: Vec<UnlinkedAccount>,
+    },
+}
+
 /// How a provider is set up, for this server's admins. The client secret is not in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SsoSettings {
@@ -329,6 +353,7 @@ pub struct SsoSettings {
     /// How long a session that began at the provider lasts.
     pub session_days: u32,
     pub check: ProviderCheck,
+    pub changes: ProviderChanges,
 }
 
 /// An account that nobody has connected to the provider.

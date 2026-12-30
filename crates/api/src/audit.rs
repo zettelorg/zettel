@@ -26,6 +26,8 @@ pub enum AuditAction {
     SsoAccountCreated,
     SsoConnected,
     SsoDisconnected,
+    /// The provider's list had made this account, nobody has used it, and its person has connected another one.
+    SsoAccountGivenUp,
     /// A connection to a provider of language models.
     AiConnectionAdded,
     AiConnectionChanged,
@@ -35,11 +37,27 @@ pub enum AuditAction {
     /// The provider's group makes the account an admin, in sessions that begin there.
     SsoAdminGranted,
     SsoAdminRevoked,
+    /// The provider has let the person go.
+    SsoAccountDisabled,
+    /// The same person signed in there again, or the provider knew them again when the server asked.
+    SsoAccountEnabled,
+    /// A rule about a group of the provider was set in the browser. `detail` is the rule.
+    SsoRuleAdded,
+    SsoRuleChanged,
+    SsoRuleRemoved,
+    /// A rule gave somebody something, or took it back: `detail` says what, and by which rule.
+    SsoRuleApplied,
+    /// The provider may tell this server about people and groups by itself from then on (SCIM), with a new secret.
+    ScimSecretMade,
+    ScimTurnedOff,
+    /// The provider's list would have taken something from many people at once. `detail` says whether an admin let it.
+    ScimHeldDecided,
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
-    /// Signing in through the provider did it, because of a group there. This and the ones after it that
-    /// end in `by_group` say in `detail` by which rule, as it is written in the settings of the server.
+    /// A group of the provider did it: when they signed in there, when the server asked about them again, or when an
+    /// admin of the server set the rule. This and the ones after it that end in `by_group` say in `detail` by which rule,
+    /// written as in the settings of the server, also if it was set in the browser.
     MemberJoinedByGroup,
     MemberRoleChanged,
     MemberRoleChangedByGroup,
@@ -47,6 +65,8 @@ pub enum AuditAction {
     MemberRemovedByGroup,
     /// They have disconnected their account from the provider, and a rule had let them in.
     MemberDisconnected,
+    /// The provider's list had made the account, nobody has used it, and its person has connected another one.
+    MemberGivenUp,
     MemberLeft,
     /// An admin appointed an owner because no owner's account was enabled.
     OwnerRecovered,
@@ -129,12 +149,22 @@ words! {
         SsoAccountCreated = "sso_account_created",
         SsoConnected = "sso_connected",
         SsoDisconnected = "sso_disconnected",
+        SsoAccountGivenUp = "sso_account_given_up",
         AiConnectionAdded = "ai_connection_added",
         AiConnectionChanged = "ai_connection_changed",
         AiConnectionKeyChanged = "ai_connection_key_changed",
         AiConnectionDeleted = "ai_connection_deleted",
         SsoAdminGranted = "sso_admin_granted",
         SsoAdminRevoked = "sso_admin_revoked",
+        SsoAccountDisabled = "sso_account_disabled",
+        SsoAccountEnabled = "sso_account_enabled",
+        SsoRuleAdded = "sso_rule_added",
+        SsoRuleChanged = "sso_rule_changed",
+        SsoRuleRemoved = "sso_rule_removed",
+        SsoRuleApplied = "sso_rule_applied",
+        ScimSecretMade = "scim_secret_made",
+        ScimTurnedOff = "scim_turned_off",
+        ScimHeldDecided = "scim_held_decided",
         WorkspaceRenamed = "workspace_renamed",
         MemberJoined = "member_joined",
         MemberJoinedByGroup = "member_joined_by_group",
@@ -143,6 +173,7 @@ words! {
         MemberRemoved = "member_removed",
         MemberRemovedByGroup = "member_removed_by_group",
         MemberDisconnected = "member_disconnected",
+        MemberGivenUp = "member_given_up",
         MemberLeft = "member_left",
         OwnerRecovered = "owner_recovered",
         GroupCreated = "group_created",

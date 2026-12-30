@@ -326,11 +326,6 @@ impl Truth {
                 }
     }
 
-    /// Whether a version of a page was kept, or has gone, since then.
-    pub(super) fn has_other_versions(&self, then: &Self) -> bool {
-        self.versions != then.versions
-    }
-
     pub(super) fn role(&self, workspace: Uuid, user: Uuid) -> Option<&str> {
         let mut members = self.members.iter();
         let member = members.find(|it| it.workspace == workspace && it.user == user)?;

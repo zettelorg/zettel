@@ -2,6 +2,7 @@
 
 mod account;
 mod app;
+mod asking;
 mod callback;
 mod connect;
 mod elsewhere;
@@ -10,5 +11,7 @@ mod join;
 mod logout;
 mod rig;
 mod roles;
+mod rules;
+mod scim;
 mod setup;
 mod start;

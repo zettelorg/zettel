@@ -50,6 +50,7 @@ mod metadata;
 mod object;
 mod person;
 mod redemption;
+mod refresh;
 mod settings;
 mod token;
 
@@ -60,5 +61,6 @@ pub use login::{AnyLogin, FreshLogin, Login, MaxAge};
 pub use logout::{Ended, Logout};
 pub use person::{Email, EmailStatus, Groups, Person, Profile, ProviderSession, Subject};
 pub use redemption::GrantedScopes;
+pub use refresh::{LONGEST as LONGEST_REFRESH, RefreshToken, Refreshed, Unrefreshed};
 pub use settings::{Registration, Settings, SettingsError};
 pub use token::CLOCK_SKEW;

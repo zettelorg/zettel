@@ -5,7 +5,20 @@ import { describe, expect, it } from "vitest";
 import { daysFromNow } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
-import { act, actionsFor, ana, ben, dee, eli, path, row, secret, serve, url } from "./users-setup";
+import {
+  act,
+  actionsFor,
+  ana,
+  ben,
+  cy,
+  dee,
+  eli,
+  path,
+  row,
+  secret,
+  serve,
+  url,
+} from "./users-setup";
 
 describe("the pages about the server", () => {
   it("are Users, Workspaces, Audit log, Single sign-on and Assistant", async () => {
@@ -41,6 +54,27 @@ describe("the list of accounts", () => {
     expect(await row("Ben")).toHaveTextContent("3 days ago");
     expect(within(await row("Cy")).getByText("Disabled")).toBeInTheDocument();
     expect(await row("Cy")).toHaveTextContent("Never");
+  });
+
+  it("says when the sign-in provider disabled an account, which an admin can make last", async () => {
+    const user = userEvent.setup();
+    const { change } = serve();
+    change([
+      ana,
+      { ...ben, account: { status: "disabled", at: daysFromNow(0), by: "provider" } },
+      cy,
+    ]);
+    renderApp(path);
+    expect(
+      within(await row("Ben")).getByText("Disabled by the sign-in provider"),
+    ).toBeInTheDocument();
+    expect(within(await row("Cy")).getByText("Disabled")).toBeInTheDocument();
+    const offered = await actionsFor(user, "Ben");
+    expect(offered).toContain("Enable account…");
+    expect(offered).toContain("Disable account…");
+    const others = await actionsFor(user, "Cy");
+    expect(others).toContain("Enable account…");
+    expect(others).not.toContain("Disable account…");
   });
 
   it("offers each account what its state allows", async () => {
@@ -92,7 +126,7 @@ describe("the list of accounts", () => {
       "Reset links they made for others stop working. Accounts and admins they made stay. If somebody else used the account, disable it and reset its password instead.",
     );
     expect(taking).toHaveTextContent(
-      "Eli is an admin through a group at the sign-in provider, so this lasts only until they next sign in. To end it for good, take them out of that group at the provider.",
+      "Eli is an admin through a group at the sign-in provider, so this lasts only until they next sign in, or for a few minutes if this server asks the provider again. To end it for good, take them out of that group at the provider.",
     );
   });
 

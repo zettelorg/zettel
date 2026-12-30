@@ -11,7 +11,9 @@ mod endpoints;
 mod grants;
 mod misbehaviour;
 mod persona;
+mod refresh;
 mod rsa;
+mod scim;
 mod signer;
 mod tokens;
 
@@ -24,10 +26,12 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::grants::Grants;
+use crate::refresh::Refreshes;
 use crate::signer::Signer;
 
 pub use misbehaviour::{Endpoint, Misbehaviour, Trouble};
 pub use persona::Persona;
+pub use scim::{LOST, Listing, Outgoing};
 pub use signer::{KeyName, SignWith};
 pub use tokens::Ended;
 
@@ -47,6 +51,7 @@ struct State {
     signer: Signer,
     redirect_uris: Vec<String>,
     grants: Grants,
+    refreshes: Refreshes,
     misbehaviour: Vec<Misbehaviour>,
     counts: Counts,
     /// Whoever can log in over HTTP.
@@ -109,6 +114,9 @@ impl Shared {
         }
         let mut guard = self.state();
         let state = &mut *guard;
+        if state.refreshes.is_deactivated(&who.subject) {
+            bail!("invalid password");
+        }
         let request = grants::Request::read(url, &state.redirect_uris)?;
         let code = signer::random_text()?;
         state.secrets.extend(request.secrets());
@@ -145,6 +153,7 @@ impl MockProvider {
                 signer: Signer::new()?,
                 redirect_uris: Vec::new(),
                 grants: Grants::default(),
+                refreshes: Refreshes::default(),
                 misbehaviour: Vec::new(),
                 counts: Counts::default(),
                 people: Vec::new(),
@@ -186,6 +195,17 @@ impl MockProvider {
         let mut state = self.shared.state();
         state.people.retain(|other| other.subject != who.subject);
         state.people.push(who);
+    }
+
+    /// Everybody who has an account, with whether it is active: what a [`Listing`] is made of.
+    #[must_use]
+    pub fn everybody(&self) -> Vec<(Persona, bool)> {
+        let state = self.shared.state();
+        let everybody = state.people.iter().map(|who| {
+            let is_active = !state.refreshes.is_deactivated(&who.subject);
+            (who.clone(), is_active)
+        });
+        everybody.collect()
     }
 
     /// Does what a browser does with the address of a sign-in: logs in as `who`, and returns the
