@@ -176,3 +176,24 @@ async fn nobody_waits_longer_than_there_is_time() {
     assert_eq!(told.unwrap_err().code(), "outcome_unknown");
     assert_eq!((got.len(), began.elapsed()), (2, MOST_TIME));
 }
+
+/// Whoever looks for a file that is still coming finds nothing. So the model is told to wait for it, in words that it can
+/// follow at once.
+#[tokio::test(start_paused = true)]
+async fn a_file_that_is_still_coming_is_waited_for_by_the_same_call() {
+    let tools = Tools::read(&catalog_of_the_api()).unwrap();
+    let caller = caller(TokenScope::Write);
+    let by_address = json!({ "page_id": PAGE, "url": "https://example.org/film.mp4" });
+    let by_content = json!({ "page_id": PAGE, "name": "a.txt", "content": "aGk=" });
+    for (arguments, words) in [
+        (by_address, "call again with the same arguments"),
+        (by_content, "look before you try again"),
+    ] {
+        let fake = FakeApi::default().first([First::Hangs]);
+        let told = run(&tools, ("upload_file", arguments), &caller, &fake).await;
+        let body = told.unwrap_err().into_body();
+        assert_eq!(body["code"], "outcome_unknown");
+        let message = body["message"].as_str().unwrap();
+        assert!(message.contains(words), "{message}");
+    }
+}

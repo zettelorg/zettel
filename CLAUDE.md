@@ -361,8 +361,9 @@ no refusal tells anybody of it.
    is opened with `scope.beforehand()`, or it would say "done" for what is lost.
    A file that its page shows at once is two commits: the file is a step before the change (`Upload::before_the_change`), with a name of its own
    that is made of that of the change, and the edit has the name of the change. So a repetition makes only what is missing, and if the edit is refused, the
-   error names the file and its line (`AppError::NotShown`). `crates/server/src/files/put.rs` is the one place that does this. What shows a file is
-   `file_line` and `file_block` in `zettel-doc`, and `markdown::{WithFiles, fill}` there puts files into a text that names them as `file:0`.
+   error names the file and its line (`AppError::NotShown`). `crates/server/src/files/put.rs` is the one place that does this. A file that the server
+   fetches is a task (`files/coming.rs`): an equal request joins the one that is running, and stores its own name with `Db::made_as_well`. What shows a file is
+   `file_line` and `file_block` in `zettel-doc`, and `markdown::{WithFiles, fill}` there puts files into a text that names them as `file:0`, and reads the result to see which of them it shows.
    How long a route may take is `how_long` in `crates/server/src/openapi.rs`.
 6. If it takes a token, it is an MCP tool as well, unless it has `("x-mcp" = json!("off"))` because the tool of another route asks it too, as `upload_file` asks
    `fetch_file` (`crates/tools/src/file.rs`; a test in `tools_tests.rs` has the list). `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the

@@ -87,6 +87,16 @@ pub(crate) struct Call {
     /// Made of what the document says, and of ids and words that were read as such.
     pub(crate) uri: String,
     pub(crate) body: Sent,
+    pub(crate) late: Late,
+}
+
+/// What is true of a change when its call has no more time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Late {
+    /// It may be made or not, and another call would make it a second time.
+    MayBeMade,
+    /// The server goes on with it, and another call for the same waits for it.
+    GoesOn,
 }
 
 impl Input {
@@ -192,6 +202,7 @@ impl Input {
             method: operation.method,
             uri: self.uri(operation, &mut arguments, workspace)?,
             body: self.body(arguments)?,
+            late: Late::MayBeMade,
         })
     }
 
@@ -215,6 +226,7 @@ impl Input {
                     method: fetches.method,
                     uri,
                     body: Sent::Json(Value::Object(arguments).to_string().into()),
+                    late: Late::GoesOn,
                 })
             }
             // The definition has no `url` then, so nobody gets here with one.
@@ -223,6 +235,7 @@ impl Input {
                 method: sent.method,
                 uri: self.uri(sent, &mut arguments, workspace)?,
                 body: Sent::File(file.into()),
+                late: Late::MayBeMade,
             }),
         }
     }

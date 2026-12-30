@@ -55,7 +55,7 @@ pub(crate) fn about() -> String {
         "Here the file is one of two arguments. `url`: the address of a file on the web, of any size that this server takes. \
          The server fetches it itself, so prefer this. `content`: the file as base64, up to {MOST_KIB} KiB. The page shows the \
          file at its end at once. To have it elsewhere, send `show` as false and put the `markdown` of the answer into the \
-         text with `write_page`. A large file can take longer than a call: then look with `list_files` before you try again."
+         text with `write_page`. A large file can take longer than a call: then call again with the same arguments at once, which waits for it."
     )
 }
 
