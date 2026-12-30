@@ -50,6 +50,7 @@ export type { LinkPreviewState } from "../generated/LinkPreviewState";
 export type { LinkPreviewUse } from "../generated/LinkPreviewUse";
 export type { LinkState } from "../generated/LinkState";
 export type { LinkedPage } from "../generated/LinkedPage";
+export type { ListEnd } from "../generated/ListEnd";
 export type { KnownTitles } from "../generated/KnownTitles";
 export type { LoginRequest } from "../generated/LoginRequest";
 export type { Made } from "../generated/Made";
