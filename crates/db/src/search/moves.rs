@@ -13,6 +13,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zettel_api::{AccessListId, PageId, WorkspaceId};
 
+use tokio::sync::Notify;
+
+use super::own::Own;
+use crate::signal::AskedBy;
 use crate::{Committed, Db, PageSet, ReadableLists, WorkspaceSignal};
 
 /// How many moves are noted for one workspace since its index was compared: several of the largest changes that
@@ -32,14 +36,20 @@ pub enum Moved {
     Unknown,
 }
 
-/// The pages of all workspaces that somebody follows. Clones share them.
+/// The pages of all workspaces that somebody follows, and what people have just changed. Clones share them.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Moves(Arc<Mutex<Noted>>);
+pub(crate) struct Moves {
+    noted: Arc<Mutex<Noted>>,
+    /// An index has read something that somebody may wait for.
+    pub(super) caught_up: Arc<Notify>,
+}
 
 #[derive(Debug, Default)]
-struct Noted {
+pub(super) struct Noted {
     announced: u64,
     workspaces: HashMap<WorkspaceId, InWorkspace>,
+    /// Whether an index has it is known by the same marks.
+    pub(super) own: Own,
 }
 
 /// Where a page is now, since when that is known, and where an index may have it.
@@ -171,12 +181,13 @@ impl InWorkspace {
 
 impl Moves {
     /// Nothing that holds the lock can leave the map half changed, so a panic does not spoil it.
-    fn noted(&self) -> MutexGuard<'_, Noted> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(super) fn noted(&self) -> MutexGuard<'_, Noted> {
+        self.noted.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Notes what a commit has moved. Call it before anybody is told of the commit.
-    pub(crate) fn note(&self, committed: &Committed) {
+    /// Notes what a commit has moved, and what whoever asked for it has changed. Call it before anybody is told of the
+    /// commit.
+    pub(crate) fn note(&self, committed: &Committed, asked_by: AskedBy) {
         let mut noted = self.noted();
         noted.announced += 1;
         let at = Mark(noted.announced);
@@ -187,6 +198,7 @@ impl Moves {
                 workspaces.for_each(|workspace| workspace.forget_which(at));
             }
             Committed::Workspace { id, signals } => {
+                noted.own.note(*id, signals, asked_by, at);
                 let Some(workspace) = noted.workspaces.get_mut(id) else {
                     return;
                 };
@@ -243,6 +255,8 @@ impl Db {
     /// The index has these pages now as they were read from the database after `read`.
     pub fn have_settled(&self, workspace: WorkspaceId, pages: &[PageId], read: Mark) {
         let mut noted = self.hub.moves.noted();
+        noted.own.are_read(workspace, pages, read);
+        self.hub.moves.caught_up.notify_waiters();
         let Some(workspace) = noted.workspaces.get_mut(&workspace) else {
             return;
         };
@@ -258,7 +272,10 @@ impl Db {
         }
     }
 
-    /// The index was compared with the database after `read`, and differs in these pages and in no others.
+    /// The index was compared with the database after `read`, and has these pages in another state, and no others.
+    ///
+    /// Of pages that it does not have at all this says nothing. Before you call it, let everybody know who can read
+    /// one that is missing: nobody is waited for any more because of what they had changed before `read`.
     pub fn have_compared(
         &self,
         workspace: WorkspaceId,
@@ -266,6 +283,8 @@ impl Db {
         read: Mark,
     ) {
         let mut noted = self.hub.moves.noted();
+        noted.own.is_compared(workspace, read);
+        self.hub.moves.caught_up.notify_waiters();
         let Some(workspace) = noted.workspaces.get_mut(&workspace) else {
             return;
         };

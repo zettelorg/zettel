@@ -32,6 +32,7 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
 use zettel_api::{ApiErrorCode, ChangeKey, Made, UserId, WorkspaceId};
 
+use crate::signal::AskedBy;
 use crate::{DbError, InstanceAdmin, Refusal, Scope, SessionPrincipal};
 
 /// How many names are kept for one account, however many it uses in a day. The oldest go first.
@@ -119,6 +120,15 @@ pub(crate) enum Unnamed {
     Disconnecting,
     /// The server itself, somebody at its command line, or the provider.
     Machine,
+}
+
+impl By {
+    pub(crate) fn asked_by(&self) -> AskedBy {
+        match self {
+            Self::Account(user, _) => AskedBy::Account(*user),
+            Self::Holder(_) | Self::Nobody => AskedBy::Nobody,
+        }
+    }
 }
 
 impl From<Unnamed> for By {

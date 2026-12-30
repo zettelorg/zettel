@@ -34,6 +34,7 @@ use crate::approval::{CommentDeed, Marked, NewComment};
 use crate::body::{Writer, generation_column, seq_column};
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
 use crate::inbox::tell_anew;
+use crate::signal::AskedBy;
 use crate::tree::announce_changed;
 use crate::write::retry;
 use crate::{Committed, Db, DbError, Scope};
@@ -213,7 +214,9 @@ impl Db {
                 }
             });
             if let Some((id, signals)) = self.placings.stored(confirmed) {
-                self.hub.announce(Committed::Workspace { id, signals });
+                // Nobody searches for a comment.
+                let committed = Committed::Workspace { id, signals };
+                self.hub.announce(committed, AskedBy::Nobody);
             }
         }
     }

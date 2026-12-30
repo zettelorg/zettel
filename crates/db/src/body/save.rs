@@ -123,6 +123,10 @@ impl Db {
             written.map_err(|late| SaveError::Failed(DbError::Unavailable(late.into())))??;
         if results.contains(&SaveResult::Saved) {
             commit(tx).await?;
+            // Before the room hears of it, and with it whoever waits for their edit: they may search next.
+            let saved = batches.iter().zip(&results);
+            let saved = saved.filter(|(_, result)| **result == SaveResult::Saved);
+            self.hub.moves.note_text(saved.map(|(batch, _)| &**batch));
             // Whoever asked for a comment about words may be gone: the save says that it is there.
             self.tell_placed(there);
         }

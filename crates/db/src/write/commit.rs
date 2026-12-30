@@ -12,6 +12,7 @@ use crate::connect::STATEMENT_LIMIT;
 use crate::error::is_undone;
 use crate::once::{By, Naming, Unnamed};
 use crate::queue::Turn;
+use crate::signal::AskedBy;
 use crate::{Committed, Db, DbError};
 
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
@@ -38,6 +39,9 @@ pub(super) struct Open {
     pub(super) row: Row,
     /// The name of the change, if whoever asked for it gave it one.
     naming: Naming,
+    /// By `By`, which every transaction is opened with. So what somebody has changed is remembered for their next
+    /// search (`search/own.rs`) without a word from the function that writes.
+    asked_by: AskedBy,
     /// What is new, and in which workspace if it is in one.
     pub(super) made: Option<(Made, Option<WorkspaceId>)>,
     /// When the caller began to wait for this transaction.
@@ -70,6 +74,7 @@ impl Open {
         row: Row,
         began: Instant,
     ) -> Result<Self, DbError> {
+        let asked_by = by.asked_by();
         let mut tx = pool.begin().await?;
         let naming = Naming::begin(&mut tx, by).await?;
         Ok(Self {
@@ -78,6 +83,7 @@ impl Open {
             turn,
             row,
             naming,
+            asked_by,
             made: None,
             began,
             also: Vec::new(),
@@ -86,6 +92,7 @@ impl Open {
 
     /// Says whose link it was that the transaction was opened for: see [`By::Holder`].
     pub(super) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.asked_by = AskedBy::Account(user);
         self.naming.is_by(&mut self.tx, user).await
     }
 
@@ -114,6 +121,7 @@ impl Open {
             turn,
             row,
             also,
+            asked_by,
             ..
         } = self;
         let mut commit = Box::pin(tx.commit());
@@ -121,8 +129,9 @@ impl Open {
         // Whether the connection has answered, if only that it is lost.
         let (outcome, answered) = match answer {
             Ok(Ok(())) => {
-                db.hub.announce(committed);
-                also.into_iter().for_each(|more| db.hub.announce(more));
+                db.hub.announce(committed, asked_by);
+                also.into_iter()
+                    .for_each(|more| db.hub.announce(more, asked_by));
                 let _ = tell.send(Ok(()));
                 return;
             }
@@ -137,7 +146,7 @@ impl Open {
             }
         };
         // Postgres may or may not have committed.
-        db.hub.announce(Committed::Resync);
+        db.hub.announce(Committed::Resync, AskedBy::Nobody);
         drop(turn);
         let _ = tell.send(Err(DbError::OutcomeUnknown(outcome)));
         let locked = match row {
@@ -154,7 +163,7 @@ impl Open {
         drop(commit);
         // The first one may have come before the commit landed, and whoever loaded the old state
         // then would never learn of a revocation.
-        db.hub.announce(Committed::Resync);
+        db.hub.announce(Committed::Resync, AskedBy::Nobody);
     }
 
     /// Fails if a statement has failed. Postgres undoes such a transaction at `COMMIT` and calls
@@ -218,7 +227,7 @@ async fn settle(db: &Db, locked: Option<WorkspaceId>) {
         // and most likely much sooner, so tell everyone once more on the way.
         let soon = STATEMENT_LIMIT / 6;
         tokio::time::sleep(soon).await;
-        db.hub.announce(Committed::Resync);
+        db.hub.announce(Committed::Resync, AskedBy::Nobody);
         tokio::time::sleep(STATEMENT_LIMIT - soon).await;
         return;
     };

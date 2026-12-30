@@ -1,0 +1,48 @@
+//! What somebody has just changed, for their next search.
+
+use std::collections::HashSet;
+
+use anyhow::Result;
+use zettel_api::{PageEdit, PageId, PageOrder, PageTitle};
+use zettel_db::Scope;
+
+use crate::tree::support::Stage;
+
+fn only(page: PageId) -> HashSet<PageId> {
+    HashSet::from([page])
+}
+
+/// A program for one space acts for the member too. That there is something new of theirs elsewhere is not its business.
+#[tokio::test]
+async fn a_change_is_known_to_whoever_made_it_where_they_can_open_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, member) = (&stage.db, &stage.member);
+    let (team, private) = (&stage.pages.team, &stage.pages.private);
+    let own = async |who: &Scope| anyhow::Ok(db.own_changes(who).await?);
+    let read = |page| db.have_settled(stage.world.a.id, &[page], db.mark());
+    assert_eq!(own(member).await?, HashSet::new());
+
+    let page = stage
+        .create(member, team.top(), PageOrder::Last, "New")
+        .await?;
+    let page = page.node.id;
+    assert_eq!(own(member).await?, only(page));
+    assert_eq!(own(&stage.owner).await?, HashSet::new());
+    let here = stage.program_for(team.id).await?;
+    let elsewhere = stage.program_for(private.id).await?;
+    assert_eq!(own(&here).await?, only(page));
+    assert_eq!(own(&elsewhere).await?, HashSet::new());
+    read(page);
+    assert_eq!(own(member).await?, HashSet::new());
+
+    let edit = PageEdit::SetTitle {
+        title: PageTitle::try_from("Renamed".to_owned())?,
+        expected: None,
+    };
+    db.edit_page(member, page, &edit).await?;
+    assert_eq!(own(member).await?, only(page));
+    // No search shows what is in the trash, so there is nothing to wait for.
+    db.trash_page(member, page).await?;
+    assert_eq!(own(member).await?, HashSet::new());
+    stage.close().await
+}

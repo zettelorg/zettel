@@ -23,6 +23,14 @@ pub enum Committed {
     Resync,
 }
 
+/// Who has asked for a change, and may look at once for what they have changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AskedBy {
+    Account(UserId),
+    /// Nobody waits for it. The server did it by itself, if only in the name of somebody, as an import does.
+    Nobody,
+}
+
 /// All of these end something, or put it in the place of something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountSignal {
@@ -88,6 +96,34 @@ pub enum WorkspaceSignal {
     },
     /// Its owner revoked it.
     TokenEnded(ApiTokenId),
+}
+
+impl WorkspaceSignal {
+    /// The pages of which a search index has something else now.
+    #[must_use]
+    pub fn in_search(&self) -> &[PageId] {
+        match self {
+            Self::BodyProjected(page) => std::slice::from_ref(page),
+            Self::Pages(
+                PageSet::Appeared { page_ids, .. }
+                | PageSet::Disappeared { page_ids, .. }
+                | PageSet::Changed { page_ids, .. },
+            ) => page_ids,
+            // What concerns a page is in `Pages` as well.
+            Self::WorkspaceChanged
+            | Self::WorkspaceDeleted
+            | Self::MembersChanged
+            | Self::AccessChanged(_)
+            | Self::SpacesChanged(_)
+            | Self::FavoritesChanged(_)
+            | Self::InboxChanged(_)
+            | Self::TagsChanged(_)
+            // A value that is searched for says so by itself, as a tag does.
+            | Self::Values { .. }
+            | Self::PropertiesChanged { .. }
+            | Self::TokenEnded(_) => &[],
+        }
+    }
 }
 
 /// Who knows of a property without reading a page that shows it.
@@ -203,13 +239,13 @@ impl Hub {
         listeners.push(Listener(Box::new(listen)));
     }
 
-    /// To be called before whoever made the change hears that it is done.
-    pub(crate) fn announce(&self, committed: Committed) {
+    /// To be called before whoever made the change hears that it is done. Those who listen are not told who that is.
+    pub(crate) fn announce(&self, committed: Committed, asked_by: AskedBy) {
         if committed.is_silent() {
             return;
         }
         // First of all: whoever reads a page again because of this must find it noted.
-        self.moves.note(&committed);
+        self.moves.note(&committed, asked_by);
         let committed = Arc::new(committed);
         // In this order: whoever begins to listen in between has it from the one or from the other. An error
         // only means that nobody has subscribed.

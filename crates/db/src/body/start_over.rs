@@ -89,6 +89,7 @@ impl Db {
             tracing::info!(page = %body.page.0, reason = ?restart.reason, "a page starts over");
             tx.signal(WorkspaceSignal::BodyProjected(body.page));
             self.commit_and_tell(tx, body, Some(page)).await?;
+            self.hub.moves.text_is_stored(body, at);
             Ok(Some(at))
         })
         .await
@@ -138,6 +139,7 @@ impl Db {
             tx.signal(WorkspaceSignal::BodyProjected(body.page));
             tx.signal(page.changed(&body));
             tx.commit().await?;
+            self.hub.moves.text_is_stored(&body, at);
             Ok(Some(at))
         }))
         .await

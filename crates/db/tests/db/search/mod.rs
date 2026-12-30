@@ -2,6 +2,7 @@
 
 mod checked;
 mod fed;
+mod own;
 
 use anyhow::Result;
 use zettel_api::PageId;
