@@ -19,8 +19,6 @@ pub enum ToolProblem {
     DestinationChanged,
     /// What was cut is not the same any more.
     ChangedMeanwhile,
-    /// The tool runs only under its own name, where a person sees it.
-    CallByName,
     /// No call can do this with this token.
     NotWithThisToken,
 }
@@ -32,7 +30,6 @@ impl ToolProblem {
             Self::DestinationNeeded => "destination_needed",
             Self::DestinationChanged => "destination_changed",
             Self::ChangedMeanwhile => "changed_meanwhile",
-            Self::CallByName => "call_by_name",
             Self::NotWithThisToken => "not_with_this_token",
         }
     }

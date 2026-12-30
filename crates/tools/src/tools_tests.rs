@@ -8,24 +8,17 @@ fn tools() -> Tools {
     Tools::read(&catalog_of_the_api()).unwrap()
 }
 
-/// An "always allow" for a tool that runs others must never cover these.
+/// A token that only writes neither shares nor deletes for good, and one for a space even less.
 #[test]
-fn what_shares_or_deletes_is_reached_only_by_name() {
+fn what_shares_or_deletes_takes_a_token_that_may() {
     let tools = tools();
-    let mut count = 0;
-    for tool in tools.all() {
-        let is_for_few = tool.needs >= TokenScope::Full && tool.effect != Effect::Read;
-        let is_grave = tool.effect >= Effect::Share || is_for_few;
-        assert_eq!(tool.reached == Reached::ByName, is_grave, "{}", tool.name());
-        assert!(
-            !is_grave || tool.needs >= TokenScope::Full,
-            "{}",
-            tool.name()
-        );
-        assert!(!is_grave || !tool.in_space, "{}", tool.name());
-        count += usize::from(is_grave);
+    let grave = tools.all().iter().filter(|it| it.effect >= Effect::Share);
+    let grave: Vec<_> = grave.collect();
+    assert!(grave.len() > 10, "{}", grave.len());
+    for tool in grave {
+        let is_for_few = tool.needs >= TokenScope::Full && !tool.in_space && !tool.is_core;
+        assert!(is_for_few, "{}", tool.name());
     }
-    assert!(count > 10, "{count}");
 }
 
 /// Nothing says `accept`, and a model cannot learn that somebody could.

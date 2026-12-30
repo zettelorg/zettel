@@ -20,7 +20,7 @@ use rmcp::transport::streamable_http_server::session::never::NeverSessionManager
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use zettel_ops::Catalog;
 use zettel_tools::{
-    Api, Caller, Failure, MOST_CHARS_OF_A_FILE, NotATool, Reply, Tool, ToolProblem, Tools, capped,
+    Api, Caller, Failure, MOST_CHARS_OF_A_FILE, NotATool, Reply, Tool, Tools, capped,
 };
 
 use crate::definition::listed;
@@ -133,14 +133,6 @@ impl Zettel {
             Named::Finder(finder) => {
                 let tools = (&*self.tools, options.tools);
                 finder.run(arguments, tools, api).await
-            }
-            // The route would refuse it as well, but only if other people really could read the page then.
-            // So it is told that this call is in vain: it refuses, and writes down that it was tried, which
-            // is what the owner of the token most wants to know.
-            Named::Tool(tool) if tool.agrees_to_new_readers() && !tool.is_for(api.caller) => {
-                tool.try_in_vain(arguments, api).await;
-                let message = "this takes a token that may share, for the whole workspace";
-                Err(Failure::new(ToolProblem::NotWithThisToken, message))
             }
             // Whether it is in the list of this caller does not matter: the route decides.
             Named::Tool(tool) => tool.run(arguments, api).await,

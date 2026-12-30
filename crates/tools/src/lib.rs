@@ -10,8 +10,6 @@
 //!
 //! What it adds is for the case that the caller is a model which has just read what a stranger wrote:
 //!
-//! - what shares or deletes for good is marked as something that only a call by its own name may reach
-//!   ([`Reached`]),
 //! - agreeing that other people can read a page is a tool of its own (`consent.rs`),
 //! - whatever changes something says what it does, and that has to be true ([`Approval`]),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
@@ -51,7 +49,7 @@ pub use file::MOST_CHARS_OF_A_FILE;
 pub use input::Fault;
 pub use reply::Reply;
 pub use text::capped;
-pub use tools::{NotATool, Reached, Tool, Tools};
+pub use tools::{NotATool, Tool, Tools};
 pub use written::{Length, as_text};
 
 /// The arguments of a call, or the schema of them.

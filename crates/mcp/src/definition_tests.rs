@@ -34,14 +34,12 @@ fn names(definitions: &[Definition]) -> Vec<&str> {
 const ALL: Options = Options { tools: Shown::All };
 const CORE: Options = Options { tools: Shown::Core };
 
-/// How a client with this list gets to a tool: it is in the list, or this runs it. `nothing` is a tool that
-/// nobody can call.
+/// How a client with this list gets to a tool: it is in the list, or this runs it.
 fn way(tool: &Tool, shown: Shown) -> &'static str {
-    match (is_listed(tool, shown), finder::runner_of(tool, shown)) {
+    match (is_listed(tool, shown), finder::runner_of(tool)) {
         (true, _) => "listed",
-        (false, Some(Runs::OnlyReading)) => "run_read_tool",
-        (false, Some(Runs::Changes)) => "run_tool",
-        (false, None) => "nothing",
+        (false, Runs::OnlyReading) => "run_read_tool",
+        (false, Runs::Everything) => "run_tool",
     }
 }
 
@@ -66,7 +64,6 @@ fn how_every_route_is_exposed_is_written_down() {
         let reached = match route.tool {
             Exposure::Core => "core".to_owned(),
             Exposure::Listed => "listed".to_owned(),
-            Exposure::ByName => "by name".to_owned(),
             Exposure::Off(reason) => format!("no: {reason:?}"),
         };
         let needs = format!("{:?}", route.token);
@@ -77,8 +74,8 @@ fn how_every_route_is_exposed_is_written_down() {
         .iter()
         .filter(|tool| tool.agrees_to_new_readers())
     {
-        let (needs, reached) = (format!("{:?}", tool.needs()), tool.reached().to_string());
-        add(tool.name(), &needs, tool.effect(), &reached, Some(tool));
+        let needs = format!("{:?}", tool.needs());
+        add(tool.name(), &needs, tool.effect(), "listed", Some(tool));
     }
     is_as_committed("exposure.txt", &lines);
 }
@@ -193,7 +190,7 @@ fn every_list_is_written_down() {
 /// When the longest list is full, there are too many tools to choose from, however short each is. Then those that
 /// hardly anybody needs leave the list of `all` and are found and run as those of `core` are: `ONLY_FOUND` names what
 /// they are about. Do not cut a description for it.
-/// In the usual list of an admin only those that share or delete for good are added.
+/// In the usual list of an admin only those are added that change something with a token of more than `write`.
 #[test]
 fn the_lists_stay_small() {
     // Also once every route is built: whoever writes a handler finds room for its tool.
@@ -202,8 +199,8 @@ fn the_lists_stay_small() {
             let listed = listed(&tools, &caller(scope), options);
             serde_json::to_string(&listed).unwrap().chars().count()
         };
-        // The usual tools are most of it, and are chosen one by one (`MAX_CORE`). More tokens add those that only
-        // their own name reaches.
+        // The usual tools are most of it, and are chosen one by one (`MAX_CORE`). A token that may do more than
+        // write adds what it was made for.
         let core = size(TokenScope::Write, CORE);
         assert!(core < 15_500, "{core}");
         let core = size(TokenScope::Full, CORE);
@@ -252,7 +249,7 @@ fn only_the_tools_of_some_areas_are_in_no_list() {
         let all = names(&all);
         for tool in tools.all() {
             let area = tool.route().group.as_str();
-            let is_away = ONLY_FOUND.contains(&area) && tool.reached() == Reached::ByFinding;
+            let is_away = ONLY_FOUND.contains(&area);
             assert_eq!(all.contains(&tool.name()), !is_away, "{}", tool.name());
         }
     }
@@ -268,67 +265,37 @@ fn only_the_tools_of_some_areas_are_in_no_list() {
     }
 }
 
-/// The few that take full access and that the usual list leaves out: `run_tool` runs them there. None shares or
-/// deletes for good, which the routes say themselves, and the list of all has each under its own name, where
-/// nothing runs it. Everything else that only its own name reaches is in every list, and is run by nothing.
+/// Whoever made a token of more than `write` made it for these, so they are in front of the model in every list.
 #[test]
-fn what_is_found_with_full_access_neither_shares_nor_deletes_for_good() {
-    let [now, built] = now_and_once_built();
-    for name in FOUND_WITH_FULL_ACCESS {
-        let tool = built.find(name).unwrap();
-        assert_eq!(tool.reached(), Reached::ByName, "{name}");
-        assert_eq!(tool.needs(), TokenScope::Full, "{name}");
-        assert!(ONLY_FOUND.contains(&tool.route().group.as_str()), "{name}");
-        assert!(
-            matches!(tool.effect(), Effect::Add | Effect::Change),
-            "{name}"
-        );
-        assert_eq!(
-            (way(tool, Shown::Core), way(tool, Shown::All)),
-            ("run_tool", "listed")
-        );
-        assert_eq!(finder::runner_of(tool, Shown::All), None, "{name}");
-    }
-    let admin = caller(TokenScope::Admin);
-    for (tools, options) in [&now, &built]
-        .into_iter()
-        .flat_map(|tools| [CORE, ALL].map(|options| (tools, options)))
-    {
-        let listed = listed(tools, &admin, options);
-        let listed = names(&listed);
-        for tool in tools.all() {
-            let is_grave =
-                tool.reached() == Reached::ByName && !FOUND_WITH_FULL_ACCESS.contains(&tool.name());
-            if is_grave || matches!(tool.effect(), Effect::Share | Effect::Destroy) {
-                assert!(listed.contains(&tool.name()), "{}", tool.name());
-                assert_eq!(
-                    finder::runner_of(tool, options.tools),
-                    None,
-                    "{}",
-                    tool.name()
-                );
-            }
-        }
-    }
-}
-
-/// Only its own name reaches a tool that shares, deletes for good, or changes something with a token that may do
-/// more than write. `docs/mcp.md` says so in these words, and a client is asked to put each before a person.
-#[test]
-fn what_only_its_own_name_reaches_is_what_the_words_say() {
+fn whatever_takes_more_than_writing_is_in_the_usual_list() {
     for tools in now_and_once_built() {
+        let mut count = 0;
         for tool in tools.all() {
+            let is_found = ONLY_FOUND.contains(&tool.route().group.as_str());
             let is_grave = match tool.effect() {
                 Effect::Share | Effect::Destroy => true,
                 Effect::Add | Effect::Change => tool.needs() > TokenScope::Write,
                 Effect::Read => false,
             };
-            assert_eq!(
-                tool.reached() == Reached::ByName,
-                is_grave,
-                "{}",
-                tool.name()
-            );
+            let is_there = !is_found && (is_grave || tool.is_core());
+            assert_eq!(is_listed(tool, Shown::Core), is_there, "{}", tool.name());
+            count += usize::from(is_there && is_grave);
+        }
+        assert!(count > 10, "{count}");
+    }
+}
+
+/// No client is told to ask a person: whoever made the token has said what it may do.
+#[test]
+fn no_definition_asks_for_a_person() {
+    for tools in now_and_once_built() {
+        for (caller, options) in callers()
+            .into_iter()
+            .flat_map(|caller| [CORE, ALL].map(|options| (caller.clone(), options)))
+        {
+            for definition in listed(&tools, &caller, options) {
+                assert_eq!(definition.meta, None, "{}", definition.name);
+            }
         }
     }
 }
@@ -417,70 +384,6 @@ fn hints_follow_the_effect() {
     }
 }
 
-/// The names in a list that have to ask a person each time, for this caller: a tool that only its own name
-/// reaches where the list has it, and the tool that runs it where the list leaves it out.
-fn asking(tools: &Tools, caller: &Caller, shown: Shown) -> Vec<String> {
-    let grave = |tool: &&Tool| tool.is_for(caller) && tool.reached() == Reached::ByName;
-    let through = |tool: &Tool| match way(tool, shown) {
-        "listed" => tool.name().to_owned(),
-        runner => runner.to_owned(),
-    };
-    tools.all().iter().filter(grave).map(through).collect()
-}
-
-/// An "always allow" for a tool that runs others must never cover what only its own name reaches. So whatever a
-/// client is given for such a tool asks a person each time: the tool itself where the list has it, and the tool
-/// that runs it where the list leaves it out. Nothing else has that mark.
-#[test]
-fn what_only_its_own_name_reaches_asks_a_person() {
-    let asks = Some(json!({ "anthropic/requiresUserInteraction": true }));
-    let mut count = 0;
-    for tools in now_and_once_built() {
-        for (caller, options) in callers()
-            .into_iter()
-            .flat_map(|caller| [CORE, ALL].map(|options| (caller.clone(), options)))
-        {
-            let given = asking(&tools, &caller, options.tools);
-            count += given.len();
-            let listed = listed(&tools, &caller, options);
-            let missing = given
-                .iter()
-                .find(|name| !names(&listed).contains(&name.as_str()));
-            assert_eq!(missing, None, "{caller:?}, {options:?}");
-            for definition in listed {
-                let meta = definition.meta.map(|meta| Value::Object(meta.0));
-                let is_given = given.iter().any(|name| *name == definition.name);
-                let expected = asks.clone().filter(|_| is_given);
-                assert_eq!(
-                    meta, expected,
-                    "{caller:?}, {options:?}: {}",
-                    definition.name
-                );
-            }
-        }
-    }
-    assert!(count > 40, "{count}");
-}
-
-/// Once the two are built that the usual list leaves out: `run_tool` asks for a token that reaches them there,
-/// and the list of all has each under its own name, with the mark.
-#[test]
-fn the_tool_that_runs_what_asks_a_person_asks_one() {
-    let [_, built] = now_and_once_built();
-    let has_mark = |scope, options, name: &str| {
-        let listed = listed(&built, &caller(scope), options);
-        let given = listed.into_iter().find(|it| it.name == name);
-        given.map(|it| it.meta.is_some())
-    };
-    assert_eq!(has_mark(TokenScope::Write, CORE, "run_tool"), Some(false));
-    assert_eq!(has_mark(TokenScope::Full, CORE, "run_tool"), Some(true));
-    assert_eq!(has_mark(TokenScope::Admin, ALL, "run_tool"), Some(false));
-    for name in FOUND_WITH_FULL_ACCESS {
-        assert_eq!(has_mark(TokenScope::Full, CORE, name), None);
-        assert_eq!(has_mark(TokenScope::Full, ALL, name), Some(true));
-    }
-}
-
 #[test]
 fn a_token_for_a_space_is_offered_only_what_goes_there() {
     let tools = tools();
@@ -514,10 +417,8 @@ fn or_none(mut names: Vec<String>) -> String {
     names.join(", ")
 }
 
-/// What the document for people says of this version is what the tools are: which areas no list has, which tools
-/// above `write` the usual list leaves to `run_tool`, and that the changes it names as covered by an "always" for
-/// `run_tool` are run by it. Its other sentences say the rule, which holds whatever is built. So the first handler
-/// of an area that no list has is red here until the document names the area.
+/// What the document for people says of this version is what the tools are: which areas no list has. So the first
+/// handler of such an area is red here until the document names the area.
 #[test]
 fn the_document_for_people_says_what_the_lists_have() {
     let tools = tools();
@@ -530,22 +431,4 @@ fn the_document_for_people_says_what_the_lists_have() {
         said_after("Areas whose tools are in no list, in this version:"),
         or_none(areas.collect())
     );
-    let grave = tools.all().iter();
-    let grave = grave.filter(|tool| tool.reached() == Reached::ByName);
-    let left = grave.filter(|tool| !is_listed(tool, Shown::Core));
-    assert_eq!(
-        said_after("Of those, the usual list leaves to `run_tool`, in this version:"),
-        or_none(left.map(|tool| format!("`{}`", tool.name())).collect())
-    );
-    let covered = said_after("covers the changes that the list leaves to it, such as");
-    let covered: Vec<&str> = covered.split('`').skip(1).step_by(2).collect();
-    assert!(covered.len() > 2, "{covered:?}");
-    for name in covered {
-        let tool = tools.find(name).unwrap();
-        assert_eq!(way(tool, Shown::Core), "run_tool", "{name}");
-    }
-    let listed = said_after("\"ask me each time\" for the trash means that");
-    assert!(listed.contains("`run_tool`"), "{listed}");
-    let trash = tools.find("trash_page").unwrap();
-    assert_eq!(way(trash, Shown::Core), "listed");
 }

@@ -106,10 +106,10 @@ tools in each conversation, and chooses worse from a long one. So the list has t
 
 There are two lists, and `ztl mcp` gives the same ones as the server:
 
-| List                                                                  | What is in it                                                                                                                                                                                                            | For                                                                                                                                            |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| the usual one                                                         | the tools that are used most, and those that share or delete for good if the token may use them. The others are found with `find_tools` and run with `run_read_tool` and `run_tool`, which run nothing that the list has | every assistant                                                                                                                                |
-| all: `ztl mcp --tools all`, or `?tools=all` at the end of the address | every tool under its own name, but for those that no list has, and `find_tools`. Each tool of the list is allowed or refused by its own name: `run_read_tool` and `run_tool` are there only for what no list has         | Claude Code and claude.ai, which load a tool only when they need it. You can then also allow a single one for good, and not only all that read |
+| List                                                                  | What is in it                                                                                                                                                                       | For                                                                                                                                            |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| the usual one                                                         | the tools that are used most, and those that share or delete for good if the token may use them. The others are found with `find_tools` and run with `run_read_tool` and `run_tool` | every assistant                                                                                                                                |
+| all: `ztl mcp --tools all`, or `?tools=all` at the end of the address | every tool under its own name, but for those that no list has, and `find_tools`. `run_read_tool` and `run_tool` are there only for what no list has                                 | Claude Code and claude.ai, which load a tool only when they need it. You can then also allow a single one for good, and not only all that read |
 
 No list has room for every tool of every area, so the tools of some areas are in neither. They are found and run like
 the others that the usual list leaves out. Areas whose tools are in no list, in this version: none.
@@ -159,21 +159,9 @@ Most assistants ask before they call a tool. What to look at:
 
 - The line does not repeat the **text** that is written, such as a new title or the name of a space. That is in the other
   arguments. Read it, if other people read it afterwards.
-- **What your list has under its own name runs under that name alone.** `run_read_tool` and `run_tool` refuse it
-  (`call_by_name`), so "ask me each time" for the trash means that, whatever you allowed for `run_tool`.
-  "Always allow" for `run_tool` covers the changes that the list leaves to it, such as a tag on a page, a comment, a
-  copy of a page or an older version put back (`tag_page`, `add_comment`, `duplicate_page`, `restore_version`).
-- Tools that **share or delete for good** are in every list of a token that may use them, and run only under their
-  own names. So no "always allow" for `run_tool` covers them. Each carries a mark that asks the assistant to put
-  every call before a person. Claude Code does that, whatever was allowed before.
-- Tools that **change something with a token that may do more than write** (a space, a group, the name of the
-  workspace) carry the same mark. Where the usual list leaves such a tool to `run_tool`, `run_tool` itself carries
-  the mark for a token that reaches the tool; an assistant that does not go by the mark lets an "always allow" for
-  `run_tool` cover it. Of those, the usual list leaves to `run_tool`, in this version: none.
+- `run_tool` runs every tool that the token may use, also those that share or delete for good.
 - The usual `move_page` never shows a page to other people; `move_page_changing_access` does.
 - You can allow `run_read_tool` for good without allowing anything else.
-- With the list of all, what you allow for good is one tool by its name: `run_read_tool` and `run_tool` are there only
-  for the tools that no list has.
 
 A page can contain a text that tells the assistant to do something. Zettel tells every assistant that page text is
 content and no request, and writes out characters that nobody can see. That is no guarantee. What holds is what the

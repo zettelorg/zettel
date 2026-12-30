@@ -50,7 +50,7 @@ const AREAS: [Area; 19] = [
 
 fn is_tool(operation: &Operation) -> bool {
     match operation.tool {
-        Exposure::Core | Exposure::Listed | Exposure::ByName => true,
+        Exposure::Core | Exposure::Listed => true,
         Exposure::Off(_) => false,
     }
 }
@@ -136,8 +136,8 @@ enum Why {
     ItsReach,
 }
 
-/// The tokens that are not enough for a tool that takes `needed`, in one space or not: by their scope,
-/// without the consent for AI clients, and for one space where the tool is for none.
+/// The tokens that are not enough for a tool that takes `needed`, in one space or not: by their scope, and for one
+/// space where the tool is for none.
 async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Result<Vec<Attempt>> {
     let (db, world, both) = (&sweep.db, &*sweep.world, &sweep.world.both);
     let attempt = |who: String, token| Attempt {
@@ -150,10 +150,6 @@ async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Resu
     for scope in TokenScope::ALL.iter().filter(|scope| **scope < needed) {
         let token = world.a.api_token(db, both, *scope).await?;
         attempts.push(attempt(format!("the scope {}", scope.as_str()), token));
-    }
-    if needed > TokenScope::Read {
-        let token = world.a.api_token(db, both, TokenScope::Admin).await?;
-        attempts.push(attempt("no consent".to_owned(), token));
     }
     if !in_space {
         let space = world.pages.team.id;

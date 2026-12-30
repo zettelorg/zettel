@@ -147,7 +147,6 @@ pub enum Credential {
     Token {
         id: ApiTokenId,
         workspace_id: WorkspaceId,
-        /// The one that counts on this way in, which may be less than the token's own.
         scope: TokenScope,
         /// The only space that the token is for.
         space: Option<SpaceId>,
