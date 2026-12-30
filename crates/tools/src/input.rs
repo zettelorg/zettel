@@ -90,7 +90,7 @@ pub(crate) struct Call {
     pub(crate) late: Late,
 }
 
-/// What is true of a change when its call has no more time.
+/// What is true of a change when its call ends without anybody knowing what became of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Late {
     /// It may be made or not, and another call would make it a second time.

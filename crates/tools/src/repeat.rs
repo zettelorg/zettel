@@ -91,7 +91,11 @@ impl<'a> Tries<'a> {
             Said::DoneBefore(reply) => return Then::Answer(Ok(reply)),
             Said::OutcomeUnknown => {
                 self.known = Known::MayBeStored(failure.clone());
-                self.pauses.next()
+                match self.late {
+                    Late::MayBeMade => self.pauses.next(),
+                    // The answer says so. Whoever waited on here would keep a place that other calls of the account need.
+                    Late::GoesOn => None,
+                }
             }
             Said::NotNow => self.pauses.next(),
             Said::Refused => None,
