@@ -49,10 +49,11 @@ pub(crate) async fn get_page_access(
 ///
 /// It counts for the pages below as well, but for those with a restricted list of their own.
 /// Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and
-/// `everyone` as `true`, and `level` as `none` takes access away. The answer says who can do more or less than before
-/// (`readers`), or only that it is done, if the caller cannot open it any more. `inherited_access_is_wider`: they would keep more than this through the page or the space
-/// above; restrict the page instead. `last_full_access`: nobody would have full access.
-/// `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.
+/// `everyone` as `true`, and `level` as `none` takes away what they have on the page itself: access through a group or
+/// `everyone` stays. The answer says who can do more or less than before (`readers`: the first 25 of them, and how many
+/// others), or only that it is done, if the caller cannot open it any more. `inherited_access_is_wider`: they would keep
+/// more than this through the page or the space above; restrict the page instead. `last_full_access`: nobody would have
+/// full access. `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.
 /// `not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,
 /// and are listed.
 #[utoipa::path(
@@ -91,7 +92,7 @@ pub(crate) async fn set_page_access(
 /// counts.
 ///
 /// `keep` says who can open it then: `current_people`, everybody who can now, or `only_me`. The answer says who can do
-/// less than before (`readers`). `page_trashed`: the page is in the trash.
+/// less than before (`readers`: the first 25 of them, and how many others). `page_trashed`: the page is in the trash.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/access/restrict",

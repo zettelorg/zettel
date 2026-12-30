@@ -32,6 +32,7 @@ person?: DisplayName,
  */
 everyone?: boolean, 
 /**
- * What they may do then. `none` takes away what this page or space itself gives them.
+ * What they may do then. `none` takes away what this page or space itself gives them. What they have through a
+ * group or through everyone stays.
  */
 level: GivenLevel, };

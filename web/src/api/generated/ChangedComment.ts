@@ -7,6 +7,6 @@ import type { CommentSaid } from "./CommentSaid";
  */
 export type ChangedComment = { comment: Comment, 
 /**
- * What it said before. Send its `markdown` to undo the change.
+ * What it said before. Send its `markdown` to undo the change, or its `text`, which is exactly what it was.
  */
 was: CommentSaid, };

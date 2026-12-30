@@ -18,7 +18,7 @@ type Change = (UserId, GivenLevel, GivenLevel);
 fn told(changed: AccessChanged) -> Result<(LevelsChange, [Vec<Change>; 2])> {
     let readers = changed.readers.context("nothing about the readers")?;
     let lines = [&readers.more, &readers.less].map(|side| {
-        let lines = side.iter();
+        let lines = side.people.iter();
         lines
             .map(|it| (it.person.user_id, it.before, it.after))
             .collect()

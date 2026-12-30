@@ -81,3 +81,25 @@ fn a_level_that_is_none_is_the_lowest() {
     assert!(given.is_sorted());
     assert_eq!(given.first(), Some(&GivenLevel::None));
 }
+
+/// A change to everyone in a large workspace has an answer that somebody can read.
+#[test]
+fn the_first_of_many_are_named_and_the_others_are_counted() {
+    let changed = |many: usize| -> ChangedPeople {
+        let people = (0..many).map(|n| ChangedLevel {
+            person: Person {
+                user_id: UserId::generate(),
+                display_name: format!("Member {n}").try_into().unwrap(),
+            },
+            before: GivenLevel::None,
+            after: GivenLevel::View,
+        });
+        people.collect::<Vec<_>>().into()
+    };
+    for (many, named, others) in [(0, 0, 0), (25, 25, 0), (26, 25, 1), (3_000, 25, 2_975)] {
+        let shown = changed(many);
+        assert_eq!((shown.people.len(), shown.others), (named, others));
+        let first = shown.people.first();
+        assert!(first.is_none_or(|it| it.person.display_name.as_str() == "Member 0"));
+    }
+}

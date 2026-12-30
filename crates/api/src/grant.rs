@@ -93,7 +93,8 @@ pub struct SetAccess {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub everyone: Option<bool>,
-    /// What they may do then. `none` takes away what this page or space itself gives them.
+    /// What they may do then. `none` takes away what this page or space itself gives them. What they have through a
+    /// group or through everyone stays.
     pub level: GivenLevel,
 }
 
@@ -207,6 +208,31 @@ pub struct ChangedLevel {
     pub after: GivenLevel,
 }
 
+/// People whose level has changed: the first of them by name, and how many there are beside them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ChangedPeople {
+    /// At most 25.
+    pub people: Vec<ChangedLevel>,
+    /// How many more there are. A change to a large group or to everyone can touch thousands.
+    pub others: u32,
+}
+
+impl ChangedPeople {
+    /// The most that are named.
+    pub const MOST: usize = 25;
+}
+
+impl From<Vec<ChangedLevel>> for ChangedPeople {
+    fn from(mut people: Vec<ChangedLevel>) -> Self {
+        let others = people.len().saturating_sub(Self::MOST);
+        people.truncate(Self::MOST);
+        Self {
+            people,
+            others: u32::try_from(others).unwrap_or(u32::MAX),
+        }
+    }
+}
+
 /// Who can do more or less with a page or a space than before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct LevelsChange {
@@ -215,9 +241,9 @@ pub struct LevelsChange {
     /// How many can open it now.
     pub after: u32,
     /// Who can do more now. `before` is `none` for whoever could not open it.
-    pub more: Vec<ChangedLevel>,
+    pub more: ChangedPeople,
     /// Who can do less now. `after` is `none` for whoever cannot open it any more.
-    pub less: Vec<ChangedLevel>,
+    pub less: ChangedPeople,
 }
 
 /// The access is changed. That is certain, whatever else this says.

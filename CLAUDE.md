@@ -308,7 +308,8 @@ field is required and read with `decided`, and `few_fields_have_a_null_that_says
 Clearing something is a word of its own: `icon: ""` (`IconInput`), `name: ""` (`VersionNameInput`), `level: "none"` (`GivenLevel`).
 A name in a request that is not one thing here (a person, a tag) fails as `DbError::Unmatched`, which names the field and lists
 what the caller may see. What a comment says comes as `markdown` or `text`, and `CommentWords` (`crates/api/src/saying.rs`) is the one reading of
-the two.
+the two. A comment is read as `Reading::Remark`, with what it names already: that stays linked, whatever its Markdown calls it. A model
+gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.rs`).
 **Names that the document does not have are refused** in every body and every query, by one walk over the document
 (`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
 (`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but

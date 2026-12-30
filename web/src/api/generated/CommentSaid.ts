@@ -6,6 +6,7 @@ import type { CommentBody } from "./CommentBody";
  */
 export type CommentSaid = { "kind": "text", text: CommentBody, 
 /**
- * The same as Markdown, with the names of pages and people that the reader can see.
+ * The same as Markdown, with the names of pages and people that the reader can see. Empty only when it is read
+ * from an export of a version that did not write it: `text` has all of it.
  */
 markdown: string, } | { "kind": "unreadable" };

@@ -42,8 +42,9 @@ pub(crate) async fn get_space_access(
 /// Gives someone access to a space, changes their level, or takes it away.
 ///
 /// Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and
-/// `everyone` as `true`, and `level` as `none` takes access away. The answer says who can do more or less than before
-/// (`readers`), or only that it is done, if the caller cannot open it any more. `last_full_access`: nobody would have
+/// `everyone` as `true`, and `level` as `none` takes away what they have by themselves: access through a group or
+/// `everyone` stays. The answer says who can do more or less than before (`readers`: the first 25 of them, and how many
+/// others), or only that it is done, if the caller cannot open it any more. `last_full_access`: nobody would have
 /// full access. `conflict`: a private space cannot be shared, and a guest cannot have full access. `not_found` also for
 /// a person or a group that is not in the workspace. `bad_request`: several people have the name, and are listed.
 #[utoipa::path(

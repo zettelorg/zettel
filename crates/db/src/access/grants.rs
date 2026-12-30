@@ -24,7 +24,7 @@ const GUEST_WITH_FULL_ACCESS: Refusal =
 
 const WIDER_ABOVE: Refusal = Refusal::new(
     ApiErrorCode::InheritedAccessIsWider,
-    "they would keep more than this from what is above the page",
+    "they would keep more than this from what is above the page: restrict the page to give them less",
 );
 
 /// The two columns that say who a grant is for.
@@ -241,6 +241,33 @@ async fn unshare(tx: &mut WorkspaceTx, page: &mut LivePage, from: Grantee) -> Re
     }
 }
 
+/// Refuses a change after which somebody would keep more than was asked for, from what is above the page: it would
+/// look as if they had less. So nobody is told that somebody has no access who still has all of it. Whoever has a line
+/// on the page's own list can be taken off it all the same, and the answer says what they have then.
+async fn check_above(tx: &mut WorkspaceTx, page: &LivePage, wish: SetGrant) -> Result<(), DbError> {
+    page.belongs_to(tx)?;
+    let above = match page.list() {
+        PageList::Restricted(_) => return Ok(()),
+        PageList::Inherited(above) => above,
+        PageList::Extended { own, parent } => {
+            if wish.change == GrantChange::Remove
+                && grantees_on(tx, own).await?.contains(&wish.grantee)
+            {
+                return Ok(());
+            }
+            parent
+        }
+    };
+    let asked = match wish.change {
+        GrantChange::Set { level } => Some(level),
+        GrantChange::Remove => None,
+    };
+    if level_on(tx, above, wish.grantee).await? > asked {
+        return Err(WIDER_ABOVE.into());
+    }
+    Ok(())
+}
+
 /// What somebody may do where `list` decides, whatever a page below adds: a person in every way there is,
 /// a group by itself or as a part of everyone.
 ///
@@ -293,7 +320,8 @@ impl Db {
     /// [`Refusal::NO_PAGE`], [`Refusal::LEVEL_TOO_LOW`] below full access, [`Refusal::PAGE_TRASHED`].
     /// `not_found` for somebody who is not in the workspace, `bad_request` for a name that several people have,
     /// `conflict` for full access for a guest,
-    /// `inherited_access_is_wider` if they would keep more than this from what is above, and
+    /// `inherited_access_is_wider` if they would keep more than this from what is above, also for whoever is to have none
+    /// and is not on the page's own list, and
     /// `last_full_access` if nobody would have full access. Otherwise fails if a query fails.
     pub async fn set_page_grant(
         &self,
@@ -315,15 +343,9 @@ impl Db {
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
         let wish = granted(&mut tx, wish).await?;
         let before = WhoReads::on(&mut tx, page.list().effective()).await?;
+        check_above(&mut tx, &page, wish).await?;
         match wish.change {
-            GrantChange::Set { level } => {
-                if let Some(above) = page.list().above()
-                    && level_on(&mut tx, above, wish.grantee).await? > Some(level)
-                {
-                    return Err(WIDER_ABOVE.into());
-                }
-                share(&mut tx, &mut page, wish.grantee, level).await?;
-            }
+            GrantChange::Set { level } => share(&mut tx, &mut page, wish.grantee, level).await?,
             GrantChange::Remove => unshare(&mut tx, &mut page, wish.grantee).await?,
         }
         let list = page.list().effective();

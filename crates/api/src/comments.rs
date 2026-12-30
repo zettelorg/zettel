@@ -391,7 +391,10 @@ pub enum CommentSaid {
     /// What its author wrote.
     Text {
         text: CommentBody,
-        /// The same as Markdown, with the names of pages and people that the reader can see.
+        /// The same as Markdown, with the names of pages and people that the reader can see. Empty only when it is read
+        /// from an export of a version that did not write it: `text` has all of it.
+        #[serde(default)]
+        #[schema(required = true)]
         markdown: String,
     },
     /// What is stored of it is damaged, and nobody can read it. Its author can say it again, and whoever has

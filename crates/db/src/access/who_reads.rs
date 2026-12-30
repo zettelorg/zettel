@@ -105,12 +105,13 @@ impl WhoReads {
                 after: level_in(after, id),
             }
         });
-        let (more, less) = changes.partition(|change| change.after > change.before);
+        let (more, less): (Vec<_>, Vec<_>) =
+            changes.partition(|change| change.after > change.before);
         let readers = LevelsChange {
             before: self.count()?,
             after: after.count()?,
-            more,
-            less,
+            more: more.into(),
+            less: less.into(),
         };
         Ok(AccessChanged {
             readers: Some(readers),

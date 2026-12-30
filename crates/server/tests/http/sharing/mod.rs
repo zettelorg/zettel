@@ -39,8 +39,11 @@ async fn a_page_is_shared_restricted_and_opened_again() -> Result<()> {
     assert_eq!(shared.status, StatusCode::OK);
     let readers = shared.json::<AccessChanged>()?.readers;
     let readers = readers.context("nothing about the readers")?;
-    assert_eq!((readers.more.len(), readers.less.len()), (1, 0));
-    assert_eq!(readers.more[0].person.user_id, world.a.guest.id);
+    assert_eq!(
+        (readers.more.people.len(), readers.less.people.len()),
+        (1, 0)
+    );
+    assert_eq!(readers.more.people[0].person.user_id, world.a.guest.id);
     let now = sharing().await?;
     assert_eq!((now.mode, now.entries.len()), (SharingMode::Extended, 3));
     // The only `conflict` of this route.
@@ -52,6 +55,14 @@ async fn a_page_is_shared_restricted_and_opened_again() -> Result<()> {
         wider.refused_as()?,
         (409, ApiErrorCode::InheritedAccessIsWider)
     );
+    // Nor can it be taken away here from somebody who has it from the space.
+    let nothing = json!({ "user_id": member.id, "level": "none" });
+    let kept = send(&app, owner, Method::PUT, &access, nothing).await?;
+    assert_eq!(
+        kept.refused_as()?,
+        (409, ApiErrorCode::InheritedAccessIsWider)
+    );
+    assert!(kept.error()?.message.contains("restrict the page"));
 
     let restrict = format!("{access}/restrict");
     let done = send(
@@ -116,7 +127,7 @@ async fn whom_a_page_is_shared_with_is_said_once_and_clearly() -> Result<()> {
     assert_eq!(shared.status, StatusCode::OK);
     let removed = set(json!({ "user_id": guest.id, "level": "none" })).await?;
     let readers = removed.json::<AccessChanged>()?.readers;
-    assert_eq!(readers.context("no readers")?.less.len(), 1);
+    assert_eq!(readers.context("no readers")?.less.people.len(), 1);
     db.close().await
 }
 

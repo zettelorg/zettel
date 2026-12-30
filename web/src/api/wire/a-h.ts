@@ -190,5 +190,6 @@ export type { ChangeSpace } from "../generated/ChangeSpace";
 export type { ChangeTag } from "../generated/ChangeTag";
 export type { ChangedComment } from "../generated/ChangedComment";
 export type { ChangedLevel } from "../generated/ChangedLevel";
+export type { ChangedPeople } from "../generated/ChangedPeople";
 export type { CommentMarkdown } from "../generated/CommentMarkdown";
 export type { GivenLevel } from "../generated/GivenLevel";

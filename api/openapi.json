@@ -3579,7 +3579,7 @@
           },
           "was": {
             "$ref": "#/components/schemas/CommentSaid",
-            "description": "What it said before. Send its `markdown` to undo the change."
+            "description": "What it said before. Send its `markdown` to undo the change, or its `text`, which is exactly what it was."
           }
         },
         "required": [
@@ -3605,6 +3605,29 @@
           "person",
           "before",
           "after"
+        ],
+        "type": "object"
+      },
+      "ChangedPeople": {
+        "description": "People whose level has changed: the first of them by name, and how many there are beside them.",
+        "properties": {
+          "others": {
+            "description": "How many more there are. A change to a large group or to everyone can touch thousands.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "people": {
+            "description": "At most 25.",
+            "items": {
+              "$ref": "#/components/schemas/ChangedLevel"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "others"
         ],
         "type": "object"
       },
@@ -3946,7 +3969,7 @@
                 "type": "string"
               },
               "markdown": {
-                "description": "The same as Markdown, with the names of pages and people that the reader can see.",
+                "description": "The same as Markdown, with the names of pages and people that the reader can see. Empty only when it is read\nfrom an export of a version that did not write it: `text` has all of it.",
                 "type": "string"
               },
               "text": {
@@ -6822,18 +6845,12 @@
             "type": "integer"
           },
           "less": {
-            "description": "Who can do less now. `after` is `none` for whoever cannot open it any more.",
-            "items": {
-              "$ref": "#/components/schemas/ChangedLevel"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/ChangedPeople",
+            "description": "Who can do less now. `after` is `none` for whoever cannot open it any more."
           },
           "more": {
-            "description": "Who can do more now. `before` is `none` for whoever could not open it.",
-            "items": {
-              "$ref": "#/components/schemas/ChangedLevel"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/ChangedPeople",
+            "description": "Who can do more now. `before` is `none` for whoever could not open it."
           }
         },
         "required": [
@@ -14432,7 +14449,7 @@
           },
           "level": {
             "$ref": "#/components/schemas/GivenLevel",
-            "description": "What they may do then. `none` takes away what this page or space itself gives them."
+            "description": "What they may do then. `none` takes away what this page or space itself gives them. What they have through a\ngroup or through everyone stays."
           },
           "person": {
             "$ref": "#/components/schemas/DisplayName",
@@ -26387,7 +26404,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It counts for the pages below as well, but for those with a restricted list of their own.\nWho it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and\n`everyone` as `true`, and `level` as `none` takes access away. The answer says who can do more or less than before\n(`readers`), or only that it is done, if the caller cannot open it any more. `inherited_access_is_wider`: they would keep more than this through the page or the space\nabove; restrict the page instead. `last_full_access`: nobody would have full access.\n`conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.\n`not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,\nand are listed.",
+        "description": "It counts for the pages below as well, but for those with a restricted list of their own.\nWho it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and\n`everyone` as `true`, and `level` as `none` takes away what they have on the page itself: access through a group or\n`everyone` stays. The answer says who can do more or less than before (`readers`: the first 25 of them, and how many\nothers), or only that it is done, if the caller cannot open it any more. `inherited_access_is_wider`: they would keep\nmore than this through the page or the space above; restrict the page instead. `last_full_access`: nobody would have\nfull access. `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.\n`not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,\nand are listed.",
         "operationId": "set_page_access",
         "parameters": [
           {
@@ -26569,7 +26586,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": {
       "post": {
-        "description": "`keep` says who can open it then: `current_people`, everybody who can now, or `only_me`. The answer says who can do\nless than before (`readers`). `page_trashed`: the page is in the trash.",
+        "description": "`keep` says who can open it then: `current_people`, everybody who can now, or `only_me`. The answer says who can do\nless than before (`readers`: the first 25 of them, and how many others). `page_trashed`: the page is in the trash.",
         "operationId": "restrict_page",
         "parameters": [
           {
@@ -27063,7 +27080,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/comments": {
       "post": {
-        "description": "Say it in `markdown`: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` mentions\nsomebody, who is told. With `quote` it is about these words of the page, for example\n`{\"quote\": \"next Tuesday\", \"markdown\": \"The 14th?\"}`: copy them as `read_page` has them, from one paragraph, list item\nor cell, and enough of them that they are there only once. With `thread_id` it answers in that thread. With neither it\nis about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.\n`bad_request` about `quote`: these words are nowhere on the page or in several places, which the message shows, or they\nare too many. `conflict`: the thread is resolved and has to be opened again first, or the page, the thread or the words\nhave as many comments as they may have. `page_trashed`: the page is in the trash. `page_busy` and `rate_limited`: try\nagain later.",
+        "description": "Say it in `markdown`: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` mentions\nsomebody, who is told if they can open the page. The answer does not say if they cannot: `get_page_access` says who\ncan. With `quote` it is about these words of the page, for example\n`{\"quote\": \"next Tuesday\", \"markdown\": \"The 14th?\"}`: copy them as `read_page` has them, from one paragraph, list item\nor cell, and enough of them that they are there only once. Code takes no comment. With `thread_id` it answers in that\nthread. With neither it is about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.\n`bad_request` about `quote`: these words are nowhere on the page or in several places, which the message shows, or they\nare too many. `conflict`: the thread is resolved and has to be opened again first, or the page, the thread or the words\nhave as many comments as they may have. `page_trashed`: the page is in the trash. `page_busy` and `rate_limited`: try\nagain later.",
         "operationId": "add_comment",
         "parameters": [
           {
@@ -30570,7 +30587,7 @@
         "x-token": "full"
       },
       "put": {
-        "description": "Say the whole comment anew, in `markdown` or as `text`. The answer has what it said before (`was`). The same words\nagain change nothing. `forbidden`: somebody else wrote it, whatever the caller may do with\nthe page. `page_trashed`: the page is in the trash.",
+        "description": "Say the whole comment anew, in `markdown` or as `text`. A page or a person that it names already stays linked by the\nname of today, whatever stands in the brackets; for words of your own there, end them with `<!-- -->`. Whoever is\nmentioned now and was not before is told if they can open the page. The answer has what it said before (`was`), and\nthat sent back undoes the change. The same words again change nothing. `forbidden`: somebody else wrote it, whatever\nthe caller may do with the page. `page_trashed`: the page is in the trash.",
         "operationId": "change_comment",
         "parameters": [
           {
@@ -32908,7 +32925,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and\n`everyone` as `true`, and `level` as `none` takes access away. The answer says who can do more or less than before\n(`readers`), or only that it is done, if the caller cannot open it any more. `last_full_access`: nobody would have\nfull access. `conflict`: a private space cannot be shared, and a guest cannot have full access. `not_found` also for\na person or a group that is not in the workspace. `bad_request`: several people have the name, and are listed.",
+        "description": "Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and\n`everyone` as `true`, and `level` as `none` takes away what they have by themselves: access through a group or\n`everyone` stays. The answer says who can do more or less than before (`readers`: the first 25 of them, and how many\nothers), or only that it is done, if the caller cannot open it any more. `last_full_access`: nobody would have\nfull access. `conflict`: a private space cannot be shared, and a guest cannot have full access. `not_found` also for\na person or a group that is not in the workspace. `bad_request`: several people have the name, and are listed.",
         "operationId": "set_space_access",
         "parameters": [
           {
