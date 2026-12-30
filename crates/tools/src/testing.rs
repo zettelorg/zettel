@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use axum::{Json, Router};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 use zettel_api::{TokenScope, WorkspaceId};
 use zettel_ops::Catalog;
 
@@ -111,6 +112,8 @@ pub(crate) struct FakeApi {
     /// What comes first, one for each request, whatever it asks.
     first: Arc<Mutex<VecDeque<First>>>,
     got: Arc<Mutex<Vec<Got>>>,
+    /// Cancelled when the server that it stands for stops.
+    pub(crate) stopping: CancellationToken,
 }
 
 impl FakeApi {
@@ -201,6 +204,7 @@ pub(crate) async fn run_from(
         router: &router,
         caller,
         outer,
+        stopping: &fake.stopping,
     };
     let Value::Object(arguments) = arguments else {
         panic!("arguments are an object");

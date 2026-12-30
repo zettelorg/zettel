@@ -7,6 +7,7 @@ use axum::extract::Request;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 use zettel_api::{TokenScope, WorkspaceId};
 use zettel_ops::{Catalog, NOT_BUILT, NOT_BUILT_YET};
 use zettel_tools::{Api, Caller, Failure, Tools};
@@ -116,6 +117,7 @@ pub(crate) async fn run_with(
         router: &router,
         caller,
         outer: &outer,
+        stopping: &CancellationToken::new(),
     };
     let Value::Object(arguments) = arguments else {
         panic!("arguments are an object");

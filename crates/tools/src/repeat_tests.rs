@@ -25,11 +25,15 @@ fn unknown() -> First {
 
 /// Calls a tool that changes something at an API that first does this.
 async fn change(first: Vec<First>) -> (Result<Value, Failure>, Vec<Got>) {
-    let tools = Tools::read(&catalog_of_the_api()).unwrap();
     let fake = FakeApi::default().first(first);
-    let call = ("trash_page", json!({ "page_id": PAGE }));
-    let told = run(&tools, call, &caller(TokenScope::Write), &fake).await;
+    let told = change_at(&fake).await;
     (told, fake.got())
+}
+
+async fn change_at(fake: &FakeApi) -> Result<Value, Failure> {
+    let tools = Tools::read(&catalog_of_the_api()).unwrap();
+    let call = ("trash_page", json!({ "page_id": PAGE }));
+    run(&tools, call, &caller(TokenScope::Write), fake).await
 }
 
 fn keys(got: &[Got]) -> BTreeSet<String> {
@@ -105,6 +109,53 @@ async fn what_is_settled_is_not_sent_again() {
     let got = fake.got();
     assert_eq!(got.len(), 1);
     assert!(!got[0].headers.contains_key("change-key"));
+}
+
+/// A model that hears that nothing was changed calls again, and then it is there twice. So no later try takes back that
+/// nobody knows.
+#[tokio::test(start_paused = true)]
+async fn what_nobody_knows_stays_unknown_until_the_change_is_there() {
+    let mut and_away = vec![unknown()];
+    and_away.extend(vec![away(); PAUSES.len()]);
+    let mut late = vec![away(), unknown()];
+    late.extend(vec![away(); PAUSES.len() - 1]);
+    for (first, tries) in [
+        (and_away, PAUSES.len() + 1),
+        (late, PAUSES.len() + 1),
+        (vec![unknown(); 20], PAUSES.len() + 1),
+        (vec![unknown(), refusal(429, "page_busy")], 2),
+        (vec![unknown(), refusal(429, "rate_limited")], 2),
+        (vec![unknown(), refusal(500, "internal")], 2),
+        (vec![unknown(), refusal(404, "not_found")], 2),
+        (vec![unknown(), away(), refusal(409, "conflict")], 3),
+    ] {
+        let (told, got) = change(first).await;
+        assert_eq!(told.unwrap_err().code(), "outcome_unknown", "{got:?}");
+        assert_eq!(got.len(), tries);
+        assert_eq!(keys(&got).len(), 1);
+    }
+    // Without such a try, the last answer says all there is.
+    let told = change(vec![away(), refusal(429, "page_busy")]).await.0;
+    assert_eq!(told.unwrap_err().code(), "page_busy");
+}
+
+/// It makes nothing any more, and cuts off whoever waits for longer than a moment.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_stops_is_not_asked_again() {
+    for (first, code) in [(away(), "unavailable"), (unknown(), "outcome_unknown")] {
+        let fake = FakeApi::default().first([first]);
+        let began = Instant::now();
+        // The clock stands still for as long as somebody has something to do. So this is in the pause.
+        let stop = async {
+            while fake.got().is_empty() {
+                tokio::task::yield_now().await;
+            }
+            fake.stopping.cancel();
+        };
+        let (told, ()) = tokio::join!(change_at(&fake), stop);
+        assert_eq!(told.unwrap_err().code(), code);
+        assert_eq!((fake.got().len(), began.elapsed()), (1, Duration::ZERO));
+    }
 }
 
 /// Whoever waits for the answer has some seconds more than this.

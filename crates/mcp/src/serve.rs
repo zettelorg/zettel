@@ -18,6 +18,7 @@ use rmcp::model::{
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use tokio_util::sync::CancellationToken;
 use zettel_ops::Catalog;
 use zettel_tools::{
     Api, Caller, Failure, MOST_CHARS_OF_A_FILE, NotATool, Reply, Tool, Tools, capped,
@@ -54,14 +55,22 @@ const VERSIONS: &[ProtocolVersion] = &[
 /// Every request needs a [`Caller`] and [`Options`] in its extensions. What does not have them is answered
 /// with an error, so nobody is let in by forgetting them.
 ///
+/// `stopping` is cancelled when the server stops: a change that it cannot make any more is answered at once then.
+///
 /// # Errors
 ///
 /// If a route cannot be made into a tool.
-pub fn service(api: Router, catalog: &Catalog, version: &str) -> Result<MethodRouter, NotATool> {
+pub fn service(
+    api: Router,
+    catalog: &Catalog,
+    version: &str,
+    stopping: CancellationToken,
+) -> Result<MethodRouter, NotATool> {
     let zettel = Zettel {
         api,
         tools: Arc::new(Tools::read(catalog)?),
         version: version.into(),
+        stopping,
     };
     // Whoever builds this checks `Origin` before anybody gets here, and more strictly: `rmcp` takes an
     // origin without a port for one with any port. It reads `Host` as well, but behind a proxy that can be
@@ -82,6 +91,7 @@ struct Zettel {
     api: Router,
     tools: Arc<Tools>,
     version: Arc<str>,
+    stopping: CancellationToken,
 }
 
 /// What the server found out about a request before it came here.
@@ -214,6 +224,7 @@ impl ServerHandler for Zettel {
                 router: &self.api,
                 caller,
                 outer,
+                stopping: &self.stopping,
             };
             let arguments = request.arguments.unwrap_or_default();
             self.answer(named, arguments, &api, options).await

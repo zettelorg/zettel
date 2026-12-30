@@ -6,6 +6,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
 use axum::response::Response;
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 use zettel_api::{CHANGE_KEY, ChangeKey};
 
@@ -29,6 +30,8 @@ pub struct Api<'a> {
     pub caller: &'a Caller,
     /// The request that brought the call. It says where the caller is.
     pub outer: &'a Parts,
+    /// Cancelled when the server stops. Then no change is sent again.
+    pub stopping: &'a CancellationToken,
 }
 
 impl Api<'_> {
@@ -41,14 +44,14 @@ impl Api<'_> {
     /// `repeat.rs`.
     pub(crate) async fn change(&self, call: &Call, by: &ToolCall) -> Result<Reply, Failure> {
         let key = self.key()?;
-        let mut tries = Tries::begin();
-        let mut told = self.ask(call, by, Some(&key)).await;
-        while let Err(failure) = &told
-            && tries.after(failure).await == Then::Again
-        {
-            told = tries.in_time(self.ask(call, by, Some(&key))).await;
+        let mut tries = Tries::begin(self.stopping);
+        loop {
+            let told = tries.in_time(self.ask(call, by, Some(&key))).await;
+            match tries.after(told).await {
+                Then::Again => {}
+                Then::Answer(answer) => return answer,
+            }
         }
-        told.or_else(|failure| failure.done_before().ok_or(failure))
     }
 
     /// What the change of this call goes by. One message is one call, so whoever has named the message has named what

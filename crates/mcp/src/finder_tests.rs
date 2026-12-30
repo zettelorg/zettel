@@ -1,3 +1,4 @@
+use tokio_util::sync::CancellationToken;
 use zettel_api::{SpaceId, TokenScope};
 
 use super::*;
@@ -291,6 +292,7 @@ async fn a_tool_that_is_run_by_another_makes_the_same_request() {
             router: &router,
             caller: &caller,
             outer: &request,
+            stopping: &CancellationToken::new(),
         };
         let Value::Object(arguments) = arguments else {
             panic!("arguments are an object");

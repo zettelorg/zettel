@@ -18,6 +18,19 @@ pub enum ToolProblem {
     NotWithThisToken,
 }
 
+/// What a failed request for a change says about the change.
+#[derive(Debug)]
+pub(crate) enum Said {
+    /// A request before this one has made it, whoever sent that. So it is done, and this is the answer.
+    DoneBefore(Reply),
+    /// The server does not know whether it has made it.
+    OutcomeUnknown,
+    /// The server could not make it at this moment. The same request can still come to something.
+    NotNow,
+    /// This request did not make it, and neither would the next one.
+    Refused,
+}
+
 impl ToolProblem {
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -56,27 +69,30 @@ impl Failure {
         Self::with_code(code.as_str(), message.to_owned(), None)
     }
 
-    /// Whether the same request can still come to something: the server could not do it for a moment, or does not know
-    /// whether it did.
-    pub(crate) fn is_unsettled(&self) -> bool {
-        let unsettled = [ApiErrorCode::Unavailable, ApiErrorCode::OutcomeUnknown];
-        unsettled.iter().any(|code| code.as_str() == self.code())
+    /// What the answer to a request for a change says about that change.
+    pub(crate) fn about_the_change(&self) -> Said {
+        let is = |code: ApiErrorCode| self.code() == code.as_str();
+        if is(ApiErrorCode::AlreadyDone) {
+            Said::DoneBefore(self.done_before())
+        } else if is(ApiErrorCode::OutcomeUnknown) {
+            Said::OutcomeUnknown
+        } else if is(ApiErrorCode::Unavailable) {
+            Said::NotNow
+        } else {
+            Said::Refused
+        }
     }
 
-    /// The answer to a change that a request before this one has made, whoever sent that: it is done. What the first
-    /// request was answered is gone, so this says what was made, if the server can say it. `None` for any other
-    /// failure.
-    pub(crate) fn done_before(&self) -> Option<Reply> {
-        if self.code() != ApiErrorCode::AlreadyDone.as_str() {
-            return None;
-        }
+    /// The answer to a change that a request before this one has made. What the first request was answered is gone, so
+    /// this says what was made, if the server can say it.
+    fn done_before(&self) -> Reply {
         let mut done = Reply::done();
         if let Some(made) = self.0.get("made").filter(|made| !made.is_null()) {
             done.insert("made", made.clone());
         }
         let note = "an earlier try of this call did it, and what that was answered got lost";
         done.insert("note", note);
-        Some(done)
+        done
     }
 
     /// What the API answered to a request, if it is an error of the API.

@@ -170,8 +170,9 @@ within 35 seconds. The server speaks the protocol of 2026-07-28, and 2025-11-25,
 sessions.
 
 **A change is made once**, also if the database goes away in the middle of it: the server sends it again by itself for as long
-as the call has time, and answers with `done` and what was made if an earlier try has made it. If the connection of the
-client breaks before the answer, `ztl mcp` sends the call again under the same name. Another program can do that with the
-header `Change-Key`: a random UUID, a new one for each call and the same one when it sends that call again.
+as the call has time, and answers with `done` and what was made if an earlier try has made it. `outcome_unknown` is the
+answer if nobody can say by then whether it was made: then look before you call again. If the connection of the client
+breaks before the answer, `ztl mcp` sends the call again under the same name. Another program can do that with the header
+`Change-Key`: a random UUID, a new one for each call and the same one when it sends that call again.
 
 The log has a line for each call: the tool and what became of it, never what was in it.
