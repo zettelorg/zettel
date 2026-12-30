@@ -32,8 +32,8 @@ enum Place {
         file: Arc<WaitsForPage>,
         until: Instant,
     },
-    /// Somebody writes a text with it.
-    Taken,
+    /// Somebody writes a text with it, and gives it back if that comes to nothing.
+    Taken { until: Instant },
     /// It has gone, and none comes back.
     Over,
 }
@@ -71,11 +71,13 @@ impl Waiting {
         *self.place() = Place::Over;
     }
 
-    /// `None`: it goes now. One that is taken at this moment is most likely on its page soon.
+    /// `None`: it goes now. One that is taken has its place for as long as if it were here, because it may come back.
     fn stays_until(&self) -> Option<Instant> {
         match *self.place() {
-            Place::Here { until, .. } => (until > Instant::now()).then_some(until),
-            Place::Taken | Place::Over => None,
+            Place::Here { until, .. } | Place::Taken { until } => {
+                (until > Instant::now()).then_some(until)
+            }
+            Place::Over => None,
         }
     }
 
@@ -89,22 +91,21 @@ impl Waiting {
     /// The file, for whoever asks first.
     pub(super) fn take(&self) -> Option<Taken> {
         let mut place = self.place();
-        match std::mem::replace(&mut *place, Place::Taken) {
-            Place::Here { file, .. } => Some(Taken {
-                file,
-                from: Some(self.clone()),
-            }),
-            other @ (Place::Taken | Place::Over) => {
-                *place = other;
-                None
-            }
-        }
+        let (file, until) = match &*place {
+            Place::Here { file, until } => (Arc::clone(file), *until),
+            Place::Taken { .. } | Place::Over => return None,
+        };
+        *place = Place::Taken { until };
+        Some(Taken {
+            file,
+            from: Some(self.clone()),
+        })
     }
 
     fn give_back(&self, file: Arc<WaitsForPage>) {
         let mut place = self.place();
         match *place {
-            Place::Taken => *place = Place::here(file),
+            Place::Taken { .. } => *place = Place::here(file),
             // It goes when this ends.
             Place::Here { .. } | Place::Over => {}
         }

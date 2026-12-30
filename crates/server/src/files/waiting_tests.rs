@@ -60,6 +60,19 @@ async fn one_request_has_the_file_and_gives_it_back_unless_it_may_be_stored() ->
     stage.close().await
 }
 
+/// The request that waits for a file is often quicker than the task that looks after it.
+#[tokio::test]
+async fn a_file_that_is_taken_at_once_can_come_back() -> Result<()> {
+    let stage = Stage::new().await?;
+    let waiting = Waiting::keep(&stage.state, arrived(&stage).await?);
+    let taken = waiting.take();
+    // The task looks for the first time.
+    tokio::task::yield_now().await;
+    drop(taken);
+    assert!(waiting.is_there());
+    stage.close().await
+}
+
 /// Ten slow files take longer than one of them may wait, and all have to be there at one moment.
 #[tokio::test]
 async fn a_file_stays_for_as_long_as_somebody_asks_for_it() -> Result<()> {
@@ -72,6 +85,9 @@ async fn a_file_stays_for_as_long_as_somebody_asks_for_it() -> Result<()> {
     assert!(waiting.stays_until().is_none());
     waiting.is_asked_for();
     assert!(waiting.stays_until().is_some());
+    // Also in the hands of somebody.
+    let taken = waiting.take();
+    assert!(taken.is_some() && waiting.stays_until().is_some());
     stage.close().await
 }
 
