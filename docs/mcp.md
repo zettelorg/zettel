@@ -126,12 +126,13 @@ part. `state` says whether the page is in the trash. Whatever else answers with 
 **A new page can have its text and its tags from the start**: `create_page` takes them as `markdown` and `tags`, and stores
 the page with both or not at all.
 
-**Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do it
-to all of these pages or to none. If some cannot be changed, the answer names all of these and says why, and the rest can go
-without them. What `move_pages` says in `was` is how to undo it: each entry is a call of the same tool. A page that is below
-another one in the list goes along with that and stays in it. Tags go by their names: a name that differs from one that
-is there only in case or accents is that one, and any other makes a new tag. A guest, and a token for one space, can use
-only the tags that they see.
+**Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do
+it to all of these pages or to none. If some cannot be changed, because they are not there, are in the trash or are not
+yours to change, the answer names all of these, each with its reason, and the rest can go without them. What
+`move_pages` says in `was` is how to undo it: each entry is a call of the same tool. A page that is below another one in
+the list goes along with that and stays in it. Tags go by their names: a name that differs from one that is there only
+in case or accents is that one, and any other makes a new tag. A guest, and a token for one space, can use only the tags
+that they see.
 
 **Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
 out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
