@@ -6,7 +6,7 @@ use zettel_api::{
     AboutPage, AccessLevel, Block, BlockColor, DisplayName, EditedThrough, Editor, ExportFormat,
     FileId, FileKind, FileName, OtherName, Page, PageId, PageKind, PageNode, PageState, PageTitle,
     Person, PlaceNow, Placement, Position, Space, SpaceAssistant, SpaceId, SpaceKind, SpaceName,
-    StoredFile, Tag, TagId, TagName, Timestamp, UserId, WorkspaceId, WorkspaceName,
+    StoredFile, Tag, TagId, TagName, Timestamp, UserId, WorkspaceId, WorkspaceName, with_place,
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{
@@ -119,14 +119,10 @@ impl Sheet {
             None => Placement::Root,
         };
         let place = PlaceNow::new(placement, self.space);
-        let node = PageNode {
+        let node = with_place!(place; PageNode {
             id: self.id,
             title: title(&self.title),
             kind: PageKind::Page,
-            parent_page_id: place.parent_page_id(),
-            space_id: place.space_id(),
-            in_space_id: place.in_space_id(),
-            detached: place.is_detached(),
             sort_key: None,
             other_names: self
                 .other_names
@@ -138,7 +134,7 @@ impl Sheet {
             updated_at: at(),
             edited_by: Some(edited_by_ana()),
             is_public: false,
-        };
+        });
         let file = |(id, name, bytes): &(FileId, String, Vec<u8>)| StoredFile {
             id: *id,
             name: FileName::try_from(name.clone()).unwrap(),

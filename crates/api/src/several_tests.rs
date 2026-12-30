@@ -119,21 +119,19 @@ fn what_an_answer_says_about_before_is_a_request() {
 fn a_place_is_said_once_for_all_pages_in_it() {
     let space_id = Some(SpaceId::generate());
     let parent_id = PageId::generate();
-    let node = |place: PlaceNow| PageNode {
-        id: PageId::generate(),
-        title: PageTitle::try_from("Soup".to_owned()).unwrap(),
-        kind: crate::PageKind::Page,
-        parent_page_id: place.parent_page_id(),
-        space_id: place.space_id(),
-        in_space_id: place.in_space_id(),
-        detached: place.is_detached(),
-        sort_key: None,
-        other_names: Vec::new(),
-        icon: None,
-        level: crate::AccessLevel::Edit,
-        updated_at: time::OffsetDateTime::UNIX_EPOCH.into(),
-        edited_by: None,
-        is_public: false,
+    let node = |place: PlaceNow| {
+        with_place!(place; PageNode {
+            id: PageId::generate(),
+            title: PageTitle::try_from("Soup".to_owned()).unwrap(),
+            kind: crate::PageKind::Page,
+            sort_key: None,
+            other_names: Vec::new(),
+            icon: None,
+            level: crate::AccessLevel::Edit,
+            updated_at: time::OffsetDateTime::UNIX_EPOCH.into(),
+            edited_by: None,
+            is_public: false,
+        })
     };
     let nodes = [
         Placement::Child { parent_id },

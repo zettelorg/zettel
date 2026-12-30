@@ -47,7 +47,8 @@ pub enum Placement {
 /// puts a page somewhere, so what an answer says can be sent to `move_pages` as it is. At most one of the two is there. The
 /// space that a page is in, however deep, has a name of its own, `in_space_id`: a request has no such field.
 ///
-/// Every answer about a page has these fields as its own, and [`PlaceNow::new`] is the one place that says what is in them.
+/// Every answer about a page has these fields as its own. [`PlaceNow::new`] is the one place that says what is in them, and
+/// [`with_place!`](crate::with_place) the one that puts them there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaceNow {
     parent_page_id: Option<PageId>,
@@ -96,6 +97,22 @@ impl PlaceNow {
     pub const fn is_detached(self) -> bool {
         self.detached
     }
+}
+
+/// Makes a type that says where something is, of a [`PlaceNow`] and of what else the type has: all four fields together,
+/// so that they never say two things.
+#[macro_export]
+macro_rules! with_place {
+    ($place:expr; $name:ident { $($more:tt)* }) => {{
+        let place: $crate::PlaceNow = $place;
+        $name {
+            parent_page_id: place.parent_page_id(),
+            space_id: place.space_id(),
+            in_space_id: place.in_space_id(),
+            detached: place.is_detached(),
+            $($more)*
+        }
+    }};
 }
 
 /// Declares a line that is a page: all that the tree says of it, as fields of its own, and then what only this type has.

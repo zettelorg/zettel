@@ -12,6 +12,7 @@ use crate::tags::some_tags;
 use crate::{
     AccessChangeConsent, ListEnd, MovePage, OldPlace, PageId, PageMove, PageNode, PageRestore,
     PageTitle, PlaceNow, PlaceWas, ReadersChange, SpaceId, TagName, TrashedPage, WrongField,
+    with_place,
 };
 
 /// The pages that one request is about, each of them once, in the order in which they were first named: 1 to 100. The
@@ -345,13 +346,9 @@ impl PagesNow {
                 None => places.push((place, vec![page])),
             }
         }
-        let places = places.into_iter().map(|(place, pages)| Self {
-            parent_page_id: place.parent_page_id(),
-            space_id: place.space_id(),
-            in_space_id: place.in_space_id(),
-            detached: place.is_detached(),
-            pages,
-        });
+        let places = places
+            .into_iter()
+            .map(|(place, pages)| with_place!(place; PagesNow { pages }));
         places.collect()
     }
 }

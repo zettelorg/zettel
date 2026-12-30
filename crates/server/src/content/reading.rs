@@ -4,7 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
 use zettel_api::{
-    AccessLevel, Block, MarkdownBody, MarkdownVersion, PageId, PageVersion, PartNumber, WorkspaceId,
+    AccessLevel, Block, MarkdownBody, MarkdownVersion, PageId, PageVersion, PartNumber,
+    WorkspaceId, with_place,
 };
 use zettel_db::{PageAccess, PageFacts, Scope, Way};
 use zettel_doc::markdown::{Losses, Rendered, render};
@@ -84,15 +85,11 @@ pub(crate) async fn read_page(
         lost,
         piece,
     } = text;
-    Ok(Json(MarkdownBody {
+    Ok(Json(with_place!(place; MarkdownBody {
         id: page_id,
         title,
         icon,
         state,
-        parent_page_id: place.parent_page_id(),
-        space_id: place.space_id(),
-        in_space_id: place.in_space_id(),
-        detached: place.is_detached(),
         path,
         url,
         tags,
@@ -103,7 +100,7 @@ pub(crate) async fn read_page(
         part: piece.part,
         parts: piece.parts,
         loses: lost.into_iter().collect(),
-    }))
+    })))
 }
 
 /// The text of a page, as far as an answer has it.

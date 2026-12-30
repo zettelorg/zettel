@@ -5,7 +5,7 @@ use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{
     AboutPage, Page, PageId, PageKind, PageList, PageNode, PageState, PlaceNow, PublicLinksSwitch,
-    SpaceId, TagId, TreePage,
+    SpaceId, TagId, TreePage, with_place,
 };
 
 use super::locate::placement;
@@ -180,7 +180,7 @@ impl NodeRow {
         let how = How::read(row.edited_via, row.edited_token)?;
         let place = placement(row.parent_id, row.parent_is_readable);
         let place = PlaceNow::new(place, row.space_id.map(SpaceId));
-        Ok(PageNode {
+        Ok(with_place!(place; PageNode {
             id: PageId(row.id),
             title: decode(row.title)?,
             kind: if row.is_database {
@@ -188,10 +188,6 @@ impl NodeRow {
             } else {
                 PageKind::Page
             },
-            parent_page_id: place.parent_page_id(),
-            space_id: place.space_id(),
-            in_space_id: place.in_space_id(),
-            detached: place.is_detached(),
             sort_key: row.position.map(decode).transpose()?,
             other_names: names.collect::<Result<_, _>>()?,
             icon: row.icon.map(decode).transpose()?,
@@ -199,7 +195,7 @@ impl NodeRow {
             updated_at: row.updated_at.into(),
             edited_by: editor(person(row.edited_by, row.editor_name)?, how, level),
             is_public: row.is_public && scope.public_links() == PublicLinksSwitch::On,
-        })
+        }))
     }
 }
 
