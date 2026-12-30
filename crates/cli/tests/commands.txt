@@ -101,7 +101,7 @@ pages restore-several [--public <ask|accept>] [--access-change <ask|accept>] [--
 pages search [--after <AFTER>] [--below-page-ids <ID>...] [--created-by-ids <ID>...] [--created-from <CREATED_FROM>] [--created-to <CREATED_TO>] [--edited-from <EDITED_FROM>] [--edited-to <EDITED_TO>] [--limit <LIMIT>] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] [--space-ids <ID>...] [--tag-ids <ID>...] [--tags <TAGS>...] [--text <TEXT>] [--title-only <true|false>] [--typing <in_progress|complete>]
 pages trash <PAGE>
 pages trash-several --page-ids <ID>...
-pages tree [--after <AFTER>] [--depth <DEPTH>] [--limit <LIMIT>] [--page-ids <ID>...] [--space-id <SPACE>]
+pages tree [--page-ids <ID>...] [--space-id <SPACE>] [--depth <DEPTH>] [--limit <LIMIT>] [--after <AFTER>]
 pages write <PAGE> [--expected <EXPECTED>] [--heading <HEADING>] [--markdown <MARKDOWN>] [--mode <append|replace|exchange>] [--pieces <JSON>...]
 pages write-blocks <PAGE> --blocks <JSON>... [--expected <EXPECTED>] [--heading <HEADING>] --mode <append|replace>
 previews fetch <PAGE> --href <HREF>
