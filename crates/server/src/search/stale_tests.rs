@@ -3,6 +3,8 @@
 //! The database takes a page away from somebody at once. The index still has it where it was. These tests stop
 //! everybody who writes, take pages away, and compare each answer with that of a workspace that never had them.
 
+use std::time::Duration;
+
 use anyhow::Result;
 use serde_json::json;
 use tokio::sync::SemaphorePermit;
@@ -13,6 +15,7 @@ use zettel_api::{
 use zettel_db::Scope;
 
 use super::desk::Standing;
+use super::shared::{PATIENCE, Patience};
 use super::testing::{Stage, query};
 
 /// Texts to search for: words that only some pages have, their beginnings and misspellings, and common ones.
@@ -45,7 +48,7 @@ const TEXTS: [&str; 24] = [
 
 impl Stage {
     /// Nobody writes an index any more, until this is dropped.
-    async fn stopped(&self) -> Result<SemaphorePermit<'_>> {
+    pub(super) async fn stopped(&self) -> Result<SemaphorePermit<'_>> {
         let turns = &self.state.search().shared.turns;
         let all = u32::try_from(turns.available_permits())?;
         Ok(turns.acquire_many(all.max(2)).await?)
@@ -264,11 +267,15 @@ async fn nobody_is_told_that_others_have_pages_that_are_not_read_yet() -> Result
     stage.close().await
 }
 
-/// Somebody makes a page while others import pages that they cannot open. What they are told of the index is the same as
-/// if nobody did.
+/// Somebody makes a page while others import pages that they cannot open. What they are told of the index is about their
+/// own page alone, as if nobody did.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()> {
-    let stage = Stage::new().await?;
+    let patience = Patience {
+        own: Duration::from_mins(5),
+        ..PATIENCE
+    };
+    let stage = Stage::with(None, patience).await?;
     let member = stage.scope(&stage.world.a.member).await?;
     stage.settle().await?;
     let stopped = stage.stopped().await?;
@@ -285,22 +292,33 @@ async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()
     let new = zettel_api::NewPage {
         parent: stage.pages.private.top(),
         order: zettel_api::PageOrder::Last,
-        title: zettel_api::PageTitle::try_from("My own".to_owned())?,
+        title: zettel_api::PageTitle::try_from("Zinnia".to_owned())?,
         icon: None,
         markdown: None,
     };
     stage.db().create_page(&member, &new).await?;
-    let answer = stage.ask(&member, query("notes")).await;
-    let answer = answer.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-    assert_eq!(answer.index, zettel_api::IndexState::Ready);
+    let (_, open) = stage.open().await?;
+    let lists = stage.db().readable_lists(&member).await?;
+    assert_ne!(open.standing, Standing::Whole);
+    assert!(!open.standing.is_behind_for(&lists));
+    // As soon as anybody writes, their own page is there, whatever else is missing.
     drop(stopped);
+    let answer = stage.ask(&member, query("zinnia")).await;
+    let answer = answer.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    assert_eq!(answer.hits.len(), 1);
+    assert_eq!(answer.index, zettel_api::IndexState::Ready);
     stage.close().await
 }
 
 /// Whoever could read a page and still can does not miss it while the index has it where it was.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_that_is_moved_to_where_its_readers_are_stays_in_what_they_find() -> Result<()> {
-    let stage = Stage::new().await?;
+    // The owner searches as well, and nobody writes what they have changed.
+    let patience = Patience {
+        own: Duration::ZERO,
+        ..PATIENCE
+    };
+    let stage = Stage::with(None, patience).await?;
     let owner = stage.scope(&stage.world.a.owner).await?;
     let member = stage.scope(&stage.world.a.member).await?;
     let page = stage.page("Harbour", &["marigold"]).await?;

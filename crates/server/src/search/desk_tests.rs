@@ -41,6 +41,40 @@ async fn pages_that_change_together_are_read_together() {
     assert!(matches!(desk.take(), Some(Job::Read(pages)) if pages.len() == 1));
 }
 
+/// Whoever waits for a page of their own does not wait for those of others, nor do others get theirs sooner.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_a_search_waits_for_is_read_at_once_and_by_itself() {
+    let desk = Arc::new(desk());
+    let [mine, others] = [pages(1), pages(3)];
+    desk.note([mine.clone(), others.clone()].concat()).unwrap();
+    assert_eq!(desk.take(), None);
+    let twice = [(); 2].map(|()| desk.hurry(mine.iter().copied().collect()));
+    assert_eq!(desk.take(), Some(Job::Read(mine.clone())));
+    assert_eq!(desk.take(), None, "the others wait for more");
+    // The keeper sleeps until the others are due, and is woken for this one.
+    let started = Instant::now();
+    let woken = async {
+        while desk.take() != Some(Job::Read(mine.clone())) {
+            desk.work().await;
+        }
+    };
+    let note = async { desk.note(mine.clone()).unwrap() };
+    tokio::join!(woken, note);
+    assert_eq!(started.elapsed(), Duration::ZERO);
+
+    // For as long as one of them still waits.
+    let [first, second] = twice;
+    drop(first);
+    desk.note(mine.clone()).unwrap();
+    assert_eq!(desk.take(), Some(Job::Read(mine.clone())));
+    drop(second);
+    assert_eq!(desk.hurried(), 0);
+    desk.note(mine).unwrap();
+    assert_eq!(desk.take(), None);
+    tokio::time::advance(TOGETHER).await;
+    assert!(matches!(desk.take(), Some(Job::Read(pages)) if pages.len() == 4));
+}
+
 #[tokio::test]
 async fn more_changes_than_anybody_remembers_are_a_comparison() {
     let desk = desk();

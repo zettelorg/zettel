@@ -4,10 +4,14 @@ use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, BodyPoint, ChangeKey, PageVersion, WIRE_LIMITS};
+use zettel_api::{
+    ApiErrorCode, BodyPoint, ChangeKey, IndexState, PageVersion, SearchResponse, WIRE_LIMITS,
+};
 use zettel_test_support::fixtures::{Tree, paragraph};
+use zettel_test_support::until;
 
 use super::support::{Stage, append, exchange, refused, replace, version_of};
+use crate::tenancy::{send, uri};
 
 fn lines(texts: &[&str]) -> Value {
     json!(texts.iter().map(|text| paragraph(text)).collect::<Vec<_>>())
@@ -31,6 +35,37 @@ async fn what_is_added_is_one_entry_and_there_when_the_answer_comes() -> Result<
         "SELECT author_id::text FROM page_doc_update WHERE page_id = $1::uuid ORDER BY seq DESC";
     let authors = stage.db.texts(author, &[&page.0.to_string()]).await?;
     assert_eq!(authors[0], Some(stage.member().id.0.to_string()));
+    stage.close().await
+}
+
+/// The text goes a longer way into search than a title: it is saved, stored for search, and read into the index.
+#[tokio::test]
+async fn whoever_writes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is_missing()
+-> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    for word in ["marigold", "zinnia", "lighthouse"] {
+        stage.write(page, append(word)).await?.json::<Value>()?;
+        let search = json!({ "text": word, "filters": [], "sort": "best" });
+        until("the word is found", async || {
+            let at = uri(&stage.world.a, "/search");
+            let answer = send(
+                &stage.app,
+                stage.member(),
+                Method::POST,
+                &at,
+                search.clone(),
+            );
+            let answer: SearchResponse = answer.await?.json()?;
+            let is_there = answer.hits.iter().any(|hit| hit.page.id == page);
+            assert!(
+                is_there || answer.index == IndexState::Building,
+                "{answer:?}"
+            );
+            Ok(is_there)
+        })
+        .await?;
+    }
     stage.close().await
 }
 

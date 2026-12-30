@@ -11,6 +11,7 @@ mod listen;
 mod look;
 mod marks;
 mod opening;
+mod own;
 mod place;
 mod room;
 mod service;
@@ -83,9 +84,11 @@ pub(crate) async fn search_pages(
     place: Place,
     Body(search): Body<SearchRequest>,
 ) -> Result<Json<SearchResponse>, AppError> {
+    // It keeps its place meanwhile: nothing else says how many may wait there at the same time.
+    let own = own::wait(state.search(), &scope).await?;
     // Searches have a line of their own. Somebody whose searches take long can still open a page.
     place.give_back();
-    Ok(Json(flow::search(&state, &scope, search).await?))
+    Ok(Json(flow::search(&state, &scope, search, own).await?))
 }
 
 /// Shows the state of the search index of the workspace.

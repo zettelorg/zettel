@@ -234,8 +234,9 @@ impl Keeper {
             }
         }
         let workspace = self.desk.workspace;
-        self.shared.db.have_compared(workspace, unread, since);
+        // First whoever can read a missing page is told. Nobody waits any more for their own ones after the other.
         self.tell_standing();
+        self.shared.db.have_compared(workspace, unread, since);
         self.desk.tell();
         read
     }
