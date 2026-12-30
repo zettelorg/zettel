@@ -90,7 +90,8 @@ pub struct MovedPage {
     pub state: PageState,
     pub created_by: Option<Person>,
     pub created_at: Timestamp,
-    /// Who reads the page now and who did before. Only there if the page takes its access from another place now.
+    /// Who reads the page now and who did before. Only there if the page takes its access from another place now. It
+    /// says nothing about pages below that have lists of their own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

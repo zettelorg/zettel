@@ -10,6 +10,7 @@ import type { Timestamp } from "./Timestamp";
  */
 export type MovedPage = { node: PageNode, state: PageState, created_by: Person | null, created_at: Timestamp, 
 /**
- * Who reads the page now and who did before. Only there if the page takes its access from another place now.
+ * Who reads the page now and who did before. Only there if the page takes its access from another place now. It
+ * says nothing about pages below that have lists of their own.
  */
 readers?: ReadersChange, };

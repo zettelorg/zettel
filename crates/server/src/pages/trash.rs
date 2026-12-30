@@ -121,7 +121,8 @@ pub(crate) async fn trash_several_pages(
 /// `into`: to the end of another page or space, by the rules of a move, `access_would_change`
 /// included. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
 /// `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
-/// If other people read it afterwards, the answer says who has come and who has gone (`readers`).
+/// `readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access
+/// from another place now, and says nothing about pages below that have lists of their own.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/restore",
