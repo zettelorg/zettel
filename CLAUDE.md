@@ -199,6 +199,10 @@ mise, run `mise x -- lefthook install` once.
   a server, or a `zettel migrate` at work. Which migrations a database has is asked in one place (`tables_of`).
 - SQL goes in `crates/db`, with a test in the one test binary `crates/db/tests/db/`. A test in a
   crate without `sqlx` uses `TestDb::run` and `TestDb::texts`.
+- Every statement for a reader or a visitor (`as_reader` and the like) is asked in `crates/db/tests/db/plans/` as well (`asked.rs`, or `parts.rs`
+  for a list in parts), which fails for one that is not: a server has one plan for all values of a statement, and that must not read far more. A list
+  in parts begins at a value (`part::after`, `part::before`), never at `$n IS NULL OR …`. `readable_cte!(among …)` names every access list that its
+  statement asks about, or a page is missing without a word: the same test compares it with all lists.
 - `crates/db/tests/catalog.rs` checks the schema itself: a new table has to be listed there by kind,
   and a tenant table needs `workspace_id` in its keys. A foreign key needs an index that finds its rows, for all
   of them and not only for those that are not deleted (`catalog/found_by_key.rs`). A constraint that a client can violate goes in

@@ -57,7 +57,11 @@ async fn compare(
         }
         let Some(access) = access else { continue };
         // Where it is, what is above it and what they may do there are all in this.
-        assert_eq!(Some(&db.page(&access).await?.node), node, "{who:?}");
+        let read = db.page(&access).await?;
+        assert_eq!(Some(&read.node), node, "{who:?}");
+        // Each step of the way has a list, and this asks about all lists there are.
+        let facts = db.page_facts(&access).await?;
+        assert_eq!(read.path, facts.way.path, "{who:?}");
         assert_eq!(Some(access.placement()), node.map(|node| node.placement));
         assert_eq!(access.space_id(), node.and_then(|node| node.space_id));
     }

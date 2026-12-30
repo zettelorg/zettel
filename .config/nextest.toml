@@ -77,6 +77,11 @@ slow-timeout = { period = "60s", terminate-after = 4 }
 filter = "package(zettel-server) and test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open)"
 slow-timeout = { period = "60s", terminate-after = 4 }
 
+# It fills a database twice, and asks everything that this crate asks for a reader: 14 seconds with a machine to itself.
+[[profile.default.overrides]]
+filter = "package(zettel-db) and test(/^plans::/)"
+slow-timeout = { period = "60s", terminate-after = 4 }
+
 # For `mise run test:rust:e2e` and `mise run test:leaks`, where ZETTEL_E2E_ROUNDS and ZETTEL_LEAK_WORLDS may make a
 # test take as long as somebody wants.
 [profile.journeys]
@@ -108,7 +113,7 @@ setup = "programs"
 
 # The overrides of the default profile hold here too, and what they allow is less than what a runner needs.
 [[profile.ci.overrides]]
-filter = "package(zettel-server) and (binary(search) or test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open))"
+filter = "(package(zettel-server) and (binary(search) or test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open))) or (package(zettel-db) and test(/^plans::/))"
 slow-timeout = { period = "60s", terminate-after = 12 }
 
 # These say that nobody has to wait while hundreds of connections are open. With other tests beside them they would

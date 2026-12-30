@@ -3,11 +3,16 @@
 use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{PageId, ParentRef, TagId, TokenScope};
+use uuid::Uuid;
+use zettel_api::{
+    AccessLevel, Block, BlockContent, Grantee, Inline, Mark, PageId, ParentRef, TagId, TokenScope,
+};
 use zettel_db::body::{Started, start};
 use zettel_db::{Db, Principal, Scope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{AssistantWorld, PageWorld, PublicWorld, Tags, Tree, World};
+use zettel_test_support::fixtures::{
+    AssistantWorld, Bodies, Fixture, PageWorld, PublicWorld, Tags, Tree, World,
+};
 
 use crate::support::{principal, program, scope, session_hash};
 
@@ -22,11 +27,60 @@ const HERE: &str =
 const NO_ROOM: &str = "UPDATE pages SET position = 'h' || repeat('0', 62) || CASE WHEN id = $1::uuid THEN '1' ELSE '2' END
                         WHERE id IN ($1::uuid, $2::uuid)";
 
+/// Pages below each other, each with an access list of its own and with other readers, so that whoever can read the last
+/// one may know some of the pages above it and not the others. No list says anything about the one above or below it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Nest {
+    /// It has the list of the page that it is in.
+    pub(super) last: PageId,
+    /// The page that `last` is in.
+    pub(super) inside: PageId,
+}
+
+impl Nest {
+    async fn new(tree: Tree<'_>, top: ParentRef, a: &Fixture) -> Result<Self> {
+        let (owner, admin, member, guest) = (&a.owner, &a.admin, &a.member, &a.guest);
+        let mut parent = top;
+        let mut inside = None;
+        for readers in [
+            [Some(member), None, Some(owner)],
+            [Some(owner), Some(admin), None],
+            [Some(guest), Some(member), None],
+            [Some(owner), Some(guest), Some(member)],
+        ] {
+            let page = tree.page(parent, "Nest").await?;
+            let list = tree.restrict(page).await?;
+            for reader in readers.into_iter().flatten() {
+                let reader = Grantee::User { user_id: reader.id };
+                tree.grant(list, reader, AccessLevel::Full).await?;
+            }
+            parent = below(page);
+            inside = Some(page);
+        }
+        let last = tree.page(parent, "Egg").await?;
+        for reader in [guest, member] {
+            let list = tree
+                .restrict(tree.page(below(last), "Shell").await?)
+                .await?;
+            let reader = Grantee::User { user_id: reader.id };
+            tree.grant(list, reader, AccessLevel::Edit).await?;
+        }
+        Ok(Self {
+            last,
+            inside: inside.context("there are some")?,
+        })
+    }
+}
+
+/// On the page `inside` of the public link, with a preview.
+pub(super) const LINK: &str = "https://example.org/";
+
 pub(super) struct Filled {
     pub(super) test_db: TestDb,
     pub(super) world: World,
     pub(super) pages: PageWorld,
     pub(super) public: PublicWorld,
+    pub(super) nest: Nest,
     /// It is the server, and may write what is on pages. What is asked is asked by another handle.
     pub(super) server: Started,
     /// The pages of the script, by their number there.
@@ -71,6 +125,17 @@ impl Filled {
             tree.page(pages.team.top(), "Low").await?,
             tree.page(pages.team.top(), "High").await?,
         ];
+        let bodies = Bodies::new(&test_db, a).await?;
+        let text = vec![Inline::Text {
+            text: LINK.to_owned(),
+            marks: vec![Mark::Link {
+                href: LINK.to_owned().try_into()?,
+            }],
+        }];
+        let card = Block::new(BlockContent::LinkPreview { text });
+        bodies.write(public.inside, &[card]).await?;
+        bodies.preview(public.inside, LINK).await?;
+        let nest = Nest::new(tree, pages.team.top(), a).await?;
         test_db
             .run(NO_ROOM, &[&low.0.to_string(), &high.0.to_string()])
             .await?;
@@ -92,6 +157,7 @@ impl Filled {
             world,
             pages,
             public,
+            nest,
         };
         filled.sheets.insert("low".to_owned(), low);
         filled.test_db.run("VACUUM ANALYZE", &[]).await?;
@@ -125,6 +191,13 @@ impl Filled {
             .get(&n.to_string())
             .copied()
             .context("no such tag")
+    }
+
+    /// The one that `sql` finds for a value, if there is one.
+    pub(super) async fn id(&self, sql: &'static str, value: &str) -> Result<Option<Uuid>> {
+        let found = self.test_db.texts(sql, &[value]).await?;
+        let found = found.into_iter().flatten().next();
+        Ok(found.map(|id| id.parse()).transpose()?)
     }
 
     /// Everybody who reads: by each role, by a token for one space, and the assistant.
@@ -167,7 +240,7 @@ pub(super) fn below(page_id: PageId) -> ParentRef {
 async fn numbered<Id>(
     test_db: &TestDb,
     sql: &'static str,
-    id: impl Fn(uuid::Uuid) -> Id,
+    id: impl Fn(Uuid) -> Id,
 ) -> Result<HashMap<String, Id>> {
     let lines = test_db.texts(sql, &[]).await?.into_iter().flatten();
     let line = |line: String| {

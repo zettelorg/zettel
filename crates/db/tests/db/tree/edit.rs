@@ -237,9 +237,8 @@ async fn who_edited_a_page_is_stored_with_the_edit() -> Result<()> {
         let lines = stage.test_db.texts(WRITTEN, &[title]).await?;
         anyhow::Ok(lines.into_iter().flatten().collect::<Vec<_>>())
     };
-    let last = PageOrder::Last;
     let page = stage
-        .create(&program, pages.team.top(), last, "Soup")
+        .create(&program, NewPlace::last_in(pages.team.top()), "Soup")
         .await?;
     let page = page.node.id;
     assert_eq!(written("Soup").await?, [by_program.as_str()]);
@@ -253,7 +252,7 @@ async fn who_edited_a_page_is_stored_with_the_edit() -> Result<()> {
 
     // A copy is by whoever made it, with the pages below it.
     stage
-        .create(&program, below(page), last, "Dumplings")
+        .create(&program, NewPlace::last_in(below(page)), "Dumplings")
         .await?;
     copy_pages(db, member, page, SubpageCopy::All).await?;
     let mut both = written("Dumplings").await?;

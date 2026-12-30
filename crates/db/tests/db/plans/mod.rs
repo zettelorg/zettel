@@ -6,10 +6,16 @@
 //! A server has only the second kind (`PLANNER`): that spares the planning, and nothing changes after a few times. If a
 //! statement fails here, begin with the rows that it is about, and look the rest up one by one: a `LATERAL` with
 //! `OFFSET 0` keeps Postgres to that, and `has_level!` asks about a list without a join.
+//!
+//! **A new statement for a reader is asked in `asked.rs`,** or in `parts.rs` if its list comes in parts. If it names the
+//! access lists that it asks about, `forms.rs` finds the one that is missing, as long as somebody asks for a page where that
+//! list counts: `Nest` in `filled.rs` has one with other readers on each step of the way.
 
 mod asked;
 mod filled;
+mod forms;
 mod heard;
+mod parts;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,6 +25,7 @@ use anyhow::{Context as _, Result, ensure};
 use zettel_db::{Db, DbError};
 
 use self::filled::Filled;
+use self::forms::Forms;
 use self::heard::{Heard, Plans, Told, telling};
 use crate::doors::sources;
 
@@ -70,6 +77,8 @@ struct Round {
     db: Db,
     heard: Heard,
     work: BTreeMap<Asked, Work>,
+    /// Once is enough: what kind of plan Postgres has changes no row.
+    forms: Option<Forms>,
 }
 
 impl Round {
@@ -88,6 +97,10 @@ impl Round {
         for told in self.heard.statements()? {
             let asked = (who.to_owned(), what.to_owned(), told.sql.clone());
             self.work.entry(asked).or_default().add(&told);
+            if let Some(forms) = &mut self.forms {
+                let compared = forms.compare(&told).await;
+                compared.with_context(|| format!("{who}: {what}"))?;
+            }
         }
         match answer {
             Ok(answer) => Ok(Some(answer)),
@@ -103,6 +116,7 @@ async fn everything(plans: Plans) -> Result<(BTreeMap<Asked, Work>, BTreeSet<Str
         db: telling(&filled.test_db, plans).await?,
         heard: Heard::default(),
         work: BTreeMap::new(),
+        forms: (plans == Plans::ForAllValues).then(|| Forms::new(filled.test_db.pool().clone())),
     };
     let listening = tracing::subscriber::set_default(round.heard.clone());
     let readers = filled.readers(&round.db).await?;
@@ -110,6 +124,7 @@ async fn everything(plans: Plans) -> Result<(BTreeMap<Asked, Work>, BTreeSet<Str
         asked::reads(&mut round, &filled, (*who, scope)).await?;
     }
     asked::visits(&mut round, &filled).await?;
+    parts::of_the_server(&mut round, &filled).await?;
     let callers: Vec<_> = readers
         .iter()
         .map(|(_, caller, _)| caller.clone())
@@ -124,6 +139,9 @@ async fn everything(plans: Plans) -> Result<(BTreeMap<Asked, Work>, BTreeSet<Str
     }
     asked::shares(&mut round, &filled, owner).await?;
     asked::imports(&mut round, &filled, owner).await?;
+    if let Some(forms) = &round.forms {
+        forms.prove_something()?;
+    }
     drop(listening);
     round.db.close().await;
     filled.end().await?;
@@ -171,8 +189,9 @@ async fn no_statement_is_far_more_work_with_one_plan_for_all_values() -> Result<
     let not_asked: Vec<_> = places()?.difference(&asked).cloned().collect();
     assert!(
         not_asked.is_empty(),
-        "nothing here asks this: {not_asked:#?}"
+        "no test asks for these. Have each asked for in crates/db/tests/db/plans/asked.rs: {not_asked:#?}"
     );
+    parts::are_no_more_work(&for_all)?;
 
     let mut bad = Vec::new();
     for (step, by_value) in &by_value {

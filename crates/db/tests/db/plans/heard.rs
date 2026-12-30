@@ -54,6 +54,8 @@ pub(super) async fn telling(test_db: &TestDb, plans: Plans) -> Result<Db> {
 #[derive(Debug, Clone)]
 pub(super) struct Told {
     pub(super) sql: String,
+    /// Each as Postgres would read it in a statement, quoted.
+    pub(super) values: Vec<String>,
     /// In its answer.
     pub(super) rows: f64,
     /// That its steps have looked at.
@@ -73,11 +75,23 @@ impl Told {
         let number = |name: &str| plan[name].as_f64().context("a number is missing");
         Ok(Some(Self {
             sql: told["Query Text"].as_str().context("no text")?.to_owned(),
+            values: values(told["Query Parameters"].as_str().unwrap_or_default()),
             rows: number("Actual Rows")?,
             looked_at: looked_at(plan),
             blocks: number("Shared Hit Blocks")? + number("Shared Read Blocks")?,
         }))
     }
+}
+
+/// Of `$1 = '…', $2 = NULL`, where a quote in a value is there twice.
+fn values(list: &str) -> Vec<String> {
+    let mut is_quoted = false;
+    let one_by_one = list.split(|c| {
+        is_quoted ^= c == '\'';
+        c == ',' && !is_quoted
+    });
+    let values = one_by_one.filter_map(|one| one.split_once(" = "));
+    values.map(|(_, value)| value.to_owned()).collect()
 }
 
 #[derive(Debug, Default)]

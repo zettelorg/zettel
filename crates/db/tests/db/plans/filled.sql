@@ -100,3 +100,16 @@ INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_
 SELECT h.workspace, b.id, h.team, up.id, 'h1' || lpad(b.n::text, 7, '0'), h.team_list, 'Bin ' || b.n, now() - b.n * interval '1 minute',
        coalesce(up.id, b.id), h.member
   FROM here h, bin b LEFT JOIN bin up ON up.n = (b.n - 1) / 40 * 40 + 1 AND b.n % 40 <> 1;
+
+-- The document of each page, and the marks of a few threads that are gone, which the server takes off by itself.
+INSERT INTO page_doc (workspace_id, page_id, snapshot_seq, schema_version) SELECT h.workspace, s.id, 1, 1 FROM here h, sheet s
+ON CONFLICT DO NOTHING;
+INSERT INTO comment_marks_left (workspace_id, page_id, thread_id, deleted_by)
+SELECT h.workspace, s.id, uuidv7(), h.owner FROM here h, sheet s WHERE s.n <= 300;
+
+-- The rows of a statement that a test has put together, each as text.
+CREATE FUNCTION answer(statement text) RETURNS SETOF text LANGUAGE plpgsql SET jit = off AS $$
+DECLARE line record;
+BEGIN
+  FOR line IN EXECUTE statement LOOP RETURN NEXT line::text; END LOOP;
+END $$;

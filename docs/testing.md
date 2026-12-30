@@ -148,8 +148,9 @@ ZETTEL_MEMORY_SECONDS=300 mise run test:memory
 Plain `cargo test` does not run setup scripts, so these tests fail there with a message that says so.
 
 **Another Postgres.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long as the ports that it publishes can be reached on that host.
-Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for somebody who may make databases there, such as
-`postgres://postgres:postgres@postgres:5432/postgres`. No container is started then, and only the template is made anew. Two runs
+Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for a superuser, such as
+`postgres://postgres:postgres@postgres:5432/postgres`: the tests make databases there, and one has Postgres tell how it does each statement, which
+it does for nobody else. No container is started then, and only the template is made anew. Two runs
 must not share one such server at the same time.
 
 If a container is ever left behind, because the machine crashed or its watcher was killed, this removes it:
@@ -157,6 +158,15 @@ If a container is ever left behind, because the machine crashed or its watcher w
 ```sh
 docker rm -f $(docker ps -aq --filter label=zettel.test-support=nextest-postgres)
 ```
+
+**A new statement for a reader.** Whatever `crates/db` asks with `as_reader`, `as_person`, `as_assistant_of` or `as_visitor` is also asked in
+`crates/db/tests/db/plans/asked.rs`, or in `parts.rs` beside it if the answer comes in parts. The test there has a workspace with 9,000 pages, and
+fails for a line of the sources that it never comes by. It compares three things:
+
+- **The work** with a plan for the values of a statement and with the one plan for all values that a server uses. The second must not be far more.
+- **A later part** of a list with the first one. It must not be more work.
+- **The rows** of a statement that names the access lists that it asks about (`readable_cte!(among …)`) with those that it gives when it asks about all
+  of them. They differ if a list is not named, and then somebody would miss a page that they can read. For this, ask for a page where that list counts.
 
 ## A backup
 

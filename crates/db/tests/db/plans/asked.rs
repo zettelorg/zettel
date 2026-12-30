@@ -5,17 +5,17 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AiQuestion, ChangeKey, CommentBody, GrantChange, Grantee,
-    ImportId, InviteToken, MovePage, NewAiConversation, NewPage, NewSpace, NewThread,
-    NotificationState, PageEdit, PageOrder, PageTitle, ParentRef, PublicLinkSecret, RestrictKeep,
-    SetGrant, SpaceName, StartImport, SubpageCopy, ThreadState, ThreadTarget, UnlinkedChoice,
+    ImportId, InviteToken, NewAiConversation, NewPlace, NewSpace, NewThread, NotificationState,
+    PageDraft, PageEdit, PageMove, PageOrder, PageTitle, PublicLinkSecret, RestrictKeep, SetGrant,
+    SpaceName, StartImport, SubpageCopy, ThreadState, ThreadTarget, UnlinkedChoice,
 };
 use zettel_db::assistant::{AskedTurn, GoOn};
 use zettel_db::search::PageFilters;
 use zettel_db::{NamedChange, PageIds, Principal, Scope, SecretHash, Visit};
 use zettel_test_support::fixtures::{Imports, words};
 
-use super::Round;
-use super::filled::{Filled, below};
+use super::filled::{Filled, LINK, below};
+use super::{Round, parts};
 use crate::support::{principal, session};
 
 /// What somebody reads. Whatever they may not see is asked all the same: that it is refused has its price as well.
@@ -30,18 +30,6 @@ pub(super) async fn reads(
         .ask((who, "their lists"), db.readable_lists(scope))
         .await?;
     round.ask((who, "the spaces"), db.spaces(scope)).await?;
-    round
-        .ask((who, "the tree"), db.tree_page(scope, None))
-        .await?;
-    round
-        .ask(
-            (who, "more of the tree"),
-            db.tree_page(scope, Some(filled.sheet(4000)?)),
-        )
-        .await?;
-    round
-        .ask((who, "every page"), db.every_page(scope, None))
-        .await?;
     let some = PageIds::try_from(filled.sheets((1..100).map(|n| n * 83))?)?;
     round
         .ask((who, "pages by id"), db.pages_by_id(scope, &some))
@@ -60,7 +48,6 @@ pub(super) async fn reads(
         .await?;
     round.ask((who, "favourites"), db.favorites(scope)).await?;
     round.ask((who, "recent pages"), db.recent(scope)).await?;
-    round.ask((who, "the trash"), db.trash(scope, None)).await?;
     let known = round
         .ask((who, "tags"), db.tags(scope))
         .await?
@@ -75,9 +62,6 @@ pub(super) async fn reads(
                 .await?;
         }
     }
-    round
-        .ask((who, "the inbox"), db.notifications(scope, None, None))
-        .await?;
     round.ask((who, "what is unread"), db.unread(scope)).await?;
     round.ask((who, "the log"), db.audit(scope, None)).await?;
     round
@@ -139,10 +123,12 @@ pub(super) async fn reads(
         filled.sheet(5005)?,
         filled.sheet(7010)?,
         filled.pages.extended,
+        filled.nest.last,
+        filled.nest.inside,
     ] {
         page_of(round, (who, scope), page).await?;
     }
-    Ok(())
+    parts::of_everything(round, filled, (who, scope)).await
 }
 
 async fn page_of(
@@ -168,6 +154,9 @@ async fn page_of(
         return Ok(());
     };
     round.ask((who, "a page"), db.page(&access)).await?;
+    round
+        .ask((who, "what is beside its text"), db.page_facts(&access))
+        .await?;
     round
         .ask((who, "its tags"), db.tags_on_page(&access))
         .await?;
@@ -220,20 +209,19 @@ pub(super) async fn visits(round: &mut Round, filled: &Filled) -> Result<()> {
             db.visited_file(&visitor, open, filled.public.picture),
         )
         .await?;
-    let links = BTreeSet::from(["https://example.org/".to_owned().try_into()?]);
+    let links = BTreeSet::from([LINK.to_owned().try_into()?]);
     round
         .ask(
             (who, "previews"),
-            db.visited_previews(&visitor, open, &links),
+            db.visited_previews(&visitor, filled.public.inside, &links),
         )
         .await?;
     Ok(())
 }
 
-fn new_page(parent: ParentRef, order: PageOrder) -> Result<NewPage> {
-    Ok(NewPage {
-        parent,
-        order,
+fn new_page(place: NewPlace) -> Result<PageDraft> {
+    Ok(PageDraft {
+        place,
         title: PageTitle::try_from("Soup".to_owned())?,
         icon: None,
         markdown: None,
@@ -248,23 +236,18 @@ pub(super) async fn changes(
 ) -> Result<()> {
     let db = round.db().clone();
     let (team, popular) = (filled.pages.team, filled.sheet(7)?);
-    let beside = PageOrder::After {
-        page_id: filled.sheet(150)?,
-    };
-    let crowded = PageOrder::After {
-        page_id: filled.crowded()?,
-    };
+    let beside = NewPlace::after(filled.sheet(150)?);
     let mut made = None;
-    for (what, parent, order) in [
-        ("a page at the end", team.top(), PageOrder::Last),
-        ("a page at the beginning", team.top(), PageOrder::First),
-        ("a page beside another", team.top(), beside),
-        ("a page below another", below(popular), PageOrder::Last),
-        ("a page without room", team.top(), crowded),
+    for (what, place) in [
+        ("a page at the end", NewPlace::last_in(team.top())),
+        ("a page at the beginning", NewPlace::first_in(team.top())),
+        ("a page beside another", beside),
+        ("a page below another", NewPlace::last_in(below(popular))),
+        ("a page without room", NewPlace::after(filled.crowded()?)),
     ] {
-        let new = new_page(parent, order)?;
+        let new = new_page(place)?;
         round
-            .ask((who, "may make a page"), db.may_create_in(scope, parent))
+            .ask((who, "may make a page"), db.may_create_in(scope, place))
             .await?;
         made = round
             .ask((who, what), db.create_page(scope, &new))
@@ -296,8 +279,28 @@ pub(super) async fn changes(
         target: ThreadTarget::Page,
         text: text.clone(),
     };
-    round
+    let thread = round
         .ask((who, "a thread"), db.create_thread(scope, popular, &thread))
+        .await?;
+    let thread = (popular, thread.context("they may comment")?.id);
+    let said = round
+        .ask((who, "a comment"), db.add_comment(scope, thread, &text))
+        .await?;
+    let said = said.context("they may comment")?.id;
+    round
+        .ask(
+            (who, "another comment"),
+            db.change_comment(scope, (thread.0, thread.1, said), &text),
+        )
+        .await?;
+    round
+        .ask((who, "a whole thread"), db.thread(scope, thread, None))
+        .await?;
+    round
+        .ask(
+            (who, "the rest of a thread"),
+            db.thread(scope, thread, Some(said)),
+        )
         .await?;
     round
         .ask(
@@ -321,9 +324,8 @@ pub(super) async fn changes(
         ("a move to another space", filled.pages.empty.top()),
         ("a move back", team.top()),
     ] {
-        let to = MovePage {
-            parent,
-            order: PageOrder::Last,
+        let to = PageMove {
+            place: NewPlace::last_in(parent),
             access_change: AccessChangeConsent::Accept,
         };
         round
@@ -372,7 +374,7 @@ pub(super) async fn shares(round: &mut Round, filled: &Filled, scope: &Scope) ->
     let change = NamedChange::new(ChangeKey::generate(), "POST", "/api/somewhere", b"{}");
     let named = caller.naming(Some(change));
     let again = db.enter(&named, scope.workspace_id()).await?;
-    let new = new_page(filled.pages.team.top(), PageOrder::Last)?;
+    let new = new_page(NewPlace::last_in(filled.pages.team.top()))?;
     round
         .ask((who, "a change with a name"), db.create_page(&again, &new))
         .await?;
@@ -472,6 +474,7 @@ pub(super) async fn imports(round: &mut Round, filled: &Filled, owner: &Scope) -
     round
         .ask((who, "those that wait"), db.imports(owner))
         .await?;
+    parts::of_an_import(round, owner, import).await?;
     round
         .ask(
             (who, "its beginning"),
