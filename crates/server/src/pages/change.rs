@@ -94,7 +94,7 @@ pub(crate) async fn change_page(
 /// takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
 /// nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
 /// `would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
-/// parent is in the trash. `too_many_pages`: more pages would get other readers than one move changes.
+/// parent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/move",
