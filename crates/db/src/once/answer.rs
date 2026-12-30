@@ -70,17 +70,7 @@ impl Db {
         let Some(change) = caller.change() else {
             return Ok(None);
         };
-        self.places.is_over(change)?;
-        let NamedChange { key, request } = change;
-        let row: Option<DoneRow> = sqlx::query_as(
-            "SELECT made_kind, made_id, made_in, made_count FROM done_changes
-              WHERE user_id = $1 AND key_sha256 = $2 AND request_sha256 = $3",
-        )
-        .bind(caller.user_id().0)
-        .bind(key.as_slice())
-        .bind(request.as_slice())
-        .fetch_optional(&self.pool)
-        .await?;
+        let row = self.done_row(caller.user_id(), change).await?;
         let Some(row) = row else { return Ok(None) };
         let made = match row.made() {
             Some((made, workspace)) if self.can_see(caller, made, workspace).await? => Some(made),
@@ -111,6 +101,33 @@ impl Db {
         .fetch_one(&self.pool)
         .await?;
         Ok(is_done.then_some(DoneAlready { made: None }))
+    }
+
+    async fn done_row(
+        &self,
+        user: UserId,
+        change: NamedChange,
+    ) -> Result<Option<DoneRow>, DbError> {
+        self.places.is_over(change)?;
+        let NamedChange { key, request } = change;
+        let row = sqlx::query_as(
+            "SELECT made_kind, made_id, made_in, made_count FROM done_changes
+              WHERE user_id = $1 AND key_sha256 = $2 AND request_sha256 = $3",
+        );
+        let row = row.bind(user.0);
+        let row = row.bind(key.as_slice()).bind(request.as_slice());
+        Ok(row.fetch_optional(&self.pool).await?)
+    }
+
+    /// What was made under this name, whether or not it is still there: for a step before a change
+    /// ([`NamedChange::step`]), whose request goes on with it.
+    pub(crate) async fn made_by(
+        &self,
+        user: UserId,
+        step: NamedChange,
+    ) -> Result<Option<Made>, DbError> {
+        let row = self.done_row(user, step).await?;
+        Ok(row.and_then(DoneRow::made).map(|(made, _)| made))
     }
 
     async fn can_see(

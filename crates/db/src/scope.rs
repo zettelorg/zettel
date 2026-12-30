@@ -261,6 +261,11 @@ impl Scope {
         self.change
     }
 
+    /// The same caller with this name for what they do.
+    pub(crate) fn naming(self, change: Option<NamedChange>) -> Self {
+        Self { change, ..self }
+    }
+
     /// The same caller, for a transaction that is not the change that they ask for but comes before it: it
     /// takes room, for example. The change may still fail, so this must neither store its name nor say in the line
     /// about it that it was done.
