@@ -98,6 +98,8 @@ async fn changes_with_a_yes(way: Way) -> Result<()> {
         .await?;
     assert!(owner.titles().await?.contains(&"Money".to_owned()));
 
+    write_and_attach(&desk, budget).await?;
+
     // Sharing has a line of its own.
     let share = json!({
         "page_id": stage.pages.restricted,
@@ -122,6 +124,39 @@ async fn changes_with_a_yes(way: Way) -> Result<()> {
     waiting.next().await?;
     assert!(guest.titles().await?.contains(&"Salaries".to_owned()));
     stage.end().await
+}
+
+/// A page with its text, and a file on it, each in one call once the line is known. Also by way of `ztl mcp`, which passes
+/// on whatever length a message has.
+async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
+    let text = format!(
+        "# Costs\n\n{}\n",
+        "A line about money. ".repeat(500).trim_end()
+    );
+    let parent = json!({ "in": "page", "page_id": below });
+    let page = json!({ "parent": parent, "title": "Costs", "markdown": text });
+    let made = desk.assistant.call_with_a_yes("create_page", page).await?;
+    let Told::Done(made) = made else {
+        anyhow::bail!("{made:?}");
+    };
+    let page = &made["node"]["id"];
+    let read = desk.call("read_page", json!({ "page_id": page })).await?;
+    assert!(
+        matches!(&read, Told::Done(read) if read["markdown"] == text),
+        "{read:?}"
+    );
+    // `hellohellohello`, many times. The line is that of the answer about the page.
+    let file = "aGVsbG9oZWxsb2hlbGxv".repeat(6_000);
+    let upload = json!({
+        "page_id": page, "name": "hello.txt", "content": file, "destination": made["destination"],
+    });
+    let stored = desk.call("upload_file", upload).await?;
+    let size = 15 * 6_000;
+    assert!(
+        matches!(&stored, Told::Done(file) if file["size_bytes"] == size),
+        "{stored:?}"
+    );
+    Ok(())
 }
 
 /// What somebody is told afterwards about one of their tokens, newest first.

@@ -10,14 +10,21 @@ function server(origin: string): ServerAddress {
 }
 
 const SERVER = server("https://notes.example.org");
-const page = { address: "https://notes.example.org/w/family", topFrame: true };
-const frame = { address: "https://notes.example.org/sandbox/still", topFrame: false };
-const stranger = { address: "https://example.com/", topFrame: true };
+const page = { address: "https://notes.example.org/w/family", topFrame: true, onServer: true };
+const frame = { ...page, address: "https://notes.example.org/sandbox/still", topFrame: false };
+const stranger = { ...page, address: "https://example.com/" };
+const nobody = { address: null, topFrame: false, onServer: true };
 
 describe("what a page may ask the browser for", () => {
-  it("is the whole screen, for anybody", () => {
-    for (const asking of [page, frame, stranger, { address: null, topFrame: false }]) {
+  it("is the whole screen, for anybody in a window that shows its server", () => {
+    for (const asking of [page, frame, stranger, nobody]) {
       expect(allowed("fullscreen", asking, SERVER)).toBe(true);
+    }
+  });
+
+  it("is not the whole screen while the window is at another place, where its title says whose page it is", () => {
+    for (const asking of [page, frame, stranger, nobody]) {
+      expect(allowed("fullscreen", { ...asking, onServer: false }, SERVER)).toBe(false);
     }
   });
 
@@ -25,9 +32,7 @@ describe("what a page may ask the browser for", () => {
     expect(allowed("clipboard-sanitized-write", page, SERVER)).toBe(true);
     expect(allowed("clipboard-sanitized-write", frame, SERVER)).toBe(false);
     expect(allowed("clipboard-sanitized-write", stranger, SERVER)).toBe(false);
-    expect(allowed("clipboard-sanitized-write", { address: null, topFrame: true }, SERVER)).toBe(
-      false,
-    );
+    expect(allowed("clipboard-sanitized-write", { ...page, address: null }, SERVER)).toBe(false);
   });
 
   // The names that Electron has today. One that it adds later is refused like these, by the same line.

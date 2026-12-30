@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
     AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, PageId, PageState, ParentRef,
-    Placement, RestorePage, RestorePlace, TrashedPage,
+    Placement, RestorePage, RestorePlace, TrashPages, TrashedPage,
 };
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -65,6 +65,66 @@ async fn everything_below_goes_along_and_its_readers_are_told() -> Result<()> {
     assert_eq!(line(&stage, &stage.member, pages.child).await?, None);
     let again = db.trash_page(&stage.member, pages.child).await;
     assert_eq!(refused_as(again), Some(ApiErrorCode::PageTrashed));
+    stage.close().await
+}
+
+fn together(page_ids: &[PageId]) -> TrashPages {
+    let page_ids = page_ids.to_vec();
+    TrashPages { page_ids }
+}
+
+/// One below another one goes along with it, and comes back with it. One that is named twice is one.
+#[tokio::test]
+async fn several_go_together_and_those_below_them_go_along() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, member) = (&stage.db, &stage.pages, &stage.member);
+    let mut signals = db.signals();
+    let several = together(&[pages.child, pages.diary, pages.root, pages.diary]);
+    db.trash_pages(member, &several).await?;
+    // Every reader hears of it once.
+    let told = announced(&mut signals)?;
+    let root = gone(pages.team.list, &[pages.root, pages.child]);
+    assert!(told.contains(&root), "{told:?}");
+    assert_eq!(told.len(), 4, "{told:?}");
+    for (page, is_listed) in [
+        (pages.root, true),
+        (pages.diary, true),
+        (pages.child, false),
+    ] {
+        assert!(!is_live(&stage, page).await?);
+        assert_eq!(line(&stage, member, page).await?.is_some(), is_listed);
+    }
+    db.restore_page(member, pages.root, &ORIGINAL).await?;
+    assert!(is_live(&stage, pages.child).await?);
+    assert!(!is_live(&stage, pages.diary).await?);
+    stage.close().await
+}
+
+#[tokio::test]
+async fn several_go_only_if_each_of_them_may() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages) = (&stage.db, &stage.pages);
+    let unknown = PageId::generate();
+    let several = |other| together(&[pages.child, other]);
+    let refused = db.trash_pages(&stage.member, &several(unknown)).await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::NotFound));
+    // Nobody learns that a page is there which they cannot open.
+    let ask = |page| together(&[page]);
+    let hidden = refusal(db.trash_pages(&stage.guest, &ask(pages.root)).await);
+    let missing = refusal(db.trash_pages(&stage.guest, &ask(unknown)).await);
+    assert!(hidden.is_some());
+    assert_eq!(hidden, missing);
+    assert!(is_live(&stage, pages.child).await?);
+    // The guest reads the one, and may not change it.
+    let refused = db
+        .trash_pages(&stage.guest, &together(&[pages.extended]))
+        .await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
+
+    db.trash_page(&stage.member, pages.diary).await?;
+    let refused = db.trash_pages(&stage.member, &several(pages.diary)).await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::PageTrashed));
+    assert!(is_live(&stage, pages.child).await?);
     stage.close().await
 }
 

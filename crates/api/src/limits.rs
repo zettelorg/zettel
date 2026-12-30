@@ -3,8 +3,9 @@
 use serde::Serialize;
 
 use crate::{
-    BlockId, CommentBody, CommentQuote, FileName, ID_ALPHABET, Indent, LinkHref, OtherName,
-    PageEdit, PublicLinkName, PublicLinkSettings, SearchRequest, SearchText, TagName,
+    BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET, Indent,
+    LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings, RowFilter,
+    RowsChange, SearchRequest, SearchText, TagName, TrashPages, ValueEdit, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -60,9 +61,28 @@ pub struct WireLimits {
     pub page_threads: usize,
     /// Characters of the words that a thread is about, as it quotes them.
     pub quote_chars: usize,
+    /// Of the name of a property, an option or a view.
+    pub property_name_chars: usize,
+    /// Properties of a workspace, not counting the columns of its databases.
+    pub workspace_properties: usize,
+    /// Options of a select. Tags, which are the options of one property, have their own number.
+    pub property_options: usize,
+    pub database_columns: usize,
+    pub database_views: usize,
+    /// Characters of a text in a cell.
+    pub cell_chars: usize,
+    /// Options, tags, people or pages in one cell.
+    pub cell_things: usize,
+    /// Tests in the filter of a view, those in groups counted.
+    pub filter_tests: usize,
+    pub view_sorts: usize,
+    /// Values that are changed at once.
+    pub row_changes: usize,
     /// How many public links one page has at most.
     pub public_links_per_page: usize,
     pub public_link_name_chars: usize,
+    /// Pages that one request puts in the trash together.
+    pub trash_pages: usize,
     /// Characters of one answer of the assistant, as its model wrote it.
     pub assistant_answer_chars: usize,
     /// Questions with their answers in one part of a conversation,
@@ -103,8 +123,19 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     thread_comments: 100,
     page_threads: 2_000,
     quote_chars: CommentQuote::MAX_CHARS,
+    property_name_chars: PropertyName::MAX_CHARS,
+    workspace_properties: 500,
+    property_options: 500,
+    database_columns: Database::MAX_COLUMNS,
+    database_views: Database::MAX_VIEWS,
+    cell_chars: CellText::MAX_CHARS,
+    cell_things: ValueEdit::MAX_IN_A_CELL,
+    filter_tests: RowFilter::MAX_TESTS,
+    view_sorts: ViewSetup::MAX_SORTS,
+    row_changes: RowsChange::MAX_CHANGES,
     public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
     public_link_name_chars: PublicLinkName::MAX_CHARS,
+    trash_pages: TrashPages::MAX_PAGES,
     assistant_answer_chars: 200_000,
     assistant_part_turns: 20,
     assistant_part_chars: 200_000,
@@ -112,7 +143,28 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
 
 #[cfg(test)]
 mod tests {
+    use utoipa::PartialSchema as _;
+
     use super::*;
+
+    /// No text in a request is longer than the request, and a program is refused one that is longer than the
+    /// document says. The attribute takes a number only.
+    #[test]
+    fn a_text_of_a_page_may_be_as_long_as_the_request_that_brings_it() {
+        let longest = |schema: &serde_json::Value| schema["maxLength"].as_u64();
+        let schema = |of| serde_json::to_value(of).unwrap();
+        let exchange = schema(crate::TextExchange::schema());
+        let write = schema(crate::WriteMarkdown::schema());
+        let most = u64::try_from(WIRE_LIMITS.body_request_bytes).unwrap();
+        assert_eq!(longest(&exchange["properties"]["new"]), Some(most));
+        assert_eq!(
+            longest(&write["oneOf"][0]["properties"]["markdown"]),
+            Some(most)
+        );
+        // The request that makes a page is one of the usual size, which the server says to be 1 MiB.
+        let new = schema(crate::NewPage::schema());
+        assert_eq!(longest(&new["properties"]["markdown"]), Some(1 << 20));
+    }
 
     #[test]
     fn the_numbers_are_the_published_ones() {
@@ -142,8 +194,19 @@ mod tests {
             "thread_comments": 100,
             "page_threads": 2_000,
             "quote_chars": 200,
+            "property_name_chars": 100,
+            "workspace_properties": 500,
+            "property_options": 500,
+            "database_columns": 100,
+            "database_views": 50,
+            "cell_chars": 2_000,
+            "cell_things": 100,
+            "filter_tests": 50,
+            "view_sorts": 3,
+            "row_changes": 100,
             "public_links_per_page": 20,
             "public_link_name_chars": 100,
+            "trash_pages": 100,
             "assistant_answer_chars": 200_000,
             "assistant_part_turns": 20,
             "assistant_part_chars": 200_000,

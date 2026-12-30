@@ -2,27 +2,23 @@ import { PATIENCE } from "@/lib/patience";
 import type { PageId, PageNode, Space } from "@/api/types";
 
 import { readTree, type TreeSource } from "./load";
-import { allOf, asError, isWorthAnotherTry, type Loading } from "./reading";
+import { allOf, asError, isWorthAnotherTry, readOver, type Loading } from "./reading";
 import { buildTree, patchTree, type Tree } from "./model";
 import { Held } from "./held";
 import { applyPending, type PendingOp } from "./pending";
 import { SpacesKept } from "./spaces-kept";
 import { Tickets, type Ticket } from "./sync";
+import { Wanted, withoutRows } from "./wanted";
 import {
   loading,
   type Retry,
   type StoreHooks,
   type TreeSnapshot,
   type TreeView,
+  type Unknown,
 } from "./tree-state";
 
 export type { Retry, StoreHooks, TreeSnapshot, TreeState, TreeView } from "./tree-state";
-
-/**
- * What to do with a page of an answer that the tree does not have: hold it back while a page is
- * being made, or show it, when it was asked for by the making itself.
- */
-type Unknown = "hold" | "show";
 
 /**
  * The pages of one workspace in this browser. Two things only ever change it: what the server
@@ -49,6 +45,7 @@ export class TreeStore {
   #failures = 0;
   #loading: Loading | null = null;
   readonly #held = new Held();
+  readonly #wanted = new Wanted();
   /** Nothing is connected: no event comes, so nothing is asked for and no answer is believed. */
   #halted = true;
   #view: TreeView | null = null;
@@ -87,9 +84,9 @@ export class TreeStore {
     };
   }
 
-  /** What the server said, without the pending changes. */
+  /** What the server said of the tree, without the pending changes and the rows that are held. */
   snapshot(): TreeSnapshot {
-    return { pages: [...this.#base.byId.values()], complete: this.#complete };
+    return { pages: withoutRows(this.#base), complete: this.#complete };
   }
 
   /** Shows a tree and spaces that were saved earlier, until the server has answered. */
@@ -163,11 +160,9 @@ export class TreeStore {
   /** The spaces changed, and nothing else: asks for them. */
   spacesChanged(): void {
     if (this.#halted) return;
-    this.#spaces.read().then(
-      (spaces) => {
-        if (spaces === null) return;
-        this.#spaces.show(spaces);
-        this.#changed();
+    this.#spaces.readAgain().then(
+      (isShown) => {
+        if (isShown) this.#changed();
       },
       (error: unknown) => {
         this.#recover(error);
@@ -179,6 +174,21 @@ export class TreeStore {
   /** These pages changed: asks for them. */
   changed(ids: readonly PageId[]): void {
     this.#refresh(ids, null);
+  }
+
+  /**
+   * A screen shows this page, so the tree holds it and the pages above it, also a row of a
+   * database, which no reading of the tree brings. They are asked for, and stay when the result
+   * is called: only what is gone for the reader leaves the tree.
+   */
+  want(id: PageId): () => void {
+    this.#ask(this.#wanted.add(id, this.#base));
+    return () => this.#wanted.drop(id);
+  }
+
+  /** Asks for pages that a screen needs and that no reading of the tree brings. */
+  #ask(ids: readonly PageId[] = this.#wanted.missing(this.#base)): void {
+    if (this.#loaded && ids.length > 0) this.#refresh(ids, null, "show");
   }
 
   /** These pages are gone for the reader, at once and without a question. */
@@ -279,15 +289,15 @@ export class TreeStore {
 
   /** The answer about `ids`: a page that is missing from it is gone for the reader. */
   #land(ticket: Ticket, ids: readonly PageId[], pages: readonly PageNode[], unknown: Unknown) {
-    const found = new Map(pages.map((page) => [page.id, page]));
+    const found = new Map(this.#wanted.sift(pages, this.#base).map((page) => [page.id, page]));
     const fresh = ids.filter((id) => ticket.fresh(id));
     const here = fresh.flatMap((id) => found.get(id) ?? []);
     const shown =
       unknown === "show" ? here : this.#held.sift(here, (id) => this.#base.byId.has(id));
-    this.#patch(
-      shown,
-      fresh.filter((id) => !found.has(id)),
-    );
+    const gone = fresh.filter((id) => !found.has(id));
+    this.#patch(shown, gone);
+    // A page that came may be below a row, which is asked for in its turn.
+    this.#ask();
   }
 
   async #load(alongside: Promise<unknown> | null): Promise<void> {
@@ -344,12 +354,9 @@ export class TreeStore {
    * was heard of while the parts were read stays as it is known now.
    */
   #swap(loading: Loading, pages: readonly PageNode[], complete: boolean): void {
-    const byId = new Map(pages.map((page) => [page.id, page]));
-    for (const id of loading.ticket.stale) {
-      const known = this.#base.byId.get(id);
-      if (known === undefined) byId.delete(id);
-      else byId.set(id, known);
-    }
+    const byId = readOver(this.#base.byId, pages, loading.ticket.stale);
+    // A row that the tree holds is in no reading of the tree: it stays, and is asked for again.
+    const rows = this.#wanted.keep(byId, this.#base);
     const gone = [...this.#base.byId.keys()].filter((id) => !byId.has(id));
     const come = this.#loaded ? [...byId.keys()].filter((id) => !this.#base.byId.has(id)) : [];
     // A page that was held back and heard of again while the parts were read is not in `byId`
@@ -364,6 +371,7 @@ export class TreeStore {
     if (come.length > 0) this.#hooks.appeared(come);
     this.#hooks.saved();
     if (loading.again !== null) this.reload(allOf(loading.again));
+    else this.#ask(rows);
   }
 
   /**

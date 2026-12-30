@@ -232,6 +232,7 @@ async fn make_a_list(stage: &Stage, owner: &Member) -> Result<()> {
         order: PageOrder::Last,
         title: typed(shipped::LIST.0)?,
         icon: None,
+        markdown: None,
     };
     let make = owner.call("create_page", &[]).body(&page);
     let made: Page = make.key(ChangeKey::generate()).get().await?;

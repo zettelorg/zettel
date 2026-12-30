@@ -50,7 +50,7 @@ async fn nobody_is_told_of_the_rest(stage: &Stage, workspaces: &[Uuid]) -> Resul
     Ok(truth)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nobody_learns_what_is_left_of_a_deleted_workspace() -> Result<()> {
     let (stage, _) = stage(300).await?;
     let (a, b) = (stage.world.a.id.0, stage.world.b.id.0);
@@ -73,7 +73,7 @@ async fn nobody_learns_what_is_left_of_a_deleted_workspace() -> Result<()> {
     stage.db.close().await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nobody_learns_what_is_left_of_deleted_pages() -> Result<()> {
     let (stage, world) = stage(1_100).await?;
     let a = stage.world.a.id.0;

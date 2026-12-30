@@ -12,6 +12,7 @@ use uuid::Uuid;
 use zettel_api::WorkspaceId;
 
 use super::store::{BlobRef, ByteRange, CHUNK_BYTES, Keys, PutError};
+use crate::write::retry;
 use crate::{Db, DbError, Refusal};
 
 const CHUNK: u64 = CHUNK_BYTES as u64;
@@ -190,43 +191,65 @@ async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Resul
 }
 
 /// Deletes a part of the chunks of these blobs, which are gone, and takes those blobs off the list of which no
-/// chunk is left. Returns how many blobs that were.
+/// chunk is left. Returns how many blobs that were. Nothing else deletes a chunk.
 ///
 /// **A blob comes off the list by the statement that sees no chunk of it, and by nothing else.** This is the one
 /// place that says so. How many rows the statement before it deleted says nothing about what is left: another
 /// clean-up may delete the same rows beside this one, and so may the statement of one that was given up, which
-/// Postgres goes on with. This one then waits for them, deletes none, and all the others are still there.
+/// Postgres goes on with. This one then waits for them, goes on behind them, and what it has not come to is still
+/// there.
 ///
 /// No chunk comes to a blob that is on the list: `insert` holds on to the blob, which is gone by then. So what
 /// the second statement sees is so for good, however many of these run, are given up or end in the middle.
+///
+/// **Each statement takes its rows in the order of their keys, and all of them before it deletes one.** So two of
+/// them never wait for each other: whichever comes second waits at the first row that both want, and has nothing
+/// by then that the first comes to. Left to itself, a `DELETE` takes rows in the order of its plan, and Postgres
+/// changes the plan of a statement that a connection has run five times.
+///
+/// Only beside something that takes these rows in another order can Postgres still end one of the two to let the
+/// other go on: the statement of a server from before there was this order, which Postgres may still run when
+/// the next server starts. The statement that is ended has done nothing then, and the part is done again.
 pub(super) async fn delete_part(db: &Db, blobs: &Keys) -> Result<u64, DbError> {
-    // From one blob to the next by the key, whatever Postgres believes about how many there are.
-    sqlx::query(
-        "WITH part AS MATERIALIZED (
-           SELECT c.workspace_id, c.blob_id, c.seq
-             FROM unnest($1::uuid[], $2::uuid[]) AS gone (workspace_id, blob_id)
-            CROSS JOIN LATERAL (
-              SELECT * FROM blob_chunks b
-               WHERE b.workspace_id = gone.workspace_id AND b.blob_id = gone.blob_id LIMIT $3) c
-            LIMIT $3
-         ) DELETE FROM blob_chunks WHERE (workspace_id, blob_id, seq) IN (SELECT * FROM part)",
-    )
-    .bind(&blobs.workspaces)
-    .bind(&blobs.ids)
-    .bind(DELETED_AT_ONCE)
-    .execute(&db.pool)
-    .await?;
-    let emptied = sqlx::query(
-        "DELETE FROM dropped_blobs d
-          WHERE (d.workspace_id, d.blob_id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
-            AND NOT EXISTS (SELECT 1 FROM blob_chunks c
-                             WHERE c.workspace_id = d.workspace_id AND c.blob_id = d.blob_id)",
-    )
-    .bind(&blobs.workspaces)
-    .bind(&blobs.ids)
-    .execute(&db.pool)
-    .await?;
-    Ok(emptied.rows_affected())
+    retry(|| async move {
+        // From one blob to the next by the key, whatever Postgres believes about how many there are. The
+        // `LIMIT` is what ends the taking, so no chunk is taken that this does not delete.
+        sqlx::query(
+            "WITH part AS MATERIALIZED (
+               SELECT c.workspace_id, c.blob_id, c.seq
+                 FROM (SELECT DISTINCT g.workspace_id, g.blob_id
+                         FROM unnest($1::uuid[], $2::uuid[]) AS g (workspace_id, blob_id)
+                        ORDER BY g.workspace_id, g.blob_id) gone
+                CROSS JOIN LATERAL (
+                  SELECT b.workspace_id, b.blob_id, b.seq FROM blob_chunks b
+                   WHERE b.workspace_id = gone.workspace_id AND b.blob_id = gone.blob_id
+                   ORDER BY b.seq LIMIT $3
+                     FOR UPDATE) c
+                LIMIT $3
+             ) DELETE FROM blob_chunks WHERE (workspace_id, blob_id, seq) IN (SELECT * FROM part)",
+        )
+        .bind(&blobs.workspaces)
+        .bind(&blobs.ids)
+        .bind(DELETED_AT_ONCE)
+        .execute(&db.pool)
+        .await?;
+        let emptied = sqlx::query(
+            "WITH emptied AS MATERIALIZED (
+               SELECT d.workspace_id, d.blob_id FROM dropped_blobs d
+                WHERE (d.workspace_id, d.blob_id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
+                  AND NOT EXISTS (SELECT 1 FROM blob_chunks c
+                                   WHERE c.workspace_id = d.workspace_id AND c.blob_id = d.blob_id)
+                ORDER BY d.workspace_id, d.blob_id
+                  FOR UPDATE OF d
+             ) DELETE FROM dropped_blobs WHERE (workspace_id, blob_id) IN (SELECT * FROM emptied)",
+        )
+        .bind(&blobs.workspaces)
+        .bind(&blobs.ids)
+        .execute(&db.pool)
+        .await?;
+        Ok(emptied.rows_affected())
+    })
+    .await
 }
 
 #[cfg(test)]

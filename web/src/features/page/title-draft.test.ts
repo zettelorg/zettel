@@ -153,6 +153,15 @@ describe("when a title is sent", () => {
     expect(run([flush()], after.state).state.title).toEqual({ status: "idle" });
   });
 
+  it("keeps the space when the tree tells of the saved title only after the answer", () => {
+    const done = run([typed("Plan B"), tick(300), saved(1, "Plan B"), typed("Plan B ", 400)]);
+    const told = run([server("Plan B")], done.state);
+    expect(told.shown).toBe("Plan B ");
+    expect(run([typed("Plan B C", 500), tick(800)], told.state).sent).toMatchObject([
+      { title: "Plan B C", expected: ["Plan B"] },
+    ]);
+  });
+
   it("sends an empty title as empty", () => {
     const { sent, shown } = run([typed(""), tick(300)]);
     expect(sent).toMatchObject([{ id: 1, title: "" }]);

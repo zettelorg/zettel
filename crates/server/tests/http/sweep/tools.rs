@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 use zettel_api::{SpaceId, TokenScope};
 use zettel_ops::{Exposure, Operation};
@@ -17,14 +19,14 @@ use zettel_test_support::{TestDb, until_equal};
 
 use super::world::{Credential, World, swapped, tenant_rows};
 use super::{Case, Promise, Sweep, promises};
-use crate::mcp::{Assistant, Told, trusted};
+use crate::mcp::{Assistant, Told, runner_of, trusted};
 use crate::support::App;
 
 /// The cases of one area. Each area is a test of its own, so that they run side by side: together they would
 /// take longer with every new route.
 type Area = fn() -> Vec<Case>;
 
-const AREAS: [Area; 15] = [
+const AREAS: [Area; 19] = [
     super::cases_tenancy::cases,
     super::cases_spaces::cases,
     super::cases_pages::cases,
@@ -39,6 +41,10 @@ const AREAS: [Area; 15] = [
     super::cases_previews::cases,
     super::cases_versions::cases,
     super::cases_comments::cases,
+    super::cases_properties::cases,
+    super::cases_rows::cases,
+    super::cases_databases::cases,
+    super::cases_many::cases,
     super::cases_inbox::cases,
 ];
 
@@ -74,9 +80,15 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
         arguments.insert(name.to_owned(), value);
     }
     let mut body = (case.body)(world);
+    // Of a route that takes bytes, these are the bytes.
+    if let Some(bytes) = body.as_str() {
+        arguments.insert("content".to_owned(), STANDARD.encode(bytes).into());
+    }
     if let Some(body) = body.as_object_mut() {
         // The tool answers this itself.
         body.remove("access_change");
+        // No program is still typing.
+        body.remove("typing");
         // A body whose fields are no arguments is one argument as a whole. A field can be called `body` too.
         let is_whole = body.keys().any(|field| properties[field].is_null());
         if is_whole {
@@ -246,8 +258,8 @@ async fn every_tool_is_a_route_or_the_twin_of_one() -> Result<()> {
     sweep.db.close().await?;
     let documented = promises.values().filter_map(|promise| promise.operation);
     let routes: BTreeSet<_> = documented.map(|operation| operation.id.as_str()).collect();
-    let mut twins = 0;
-    for tool in &all? {
+    let (all, mut twins) = (all?, 0);
+    for tool in &all {
         let name = tool["name"].as_str().context("no name")?;
         let route = name.strip_suffix(AGREEING);
         twins += usize::from(route.is_some());
@@ -255,6 +267,9 @@ async fn every_tool_is_a_route_or_the_twin_of_one() -> Result<()> {
         assert!(is_called, "a tool that no test here calls: {name}");
     }
     assert!(twins > 0, "no tool agrees to new readers");
+    // Those that the usual list lacks are tried through the tool that runs them: a client has no other way.
+    let found = all.iter().filter(|tool| runner_of(tool).is_some()).count();
+    assert!(found > 20, "{found} tools are not in the usual list");
     Ok(())
 }
 
@@ -306,8 +321,10 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     } in attempts
     {
         let assistant = Assistant::new(&sweep.app, &token);
+        // A tool that the usual list lacks is tried as a client reaches it: through the tool that runs it.
+        let arguments = arguments(sweep.case, &about, &definition)?;
         let told = assistant
-            .insist(name, arguments(sweep.case, &about, &definition)?)
+            .insist_through(runner_of(&definition), name, arguments)
             .await?;
         let expected = by_rest(sweep, &token, &about).await?;
         ensure!(
@@ -340,17 +357,19 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     let token = trusted(&sweep.db, a, &sweep.world.both, needed).await?;
     let assistant = Assistant::new(&sweep.app, &token);
     let arguments = arguments(sweep.case, &sweep.world, &definition)?;
-    if !sweep.is_built {
-        // The sweep of the routes fails on one that is written and still listed as a stub.
-        let told = assistant.insist(name, arguments).await?;
-        ensure!(told.code() == "internal", "it is a stub: {told:?}");
-        return Ok(());
-    }
+    // The way that a client goes, also for what succeeds: its line and its place in the activity are those of
+    // the tool, whatever ran it.
+    let through = runner_of(&definition);
     let reads = definition["annotations"]["readOnlyHint"] == true;
     if !reads {
-        only_says_what_it_would_do(sweep, name, &assistant, &arguments).await?;
+        let asked = async || {
+            assistant
+                .call_through(through, name, arguments.clone())
+                .await
+        };
+        only_says_what_it_would_do(sweep, asked).await?;
     }
-    let told = assistant.insist(name, arguments).await?;
+    let told = assistant.insist_through(through, name, arguments).await?;
     ensure!(told.code() == "done", "it does not succeed: {told:?}");
     let expected = if reads {
         Vec::new()
@@ -368,9 +387,7 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
 /// that commits without asking whether that was approved fails here.
 async fn only_says_what_it_would_do(
     sweep: &Sweep<'_>,
-    name: &str,
-    assistant: &Assistant,
-    arguments: &Value,
+    asked: impl AsyncFn() -> Result<Told>,
 ) -> Result<()> {
     let rows = async || {
         let rows = tenant_rows(&sweep.db, &sweep.world.a).await?;
@@ -379,9 +396,9 @@ async fn only_says_what_it_would_do(
     let before = rows().await?;
     let mut lines = Vec::new();
     for _ in 0..2 {
-        let told = assistant.call(name, arguments.clone()).await?;
+        let told = asked().await?;
         ensure!(
-            told.code() == "destination_changed",
+            told.code() == "destination_needed",
             "nobody is asked: {told:?}"
         );
         let Told::Refused(error) = told else {
@@ -494,5 +511,9 @@ each_area! {
     tools_of_previews_are_refused_as_their_routes_are = 11,
     tools_of_versions_are_refused_as_their_routes_are = 12,
     tools_of_comments_are_refused_as_their_routes_are = 13,
-    tools_of_the_inbox_are_refused_as_their_routes_are = 14,
+    tools_of_properties_are_refused_as_their_routes_are = 14,
+    tools_of_rows_are_refused_as_their_routes_are = 15,
+    tools_of_databases_are_refused_as_their_routes_are = 16,
+    tools_of_many_rows_are_refused_as_their_routes_are = 17,
+    tools_of_the_inbox_are_refused_as_their_routes_are = 18,
 }

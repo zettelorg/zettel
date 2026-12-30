@@ -307,7 +307,7 @@ async fn give_up_in_the_first_part(stage: &Stage) -> Result<()> {
 
 /// How many markers there are, and how many chunks of a blob that is gone and has no marker: nobody would ever
 /// delete those.
-async fn left(stage: &Stage) -> Result<(i64, i64)> {
+pub(super) async fn left(stage: &Stage) -> Result<(i64, i64)> {
     let left = sqlx::query_as(
         "SELECT (SELECT count(*) FROM dropped_blobs),
                 (SELECT count(*) FROM blob_chunks c

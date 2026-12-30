@@ -9,6 +9,7 @@ use uuid::Uuid;
 use zettel_ops::{Answer, Effect, Operation, Shape};
 
 use crate::failure::{Failure, ToolProblem};
+use crate::hits;
 use crate::reply::Reply;
 
 /// The most characters of a list in one answer.
@@ -19,7 +20,8 @@ pub(crate) const CONTINUE: &str = "continue";
 
 /// The field of an answer that has the list, for a tool that only reads one.
 pub(crate) fn list_in(route: &Operation) -> Option<String> {
-    if route.effect != Effect::Read {
+    // A search gives a few pages at a time, and little about each: it is never cut.
+    if route.effect != Effect::Read || route.id.as_str() == hits::SEARCH {
         return None;
     }
     match &route.answer {

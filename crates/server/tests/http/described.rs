@@ -166,6 +166,8 @@ fn of_the_kind(media: Media, answer: &Answer) -> Result<()> {
 fn is_of(media: Media, said: &str) -> bool {
     match media {
         Media::Zip => said == media.to_string(),
+        // In the one encoding that a table of this server has.
+        Media::Csv => said == format!("{media}; charset=utf-8"),
         Media::File => MediaType::from_mime(said).mime() == said,
     }
 }
@@ -176,6 +178,9 @@ fn bytes_are_held_to_the_kind_that_the_document_names() {
         (Media::Zip, "application/zip", true),
         (Media::Zip, "application/octet-stream", false),
         (Media::Zip, "application/json", false),
+        (Media::Csv, "text/csv; charset=utf-8", true),
+        (Media::Csv, "text/csv", false),
+        (Media::Csv, "text/plain; charset=utf-8", false),
         (Media::File, "application/octet-stream", true),
         (Media::File, "image/png", true),
         (Media::File, "application/zip", true),
@@ -186,6 +191,21 @@ fn bytes_are_held_to_the_kind_that_the_document_names() {
     ] {
         assert_eq!(is_of(media, said), wanted, "{media}: {said:?}");
     }
+}
+
+/// Whoever reads the document at `/api/docs` sees no mark, only words. So a route that is not built begins its
+/// description with the sentence that says so, and no other route has it: the server writes it from the mark.
+#[test]
+fn a_route_that_is_not_built_says_so_in_words() -> Result<()> {
+    for operation in catalog()?.operations() {
+        let name = operation.id.as_str();
+        let says = operation.details.starts_with(zettel_ops::NOT_BUILT_YET);
+        ensure!(says != operation.is_built, "{name}: {}", operation.details);
+        let words = operation.details.matches("Not built yet").count();
+        ensure!(words == usize::from(says), "{name}: {}", operation.details);
+        ensure!(!operation.summary.contains("Not built yet"), "{name}");
+    }
+    Ok(())
 }
 
 fn shown(shape: &Shape, json: &Value) -> Result<()> {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
 
-import { buildTree, parentOf, patchTree, type Tree, type TreeParent } from "./model";
+import { buildTree, parentOf, patchTree, subtreeOf, type Tree, type TreeParent } from "./model";
 import {
   aChild,
   aDetached,
@@ -201,5 +201,19 @@ describe("work", () => {
     // Looking for the place in the middle, and the middle of that, takes 14 comparisons.
     expect(looks).toBeLessThan(100);
     expect(next.byId.get(one.id)?.title).toBe("Another");
+  });
+});
+
+describe("subtreeOf", () => {
+  const page = (n: number) => testId("PageId", n);
+
+  // Whatever goes with a page that is moved or put in the trash: a database lists no rows, and has them.
+  it("has every page below a page that the tree holds, the rows of a database among them", () => {
+    // 2 is a row that a screen showed, 3 a page below it, which the tree always has.
+    const tree = buildTree([aNode(1, { kind: "database" }), aChild(2, 1), aChild(3, 2), aNode(4)]);
+    expect(tree.childrenOf(inPage(1))).toEqual([]);
+    expect(subtreeOf(tree, page(1))).toEqual([page(1), page(2), page(3)]);
+    expect(subtreeOf(tree, page(2))).toEqual([page(2), page(3)]);
+    expect(subtreeOf(tree, page(4))).toEqual([page(4)]);
   });
 });

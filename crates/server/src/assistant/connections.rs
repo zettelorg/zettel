@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_ai::{Address, Endpoint, Place, Protocol, ProviderKey};
+use zettel_ai::{Address, Endpoint, Protocol, ProviderKey, Side};
 use zettel_api::{
     AiAddress, AiCheckInput, AiConnection, AiConnectionId, AiConnectionInput, AiDestination,
     AiKeyChange, AiKeyState, AiOverview, AiPlace, AiProvider, AiSecretKey,
@@ -343,11 +343,12 @@ fn key_of(assistant: &Assistant, stored: &StoredConnection) -> Key {
 
 /// Where text goes, for whoever has to decide about it.
 pub(super) fn destination(origin: AiAddress) -> AiDestination {
-    let place = Address::parse(origin.as_str()).map(|address| address.place());
+    let side = Address::parse(origin.as_str()).map(|address| address.side());
     AiDestination {
-        place: match place {
-            Ok(Place::OwnNetwork) => AiPlace::OwnNetwork,
-            Ok(Place::Outside) | Err(_) => AiPlace::Outside,
+        place: match side {
+            Ok(Side::OwnNetwork) => AiPlace::OwnNetwork,
+            // Also an address that was stored and is none by now: nobody is told that their text stays inside.
+            Ok(Side::Outside) | Err(_) => AiPlace::Outside,
         },
         origin,
     }

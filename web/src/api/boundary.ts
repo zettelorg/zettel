@@ -38,6 +38,9 @@ import type {
   SpaceId,
   StorageState,
   TagId,
+  OptionId,
+  PropertyId,
+  ViewId,
   ThreadId,
   Timestamp,
   TokenActivityId,
@@ -78,6 +81,9 @@ export interface WireIds {
   SessionId: SessionId;
   SpaceId: SpaceId;
   TagId: TagId;
+  OptionId: OptionId;
+  PropertyId: PropertyId;
+  ViewId: ViewId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
   UserId: UserId;
@@ -207,6 +213,8 @@ const events = {
   favorites_changed: false,
   inbox_changed: false,
   tags_changed: false,
+  values_changed: true,
+  properties_changed: false,
 } as const satisfies Record<WorkspaceEvent["type"], boolean>;
 
 /** The object that `text` is the JSON of, or `null` when it is something else. */
@@ -239,6 +247,9 @@ const idOfMade = {
   public_link: "public_link_id",
   thread: "thread_id",
   comment: "comment_id",
+  property: "property_id",
+  option: "option_id",
+  view: "view_id",
 } as const satisfies Record<Made["kind"], string>;
 
 /** Those that come with a number. */

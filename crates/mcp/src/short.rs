@@ -23,10 +23,11 @@ const MORE: &str = "`find_tools` with this name has the rest.";
 const FIELDS: &str = "`find_tools` has its fields.";
 
 /// Arguments that many tools have. The instructions of the server or an earlier answer say what they are for.
+/// Every tool of a list repeats these, so an example of a line is only in what `find_tools` gives.
 const SAID_ELSEWHERE: [(&str, &str); 3] = [
-    ("consequence", "The server's line: `?` asks for it."),
+    ("consequence", "Omit to get it."),
     ("continue", "The `more` of an answer."),
-    ("destination", "The server's line: `?` asks for it."),
+    ("destination", "Omit to get it."),
 ];
 
 /// The text and the arguments of a tool.

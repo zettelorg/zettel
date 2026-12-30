@@ -24,7 +24,9 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 
+use crate::ci_decider;
 use crate::ci_jobs::{self, CI_JOB, Jobs};
+use crate::ci_left_out;
 use crate::ci_publish::{self, Publishing};
 use crate::ci_steps;
 use crate::repo;
@@ -37,7 +39,7 @@ const MISE: &str = ".mise/config.toml";
 /// The tasks a CI job runs to get something ready, for itself or for another job. None checks anything,
 /// and locally there is nothing for them to do. A task that can find a fault in the code is a gate and does
 /// not belong here.
-const SETUP_TASKS: &[&str] = &["ci:image:layers", "ci:tests:build"];
+const SETUP_TASKS: &[&str] = &["ci:desktop:changed", "ci:image:layers", "ci:tests:build"];
 
 /// The tasks that give something to other people. They run only after everything has passed, and never
 /// locally.
@@ -101,6 +103,8 @@ pub(crate) struct Workflow {
     pub(crate) tasks: BTreeSet<String>,
     pub(crate) jobs: Jobs,
     pub(crate) publishing: Publishing,
+    /// What is wrong with a job that may be left out, or with another condition on a job.
+    pub(crate) left_out: Vec<String>,
     /// Workflow files in a place where they do not run, or are not linted.
     pub(crate) misplaced: Vec<String>,
     /// Lines that let a gate fail unseen, or not run.
@@ -152,6 +156,25 @@ fn publish_section(publishing: &Publishing) -> Section {
             "A job that runs one of `PUBLISH_TASKS` (crates/xtask/src/ci_parity.rs) has \
              `needs: [{CI_JOB}, …]` and `{}`, and runs no gate. No other job may write anything to GitHub.",
             ci_publish::ONLY_FROM_MAIN.trim()
+        ),
+    )
+}
+
+fn left_out_section(wrong: &[String]) -> Section {
+    Section::new(
+        format!("job(s) of {WORKFLOW} that do not run for every commit"),
+        wrong.to_vec(),
+        format!(
+            "A job with a gate has no `if:`, or `{CI_JOB}` fails for every commit that it does not run for. \
+             Only a job that `{decider}` can leave out has one: it needs `{decider}`, its condition is \
+             `{condition}`, and `{CI_JOB}` needs `{decider}` and reads the result as \
+             `NAME: ${{{{ {excuse} }}}}` (crates/xtask/src/ci_left_out.rs). `{decider}` itself is held to \
+             the letter: its keys, its outputs, its steps, and its task `{asking}` in {MISE}, which is one \
+             command in one folder (crates/xtask/src/ci_decider.rs).",
+            decider = ci_left_out::DECIDER,
+            asking = ci_decider::task("<job>"),
+            condition = ci_left_out::condition("<job>").trim(),
+            excuse = ci_left_out::excuse("<job>"),
         ),
     )
 }
@@ -236,6 +259,7 @@ pub(crate) fn evaluate(
              with `if [ \"$result\" != \"success\" ]; then` and that branch runs `exit 1`."
         ),
     ));
+    report.push(left_out_section(&workflow.left_out));
     report.push(Section::new(
         format!("line(s) in {WORKFLOW} that can hide a failing gate or skip it"),
         workflow.loose.clone(),
@@ -265,10 +289,21 @@ fn publish_tasks() -> BTreeSet<String> {
 
 fn read_workflow(root: &Path) -> Result<Workflow> {
     let text = repo::read(root, WORKFLOW)?;
+    let jobs = ci_jobs::read(&text, &setup_tasks());
+    let publishing = ci_publish::read(&text, &publish_tasks(), &setup_tasks());
+    let mise: toml::Table =
+        toml::from_str(&repo::read(root, MISE)?).with_context(|| format!("cannot parse {MISE}"))?;
+    let mut left_out = ci_left_out::wrong(&text, &jobs, &publishing.jobs, ci_decider::ASKED);
+    left_out.extend(
+        ci_decider::wrong_tasks(&mise, &jobs.left_out, ci_decider::ASKED)
+            .into_iter()
+            .map(|wrong| format!("{MISE} {wrong}")),
+    );
     Ok(Workflow {
         tasks: workflow_tasks(&text),
-        jobs: ci_jobs::read(&text, &setup_tasks()),
-        publishing: ci_publish::read(&text, &publish_tasks(), &setup_tasks()),
+        left_out,
+        jobs,
+        publishing,
         misplaced: misplaced_workflows(&repo::listed_files(root)?),
         loose: ci_steps::loose(&text),
     })
@@ -293,6 +328,7 @@ mod tests {
             gated: set(&["a"]),
             needs: Some(set(&["a"])),
             checked: set(&["a"]),
+            left_out: BTreeSet::new(),
             continue_on_error: Vec::new(),
         }
     }
@@ -303,6 +339,7 @@ mod tests {
             tasks: set(tasks),
             jobs,
             publishing: Publishing::default(),
+            left_out: Vec::new(),
             misplaced: Vec::new(),
             loose: Vec::new(),
         }
@@ -466,6 +503,22 @@ mod tests {
     }
 
     #[test]
+    fn a_job_that_is_left_out_in_another_form_fails() {
+        let workflow = Workflow {
+            left_out: vec!["a: does not need `changes`".to_owned()],
+            ..workflow(&["a"], needed())
+        };
+        let text = failure(&workflow, &["a"], &[]);
+        assert!(text.contains("  a: does not need `changes`"), "{text}");
+        let read = format!("`NAME: ${{{{ {} }}}}`", ci_left_out::excuse("<job>"));
+        assert!(text.contains(&read), "{text}");
+        assert!(
+            read.contains("github.event_name == 'pull_request' && "),
+            "{read}"
+        );
+    }
+
+    #[test]
     fn a_workflow_in_the_wrong_place_fails() {
         let listed = [
             ".github/actions/setup/action.yml",
@@ -498,6 +551,8 @@ mod tests {
         assert_eq!(publishing.wrong, Vec::<String>::new());
         assert_eq!(&jobs.gated - &needs, publishing.jobs, "{jobs:?}");
         assert_eq!(jobs.checked, needs, "{jobs:?}");
+        assert_eq!(jobs.left_out, set(&["desktop"]), "{jobs:?}");
+        assert_eq!(workflow.left_out, Vec::<String>::new());
         assert!(jobs.continue_on_error.is_empty(), "{jobs:?}");
         assert_eq!(workflow.misplaced, Vec::<String>::new());
         assert_eq!(workflow.loose, Vec::<String>::new());

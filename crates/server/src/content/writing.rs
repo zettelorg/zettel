@@ -318,7 +318,7 @@ fn has_changed_nothing<T>(changed: &Result<Option<T>, AppError>) -> bool {
 }
 
 /// What the room would refuse in any case, before a version is kept for it.
-fn check_replacement(
+pub(super) fn check_replacement(
     have: &[Block],
     wanted: &[Block],
     known: &KnownThreads,

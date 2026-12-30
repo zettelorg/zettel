@@ -49,7 +49,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(rebuild_search))
 }
 
-/// Searches the titles and the text of the pages that the caller can see, 20 at a time.
+/// Searches the titles and the text of the pages that the caller can see, up to 20 at a time.
 ///
 /// Without any text, it lists the newest pages that the filters leave. A filter that names something the
 /// caller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the

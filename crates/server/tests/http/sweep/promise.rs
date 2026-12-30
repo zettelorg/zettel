@@ -37,6 +37,12 @@ impl Promise {
     pub(super) fn in_space(&self) -> bool {
         self.operation.is_some_and(|operation| operation.in_space)
     }
+
+    /// Whether its handler is written, as the route says where it is declared (`x-not-built`). The sweep holds
+    /// that to what the route does: one that is marked answers as a stub, and no other does.
+    pub(super) fn is_built(&self) -> bool {
+        self.operation.is_none_or(|operation| operation.is_built)
+    }
 }
 
 /// `None` where no token gets in, or none is asked for.

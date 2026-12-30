@@ -62,3 +62,9 @@ export interface TreeView {
   pending: ReadonlyMap<PageId, PendingKind>;
   ops: readonly PendingOp[];
 }
+
+/**
+ * What to do with a page of an answer that the tree does not have: hold it back while a page is
+ * being made, or show it, when it was asked for by the making itself or by a screen that is open.
+ */
+export type Unknown = "hold" | "show";

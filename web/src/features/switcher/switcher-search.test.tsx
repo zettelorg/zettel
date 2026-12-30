@@ -292,6 +292,8 @@ describe("the filters under the box", () => {
           new Promise<(typeof recipes)[]>((resolve) => {
             arrive = resolve;
           }),
+        // The page that opens at the end is not in the tree, which asks for it.
+        [`GET ${W}/pages`]: () => [],
       },
     });
     holdClock();

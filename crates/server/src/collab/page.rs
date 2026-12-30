@@ -49,6 +49,13 @@ impl Collab {
         let rooms = self.rooms.as_ref();
         rooms.map_or(Ok(()), |rooms| rooms.budgets.store(author, bytes, now()))
     }
+
+    /// Gives back what [`spend`](Self::spend) counted, because it is certain that nothing was stored.
+    pub(crate) fn give_back(&self, author: UserId, bytes: usize) {
+        if let Some(rooms) = self.rooms.as_ref() {
+            rooms.budgets.store_nothing(author, bytes);
+        }
+    }
 }
 
 impl Rooms {

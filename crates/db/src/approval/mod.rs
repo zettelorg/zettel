@@ -10,11 +10,14 @@
 //! forgets it cannot commit for whoever does.
 
 mod deed;
+mod deed_properties;
 mod measure;
 mod tell;
 mod tell_comments;
+mod tell_databases;
 mod tell_tags;
 mod tell_text;
+mod tell_values;
 
 use std::fmt::Debug;
 
@@ -24,6 +27,7 @@ pub use deed::{
     Change, CommentDeed, Deed, Hidden, InGroup, InboxDeed, Label, Mark, Marked, Named, NewComment,
     Opens, Place, Readers, Returned, Shift, Tagged, Thing, VersionNaming, Who, Whose,
 };
+pub use deed_properties::{ColumnChange, Home, PropertyChange, PropertyDeed, ViewChange};
 pub(crate) use tell::{Doomed, Turn, hides_some_below};
 
 use uuid::Uuid;

@@ -4,11 +4,12 @@
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
-/// under the workspace's lock, what is on a page, which is stored by statements that find the page first, or
+/// under the workspace's lock, what is on a page, which is stored by statements that find the page first, as
+/// they find the property, the person and the database that a value or a column names, or
 /// the one question that the assistant is answering (`ai_turns_one_running`), which is looked for under the
 /// workspace's lock before another one begins, or the one number of a page in a conversation
 /// (`ai_sources_numbers`), which a question gives only to a page that it found none for under that lock.
-pub(super) const ONLY_A_BUG: [&str; 120] = [
+pub(super) const ONLY_A_BUG: [&str; 131] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -48,6 +49,10 @@ pub(super) const ONLY_A_BUG: [&str; 120] = [
     "comment_threads.comment_threads_page_fkey",
     "comment_threads.comment_threads_page_key",
     "comments.comments_thread_fkey",
+    "database_columns.database_columns_database_fkey",
+    "database_columns.database_columns_property_fkey",
+    "database_views.database_views_database_fkey",
+    "databases.databases_page_fkey",
     "done_changes.done_changes_user_id_fkey",
     "dropped_blobs.dropped_blobs_store_id_fkey",
     "files.files_blob_fkey",
@@ -102,11 +107,18 @@ pub(super) const ONLY_A_BUG: [&str; 120] = [
     "password_resets.password_resets_created_by_fkey",
     "password_resets.password_resets_user_id_fkey",
     "password_resets.password_resets_user_key",
+    "properties.properties_home_fkey",
+    "properties.properties_id_home_key",
+    "properties.properties_id_type_key",
     "properties.properties_name_key",
+    "properties.properties_points_fkey",
     "properties.properties_role_key",
     "properties.properties_workspace_id_fkey",
     "property_options.property_options_property_fkey",
     "property_values.property_values_page_fkey",
+    "property_values.property_values_person_id_fkey",
+    "property_values.property_values_target_fkey",
+    "property_values.property_values_type_fkey",
     "public_links.public_links_kept_by_fkey",
     "public_links.public_links_made_by_fkey",
     "public_links.public_links_page_fkey",

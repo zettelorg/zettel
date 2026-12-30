@@ -1,4 +1,3 @@
-import { createMemoryHistory } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
@@ -10,11 +9,10 @@ import { mockApi } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
 import { aNode, aPart, aSpace } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
-import { freshQueryClient } from "@/test/render-app";
+import { appRouterAt, freshQueryClient } from "@/test/render-app";
 import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 import { App } from "../App";
-import { createAppRouter } from "./router";
 
 const family = testId("WorkspaceId", 1);
 const W = "/api/workspaces/{workspace_id}";
@@ -47,7 +45,7 @@ function startFromCopy() {
     [`GET ${W}/recent`]: () => [visit(kept)],
     [`GET ${W}/favorites`]: () => [],
   });
-  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/w/family"] }));
+  const router = appRouterAt("/w/family");
   render(<App router={router} />);
   return { client, sockets, api, send, user: userEvent.setup() };
 }

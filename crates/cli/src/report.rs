@@ -126,6 +126,11 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::BodyChanged => {
             Some("Read the page again, and make the change to the version it has now")
         }
+        ApiErrorCode::ValueChanged => {
+            Some(
+                "Read the properties of the page again, and say what is there now with --expected.seen: empty, text with --expected.text, or url with --expected.url",
+            )
+        }
         ApiErrorCode::PageDamaged => {
             Some("Whoever can edit the page can recover it, in the browser")
         }
@@ -157,6 +162,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         | ApiErrorCode::LastFullAccess
         | ApiErrorCode::PageTrashed
         | ApiErrorCode::ParentTrashed
+        | ApiErrorCode::TooManyPages
         | ApiErrorCode::LinkInvalid
         | ApiErrorCode::PayloadTooLarge
         | ApiErrorCode::QuotaExceeded => None,

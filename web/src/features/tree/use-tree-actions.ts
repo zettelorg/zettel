@@ -53,7 +53,7 @@ export function useTreeActions(): TreeActions {
         // about a move comes right after its first, which is being answered just then.
         ask: (question) => {
           const waiting = asking.get();
-          const first = waiting.findIndex((one) => one.move === question.move);
+          const first = waiting.findIndex((one) => one.batch === question.batch);
           const at = first < 0 ? waiting.length : first + 1;
           asking.set([...waiting.slice(0, at), question, ...waiting.slice(at)]);
         },

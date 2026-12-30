@@ -62,6 +62,7 @@ mod collab;
 mod comments;
 mod conversation;
 mod conversation_debug;
+mod database;
 mod editor;
 mod error;
 mod event;
@@ -81,7 +82,9 @@ mod once;
 mod page;
 mod personal;
 mod previews;
+mod property;
 mod public;
+mod rows;
 mod search;
 mod secret;
 mod sharing;
@@ -93,7 +96,9 @@ mod text;
 mod time;
 mod token;
 mod tree;
+mod value;
 mod version;
+mod view;
 mod words;
 mod workspace;
 
@@ -142,6 +147,7 @@ pub use conversation::{
     AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState, NewAiConversation,
     kept_of_answer,
 };
+pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
@@ -150,9 +156,9 @@ pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, File
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AuditEntryId, CommentId,
-    ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId, NotificationId, PageId,
-    PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId, VersionId,
-    WorkspaceId,
+    ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId, NotificationId, OptionId,
+    PageId, PropertyId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId,
+    VersionId, ViewId, ViewVersion, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -179,14 +185,19 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    AccessChangeConsent, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovePage,
-    NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor,
-    TrashCursorError, TrashPart, TrashedPage,
+    AccessChangeConsent, CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError,
+    MovePage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy,
+    TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
     LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
+};
+pub use property::{
+    DeletedColumn, NewOption, NewProperty, NewPropertyKind, OptionColor, OptionEdit, OptionName,
+    OptionPlace, Property, PropertyEdit, PropertyHome, PropertyKind, PropertyName, PropertyOption,
+    RelationOffers,
 };
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
@@ -195,11 +206,18 @@ pub use public::{
     PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow,
     SetPublicLinks, ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
 };
+pub use rows::{
+    ChangedRows, ChangedValue, CountRequest, DayRef, DaysTest, Direction, FilterPart, GroupCount,
+    GroupKey, Hold, MAX_AMONG, NewRow, NumberTest, OptionAmong, PageAmong, PartEnd, PartGroup,
+    PartStart, PersonAmong, PersonRef, Row, RowCount, RowEdit, RowFilter, RowMove, RowOrder,
+    RowPlace, RowSort, RowTest, Rows, RowsBy, RowsChange, RowsPart, RowsRequest, RowsWanted,
+    SortBy, TagAmong, TextTest, Today,
+};
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,
-    SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchPlace,
-    SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort, SearchText,
-    TextPart, Typing,
+    SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchLimit,
+    SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
+    SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, SecretUrl, SetupToken,
@@ -231,9 +249,17 @@ pub use token::{
     TokenScope,
 };
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
+pub use value::{
+    CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
+    PropertyValue, RelatedPage, RelatedState, SeenValue, Tick, ValueEdit, ValueNow,
+};
 pub use version::{
     BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
     VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown, VersionName,
+};
+pub use view::{
+    ColumnWidth, NewView, Pixels, SetupSeen, ShownColumn, TableGroup, View, ViewEdit, ViewLayout,
+    ViewName, ViewPlace, ViewSetup, WrongWidth,
 };
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
@@ -324,6 +350,11 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     export::export(&config)?;
     files::export(&config)?;
     tags::export(&config)?;
+    property::export(&config)?;
+    value::export(&config)?;
+    view::export(&config)?;
+    rows::export(&config)?;
+    database::export(&config)?;
     comments::export(&config)?;
     inbox::export(&config)?;
     import::export(&config)?;

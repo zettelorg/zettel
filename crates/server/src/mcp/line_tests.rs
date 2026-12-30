@@ -168,11 +168,27 @@ fn what_goes_along_and_what_stays_is_said() {
         ),
     ] {
         let deed = Deed::Trash {
-            page: page(below, hidden),
+            pages: vec![page(below, hidden)],
             readers: people(1, 0),
         };
         assert_eq!(line(&deed), format!("To the trash{says}{end}"));
     }
+    let deed = Deed::Trash {
+        pages: vec![
+            page(3, Hidden::FromThePerson),
+            Thing {
+                place: at("Family", &["Taxes ‹2› Diary"]),
+                below: 0,
+                hidden: Hidden::Nothing,
+            },
+        ],
+        readers: people(2, 0),
+    };
+    assert_eq!(
+        line(&deed),
+        "To the trash: 2 pages. Read by 2 people. Pages: ‹1, and 3 below, and some below that you cannot see› \
+         Family / Recipes ‹2› Family / Taxes 2 Diary"
+    );
     let deed = Deed::DeletePage {
         page: page(12, Hidden::Nothing),
         keeps_some: true,

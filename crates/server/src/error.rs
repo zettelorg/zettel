@@ -161,6 +161,8 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         | ApiErrorCode::ParentTrashed
         | ApiErrorCode::PageDamaged
         | ApiErrorCode::BodyChanged
+        | ApiErrorCode::ValueChanged
+        | ApiErrorCode::TooManyPages
         | ApiErrorCode::ImportRunning => StatusCode::CONFLICT,
         ApiErrorCode::LinkInvalid => StatusCode::GONE,
         ApiErrorCode::PayloadTooLarge | ApiErrorCode::QuotaExceeded => {

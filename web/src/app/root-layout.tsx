@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 import { BodyQuestions } from "@/editor";
+import { hasTabs } from "@/lib/desktop";
 import { IconButton } from "@/ui";
 
 import { useSession } from "./session";
@@ -15,10 +16,12 @@ const SignInDialog = lazy(async () => ({
 /**
  * In place of the dialog when its code cannot be loaded, as after an upgrade of the server. It is
  * part of the first chunk. The link opens a tab of its own, which tells this one when it is done,
- * so the page and what was typed into it stay.
+ * so the page and what was typed into it stay. Where there are no tabs, in the desktop app, it
+ * leads this window to the sign-in and back to this address.
  */
 function SignInNotice() {
   const here = useLocation({ select: ({ href }) => href });
+  const tabs = hasTabs();
   const session = useSession();
   // An admin may have nothing but a password, for which the page may have no form at another address.
   const isAdmin = session.state === "authenticated" && session.me.instance_role === "admin";
@@ -31,11 +34,11 @@ function SignInNotice() {
         Your session has ended.{" "}
         <a
           href={`/login?next=${encodeURIComponent(here)}${isAdmin ? "&password" : ""}`}
-          target="_blank"
+          target={tabs ? "_blank" : undefined}
           rel="noopener"
           className="rounded-xs font-medium text-accent-text underline underline-offset-[3px]"
         >
-          Sign in in a new tab
+          Sign in{tabs && " in a new tab"}
         </a>{" "}
         to go on here.
       </p>

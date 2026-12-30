@@ -3,16 +3,14 @@
  * provider, and the one that ends a session. It knows them by their address, method and status, which are
  * written down a second time here. The first time is the document of the server, so this compares the two.
  */
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
 import { beginsSignIn, endsSession, SIGN_OUT } from "../src/main/navigation.ts";
 import { ServerAddress } from "../src/main/server.ts";
 
-const DOCUMENT: unknown = JSON.parse(
-  readFileSync(new URL("../../api/openapi.json", import.meta.url), "utf8"),
-);
+import { fromRepo } from "./repo.ts";
+
+const DOCUMENT: unknown = JSON.parse(fromRepo("api/openapi.json"));
 
 function at(value: unknown, ...keys: string[]): unknown {
   let found = value;

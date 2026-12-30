@@ -5,6 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::blocks::small_number;
 use crate::lists::a_few;
 use crate::newtypes::wire_bytes;
 use crate::text::{is_single_line, wire_text};
@@ -175,6 +176,11 @@ impl SearchCursor {
     }
 }
 
+small_number! {
+    /// How many pages a search gives at most.
+    SearchLimit(u8, "u8"), "the limit of a search", 1..=20
+}
+
 /// Only the text is needed. A program, or somebody at a shell, seldom has more to say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchRequest {
@@ -193,6 +199,11 @@ pub struct SearchRequest {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub after: Option<SearchCursor>,
+    /// Left out, it is 20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub limit: Option<SearchLimit>,
 }
 
 impl SearchRequest {
@@ -320,7 +331,7 @@ pub enum IndexProgress {
     Building { percent: u32 },
 }
 
-/// Up to 20 pages. There is no total: it would count pages that the reader cannot see.
+/// Up to 20 pages, or as many as were asked for. There is no total: it would count pages that the reader cannot see.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchResponse {
     pub hits: Vec<SearchHit>,
@@ -406,12 +417,22 @@ mod tests {
             filters: Vec::new(),
             sort: SearchSort::Best,
             after: None,
+            limit: None,
         };
         assert_eq!(read, expected);
         let null = json!({ "text": "soup", "after": null });
         let read: SearchRequest = serde_json::from_value(null).unwrap();
         assert_eq!(read, expected);
         assert!(serde_json::from_value::<SearchRequest>(json!({})).is_err());
+    }
+
+    #[test]
+    fn a_search_answers_with_1_to_20_pages() {
+        for (limit, is_fine) in [(0, false), (1, true), (20, true), (21, false)] {
+            let search = json!({ "text": "soup", "limit": limit });
+            let read = serde_json::from_value::<SearchRequest>(search);
+            assert_eq!(read.is_ok(), is_fine, "{limit}");
+        }
     }
 
     /// Whether a word is whole can be seen at its end, so nothing is trimmed.

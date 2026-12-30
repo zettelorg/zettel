@@ -1,12 +1,15 @@
 //! Whose an address is, and whether this server may connect to it. The only place that decides either, for everything
-//! on this server that connects to an address which a member or another site has chosen. The address of a provider of
-//! language models, which an admin of the server enters, is judged by `crates/ai/src/address.rs`.
+//! on this server that connects to an address which a member or another site has chosen, and for the address of a
+//! provider of language models, which an admin of the server enters.
 //!
 //! - [`Place`] says whose an address is. Whoever has rules of its own about that, such as the client of the sign-in
 //!   provider, asks it.
 //! - [`Rules::admit`] is the door for addresses of strangers. It makes a [`Reachable`], which is the only thing that
 //!   `zettel-fetch` connects to, out of every address that a name has turned out to have. [`Allowed`] is what the
 //!   admin of a server has opened beside what is public.
+//! - [`Provider::admit`] is the door for the address of a provider. It asks the same tables and makes an
+//!   [`AtProvider`], which is no [`Reachable`] and never becomes one: `provider.rs` says what is different for an
+//!   address which an admin of the server chose.
 //!
 //! An address of IPv6 can stand for one of IPv4, and a number can be written in many ways (`0x7f.1`, `017700000001`,
 //! `2130706433`). [`url`] reads all of those as the browser does, so whoever asks has a [`Url`] or an [`IpAddr`], and
@@ -14,6 +17,7 @@
 
 mod allowed;
 mod door;
+mod provider;
 mod range;
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -22,6 +26,7 @@ use url::{Host, Url};
 
 pub use allowed::{Allowed, BadEntry};
 pub use door::{Own, Reachable, Refusal, Rules, Scheme, Schemes, Target, Trail, Whereabouts};
+pub use provider::{AtProvider, NoProvider, Provider, Shut, Side};
 pub use range::{BadRange, Range, ranges};
 
 /// Where an address leads.
@@ -107,13 +112,22 @@ impl Block {
     }
 }
 
-/// This machine, whatever else it has: `127.0.0.0/8` and `::1`, and `0.0.0.0/8` and `::`, which Linux takes for
-/// itself.
-const THIS_MACHINE: [Block; 4] = [
+/// The addresses that are kept for this machine: `127.0.0.0/8` and `::1`.
+const LOOPBACK: [Block; 2] = [
     Block::v4([127, 0, 0, 0], 8),
-    Block::v4([0, 0, 0, 0], 8),
     Block::v6([0, 0, 0, 0, 0, 0, 0, 1], 128),
-    Block::v6([0; 8], 128),
+];
+
+/// The addresses that stand for no machine: `0.0.0.0/8` and `::`. Linux takes them for itself, so whatever is asked
+/// there is asked of this machine ([`is_this_machine`]), and nobody is entered by one of them ([`is_nobodys`]). No
+/// other table has them.
+const NO_MACHINE: [Block; 2] = [Block::v4([0, 0, 0, 0], 8), Block::v6([0; 8], 128)];
+
+/// The addresses at which many answer at once: multicast, and the broadcast of IPv4.
+const MANY: [Block; 3] = [
+    Block::v4([224, 0, 0, 0], 4),
+    Block::v4([255, 255, 255, 255], 32),
+    Block::v6([0xff00, 0, 0, 0, 0, 0, 0, 0], 8),
 ];
 
 /// Where clouds give out the credentials of a machine to whoever asks from it. All link-local addresses count: that
@@ -265,17 +279,28 @@ pub fn gives_out_credentials(ip: IpAddr) -> bool {
     is_in(&CREDENTIALS, ip)
 }
 
-/// Whether an address is this machine's, whatever else it has. In any form.
+/// Whether no machine of anybody is at an address: it stands for none, or for many at once. By the address as the
+/// system connects to it, and not by what it holds: a network that reaches IPv4 through a prefix of its own
+/// (`64:ff9b:1::/48`) has addresses with nothing but zeros where another prefix would have the address inside.
+#[must_use]
+pub fn is_nobodys(ip: IpAddr) -> bool {
+    let ip = unwrapped(ip);
+    let mut blocks = NO_MACHINE.iter().chain(&MANY);
+    blocks.any(|block| block.has(ip))
+}
+
+/// Whether an address is this machine's, whatever else it has: one that is kept for it, or one that stands for no
+/// machine, which Linux takes for itself. In any form.
 #[must_use]
 pub fn is_this_machine(ip: IpAddr) -> bool {
-    is_in(&THIS_MACHINE, ip)
+    is_in(&LOOPBACK, ip) || is_in(&NO_MACHINE, ip)
 }
 
 /// Whether a range of more than one address has only addresses of this machine in it, or only such that give out
 /// credentials. The list of an admin opens each of those by itself alone, so such a range opens nothing.
 pub(crate) fn opens_nothing(range: &Range) -> bool {
     let net = range.net();
-    let mut blocks = THIS_MACHINE.iter().chain(&CREDENTIALS);
+    let mut blocks = LOOPBACK.iter().chain(&NO_MACHINE).chain(&CREDENTIALS);
     net.prefix_len() < net.max_prefix_len() && blocks.any(|block| block.holds(range))
 }
 
@@ -290,13 +315,16 @@ pub fn are_neighbours(one: IpAddr, other: IpAddr) -> bool {
     }
 }
 
-/// How names end that only a network of its own knows, or that nobody can look up.
+/// How names end that are no names of the internet, so that only a network of its own knows such a name, or nobody
+/// does. Most of these endings are kept from ever being given to anybody. `lan`, `intranet` and `localdomain` are
+/// not: nobody has given them out. Of `.arpa` only `home.arpa` is one: the rest of it is looked up on the internet,
+/// and whoever holds a range of addresses answers for the names of that range below `in-addr.arpa`.
 const LOCAL_NAMES: [&str; 14] = [
     "alt",
-    "arpa",
     "corp",
     "example",
     "home",
+    "home.arpa",
     "internal",
     "intranet",
     "invalid",
@@ -314,13 +342,24 @@ pub fn is_local_ending(ending: &str) -> bool {
     LOCAL_NAMES.iter().any(|it| ending.eq_ignore_ascii_case(it))
 }
 
-/// Whether a name can be one of the internet. Asking for another one would only tell the network of the server that
-/// somebody asks, and whoever chose the name how the network answers.
+/// Whether `name` is one of those endings, or a name below one.
+fn ends_locally(name: &str) -> bool {
+    LOCAL_NAMES.iter().any(|ending| {
+        let at = name.len().checked_sub(ending.len());
+        let parts = at.and_then(|at| name.split_at_checked(at));
+        parts.is_some_and(|(before, end)| {
+            end.eq_ignore_ascii_case(ending) && (before.is_empty() || before.ends_with('.'))
+        })
+    })
+}
+
+/// Whether a name can be one of the internet: it has more than one word, and does not end as only a network of its
+/// own ends. Asking for another one would only tell the network of the server that somebody asks, and whoever chose
+/// the name how the network answers.
 #[must_use]
 pub fn may_be_public(name: &str) -> bool {
     let name = name.strip_suffix('.').unwrap_or(name);
-    let last = name.rsplit_once('.').map(|(_, last)| last);
-    last.is_some_and(|last| !is_local_ending(last))
+    name.contains('.') && !ends_locally(name)
 }
 
 #[cfg(test)]

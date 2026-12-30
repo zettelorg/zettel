@@ -9,7 +9,7 @@ is resolved and has to be opened again first, or it has 100 comments, which is t
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -128,6 +128,7 @@ is resolved and has to be opened again first, or it has 100 comments, which is t
                 "type": "array"
               },
               "text": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -214,7 +215,6 @@ is resolved and has to be opened again first, or it has 100 comments, which is t
   "required": [
     "page_id",
     "thread_id",
-    "destination",
     "text"
   ],
   "type": "object"
@@ -233,7 +233,7 @@ Also succeeds when they are in it.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "group_id": {
@@ -245,8 +245,7 @@ Also succeeds when they are in it.
   },
   "required": [
     "group_id",
-    "user_id",
-    "consequence"
+    "user_id"
   ],
   "type": "object"
 }
@@ -265,7 +264,7 @@ the page. `page_trashed`: the page is in the trash.
       "type": "string"
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -384,6 +383,7 @@ the page. `page_trashed`: the page is in the trash.
                 "type": "array"
               },
               "text": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -471,7 +471,6 @@ the page. `page_trashed`: the page is in the trash.
     "page_id",
     "thread_id",
     "comment_id",
-    "destination",
     "text"
   ],
   "type": "object"
@@ -490,7 +489,7 @@ except that an admin may appoint one when no owner's account is enabled.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "role": {
@@ -509,7 +508,6 @@ except that an admin may appoint one when no owner's account is enabled.
   },
   "required": [
     "user_id",
-    "consequence",
     "role"
   ],
   "type": "object"
@@ -626,7 +624,7 @@ Changes the title, the icon or the other names of a page.
       ]
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -635,7 +633,6 @@ Changes the title, the icon or the other names of a page.
   },
   "required": [
     "page_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -769,7 +766,7 @@ Renames a space, changes its icon, or moves it among the others.
       ]
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "space_id": {
@@ -778,7 +775,6 @@ Renames a space, changes its icon, or moves it among the others.
   },
   "required": [
     "space_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -847,7 +843,7 @@ Gives a tag another name or colour, on every page that has it.
       ]
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "tag_id": {
@@ -856,7 +852,6 @@ Gives a tag another name or colour, on every page that has it.
   },
   "required": [
     "tag_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -875,7 +870,7 @@ share, when other people read this page than the other one. `page_trashed`: this
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "file_ids": {
@@ -896,7 +891,6 @@ share, when other people read this page than the other one. `page_trashed`: this
   },
   "required": [
     "page_id",
-    "destination",
     "file_ids",
     "from_page_id"
   ],
@@ -915,7 +909,7 @@ Creates an empty group.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "name": {
@@ -926,7 +920,6 @@ Creates an empty group.
     }
   },
   "required": [
-    "destination",
     "name"
   ],
   "type": "object"
@@ -935,15 +928,17 @@ Creates an empty group.
 === create_page
 Makes a page in a space or below another page.
 
-It takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the
-trash. `bad_request`: `before` or `after` names no page in that place that the caller can see.
+It takes `edit` on the page or the space it goes in. The page and its text are stored together, or neither is, and
+`lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash. `bad_request`:
+`before` or `after` names no page in that place that the caller can see. `payload_too_large`: the request has over
+1 MiB, or the text is too much for one page.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "icon": {
@@ -953,8 +948,13 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
       "minLength": 1,
       "type": "string"
     },
+    "markdown": {
+      "description": "The text of the page, as Markdown. Left out, the page is empty.",
+      "maxLength": 1048576,
+      "type": "string"
+    },
     "order": {
-      "description": "Where a page goes among its siblings.",
+      "description": "Left out, it goes to the end.\nWhere a page goes among its siblings.",
       "oneOf": [
         {
           "properties": {
@@ -1042,8 +1042,6 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
     }
   },
   "required": [
-    "destination",
-    "order",
     "parent",
     "title"
   ],
@@ -1059,7 +1057,7 @@ Makes a team space, to which the caller has full access.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "everyone": {
@@ -1087,7 +1085,6 @@ Makes a team space, to which the caller has full access.
     }
   },
   "required": [
-    "consequence",
     "name"
   ],
   "type": "object"
@@ -1116,7 +1113,7 @@ its case (`field` is `name`), or the workspace has 5,000 tags, which is the most
       "type": "string"
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "name": {
@@ -1127,7 +1124,6 @@ its case (`field` is `name`), or the workspace has 5,000 tags, which is the most
     }
   },
   "required": [
-    "destination",
     "name"
   ],
   "type": "object"
@@ -1153,7 +1149,7 @@ have 20 threads already. `page_busy` and `rate_limited`: try again later.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -1323,6 +1319,7 @@ have 20 threads already. `page_busy` and `rate_limited`: try again later.
                 "type": "array"
               },
               "text": {
+                "maxLength": 8388608,
                 "type": "string"
               },
               "type": {
@@ -1405,7 +1402,6 @@ have 20 threads already. `page_busy` and `rate_limited`: try again later.
   },
   "required": [
     "page_id",
-    "destination",
     "target",
     "text"
   ],
@@ -1429,7 +1425,7 @@ gone for good. `forbidden`: somebody else wrote it, and the caller has no full a
       "type": "string"
     },
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -1442,8 +1438,7 @@ gone for good. `forbidden`: somebody else wrote it, and the caller has no full a
   "required": [
     "page_id",
     "thread_id",
-    "comment_id",
-    "consequence"
+    "comment_id"
   ],
   "type": "object"
 }
@@ -1459,7 +1454,7 @@ Deletes a group, and with it the access it gave.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "group_id": {
@@ -1467,8 +1462,7 @@ Deletes a group, and with it the access it gave.
     }
   },
   "required": [
-    "group_id",
-    "consequence"
+    "group_id"
   ],
   "type": "object"
 }
@@ -1485,7 +1479,7 @@ their space. `conflict`: the page is not in the trash.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -1493,8 +1487,7 @@ their space. `conflict`: the page is not in the trash.
     }
   },
   "required": [
-    "page_id",
-    "consequence"
+    "page_id"
   ],
   "type": "object"
 }
@@ -1511,7 +1504,7 @@ the trash count, also the ones the caller cannot see.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "space_id": {
@@ -1519,8 +1512,7 @@ the trash count, also the ones the caller cannot see.
     }
   },
   "required": [
-    "space_id",
-    "consequence"
+    "space_id"
   ],
   "type": "object"
 }
@@ -1534,7 +1526,7 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "tag_id": {
@@ -1542,8 +1534,7 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
     }
   },
   "required": [
-    "tag_id",
-    "consequence"
+    "tag_id"
   ],
   "type": "object"
 }
@@ -1560,7 +1551,7 @@ in the trash.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -1572,8 +1563,7 @@ in the trash.
   },
   "required": [
     "page_id",
-    "thread_id",
-    "consequence"
+    "thread_id"
   ],
   "type": "object"
 }
@@ -1593,7 +1583,7 @@ recovered first.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -1610,7 +1600,6 @@ recovered first.
   },
   "required": [
     "page_id",
-    "destination",
     "subpages"
   ],
   "type": "object"
@@ -1669,7 +1658,7 @@ Gets a page without its content, also when it is in the trash.
 === get_page_access
 Tells who has access to a page, and why.
 
-A page or a space above it that the caller cannot open is not named.
+That is who may see it or change it. A page or a space above it that the caller cannot open is not named.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1915,7 +1904,7 @@ Removes a page's own access list, so that whoever can open what is above it can 
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -1923,8 +1912,7 @@ Removes a page's own access list, so that whoever can open what is above it can 
     }
   },
   "required": [
-    "page_id",
-    "consequence"
+    "page_id"
   ],
   "type": "object"
 }
@@ -2118,7 +2106,7 @@ seconds.
 }
 
 === list_page_tree
-Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash.
+Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases.
 
 They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 
@@ -2418,7 +2406,7 @@ It takes `edit` on the page and on where it goes. A move that changes who can se
 takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
 nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
 `would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
-parent is in the trash.
+parent is in the trash. `too_many_pages`: more pages would get other readers than one move changes.
 
 It never agrees to a change of who can see the page: that takes `move_page_changing_access` and a token that may share.
 
@@ -2427,11 +2415,11 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "order": {
-      "description": "Where a page goes among its siblings.",
+      "description": "Left out, it goes to the end.\nWhere a page goes among its siblings.",
       "oneOf": [
         {
           "properties": {
@@ -2516,8 +2504,6 @@ It never agrees to a change of who can see the page: that takes `move_page_chang
   },
   "required": [
     "page_id",
-    "destination",
-    "order",
     "parent"
   ],
   "type": "object"
@@ -2534,11 +2520,11 @@ It is like `move_page`, but it agrees that other people can see the page afterwa
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "order": {
-      "description": "Where a page goes among its siblings.",
+      "description": "Left out, it goes to the end.\nWhere a page goes among its siblings.",
       "oneOf": [
         {
           "properties": {
@@ -2623,8 +2609,6 @@ It is like `move_page`, but it agrees that other people can see the page afterwa
   },
   "required": [
     "page_id",
-    "consequence",
-    "order",
     "parent"
   ],
   "type": "object"
@@ -2685,13 +2669,11 @@ The old one answers until then, unless it is damaged. `conflict`: that is being 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     }
   },
-  "required": [
-    "destination"
-  ],
+  "required": [],
   "type": "object"
 }
 
@@ -2709,7 +2691,7 @@ through it. Take them out there first.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "group_id": {
@@ -2721,8 +2703,7 @@ through it. Take them out there first.
   },
   "required": [
     "group_id",
-    "user_id",
-    "consequence"
+    "user_id"
   ],
   "type": "object"
 }
@@ -2739,7 +2720,7 @@ provider fills this one, so that nobody can rename it here.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "group_id": {
@@ -2754,7 +2735,6 @@ provider fills this one, so that nobody can rename it here.
   },
   "required": [
     "group_id",
-    "destination",
     "name"
   ],
   "type": "object"
@@ -2771,7 +2751,7 @@ hour.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "name": {
@@ -2797,7 +2777,6 @@ hour.
   "required": [
     "page_id",
     "version_id",
-    "destination",
     "name"
   ],
   "type": "object"
@@ -2814,7 +2793,7 @@ Its address stays the same.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "name": {
@@ -2825,7 +2804,6 @@ Its address stays the same.
     }
   },
   "required": [
-    "destination",
     "name"
   ],
   "type": "object"
@@ -2837,6 +2815,7 @@ Takes a page out of the trash, with the pages that went there together with it.
 `original`: back to where it was. `parent_trashed`: that is not possible, choose a place.
 `into`: to the end of another page or space, by the rules of a move, `access_would_change`
 included. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
+`too_many_pages`: more pages would get other readers than one move changes.
 
 It never agrees to a change of who can see the page: that takes `restore_page_changing_access` and a token that may share.
 
@@ -2922,7 +2901,7 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
       ]
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -2931,7 +2910,6 @@ It never agrees to a change of who can see the page: that takes `restore_page_ch
   },
   "required": [
     "page_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -3025,7 +3003,7 @@ It is like `restore_page`, but it agrees that other people can see the page afte
       ]
     },
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -3034,7 +3012,6 @@ It is like `restore_page`, but it agrees that other people can see the page afte
   },
   "required": [
     "page_id",
-    "consequence",
     "body"
   ],
   "type": "object"
@@ -3053,7 +3030,7 @@ content of the page has to be recovered first. `payload_too_large`: the page wou
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -3065,8 +3042,7 @@ content of the page has to be recovered first. `payload_too_large`: the page wou
   },
   "required": [
     "page_id",
-    "version_id",
-    "destination"
+    "version_id"
   ],
   "type": "object"
 }
@@ -3082,7 +3058,7 @@ Gives a page an access list that stands alone, so that access to what is above i
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "keep": {
@@ -3099,14 +3075,13 @@ Gives a page an access list that stands alone, so that access to what is above i
   },
   "required": [
     "page_id",
-    "consequence",
     "keep"
   ],
   "type": "object"
 }
 
 === run_read_tool
-Runs a tool from `find_tools` that only reads. It refuses all others.
+Runs a tool from `find_tools` that only reads and is not in your list. It refuses all others.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {
@@ -3129,9 +3104,9 @@ Runs a tool from `find_tools` that only reads. It refuses all others.
 }
 
 === run_tool
-Runs a tool from `find_tools` that adds or changes something.
+Runs a tool from `find_tools` that adds or changes something and is not in your list.
 
-`call_by_name`: what shares, deletes for good or changes a name that others see runs only under its own name.
+`call_by_name`: the tool is in your list, and runs only under its own name.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}
 {
@@ -3154,12 +3129,14 @@ Runs a tool from `find_tools` that adds or changes something.
 }
 
 === search_pages
-Searches the titles and the text of the pages that the caller can see, 20 at a time.
+Searches the titles and the text of the pages that the caller can see, up to 20 at a time.
 
 Without any text, it lists the newest pages that the filters leave. A filter that names something the
 caller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the
 same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters, or
 `after` is from another search. `search_too_broad`: it matches too much to look through.
+
+The answer says of each page what it takes to choose one. `get_page` has the rest.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -3356,6 +3333,13 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
       },
       "type": "array"
     },
+    "limit": {
+      "description": "Left out, it is 20.\nHow many pages a search gives at most.",
+      "format": "int32",
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+    },
     "sort": {
       "description": "Left out, it is `best`.\nWhat comes first. `best` goes by how well a page fits; the others by when it was edited or made.",
       "enum": [
@@ -3372,14 +3356,6 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
       "format": "single-line",
       "maxLength": 500,
       "minLength": 0,
-      "type": "string"
-    },
-    "typing": {
-      "description": "Left out, it is `complete`.\nWhether somebody is still typing. With `in_progress` the last word may be only the beginning of one.",
-      "enum": [
-        "in_progress",
-        "complete"
-      ],
       "type": "string"
     }
   },
@@ -3400,7 +3376,7 @@ cannot open now.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "notification_id": {
@@ -3417,7 +3393,6 @@ cannot open now.
   },
   "required": [
     "notification_id",
-    "destination",
     "state"
   ],
   "type": "object"
@@ -3435,7 +3410,7 @@ and is set as read with the rest. `not_found`: `through` is not in the list of t
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "through": {
@@ -3445,7 +3420,6 @@ and is set as read with the rest. `not_found`: `through` is not in the list of t
     }
   },
   "required": [
-    "destination",
     "through"
   ],
   "type": "object"
@@ -3509,7 +3483,7 @@ above; restrict the page instead. `last_full_access`: nobody would have full acc
       ]
     },
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "grantee": {
@@ -3574,7 +3548,6 @@ above; restrict the page instead. `last_full_access`: nobody would have full acc
   },
   "required": [
     "page_id",
-    "consequence",
     "change",
     "grantee"
   ],
@@ -3636,7 +3609,7 @@ shared. `not_found` also for a person or a group that is not in the workspace.
       ]
     },
     "consequence": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `For good. Read by 3 people. Page: Family / Taxes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "grantee": {
@@ -3701,7 +3674,6 @@ shared. `not_found` also for a person or a group that is not in the workspace.
   },
   "required": [
     "space_id",
-    "consequence",
     "change",
     "grantee"
   ],
@@ -3719,7 +3691,7 @@ changes nothing. `page_trashed`: the page is in the trash.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -3740,7 +3712,6 @@ changes nothing. `page_trashed`: the page is in the trash.
   "required": [
     "page_id",
     "thread_id",
-    "destination",
     "state"
   ],
   "type": "object"
@@ -3757,7 +3728,7 @@ A page that has it already stays as it is. `page_trashed`: the page is in the tr
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -3769,8 +3740,7 @@ A page that has it already stays as it is. `page_trashed`: the page is in the tr
   },
   "required": [
     "page_id",
-    "tag_id",
-    "destination"
+    "tag_id"
   ],
   "type": "object"
 }
@@ -3785,7 +3755,7 @@ Puts a page and everything below it in the trash.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -3793,8 +3763,37 @@ Puts a page and everything below it in the trash.
     }
   },
   "required": [
-    "page_id",
-    "destination"
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== trash_several_pages
+Puts several pages and everything below them in the trash, all of them or none.
+
+One that is below another one of them goes along with that, and comes back with it. If one of them cannot
+go, none does, with the answer that `trash_page` gives for that one. `page_trashed`: one is there already.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "1 to 100. One that is below another one of them goes along with that, and comes back with it.",
+      "items": {
+        "description": "A page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_ids"
   ],
   "type": "object"
 }
@@ -3809,7 +3808,7 @@ A page that does not have it stays as it is, also if there is no such tag at all
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -3821,8 +3820,51 @@ A page that does not have it stays as it is, also if there is no such tag at all
   },
   "required": [
     "page_id",
-    "tag_id",
-    "destination"
+    "tag_id"
+  ],
+  "type": "object"
+}
+
+=== upload_file
+Uploads a file to a page.
+
+The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the
+server finds out by itself. The page does not show it before a block names it. `bad_request`: the length
+is missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:
+the workspace has no room for it; every file counts in full, rounded up to 64 KiB, or to a MiB if it is larger than one, also one that is stored already.
+`page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send
+three files at a time.
+
+Here the file is the argument `content`, as base64, up to 700 KiB. A person can add a larger one in the app. To show it on the page, add a line with `write_page`: `![what it shows](zettel:file/<id>)` for an image, `[its name](zettel:file/<id>)` for any other.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "content": {
+      "description": "The file as base64, up to 700 KiB of it",
+      "maxLength": 955736,
+      "type": "string"
+    },
+    "destination": {
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
+      "type": "string"
+    },
+    "name": {
+      "description": "What the file is called",
+      "format": "file-name",
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "name",
+    "content"
   ],
   "type": "object"
 }
@@ -3848,6 +3890,7 @@ or the page would get too large. `page_busy` (429): nothing was changed, and the
           "description": "Adds it at the end.",
           "properties": {
             "markdown": {
+              "maxLength": 8388608,
               "type": "string"
             },
             "mode": {
@@ -3880,6 +3923,7 @@ or the page would get too large. `page_busy` (429): nothing was changed, and the
               ]
             },
             "markdown": {
+              "maxLength": 8388608,
               "type": "string"
             },
             "mode": {
@@ -3916,10 +3960,12 @@ or the page would get too large. `page_busy` (429): nothing was changed, and the
                 "description": "A piece of the Markdown of a page, and what to put in its place.",
                 "properties": {
                   "new": {
+                    "maxLength": 8388608,
                     "type": "string"
                   },
                   "old": {
                     "description": "It has to occur exactly once in the page.",
+                    "maxLength": 8388608,
                     "type": "string"
                   }
                 },
@@ -3942,7 +3988,7 @@ or the page would get too large. `page_busy` (429): nothing was changed, and the
       ]
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -3951,7 +3997,6 @@ or the page would get too large. `page_busy` (429): nothing was changed, and the
   },
   "required": [
     "page_id",
-    "destination",
     "body"
   ],
   "type": "object"
@@ -4138,6 +4183,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                   "type": "string"
                 },
                 "text": {
+                  "maxLength": 8388608,
                   "type": "string"
                 },
                 "type": {
@@ -4165,6 +4211,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                 },
                 "text": {
                   "description": "The source.",
+                  "maxLength": 8388608,
                   "type": "string"
                 },
                 "type": {
@@ -4197,6 +4244,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
             {
               "properties": {
                 "alt": {
+                  "maxLength": 8388608,
                   "type": "string"
                 },
                 "file_id": {
@@ -4232,6 +4280,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                   "type": "string"
                 },
                 "name": {
+                  "maxLength": 8388608,
                   "type": "string"
                 },
                 "type": {
@@ -4381,9 +4430,11 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
               "description": "Something this version does not know. It can be read, not written.",
               "properties": {
                 "name": {
+                  "maxLength": 8388608,
                   "type": "string"
                 },
                 "text": {
+                  "maxLength": 8388608,
                   "type": "string"
                 },
                 "type": {
@@ -4534,6 +4585,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
               "type": "array"
             },
             "text": {
+              "maxLength": 8388608,
               "type": "string"
             },
             "type": {
@@ -4676,7 +4728,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
       ]
     },
     "destination": {
-      "description": "The server's line about this, word for word. `?` asks for it.",
+      "description": "The server's line about what this does, such as `Read by 5 people, 1 of them a guest: Family / Recipes`. Leave it out to get it, then call again with it, word for word",
       "type": "string"
     },
     "page_id": {
@@ -4685,7 +4737,6 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
   },
   "required": [
     "page_id",
-    "destination",
     "body"
   ],
   "type": "object"

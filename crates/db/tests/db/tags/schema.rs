@@ -45,6 +45,27 @@ async fn two_tags_of_a_workspace_differ_in_more_than_case() -> Result<()> {
     db.close().await
 }
 
+/// The tags of a workspace are made with its first tag, under the name "Tags". No other property of the
+/// workspace takes that name before, or the first tag could not be made.
+#[tokio::test]
+async fn no_other_property_of_a_workspace_is_called_tags() -> Result<()> {
+    let (db, world, _) = world().await?;
+    let workspace = world.a.id.0.to_string();
+    let named = "INSERT INTO properties (workspace_id, id, name, type)
+                 VALUES ($1::uuid, $2::uuid, $3, 'text')";
+    for name in ["Tags", "tAGS"] {
+        let id = Uuid::now_v7().to_string();
+        let refused = db.run(named, &[&workspace, &id, name]).await;
+        let refused = format!("{:#}", refused.unwrap_err());
+        assert!(refused.contains("properties_tags_name_check"), "{refused}");
+    }
+    let id = Uuid::now_v7().to_string();
+    db.run(named, &[&workspace, &id, "Tagged"]).await?;
+    let tags = Tags::new(&db, &world.a).await?;
+    tags.tag("Soup", BlockColor::Blue, &[]).await?;
+    db.close().await
+}
+
 #[tokio::test]
 async fn a_page_has_no_tag_of_another_workspace() -> Result<()> {
     let (db, world, _) = world().await?;

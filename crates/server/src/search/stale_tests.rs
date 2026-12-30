@@ -203,6 +203,7 @@ async fn whoever_comes_to_a_list_later_learns_nothing_of_what_was_there_before()
         order: zettel_api::PageOrder::Last,
         title: zettel_api::PageTitle::try_from("Marigold".to_owned())?,
         icon: None,
+        markdown: None,
     };
     let secret = stage.db().create_page(&owner, &below).await?.node.id;
     stage.settle().await?;
@@ -286,6 +287,7 @@ async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()
         order: zettel_api::PageOrder::Last,
         title: zettel_api::PageTitle::try_from("My own".to_owned())?,
         icon: None,
+        markdown: None,
     };
     stage.db().create_page(&member, &new).await?;
     let answer = stage.ask(&member, query("notes")).await;

@@ -67,9 +67,9 @@ impl BlockId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{what} must be {min} to {max}")]
 pub struct NumberError {
-    what: &'static str,
-    min: u16,
-    max: u16,
+    pub(crate) what: &'static str,
+    pub(crate) min: u16,
+    pub(crate) max: u16,
 }
 
 /// Declares a small whole number with limits, which are written once, here.
@@ -96,13 +96,13 @@ macro_rules! small_number {
         }
 
         impl TryFrom<$number> for $name {
-            type Error = NumberError;
+            type Error = $crate::blocks::NumberError;
 
             fn try_from(number: $number) -> Result<Self, Self::Error> {
                 if ($min..=$max).contains(&number) {
                     Ok(Self(number))
                 } else {
-                    Err(NumberError { what: $what, min: $min, max: $max })
+                    Err($crate::blocks::NumberError { what: $what, min: $min, max: $max })
                 }
             }
         }
@@ -114,6 +114,8 @@ macro_rules! small_number {
         }
     };
 }
+
+pub(crate) use small_number;
 
 small_number! {
     /// How deep a block is nested.
@@ -178,6 +180,7 @@ pub enum BlockContent {
     },
     Code {
         language: Option<CodeLanguage>,
+        #[schema(max_length = 8_388_608)]
         text: String,
     },
     /// HTML that is shown as a page would show it, in a frame that reaches neither this page nor the
@@ -186,18 +189,21 @@ pub enum BlockContent {
         /// `null` is as high as what it shows, within limits.
         height: Option<HtmlHeight>,
         /// The source.
+        #[schema(max_length = 8_388_608)]
         text: String,
     },
     Divider,
     Image {
         /// `null` while the picture is uploaded, or when it is lost.
         file_id: Option<FileId>,
+        #[schema(max_length = 8_388_608)]
         alt: String,
         width: Option<ImageWidth>,
     },
     File {
         /// `null` while the file is uploaded, or when it is lost.
         file_id: Option<FileId>,
+        #[schema(max_length = 8_388_608)]
         name: String,
     },
     /// A link to a page on a line of its own. Readers see the title that the page has for them.
@@ -222,7 +228,9 @@ pub enum BlockContent {
     },
     /// Something this version does not know. It can be read, not written.
     Unsupported {
+        #[schema(max_length = 8_388_608)]
         name: String,
+        #[schema(max_length = 8_388_608)]
         text: String,
     },
 }
@@ -319,6 +327,7 @@ pub enum CellKind {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Inline {
     Text {
+        #[schema(max_length = 8_388_608)]
         text: String,
         marks: Vec<Mark>,
     },
@@ -402,7 +411,9 @@ pub enum MarkdownLoss {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TextExchange {
     /// It has to occur exactly once in the page.
+    #[schema(max_length = 8_388_608)]
     pub old: String,
+    #[schema(max_length = 8_388_608)]
     pub new: String,
 }
 

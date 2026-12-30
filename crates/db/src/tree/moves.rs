@@ -33,7 +33,7 @@ impl Refusal {
 
     /// For a page with more than [`MOST`] below it.
     pub(crate) const TOO_MANY_TO_MOVE: Self = Self::new(
-        ApiErrorCode::Conflict,
+        ApiErrorCode::TooManyPages,
         "this is more than 50,000 pages: move the pages below it first, one by one",
     );
 }
@@ -279,7 +279,7 @@ mod tests {
         tree.page(below(pages.root), "One too many").await?;
         let refused = db.move_page(&owner, pages.root, &there).await;
         let refused = refused.err().unwrap();
-        assert_eq!(code(&refused), Some(ApiErrorCode::Conflict));
+        assert_eq!(code(&refused), Some(ApiErrorCode::TooManyPages));
         assert!(refused.to_string().contains("one by one"), "{refused}");
         // Somebody who has not agreed is told what it would do, and can be told the other thing then.
         let ask = to(pages.empty.id, AccessChangeConsent::Ask);
@@ -302,7 +302,7 @@ mod tests {
         };
         let refused = db.restore_page(&owner, pages.root, &into).await.err();
         let refused = refused.as_ref().and_then(code);
-        assert_eq!(refused, Some(ApiErrorCode::Conflict));
+        assert_eq!(refused, Some(ApiErrorCode::TooManyPages));
         db.restore_page(&owner, pages.root, &RestorePage::Original)
             .await?;
         test_db.close().await

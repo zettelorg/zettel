@@ -111,8 +111,9 @@ pub enum Exposure {
     /// In the short list that a client gets first: `x-mcp: "core"`.
     Core,
     Listed,
-    /// Only by calling the tool itself, never through one that runs others: whatever shares, deletes for
-    /// good, or takes a token that may do more than write.
+    /// Whatever shares, deletes for good, or takes a token that may do more than write. A client that has it
+    /// in its list calls it by its own name, and no tool that runs others runs it there. `zettel-mcp` keeps a
+    /// few of those that only take such a token out of its short list, where they are found and run.
     ByName,
     Off(Reason),
 }
@@ -121,10 +122,13 @@ pub enum Exposure {
 /// hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
+    /// Its handler is not written (`x-not-built`): nobody is offered what answers `internal`.
+    NotBuilt,
     RefusesTokens,
     NeedsNoToken,
     Socket,
     Redirect,
+    /// It answers with a file.
     Bytes,
     /// Its answer goes on for as long as somebody listens. A tool answers once.
     Events,
@@ -136,15 +140,25 @@ impl Exposure {
         effect: Effect,
         (body, answer): (&Body, &Answer),
         is_core: bool,
+        is_built: bool,
     ) -> Self {
         let off = match (token, body, answer) {
             (TokenNeed::NotAsked, _, _) => Some(Reason::NeedsNoToken),
             (TokenNeed::Refused, _, _) => Some(Reason::RefusesTokens),
             (_, _, Answer::Socket) => Some(Reason::Socket),
             (_, _, Answer::Redirect) => Some(Reason::Redirect),
-            (_, Body::Bytes, _) | (_, _, Answer::Bytes(_)) => Some(Reason::Bytes),
+            (_, _, Answer::Bytes(_)) => Some(Reason::Bytes),
             (_, _, Answer::Events(_)) => Some(Reason::Events),
-            (_, Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => None,
+            // A file that is sent can be written as text, as long as it is small.
+            (_, Body::None | Body::Json(_) | Body::Bytes, Answer::Nothing | Answer::Json(_)) => {
+                None
+            }
+        };
+        // Before every other reason: whatever else it is, it does nothing yet.
+        let off = if is_built {
+            off
+        } else {
+            Some(Reason::NotBuilt)
         };
         let is_for_few = matches!(token, TokenNeed::Full | TokenNeed::Admin);
         match (off, effect) {

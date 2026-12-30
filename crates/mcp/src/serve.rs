@@ -19,7 +19,9 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use zettel_ops::Catalog;
-use zettel_tools::{Api, Caller, Failure, NotATool, Reply, Tool, ToolProblem, Tools, capped};
+use zettel_tools::{
+    Api, Caller, Failure, MOST_CHARS_OF_A_FILE, NotATool, Reply, Tool, ToolProblem, Tools, capped,
+};
 
 use crate::definition::listed;
 use crate::envelope::{Envelope, fill};
@@ -30,6 +32,9 @@ use crate::options::Options;
 
 /// The largest request, in bytes. A request with the text of a page will need more.
 const BODY_LIMIT: usize = 1024 * 1024;
+
+/// The largest file that a tool takes fits, with everything that is around it.
+const _: () = assert!(MOST_CHARS_OF_A_FILE + 64 * 1024 < BODY_LIMIT);
 
 /// How long a client may keep the list of tools and what the server says about itself: they are the same
 /// for a token as long as the server runs.
@@ -122,9 +127,13 @@ impl Zettel {
         named: Named<'_>,
         arguments: JsonObject,
         api: &Api<'_>,
+        options: Options,
     ) -> Result<Reply, Failure> {
         match named {
-            Named::Finder(finder) => finder.run(arguments, &self.tools, api).await,
+            Named::Finder(finder) => {
+                let tools = (&*self.tools, options.tools);
+                finder.run(arguments, tools, api).await
+            }
             // The route would refuse it as well, but only if other people really could read the page then.
             // So it is told that this call is in vain: it refuses, and writes down that it was tried, which
             // is what the owner of the token most wants to know.
@@ -198,9 +207,9 @@ impl ServerHandler for Zettel {
     ) -> Result<CallToolResponse, ErrorData> {
         let Admitted {
             caller,
+            options,
             outer,
             envelope,
-            ..
         } = Admitted::of(&context)?;
         let Some(named) = self.named(&request.name) else {
             let name = capped(&request.name);
@@ -215,7 +224,7 @@ impl ServerHandler for Zettel {
                 outer,
             };
             let arguments = request.arguments.unwrap_or_default();
-            self.answer(named, arguments, &api).await
+            self.answer(named, arguments, &api, options).await
         };
         let done = tokio::select! {
             biased;

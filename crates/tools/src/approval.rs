@@ -77,14 +77,31 @@ impl Approval {
 /// What a program says that does not have the line.
 pub(crate) const ASK: &str = "?";
 
-/// What the argument is called. `None` for a tool that only reads.
+const DESTINATION: &str = "destination";
+const CONSEQUENCE: &str = "consequence";
+
+/// Every name that the argument has.
+pub(crate) const LINES: [&str; 2] = [DESTINATION, CONSEQUENCE];
+
+/// What the argument is called. `None` for a tool that only reads. See [`about`].
 pub(crate) fn argument(effect: Effect) -> Option<&'static str> {
     match effect {
         Effect::Read => None,
-        Effect::Add | Effect::Change => Some("destination"),
-        Effect::Share | Effect::Destroy => Some("consequence"),
+        Effect::Add | Effect::Change => Some(DESTINATION),
+        Effect::Share | Effect::Destroy => Some(CONSEQUENCE),
     }
 }
 
-/// What a model is told about it.
-pub(crate) const ABOUT: &str = "The server's line about this, word for word. `?` asks for it.";
+/// What a model is told about the argument of a tool with this effect.
+pub(crate) fn about(effect: Effect) -> String {
+    let example = match effect {
+        Effect::Read | Effect::Add | Effect::Change => {
+            "Read by 5 people, 1 of them a guest: Family / Recipes"
+        }
+        Effect::Share | Effect::Destroy => "For good. Read by 3 people. Page: Family / Taxes",
+    };
+    format!(
+        "The server's line about what this does, such as `{example}`. Leave it out to get it, then call again with it, \
+         word for word"
+    )
+}

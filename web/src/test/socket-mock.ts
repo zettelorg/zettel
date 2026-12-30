@@ -53,3 +53,8 @@ export function mockSockets(): MockSocket[] {
 export function workspaceSockets(opened: readonly MockSocket[]): MockSocket[] {
   return opened.filter(({ url }) => url.endsWith("/events"));
 }
+
+/** Those for the text of a page, oldest first. A page that is opened anew has a new one. */
+export function textSockets(opened: readonly MockSocket[]): MockSocket[] {
+  return opened.filter(({ url }) => !url.endsWith("/events"));
+}

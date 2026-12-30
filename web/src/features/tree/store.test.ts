@@ -327,7 +327,7 @@ describe("a change the person made", () => {
 
   it("removes what the server took away, such as a page moved to the trash", async () => {
     const { store, titles, hooks } = await loadedWith(aNode(1), aNode(2), aChild(3, 2));
-    const trash = { op: "trash", page: page(2) } as const;
+    const trash = { op: "trash", pages: [page(2)] } as const;
     store.begin(trash);
     expect(store.view().pending.get(page(2))).toBe("trash");
     store.settle(trash, store.ticket(), [], [page(2), page(3)]);

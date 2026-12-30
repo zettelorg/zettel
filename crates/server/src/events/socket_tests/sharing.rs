@@ -360,6 +360,8 @@ impl Reader {
                 self.shown.retain(|page| !named.contains(page));
                 named
             }
+            // Nothing about the tree, but an id all the same.
+            WorkspaceEvent::ValuesChanged { page_ids } => BTreeSet::from_iter(page_ids),
             WorkspaceEvent::TreeChanged
             | WorkspaceEvent::AccessChanged
             | WorkspaceEvent::Resync => {
@@ -372,6 +374,7 @@ impl Reader {
             | WorkspaceEvent::SpacesChanged
             | WorkspaceEvent::MembersChanged
             | WorkspaceEvent::TagsChanged
+            | WorkspaceEvent::PropertiesChanged
             | WorkspaceEvent::WorkspaceChanged => BTreeSet::new(),
         }
     }

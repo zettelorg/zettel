@@ -83,6 +83,10 @@ pub enum ApiErrorCode {
     PageTrashed,
     /// 409: the page has a title by now that the change did not expect. Read it, then decide.
     TitleChanged,
+    /// 409: the cell holds another text by now than the change expected. Read it, then decide.
+    ValueChanged,
+    /// 409: more pages than can go to another space at once: the page has too many below it.
+    TooManyPages,
     /// 409: the page's old place is gone, so restoring it needs a new one.
     ParentTrashed,
     /// 409: the content of the page cannot be read any more. The last version that can is offered.
@@ -144,6 +148,8 @@ words! {
         WouldBePublic = "would_be_public",
         PageTrashed = "page_trashed",
         TitleChanged = "title_changed",
+        ValueChanged = "value_changed",
+        TooManyPages = "too_many_pages",
         ParentTrashed = "parent_trashed",
         PageDamaged = "page_damaged",
         BodyChanged = "body_changed",

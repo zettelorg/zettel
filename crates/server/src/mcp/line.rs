@@ -6,6 +6,7 @@
 
 mod comments;
 mod people;
+mod properties;
 mod text;
 
 use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, TagName, WorkspaceRole};
@@ -131,12 +132,7 @@ fn line(deed: &Deed) -> String {
             readers,
             only_below,
         } => to_another_place("Out of the trash", page, (readers, *only_below), to),
-        Deed::Trash { page, readers } => format!(
-            "To the trash{}. Read by {}. Page: {}",
-            along(page),
-            count(*readers),
-            place(&page.place)
-        ),
+        Deed::Trash { pages, readers } => trashed(pages, *readers),
         Deed::DeletePage {
             page,
             keeps_some,
@@ -252,8 +248,29 @@ fn line(deed: &Deed) -> String {
             tag_on_page("Take a tag off a page", tag, from, *readers)
         }
         Deed::Comments { on, what, readers } => comments::comments(*what, *readers, &place(on)),
+        Deed::Properties(deed) => properties::properties(deed),
         Deed::Inbox(what) => comments::inbox(*what),
     }
+}
+
+/// `To the trash, and 3 below. Read by 4 people. Page: Family / Recipes`, and for several
+/// `To the trash: 2 pages. Read by 4 people. Pages: ‹1, and 3 below› Family / Recipes ‹2› Family / Taxes`. No
+/// title has these brackets, so none can look like one more page or like what goes along.
+fn trashed(pages: &[Thing], readers: Readers) -> String {
+    let readers = count(readers);
+    if let [page] = pages {
+        let (along, page) = (along(page), place(&page.place));
+        return format!("To the trash{along}. Read by {readers}. Page: {page}");
+    }
+    let named: Vec<_> = (1..)
+        .zip(pages)
+        .map(|(n, page): (usize, _)| format!("‹{n}{}› {}", along(page), place(&page.place)))
+        .collect();
+    format!(
+        "To the trash: {} pages. Read by {readers}. Pages: {}",
+        pages.len(),
+        named.join(" ")
+    )
 }
 
 /// `Put a tag on a page. Read by 4 people: Soup → Family / Recipes`

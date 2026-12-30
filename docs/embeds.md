@@ -103,6 +103,9 @@ the player, and nothing with the Tab key.
   under another name, nothing would keep a tab that a player opens from your tab. So there **a player opens no tab at all**: its own "Watch
   on …" does nothing, and the block has a link of ours to the address beside the player, which opens it in a tab that knows nothing of
   yours.
+- **The desktop app.** It has no tabs, and opens an address in the browser of your system only for a link that you pressed on the page
+  itself, never for something inside a frame ([desktop.md](desktop.md)). So a player opens no tab there either, and the block has the
+  same link of ours beside it.
 - **What it is allowed.** No frame gets the camera, the microphone or your place. None reads the clipboard in Chromium and WebKit; Firefox
   asks you first, and a player reads it there only if you agree. A player that you have pressed can **write** to the clipboard, in every
   browser: what you paste after using a player may be its text. A video may fill the screen. Vimeo and

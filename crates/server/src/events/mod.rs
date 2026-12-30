@@ -16,6 +16,7 @@ use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::response::Response;
 use tokio::sync::broadcast;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::WorkspaceId;
@@ -28,6 +29,7 @@ use self::watch::Watcher;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, Caller, PageScoped};
 use crate::error::Refusals;
+use crate::http::Handshake;
 use crate::{ApiError, AppState, http};
 
 /// The largest message from a client, in bytes. It has nothing to say.
@@ -83,14 +85,14 @@ pub(crate) async fn watch_events(
     Subscribed(commits): Subscribed,
     PageScoped(scope, _): PageScoped<AnyMember>,
     Caller(caller): Caller,
+    handshake: Handshake,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, AppError> {
-    let Ok(upgrade) = upgrade else {
+    if upgrade.is_err() {
         return Ok(http::upgrade_required());
-    };
+    }
     let place = state.event_sockets().limits.place(scope.user_id())?;
-    // Taken before the answer is sent, so that a server that stops now waits for this socket as well.
-    let running = state.sockets().token();
+    let tasks = state.sockets().clone();
     let serve = async move |socket| {
         let sockets = state.event_sockets();
         #[cfg(test)]
@@ -105,16 +107,17 @@ pub(crate) async fn watch_events(
             loads: sockets.limits.loads(scope.workspace_id()),
         };
         socket::serve(socket, watcher, sockets.pace, state.shutdown()).await;
-        drop((place, running));
+        drop(place);
     };
-    Ok(limited(upgrade).on_upgrade(serve))
+    // The task is there before the answer is sent, so that a server that stops now waits for this socket as well.
+    Ok(handshake.answer(&tasks, limits(), serve))
 }
 
-/// With the limits of every event socket.
-fn limited(upgrade: WebSocketUpgrade) -> WebSocketUpgrade {
-    upgrade
+/// The limits of every event socket.
+fn limits() -> WebSocketConfig {
+    WebSocketConfig::default()
         .read_buffer_size(LARGEST_MESSAGE)
-        .max_message_size(LARGEST_MESSAGE)
-        .max_frame_size(LARGEST_MESSAGE)
+        .max_message_size(Some(LARGEST_MESSAGE))
+        .max_frame_size(Some(LARGEST_MESSAGE))
         .max_write_buffer_size(WRITE_BUFFER)
 }

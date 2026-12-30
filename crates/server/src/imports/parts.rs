@@ -8,8 +8,8 @@ use zettel_db::body::NewBody;
 use zettel_doc::blocks::{ListNumbers, links, weigh};
 
 use super::blocks::{Draft, Unfit, WantedFile, Weight, change_files, line_to};
-use super::pages::body;
 use super::tally::Tally;
+use crate::content::first_document;
 
 /// How often smaller parts are tried when one does not fit in a document.
 const TRIES: u32 = 4;
@@ -98,7 +98,7 @@ fn can_be_made(parts: &mut [Part], room: usize, is_over: &dyn Fn() -> bool) -> R
             return Err(Unfit::NoRoom);
         }
         if weight.is_large() {
-            let Ok(body) = body(&part.blocks) else {
+            let Ok(body) = first_document(&part.blocks) else {
                 return Ok(false);
             };
             part.body = Some(body);

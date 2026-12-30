@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::newtypes::wire_id;
 use crate::{
     AiConnectionId, AiConversationId, ApiTokenId, CommentId, FileId, GroupId, ImportId, InviteId,
-    PageId, PublicLinkId, SpaceId, TagId, ThreadId, WorkspaceId,
+    OptionId, PageId, PropertyId, PublicLinkId, SpaceId, TagId, ThreadId, ViewId, WorkspaceId,
 };
 
 /// The header with the [`ChangeKey`] of a request.
@@ -95,6 +95,12 @@ made! {
     Thread { thread_id: ThreadId } = "thread",
     /// In a thread that was there.
     Comment { comment_id: CommentId } = "comment",
+    /// Also a column of a database.
+    Property { property_id: PropertyId } = "property",
+    /// Of a property.
+    Option { option_id: OptionId } = "option",
+    /// Of a database.
+    View { view_id: ViewId } = "view",
 }
 
 impl Made {
@@ -119,7 +125,10 @@ impl Made {
             | Self::AiConversation { .. }
             | Self::PublicLink { .. }
             | Self::Thread { .. }
-            | Self::Comment { .. } => 0,
+            | Self::Comment { .. }
+            | Self::Property { .. }
+            | Self::Option { .. }
+            | Self::View { .. } => 0,
         }
     }
 }

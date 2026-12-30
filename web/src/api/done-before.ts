@@ -1,4 +1,6 @@
-import { ApiError, DoneBefore, type Lost } from "./errors";
+import { databases } from "./done-before-databases";
+import { asked, link, never, nothing, secret, type Again, type Change } from "./done-before-kinds";
+import { ApiError, DoneBefore } from "./errors";
 import { comment, linkPreview, linksOf, linkWithAddress, thread, type Ask } from "./found-again";
 import type { RequestInput, RouteKey } from "./request";
 import type {
@@ -20,35 +22,6 @@ import type {
  * says `already_done`, so the change is there, and only its answer is lost. Whatever that said is
  * asked for here, and the screen that made the change never learns of it.
  */
-
-type Change = Exclude<RouteKey, `GET ${string}`>;
-
-interface Done<Route extends RouteKey> {
-  ask: Ask;
-  input: RequestInput<Route>;
-  /** What the change made, if the server says so. */
-  made: Made | null;
-}
-
-/**
- * The answer of a route once more, or what was in it when it cannot be had again. `undefined` is
- * for a thing that is gone. What is read again is how things are now, which can be newer than the
- * change: a screen that takes an answer for what it has just sent needs an entry that compares.
- */
-type Again<Route extends RouteKey> = (
-  done: Done<Route>,
-) => Promise<ApiRoutes[Route]["response"] | ApiError | Lost | undefined>;
-
-/** The answer was empty. */
-const nothing = () => Promise.resolve(null);
-/** The answer had the secret of something new in it. */
-const secret = () => Promise.resolve("secret" as const);
-/** The answer was a new link in the place of an older one. */
-const link = () => Promise.resolve("link" as const);
-/** The screen that asked says itself what to do now. */
-const asked = () => Promise.resolve("news" as const);
-/** The server never says it here: it takes no notice of the name, or nothing is changed. */
-const never = () => Promise.resolve(undefined);
 
 const idOf = {
   workspace: (made: Made | null) => (made?.kind === "workspace" ? made.workspace_id : undefined),
@@ -153,6 +126,7 @@ async function signIn(ask: Ask, { email, password }: Pick<LoginRequest, "email" 
 
 /** `tsc` fails here on a route without an entry, so a new change says where its answer is. */
 const answers: { [Route in Change]: Again<Route> } = {
+  ...databases,
   "DELETE /api/admin/assistant/connections/{connection_id}": nothing,
   "DELETE /api/auth/connect": never,
   "DELETE /api/me/sessions": nothing,
@@ -291,6 +265,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/tags": ({ ask, input, made }) =>
     tag(ask, input.path.workspace_id, idOf.tag(made)),
   "POST /api/workspaces/{workspace_id}/tokens": secret,
+  "POST /api/workspaces/{workspace_id}/trash": nothing,
   "PUT /api/me/password": asked,
   "PUT /api/admin/assistant/connections/{connection_id}": ({ ask, input }) =>
     connection(ask, input.path.connection_id),

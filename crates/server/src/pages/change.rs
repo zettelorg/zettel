@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit, PageId, PublicConsent,
-    WorkspaceId,
+    CreatedPage, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit, PageId,
+    PublicConsent, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -17,8 +17,10 @@ use crate::{ApiError, AppState, content};
 
 /// Makes a page in a space or below another page.
 ///
-/// It takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the
-/// trash. `bad_request`: `before` or `after` names no page in that place that the caller can see.
+/// It takes `edit` on the page or the space it goes in. The page and its text are stored together, or neither is, and
+/// `lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash. `bad_request`:
+/// `before` or `after` names no page in that place that the caller can see. `payload_too_large`: the request has over
+/// 1 MiB, or the text is too much for one page.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages",
@@ -36,7 +38,7 @@ use crate::{ApiError, AppState, content};
     ),
     request_body = NewPage,
     responses(
-        (status = 201, description = "The new page", body = Page),
+        (status = 201, description = "The new page", body = CreatedPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -45,8 +47,8 @@ pub(crate) async fn create_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     Body(new): Body<NewPage>,
-) -> Result<(StatusCode, Json<Page>), AppError> {
-    let page = state.db().create_page(&scope, &new).await?;
+) -> Result<(StatusCode, Json<CreatedPage>), AppError> {
+    let page = content::create(&state, &scope, new).await?;
     Ok((StatusCode::CREATED, Json(page)))
 }
 
@@ -92,7 +94,7 @@ pub(crate) async fn change_page(
 /// takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
 /// nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
 /// `would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
-/// parent is in the trash.
+/// parent is in the trash. `too_many_pages`: more pages would get other readers than one move changes.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/move",

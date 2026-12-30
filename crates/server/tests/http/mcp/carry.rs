@@ -198,8 +198,13 @@ impl Scene {
             "group_id" => vec![json!(self.world.a.group)],
             "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
+            // What it does is not up to the program: `insist` says what is true.
+            "destination" | "consequence" => Vec::new(),
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
+            "to" if schema["oneOf"].is_array() => vec![json!({ "to": "last" })],
+            // Nor does the colour that an option gets.
+            "color" if schema["oneOf"].is_array() => vec![json!({ "color": "by_name" })],
             _ => self.values(schema),
         }
     }
@@ -233,6 +238,9 @@ const OPTIONS: [&str; 3] = ["", "?tools=core", "?tools=all"];
 
 /// How many changes one token can make: see the limits of the server.
 const CHANGES: usize = 60;
+
+/// How much one token can ask before it has to wait, with some room.
+const QUESTIONS: usize = 500;
 
 /// Names of tools.
 #[derive(Debug, Default)]
@@ -311,7 +319,7 @@ async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<
     let Told::Refused(refusal) = &told else {
         anyhow::bail!("nobody was told: {told:?}");
     };
-    assert_eq!(told.code(), "destination_changed");
+    assert_eq!(told.code(), "destination_needed");
     let line = refusal["destination"].as_str().unwrap_or_default();
     assert_eq!(
         line,
@@ -396,12 +404,14 @@ async fn inside_a_space_it_finds_nothing() -> Result<()> {
             continue;
         }
         let name = tool["name"].as_str().unwrap_or_default();
-        // Each with a token of its own: one may only ask so often.
-        let assistant = scene.assistant(Kind::OneSpace).await?;
-        for arguments in scene.attempts(&tool["inputSchema"]) {
-            let told = format!("{:?}", assistant.call(name, arguments).await?);
-            assert!(!told.contains(MARKER), "{name}: {told}");
-            read += 1;
+        // Each with tokens of its own: one may only ask so often.
+        for some in scene.attempts(&tool["inputSchema"]).chunks(QUESTIONS) {
+            let assistant = scene.assistant(Kind::OneSpace).await?;
+            for arguments in some {
+                let told = format!("{:?}", assistant.call(name, arguments.clone()).await?);
+                assert!(!told.contains(MARKER), "{name}: {told}");
+                read += 1;
+            }
         }
     }
     assert!(read > 10, "{read}");

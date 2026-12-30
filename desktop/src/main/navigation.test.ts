@@ -8,7 +8,9 @@ import {
   begun,
   endsSession,
   moved,
+  pressed,
   sentOn,
+  showsServer,
   stopped,
   titleAt,
   told as toldBy,
@@ -189,8 +191,19 @@ describe("the word of the server", () => {
       stopped,
       ["nowhere", "home", "armed", "home", "away"],
     ],
+    [
+      "when the person presses something, it is gone, and one that is leaving goes on",
+      pressed,
+      ["nowhere", "home", "home", "leaving", "away"],
+    ],
   ])("%s", (_what, change, then) => {
     expect(JOURNEYS.map(change)).toEqual(then);
+  });
+});
+
+describe("a window that shows its server", () => {
+  it("is one that is on the server, with or without a word of it, and not one that is elsewhere", () => {
+    expect(JOURNEYS.map(showsServer)).toEqual([false, true, true, true, false]);
   });
 });
 
@@ -294,15 +307,22 @@ describe("the title of a window", () => {
   );
 
   it.each([
-    ["https://login.example.com/authorize?x=1", "login.example.com · not your Zettel server"],
-    ["https://login.example.com:8443/", "login.example.com:8443 · not your Zettel server"],
-    ["http://localhost:9000/authorize", "localhost:9000 · not your Zettel server"],
+    ["https://login.example.com/authorize?x=1", "Not your Zettel server · login.example.com"],
+    ["https://login.example.com:8443/", "Not your Zettel server · login.example.com:8443"],
+    ["http://localhost:9000/authorize", "Not your Zettel server · localhost:9000"],
     // A name in other letters is shown as the address really has it.
-    ["https://nоtes.example.org/", "xn--ntes-55d.example.org · not your Zettel server"],
-    ["https://ana:secret@login.example.com/", "login.example.com · not your Zettel server"],
-    ["about:blank", "Another place · not your Zettel server"],
-    ["", "Another place · not your Zettel server"],
+    ["https://nоtes.example.org/", "Not your Zettel server · xn--ntes-55d.example.org"],
+    ["https://ana:secret@login.example.com/", "Not your Zettel server · login.example.com"],
+    ["about:blank", "Not your Zettel server · another place"],
+    ["", "Not your Zettel server · another place"],
   ])("says whose page it is while the window is away: %s", (address, title) => {
     expect(titleAt("away", address)).toBe(title);
+  });
+
+  it("begins with the warning, so that no host is long enough to take it out of sight", () => {
+    const long = `accounts.example.com.${"a".repeat(180)}.example.net`;
+    const title = titleAt("away", `https://${long}/sign-in`) ?? "";
+    expect(title.startsWith("Not your Zettel server")).toBe(true);
+    expect(title.endsWith(long)).toBe(true);
   });
 });
