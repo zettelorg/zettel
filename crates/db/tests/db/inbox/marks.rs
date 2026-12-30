@@ -1,17 +1,12 @@
 //! Marking notifications as read, one or all up to one.
 
-use std::num::NonZeroU32;
-use std::sync::Arc;
-
 use anyhow::{Context as _, Result};
 use zettel_api::{
     ApiErrorCode, NotificationId, NotificationState, RestrictKeep, TokenScope, Unread, UserId,
 };
-use zettel_db::approval::{Deed, InboxDeed};
 use zettel_db::{Refusal, Scope};
 
 use super::{hear, ids, inbox, is_silent, pages_told, stored, thread_for, told_by_many};
-use crate::approver::Always;
 use crate::support::refused_as;
 use crate::tree::support::{Stage, announced, refusal};
 
@@ -189,54 +184,6 @@ async fn a_program_reads_and_marks_as_far_as_it_reaches() -> Result<()> {
     assert_eq!(left, exactly(0), "of what it sees");
     assert_eq!(unread(&stage, &stage.member).await?, [about_shared]);
     assert_eq!(stored(&stage).await?, 5);
-    stage.close().await
-}
-
-/// Before a program marks anything, its person reads how many it is and that it is their own. Nothing of a
-/// comment is in that. What changes nothing says so.
-#[tokio::test]
-async fn marking_says_how_many_and_nothing_of_what_they_say() -> Result<()> {
-    let stage = Stage::new().await?;
-    let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
-    tell(&stage, &[pages.root, pages.child], &[a.member.id]).await?;
-    let mine = ids(&stage, &stage.member).await?;
-    let approver: Arc<Always> = Always::new(false);
-    let asking = stage.member.clone().asking(approver.clone());
-    let not = Some(Refusal::NOT_APPROVED);
-
-    let all = db.set_notifications_read(&asking, mine[0]).await;
-    assert_eq!(refusal(all), not);
-    let one = db.set_notification_state(&asking, mine[1], READ).await;
-    assert_eq!(refusal(one), not);
-    let asked = approver.asked();
-    let read = |count: u32| {
-        let count = NonZeroU32::new(count).context("nothing is no count")?;
-        anyhow::Ok(Deed::Inbox(InboxDeed::MarkRead { count }))
-    };
-    assert_eq!(asked, [read(2)?, read(1)?]);
-    assert_eq!(unread(&stage, &stage.member).await?, mine);
-
-    db.set_notification_state(&stage.member, mine[1], READ)
-        .await?;
-    let back = db.set_notification_state(&asking, mine[1], UNREAD).await;
-    assert_eq!(refusal(back), not);
-    assert_eq!(
-        approver.asked().pop(),
-        Some(Deed::Inbox(InboxDeed::MarkUnread))
-    );
-    // It is read already, and unread already: that is what its person reads, and it is a change that was
-    // asked for like any other.
-    let nothing = Some(Deed::Inbox(InboxDeed::Nothing));
-    for (id, to) in [(mine[1], READ), (mine[0], UNREAD)] {
-        let same = db.set_notification_state(&asking, id, to).await;
-        assert_eq!(refusal(same), not);
-        assert_eq!(approver.asked().pop(), nothing);
-    }
-    db.set_notifications_read(&stage.member, mine[0]).await?;
-    let all = db.set_notifications_read(&asking, mine[0]).await;
-    assert_eq!(refusal(all), not);
-    assert_eq!(approver.asked().pop(), nothing);
-    assert_eq!(approver.asked().len(), 6);
     stage.close().await
 }
 

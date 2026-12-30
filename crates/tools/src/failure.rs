@@ -12,27 +12,30 @@ pub struct Failure(Map<String, Value>);
 /// What can only go wrong here, and has no code in the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolProblem {
-    /// Somebody asks for the line that says what a change does. It is how every change begins, and nothing is wrong.
-    /// It is no success either, or a model would say that the change was made.
-    DestinationNeeded,
-    /// The line that was sent is not the true one, or not any more.
-    DestinationChanged,
     /// What was cut is not the same any more.
     ChangedMeanwhile,
-    /// The tool runs only under its own name, where a person sees it.
-    CallByName,
     /// No call can do this with this token.
     NotWithThisToken,
+}
+
+/// What a failed request for a change says about the change.
+#[derive(Debug)]
+pub(crate) enum Said {
+    /// A request before this one has made it, whoever sent that. So it is done, and this is the answer.
+    DoneBefore(Reply),
+    /// The server does not know whether it has made it.
+    OutcomeUnknown,
+    /// The server could not make it at this moment. The same request can still come to something.
+    NotNow,
+    /// This request did not make it, and neither would the next one.
+    Refused,
 }
 
 impl ToolProblem {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::DestinationNeeded => "destination_needed",
-            Self::DestinationChanged => "destination_changed",
             Self::ChangedMeanwhile => "changed_meanwhile",
-            Self::CallByName => "call_by_name",
             Self::NotWithThisToken => "not_with_this_token",
         }
     }
@@ -57,6 +60,39 @@ impl Failure {
     pub fn internal() -> Self {
         let message = "internal server error".to_owned();
         Self::with_code(ApiErrorCode::Internal.as_str(), message, None)
+    }
+
+    /// For a change that was given up while it may have been made.
+    pub(crate) fn outcome_unknown() -> Self {
+        let message = "this took too long, and may be saved or not: look before you try again";
+        let code = ApiErrorCode::OutcomeUnknown;
+        Self::with_code(code.as_str(), message.to_owned(), None)
+    }
+
+    /// What the answer to a request for a change says about that change.
+    pub(crate) fn about_the_change(&self) -> Said {
+        let is = |code: ApiErrorCode| self.code() == code.as_str();
+        if is(ApiErrorCode::AlreadyDone) {
+            Said::DoneBefore(self.done_before())
+        } else if is(ApiErrorCode::OutcomeUnknown) {
+            Said::OutcomeUnknown
+        } else if is(ApiErrorCode::Unavailable) {
+            Said::NotNow
+        } else {
+            Said::Refused
+        }
+    }
+
+    /// The answer to a change that a request before this one has made. What the first request was answered is gone, so
+    /// this says what was made, if the server can say it.
+    fn done_before(&self) -> Reply {
+        let mut done = Reply::done();
+        if let Some(made) = self.0.get("made").filter(|made| !made.is_null()) {
+            done.insert("made", made.clone());
+        }
+        let note = "an earlier try of this call did it, and what that was answered got lost";
+        done.insert("note", note);
+        done
     }
 
     /// What the API answered to a request, if it is an error of the API.

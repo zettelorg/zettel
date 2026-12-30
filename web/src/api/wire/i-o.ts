@@ -62,6 +62,7 @@ export type { Me } from "../generated/Me";
 export type { Member } from "../generated/Member";
 export type { MemberAccount } from "../generated/MemberAccount";
 export type { MovePage } from "../generated/MovePage";
+export type { MovedPage } from "../generated/MovedPage";
 export type { NamedInComments } from "../generated/NamedInComments";
 export type { NewAccounts } from "../generated/NewAccounts";
 export type { NewAiConversation } from "../generated/NewAiConversation";

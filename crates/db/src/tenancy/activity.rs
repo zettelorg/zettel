@@ -23,10 +23,6 @@ use crate::{Db, DbError, Refusal, Scope};
 /// `token_activity.outcome` of a change that was made. All others are the code of an error.
 const DONE: &str = "done";
 
-/// The outcome of a question as long as it is not answered. If the program leaves before that, this stays:
-/// nobody lists it, because nothing can have happened.
-const ASKED: &str = "asked";
-
 /// Writes down that these changes were made, in the transaction that stores them.
 pub(crate) async fn mark_done(
     conn: &mut PgConnection,
@@ -50,8 +46,9 @@ pub(crate) async fn mark_done(
 const STORE_DONE: &str = "UPDATE token_activity
     SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
 
-/// Whatever the line says already gives way, a question that was asked as well, but for `$4`, which is [`DONE`]: that a
-/// change was made is stored with it, so it stays whatever the answer was, and nothing is written a second time.
+/// Not where it says `$4` already, which is [`DONE`]. That a change was made is stored with it, and stays whatever the
+/// answer was, or whatever became of another try of the same call: they share a line, and what is written after an answer
+/// comes in no order.
 const STORE_OUTCOME: &str = concat!(
     "UPDATE token_activity
         SET outcome = $3 WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4 AND ",
@@ -64,14 +61,6 @@ const ROOM: usize = 1000;
 
 /// How long one of them may take.
 const LIMIT: Duration = Duration::from_secs(5);
-
-/// What a program wants from an operation that changes something.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Intent {
-    ToChange,
-    /// Only to know what it would do. Whoever has to approve it does not.
-    ToAsk,
-}
 
 /// A line about a change that a program has begun.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +157,9 @@ impl Db {
     /// Writes down that a program is about to do `operation` to `subject`, and gives back its scope with
     /// that line. Somebody at a browser gets none.
     ///
+    /// `line` is new for each thing that a program does, and the same one for each try of it: the second try goes on
+    /// with the line of the first.
+    ///
     /// # Errors
     ///
     /// `unauthenticated` if the token has ended meanwhile. Otherwise fails if the line cannot be written.
@@ -175,24 +167,29 @@ impl Db {
     pub async fn begin_activity(
         &self,
         scope: Scope,
+        line: TokenActivityId,
         operation: &str,
         subject: Option<Uuid>,
-        intent: Intent,
     ) -> Result<Scope, DbError> {
         let (via, Some(token)) = scope.via() else {
             return Ok(scope);
         };
         let line = ActivityLine {
             workspace: scope.workspace_id(),
-            id: TokenActivityId::generate(),
+            id: line,
         };
         // The change waits for the line, if it is made.
-        let written = sqlx::query(concat!(
-            "INSERT INTO token_activity
-                (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome)
-             SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7 FROM api_tokens t
-              WHERE t.workspace_id = $1 AND t.id = $2 AND ",
+        let is_theirs: bool = sqlx::query_scalar(concat!(
+            "WITH token AS (
+               SELECT workspace_id, id, user_id, name FROM api_tokens
+                WHERE workspace_id = $1 AND id = $2 AND ",
             waits_for_nothing!(),
+            "), line AS (
+               INSERT INTO token_activity
+                   (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id)
+               SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6 FROM token t
+               ON CONFLICT (workspace_id, id) DO NOTHING
+             ) SELECT EXISTS (SELECT 1 FROM token)",
         ))
         .bind(line.workspace.0)
         .bind(token.0)
@@ -200,13 +197,9 @@ impl Db {
         .bind(via)
         .bind(operation)
         .bind(subject)
-        .bind(match intent {
-            Intent::ToChange => None,
-            Intent::ToAsk => Some(ASKED),
-        })
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await?;
-        if written.rows_affected() == 0 {
+        if !is_theirs {
             return Err(Refusal::SIGN_IN_FIRST.into());
         }
         Ok(scope.with_activity(line))
@@ -272,16 +265,19 @@ impl Db {
         });
     }
 
-    /// Takes a line back, for a change that was only looked at and never meant to be made, and returns at once.
+    /// Takes a line back, for a change that was made before, and returns at once. If this is the line of that change,
+    /// which says so, it stays.
     pub fn forget_activity(&self, line: ActivityLine) {
         let pool = self.pool.clone();
         self.write_later(async move {
             sqlx::query(concat!(
-                "DELETE FROM token_activity WHERE workspace_id = $1 AND id = $2 AND ",
+                "DELETE FROM token_activity
+                  WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $3 AND ",
                 waits_for_nothing!(),
             ))
             .bind(line.workspace.0)
             .bind(line.id.0)
+            .bind(DONE)
             .execute(&pool)
             .await?;
             Ok(())
@@ -330,14 +326,12 @@ impl Db {
                             AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent
                    FROM token_activity a
                   WHERE a.workspace_id = $1 AND a.user_id = $2 AND a.id < $5
-                    AND a.outcome IS DISTINCT FROM $7
                   ORDER BY a.id DESC LIMIT $6"
             ),
             scope,
         )
         .bind(before.map_or(Uuid::max(), |entry| entry.0))
         .bind(i64::from(PAGE_ROWS))
-        .bind(ASKED)
         .fetch_all(&self.pool)
         .await?;
         let (rows, has_more) = without_the_extra_row(rows);

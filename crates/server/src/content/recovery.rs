@@ -8,7 +8,7 @@ use zettel_api::{
 };
 use zettel_collab::StoredBody;
 use zettel_db::Refusal;
-use zettel_db::body::{Beginning, NewBody, NewRevision, PageContent, Recovery};
+use zettel_db::body::{NewBody, NewRevision, PageContent, Recovery};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
@@ -117,12 +117,11 @@ pub(crate) async fn recover_page(
         cause: VersionCause::BeforeRestart,
         content: PageContent::new(good.blocks.clone()),
     });
-    let (beginning, blocks) = match from {
-        None => (Beginning::Empty, Vec::new()),
+    let blocks = match from {
+        None => Vec::new(),
         Some(from) => {
             let good = offered.filter(|good| good.version == from);
-            let good = good.ok_or(OTHER_VERSION)?;
-            (Beginning::AsItWas(good.at), good.blocks)
+            good.ok_or(OTHER_VERSION)?.blocks
         }
     };
     let takes = Work::Anew.takes(Size::of_blocks(&blocks));
@@ -137,7 +136,6 @@ pub(crate) async fn recover_page(
     })?;
     let recovery = Recovery {
         damaged: damaged.generation,
-        with: beginning,
         // Whoever begins without text may not know what others could still read.
         kept,
     };

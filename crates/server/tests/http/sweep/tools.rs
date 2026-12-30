@@ -19,7 +19,7 @@ use zettel_test_support::{TestDb, until_equal};
 
 use super::world::{Credential, World, swapped, tenant_rows};
 use super::{Case, Promise, Sweep, promises};
-use crate::mcp::{Assistant, Told, runner_of, trusted};
+use crate::mcp::{Assistant, Told, runner_of};
 use crate::support::App;
 
 /// The cases of one area. Each area is a test of its own, so that they run side by side: together they would
@@ -50,7 +50,7 @@ const AREAS: [Area; 19] = [
 
 fn is_tool(operation: &Operation) -> bool {
     match operation.tool {
-        Exposure::Core | Exposure::Listed | Exposure::ByName => true,
+        Exposure::Core | Exposure::Listed => true,
         Exposure::Off(_) => false,
     }
 }
@@ -109,7 +109,7 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
 /// The definitions that a token with every right gets: all tools there are.
 async fn definitions(sweep: &Sweep<'_>) -> Result<Vec<Value>> {
     let (a, both) = (&sweep.world.a, &sweep.world.both);
-    let token = trusted(&sweep.db, a, both, TokenScope::Admin).await?;
+    let token = a.api_token(&sweep.db, both, TokenScope::Admin).await?;
     Assistant::new(&sweep.app, token).tools().await
 }
 
@@ -136,8 +136,8 @@ enum Why {
     ItsReach,
 }
 
-/// The tokens that are not enough for a tool that takes `needed`, in one space or not: by their scope,
-/// without the consent for AI clients, and for one space where the tool is for none.
+/// The tokens that are not enough for a tool that takes `needed`, in one space or not: by their scope, and for one
+/// space where the tool is for none.
 async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Result<Vec<Attempt>> {
     let (db, world, both) = (&sweep.db, &*sweep.world, &sweep.world.both);
     let attempt = |who: String, token| Attempt {
@@ -148,12 +148,8 @@ async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Resu
     };
     let mut attempts = Vec::new();
     for scope in TokenScope::ALL.iter().filter(|scope| **scope < needed) {
-        let token = trusted(db, &world.a, both, *scope).await?;
+        let token = world.a.api_token(db, both, *scope).await?;
         attempts.push(attempt(format!("the scope {}", scope.as_str()), token));
-    }
-    if needed > TokenScope::Read {
-        let token = world.a.api_token(db, both, TokenScope::Admin).await?;
-        attempts.push(attempt("no consent".to_owned(), token));
     }
     if !in_space {
         let space = world.pages.team.id;
@@ -187,9 +183,9 @@ async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<Attempt>> {
         ids(here) != ids(there)
     };
     if names_something {
-        let of_b = trusted(db, &world.b, both, TokenScope::Admin).await?;
+        let of_b = world.b.api_token(db, both, TokenScope::Admin).await?;
         attempts.push(elsewhere("a token of B", of_b, world.clone()));
-        let of_a = trusted(db, &world.a, both, TokenScope::Admin).await?;
+        let of_a = world.a.api_token(db, both, TokenScope::Admin).await?;
         attempts.push(elsewhere("ids of B", of_a, swapped(world)));
         let space: SpaceId = world.pages.closed.id;
         let scope = needed.min(TokenScope::Write);
@@ -284,17 +280,12 @@ async fn in_vain_and_listed(sweep: &Sweep<'_>, twin: &str, definition: &Value) -
     for attempt in too_weak(sweep, TokenScope::Full, false).await? {
         let Attempt { who, token, .. } = &attempt;
         let assistant = Assistant::new(&sweep.app, token);
-        // As a model calls it first, and then with a line, as one that made the line up.
-        let mut with_line = arguments.clone();
-        with_line["consequence"] = "Share it with everybody".into();
-        for arguments in [arguments.clone(), with_line] {
-            let told = assistant.call(twin, arguments).await?;
-            ensure!(
-                told.code() == "not_with_this_token",
-                "{who}: {twin} says {told:?}"
-            );
-        }
-        let listed = was_tried(&sweep.db, token, twin, "forbidden", 2).await;
+        let told = assistant.call(twin, arguments.clone()).await?;
+        ensure!(
+            told.code() == "not_with_this_token",
+            "{who}: {twin} says {told:?}"
+        );
+        let listed = was_tried(&sweep.db, token, twin, "forbidden", 1).await;
         listed.with_context(|| format!("{who}: what it tried is not listed"))?;
     }
     Ok(())
@@ -324,7 +315,7 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
         // A tool that the usual list lacks is tried as a client reaches it: through the tool that runs it.
         let arguments = arguments(sweep.case, &about, &definition)?;
         let told = assistant
-            .insist_through(runner_of(&definition), name, arguments)
+            .call_through(runner_of(&definition), name, arguments)
             .await?;
         let expected = by_rest(sweep, &token, &about).await?;
         ensure!(
@@ -354,22 +345,14 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     );
 
     let needed = sweep.promise.token.context("it takes no token")?;
-    let token = trusted(&sweep.db, a, &sweep.world.both, needed).await?;
+    let token = a.api_token(&sweep.db, &sweep.world.both, needed).await?;
     let assistant = Assistant::new(&sweep.app, &token);
     let arguments = arguments(sweep.case, &sweep.world, &definition)?;
-    // The way that a client goes, also for what succeeds: its line and its place in the activity are those of
-    // the tool, whatever ran it.
+    // The way that a client goes, also for what succeeds: its place in the activity is that of the tool, whatever
+    // ran it.
     let through = runner_of(&definition);
     let reads = definition["annotations"]["readOnlyHint"] == true;
-    if !reads {
-        let asked = async || {
-            assistant
-                .call_through(through, name, arguments.clone())
-                .await
-        };
-        only_says_what_it_would_do(sweep, asked).await?;
-    }
-    let told = assistant.insist_through(through, name, arguments).await?;
+    let told = assistant.call_through(through, name, arguments).await?;
     ensure!(told.code() == "done", "it does not succeed: {told:?}");
     let expected = if reads {
         Vec::new()
@@ -383,39 +366,8 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     Ok(())
 }
 
-/// Without the line that says what it does, a tool answers with the line, and nothing has happened. A route
-/// that commits without asking whether that was approved fails here.
-async fn only_says_what_it_would_do(
-    sweep: &Sweep<'_>,
-    asked: impl AsyncFn() -> Result<Told>,
-) -> Result<()> {
-    let rows = async || {
-        let rows = tenant_rows(&sweep.db, &sweep.world.a).await?;
-        anyhow::Ok(rows_that_count(rows))
-    };
-    let before = rows().await?;
-    let mut lines = Vec::new();
-    for _ in 0..2 {
-        let told = asked().await?;
-        ensure!(
-            told.code() == "destination_needed",
-            "nobody is asked: {told:?}"
-        );
-        let Told::Refused(error) = told else {
-            continue;
-        };
-        let argument = error["field"].as_str().context("no field")?;
-        let line = error[argument].as_str().context("no line")?;
-        lines.push(line.to_owned());
-    }
-    ensure!(lines[0].len() > 10 && lines[0] == lines[1], "{lines:?}");
-    let after = rows().await?;
-    ensure!(before == after, "asking changed {before:?} to {after:?}");
-    Ok(())
-}
-
 /// Waits until the owner of `token` reads this about it, each with how often: the operation, what became of
-/// it, and the number of attempts that the line counts. The line about a question goes away after the answer.
+/// it, and the number of attempts that the line counts.
 async fn has_activity(db: &TestDb, token: &str, expected: &[String]) -> Result<()> {
     let lines = "SELECT operation || ' ' || coalesce(outcome, 'open') || ' ' || attempts FROM token_activity
                   WHERE token_id = (SELECT id FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea))

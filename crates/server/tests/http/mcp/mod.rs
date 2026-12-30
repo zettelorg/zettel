@@ -5,19 +5,14 @@ mod activity;
 mod carry;
 mod endpoint;
 mod found;
-mod lines;
 mod once;
 mod one_call;
-mod readers;
-mod tag_lines;
-mod text_lines;
+mod scene;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{ChangeKey, TokenScope};
-use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture};
+use zettel_api::ChangeKey;
 
 use crate::support::{Answer, App, Call};
 
@@ -104,12 +99,6 @@ impl Assistant {
         })
     }
 
-    /// The same as a model does it that has read nothing before: with the line that the first answer says is
-    /// right.
-    pub(crate) async fn insist(&self, tool: &str, arguments: Value) -> Result<Told> {
-        self.insist_through(None, tool, arguments).await
-    }
-
     /// A call of a tool as a client reaches it: under its own name, or through the tool that runs it.
     pub(crate) async fn call_through(
         &self,
@@ -123,27 +112,6 @@ impl Assistant {
                 let outer = json!({ "name": tool, "arguments": arguments });
                 self.call(runner, outer).await
             }
-        }
-    }
-
-    /// The same as [`Assistant::insist`] for a tool as a client reaches it.
-    pub(crate) async fn insist_through(
-        &self,
-        runner: Option<&str>,
-        tool: &str,
-        mut arguments: Value,
-    ) -> Result<Told> {
-        let call = async |arguments: Value| self.call_through(runner, tool, arguments).await;
-        let first = call(arguments.clone()).await?;
-        match &first {
-            Told::Refused(error)
-                if ["destination_needed", "destination_changed"].contains(&first.code()) =>
-            {
-                let argument = error["field"].as_str().context("no field")?;
-                arguments[argument] = error[argument].clone();
-                call(arguments).await
-            }
-            Told::Done(_) | Told::Refused(_) => Ok(first),
         }
     }
 
@@ -245,22 +213,4 @@ fn post(app: &App, options: &str, message: &Value) -> Call {
         call = call.header(named("mcp-name"), name);
     }
     call.json(message.to_string())
-}
-
-/// A token for the whole workspace, whose owner lets AI clients write everywhere with it. One that only
-/// reads cannot have that consent, and does not need it.
-pub(crate) async fn trusted(
-    db: &TestDb,
-    workspace: &Fixture,
-    owner: &Actor,
-    scope: TokenScope,
-) -> Result<String> {
-    let secret = workspace.api_token(db, owner, scope).await?;
-    if scope == TokenScope::Read {
-        return Ok(secret);
-    }
-    let agree = "UPDATE api_tokens SET mcp_writes_everywhere = TRUE
-                  WHERE token_sha256 = sha256($1::text::bytea)";
-    ensure!(db.run(agree, &[&secret]).await? == 1, "no such token");
-    Ok(secret)
 }

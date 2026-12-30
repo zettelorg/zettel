@@ -1,7 +1,5 @@
 //! Membership in one workspace.
 
-use std::sync::Arc;
-
 use sqlx::PgConnection;
 use zettel_api::{
     AccessLevel, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId, TokenScope,
@@ -10,7 +8,6 @@ use zettel_api::{
 use zettel_collab::Through;
 
 use crate::access::names_people;
-use crate::approval::{Approver, Deed};
 use crate::assistant::assistant_may_ask;
 use crate::audit::via_of;
 use crate::codec::decode;
@@ -61,8 +58,6 @@ pub struct Scope {
     user_id: UserId,
     role: WorkspaceRole,
     entered_with: EnteredWith,
-    /// Who has to agree to what this caller changes, before it is committed.
-    approver: Option<Arc<dyn Approver>>,
     /// How this caller names what they ask for.
     change: Option<NamedChange>,
     /// Whether public links open anything on this server.
@@ -240,15 +235,6 @@ impl Scope {
         }
     }
 
-    /// The same caller, whose changes `approver` has to agree to.
-    #[must_use]
-    pub fn asking(self, approver: Arc<dyn Approver>) -> Self {
-        Self {
-            approver: Some(approver),
-            ..self
-        }
-    }
-
     /// The same caller, with what they say to a page that a public link would show after what they do. A program
     /// cannot agree to that, whatever it says.
     #[must_use]
@@ -276,45 +262,31 @@ impl Scope {
     }
 
     /// The same caller, for a transaction that is not the change that they ask for but comes before it: it
-    /// takes room, or asks somebody. It must not store the name of the change, which may still fail.
+    /// takes room, for example. The change may still fail, so this must neither store its name nor say in the line
+    /// about it that it was done.
     #[must_use]
     pub(crate) fn beforehand(&self) -> Self {
+        let entered_with = match self.entered_with {
+            EnteredWith::Token {
+                id,
+                scope,
+                space,
+                via,
+                activity: _,
+            } => EnteredWith::Token {
+                id,
+                scope,
+                space,
+                via,
+                activity: None,
+            },
+            other
+            @ (EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_)) => other,
+        };
         Self {
+            entered_with,
             change: None,
             ..self.clone()
-        }
-    }
-
-    /// Whether somebody has to agree to what this caller changes.
-    #[must_use]
-    pub fn needs_approval(&self) -> bool {
-        self.approver.is_some()
-    }
-
-    /// See [`Approver::look_of_title`].
-    pub(crate) fn look_of_title(&self, title: &str) -> String {
-        let approver = self.approver.as_ref();
-        approver.map_or_else(|| title.to_owned(), |it| it.look_of_title(title))
-    }
-
-    /// See [`Approver::look_of_name`].
-    pub(crate) fn look_of_name(&self, name: &str) -> String {
-        let approver = self.approver.as_ref();
-        approver.map_or_else(|| name.to_owned(), |it| it.look_of_name(name))
-    }
-
-    /// Whether a transaction that did `deed` may be committed. Without a deed nobody can agree to it.
-    pub(crate) fn approves(&self, deed: Option<&Deed>) -> Result<(), DbError> {
-        let Some(approver) = &self.approver else {
-            return Ok(());
-        };
-        let deed = deed.ok_or_else(|| {
-            DbError::Internal(anyhow::anyhow!("a change does not say what it does"))
-        })?;
-        if approver.approves(deed) {
-            Ok(())
-        } else {
-            Err(Refusal::NOT_APPROVED.into())
         }
     }
 
@@ -399,7 +371,6 @@ impl Scope {
             user_id,
             role,
             entered_with: EnteredWith::Joining,
-            approver: None,
             change: None,
             public_links: PublicLinksSwitch::On,
             publishing: PublicConsent::Ask,
@@ -567,7 +538,6 @@ impl Db {
             user_id: principal.user_id(),
             role: decode(role.as_str())?,
             entered_with,
-            approver: None,
             change: principal.change(),
             public_links: self.public_links,
             publishing: PublicConsent::Ask,

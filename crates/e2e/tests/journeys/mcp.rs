@@ -7,9 +7,9 @@ use zettel_api::{
     WorkspaceEvent,
 };
 use zettel_e2e::{Assistant, Commit, Member, Settings, Speaks, Stage, Told, Wire, shell, until};
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, until_equal};
 
-use crate::desk::{ALL, BOTH, Desk, Way, with_a_yes};
+use crate::desk::{ALL, BOTH, Desk, Way};
 
 fn rename(page: PageId, title: &str) -> Value {
     json!({ "page_id": page, "body": { "edit": "set_title", "title": title } })
@@ -23,15 +23,15 @@ async fn title(stage: &Stage, page: PageId) -> Result<String> {
 }
 
 #[tokio::test]
-async fn nothing_changes_without_a_yes_to_what_it_is() -> Result<()> {
+async fn an_assistant_changes_a_thing_with_one_call() -> Result<()> {
     for way in ALL {
-        let done = changes_with_a_yes(way).await;
+        let done = changes(way).await;
         done.with_context(|| format!("{way:?}"))?;
     }
     Ok(())
 }
 
-async fn changes_with_a_yes(way: Way) -> Result<()> {
+async fn changes(way: Way) -> Result<()> {
     let stage = Stage::new().await?;
     let a = &stage.world.a;
     let member = stage.member(&a.member)?;
@@ -63,44 +63,19 @@ async fn changes_with_a_yes(way: Way) -> Result<()> {
     let hidden = desk.call("get_page", hidden).await?;
     assert_eq!(hidden.code(), "not_found", "{hidden:?}");
 
-    // It asks, and gets the line that its person reads.
+    // The owner, who has the page open, hears of it.
     let owner = stage.member(&a.owner)?;
     let mut open = owner.listen().await?;
-    let mut order = rename(budget, "Money");
-    let asked = desk.call("change_page", order.clone()).await?;
-    let (argument, line) = asked.line().context("no line")?;
-    assert_eq!(line, "Read by 4 people: General / Plan / Budget");
-    assert_eq!(title(&stage, budget).await?, "Budget");
-    order[argument] = line.into();
-
-    // While the person thinks about it, somebody gives the page above another name.
-    let plan = stage.pages.root;
-    let meanwhile = zettel_api::PageEdit::SetTitle {
-        title: zettel_e2e::typed("Plans")?,
-        expected: None,
-    };
-    let meanwhile = owner.call("change_page", &[&plan]).body(&meanwhile);
-    meanwhile.get::<zettel_api::Page>().await?;
-    let page_ids = vec![plan];
-    open.hears(WorkspaceEvent::PagesChanged { page_ids })
-        .await?;
-    let late = desk.call("change_page", order.clone()).await?;
-    let (argument, line) = late.line().context("it was done")?;
-    assert_eq!(line, "Read by 4 people: General / Plans / Budget");
-    assert_eq!(title(&stage, budget).await?, "Budget");
-
-    // The yes to the new line. The owner, who has the page open, hears of this one and of no other.
-    order[argument] = line.into();
-    let done = desk.call("change_page", order).await?;
+    let done = desk.call("change_page", rename(budget, "Money")).await?;
     assert_eq!(done.code(), "done", "{done:?}");
     let page_ids = vec![budget];
     open.hears(WorkspaceEvent::PagesChanged { page_ids })
         .await?;
+    assert_eq!(title(&stage, budget).await?, "Money");
     assert!(owner.titles().await?.contains(&"Money".to_owned()));
 
     write_and_attach(&desk, budget).await?;
 
-    // Sharing has a line of its own.
     let share = json!({
         "page_id": stage.pages.restricted,
         "grantee": { "kind": "user", "user_id": a.guest.id },
@@ -108,25 +83,15 @@ async fn changes_with_a_yes(way: Way) -> Result<()> {
     });
     let guest = stage.member(&a.guest)?;
     let mut waiting = guest.listen().await?;
-    let asked = desk.call("set_page_access", share.clone()).await?;
-    let (argument, line) = asked.line().context("no line")?;
-    assert_eq!(argument, "consequence");
-    assert!(
-        line.starts_with("guest-a (guest, guest-a@example.org) will"),
-        "{line}"
-    );
     assert!(!guest.titles().await?.contains(&"Salaries".to_owned()));
-    let shared = desk
-        .assistant
-        .call_with_a_yes("set_page_access", share)
-        .await?;
+    let shared = desk.call("set_page_access", share).await?;
     assert_eq!(shared.code(), "done", "{shared:?}");
     waiting.next().await?;
     assert!(guest.titles().await?.contains(&"Salaries".to_owned()));
     stage.end().await
 }
 
-/// A page with its text, and a file on it, each in one call once the line is known. Also by way of `ztl mcp`, which passes
+/// A page with its text, and a file on it, each in one call. Also by way of `ztl mcp`, which passes
 /// on whatever length a message has.
 async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
     let text = format!(
@@ -135,7 +100,7 @@ async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
     );
     let parent = json!({ "in": "page", "page_id": below });
     let page = json!({ "parent": parent, "title": "Costs", "markdown": text });
-    let made = desk.assistant.call_with_a_yes("create_page", page).await?;
+    let made = desk.call("create_page", page).await?;
     let Told::Done(made) = made else {
         anyhow::bail!("{made:?}");
     };
@@ -145,11 +110,9 @@ async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
         matches!(&read, Told::Done(read) if read["markdown"] == text),
         "{read:?}"
     );
-    // `hellohellohello`, many times. The line is that of the answer about the page.
+    // `hellohellohello`, many times.
     let file = "aGVsbG9oZWxsb2hlbGxv".repeat(6_000);
-    let upload = json!({
-        "page_id": page, "name": "hello.txt", "content": file, "destination": made["destination"],
-    });
+    let upload = json!({ "page_id": page, "name": "hello.txt", "content": file });
     let stored = desk.call("upload_file", upload).await?;
     let size = 15 * 6_000;
     assert!(
@@ -249,9 +212,7 @@ async fn a_second_program_does_not_take_over_the_first() -> Result<()> {
     let writes = Assistant::through_ztl_as(&home, "writer", speaks).await?;
     let told = reads.call("change_page", rename(page, "Mine now")).await?;
     assert_eq!(told.code(), "forbidden", "{told:?}");
-    let done = writes
-        .call_with_a_yes("change_page", rename(page, "Money"))
-        .await?;
+    let done = writes.call("change_page", rename(page, "Money")).await?;
     assert_eq!(done.code(), "done", "{done:?}");
     assert_eq!(title(&stage, page).await?, "Money");
     // Revoking the second one stops the second one only.
@@ -286,8 +247,7 @@ async fn an_assistant_is_out_as_soon_as_its_token_is() -> Result<()> {
         let revoked = Desk::new(way, &url, token.secret.expose()).await?;
         let removed = Desk::new(way, &url, other.secret.expose()).await?;
         let page = stage.pages.child;
-        // Its person has said yes already.
-        let order = with_a_yes(&revoked, "change_page", rename(page, "Too late")).await?;
+        let order = rename(page, "Too late");
 
         member
             .call("revoke_token", &[&token.token.id])
@@ -334,29 +294,102 @@ async fn a_server_can_do_without_assistants() -> Result<()> {
     Ok(())
 }
 
-/// Whoever is told that a change failed does it again, and then it is there twice.
-#[tokio::test]
-async fn a_commit_that_got_lost_is_told_as_unknown() -> Result<()> {
+/// A server that reaches Postgres by way of the wire.
+async fn stage_on_a_wire() -> Result<(Stage, Wire)> {
     let db = TestDb::new().await?;
     let postgres = Wire::to(db.server()).await?;
     let settings = Settings::new(&db.url_through(postgres.address()))?;
-    let stage = Stage::with(db, &settings).await?;
+    Ok((Stage::with(db, &settings).await?, postgres))
+}
+
+/// Waits until the owner of a token is told of exactly these calls, the newest first. Each is one line, however often the
+/// server had to send its change, and says that it was made.
+async fn expect_done(member: &Member, token: ApiTokenId, calls: &[&str]) -> Result<()> {
+    let line = |call: &&str| ((*call).to_owned(), ActivityOutcome::Done, 1);
+    let expected: Vec<_> = calls.iter().map(line).collect();
+    until_equal("each call is one line", &expected, async || {
+        tried(member, token).await
+    })
+    .await
+}
+
+/// Whoever is told that nobody knows does it again, and then it is there twice. So the server finds out by itself:
+/// it sends the change again under the same name, which is made now or was made before.
+#[tokio::test]
+async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Result<()> {
+    let (stage, postgres) = stage_on_a_wire().await?;
     let member = stage.member(&stage.world.a.member)?;
     let token = member.make_token("Claude", TokenScope::Write).await?;
-    let page = stage.pages.child;
+    let top = stage.pages.team.top();
+    let mut calls = Vec::new();
     for (number, way) in ALL.into_iter().enumerate() {
         let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
-        for (commit, is_stored) in [(Commit::Lost, false), (Commit::Unanswered, true)] {
+        for commit in [Commit::Lost, Commit::Unanswered] {
             let new = format!("{commit:?} {number}");
-            let order = with_a_yes(&desk, "change_page", rename(page, &new)).await?;
-            let before = title(&stage, page).await?;
             // Of the transaction that stores the title, and of no other that happens to end now.
             postgres.set(commit.of(&new));
-            let told = desk.call("change_page", order).await?;
-            assert_eq!(told.code(), "outcome_unknown", "{way:?}: {told:?}");
-            let expected = if is_stored { new } else { before };
-            assert_eq!(title(&stage, page).await?, expected, "{way:?}");
+            let told = desk.call("create_page", json!({ "parent": top, "title": new }));
+            let Told::Done(told) = told.await? else {
+                anyhow::bail!("{way:?}: {commit:?} is not told as done");
+            };
+            let id = told.pointer("/node/id").or(told.pointer("/made/page_id"));
+            let pages = "SELECT id::text FROM pages WHERE title = $1";
+            let pages = stage.db.texts(pages, &[&new]).await?;
+            let made = id.and_then(Value::as_str).map(str::to_owned);
+            assert!(made.is_some(), "{way:?}: {told}");
+            assert_eq!(pages, [made], "{way:?}: {told}");
+
+            // Text goes another way: through the room of its page, which stores it with what others type.
+            let line = format!("A line that was {commit:?} by {number}");
+            postgres.set(commit.of(&line));
+            let body = json!({ "mode": "append", "markdown": line });
+            let write = json!({ "page_id": id, "body": body });
+            let told = desk.call("write_page", write).await?;
+            assert_eq!(told.code(), "done", "{way:?}: {commit:?}: {told:?}");
+            postgres.has_failed().await?;
+            let read = desk.call("read_page", json!({ "page_id": id })).await?;
+            let Told::Done(read) = read else {
+                anyhow::bail!("{read:?}");
+            };
+            assert_eq!(read["markdown"], format!("{line}\n"), "{way:?}: {told:?}");
+            calls.extend(["create_page", "write_page"]);
         }
     }
+    calls.reverse();
+    expect_done(&member, token.token.id, &calls).await?;
+    stage.end().await
+}
+
+/// The database stores a page and then stays away for longer than a call may take. Whatever the later tries came to, the
+/// model hears that nobody knows, and not that nothing was made: it would make a second one.
+#[tokio::test]
+async fn a_change_that_may_be_stored_is_never_told_as_not_made() -> Result<()> {
+    let (stage, mut postgres) = stage_on_a_wire().await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let token = member.make_token("Claude", TokenScope::Write).await?;
+    let way = Way::Directly(Speaks::Newest);
+    let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
+    let new = "Stored and not told";
+    postgres.set(Commit::Unanswered.of(new));
+    let page = json!({ "parent": stage.pages.team.top(), "title": new });
+    let goes_away = async {
+        postgres.has_failed().await?;
+        // Every connection goes through this test, so the next try gets nowhere until this has happened.
+        postgres.cut().await;
+        anyhow::Ok(())
+    };
+    let (told, gone) = tokio::join!(desk.call("create_page", page), goes_away);
+    gone?;
+    assert_eq!(told?.code(), "outcome_unknown");
+
+    postgres.mend().await?;
+    let pages = "SELECT id::text FROM pages WHERE title = $1";
+    assert_eq!(stage.db.texts(pages, &[new]).await?.len(), 1);
+    // Its owner is told what became of it, as soon as the server has the database again.
+    until("the server has the database again", async || {
+        Ok(member.titles().await.is_ok())
+    })
+    .await?;
+    expect_done(&member, token.token.id, &["create_page"]).await?;
     stage.end().await
 }

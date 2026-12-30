@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    CreatedPage, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit, PageId,
-    PublicConsent, WorkspaceId,
+    CreatedPage, DuplicatePage, DuplicatedPage, MovePage, MovedPage, NewPage, Page, PageEdit,
+    PageId, PublicConsent, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -95,6 +95,8 @@ pub(crate) async fn change_page(
 /// nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
 /// `would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
 /// parent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
+/// `readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access
+/// from another place now, and says nothing about pages below that have lists of their own.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/move",
@@ -114,7 +116,7 @@ pub(crate) async fn change_page(
     ),
     request_body = MovePage,
     responses(
-        (status = 200, description = "The page in its new place", body = Page),
+        (status = 200, description = "The page in its new place", body = MovedPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -125,7 +127,7 @@ pub(crate) async fn move_page(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Query(Publishing { public }): Query<Publishing>,
     Body(to): Body<MovePage>,
-) -> Result<Json<Page>, AppError> {
+) -> Result<Json<MovedPage>, AppError> {
     let scope = scope.publishing(public);
     Ok(Json(state.db().move_page(&scope, page_id, &to).await?))
 }

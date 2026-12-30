@@ -12,8 +12,6 @@ mod copy;
 #[cfg(test)]
 mod editor_pages;
 #[cfg(test)]
-mod extent;
-#[cfg(test)]
 mod generate;
 #[cfg(test)]
 mod history;

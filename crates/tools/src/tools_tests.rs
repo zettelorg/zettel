@@ -2,30 +2,23 @@ use serde_json::json;
 use zettel_ops::{Answer, Shape};
 
 use super::*;
-use crate::testing::{FakeApi, LINE, caller, catalog_of_the_api, run};
+use crate::testing::{FakeApi, caller, catalog_of_the_api, run};
 
 fn tools() -> Tools {
     Tools::read(&catalog_of_the_api()).unwrap()
 }
 
-/// An "always allow" for a tool that runs others must never cover these.
+/// A token that only writes neither shares nor deletes for good, and one for a space even less.
 #[test]
-fn what_shares_or_deletes_is_reached_only_by_name() {
+fn what_shares_or_deletes_takes_a_token_that_may() {
     let tools = tools();
-    let mut count = 0;
-    for tool in tools.all() {
-        let is_for_few = tool.needs >= TokenScope::Full && tool.effect != Effect::Read;
-        let is_grave = tool.effect >= Effect::Share || is_for_few;
-        assert_eq!(tool.reached == Reached::ByName, is_grave, "{}", tool.name());
-        assert!(
-            !is_grave || tool.needs >= TokenScope::Full,
-            "{}",
-            tool.name()
-        );
-        assert!(!is_grave || !tool.in_space, "{}", tool.name());
-        count += usize::from(is_grave);
+    let grave = tools.all().iter().filter(|it| it.effect >= Effect::Share);
+    let grave: Vec<_> = grave.collect();
+    assert!(grave.len() > 10, "{}", grave.len());
+    for tool in grave {
+        let is_for_few = tool.needs >= TokenScope::Full && !tool.in_space && !tool.is_core();
+        assert!(is_for_few, "{}", tool.name());
     }
-    assert!(count > 10, "{count}");
 }
 
 /// Nothing says `accept`, and a model cannot learn that somebody could.
@@ -82,51 +75,34 @@ fn every_definition_can_be_read_by_itself() {
     }
 }
 
-/// Nothing is changed without a line that says what it does, and the route never sees it.
+/// One call does it, and nobody has to say what it does.
 #[tokio::test]
-async fn a_change_takes_the_line_that_is_true() {
+async fn a_change_takes_one_call() {
     let id = "00000000-0000-7000-8000-000000000001";
     let caller = caller(TokenScope::Admin);
-    for (name, argument, arguments) in [
-        ("create_group", "destination", json!({ "name": "Parents" })),
-        ("trash_page", "destination", json!({ "page_id": id })),
-        ("delete_page", "consequence", json!({ "page_id": id })),
+    for (name, arguments) in [
+        ("create_group", json!({ "name": "Parents" })),
+        ("trash_page", json!({ "page_id": id })),
+        ("delete_page", json!({ "page_id": id })),
     ] {
         let fake = FakeApi::default();
-        let call = async |line: Option<Value>| {
-            let mut arguments = arguments.clone();
-            if let Some(line) = line {
-                arguments[argument] = line;
-            }
-            run(&tools(), (name, arguments), &caller, &fake).await
-        };
-        for wrong in [
-            None,
-            Some(json!(null)),
-            Some(json!("?")),
-            Some(json!("")),
-            Some(json!(format!("{LINE} "))),
-        ] {
-            let failure = call(wrong.clone()).await.unwrap_err();
-            // Whoever asks for the line, or does not know of it, has done nothing wrong.
-            let code = match wrong.as_ref().and_then(Value::as_str) {
-                None | Some("?") => "destination_needed",
-                Some(_) => "destination_changed",
-            };
-            assert_eq!((failure.code(), failure.field()), (code, Some(argument)));
-            assert_eq!(failure.into_body()[argument], LINE, "the answer has it");
+        let done = run(&tools(), (name, arguments), &caller, &fake).await;
+        assert_eq!(done.unwrap(), json!({ "done": true }));
+        let got = fake.got();
+        assert_eq!(got.len(), 1, "{name}: {got:?}");
+        let tool = got[0].by.as_ref().map(|(tool, _)| tool.as_str());
+        assert_eq!(tool, Some(name));
+    }
+}
+
+/// A client with an old definition hears that the argument is gone.
+#[test]
+fn no_tool_asks_for_a_line() {
+    for tool in tools().all() {
+        for line in ["destination", "consequence"] {
+            let asked = &tool.schema()["properties"][line];
+            assert!(asked.is_null(), "{}: {line}", tool.name());
         }
-        for wrong in [json!([LINE]), json!("x".repeat(100_001))] {
-            let failure = call(Some(wrong)).await.unwrap_err();
-            assert_eq!(
-                (failure.code(), failure.field()),
-                ("bad_request", Some(argument))
-            );
-        }
-        assert_eq!(fake.got(), [], "{name}");
-        call(Some(json!(LINE))).await.unwrap();
-        let got = fake.got().pop().unwrap();
-        assert!(!got.body.to_string().contains(LINE), "{got:?}");
     }
 }
 
@@ -135,10 +111,7 @@ async fn a_change_takes_the_line_that_is_true() {
 #[test]
 fn every_text_that_somebody_writes_says_how_long_it_may_be() {
     fn look(schema: &Value, at: &str, found: &mut Vec<String>) {
-        let is_short = |name: &str| {
-            let own = ["destination", "consequence"].contains(&name);
-            own || name.ends_with("_id") || name.ends_with("_ids")
-        };
+        let is_short = |name: &str| name.ends_with("_id") || name.ends_with("_ids");
         let has_end = ["maxLength", "enum", "format"]
             .iter()
             .any(|key| !schema[*key].is_null());
@@ -178,13 +151,10 @@ async fn a_long_text_goes_through() {
     let body = json!({ "mode": "append", "markdown": long });
     let place = json!({ "in": "space", "space_id": id });
     for (name, arguments) in [
-        (
-            "write_page",
-            json!({ "page_id": id, "body": body, "destination": LINE }),
-        ),
+        ("write_page", json!({ "page_id": id, "body": body })),
         (
             "create_page",
-            json!({ "parent": place, "order": { "to": "last" }, "title": "x", "markdown": long, "destination": LINE }),
+            json!({ "parent": place, "order": { "to": "last" }, "title": "x", "markdown": long }),
         ),
     ] {
         let fake = FakeApi::default();
@@ -202,8 +172,7 @@ async fn a_file_is_written_as_base64_and_sent_as_it_is() {
     let caller = caller(TokenScope::Write);
     let call = async |content: Value| {
         let fake = FakeApi::default();
-        let arguments =
-            json!({ "page_id": id, "name": "a b.json", "content": content, "destination": LINE });
+        let arguments = json!({ "page_id": id, "name": "a b.json", "content": content });
         let told = run(&tools(), ("upload_file", arguments), &caller, &fake).await;
         told.map(|_| fake.got().pop().unwrap())
     };
@@ -220,29 +189,6 @@ async fn a_file_is_written_as_base64_and_sent_as_it_is() {
             (failure.code(), failure.field()),
             ("bad_request", Some("content"))
         );
-    }
-}
-
-/// Every tool that is not only for reading has one, so nobody has to remember it for a new route.
-#[test]
-fn whatever_changes_something_asks_for_a_line() {
-    for tool in tools().all() {
-        let schema = tool.schema();
-        let required = schema["required"].as_array().unwrap();
-        // It can be left out: that is how a program gets it.
-        assert!(
-            !["destination", "consequence"]
-                .iter()
-                .any(|line| required.contains(&json!(line)))
-        );
-        let asks = |name: &str| schema["properties"][name].is_object();
-        let expected = match tool.effect {
-            Effect::Read => (false, false),
-            Effect::Add | Effect::Change => (true, false),
-            Effect::Share | Effect::Destroy => (false, true),
-        };
-        let found = (asks("destination"), asks("consequence"));
-        assert_eq!(found, expected, "{}", tool.name());
     }
 }
 
@@ -282,14 +228,14 @@ fn whatever_is_in_a_list_has_an_id() {
     assert!(count > 8, "{count}");
 }
 
-/// The person who approves a call sees all of it, so there must be nothing in it that only looks true.
+/// A route passes over what it does not know, and a model would never hear that it had no effect.
 #[tokio::test]
 async fn nothing_can_be_written_beside_the_arguments() {
     let caller = caller(TokenScope::Full);
     let id = "00000000-0000-7000-8000-000000000001";
     let grantee = json!({ "kind": "user", "user_id": id });
     let change = json!({ "change": "set", "level": "view" });
-    let good = json!({ "page_id": id, "grantee": grantee, "change": change, "consequence": LINE });
+    let good = json!({ "page_id": id, "grantee": grantee, "change": change });
     let refused = async |change: &dyn Fn(&mut Value)| {
         let mut arguments = good.clone();
         change(&mut arguments);

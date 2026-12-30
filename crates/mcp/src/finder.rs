@@ -9,11 +9,9 @@ use std::sync::Arc;
 use rmcp::model::Tool as Definition;
 use serde_json::{Value, json};
 use zettel_ops::Effect;
-use zettel_tools::{
-    Api, Caller, Failure, JsonObject, Reached, Reply, Tool, ToolProblem, Tools, capped,
-};
+use zettel_tools::{Api, Caller, Failure, JsonObject, Reply, Tool, ToolProblem, Tools, capped};
 
-use crate::definition::{Words, a_person_decides, hints, is_listed, words_of_any};
+use crate::definition::{Words, hints, is_listed, words_of_any};
 use crate::options::Shown;
 
 /// How many tools an answer has at most.
@@ -32,45 +30,36 @@ pub(crate) enum Finder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Runs {
     OnlyReading,
-    /// And whatever adds or changes something.
-    Changes,
+    /// Every tool that its caller may use.
+    Everything,
 }
 
 const ALL: [Finder; 3] = [
     Finder::Find,
     Finder::Run(Runs::OnlyReading),
-    Finder::Run(Runs::Changes),
+    Finder::Run(Runs::Everything),
 ];
 
 /// Those that a caller has a use for: one that runs others is there if this list leaves it something to run.
-/// It carries the mark of a tool that asks a person if it runs one that would carry it under its own name.
 pub(crate) fn definitions(
     tools: &Tools,
     caller: &Caller,
     shown: Shown,
 ) -> impl Iterator<Item = Definition> {
     let theirs = || tools.all().iter().filter(|tool| tool.is_for(caller));
-    let run_by = |runs: Runs| theirs().filter(move |tool| runner_of(tool, shown) == Some(runs));
     let is_of_use = |finder: &Finder| match finder {
         Finder::Find => true,
-        Finder::Run(runs) => run_by(*runs).next().is_some(),
-    };
-    let asks_a_person = |finder: Finder| match finder {
-        Finder::Find => false,
-        Finder::Run(runs) => run_by(runs).any(|tool| tool.reached() == Reached::ByName),
+        Finder::Run(runs) => {
+            theirs().any(|tool| !is_listed(tool, shown) && runner_of(tool) == *runs)
+        }
     };
     let areas = areas(tools, caller).into_keys().collect::<Vec<_>>();
     let areas = areas.join(", ");
     let words = words_of_any(tools);
     let finders: Vec<_> = ALL.into_iter().filter(is_of_use).collect();
-    let defined = finders.into_iter().map(|finder| {
-        let definition = finder.definition(&areas, words);
-        if asks_a_person(finder) {
-            definition.with_meta(a_person_decides())
-        } else {
-            definition
-        }
-    });
+    let defined = finders
+        .into_iter()
+        .map(|finder| finder.definition(&areas, words));
     defined.collect::<Vec<_>>().into_iter()
 }
 
@@ -83,7 +72,7 @@ impl Finder {
         match self {
             Self::Find => "find_tools",
             Self::Run(Runs::OnlyReading) => "run_read_tool",
-            Self::Run(Runs::Changes) => "run_tool",
+            Self::Run(Runs::Everything) => "run_tool",
         }
     }
 
@@ -100,14 +89,11 @@ impl Finder {
                 Effect::Read,
             ),
             Self::Run(Runs::OnlyReading) => (
-                "Runs a tool from `find_tools` that only reads and is not in your list. It refuses all others."
-                    .to_owned(),
+                "Runs a tool from `find_tools` that only reads. It refuses all others.".to_owned(),
                 Effect::Read,
             ),
-            Self::Run(Runs::Changes) => (
-                "Runs a tool from `find_tools` that adds or changes something and is not in your list.\n\n\
-                 `call_by_name`: the tool is in your list, and runs only under its own name."
-                    .to_owned(),
+            Self::Run(Runs::Everything) => (
+                "Runs any tool from `find_tools`.".to_owned(),
                 Effect::Change,
             ),
         };
@@ -144,7 +130,7 @@ impl Finder {
         Definition::new(self.name(), text, Arc::new(schema)).with_annotations(hints)
     }
 
-    /// `shown`: the list that the caller has, which decides what a tool that runs others runs for it.
+    /// `shown`: the list that the caller has.
     pub(crate) async fn run(
         self,
         mut arguments: JsonObject,
@@ -183,7 +169,7 @@ impl Finder {
                     let message = format!("there is no tool `{name}`: `find_tools` knows them all");
                     return Err(Failure::bad_request(message, "name"));
                 };
-                may_run(runs, tool, shown)?;
+                may_run(runs, tool)?;
                 tool.run(inner, api).await
             }
         }
@@ -195,39 +181,26 @@ fn text<'a>(arguments: &'a JsonObject, name: &str) -> Result<&'a str, Failure> {
     text.ok_or_else(|| Failure::bad_request(format!("`{name}` has to be text"), name))
 }
 
-/// The least of the tools that run others which runs this one for a caller with this list. `None`: nothing but
-/// its own name does.
-///
-/// The rule is one, for every list: what a list has under its own name is called by that name, and no other tool
-/// runs it. So a person who allows a tool that runs others for good has allowed nothing that the list shows them
-/// by name, and "ask each time" for one tool means that. What a list does not have is run by another, or nobody
-/// could call it.
-pub(crate) fn runner_of(tool: &Tool, shown: Shown) -> Option<Runs> {
-    if is_listed(tool, shown) {
-        return None;
-    }
+/// The least of the tools that run others which runs this one.
+pub(crate) fn runner_of(tool: &Tool) -> Runs {
     match tool.effect() {
-        Effect::Read => Some(Runs::OnlyReading),
-        Effect::Add | Effect::Change => Some(Runs::Changes),
-        // In every list, and so never here: a test holds that.
-        Effect::Share | Effect::Destroy => None,
+        Effect::Read => Runs::OnlyReading,
+        Effect::Add | Effect::Change | Effect::Share | Effect::Destroy => Runs::Everything,
     }
 }
 
-fn may_run(runs: Runs, tool: &Tool, shown: Shown) -> Result<(), Failure> {
-    let name = tool.name();
-    let message = match (runner_of(tool, shown), runs) {
-        // A list has it for whoever may use it, so this says nothing about the token that it would not learn there.
-        (None, _) => format!(
-            "`{name}` runs only under its own name, which your list has if this token may use it. This runs \
-             only what the list does not have"
-        ),
-        (Some(Runs::OnlyReading), _) | (Some(Runs::Changes), Runs::Changes) => return Ok(()),
-        (Some(Runs::Changes), Runs::OnlyReading) => {
-            format!("`{name}` changes something: `run_tool` runs it")
+/// The one thing that is refused here: whoever allows the tool that only reads has allowed nothing else. What a
+/// token may not do is for the route to say.
+fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
+    match (runs, runner_of(tool)) {
+        (Runs::Everything, _) | (Runs::OnlyReading, Runs::OnlyReading) => Ok(()),
+        (Runs::OnlyReading, Runs::Everything) => {
+            let name = tool.name();
+            let message =
+                format!("call `run_tool` with the same arguments: `{name}` changes something");
+            Err(Failure::bad_request(message, "name"))
         }
-    };
-    Err(Failure::new(ToolProblem::CallByName, message))
+    }
 }
 
 /// What was found, or else what there is.
@@ -335,9 +308,11 @@ fn described(tool: &Tool, caller: &Caller, shown: Shown) -> Value {
         (out_of_reach(tool, caller), None)
     } else {
         let schema = Some(Value::Object(tool.schema().as_ref().clone()));
-        let call = match runner_of(tool, shown).map(|runs| Finder::Run(runs).name()) {
-            None => "only by its own name, which is in your list".to_owned(),
-            Some(runner) => format!("with `{runner}`: your list does not have it"),
+        let call = if is_listed(tool, shown) {
+            "by its own name, which is in your list".to_owned()
+        } else {
+            let runner = Finder::Run(runner_of(tool)).name();
+            format!("with `{runner}`: your list does not have it")
         };
         (call, schema)
     };
@@ -356,8 +331,7 @@ fn described(tool: &Tool, caller: &Caller, shown: Shown) -> Value {
 fn out_of_reach(tool: &Tool, caller: &Caller) -> String {
     let why = if tool.needs() > caller.scope {
         format!(
-            "it takes a token with the scope `{}`, and one that its owner lets AI clients write with. This \
-             one has the scope `{}` here",
+            "it takes a token with the scope `{}`, and this one has the scope `{}`",
             tool.needs().as_str(),
             caller.scope.as_str()
         )

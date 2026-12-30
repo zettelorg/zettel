@@ -80,7 +80,7 @@ export function aToken(changes: Partial<ApiToken> = {}): ApiToken {
     id: testId("ApiTokenId", 1),
     name: "Backup script",
     scope: "read",
-    reach: { kind: "workspace", mcp: "refused" },
+    reach: { kind: "workspace", mcp: "allowed" },
     last_four: "a1b2",
     created_at: daysFromNow(-10),
     last_used_at: daysFromNow(-1),

@@ -120,7 +120,6 @@ impl Db {
         }
         announce_new(&mut tx, [(id, list)]);
         tx.tell_made(Made::Page { page_id: id });
-        tx.tell_writing(place.space_id(), place.parent_id()).await?;
         let page = read_page(tx.conn(), scope, id).await?;
         tx.commit().await?;
         Ok(page)

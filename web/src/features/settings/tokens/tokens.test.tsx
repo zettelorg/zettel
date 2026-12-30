@@ -112,9 +112,6 @@ describe("a new token", () => {
     expect(form).toHaveTextContent(
       "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
     );
-    expect(form).toHaveTextContent(
-      "Give it to an AI assistant only for a single task, and with a short life.",
-    );
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Everything, and administer" }));
     expect(form).toHaveTextContent(
@@ -156,8 +153,7 @@ describe("a new token", () => {
         body: {
           name: "Sync",
           scope: "write",
-          // Nobody ticked the box, so an AI assistant with this token only reads.
-          reach: { kind: "workspace", mcp: "refused" },
+          reach: { kind: "workspace" },
           lifetime: "year",
         },
       },

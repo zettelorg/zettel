@@ -19,18 +19,8 @@ enum Hand {
     Assistant(Box<Assistant>),
 }
 
-/// Has an assistant call a tool. It is told what a person has to read before they say yes, and nothing happens
-/// before that.
-async fn with_a_yes(
-    assistant: &Assistant,
-    tool: &'static str,
-    mut arguments: Value,
-    says: &str,
-) -> Result<Value> {
-    let asked = assistant.call(tool, arguments.clone()).await?;
-    let (argument, line) = asked.line().with_context(|| format!("{asked:?}"))?;
-    ensure!(line == says, "{tool}: {line}");
-    arguments[argument] = line.into();
+/// Has an assistant call a tool.
+async fn does(assistant: &Assistant, tool: &'static str, arguments: Value) -> Result<Value> {
     match assistant.call(tool, arguments).await? {
         Told::Done(done) => Ok(done),
         other @ (Told::Refused(_) | Told::Nothing(_)) => anyhow::bail!("{tool}: {other:?}"),
@@ -54,16 +44,14 @@ impl Hand {
             }
             Self::Assistant(assistant) => {
                 let new = json!({ "name": name, "color": color });
-                let says = "New tag. The name is seen by 4 people";
-                let made = with_a_yes(assistant, "create_tag", new, says).await?;
+                let made = does(assistant, "create_tag", new).await?;
                 serde_json::from_value(made)?
             }
         };
         Ok(tag.id)
     }
 
-    /// `says` is what a person reads who has an assistant do it, here and below.
-    async fn put(&self, tag: TagId, page: PageId, says: &str) -> Result<()> {
+    async fn put(&self, tag: TagId, page: PageId) -> Result<()> {
         match self {
             Self::Browser(owner) => owner.call("tag_page", &[&page, &tag]).done().await?,
             Self::Shell(shell) => {
@@ -72,13 +60,13 @@ impl Hand {
             }
             Self::Assistant(assistant) => {
                 let what = json!({ "page_id": page, "tag_id": tag });
-                with_a_yes(assistant, "tag_page", what, says).await?;
+                does(assistant, "tag_page", what).await?;
             }
         }
         Ok(())
     }
 
-    async fn take_off(&self, tag: TagId, page: PageId, says: &str) -> Result<()> {
+    async fn take_off(&self, tag: TagId, page: PageId) -> Result<()> {
         match self {
             Self::Browser(owner) => owner.call("untag_page", &[&page, &tag]).done().await?,
             Self::Shell(shell) => {
@@ -87,13 +75,13 @@ impl Hand {
             }
             Self::Assistant(assistant) => {
                 let what = json!({ "page_id": page, "tag_id": tag });
-                with_a_yes(assistant, "untag_page", what, says).await?;
+                does(assistant, "untag_page", what).await?;
             }
         }
         Ok(())
     }
 
-    async fn rename(&self, tag: TagId, name: &str, says: &str) -> Result<()> {
+    async fn rename(&self, tag: TagId, name: &str) -> Result<()> {
         match self {
             Self::Browser(owner) => {
                 let edit = TagEdit::Rename { name: typed(name)? };
@@ -107,13 +95,13 @@ impl Hand {
             Self::Assistant(assistant) => {
                 let edit = json!({ "edit": "rename", "name": name });
                 let what = json!({ "tag_id": tag, "body": edit });
-                with_a_yes(assistant, "change_tag", what, says).await?;
+                does(assistant, "change_tag", what).await?;
             }
         }
         Ok(())
     }
 
-    async fn delete(&self, tag: TagId, says: &str) -> Result<()> {
+    async fn delete(&self, tag: TagId) -> Result<()> {
         match self {
             Self::Browser(owner) => owner.call("delete_tag", &[&tag]).done().await?,
             Self::Shell(shell) => {
@@ -124,7 +112,7 @@ impl Hand {
             }
             Self::Assistant(assistant) => {
                 let what = json!({ "tag_id": tag });
-                with_a_yes(assistant, "delete_tag", what, says).await?;
+                does(assistant, "delete_tag", what).await?;
             }
         }
         Ok(())
@@ -153,15 +141,12 @@ async fn from_beginning_to_end(stage: &Stage, hand: &Hand) -> Result<()> {
     family.have_heard("made", to_members).await?;
     known(&family, [&["Soup"], &["Soup"], &[]]).await?;
 
-    let says = "Put a tag on a page. Read by 4 people: Soup → General / Plan / Budget";
-    hand.put(tag, budget, says).await?;
+    hand.put(tag, budget).await?;
     let only = [changed(&[budget])];
     family.have_heard("hidden", [&only, &only, &[]]).await?;
     known(&family, [&["Soup"], &["Soup"], &[]]).await?;
 
-    let to_notes = "Read by 5 people, 1 of them a guest: Soup → General / Plan / Notes for Gus";
-    let says = format!("Put a tag on a page. {to_notes}");
-    hand.put(tag, notes, &says).await?;
+    hand.put(tag, notes).await?;
     let only = [changed(&[notes])];
     family.have_heard("shown", [&only, &only, &only]).await?;
     known(&family, [&["Soup"]; 3]).await?;
@@ -175,29 +160,22 @@ async fn from_beginning_to_end(stage: &Stage, hand: &Hand) -> Result<()> {
         assert_eq!((on_page[0].id, on_page[0].name.as_str()), (tag, "Soup"));
     }
 
-    let says = "Rename a tag. The name is seen by 5 people, 1 of them a guest. Now: Soup";
-    hand.rename(tag, "Broth", says).await?;
+    hand.rename(tag, "Broth").await?;
     family.have_heard("renamed", to_all).await?;
     known(&family, [&["Broth"]; 3]).await?;
 
-    let to_notes = "Read by 5 people, 1 of them a guest: Broth → General / Plan / Notes for Gus";
-    let says = format!("Take a tag off a page. {to_notes}");
-    hand.take_off(tag, notes, &says).await?;
+    hand.take_off(tag, notes).await?;
     family
         .have_heard("taken off", [&only, &only, &only])
         .await?;
     known(&family, [&["Broth"], &["Broth"], &[]]).await?;
     // It is no business of the guest any more.
-    let says = "Rename a tag. The name is seen by 4 people. Now: Broth";
-    hand.rename(tag, "Stew", says).await?;
+    hand.rename(tag, "Stew").await?;
     family.have_heard("in secret", to_members).await?;
 
-    let to_notes = "Read by 5 people, 1 of them a guest: Stew → General / Plan / Notes for Gus";
-    let says = format!("Put a tag on a page. {to_notes}");
-    hand.put(tag, notes, &says).await?;
+    hand.put(tag, notes).await?;
     family.have_heard("back", [&only, &only, &only]).await?;
-    let says = "For good: a tag, which goes off 2 of the pages that you can see: Stew";
-    hand.delete(tag, says).await?;
+    hand.delete(tag).await?;
     family.have_heard("deleted", to_all).await?;
     known(&family, [&[], &[], &[]]).await
 }

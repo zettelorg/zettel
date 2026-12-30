@@ -3,16 +3,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
 use zettel_ops::{
-    Asked, Body, Effect, Kind, Method, Named, Need, Operation, Parameter as Described, Place,
-    SchemaRef, Schemas,
+    Asked, Body, Kind, Method, Named, Need, Operation, Parameter as Described, Place, SchemaRef,
+    Schemas,
 };
 
 use crate::JsonObject;
-use crate::approval::{self, Approval};
 use crate::brief::shorten;
 use crate::consent::{Consent, Question, is_asked};
 use crate::excerpt::{self, CONTINUE};
@@ -72,12 +72,13 @@ enum Shape {
     File,
 }
 
-/// What a request brings.
+/// What a request brings. It can be sent more than once, and is there once.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Sent {
     Nothing,
-    Json(Map<String, Value>),
-    File(Vec<u8>),
+    /// Written as JSON.
+    Json(Bytes),
+    File(Bytes),
 }
 
 /// A request to the API, without who sends it.
@@ -87,19 +88,11 @@ pub(crate) struct Call {
     /// Made of what the document says, and of ids and words that were read as such.
     pub(crate) uri: String,
     pub(crate) body: Sent,
-    /// The page in the path.
-    pub(crate) page: Option<Uuid>,
-    /// For what changes something.
-    pub(crate) approval: Option<Approval>,
 }
 
 impl Input {
-    /// The arguments for a route, with the line that a tool with this effect has.
-    pub(crate) fn of(
-        operation: &Operation,
-        effect: Effect,
-        schemas: &Schemas,
-    ) -> Result<Self, Fault> {
+    /// The arguments for a route.
+    pub(crate) fn of(operation: &Operation, schemas: &Schemas) -> Result<Self, Fault> {
         let mut arguments = Arguments::default();
         let mut parameters = Vec::new();
         // Only a person can agree that anybody may read a page, so nobody else has to hear of the question.
@@ -108,11 +101,6 @@ impl Input {
             let read = Parameter::read(parameter, schemas)?;
             arguments.add(&read.name, described(parameter, schemas), read.required)?;
             parameters.push(read);
-        }
-        if let Some(name) = approval::argument(effect) {
-            let schema = json!({ "type": "string", "description": approval::about(effect) });
-            // Without it nothing is changed, and the answer says it. So a call without it is a good one.
-            arguments.add(name, schema, false)?;
         }
         if excerpt::list_in(operation).is_some() {
             arguments.add(CONTINUE, excerpt::argument(), false)?;
@@ -202,7 +190,6 @@ impl Input {
             .as_str()
             .replace("{workspace_id}", &workspace.to_string());
         let mut query = form_urlencoded::Serializer::new(String::new());
-        let mut page = None;
         for parameter in &self.parameters {
             let given = arguments.remove(&parameter.name);
             let Some(text) = parameter.text(given)? else {
@@ -211,8 +198,6 @@ impl Input {
             match parameter.place {
                 Place::Path => {
                     path = path.replace(&format!("{{{}}}", parameter.name), &text);
-                    let is_page = parameter.name == "page_id";
-                    page = Uuid::parse_str(&text).ok().filter(|_| is_page).or(page);
                 }
                 Place::Query => {
                     query.append_pair(&parameter.name, &text);
@@ -229,15 +214,16 @@ impl Input {
             method: operation.method,
             uri,
             body: self.body(arguments, consent)?,
-            page,
-            approval: None,
         })
     }
 
     fn body(&self, mut arguments: JsonObject, consent: Consent) -> Result<Sent, Failure> {
         let mut body = match self.body {
             Shape::None => return Ok(Sent::Nothing),
-            Shape::File => return file::read(arguments.remove(CONTENT)).map(Sent::File),
+            Shape::File => {
+                let file = file::read(arguments.remove(CONTENT))?;
+                return Ok(Sent::File(file.into()));
+            }
             Shape::Fields => arguments,
             Shape::Whole => match arguments.remove(BODY) {
                 Some(Value::Object(body)) => body,
@@ -250,7 +236,7 @@ impl Input {
         if let Some(question) = &self.question {
             question.answer(consent, &mut body);
         }
-        Ok(Sent::Json(body))
+        Ok(Sent::Json(Value::Object(body).to_string().into()))
     }
 
     /// The API lets a caller replace a text without having seen it. A model must not: it would undo what

@@ -72,7 +72,7 @@ pub(super) async fn knows(
 }
 
 /// The access lists of all pages that have a tag, in the trash or not.
-pub(crate) async fn lists_with_tag(
+pub(super) async fn lists_with_tag(
     conn: impl PgExecutor<'_>,
     workspace: WorkspaceId,
     tag: TagId,

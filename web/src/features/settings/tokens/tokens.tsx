@@ -16,7 +16,7 @@ import { daysAfter, fromNow, useNow, When } from "../shared/time";
 import { ActivitySection } from "./activity";
 import { ConnectGuide } from "./connect-guide";
 import { NewTokenDialog } from "./new-token";
-import { ReachCell, writesByAi } from "./reach";
+import { ReachCell } from "./reach";
 import { scopes } from "./scopes";
 import { knownSpaces, useSpaceChoices } from "./use-spaces";
 import { useRevokeToken, useTokens, type Made } from "./use-tokens";
@@ -130,12 +130,7 @@ export function TokensPage() {
               <span className="font-mono">{token.last_four}</span>
             </>
           }
-          badges={
-            <>
-              <ExpiryBadge token={token} now={now} />
-              {writesByAi(token.reach) && <Badge tone="warn">AI may write</Badge>}
-            </>
-          }
+          badges={<ExpiryBadge token={token} now={now} />}
         />
       ),
     },

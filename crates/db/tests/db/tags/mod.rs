@@ -1,6 +1,5 @@
 //! Tags of a workspace, and on its pages.
 
-mod approval;
 mod deleted;
 mod limits;
 mod manage;

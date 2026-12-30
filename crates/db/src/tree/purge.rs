@@ -8,7 +8,6 @@ use super::PageInTrash;
 use super::announce::{announce_changed, announce_gone, with_lists};
 use super::position::between;
 use crate::access::{as_reader, readable_cte};
-use crate::approval::Doomed;
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
@@ -38,21 +37,14 @@ struct DoomedRow {
 
 impl PageInTrash {
     /// Deletes the page for good, with those below it to which the caller has full access. The others stay
-    /// in the trash, at the top of their space. No answer tells the caller that there are any; whoever has to
-    /// approve it is told that there are some.
-    pub(crate) async fn delete(self, tx: &mut WorkspaceTx) -> Result<Doomed, DbError> {
+    /// in the trash, at the top of their space. No answer tells the caller that there are any.
+    pub(crate) async fn delete(self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
         self.belongs_to(tx)?;
         let below = as_reader::<DoomedRow>(DOOMED, tx.scope()).bind(self.page_id().0);
         let below = below.fetch_all(tx.conn()).await?;
         let (kept, doomed): (Vec<_>, Vec<_>) = below.into_iter().partition(|row| row.is_kept);
         let ids = |rows: Vec<DoomedRow>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
         let doomed = ids(doomed);
-        let below = Doomed {
-            // The first one is the page itself.
-            gone: doomed.len().saturating_sub(1),
-            keeps_some: !kept.is_empty(),
-            readers: tx.look_at_readers_of(&doomed).await?,
-        };
         self.detach(tx, ids(kept)).await?;
         let deleted = if doomed.len() > AT_ONCE {
             self.hide(tx, &doomed).await?
@@ -66,7 +58,7 @@ impl PageInTrash {
             .await?
         };
         announce_gone(tx, with_lists(deleted));
-        Ok(below)
+        Ok(())
     }
 
     /// Deletes `doomed`, this page and what goes with it, for everybody. Their rows are left for later: see
@@ -211,9 +203,7 @@ impl Db {
     async fn delete_page_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let trashed = tx.page_in_trash(page, AccessLevel::Full).await?;
-        let before = tx.look_at_page(page, Some(trashed.root())).await?;
-        let below = trashed.delete(&mut tx).await?;
-        tx.tell_delete(before, below)?;
+        trashed.delete(&mut tx).await?;
         tx.commit().await
     }
 }

@@ -4,7 +4,8 @@
 //! another place, so nobody gets around its rules by a trip through the trash.
 
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovePage, Page, PageId, Position,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovePage, MovedPage, PageId,
+    Position, ReadersChange,
 };
 
 use super::announce::announce_relisted;
@@ -12,7 +13,7 @@ use super::order::position_in;
 use super::read::read_page;
 use super::relabel::{Goes, Relisted, relist};
 use super::{Container, LivePage};
-use crate::access::{PageList, list_in, prune_invites_below};
+use crate::access::{PageList, WhoReads, list_in, prune_invites_below};
 use crate::public::Publicity;
 use crate::tenancy::note_old_place;
 use crate::write::{WorkspaceTx, retry};
@@ -77,12 +78,14 @@ fn access_effect(list: PageList, destination: AccessListId) -> AccessEffect {
 /// another yes, if a public link shows the page there and did not `before`.
 ///
 /// Every page below goes with it, also those that are in the trash or hidden from the caller.
+///
+/// If the page takes its access from another place then, the answer says who reads it now and who did before.
 pub(super) async fn relocate(
     tx: &mut WorkspaceTx,
     mut page: LivePage,
     to: &MovePage,
     before: Publicity,
-) -> Result<(), DbError> {
+) -> Result<Option<ReadersChange>, DbError> {
     page.belongs_to(tx)?;
     let place = tx.container(to.parent, AccessLevel::Edit).await?;
     refuse_a_circle(tx, &page, &place).await?;
@@ -111,6 +114,10 @@ pub(super) async fn relocate(
     }
     let position = position_in(tx, &place, to.order, Some(&page)).await?;
 
+    let readers = match effect {
+        AccessEffect::None => None,
+        AccessEffect::Changes { .. } => Some(WhoReads::now(tx, page.page_id()).await?),
+    };
     store(tx, &mut page, &place, &position).await?;
     let mode = page.list().mode();
     let mut moved = relist(tx, &mut page, mode, goes).await?;
@@ -132,7 +139,14 @@ pub(super) async fn relocate(
         prune_invites_below(tx, page.page_id()).await?;
     }
     tx.agree_to_publish(page.page_id(), before, page.level())
-        .await
+        .await?;
+    match readers {
+        None => Ok(None),
+        Some(readers) => {
+            let now = WhoReads::now(tx, page.page_id()).await?;
+            readers.until(&now, tx).await.map(Some)
+        }
+    }
 }
 
 /// Refuses a place that is the page itself or below it, which would cut the pages off from their space.
@@ -221,7 +235,7 @@ impl Db {
         scope: &Scope,
         page: PageId,
         to: &MovePage,
-    ) -> Result<Page, DbError> {
+    ) -> Result<MovedPage, DbError> {
         retry(|| self.move_page_once(scope, page, to)).await
     }
 
@@ -230,17 +244,15 @@ impl Db {
         scope: &Scope,
         page: PageId,
         to: &MovePage,
-    ) -> Result<Page, DbError> {
+    ) -> Result<MovedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
         note_old_place(&mut tx, live.space_id(), live.parent_id()).await?;
-        let before = tx.look_at_page(page, None).await?;
         let shown = tx.publicity(page).await?;
-        relocate(&mut tx, live, to, shown).await?;
-        tx.tell_move(page, before).await?;
+        let readers = relocate(&mut tx, live, to, shown).await?;
         let moved = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        Ok(moved)
+        Ok(MovedPage::new(moved, readers))
     }
 }
 

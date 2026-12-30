@@ -133,7 +133,7 @@ pub use app_sign_in::{
     AppSignInCode, AppSignInEnd, AppSignInPurpose, AppSignInQuestion, AppSignInState,
     AppSignInVerifier, ClaimAppSession,
 };
-pub use audience::Audience;
+pub use audience::{Audience, ReadersChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
@@ -195,8 +195,8 @@ pub use newtypes::{
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
     AccessChangeConsent, CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError,
-    MovePage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy,
-    TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
+    MovePage, MovedPage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace,
+    SubpageCopy, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{

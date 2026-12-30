@@ -10,7 +10,7 @@ use zettel_api::{
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 use zettel_test_support::{Seen, TestDb, until_found, until_seen, until_some};
 
-use super::{Assistant, trusted};
+use super::Assistant;
 use crate::support::App;
 use crate::tenancy::{send, send_with_token, uri, world};
 
@@ -58,13 +58,12 @@ const fn refused(code: ApiErrorCode) -> ActivityOutcome {
     ActivityOutcome::Refused { code }
 }
 
-/// The same four things over MCP and over REST: something new, a change, a refusal, and reading. A program
-/// that only asks what the line would be has changed nothing.
+/// The same four things over MCP and over REST: something new, a change, a refusal, and reading.
 #[tokio::test]
 async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
-    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
     let assistant = Assistant::new(&scene.app, &token);
     let (root, closed) = (scene.pages.root, scene.pages.closed.id);
     let new = |title: &str| {
@@ -74,16 +73,13 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     let edit = json!({ "edit": "set_title", "title": "Budget 2027" });
     let page = scene.pages.child.0.to_string();
 
-    let made = assistant
-        .insist("create_page", new("By MCP"))
-        .await?
-        .done()?;
+    let made = assistant.call("create_page", new("By MCP")).await?.done()?;
     let change = json!({ "page_id": page, "body": edit });
-    assistant.insist("change_page", change).await?.done()?;
+    assistant.call("change_page", change).await?.done()?;
     assistant.call("list_spaces", json!({})).await?.done()?;
     let elsewhere = json!({ "page_id": page, "parent": { "in": "space", "space_id": closed },
                             "order": { "to": "last" } });
-    let told = assistant.insist("move_page", elsewhere.clone()).await?;
+    let told = assistant.call("move_page", elsewhere.clone()).await?;
     assert_eq!(told.code(), "not_found");
     let over = |method: Method, path: &str, body: Value| {
         let (app, token, uri) = (&scene.app, &token, uri(a, path));
@@ -143,10 +139,10 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
 async fn a_line_is_about_the_person_who_goes_into_a_group() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, admin) = (&scene.world.a, &scene.world.a.admin);
-    let token = trusted(&scene.db, a, admin, TokenScope::Admin).await?;
+    let token = a.api_token(&scene.db, admin, TokenScope::Admin).await?;
     let add = json!({ "group_id": a.group, "user_id": a.guest.id });
     let assistant = Assistant::new(&scene.app, token);
-    assistant.insist("add_group_member", add).await?.done()?;
+    assistant.call("add_group_member", add).await?.done()?;
     let [line] = scene
         .settled(admin)
         .await?
@@ -162,13 +158,13 @@ async fn a_line_is_about_the_person_who_goes_into_a_group() -> Result<()> {
 async fn a_change_of_who_can_read_a_page_is_called_that() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, owner) = (&scene.world.a, &scene.world.a.owner);
-    let token = trusted(&scene.db, a, owner, TokenScope::Full).await?;
+    let token = a.api_token(&scene.db, owner, TokenScope::Full).await?;
     let parent = json!({ "in": "page", "page_id": scene.pages.extended });
     let to_the_guest =
         json!({ "page_id": scene.pages.child, "parent": parent, "order": { "to": "last" } });
     let assistant = Assistant::new(&scene.app, token);
     let tool = "move_page_changing_access";
-    assistant.insist(tool, to_the_guest).await?.done()?;
+    assistant.call(tool, to_the_guest).await?.done()?;
     let [line] = scene
         .settled(owner)
         .await?
@@ -184,11 +180,11 @@ async fn a_change_of_who_can_read_a_page_is_called_that() -> Result<()> {
 async fn a_copy_is_named_and_not_what_it_was_made_from() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
-    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
     let original = scene.pages.child;
     let copy = json!({ "page_id": original, "subpages": "none" });
     let assistant = Assistant::new(&scene.app, &token);
-    let by_mcp = assistant.insist("duplicate_page", copy).await?.done()?;
+    let by_mcp = assistant.call("duplicate_page", copy).await?.done()?;
     let uri = uri(a, &format!("/pages/{}/duplicate", original.0));
     let body = json!({ "subpages": "none" });
     let by_rest = send_with_token(&scene.app, &token, Method::POST, &uri, body).await?;
@@ -331,7 +327,7 @@ async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
 async fn what_cannot_be_written_down_does_not_happen() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
-    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
     let full =
         "ALTER TABLE token_activity ADD CONSTRAINT full_disk CHECK (operation = '') NOT VALID";
     scene.db.run(full, &[]).await?;
@@ -392,10 +388,9 @@ async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Re
 async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
-    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
     let assistant = Assistant::new(&scene.app, &token);
-    // Not a question, whether it is the right line or not.
-    let page = json!({ "page_id": scene.pages.child, "destination": "To the trash" });
+    let page = json!({ "page_id": scene.pages.child });
     leave_half_way(&scene, &assistant, page).await?;
     let [line] = scene
         .activity(member)
@@ -410,25 +405,12 @@ async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
     scene.db.close().await
 }
 
-/// Nothing can have happened then, so nobody has to wonder.
-#[tokio::test]
-async fn a_question_that_nobody_waited_for_is_not_listed() -> Result<()> {
-    let scene = Scene::new().await?;
-    let (a, member) = (&scene.world.a, &scene.world.a.member);
-    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
-    let assistant = Assistant::new(&scene.app, &token);
-    let page = json!({ "page_id": scene.pages.child });
-    leave_half_way(&scene, &assistant, page).await?;
-    assert!(scene.activity(member).await?.is_empty());
-    scene.db.close().await
-}
-
 /// Nothing else knows where a page was, once it is moved.
 #[tokio::test]
 async fn a_move_says_where_the_page_was_unless_that_is_hidden() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
-    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
     let assistant = Assistant::new(&scene.app, &token);
     let (root, child, extended) = (scene.pages.root, scene.pages.child, scene.pages.extended);
     let team = scene.pages.team.id;
@@ -436,19 +418,17 @@ async fn a_move_says_where_the_page_was_unless_that_is_hidden() -> Result<()> {
     let top = json!({ "in": "space", "space_id": team });
     let below = |page: zettel_api::PageId| json!({ "in": "page", "page_id": page });
     assistant
-        .insist("move_page", to(child, top.clone()))
+        .call("move_page", to(child, top.clone()))
         .await?
         .done()?;
     assistant
-        .insist("move_page", to(child, below(root)))
+        .call("move_page", to(child, below(root)))
         .await?
         .done()?;
-    let refused = assistant
-        .insist("move_page", to(child, below(child)))
-        .await?;
+    let refused = assistant.call("move_page", to(child, below(child))).await?;
     assert_eq!(refused.code(), "conflict");
     let trash = json!({ "page_id": extended });
-    assistant.insist("trash_page", trash).await?.done()?;
+    assistant.call("trash_page", trash).await?.done()?;
 
     let from = async || {
         let entries = scene.settled(member).await?;

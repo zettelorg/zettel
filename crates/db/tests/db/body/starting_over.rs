@@ -3,16 +3,12 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, Block, PageId, VersionCause};
 use zettel_collab::{Generation, LogSeq, Position, SaveResult, StartOverReason};
-use zettel_db::approval::Deed;
-use zettel_db::body::{
-    Beginning, NewBody, NewRevision, Opened, PageContent, Projection, Recovery, Restart,
-};
+use zettel_db::body::{NewBody, NewRevision, Opened, PageContent, Projection, Recovery, Restart};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_doc::blocks::seed;
 use zettel_test_support::fixtures::paragraph;
 
 use super::support::{FIRST, Server, batch, end};
-use crate::approver::Always;
 use crate::support::{refused_as, scope};
 
 fn new_body(lines: &[&str]) -> Result<NewBody> {
@@ -33,7 +29,6 @@ fn room(from: Position) -> Restart {
 fn empty(damaged: Generation) -> Recovery {
     Recovery {
         damaged,
-        with: Beginning::Empty,
         kept: None,
     }
 }
@@ -305,8 +300,7 @@ async fn what_could_still_be_read_stays_as_a_version() -> Result<()> {
     server.close().await
 }
 
-/// It takes what every other change of the page does: the right to edit, and somebody who agrees if a program
-/// asks for it.
+/// It takes what every other change of the page does: the right to edit.
 #[tokio::test]
 async fn a_page_is_recovered_only_by_those_who_may_change_it() -> Result<()> {
     let server = Server::start().await?;
@@ -316,39 +310,23 @@ async fn a_page_is_recovered_only_by_those_who_may_change_it() -> Result<()> {
     let a = &server.world.a;
     let recovery = Recovery {
         damaged: FIRST,
-        with: Beginning::AsItWas(serde_json::from_value("2026-12-25T15:04:05Z".into())?),
         kept: None,
     };
-    let approver = Always::new(false);
     let guest = scope(db, &a.guest, a.id).await?;
     let stranger = scope(db, &server.world.b.member, server.world.b.id).await?;
-    let asking = server.scope.clone().asking(approver.clone());
     for (who, code) in [
         (&guest, ApiErrorCode::Forbidden),
         (&stranger, ApiErrorCode::NotFound),
-        (&asking, ApiErrorCode::Conflict),
     ] {
         let refused = db.recover_body(writer, who, page, &recovery, &new).await;
         assert_eq!(refused_as(refused), Some(code));
     }
-    let [
-        Deed::Recover {
-            page: told, with, ..
-        },
-    ] = &approver.asked()[..]
-    else {
-        anyhow::bail!("{approver:?}");
-    };
-    assert_eq!(*with, recovery.with);
-    let title = told.titles.last().context("no title")?;
-    assert_eq!(title.name.as_str(), "Broken");
     let body = server.body(page).await?;
     let read = db.read_body(&body).await?;
     assert!(matches!(read, Opened::Damaged(_)), "{read:?}");
 
-    let asking = server.scope.clone().asking(Always::new(true));
     let recovered = db
-        .recover_body(writer, &asking, page, &recovery, &new)
+        .recover_body(writer, &server.scope, page, &recovery, &new)
         .await?;
     assert!(recovered.is_some());
     assert_eq!(server.lines(page).await?, ["Kept"]);

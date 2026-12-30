@@ -72,6 +72,7 @@ export type { RestrictKeep } from "../generated/RestrictKeep";
 export type { RestrictPage } from "../generated/RestrictPage";
 export type { ReturnPath } from "../generated/ReturnPath";
 export type { ReadThrough } from "../generated/ReadThrough";
+export type { ReadersChange } from "../generated/ReadersChange";
 export type { PageAmong } from "../generated/PageAmong";
 export type { PageKind } from "../generated/PageKind";
 export type { PageProperty } from "../generated/PageProperty";

@@ -104,8 +104,6 @@ impl Db {
         .bind(from.scope().user_id().0)
         .execute(tx.conn())
         .await?;
-        tx.tell_files(from.page_id(), to.page_id(), copies.len())
-            .await?;
         tx.tell_made(Made::Files {
             page_id: to.page_id(),
             copied: u32::try_from(copies.len()).unwrap_or(u32::MAX),

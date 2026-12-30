@@ -110,11 +110,8 @@ impl TokenNeed {
 pub enum Exposure {
     /// In the short list that a client gets first: `x-mcp: "core"`.
     Core,
+    /// A client finds it, or has it in a longer list: `zettel-mcp` says which.
     Listed,
-    /// Whatever shares, deletes for good, or takes a token that may do more than write. A client that has it
-    /// in its list calls it by its own name, and no tool that runs others runs it there. `zettel-mcp` keeps a
-    /// few of those that only take such a token out of its short list, where they are found and run.
-    ByName,
     Off(Reason),
 }
 
@@ -160,13 +157,13 @@ impl Exposure {
         } else {
             Some(Reason::NotBuilt)
         };
-        let is_for_few = matches!(token, TokenNeed::Full | TokenNeed::Admin);
         match (off, effect) {
             (Some(reason), _) => Self::Off(reason),
-            (None, Effect::Share | Effect::Destroy) => Self::ByName,
-            (None, Effect::Add | Effect::Change) if is_for_few => Self::ByName,
             (None, Effect::Read | Effect::Add | Effect::Change) if is_core => Self::Core,
-            (None, Effect::Read | Effect::Add | Effect::Change) => Self::Listed,
+            (
+                None,
+                Effect::Read | Effect::Add | Effect::Change | Effect::Share | Effect::Destroy,
+            ) => Self::Listed,
         }
     }
 }

@@ -1,14 +1,12 @@
 //! An upload or a copy that is asked for twice with one key.
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use zettel_api::{AccessLevel, ApiErrorCode, ChangeKey, Made, PageId};
-use zettel_db::body::TextChange;
 use zettel_db::{DoneAlready, NamedChange, Principal, Scope};
 use zettel_test_support::fixtures::Actor;
 
 use super::support::{Stage, content};
-use crate::approver::Always;
-use crate::support::{principal, refused_as};
+use crate::support::{became, begun, principal, refused_as};
 
 const ONCE: Option<ApiErrorCode> = Some(ApiErrorCode::AlreadyDone);
 
@@ -78,16 +76,17 @@ async fn files_are_copied_once_and_it_is_said_where_they_are() -> Result<()> {
     stage.close().await
 }
 
-/// The change of the text comes after the approval, and a crash can lose it.
+/// Somebody may send nothing more after that, so the line about the upload says nothing yet.
 #[tokio::test]
-async fn an_approval_uses_no_key_up() -> Result<()> {
+async fn taking_room_for_a_file_is_not_said_to_be_the_upload() -> Result<()> {
     let stage = Stage::new().await?;
-    let (caller, member) = asks(&stage, &stage.world.a.member).await?;
-    let approver = Always::new(true);
-    let member = member.asking(approver.clone());
-    let page = stage.db.text_to_change(&member, stage.pages.child).await?;
-    stage.db.agree_to_text(&page, TextChange::Append).await?;
-    approver.asked().pop().context("nobody was asked")?;
-    assert_eq!(stage.db.done_already(&caller).await?, None);
+    let (page, a) = (stage.pages.child, &stage.world.a);
+    let of = (a, &a.member);
+    let program = begun(&stage.test_db, &stage.db, of, "upload_file").await?;
+    let broken = stage.begin(&program, page, 1000).await?;
+    assert_eq!(became(&stage.test_db).await?, "open");
+    drop(broken);
+    stage.send(&program, page, &content(1000)).await?;
+    assert_eq!(became(&stage.test_db).await?, "done");
     stage.close().await
 }

@@ -11,7 +11,7 @@ use crate::lists::a_few;
 use crate::newtypes::branded;
 use crate::{
     AccessLevel, Icon, MarkdownLoss, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef,
-    Person, Timestamp,
+    Person, ReadersChange, Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -79,6 +79,40 @@ impl CreatedPage {
             created_by,
             created_at,
             lost,
+        }
+    }
+}
+
+/// A page in the place where it was just put.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct MovedPage {
+    pub node: PageNode,
+    pub state: PageState,
+    pub created_by: Option<Person>,
+    pub created_at: Timestamp,
+    /// Who reads the page now and who did before. Only there if the page takes its access from another place now. It
+    /// says nothing about pages below that have lists of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub readers: Option<ReadersChange>,
+}
+
+impl MovedPage {
+    #[must_use]
+    pub fn new(page: Page, readers: Option<ReadersChange>) -> Self {
+        let Page {
+            node,
+            state,
+            created_by,
+            created_at,
+        } = page;
+        Self {
+            node,
+            state,
+            created_by,
+            created_at,
+            readers,
         }
     }
 }
@@ -368,6 +402,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     CreatedPage::export_all(config)?;
     PageEdit::export_all(config)?;
     MovePage::export_all(config)?;
+    MovedPage::export_all(config)?;
     DuplicatePage::export_all(config)?;
     DuplicatedPage::export_all(config)?;
     TrashPart::export_all(config)?;

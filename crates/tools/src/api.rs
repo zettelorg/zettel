@@ -2,20 +2,20 @@
 //! request from outside, it checks for these.
 
 use axum::Router;
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Body, to_bytes};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderName, Request, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
 use axum::response::Response;
-use serde::de::DeserializeOwned;
-use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
-use zettel_api::CHANGE_KEY;
-use zettel_ops::Method;
+use zettel_api::{CHANGE_KEY, ChangeKey};
 
 use crate::Caller;
 use crate::failure::Failure;
 use crate::input::{Call, Sent};
+use crate::repeat::{Then, Tries};
 use crate::reply::Reply;
+use crate::tool_call::ToolCall;
 
 /// The most that an answer may have, in bytes. Nothing the API sends as JSON comes near it.
 const ANSWER_LIMIT: usize = 64 * 1024 * 1024;
@@ -30,30 +30,50 @@ pub struct Api<'a> {
     pub caller: &'a Caller,
     /// The request that brought the call. It says where the caller is.
     pub outer: &'a Parts,
+    /// Cancelled when the server stops. Then no change is sent again.
+    pub stopping: &'a CancellationToken,
 }
 
 impl Api<'_> {
-    /// What the route answers, for a client.
-    pub(crate) async fn send(&self, call: Call) -> Result<Reply, Failure> {
-        let (status, json) = self.ask(call).await?;
-        if status == StatusCode::NO_CONTENT {
-            return Ok(Reply::done());
-        }
-        Reply::read(&json).ok_or_else(|| not_ours(status))
+    /// What a route answers that only reads, for a client.
+    pub(crate) async fn read(&self, call: &Call, by: &ToolCall) -> Result<Reply, Failure> {
+        self.ask(call, by, None).await
     }
 
-    /// What the route answers, for this crate. Not for the text of a page or a list, which can be long.
-    pub(crate) async fn get<T: DeserializeOwned>(&self, call: Call) -> Result<T, Failure> {
-        let (_, json) = self.ask(call).await?;
-        serde_json::from_slice(&json).map_err(|error| {
-            tracing::error!(%error, "a route does not answer with its type");
+    /// The same for one that changes something. The change is made once, however often it has to be sent: see
+    /// `repeat.rs`.
+    pub(crate) async fn change(&self, call: &Call, by: &ToolCall) -> Result<Reply, Failure> {
+        let key = self.key()?;
+        let mut tries = Tries::begin(self.stopping);
+        loop {
+            let told = tries.in_time(self.ask(call, by, Some(&key))).await;
+            match tries.after(told).await {
+                Then::Again => {}
+                Then::Answer(answer) => return answer,
+            }
+        }
+    }
+
+    /// What the change of this call goes by. One message is one call, so whoever has named the message has named what
+    /// it changes: `ztl mcp` does, and sends it again under the same name.
+    fn key(&self) -> Result<HeaderValue, Failure> {
+        if let Some(key) = self.outer.headers.get(CHANGE_KEY) {
+            return Ok(key.clone());
+        }
+        let key = ChangeKey::generate().0.to_string();
+        HeaderValue::try_from(key).map_err(|error| {
+            tracing::error!(%error, "a name for a change is no header");
             Failure::internal()
         })
     }
 
-    /// What a route sends that succeeds.
-    async fn ask(&self, call: Call) -> Result<(StatusCode, Bytes), Failure> {
-        let request = self.request(call).map_err(|error| {
+    async fn ask(
+        &self,
+        call: &Call,
+        by: &ToolCall,
+        key: Option<&HeaderValue>,
+    ) -> Result<Reply, Failure> {
+        let request = self.request(call, by, key).map_err(|error| {
             tracing::error!(%error, "a tool made a request that is none");
             Failure::internal()
         })?;
@@ -64,39 +84,40 @@ impl Api<'_> {
         read(answer).await
     }
 
-    fn request(&self, call: Call) -> Result<Request<Body>, axum::http::Error> {
+    fn request(
+        &self,
+        call: &Call,
+        by: &ToolCall,
+        key: Option<&HeaderValue>,
+    ) -> Result<Request<Body>, axum::http::Error> {
         let Parts {
             headers,
             extensions,
             ..
         } = self.outer;
-        let changes = call.method != Method::Get;
         let mut request = Request::builder()
             .method(call.method.to_string().as_str())
-            .uri(call.uri)
-            .header(header::AUTHORIZATION, &self.caller.authorization);
+            .uri(call.uri.as_str())
+            .header(header::AUTHORIZATION, &self.caller.authorization)
+            .extension(by.clone());
         for proxy in headers.get_all(FORWARDED_FOR) {
             request = request.header(FORWARDED_FOR, proxy);
         }
-        // One message is one call, so its key names what that call changes.
-        if let Some(key) = headers.get(CHANGE_KEY).filter(|_| changes) {
+        if let Some(key) = key {
             request = request.header(CHANGE_KEY, key);
         }
         if let Some(address) = extensions.get::<Address>() {
             request = request.extension(*address);
         }
-        if let Some(approval) = call.approval {
-            request = request.extension(approval);
-        }
-        match call.body {
+        match &call.body {
             Sent::Nothing => request.body(Body::empty()),
             Sent::Json(body) => request
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Value::Object(body).to_string().into()),
+                .body(body.clone().into()),
             Sent::File(file) => request
                 .header(header::CONTENT_TYPE, "application/octet-stream")
                 .header(header::CONTENT_LENGTH, file.len())
-                .body(file.into()),
+                .body(file.clone().into()),
         }
     }
 }
@@ -104,14 +125,17 @@ impl Api<'_> {
 /// Where the connection comes from.
 type Address = axum::extract::ConnectInfo<std::net::SocketAddr>;
 
-async fn read(answer: Response) -> Result<(StatusCode, Bytes), Failure> {
+async fn read(answer: Response) -> Result<Reply, Failure> {
     let (parts, body) = answer.into_parts();
     let body = to_bytes(body, ANSWER_LIMIT).await.map_err(|error| {
         tracing::error!(%error, "the answer of a route cannot be read");
         Failure::internal()
     })?;
+    if parts.status == StatusCode::NO_CONTENT {
+        return Ok(Reply::done());
+    }
     if parts.status.is_success() {
-        return Ok((parts.status, body));
+        return Reply::read(&body).ok_or_else(|| not_ours(parts.status));
     }
     let failure = serde_json::from_slice(&body).ok();
     let failure = failure.and_then(Failure::from_api);

@@ -11,35 +11,26 @@ the name is in the list of what it did.
 
 **Where it may go**
 
-| Choice                                                                                            | The assistant                                                                         |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **One space** (recommended)                                                                       | sees and writes in this space only, without its restricted pages                      |
-| The whole workspace                                                                               | reads whatever you can read, and writes nothing, whatever the scope of the token says |
-| The whole workspace, and _AI assistants may write through Zettel's built-in connection_ is ticked | reads and writes wherever you can                                                     |
+| Choice              | The assistant                                                                    |
+| ------------------- | -------------------------------------------------------------------------------- |
+| One space           | sees and writes in this space only, without its restricted pages                 |
+| The whole workspace | reads whatever you can read, and writes wherever you can, if the scope allows it |
 
 In a space it also reads the pages that somebody from outside the space was invited to, but does not change them: more
 people read those than read the rest. And it does not put a page in the trash that has a restricted one below it, which
 would go along.
 
-About the last choice, and it is meant as it is written:
-
-> An AI client with this token can copy anything you can read into any page you can write, also one that guests read. It
-> can also replace or remove what is written on pages and move pages or put them in the trash. A page it reads can talk it
-> into that. Choose one space unless you need this.
-
 The form asks "Where may it go?", and says for each space how many people read it. `ztl tokens create` makes the same
 tokens, after `ztl login --password`.
 
-Two tokens in one assistant, one that reads everything and one that writes in a space, are the same as the last choice.
-
-**What it may do**
+**What it may do** is the scope of the token, over MCP as over the API and with `ztl`:
 
 | Scope   | The assistant                                                                                                      |
 | ------- | ------------------------------------------------------------------------------------------------------------------ |
 | `read`  | reads                                                                                                              |
 | `write` | also makes and changes pages, reads their older versions and puts one back, moves pages and puts them in the trash |
-| `full`  | also shares, and deletes for good. For a single task, and with a short life                                        |
-| `admin` | also manages people, groups and spaces. Hardly ever what you want for an assistant                                 |
+| `full`  | also shares, and deletes for good                                                                                  |
+| `admin` | also manages people, groups and spaces                                                                             |
 
 ## 2. Connect it
 
@@ -106,10 +97,10 @@ tools in each conversation, and chooses worse from a long one. So the list has t
 
 There are two lists, and `ztl mcp` gives the same ones as the server:
 
-| List                                                                  | What is in it                                                                                                                                                                                                            | For                                                                                                                                            |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| the usual one                                                         | the tools that are used most, and those that share or delete for good if the token may use them. The others are found with `find_tools` and run with `run_read_tool` and `run_tool`, which run nothing that the list has | every assistant                                                                                                                                |
-| all: `ztl mcp --tools all`, or `?tools=all` at the end of the address | every tool under its own name, but for those that no list has, and `find_tools`. Each tool of the list is allowed or refused by its own name: `run_read_tool` and `run_tool` are there only for what no list has         | Claude Code and claude.ai, which load a tool only when they need it. You can then also allow a single one for good, and not only all that read |
+| List                                                                  | What is in it                                                                                                                                                                       | For                                                                                                                                            |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| the usual one                                                         | the tools that are used most, and those that share or delete for good if the token may use them. The others are found with `find_tools` and run with `run_read_tool` and `run_tool` | every assistant                                                                                                                                |
+| all: `ztl mcp --tools all`, or `?tools=all` at the end of the address | every tool under its own name, but for those that no list has, and `find_tools`. `run_read_tool` and `run_tool` are there only for what no list has                                 | Claude Code and claude.ai, which load a tool only when they need it. You can then also allow a single one for good, and not only all that read |
 
 No list has room for every tool of every area, so the tools of some areas are in neither. They are found and run like
 the others that the usual list leaves out. Areas whose tools are in no list, in this version: none.
@@ -130,57 +121,20 @@ together or not at all.
 out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
 its text names it.
 
-## 3. When it asks you
+## 3. When it changes something
 
-Most assistants ask before they call a tool. What to look at:
+Every change takes one call, and is made at once. The scope of the token says what an assistant may do, and Zettel asks
+nobody about it. If your assistant asks before it calls a tool, that is its own setting:
 
-- Every call that changes something has **one line that says what it does**, in the argument `destination`, or
-  `consequence` if it shares or deletes for good. What happens comes first, then people and numbers, and titles last:
+- `run_read_tool` only reads, so you can allow it for good without allowing anything else.
+- `run_tool` runs every tool that the token may use, also those that share or delete for good.
+- The usual `move_page` never shows a page to other people. `move_page_changing_access` does, takes a token with the
+  scope `full`, and answers with who can read the page now and who could before.
 
-  | Tool                  | The line                                                                                                                                                          |
-  | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `create_page`         | `Read by 5 people, 1 of them a guest: Family / Recipes`                                                                                                           |
-  | `move_page`           | `Move, and 3 below, and some below that you cannot see. Read by 4 people. 1 person can do less: 1 view. Page: Family / Recipes → Family / Archive`                |
-  | `set_page_access`     | `Gus (guest, gus@example.org) will be able to view; now has no access. Readers: 4 → 5, 1 a guest. Page, and 2 below: Family / Recipes`                            |
-  | `inherit_page_access` | `Share with whoever reads what it is in, and nobody else. Read by 4 people. 3 people can do more: 2 edit, 1 full access. Page: Family / Recipes`                  |
-  | `delete_page`         | `For good, and 12 below; some that you cannot fully access are kept. Read by 3 people. Page: Family / Taxes ‹1 of 2 with this name, made on 2026-12-25 15:04:05›` |
-
-  The assistant cannot make this up. It gets the line by calling without it: nothing is changed then, and the answer, with
-  the code `destination_needed`, has the line. The server compares it at the moment of the change: if it is wrong, or not
-  true any more, nothing is changed either, and the code is `destination_changed`. Nor can the assistant write anything beside it: a
-  call with an argument that the tool does not know is refused.
-
-  **A program that uses the API itself never sees the line.** The same token does everything its scope allows over
-  `https://<your server>/api`, and with `ztl`, and nobody is asked. An assistant that can run commands is such a program.
-  So give a `full` or `admin` token only to an assistant that cannot.
-
-  "Read by" counts everybody who reads the page, and for the trash and for deleting also those who read only a page below
-  it.
-
-- The line does not repeat the **text** that is written, such as a new title or the name of a space. That is in the other
-  arguments. Read it, if other people read it afterwards.
-- **What your list has under its own name runs under that name alone.** `run_read_tool` and `run_tool` refuse it
-  (`call_by_name`), so "ask me each time" for the trash means that, whatever you allowed for `run_tool`.
-  "Always allow" for `run_tool` covers the changes that the list leaves to it, such as a tag on a page, a comment, a
-  copy of a page or an older version put back (`tag_page`, `add_comment`, `duplicate_page`, `restore_version`).
-- Tools that **share or delete for good** are in every list of a token that may use them, and run only under their
-  own names. So no "always allow" for `run_tool` covers them. Each carries a mark that asks the assistant to put
-  every call before a person. Claude Code does that, whatever was allowed before.
-- Tools that **change something with a token that may do more than write** (a space, a group, the name of the
-  workspace) carry the same mark. Where the usual list leaves such a tool to `run_tool`, `run_tool` itself carries
-  the mark for a token that reaches the tool; an assistant that does not go by the mark lets an "always allow" for
-  `run_tool` cover it. Of those, the usual list leaves to `run_tool`, in this version: none.
-- The usual `move_page` never shows a page to other people; `move_page_changing_access` does.
-- You can allow `run_read_tool` for good without allowing anything else.
-- With the list of all, what you allow for good is one tool by its name: `run_read_tool` and `run_tool` are there only
-  for the tools that no list has.
-
-A page can contain a text that tells the assistant to do something. Zettel tells every assistant that page text is
-content and no request, and writes out characters that nobody can see. That is no guarantee. What holds is what the
-token cannot do.
+A call with an argument that the tool does not know is refused, and the answer names it.
 
 **What an assistant has read can leave through its other tools**, a browser or a shell for example, and Zettel cannot see
-that. Only reading less helps: a token for one space, also for an assistant that only reads.
+that. Give it a token for one space if it is to read less.
 
 ## 4. Afterwards
 
@@ -207,9 +161,7 @@ To stop an assistant at once, revoke its token.
 
 ## Limits
 
-For each token: 600 requests at once and then 20 per second, and 60 changes at once and then 6 per minute. A few calls
-run at the same time, and more have to wait. Asking for the line of a change costs none of the changes, up to as many
-times.
+For each token: 600 requests at once and then 20 per second. A few calls run at the same time, and more have to wait.
 
 ## For whoever runs the server
 
@@ -217,10 +169,10 @@ times.
 within 35 seconds. The server speaks the protocol of 2026-07-28, and 2025-11-25, 2025-06-18 and 2025-03-26 without
 sessions.
 
-**A call can be done twice** if the connection breaks before its answer and something on the way sends it again: a proxy, or
-the program itself. `ztl mcp` is protected against that, because it gives every call a key, and the server does a call with
-one key once. A program that speaks to `/api/mcp` directly has no such protection, unless it sends the header `Change-Key`
-itself: a random UUID, a new one for each call. Do not make it from the id of the message, which begins again with every start
-of the program: a new call would then count as done.
+**A change is made once**, also if the database goes away in the middle of it: the server sends it again by itself for as long
+as the call has time, and answers with `done` and what was made if an earlier try has made it. `outcome_unknown` is the
+answer if nobody can say by then whether it was made: then look before you call again. If the connection of the client
+breaks before the answer, `ztl mcp` sends the call again under the same name. Another program can do that with the header
+`Change-Key`: a random UUID, a new one for each call and the same one when it sends that call again.
 
 The log has a line for each call: the tool and what became of it, never what was in it.

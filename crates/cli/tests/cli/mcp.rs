@@ -17,7 +17,7 @@ fn echo(request: &Seen) -> Response {
     if request.line == "GET /api/token" {
         return json(
             200,
-            &current_token("write", r#"{"kind":"workspace","mcp":"refused"}"#),
+            &current_token("write", r#"{"kind":"workspace","mcp":"allowed"}"#),
         );
     }
     let message: Value = serde_json::from_str(&request.body).unwrap();
@@ -425,7 +425,8 @@ async fn it_says_at_its_start_what_the_token_may_do() {
     const ALL: &str = r#"{"kind":"workspace","mcp":"allowed"}"#;
     const SPACE: &str = r#"{"kind":"space","space_id":"0192f3a4-5b6c-7d8e-9f00-112233445566"}"#;
     for (scope, reach, may) in [
-        ("admin", r#"{"kind":"workspace","mcp":"refused"}"#, "read"),
+        // A server that comes after this one says no more than the kind.
+        ("read", r#"{"kind":"workspace"}"#, "read"),
         ("write", ALL, "read and write"),
         ("full", ALL, "read, write, share and delete for good"),
         (
@@ -454,7 +455,7 @@ async fn it_says_at_its_start_what_the_token_may_do() {
         let ran = talk.leave().await;
         assert_eq!(ran.out, "");
         let want = format!(
-            "ztl: the token Backup of Ana, now member, workspace family, scope {scope}. Over MCP it may at \
+            "ztl: the token Backup of Ana, now member, workspace family, scope {scope}. It may at \
              most {may}, where its owner may do that. Where: "
         );
         assert!(ran.err.starts_with(&want), "{ran:?}");

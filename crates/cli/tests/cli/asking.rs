@@ -72,9 +72,8 @@ async fn a_question_shows_what_is_agreed_to() {
         ),
         ("members change-role ID --role owner".to_owned(), vec!["role: owner"]),
         (
-            "tokens create --name Script --scope admin --lifetime year --reach.kind workspace \
-             --reach.mcp allowed".to_owned(),
-            vec!["scope: admin", "lifetime: year", "reach.kind: workspace", "reach.mcp: allowed", "name: Script"],
+            "tokens create --name Script --scope admin --lifetime year --reach.kind workspace".to_owned(),
+            vec!["scope: admin", "lifetime: year", "reach.kind: workspace", "name: Script"],
         ),
         ("spaces create --name x --no-icon --no-everyone".to_owned(), vec!["everyone: nothing"]),
         ("workspaces delete --confirm family".to_owned(), vec!["confirm: family"]),

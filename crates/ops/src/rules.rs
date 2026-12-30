@@ -188,7 +188,7 @@ fn in_space(operation: &Operation) -> Option<Broken> {
 /// What a tool answers is read by a model, and kept by whoever runs it.
 fn secret(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
     let is_tool = match operation.tool {
-        Exposure::Core | Exposure::Listed | Exposure::ByName => true,
+        Exposure::Core | Exposure::Listed => true,
         Exposure::Off(_) => false,
     };
     let answer = answered(&operation.answer).filter(|_| is_tool)?;

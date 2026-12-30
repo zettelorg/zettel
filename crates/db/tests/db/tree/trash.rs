@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, PageId, PageState, ParentRef,
-    Placement, RestorePage, RestorePlace, TrashPages, TrashedPage,
+    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, PageId, PageOrder, PageState,
+    ParentRef, Placement, RestorePage, RestorePlace, TrashPages, TrashedPage,
 };
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -97,6 +97,31 @@ async fn several_go_together_and_those_below_them_go_along() -> Result<()> {
     db.restore_page(member, pages.root, &ORIGINAL).await?;
     assert!(is_live(&stage, pages.child).await?);
     assert!(!is_live(&stage, pages.diary).await?);
+    stage.close().await
+}
+
+/// A program that may only go into one space cannot take away what it does not see. The person can.
+#[tokio::test]
+async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages) = (&stage.db, &stage.pages);
+    let program = stage.program_for(pages.team.id).await?;
+    for page in [pages.child, pages.root] {
+        let trashed = db.trash_page(&program, page).await;
+        let refusal = refusal(trashed).context("it was trashed")?;
+        assert_eq!(refusal.code, ApiErrorCode::Forbidden);
+    }
+    let leaf = stage
+        .create(&program, below(pages.child), PageOrder::Last, "Leaf")
+        .await?;
+    let together = TrashPages {
+        page_ids: vec![leaf.node.id, pages.child],
+    };
+    let refusal =
+        refusal(db.trash_pages(&program, &together).await).context("they were trashed")?;
+    assert_eq!(refusal.code, ApiErrorCode::Forbidden);
+    db.trash_page(&program, leaf.node.id).await?;
+    db.trash_page(&stage.member, pages.child).await?;
     stage.close().await
 }
 

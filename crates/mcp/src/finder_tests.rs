@@ -1,10 +1,9 @@
+use tokio_util::sync::CancellationToken;
 use zettel_api::{SpaceId, TokenScope};
 
 use super::*;
-use crate::definition::listed;
-use crate::options::Options;
 use crate::testing::{
-    FakeApi, LINE, caller, catalog_of_the_api, catalog_once_all_is_built, run, run_with,
+    FakeApi, caller, catalog_of_the_api, catalog_once_all_is_built, run, run_with,
 };
 
 fn tools() -> Tools {
@@ -123,8 +122,8 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
         changes["call"],
         "with `run_tool`: your list does not have it"
     );
-    // What a list has is called by its name and by nothing else, in the usual list as in the one of all.
-    let how = "only by its own name, which is in your list";
+    // What a list has is called by its name, in the usual list as in the one of all.
+    let how = "by its own name, which is in your list";
     for name in ["read_page", "trash_page"] {
         assert_eq!(entry(name, &admin).await["call"], how, "{name}");
     }
@@ -183,8 +182,7 @@ async fn is_told_whole(tools: &Tools, tool: &Tool, caller: &Caller, shown: Shown
     }
     let runner = match tool.effect() {
         Effect::Read => "with `run_read_tool`: ",
-        Effect::Add | Effect::Change => "with `run_tool`: ",
-        Effect::Share | Effect::Destroy => panic!("{} is run by nothing", tool.name()),
+        Effect::Add | Effect::Change | Effect::Share | Effect::Destroy => "with `run_tool`: ",
     };
     assert!(call.starts_with(runner), "{}: {call}", tool.name());
     assert_eq!(entry["input_schema"]["type"], "object");
@@ -215,169 +213,98 @@ async fn a_tool_that_a_list_lacks_is_told_whole_only_to_whoever_may_run_it() {
     assert!(told > 40, "{told}");
 }
 
-/// Runs `tool` through `with` for a caller with this list, and says what the refusal is.
-async fn refusal(with: &str, tool: &str, (tools, shown): (&Tools, Shown)) -> Option<String> {
-    let (fake, admin) = (FakeApi::default(), caller(TokenScope::Admin));
-    let id = "00000000-0000-7000-8000-000000000001";
-    let inner = json!({ "page_id": id, "destination": LINE });
-    let arguments = json!({ "name": tool, "arguments": inner });
-    let answer = run_with(shown, tools, (with, arguments), &admin, &fake).await;
-    let refusal = answer.err().map(|failure| failure.code().to_owned());
-    assert_eq!(refusal.is_none(), !fake.got().is_empty(), "{with} {tool}");
-    refusal
+/// The code with which `with` refuses to run `tool` for this caller. `None` if it runs it: then the tool itself refuses
+/// an argument that no tool has.
+async fn refusal(with: &str, tool: &str, tools: &Tools, caller: &Caller) -> Option<String> {
+    let arguments = json!({ "name": tool, "arguments": { "nonsense": 1 } });
+    let answer = run(tools, (with, arguments), caller, &FakeApi::default()).await;
+    let failure = answer.unwrap_err();
+    (failure.field() != Some("nonsense")).then(|| failure.code().to_owned())
 }
 
-/// What the two that run others answer about one tool, for an admin with the usual list.
-#[derive(Debug, PartialEq, Eq)]
-enum Run {
-    /// Neither runs it.
-    Neither,
-    /// `run_tool` gets as far as the tool itself, which may want other arguments than these. The other refuses.
-    TheOneThatChanges,
-    Both,
-}
-
-async fn run_in_the_usual_list(tools: &Tools, name: &str) -> Run {
-    let by_name = Some("call_by_name".to_owned());
-    let core = (tools, Shown::Core);
-    let reads = refusal("run_read_tool", name, core).await != by_name;
-    let changes = refusal("run_tool", name, core).await != by_name;
-    match (reads, changes) {
-        (false, false) => Run::Neither,
-        (false, true) => Run::TheOneThatChanges,
-        (true, true) => Run::Both,
-        (true, false) => panic!("{name} is run by the one that only reads, and not by the other"),
-    }
-}
-
-/// A person who allows one of the two for good has allowed no more than it says: nothing that their list has
-/// under its own name, so nothing that shares or deletes for good, and nothing that changes something with a
-/// token of more than `write`, but for the two that the usual list leaves out, for which `run_tool` asks each time
-/// (`what_only_its_own_name_reaches_asks_a_person`).
+/// Whoever allows the tool that only reads has allowed nothing that changes anything. The other one runs every tool,
+/// whether a list has it or not.
 #[tokio::test]
-async fn neither_runs_what_the_usual_list_has_nor_what_shares_or_deletes() {
-    for (tools, expected) in [(tools(), 0), (tools_once_built(), 2)] {
-        let (mut grave, mut found) = (0, 0);
+async fn one_runs_everything_and_the_other_only_what_reads() {
+    let admin = caller(TokenScope::Admin);
+    for tools in [tools(), tools_once_built()] {
         for tool in tools.all() {
-            let is_grave = tool.reached() == Reached::ByName;
-            let rule = match tool.effect() {
-                Effect::Share | Effect::Destroy => Run::Neither,
-                Effect::Add | Effect::Change | Effect::Read if is_listed(tool, Shown::Core) => {
-                    Run::Neither
-                }
-                Effect::Add | Effect::Change => Run::TheOneThatChanges,
-                Effect::Read => Run::Both,
-            };
-            let run = run_in_the_usual_list(&tools, tool.name()).await;
-            assert_eq!(run, rule, "{}", tool.name());
-            grave += usize::from(is_grave && run == Run::Neither);
-            found += usize::from(is_grave && run != Run::Neither);
+            let name = tool.name();
+            assert_eq!(
+                refusal("run_tool", name, &tools, &admin).await,
+                None,
+                "{name}"
+            );
+            let by_the_reader = refusal("run_read_tool", name, &tools, &admin).await;
+            let expected = (tool.effect() != Effect::Read).then(|| "bad_request".to_owned());
+            assert_eq!(by_the_reader, expected, "{name}");
         }
-        assert!(grave > 10, "{grave}");
-        assert_eq!(found, expected, "one more of these is a decision");
-        let core = (&tools, Shown::Core);
-        // "Ask each time" for the trash holds, whatever was allowed for `run_tool`.
-        let by_name = Some("call_by_name".to_owned());
-        for listed in ["trash_page", "write_page", "read_page"] {
-            assert_eq!(refusal("run_tool", listed, core).await, by_name, "{listed}");
-        }
-        // Nor do they run each other, to any depth.
+        // They do not run each other, to any depth.
         for finder in [
             "run_tool",
             "run_read_tool",
             "find_tools",
             "delete_everything",
         ] {
-            let refused = refusal("run_tool", finder, core).await;
+            let refused = refusal("run_tool", finder, &tools, &admin).await;
             assert_eq!(refused.as_deref(), Some("bad_request"), "{finder}");
         }
     }
-    let built = tools_once_built();
-    let turned = refusal("run_tool", "change_page_to_database", (&built, Shown::Core));
-    assert_eq!(turned.await, None);
 }
 
-/// Whoever has a tool under its own name has allowed it by that name, or not. So a tool that runs others runs
-/// none of the list that it is offered in: an "always" for it covers only what that list does not have. With the
-/// list of all that is nothing, until an area is in no list.
+/// What agrees that other people read a page takes a token that may share, whichever way it is called.
 #[tokio::test]
-async fn a_runner_runs_only_what_its_list_lacks() {
-    for (tools, is_built) in [(tools(), false), (tools_once_built(), true)] {
-        for (shown, at_least) in [(Shown::Core, 30), (Shown::All, 60)] {
-            let (in_the_list, run) = listed_and_run(&tools, shown).await;
-            assert!(in_the_list > at_least, "{in_the_list}");
-            assert_eq!(run > 0, is_built || shown == Shown::Core, "{run}");
-        }
+async fn a_tool_that_agrees_to_new_readers_is_in_vain_without_a_token_that_shares() {
+    let id = "00000000-0000-7000-8000-000000000001";
+    let arguments = json!({ "page_id": id, "body": { "to": "original" } });
+    let call = json!({ "name": "restore_page_changing_access", "arguments": arguments });
+    for scope in TokenScope::ALL {
+        let (tools, caller, fake) = (tools(), caller(*scope), FakeApi::default());
+        let answer = run(&tools, ("run_tool", call.clone()), &caller, &fake);
+        let refused = answer.await.err().map(|failure| failure.code().to_owned());
+        let expected = (*scope < TokenScope::Full).then(|| "not_with_this_token".to_owned());
+        assert_eq!(refused, expected, "{scope:?}");
     }
 }
 
-/// How many tools an admin has in this list, each of which both runners refuse, and how many changes the list
-/// lacks, each of which `run_tool` gets through to.
-async fn listed_and_run(tools: &Tools, shown: Shown) -> (usize, usize) {
-    let by_name = Some("call_by_name".to_owned());
-    let list = listed(tools, &caller(TokenScope::Admin), Options { tools: shown });
-    let list: Vec<&str> = list.iter().map(|it| it.name.as_ref()).collect();
-    let (has, lacks): (Vec<&Tool>, Vec<&Tool>) =
-        (tools.all().iter()).partition(|tool| list.contains(&tool.name()));
-    for tool in &has {
-        for with in ["run_tool", "run_read_tool"] {
-            let refused = refusal(with, tool.name(), (tools, shown)).await;
-            assert_eq!(refused, by_name, "{with} {}", tool.name());
-        }
-    }
-    let changes = lacks.iter().filter(|tool| tool.effect() != Effect::Read);
-    let changes: Vec<_> = changes.collect();
-    for tool in &changes {
-        let refused = refusal("run_tool", tool.name(), (tools, shown)).await;
-        assert_ne!(refused, by_name, "{}", tool.name());
-    }
-    (has.len(), changes.len())
-}
-
-/// What is found and run is the same call as under its own name: nothing is changed without the line that the
-/// server says, whichever way the tool was reached, and with it the same request is made.
+/// What is found and run is the same call as under its own name.
 #[tokio::test]
-async fn a_tool_that_is_run_by_another_asks_for_its_line_as_under_its_own_name() {
+async fn a_tool_that_is_run_by_another_makes_the_same_request() {
     let (tools, caller) = (tools_once_built(), caller(TokenScope::Admin));
     let id = "00000000-0000-7000-8000-000000000001";
-    // One that the list of all has in short, and one that takes full access and that the usual list leaves out.
-    for (name, body) in [
-        ("restore_page", json!({ "to": "original" })),
-        ("change_page_to_database", Value::Null),
+    // One that the list of all has in short, and one that no list has.
+    for (name, arguments) in [
+        (
+            "restore_page",
+            json!({ "page_id": id, "body": { "to": "original" } }),
+        ),
+        ("change_page_to_database", json!({ "page_id": id })),
     ] {
-        let tool = tools.find(name).unwrap();
-        for line in [None, Some("Read by everybody"), Some(LINE)] {
-            let mut arguments = json!({ "page_id": id });
-            if !body.is_null() {
-                arguments["body"] = body.clone();
-            }
-            if let Some(line) = line {
-                arguments["destination"] = line.into();
-            }
-            let by_another = FakeApi::default();
-            let outer = json!({ "name": name, "arguments": arguments });
-            let told = run(&tools, ("run_tool", outer), &caller, &by_another).await;
-            let by_name = FakeApi::default();
-            let (request, ()) = axum::http::Request::new(()).into_parts();
-            let router = by_name.router();
-            let api = Api {
-                router: &router,
-                caller: &caller,
-                outer: &request,
-            };
-            let Value::Object(arguments) = arguments else {
-                panic!("arguments are an object");
-            };
-            let alone = tool.run(arguments, &api).await;
-            let code = |failure: &Failure| failure.code().to_owned();
-            let (told, alone) = (
-                told.err().as_ref().map(code),
-                alone.err().as_ref().map(code),
-            );
-            assert_eq!(told, alone, "{name} with {line:?}");
-            assert_eq!(told.is_none(), line == Some(LINE), "{name} with {line:?}");
-            assert_eq!(by_another.got(), by_name.got(), "{name} with {line:?}");
-        }
+        let by_another = FakeApi::default();
+        let outer = json!({ "name": name, "arguments": arguments });
+        run(&tools, ("run_tool", outer), &caller, &by_another)
+            .await
+            .unwrap();
+        let by_name = FakeApi::default();
+        let (request, ()) = axum::http::Request::new(()).into_parts();
+        let router = by_name.router();
+        let api = Api {
+            router: &router,
+            caller: &caller,
+            outer: &request,
+            stopping: &CancellationToken::new(),
+        };
+        let Value::Object(arguments) = arguments else {
+            panic!("arguments are an object");
+        };
+        tools
+            .find(name)
+            .unwrap()
+            .run(arguments, &api)
+            .await
+            .unwrap();
+        assert_eq!(by_another.got(), by_name.got(), "{name}");
+        assert_eq!(by_name.got().len(), 1, "{name}");
     }
 }
 
@@ -389,7 +316,7 @@ async fn both_run_what_they_may_with_its_own_arguments() {
     run(&tools(), ("run_read_tool", read), &caller, &fake)
         .await
         .unwrap();
-    let back = json!({ "page_id": id, "body": { "to": "original" }, "destination": LINE });
+    let back = json!({ "page_id": id, "body": { "to": "original" } });
     let change = json!({ "name": "restore_page", "arguments": back });
     run(&tools(), ("run_tool", change), &caller, &fake)
         .await

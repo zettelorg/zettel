@@ -6,15 +6,15 @@ use axum::extract::{FromRequestParts, MatchedPath, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
-use zettel_api::{ApiErrorCode, TokenScope, TokenVia, WorkspaceId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Credential, DbError, Principal, Reach, Refusal, Scope};
 use zettel_ops::Effect;
-use zettel_tools::Approval;
+use zettel_tools::ToolCall;
 
 use super::principal::principal;
 use crate::app_error::AppError;
 use crate::openapi::operation;
-use crate::{AppState, activity, http, mcp};
+use crate::{AppState, activity, http};
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -145,26 +145,23 @@ async fn enter<G: Gate>(
         return Err(Refusal::NO_WORKSPACE.into());
     };
     let scope = state.db().enter(&caller, workspace_id).await?;
-    let approval = parts.extensions.get::<Approval>();
-    let standing = match approval {
-        Some(approval) if approval.is_in_vain() => Standing::InVain,
+    let standing = match parts.extensions.get::<ToolCall>() {
+        Some(call) if call.is_in_vain() => Standing::InVain,
         Some(_) | None => Standing::Open,
     };
     if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
         return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }
-    if let Err(error) = count_change(&caller, parts, state) {
+    if let Err(error) = count_sharing(&caller, parts, state) {
         return Err(not_let_in(&caller, &scope, parts, state, error).await);
     }
-    let scope = activity::begin(scope, parts, state).await?;
-    Ok(match parts.extensions.get::<Approval>() {
-        Some(approval) => mcp::asking(scope, approval),
-        None => scope,
-    })
+    activity::begin(scope, parts, state).await
 }
 
 /// Writes down that a program is not let in, and returns why. A change that it has made before, with the same
-/// request, is none that it was refused: that one may have taken away what it would need now.
+/// request, is none that it was refused: that one may have taken away what it would need now. If nobody can look whether
+/// there is one, that is the answer, because whoever sends a change again takes a refusal for the news that it was never
+/// made.
 async fn not_let_in(
     caller: &Principal,
     scope: &Scope,
@@ -187,8 +184,10 @@ async fn not_let_in(
         | AppError::Within { .. }
         | AppError::Internal(_) => return error,
     };
-    if let Ok(Some(_)) = state.db().done_already(caller).await {
-        return Refusal::DONE_ALREADY.into();
+    match state.db().done_already(caller).await {
+        Ok(Some(_)) => return Refusal::DONE_ALREADY.into(),
+        Ok(None) => {}
+        Err(failed) => return failed.into(),
     }
     activity::refused(scope, parts, state, code).await;
     error
@@ -235,24 +234,14 @@ fn held_back(reach: Reach) -> Option<Refusal> {
     }
 }
 
-/// Counts what somebody is about to change, if there is a limit for that: for AI clients, whatever it is, and for
-/// everybody, who may do what. Reading is free, also by a `POST` that only asks.
-fn count_change(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
+/// Counts a change of who may do what, which has a limit for everybody.
+fn count_sharing(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
     let route = parts.extensions.get::<MatchedPath>();
     let route = route.map_or("", MatchedPath::as_str);
     let operation = operation(&parts.method, route)?;
     let effect = operation.map(|operation| operation.effect);
     if effect == Some(Effect::Share) {
         state.limits().share(caller.user_id())?;
-    }
-    if let Credential::Token {
-        id,
-        via: TokenVia::Mcp,
-        ..
-    } = caller.credential()
-        && effect != Some(Effect::Read)
-    {
-        state.limits().change_by_ai(*id)?;
     }
     Ok(())
 }

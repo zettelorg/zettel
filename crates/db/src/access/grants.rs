@@ -232,7 +232,7 @@ async fn unshare(tx: &mut WorkspaceTx, page: &mut LivePage, from: Grantee) -> Re
 ///
 /// Everyone does not include guests. So a group in which there are only guests has nothing from a grant
 /// to everyone, and can be given less than that.
-pub(crate) async fn level_on(
+async fn level_on(
     tx: &mut WorkspaceTx,
     list: AccessListId,
     who: Grantee,
@@ -298,9 +298,6 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
         check_grantee(&mut tx, wish).await?;
-        let before = tx.look_at_readers(page.page_id()).await?;
-        let list = page.list().effective();
-        let before = tx.look_at_share(before, list, wish.grantee).await?;
         match wish.change {
             GrantChange::Set { level } => {
                 if let Some(above) = page.list().above()
@@ -313,7 +310,6 @@ impl Db {
             GrantChange::Remove => unshare(&mut tx, &mut page, wish.grantee).await?,
         }
         let list = page.list().effective();
-        tx.tell_share(before, list, wish.grantee).await?;
         let readers = readers_of(&mut tx, wish.grantee).await?;
         commit_access(tx, list, readers).await
     }

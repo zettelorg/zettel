@@ -1,11 +1,11 @@
 //! Moving pages: who may, what goes along, and who is told.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageId,
-    PageOrder, ParentRef, Placement,
+    PageOrder, ParentRef, Person, Placement, RestorePage,
 };
 use zettel_test_support::fixtures::Tree;
 
@@ -510,5 +510,61 @@ async fn a_program_for_one_space_moves_pages_within_it() -> Result<()> {
     let to = last_in(pages.team.top(), ASK);
     let moved = stage.db.move_page(&program, pages.child, &to).await?;
     assert_eq!(moved.node.placement, Placement::Root);
+    stage.close().await
+}
+
+/// As many people as before are not the same people. Whoever moves the page is told their names, which they see in the
+/// list of the page as well, and hears nothing if the page takes its access from where it did.
+#[tokio::test]
+async fn a_move_says_who_has_come_and_who_has_gone() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
+    let tree = Tree::new(&stage.test_db, a);
+    // The member reads both, one with the admin, and the other with the guest.
+    let from = pages.restricted;
+    let party = tree.page(pages.closed.top(), "Party").await?;
+    let list = tree.restrict(party).await?;
+    for (list, person, level) in [
+        (pages.restricted_list, &a.admin, AccessLevel::View),
+        (list, &a.member, AccessLevel::Full),
+        (list, &a.guest, AccessLevel::View),
+    ] {
+        let grantee = Grantee::User { user_id: person.id };
+        tree.grant(list, grantee, level).await?;
+    }
+    let bonus = stage
+        .create(&stage.member, below(from), PageOrder::Last, "Bonus")
+        .await?;
+    let page = bonus.node.id;
+    let ids = |people: &[Person]| people.iter().map(|it| it.user_id).collect::<Vec<_>>();
+    let there = last_in(below(party), ACCEPT);
+    let moved = db.move_page(&stage.member, page, &there).await?;
+    let readers = moved.readers.context("nothing is said")?;
+    assert_eq!((readers.before, readers.after), (2, 2));
+    assert_eq!(ids(&readers.gained), [a.guest.id]);
+    assert_eq!(ids(&readers.lost), [a.admin.id]);
+    assert!(!readers.gained[0].display_name.as_str().is_empty());
+
+    // Taken out of the trash into another place, it is a move as well.
+    db.trash_page(&stage.member, page).await?;
+    let back = RestorePage::Into {
+        parent: below(from),
+        access_change: ACCEPT,
+    };
+    let restored = db.restore_page(&stage.member, page, &back).await?;
+    let readers = restored.readers.context("nothing is said")?;
+    assert_eq!(ids(&readers.gained), [a.admin.id]);
+    assert_eq!(ids(&readers.lost), [a.guest.id]);
+
+    let first = MovePage {
+        order: PageOrder::First,
+        ..last_in(below(from), ASK)
+    };
+    let within = db.move_page(&stage.member, page, &first).await?;
+    assert_eq!(within.readers, None);
+    db.trash_page(&stage.member, page).await?;
+    let original = RestorePage::Original;
+    let restored = db.restore_page(&stage.member, page, &original).await?;
+    assert_eq!(restored.readers, None);
     stage.close().await
 }

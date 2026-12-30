@@ -64,7 +64,13 @@ fn call(era: Era, tool: &str) -> Request<Body> {
 }
 
 pub(super) fn endpoint(api: Router, caller: Caller) -> Router {
-    let service = service(api, &catalog_of_the_api(), "1.2.3").unwrap();
+    let service = service(
+        api,
+        &catalog_of_the_api(),
+        "1.2.3",
+        CancellationToken::new(),
+    )
+    .unwrap();
     Router::new()
         .route("/api/mcp", service)
         .layer(Extension(Options::default()))
@@ -306,8 +312,7 @@ async fn a_refusal_shows_what_is_hidden_as_well() {
     assert!(message.contains("`x‹U+E0041›`"), "{message}");
 }
 
-/// The route would allow it as long as nobody else can read the page then, and a person would have approved
-/// something else.
+/// The route would allow it as long as nobody else can read the page then.
 #[tokio::test]
 async fn consent_takes_a_token_that_may_share() {
     let app = endpoint(plain(), caller(TokenScope::Write));
@@ -326,7 +331,13 @@ async fn only_post_is_answered_and_nothing_without_a_caller() {
             (405, &"POST".parse().unwrap())
         );
     }
-    let service = service(plain(), &catalog_of_the_api(), "1").unwrap();
+    let service = service(
+        plain(),
+        &catalog_of_the_api(),
+        "1",
+        CancellationToken::new(),
+    )
+    .unwrap();
     let open = Router::new().route("/api/mcp", service);
     for request in [
         call(Era::New, "list_groups"),
@@ -423,7 +434,13 @@ async fn a_panic_is_answered() {
 /// The server has `Options` from the address.
 #[tokio::test]
 async fn the_long_list_is_there_for_whoever_asks() {
-    let service = service(plain(), &catalog_of_the_api(), "1").unwrap();
+    let service = service(
+        plain(),
+        &catalog_of_the_api(),
+        "1",
+        CancellationToken::new(),
+    )
+    .unwrap();
     let app = Router::new()
         .route("/api/mcp", service)
         .layer(Extension(Options { tools: Shown::All }))

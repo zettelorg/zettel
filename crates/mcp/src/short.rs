@@ -22,13 +22,8 @@ const A_FEW_WORDS: usize = 60;
 const MORE: &str = "`find_tools` with this name has the rest.";
 const FIELDS: &str = "`find_tools` has its fields.";
 
-/// Arguments that many tools have. The instructions of the server or an earlier answer say what they are for.
-/// Every tool of a list repeats these, so an example of a line is only in what `find_tools` gives.
-const SAID_ELSEWHERE: [(&str, &str); 3] = [
-    ("consequence", "Omit to get it."),
-    ("continue", "The `more` of an answer."),
-    ("destination", "Omit to get it."),
-];
+/// An argument that many tools have, in few words: an earlier answer says what it is for.
+const SAID_ELSEWHERE: (&str, &str) = ("continue", "The `more` of an answer.");
 
 /// The text and the arguments of a tool.
 pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
@@ -54,11 +49,13 @@ pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
 fn without_fields(schema: &JsonObject) -> JsonObject {
     let arguments = schema.get("properties").and_then(Value::as_object);
     let arguments = arguments.into_iter().flatten().map(|(name, argument)| {
-        let known = SAID_ELSEWHERE.iter().find(|(other, _)| other == name);
-        let argument = match known {
-            Some((_, about)) => json!({ "description": about, "type": "string" }),
-            None if has_fields(argument) => named_only(argument),
-            None => argument.clone(),
+        let (said, about) = SAID_ELSEWHERE;
+        let argument = if name == said {
+            json!({ "description": about, "type": "string" })
+        } else if has_fields(argument) {
+            named_only(argument)
+        } else {
+            argument.clone()
         };
         (name.clone(), argument)
     });

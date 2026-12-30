@@ -1,4 +1,4 @@
-//! The same for what AI clients are told: by the tools that read, and by the line that a person approves.
+//! The same for what AI clients are told: by the tools that read, and by one that writes.
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
@@ -20,13 +20,6 @@ const TOOLS: [&str; 5] = [
     "list_page_backlinks",
 ];
 
-/// Whoever owns the token has agreed that AI clients write with it, so they are asked for the line as well.
-async fn trust(stage: &Stage) -> Result<()> {
-    let agree = "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE space_id IS NULL AND scope <> 'read'";
-    stage.db.run(agree, &[]).await?;
-    Ok(())
-}
-
 /// What one of them is told about one page, by all tools.
 struct Asking<'a> {
     assistant: Assistant,
@@ -43,11 +36,10 @@ impl Asking<'_> {
             let told = self.assistant.call(tool, json!({ "page_id": page }));
             shown += self.look(tool, &told.await?, hides)?;
         }
-        let body = json!({ "mode": "append", "markdown": "x" });
-        for arguments in [
-            json!({ "page_id": page, "body": body, "destination": "?" }),
-            json!({ "page_id": page, "body": body, "destination": "Read by nobody" }),
-        ] {
+        // Whoever may see the page would really write to it.
+        if hides {
+            let body = json!({ "mode": "append", "markdown": "x" });
+            let arguments = json!({ "page_id": page, "body": body });
             let told = self.assistant.call("write_page", arguments);
             shown += self.look("write_page", &told.await?, hides)?;
         }
@@ -81,7 +73,6 @@ async fn an_assistant_is_told_nothing_that_its_owner_cannot_open() -> Result<()>
     super::furnish(&stage.db, &stage.world.b).await?;
     stage.add_programs(pages.team.id).await?;
     super::mark(&stage).await?;
-    trust(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     let workspace = stage.world.a.id.0;
     let mut shown = 0;
@@ -93,8 +84,8 @@ async fn an_assistant_is_told_nothing_that_its_owner_cannot_open() -> Result<()>
     };
     ensure!(programs().count() > 5, "nobody asks");
     for caller in programs() {
-        // An AI client may change 60 things with one token before it has to wait, and each page is tried twice.
-        // So the server is another one after every 25 pages: what it counted is in its memory alone.
+        // A token has 600 requests before it has to wait. So the server is another one after every 25 pages: what it
+        // counted is in its memory alone.
         for pages in truth.pages.chunks(25) {
             let asking = Asking {
                 assistant: Assistant::new(&App::new(&stage.db), caller.secret()?),

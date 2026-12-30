@@ -1,7 +1,7 @@
 //! Programs that write to a page the way their documentation says: they read again when it has changed, and send
 //! the same again when it is busy.
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use zettel_api::{MarkdownBody, PageId, TokenScope};
 use zettel_e2e::{Assistant, Speaks, Stage, Told, shell};
@@ -89,12 +89,10 @@ impl AtAShell {
     }
 }
 
-/// An assistant whose person says yes to whatever it asks.
+/// An assistant that corrects a word.
 pub(super) struct Helper {
     assistant: Assistant,
     page: PageId,
-    /// How often the person was asked.
-    pub(super) asked: usize,
 }
 
 impl Helper {
@@ -106,7 +104,6 @@ impl Helper {
         Ok(Self {
             assistant: Assistant::connect(&server, secret.expose(), Speaks::Newest).await?,
             page,
-            asked: 0,
         })
     }
 
@@ -118,38 +115,20 @@ impl Helper {
         }
     }
 
-    /// Puts another word in the place of one. The line that the person approves says how little that is.
-    pub(super) async fn correct(&mut self, old: &str, new: &str) -> Result<()> {
+    /// Puts another word in the place of one.
+    pub(super) async fn correct(&self, old: &str, new: &str) -> Result<()> {
         for round in 0..TRIES {
             let read = self.read().await?;
             let pieces = [json!({ "old": old, "new": new })];
             let body = json!({ "mode": "exchange", "pieces": pieces, "expected": read["version"] });
-            let mut change = json!({ "page_id": self.page, "body": body });
-            let mut told = self.assistant.call("write_page", change.clone()).await?;
-            if let Some((argument, line)) = told.line() {
-                ensure!(line.contains(": 1 changed"), "{line}");
-                self.asked += 1;
-                change[argument] = line.into();
-                told = self.assistant.call("write_page", change).await?;
-            }
+            let change = json!({ "page_id": self.page, "body": body });
+            let told = self.assistant.call("write_page", change).await?;
             match told.code() {
                 "done" => return Ok(()),
-                "body_changed" | "page_busy" | "destination_changed" => think(round).await?,
-                "rate_limited" => wait_for(&told).await?,
+                "body_changed" | "page_busy" | "rate_limited" => think(round).await?,
                 _ => bail!("{told:?}"),
             }
         }
         bail!("somebody was always faster")
     }
-}
-
-/// One token may change only so much in a row.
-async fn wait_for(told: &Told) -> Result<()> {
-    let Told::Refused(why) = told else {
-        return Ok(());
-    };
-    let seconds = why["retry_after"].as_u64().context("no time to wait")?;
-    ensure!(seconds < 10, "{why}");
-    tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
-    Ok(())
 }

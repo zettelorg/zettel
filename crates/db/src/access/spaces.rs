@@ -245,7 +245,6 @@ impl Db {
         tx.audit(&WorkspaceAudit::SpaceCreated { space, name })
             .await?;
         tx.tell_made(Made::Space { space_id: space });
-        tx.tell_new_space(name, new.everyone, list).await?;
         let made = space_of(&mut tx, space).await?;
         tx.signal(WorkspaceSignal::SpacesChanged(list));
         tx.access_changed(Readers::People(vec![scope.user_id()]));
@@ -280,8 +279,6 @@ impl Db {
     ) -> Result<Space, DbError> {
         let mut tx = self.write_in(scope).await?;
         let space = tx.space(space, AccessLevel::Full).await?;
-        // With the name that it has had.
-        tx.tell_writing(space.space_id(), None).await?;
         match edit {
             SpaceEdit::Rename { name } => {
                 team_only(&space)?;
@@ -322,8 +319,6 @@ impl Db {
             let is_soon = is_being_emptied(&mut tx, space.space_id()).await?;
             return Err(if is_soon { EMPTIED_SOON } else { HAS_PAGES }.into());
         }
-        tx.tell_space_gone(space.space_id(), space.access_list_id())
-            .await?;
         let name = delete_space_row(&mut tx, space.space_id(), space.access_list_id()).await?;
         let entry = WorkspaceAudit::SpaceDeleted {
             space: space.space_id(),
@@ -360,10 +355,7 @@ impl Db {
         team_only(&space)?;
         check_grantee(&mut tx, wish).await?;
         let list = space.access_list_id();
-        let before = tx.look_at_space(space.space_id()).await?;
-        let before = tx.look_at_share(before, list, wish.grantee).await?;
         change_grant(&mut tx, list, wish).await?;
-        tx.tell_share(before, list, wish.grantee).await?;
         let entry = WorkspaceAudit::SpaceAccessChanged {
             space: space.space_id(),
         };

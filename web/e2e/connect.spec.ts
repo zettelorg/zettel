@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { at, call, claim, ORIGIN, read, workspaceId } from "./support/app.ts";
-import { type Assistant, insist, send, tell, tokenOf } from "./support/assistant.ts";
+import { type Assistant, send, tell, tokenOf } from "./support/assistant.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";
 import { makePage, ownSpace, teamSpace } from "./support/pages.ts";
 
@@ -149,20 +149,20 @@ test("Ana connects two programs, one after the other, and sees what each did and
 
   // The program makes a page, moves one, and tries to take one out of its space.
   const order = { to: "last" };
-  const made = await insist(claude, "create_page", {
+  const made = await tell(claude, "create_page", {
     parent: { in: "space", space_id: general },
     order,
     title: "Shopping list",
     icon: null,
   });
   expect(made.code, JSON.stringify(made.answer)).toBe("done");
-  const moved = await insist(claude, "move_page", {
+  const moved = await tell(claude, "move_page", {
     page_id: soup,
     parent: { in: "page", page_id: archive },
     order,
   });
   expect(moved.code, JSON.stringify(moved.answer)).toBe("done");
-  const out = await insist(claude, "move_page", {
+  const out = await tell(claude, "move_page", {
     page_id: soup,
     parent: { in: "space", space_id: await ownSpace(page) },
     order,
@@ -213,7 +213,7 @@ test("Ana connects two programs, one after the other, and sees what each did and
   // The first program goes on with its own token and what that may do, not with the second one's.
   expect(await tokenOf(claude)).toEqual({ name: CLAUDE, scope: "write" });
   expect(await tokenOf(codex)).toEqual({ name: CODEX, scope: "read" });
-  const renamed = await insist(claude, "change_page", {
+  const renamed = await tell(claude, "change_page", {
     page_id: recipes,
     body: { edit: "set_title", title: "Recipes of the family" },
   });

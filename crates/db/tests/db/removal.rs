@@ -13,14 +13,12 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, Placement, RestorePage,
     TokenScope, WorkspaceName, WorkspaceSlug,
 };
-use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, PageWorld, Tree};
 
 use self::kept::UNTIL_REMOVED;
-use crate::approver::Always;
 use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
 use crate::tenancy::{furnish, tenant_rows, until_waiting};
 
@@ -216,15 +214,6 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
             }
         }
         assert_eq!(db.orphans(&admin).await?, spaces, "{when}");
-        // Whoever has to agree that a program deletes the tag is not told of a page that they cannot see.
-        let approver = Always::new(false);
-        let asking = owner.clone().asking(approver.clone());
-        let refused = db.delete_tag(&asking, tag).await;
-        assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict), "{when}");
-        let [Deed::DeleteTag { pages: on, .. }] = &approver.asked()[..] else {
-            anyhow::bail!("{when}: {approver:?}");
-        };
-        assert_eq!((on.seen, on.hidden), (0, Hidden::Nothing), "{when}");
         for behind in started.db.bodies_behind(None, 1000).await? {
             ensure!(behind.body.page_id() != pages.child, "{when}");
         }
@@ -263,16 +252,6 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
         soon.message != full.message && soon.message.contains("try again"),
         "{soon:?}"
     );
-
-    // The page that they were in has nothing below it that anybody would have to be told of.
-    let approver = Always::new(false);
-    let asking = owner.clone().asking(approver.clone());
-    let refused = db.delete_page(&asking, pages.root).await;
-    assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
-    let [Deed::DeletePage { keeps_some, .. }] = &approver.asked()[..] else {
-        anyhow::bail!("{approver:?}");
-    };
-    assert!(!keeps_some, "{approver:?}");
 
     // What they were in goes for good, or comes back, as if they were gone.
     db.restore_page(&owner, pages.root, &RestorePage::Original)

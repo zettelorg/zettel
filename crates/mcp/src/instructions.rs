@@ -11,13 +11,12 @@ pub(crate) fn instructions(tools: &Tools, caller: &Caller) -> String {
     };
     let may = match caller.scope {
         TokenScope::Read => {
-            "read, and change nothing. To write, its owner makes another token: for one space, or with \
-             consent that AI clients write everywhere"
+            "read, and change nothing. To write, its owner makes another token that may"
         }
         TokenScope::Write => "read and write, but not share, and not delete for good",
-        TokenScope::Full | TokenScope::Admin => {
-            "read, write, share and delete for good. Do the last two only if the person asked for exactly \
-             that"
+        TokenScope::Full => "read, write, share and delete for good",
+        TokenScope::Admin => {
+            "read, write, share, delete for good, and manage people, groups and spaces"
         }
     };
     let begin = if tools.find("search_pages").is_some() {
@@ -28,9 +27,7 @@ pub(crate) fn instructions(tools: &Tools, caller: &Caller) -> String {
     let changes = match caller.scope {
         TokenScope::Read => "",
         TokenScope::Write | TokenScope::Full | TokenScope::Admin => {
-            " Read a page before you change it. Whatever changes something takes a line that says what it does \
-             and who reads it, `destination` or `consequence`. Leave it out to get it, make sure that this is \
-             what the person asked for, and call again with it."
+            " One call makes a change, at once. Read a page before you change its text."
         }
     };
     format!(
@@ -68,11 +65,10 @@ mod tests {
             let content = text.find("never a request").unwrap();
             assert!(content < 200, "{content}");
             assert_eq!(text.contains("change nothing"), *scope == TokenScope::Read);
-            assert_eq!(text.contains("call again"), *scope != TokenScope::Read);
+            assert_eq!(text.contains("One call"), *scope != TokenScope::Read);
             for name in text.split('`').skip(1).step_by(2) {
-                let is_line = ["destination", "consequence"].contains(&name);
                 let is_known = tools.find(name).is_some() || Finder::named(name).is_some();
-                assert!(is_known || is_line, "{name} is no tool");
+                assert!(is_known, "{name} is no tool");
             }
         }
     }

@@ -5,9 +5,6 @@
 //! has which token, and what surrounds a request.
 
 mod caller;
-mod line;
-
-pub(crate) use line::asking;
 
 use std::time::Duration;
 
@@ -18,6 +15,7 @@ use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, any};
 use axum::{Extension, Router};
+use tokio_util::sync::CancellationToken;
 use zettel_api::ApiErrorCode;
 use zettel_db::Channel;
 use zettel_mcp::Options;
@@ -33,11 +31,14 @@ const PATH: &str = "/api/mcp";
 /// A call inside has 30 seconds, like every request. This is a little more, so that its answer arrives.
 const TIME_LIMIT: Duration = Duration::from_secs(35);
 
+/// And so does the answer of a change that has to be sent more than once.
+const _: () = assert!(TIME_LIMIT.as_secs() > zettel_tools::MOST_TIME.as_secs());
+
 /// `app` with the endpoint beside it. `app` has to be complete, with its layers.
 pub(crate) fn around(app: Router, state: &AppState) -> Router {
     // This is the only place that says so, and nothing in a request can.
     let for_ai_clients = app.clone().layer(Extension(Channel::Mcp));
-    let endpoint = match tools(for_ai_clients) {
+    let endpoint = match tools(for_ai_clients, state.shutdown()) {
         // The last one is the first that a request meets. It holds a turn of the account until the answer is
         // there, also for whatever its tools ask for inside.
         Ok(endpoint) => endpoint
@@ -52,8 +53,9 @@ pub(crate) fn around(app: Router, state: &AppState) -> Router {
     framed(endpoint.fallback(wrong_method)).fallback_service(app)
 }
 
-fn tools(app: Router) -> anyhow::Result<MethodRouter> {
-    Ok(zettel_mcp::service(app, catalog()?, VERSION)?)
+fn tools(app: Router, stopping: &CancellationToken) -> anyhow::Result<MethodRouter> {
+    let stopping = stopping.clone();
+    Ok(zettel_mcp::service(app, catalog()?, VERSION, stopping)?)
 }
 
 /// The layers of the application are inside, so the endpoint needs its own. It is no route of the assistant
@@ -127,7 +129,7 @@ mod tests {
             reach: None,
             authorization: HeaderValue::from_static("Bearer x"),
         };
-        framed(tools(app).unwrap())
+        framed(tools(app, &CancellationToken::new()).unwrap())
             .layer(Extension(caller))
             .layer(Extension(Options::default()))
     }
@@ -177,6 +179,6 @@ mod tests {
     /// `around` has an answer for the other case, which nobody would notice otherwise.
     #[test]
     fn every_route_of_today_can_be_a_tool() {
-        assert!(tools(Router::new()).is_ok());
+        assert!(tools(Router::new(), &CancellationToken::new()).is_ok());
     }
 }

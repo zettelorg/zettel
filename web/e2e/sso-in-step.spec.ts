@@ -59,7 +59,7 @@ test("whoever is deactivated at the provider is out, and back once it lets them 
       name: "script",
       scope: "read",
       lifetime: "week",
-      reach: { kind: "workspace", mcp: "refused" },
+      reach: { kind: "workspace" },
     },
   });
   expect(made.status).toBe(201);

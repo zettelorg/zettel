@@ -289,7 +289,7 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
     body: {
       name: "backup",
       scope: "read",
-      reach: { kind: "workspace", mcp: "refused" },
+      reach: { kind: "workspace" },
       lifetime: "week",
     },
   });

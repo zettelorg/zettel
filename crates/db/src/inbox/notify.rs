@@ -7,7 +7,6 @@ use uuid::Uuid;
 use zettel_api::{ThreadId, UserId, WorkspaceId};
 
 use super::recipients::Told;
-use crate::codec::decode;
 use crate::comments::there;
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
@@ -111,8 +110,7 @@ pub(crate) enum Thinning {
     OnceThere,
 }
 
-/// Tells the people of `told` of the comment that it is about, each for its reason, and returns how many of
-/// them are told now. They hear that their inbox has changed once the transaction commits.
+/// Tells the people of `told` of the comment that it is about, each for its reason. They hear that their inbox has changed once the transaction commits.
 ///
 /// In the same transaction the older notifications by this writer go from the inbox of each of them, beyond
 /// [`KEPT_OF_ONE`]: that is true at every commit, and not an hour later. For a comment whose thread is not
@@ -122,14 +120,14 @@ pub(crate) async fn notify(
     page: &LivePage,
     told: &Told,
     thinning: Thinning,
-) -> Result<u32, DbError> {
+) -> Result<(), DbError> {
     page.belongs_to(tx)?;
     let (people, kinds): (Vec<Uuid>, Vec<&str>) = told
         .people()
         .map(|(person, why)| (person.0, why.kind().as_str()))
         .unzip();
     if people.is_empty() {
-        return Ok(0);
+        return Ok(());
     }
     let (thread, comment) = told.at();
     let (workspace, writer) = (tx.scope().workspace_id().0, tx.scope().user_id().0);
@@ -143,9 +141,8 @@ pub(crate) async fn notify(
         .bind(kinds)
         .fetch_all(tx.conn())
         .await?;
-    let count = decode(made.len())?;
     if made.is_empty() {
-        return Ok(count);
+        return Ok(());
     }
     match thinning {
         Thinning::Now => {
@@ -161,7 +158,7 @@ pub(crate) async fn notify(
     }
     let made: BTreeSet<UserId> = made.into_iter().map(UserId).collect();
     tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
-    Ok(count)
+    Ok(())
 }
 
 impl Db {

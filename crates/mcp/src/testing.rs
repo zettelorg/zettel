@@ -2,14 +2,15 @@
 
 use std::sync::{Arc, Mutex};
 
+use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
-use axum::{Json, Router};
-use serde_json::{Value, json};
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 use zettel_api::{TokenScope, WorkspaceId};
 use zettel_ops::{Catalog, NOT_BUILT, NOT_BUILT_YET};
-use zettel_tools::{Api, Approval, Caller, Failure, Tools};
+use zettel_tools::{Api, Caller, Failure, Tools};
 
 use crate::finder::Finder;
 use crate::options::Shown;
@@ -67,10 +68,7 @@ pub(crate) fn is_as_committed(file: &str, now: &str) {
     assert_eq!(now.len(), committed.len(), "{file} has lines more or less");
 }
 
-/// What every change does that this API is asked for.
-pub(crate) const LINE: &str = "Read by 4 people: Family";
-
-/// Answers `204` to everything, and makes no change without the right line.
+/// Answers `204` to everything.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FakeApi {
     /// Method and address of each request.
@@ -84,12 +82,6 @@ impl FakeApi {
     }
 
     fn answer(&self, request: &Request) -> Response {
-        if let Some(approval) = request.extensions().get::<Approval>()
-            && !approval.covers(LINE.to_owned())
-        {
-            let refusal = json!({ "code": "conflict", "message": "not approved", "field": null });
-            return (StatusCode::CONFLICT, Json(refusal)).into_response();
-        }
         let route = format!("{} {}", request.method(), request.uri());
         self.got.lock().unwrap().push(route);
         StatusCode::NO_CONTENT.into_response()
@@ -125,6 +117,7 @@ pub(crate) async fn run_with(
         router: &router,
         caller,
         outer: &outer,
+        stopping: &CancellationToken::new(),
     };
     let Value::Object(arguments) = arguments else {
         panic!("arguments are an object");

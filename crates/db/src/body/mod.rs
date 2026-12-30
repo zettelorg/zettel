@@ -19,12 +19,11 @@
 //! hundred people who open pages must not keep others' text from being saved either. That includes the empty
 //! row that a page gets when it is first opened.
 //!
-//! **Nobody here asks whether somebody may do this, or has agreed to it**, but those two, whose transactions
-//! ask when they are committed. Whoever calls one of the others has asked before, with
-//! [`Db::agree_to_text`](crate::Db::agree_to_text). For an edit that is before it goes to the room. A batch has the text of several people in
-//! it, and none of it may be thrown away because of what one of them was not to do.
+//! **Nobody here asks whether somebody may do this**, but those two. Whoever calls one of the others has asked
+//! before, with [`Db::may_still_write`](crate::Db::may_still_write). For an edit that is before it goes to the room. A
+//! batch has the text of several people in it, and none of it may be thrown away because of what one of them was not to
+//! do.
 
-mod agree;
 mod behind;
 mod catch_up;
 mod cleanup;
@@ -36,6 +35,7 @@ mod json;
 mod links;
 mod lock;
 mod looking;
+mod may_write;
 mod notes;
 mod open;
 mod projection;
@@ -52,7 +52,6 @@ mod thinning;
 mod told;
 mod writer;
 
-pub use agree::{Beginning, TextChange};
 pub use behind::{Behind, Needs};
 pub use catch_up::LogPage;
 pub(crate) use column::{generation_column, seq_column};

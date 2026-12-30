@@ -5,11 +5,11 @@ import type { SpaceId } from "./SpaceId";
 /**
  * Where a token may go. Chosen when it is made, and never changed.
  *
- * A program that reads everything and writes somewhere can carry a private page to where other
- * people read it. One for a single space cannot: whoever reads what it writes can also read
- * everything it reads.
- *
  * A field that does not belong to the kind is refused: whoever names a space next to `workspace`
  * must not get a token for everything.
  */
-export type TokenReach = { "kind": "space", space_id: SpaceId, } | { "kind": "workspace", mcp: McpWrites, };
+export type TokenReach = { "kind": "space", space_id: SpaceId, } | { "kind": "workspace", 
+/**
+ * Says nothing any more, and will go: leave it out. An answer has `allowed` here, for older programs.
+ */
+mcp?: McpWrites, };

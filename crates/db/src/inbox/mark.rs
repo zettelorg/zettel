@@ -1,14 +1,10 @@
 //! Marking what one has read.
 
-use std::num::NonZeroU32;
-
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, NotificationId, NotificationState, Unread};
 
 use super::read::{count_for, counted, inbox_cte};
 use crate::access::as_reader;
-use crate::approval::InboxDeed;
-use crate::codec::decode;
 use crate::comments::TO_READ_COMMENTS;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceSignal};
@@ -78,12 +74,16 @@ async fn is_unread(tx: &mut WorkspaceTx, id: NotificationId) -> Result<bool, DbE
     Ok(is_unread)
 }
 
-/// Marks, and returns how many it were: `None` if all of them were as asked already.
-async fn mark(
-    tx: &mut WorkspaceTx,
-    which: Which,
-    to: NotificationState,
-) -> Result<Option<NonZeroU32>, DbError> {
+/// What became of the inbox of whoever marks something in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Inbox {
+    Changed,
+    /// All of them were as asked already.
+    AsItWas,
+}
+
+/// Marks those that are not as asked.
+async fn mark(tx: &mut WorkspaceTx, which: Which, to: NotificationState) -> Result<Inbox, DbError> {
     let from_unread = match to {
         NotificationState::Read => true,
         NotificationState::Unread => false,
@@ -94,27 +94,24 @@ async fn mark(
         .bind(from_unread)
         .fetch_all(tx.conn())
         .await?;
-    Ok(NonZeroU32::new(decode(marked.len())?))
+    Ok(if marked.is_empty() {
+        Inbox::AsItWas
+    } else {
+        Inbox::Changed
+    })
 }
 
 /// The last step: the caller hears of what changed wherever they are, and gets the count as it is then.
 ///
 /// A mark that changes nothing is a change that was asked for, too: it is committed with its name, so that
 /// the same request arriving once more is told that it is done, and does nothing to what is there by then.
-async fn commit_marked(
-    mut tx: WorkspaceTx,
-    marked: Option<NonZeroU32>,
-    to: NotificationState,
-) -> Result<Unread, DbError> {
-    let deed = match (marked, to) {
-        (None, _) => InboxDeed::Nothing,
-        (Some(count), NotificationState::Read) => InboxDeed::MarkRead { count },
-        (Some(_), NotificationState::Unread) => InboxDeed::MarkUnread,
-    };
-    tx.tell_inbox(deed);
-    if marked.is_some() {
-        let user = tx.scope().user_id();
-        tx.signal(WorkspaceSignal::InboxChanged(vec![user]));
+async fn commit_marked(mut tx: WorkspaceTx, inbox: Inbox) -> Result<Unread, DbError> {
+    match inbox {
+        Inbox::Changed => {
+            let user = tx.scope().user_id();
+            tx.signal(WorkspaceSignal::InboxChanged(vec![user]));
+        }
+        Inbox::AsItWas => {}
     }
     let scope = tx.scope().clone();
     let unread = counted(tx.conn(), count_for(&scope)).await?;
@@ -146,8 +143,8 @@ impl Db {
     ) -> Result<Unread, DbError> {
         let mut tx = self.write_in(scope).await?;
         is_unread(&mut tx, id).await?;
-        let marked = mark(&mut tx, Which::One(id), to).await?;
-        commit_marked(tx, marked, to).await
+        let inbox = mark(&mut tx, Which::One(id), to).await?;
+        commit_marked(tx, inbox).await
     }
 
     /// Marks a notification of the caller and every older one as read, and returns how many are unread then.
@@ -176,7 +173,7 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         is_unread(&mut tx, through).await?;
         let to = NotificationState::Read;
-        let marked = mark(&mut tx, Which::Through(through), to).await?;
-        commit_marked(tx, marked, to).await
+        let inbox = mark(&mut tx, Which::Through(through), to).await?;
+        commit_marked(tx, inbox).await
     }
 }

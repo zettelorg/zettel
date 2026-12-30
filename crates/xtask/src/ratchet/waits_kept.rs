@@ -51,11 +51,6 @@ pub(super) const OWED: &[Frozen] = &[
         reason: "a program that thinks before it tries again, another time each try: the pace is made up, and a count of tries would do",
     },
     Frozen {
-        key: "crates/e2e/tests/journeys/content/programs.rs",
-        value: 1,
-        reason: "waits the seconds that a rate limit names in Retry-After: real time, unless the limit can be set to less",
-    },
-    Frozen {
         key: "crates/e2e/tests/journeys/deleting.rs",
         value: 1,
         reason: "a measurement, and no gate: somebody types for 15 s while a workspace is deleted",

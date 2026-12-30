@@ -23,12 +23,19 @@ use super::gone::{LeftInText, MarkLeft, one_row, remove_comment, remove_thread};
 use super::read::{Said, people_of, said_in, there, this_thread, thread_of};
 use super::rows::read_body;
 use super::told::{Written, tell_people};
-use crate::approval::{CommentDeed, NewComment, Whose};
 use crate::body::BodyRef;
 use crate::codec::decode;
 use crate::tree::{LivePage, announce_changed};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Clock, Db, DbError, PageAccess, Refusal, Scope, WorkspaceAudit};
+
+/// Whose comment somebody deletes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    Own,
+    /// It takes full access to the page, and is written to the log.
+    Another,
+}
 
 /// The words of a limit, with the number that the limit is.
 static TOO_MANY_THREADS: LazyLock<String> = LazyLock::new(|| {
@@ -300,10 +307,7 @@ impl Db {
         let comment = add(&mut tx, &live, thread, &body, self.clock).await?;
         let says = &new.text;
         let wrote = Written::Said { says };
-        let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
-        let new = NewComment::Thread;
-        tx.tell_comments(&live, CommentDeed::Write { new, told })
-            .await?;
+        tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         tx.tell_made(Made::Thread { thread_id: thread });
         let made = thread_now(&mut tx, (page, thread)).await?;
         commit_on(tx, &live).await?;
@@ -346,10 +350,7 @@ impl Db {
         )?;
         let comment = add(&mut tx, &live, thread, &body, self.clock).await?;
         let wrote = Written::Said { says };
-        let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
-        let new = NewComment::Answer;
-        tx.tell_comments(&live, CommentDeed::Write { new, told })
-            .await?;
+        tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         tx.tell_made(Made::Comment {
             comment_id: comment,
         });
@@ -416,9 +417,7 @@ impl Db {
             before: before.as_ref(),
             says: body,
         };
-        let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
-        tx.tell_comments(&live, CommentDeed::Change { told })
-            .await?;
+        tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         let changed = comment_now(&mut tx, (page, thread), comment).await?;
         commit_on(tx, &live).await?;
         Ok(changed)
@@ -470,7 +469,6 @@ impl Db {
         .execute(tx.conn())
         .await?;
         one_row(&changed)?;
-        tx.tell_comments(&live, CommentDeed::SetThread(to)).await?;
         let changed = thread_now(&mut tx, (page, thread)).await?;
         commit_on(tx, &live).await?;
         Ok(changed)
@@ -508,8 +506,6 @@ impl Db {
         } else {
             return Err(NEITHER_AUTHOR_NOR_FULL.into());
         };
-        tx.tell_comments(&live, CommentDeed::DeleteComment(whose))
-            .await?;
         // A thread has a comment at all times, so it goes with its last one.
         let left = if now.comments > 1 {
             remove_comment(&mut tx, &live, (thread, comment)).await?;
@@ -548,9 +544,6 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Full).await?;
         let now = thread_on(&mut tx, &live, thread).await?;
-        let comments = decode(now.comments)?;
-        tx.tell_comments(&live, CommentDeed::DeleteThread { comments })
-            .await?;
         let left = remove_thread(&mut tx, &live, thread, now.left).await?;
         tx.audit(&WorkspaceAudit::ThreadRemoved { page }).await?;
         commit_on(tx, &live).await?;

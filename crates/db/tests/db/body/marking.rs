@@ -10,7 +10,6 @@ use zettel_api::{
     PageId, ThreadAnchor, ThreadId, ThreadState, ThreadTarget, Unread, WIRE_LIMITS,
 };
 use zettel_collab::{Batch, EditName, LogSeq, Plan, Position, Receipt, SaveResult};
-use zettel_db::approval::Marked;
 use zettel_db::body::{PageContent, Projection};
 use zettel_db::comments::{LeftInText, PlacedThread};
 use zettel_db::{Committed, Scope, WorkspaceSignal};
@@ -19,7 +18,7 @@ use zettel_doc::engine::TextRange;
 use zettel_test_support::fixtures::{paragraph, words};
 
 use super::support::{Server, batch, end, fresh_client};
-use crate::support::{refused_as, scope};
+use crate::support::{became, begun, refused_as, scope};
 
 /// What somebody says about some words, to the owner of the workspace.
 fn says(server: &Server) -> Result<CommentBody> {
@@ -44,14 +43,17 @@ fn named(server: &Server, key: u8) -> Receipt {
 
 /// The room of a page marks all of its words for a thread, and nothing is saved.
 async fn marked(server: &Server, page: PageId, thread: ThreadId, key: u8) -> Result<Arc<Batch>> {
+    marked_with(server, page, thread, named(server, key)).await
+}
+
+async fn marked_with(
+    server: &Server,
+    page: PageId,
+    thread: ThreadId,
+    receipt: Receipt,
+) -> Result<Arc<Batch>> {
     let (mut open, _tab) = server.typist(page, fresh_client()).await?;
-    let plan = Plan::mark(
-        thread,
-        TextRange::everything(),
-        Vec::new,
-        named(server, key),
-        drop,
-    );
+    let plan = Plan::mark(thread, TextRange::everything(), Vec::new, receipt, drop);
     open.edit_as_server(server.member(), plan);
     batch(&open)
 }
@@ -126,12 +128,12 @@ fn count(threads: u32, comments: u32, told: u32) -> Vec<Option<String>> {
 }
 
 async fn place(server: &Server, page: PageId) -> Result<PlacedThread> {
-    let marked = Marked {
-        words: 2,
-        characters: 10,
-    };
-    let said = (&says(server)?, marked);
-    Ok(server.db().place_thread(&server.scope, page, said).await?)
+    place_by(server, &server.scope, page).await
+}
+
+async fn place_by(server: &Server, who: &Scope, page: PageId) -> Result<PlacedThread> {
+    let said = says(server)?;
+    Ok(server.db().place_thread(who, page, &said).await?)
 }
 
 /// The thread of a placing, once its mark is stored.
@@ -247,6 +249,23 @@ async fn a_thread_about_words_is_there_once_its_mark_is_stored_and_not_before() 
     // And whoever asked has the thread for the answer, because the mark is stored and for no other reason.
     let made = there(&server, placed)?;
     assert_eq!((made.id, made.anchor), (thread, about(None)?));
+    server.close().await
+}
+
+/// A program that starts one has a line about it, which says that it was done once the mark is stored: until then the
+/// thread may still come to nothing.
+#[tokio::test]
+async fn a_thread_that_is_being_placed_is_not_said_to_be_made() -> Result<()> {
+    let server = Server::start().await?;
+    let (db, page, a) = (server.db(), server.pages.root, &server.world.a);
+    server.write(page, &["Some words"]).await?;
+    let program = begun(&server.test_db, db, (a, &a.member), "create_thread").await?;
+    let placed = place_by(&server, &program, page).await?;
+    assert_eq!(became(&server.test_db).await?, "open");
+    let mark = marked_with(&server, page, placed.id(), program.receipt()).await?;
+    assert_eq!(server.save(&[&mark]).await?, [SaveResult::Saved]);
+    assert_eq!(became(&server.test_db).await?, "done");
+    there(&server, placed)?;
     server.close().await
 }
 
@@ -423,12 +442,8 @@ async fn a_page_counts_the_threads_that_are_there_and_those_on_their_way() -> Re
     about_page().await??;
     let full = Some(ApiErrorCode::Conflict);
     assert_eq!(refused_as(about_page().await?), full);
-    let marked = Marked {
-        words: 2,
-        characters: 10,
-    };
     let said = says(&server)?;
-    let about_words = db.place_thread(&server.scope, page, (&said, marked));
+    let about_words = db.place_thread(&server.scope, page, &said);
     assert_eq!(refused_as(about_words.await.map(|it| it.id())), full);
 
     // It is given up, and there is room for one.

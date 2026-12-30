@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, BlockColor, Tag, TagEdit, TagId, TokenScope};
-use zettel_db::{Constraint, DbError, Intent, WorkspaceSignal};
+use zettel_api::{ApiErrorCode, BlockColor, Tag, TagEdit, TagId, TokenActivityId, TokenScope};
+use zettel_db::{Constraint, DbError, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
 use super::{name, new, rename, tagged, told_of_a_tag, touched};
@@ -75,7 +75,7 @@ async fn what_is_written_down_about_a_program_names_the_tag_that_it_made() -> Re
     let stage = Stage::new().await?;
     let (db, a) = (&stage.db, &stage.world.a);
     let program = token_scope(&stage.test_db, db, a, &a.member, TokenScope::Write).await?;
-    let program = db.begin_activity(program, "create_tag", None, Intent::ToChange);
+    let program = db.begin_activity(program, TokenActivityId::generate(), "create_tag", None);
     let made = db.create_tag(&program.await?, &new("Soup")?).await?;
     let about = "SELECT subject_id::text FROM token_activity WHERE operation = 'create_tag'";
     let about = stage.test_db.texts(about, &[]).await?;

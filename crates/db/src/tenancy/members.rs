@@ -243,14 +243,12 @@ impl Db {
         if from == to {
             return Ok(member);
         }
-        let person = tx.look_at_person(user).await?;
         give_role(&mut tx, user, (from, to), LetInBy::People).await?;
         // From now on it is by hand. But not if a rule let them in and they lower themselves: they would
         // stay when they leave the group.
         if user != scope.user_id() {
             keep_by_hand(tx.conn(), workspace, user).await?;
         }
-        tx.tell_role(person, user, to).await?;
         let entry = match permit {
             Permit::Ordinary => WorkspaceAudit::MemberRoleChanged { user, from, to },
             Permit::Recovery => WorkspaceAudit::OwnerRecovered { user },
