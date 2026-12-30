@@ -375,6 +375,9 @@ no refusal tells anybody of it.
    error names the file and its line (`AppError::NotShown`). `crates/server/src/files/put.rs` is the one place that does this. A file that the server
    fetches is a task (`files/coming.rs`): an equal request joins the one that is running, and stores its own name with `Db::made_as_well`. What shows a file is
    `file_line` and `file_block` in `zettel-doc`, and `markdown::{WithFiles, fill}` there puts files into a text that names them as `file:0`, and reads the result to see which of them it shows.
+   Files that come with a text (`files` of `create_page` and `write_page`, one type: `SentFile`, and `NewFile` for what it means) go through `files/bring.rs` and
+   `content/with_files.rs` alone. On a page that is there each is a step (`NamedChange::step`), and a page that is not made has its files in the
+   transaction that makes it: until then they are a `WaitsForPage` (`crates/db/src/files/ahead.rs`), which nobody sees and which goes if it is not taken.
    How long a route may take is `how_long` in `crates/server/src/openapi.rs`.
 6. If it takes a token, it is an MCP tool as well, unless it has `("x-mcp" = json!("off"))` because the tool of another route asks it too, as `upload_file` asks
    `fetch_file` (`crates/tools/src/file.rs`; a test in `tools_tests.rs` has the list). `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the

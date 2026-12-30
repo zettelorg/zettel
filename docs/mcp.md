@@ -123,8 +123,8 @@ assistant can add to the page and change pieces of its text. To replace all of a
 `expected` out, and the text before is kept as a version. The API and `ztl` give the whole page unless they are asked for a
 part. `state` says whether the page is in the trash. Whatever else answers with a page gives its path and its address too.
 
-**A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
-together or not at all. A first heading that says the same as the title is left out, since the page shows its title already.
+**A new page can have its text and its files from the start**: `create_page` takes the text as `markdown`, and stores the page with
+all that comes with it, or nothing. A first heading that says the same as the title is left out, since the page shows its title already.
 
 **`write_page` writes in three ways**: `append` adds text at the end of the page, or under a `heading` that it names;
 `exchange` puts other text in the place of single pieces, each of them once or, with `all`, wherever it is; and `replace`
@@ -137,7 +137,19 @@ page, which the answer names as `undo_version_id`.
 nothing. An `icon` of `""` takes the icon away. With `expected_titles`, `expected_icon` or `expected_other_names` nothing
 is changed if somebody has made something else of it meanwhile.
 
-**Files and images** go on a page with one call of `upload_file`, and the page shows them at its end:
+**A text brings its files along.** `create_page` and `write_page` take up to 10 of them as `files`, each with a `url` or with its
+`content` and a `name`, as below. The text shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in the list, and
+those that it does not name go to its end. The answer has the line of each as `files`.
+
+- If a file cannot be had, nothing is written: the answer names it, for example as `files[2].url`, and says why. The same call
+  without that file works at once.
+- If a file is still coming, nothing is written yet, and the assistant calls again with the same arguments to wait for it.
+- If the files are on their page and the text is refused, such as for a piece that is not there, the answer has the line for each of
+  them, so that nobody has to send them again. A page that is not made leaves no file behind.
+- Files that are sent as `content` count towards the size of the call, which is 1 MiB in all. Over the API it is 1 MiB for
+  `create_page` too, and 8 MiB for `write_page`.
+
+**A file by itself** goes on a page with one call of `upload_file`, and the page shows it at its end:
 
 - `url` is the address of a file on the web. Zettel fetches it itself, of any kind and as large as an upload may be
   ([limits.md](limits.md)). It goes only where it goes for [previews of links](configuration.md#zettel_link_previews), so not into your
