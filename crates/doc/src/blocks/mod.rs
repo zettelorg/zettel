@@ -12,7 +12,6 @@
 //! | a line that is one link, and as what shown | [`OneLink`], [`ShownAs`]              |
 //! | the numbers of the items of lists          | [`ListNumbers`]                       |
 //! | the content of a copy of a page            | [`copy_of()`]                         |
-//! | how much a change is about, for a person   | [`Extent`]                            |
 //! | what is different in two versions          | [`compare()`]                         |
 //! | an older version, for the page to have it  | [`bring_back()`]                      |
 //! | the mark of a comment thread on its words  | [`comment_mark()`], [`COMMENT_RANGE`] |
@@ -63,7 +62,7 @@ mod comment;
 mod compare;
 mod copy;
 mod difference;
-mod extent;
+mod letters;
 mod likeness;
 mod line;
 mod lines;
@@ -97,7 +96,7 @@ pub use bring_back::bring_back;
 pub use comment::{COMMENT_RANGE, comment_mark};
 pub use compare::compare;
 pub use copy::{Copies, copy_of};
-pub use extent::{Extent, count_letters};
+pub use letters::count_letters;
 pub use line::canonical_line;
 pub use lines::lines_mut;
 pub use links::{Links, links};
