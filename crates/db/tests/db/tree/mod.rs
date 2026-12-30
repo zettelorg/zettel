@@ -8,6 +8,8 @@ mod edit;
 mod fixtures;
 mod model;
 mod moves;
+mod outline;
+mod page_tree;
 mod positions;
 mod purge;
 mod random;

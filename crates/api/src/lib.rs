@@ -81,6 +81,7 @@ mod member;
 mod newtypes;
 mod once;
 mod page;
+mod page_tree;
 mod personal;
 mod previews;
 mod property;
@@ -198,6 +199,7 @@ pub use page::{
     MovePage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy,
     TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
+pub use page_tree::{PageTree, SubpageCount, TreeDepth, TreeItem, TreeItemId, TreeLimit};
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
@@ -357,6 +359,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     editor::export(&config)?;
     tree::export(&config)?;
     page::export(&config)?;
+    page_tree::export(&config)?;
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;

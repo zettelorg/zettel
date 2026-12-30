@@ -10,7 +10,7 @@ use zettel_api::{
 };
 
 use super::grants::{change_grant, check_grantee, commit_access, grant};
-use super::space_order::{last_position, reorder};
+use super::space_order::{in_order_of_spaces, last_position, reorder};
 use super::{account, as_reader, readable_cte, readers_of};
 use crate::assistant::is_open;
 use crate::codec::{decode, space_kind};
@@ -56,7 +56,8 @@ const SPACES: &str = concat!(
        JOIN access_lists dl ON dl.workspace_id = $1 AND dl.space_id = s.id AND dl.page_id IS NULL
        JOIN readable r ON r.id = dl.id
       WHERE s.workspace_id = $1
-      ORDER BY s.kind = 'private', s.position, s.id"
+      ORDER BY ",
+    in_order_of_spaces!("s")
 );
 
 #[derive(sqlx::FromRow)]

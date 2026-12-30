@@ -9,10 +9,11 @@ use zettel_api::{
     AccessLevel, InstanceRole, PageId, PageNode, PageState, Placement, RestorePlace, SpaceId,
     WorkspaceId,
 };
-use zettel_db::{Db, PageIds, Scope};
+use zettel_db::{Db, PageIds, Scope, TreeStart};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
+use super::outline::{Outline, is_in_trash};
 use crate::support::{handle, refused_as, scope};
 
 /// How many pairs of workspaces there are.
@@ -169,6 +170,25 @@ async fn compare(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
     Ok(())
 }
 
+/// The levels of the tree, against the list of all pages: from the beginning, and from every tenth page and its space.
+async fn compare_levels(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
+    let outline = Outline::read(db, scope).await?;
+    let asks = (db, scope);
+    outline.compare(asks, TreeStart::Everything, (5, 7)).await?;
+    for (page, depth) in walked.iter().step_by(10).zip((1..=5).cycle()) {
+        let (id, space) = (PageId(page.id), SpaceId(page.space_id));
+        let from_space = outline.compare(asks, TreeStart::Space(space), (depth, 4));
+        from_space.await.with_context(|| format!("{space:?}"))?;
+        if page.level > 0 && !page.is_live {
+            is_in_trash(db, scope, id).await?;
+            continue;
+        }
+        let from_page = outline.compare(asks, TreeStart::Page(id), (depth, 2));
+        from_page.await.with_context(|| format!("{id:?}"))?;
+    }
+    Ok(())
+}
+
 /// The pages of `both` workspaces, for somebody in one of them.
 async fn walk(pool: &PgPool, scope: &Scope, both: [Uuid; 2]) -> Result<Vec<Walked>> {
     let walked = sqlx::query_as(WALK)
@@ -225,6 +245,9 @@ async fn everybody_reads_what_a_walk_up_the_tree_gives_them() -> Result<()> {
                 compare(&db, &reader, &walked)
                     .await
                     .with_context(|| format!("world {world}, {reader:?}"))?;
+                compare_levels(&db, &reader, &walked)
+                    .await
+                    .with_context(|| format!("levels in world {world}, {reader:?}"))?;
             }
         }
     }

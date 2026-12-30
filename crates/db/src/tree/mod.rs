@@ -14,6 +14,7 @@ mod locked;
 mod moves;
 mod order;
 mod page_ids;
+mod page_tree;
 pub(crate) mod part;
 pub mod position;
 mod purge;
@@ -28,6 +29,7 @@ pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use order::{Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
+pub use page_tree::{TreeStart, WantedTree};
 pub(crate) use read::{NodeRow, linking_part, nodes, tagged_part};
 pub(crate) use relabel::relabel;
 
