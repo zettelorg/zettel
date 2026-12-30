@@ -99,6 +99,14 @@ async fn a_refusal_says_which_of_them_it_is_about() -> Result<()> {
         assert_eq!(error.field.as_deref(), Some("page_ids"));
         assert!(error.message.contains(&page.0.to_string()), "{error:?}");
     }
+    // Another reason does not take another request.
+    let mixed = json!({ "page_ids": [pages.trashed, pages.child, missing], "space_id": top });
+    let refused = stage.post(member, "/pages/move", mixed).await?;
+    assert_eq!(refused.refused_as()?, trashed);
+    let said = refused.error()?.message;
+    for (page, is_named) in [(pages.trashed, true), (missing, true), (pages.child, false)] {
+        assert_eq!(said.contains(&page.0.to_string()), is_named, "{said}");
+    }
     // The place has a field of its own, and no page is wrong.
     let nowhere = json!({ "page_ids": [pages.child], "parent_page_id": missing });
     let refused = stage.post(member, "/pages/move", nowhere).await?;

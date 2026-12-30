@@ -24,10 +24,11 @@ macro_rules! before_it {
     };
 }
 
-/// What each of the pages `$5` is in, whether the reader can see that and put a page there, and the page before it that is none of `$5`, up to
-/// the next one of those (`before_it!`). Pages in the same thing come together, in their order. In two halves, below a page
-/// and at the top of a space, so that each can be read in the order of an index: see `nearest!` in `order.rs`. A page that
-/// comes out of the trash to another place can have been in one that is still there, and nothing goes into that.
+/// What each of the pages `$5` is in, whether the reader can see that and could put it back there, and the page before
+/// it that is none of `$5`, up to the next one of those (`before_it!`). What a page is in is in the trash if the page
+/// has just come out of there by itself, to go somewhere else: nothing can be put there. Pages in the same thing come
+/// together, in their order. In two halves, below a page and at the top of a space, so that each can be read in the
+/// order of an index: see `nearest!` in `order.rs`.
 const PLACES: &str = concat!(
     readable_cte!(),
     ", asked AS MATERIALIZED (

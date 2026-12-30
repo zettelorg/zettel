@@ -127,12 +127,13 @@ part. `state` says whether the page is in the trash. Whatever else answers with 
 the page with both or not at all. A first heading that says the same as the title is left out, since the page shows its
 title already.
 
-**Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do it
-to all of these pages or to none. If some cannot be changed, the answer names all of these and says why, and the rest can go
-without them. What `move_pages` says in `was` is how to undo it: each entry is a call of the same tool. A page that is below
-another one in the list goes along with that and stays in it. Tags go by their names: a name that differs from one that
-is there only in case or accents is that one, and any other makes a new tag. A guest, and a token for one space, can use
-only the tags that they see.
+**Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do
+it to all of these pages or to none. If some cannot be changed, because they are not there, are in the trash or are not
+yours to change, the answer names all of these, each with its reason, and the rest can go without them. What
+`move_pages` says in `was` is how to undo it: each entry is a call of the same tool. A page that is below another one in
+the list goes along with that and stays in it. Tags go by their names: a name that differs from one that is there only
+in case or accents is that one, and any other makes a new tag. A guest, and a token for one space, can use only the tags
+that they see.
 
 **`write_page` writes in three ways**: `append` adds text at the end of the page, or under a `heading` that it names;
 `exchange` puts other text in the place of single pieces, each of them once or, with `all`, wherever it is; and `replace`

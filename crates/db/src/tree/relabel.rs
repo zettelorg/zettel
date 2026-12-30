@@ -197,7 +197,9 @@ fn relisted(rows: Vec<RelistedRow>) -> Vec<Relisted> {
 /// Does what these say, within the space of each. None of the roots is below another one.
 ///
 /// The pages are found first, and looked up by their ids then. Only joined with them, every page of the workspace may be
-/// read for the few that are below one: Postgres cannot tell how many a recursive query gives.
+/// read for the few that are below one: Postgres cannot tell how many a recursive query gives. `IS NOT DISTINCT FROM`
+/// keeps it from the indexes on the lists, as in `PageInTrash::restore_all`: before the first `ANALYZE` after an import
+/// it expects next to nothing in a list, and would read all of its pages again for each page.
 async fn relink(tx: &mut WorkspaceTx, shifts: &[Shift]) -> Result<Vec<Relisted>, DbError> {
     let real: Vec<_> = shifts.iter().filter(|it| it.old != it.new).collect();
     if real.is_empty() {
@@ -218,12 +220,12 @@ async fn relink(tx: &mut WorkspaceTx, shifts: &[Shift]) -> Result<Vec<Relisted>,
            UPDATE access_lists l SET inherits_from = sub.new_list FROM sub
             WHERE sub.has_own_list AND l.workspace_id = $1 AND l.page_id = sub.id
               AND l.page_id = ANY(ARRAY(SELECT id FROM sub WHERE has_own_list))
-              AND l.inherits_from = sub.old_list
+              AND l.inherits_from IS NOT DISTINCT FROM sub.old_list
          )
          UPDATE pages p SET access_list_id = sub.new_list FROM sub
           WHERE NOT sub.has_own_list AND p.workspace_id = $1 AND p.id = sub.id
             AND p.id = ANY(ARRAY(SELECT id FROM sub WHERE NOT has_own_list))
-            AND p.access_list_id = sub.old_list
+            AND p.access_list_id IS NOT DISTINCT FROM sub.old_list
          RETURNING p.id, sub.old_list, sub.new_list",
     )
     .bind(tx.scope().workspace_id().0)
