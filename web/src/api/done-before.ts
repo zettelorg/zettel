@@ -100,6 +100,9 @@ const samePage = ({
  */
 const accessChanged = () => Promise.resolve({ readers: null });
 
+/** The same after a change to the line of one person or group. */
+const levelSet = () => Promise.resolve({ now: null });
+
 /** How the server writes a title that was sent. */
 const asTitle = (text: string) => text.trim().normalize("NFC");
 
@@ -296,7 +299,7 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask("GET /api/workspaces/{workspace_id}/notifications/count", {
       path: { workspace_id: path.workspace_id },
     }),
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": accessChanged,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": levelSet,
   // The text of a page is written by its editor, over a socket. These are for programs.
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
@@ -319,7 +322,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,
-  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": accessChanged,
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": levelSet,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant": ({ ask, input }) =>
     space(ask, input.path.workspace_id, input.path.space_id),
 };

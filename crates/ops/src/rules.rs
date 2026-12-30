@@ -170,18 +170,18 @@ fn deletes(operation: &Operation) -> Option<Broken> {
     (deletes && operation.effect != Effect::Destroy).then_some(Broken::Deletes)
 }
 
-/// The one answer to a change of who can open something. Who can do more or less is read before the change is stored,
-/// and is left out for whoever has taken away their own access.
-const ACCESS_CHANGED: &str = "AccessChanged";
+/// The answers to a change of who can open something: of a whole list, and of one line in it. What they say is read
+/// before the change is stored, and is left out for whoever has taken away their own access.
+const ACCESS_CHANGED: [&str; 2] = ["AccessChanged", "LevelSet"];
 
 /// Whoever takes away their own access gets no answer about the page any more, though the change was
-/// made. So these routes answer with [`ACCESS_CHANGED`], which can say only that it was.
+/// made. So these routes answer with one of [`ACCESS_CHANGED`], which can say only that it was.
 fn answers_after_share(operation: &Operation) -> Option<Broken> {
     let mut parts = operation.path.as_str().split('/');
     let changes = operation.effect != Effect::Read && parts.any(|part| part == "access");
     let is_kept = match &operation.answer {
         Answer::Nothing => true,
-        Answer::Json(Shape::One(schema)) => schema.name() == ACCESS_CHANGED,
+        Answer::Json(Shape::One(schema)) => ACCESS_CHANGED.contains(&schema.name()),
         Answer::Json(_)
         | Answer::Events(_)
         | Answer::Bytes(_)

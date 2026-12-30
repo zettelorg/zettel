@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AccessEntry, AccessLevel, Grantee } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { renderApp } from "@/test/render-app";
-import { accessChanged, ana, ben, cy, workspace_id } from "@/test/sharing";
+import { ana, ben, cy, levelSet, workspace_id } from "@/test/sharing";
 
 import { choose, general, ops, path, S, serveSpaces } from "./testing";
 
@@ -74,7 +74,7 @@ describe("who can open a space", () => {
             entry.name === "Ben" ? line(entry.grantee, "Ben", "view") : entry,
           ),
         );
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user, dialog } = await open("General");
@@ -93,7 +93,7 @@ describe("who can open a space", () => {
   });
 
   it("removes somebody and adds somebody", async () => {
-    const { api } = serve({ [`PUT ${S}/access`]: () => accessChanged });
+    const { api } = serve({ [`PUT ${S}/access`]: () => levelSet });
     const { user, dialog } = await open("General");
     await user.click(
       within(dialog).getByRole("combobox", { name: "Access for Everyone in Family" }),

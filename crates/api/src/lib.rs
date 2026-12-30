@@ -175,8 +175,8 @@ pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use grant::{
-    AccessChanged, ChangedLevel, ChangedPeople, GivenLevel, GrantChange, GrantWish, LevelsChange,
-    SetAccess, SetGrant, Sharee,
+    AccessChanged, ChangedLevel, ChangedPeople, GivenLevel, GrantChange, GrantWish, LevelNow,
+    LevelSet, LevelsChange, SetAccess, SetGrant, Sharee,
 };
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{

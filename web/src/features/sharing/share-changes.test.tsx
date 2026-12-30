@@ -7,7 +7,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { ShareButton } from "./ShareButton";
-import { accessChanged } from "@/test/sharing";
+import { levelSet } from "@/test/sharing";
 import {
   anEntry,
   ben,
@@ -53,7 +53,7 @@ describe("changing a level", () => {
     const { api, change } = serveSharing(restricted, {
       [`PUT ${P}/access`]: () => {
         change(benAt("edit"));
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user } = await open();
@@ -77,7 +77,7 @@ describe("changing a level", () => {
     const { api } = serveSharing(restricted, {
       [`PUT ${P}/access`]: async () => {
         await answer.promise;
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user } = await open();
@@ -120,7 +120,7 @@ describe("changing a level", () => {
           mode: "restricted",
           entries: restricted.entries.filter(({ name }) => name !== "Design"),
         });
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user } = await open();
@@ -140,7 +140,7 @@ describe("changing a level", () => {
     const { api } = serveSharing(restricted, {
       [`PUT ${P}/access`]: async () => {
         await answer.promise;
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user } = await open();
@@ -200,7 +200,7 @@ describe("a refusal that the dialog explains itself", () => {
     serveSharing(restricted, {
       [`PUT ${P}/access`]: () => {
         gone = true;
-        return accessChanged;
+        return levelSet;
       },
       [`GET ${P}/access`]: () => (gone ? apiFailure("not_found") : restricted),
     });
@@ -226,7 +226,7 @@ describe("adding somebody", () => {
     const { api, change } = serveSharing(restricted, {
       [`PUT ${P}/access`]: () => {
         change(withCy);
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user, dialog } = await open();
@@ -250,7 +250,7 @@ describe("adding somebody", () => {
     serveSharing(restricted, {
       [`PUT ${P}/access`]: async () => {
         await answer.promise;
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user, dialog } = await open();
@@ -276,7 +276,7 @@ describe("adding somebody", () => {
   it("adds everyone in the workspace, and a group, by their grantee", async () => {
     const { api } = serveSharing(
       { mode: "restricted", entries: restricted.entries.slice(0, 3) },
-      { [`PUT ${P}/access`]: () => accessChanged },
+      { [`PUT ${P}/access`]: () => levelSet },
     );
     const { user, dialog } = await open();
     const field = within(dialog).getByRole("textbox", { name: "Add people or groups" });

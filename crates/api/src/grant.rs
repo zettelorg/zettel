@@ -94,7 +94,7 @@ pub struct SetAccess {
     #[ts(optional)]
     pub everyone: Option<bool>,
     /// What they may do then. `none` takes away what this page or space itself gives them. What they have through a
-    /// group or through everyone stays.
+    /// group or through everyone stays, and the answer says what that is.
     pub level: GivenLevel,
 }
 
@@ -246,7 +246,8 @@ pub struct LevelsChange {
     pub less: ChangedPeople,
 }
 
-/// The access is changed. That is certain, whatever else this says.
+/// The page or the space has another access list. That is certain, and what people can do because of it is in `readers`:
+/// it can be the same as before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AccessChanged {
     /// Who can do more or less because of it. `null` if you cannot open it any more yourself, and are told nothing
@@ -254,9 +255,28 @@ pub struct AccessChanged {
     pub readers: Option<LevelsChange>,
 }
 
+/// The line of somebody on an access list is as it was asked for. What they can do can be more, by another way: a group,
+/// everyone, or what is above the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct LevelSet {
+    /// What has become of it. `null` if you cannot open it any more yourself, and are told nothing about it.
+    pub now: Option<LevelNow>,
+}
+
+/// What a person, a group or everyone can do now that their line on an access list is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct LevelNow {
+    /// The most that whoever it was about can do there now, by every way that they have. If it is more than you asked
+    /// for, they have it through a group, through everyone or from above. Of a group it is what being in it gives.
+    pub level: GivenLevel,
+    /// Who can do more or less because of it.
+    pub readers: LevelsChange,
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SetAccess::export_all(config)?;
-    AccessChanged::export_all(config)
+    AccessChanged::export_all(config)?;
+    LevelSet::export_all(config)
 }
 
 #[cfg(test)]

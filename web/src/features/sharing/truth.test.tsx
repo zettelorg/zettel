@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 
 import { ShareButton } from "./ShareButton";
-import { accessChanged } from "@/test/sharing";
+import { accessChanged, levelSet } from "@/test/sharing";
 import {
   ana,
   anEntry,
@@ -199,7 +199,7 @@ describe("a change the server made, and a list that could not be read again", ()
     serveSharing(restricted, {
       [`PUT ${P}/access`]: () => {
         down = true;
-        return accessChanged;
+        return levelSet;
       },
       [`GET ${P}/access`]: () => (down ? apiFailure("unavailable") : restricted),
     });

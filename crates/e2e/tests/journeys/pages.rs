@@ -204,7 +204,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     }));
     let notes = stage.pages.extended;
     let remove = owner.call("set_page_access", &[&notes]).body(&remove);
-    remove.get::<zettel_api::AccessChanged>().await?;
+    remove.get::<zettel_api::LevelSet>().await?;
     assert_eq!(guest.tree().await?, []);
     let shared = [changed(&[notes]), AccessChanged];
     let gone = [removed(&[notes]), AccessChanged];

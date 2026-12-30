@@ -330,7 +330,8 @@ no refusal tells anybody of it.
    `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
    A route that a better tool replaces, and that the app still needs, has `("x-mcp" = json!("off"))`: it is no tool then. A
-   change below `/access` answers with `AccessChanged` or nothing, read before the commit: the caller may have lost what they changed.
+   change below `/access` answers with `AccessChanged`, or `LevelSet` for one line of a list, or nothing, read before the commit: the caller may have
+   lost what they changed.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400; a name in the query that the route
    does not have is refused before all of them, because the document tells everybody which there are):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,

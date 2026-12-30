@@ -81,6 +81,7 @@ import type { InvitePreview } from "./InvitePreview";
 import type { InviteTokenInput } from "./InviteTokenInput";
 import type { ItemOrdinal } from "./ItemOrdinal";
 import type { LastGoodBody } from "./LastGoodBody";
+import type { LevelSet } from "./LevelSet";
 import type { LinkPreview } from "./LinkPreview";
 import type { LinkPreviewId } from "./LinkPreviewId";
 import type { LinkPreviewList } from "./LinkPreviewList";
@@ -423,7 +424,7 @@ export type ApiRoutes = {
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: null };
   "PUT /api/workspaces/{workspace_id}/notifications/read": { path: { workspace_id: WorkspaceId }; query: null; body: ReadThrough; response: Unread };
   "PUT /api/workspaces/{workspace_id}/notifications/{notification_id}/state": { path: { workspace_id: WorkspaceId; notification_id: NotificationId }; query: null; body: SetNotificationState; response: Unread };
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetAccess; response: AccessChanged };
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetAccess; response: LevelSet };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: WriteBody; response: WrittenBody };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: SetFavorite; response: null };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: WriteMarkdown; response: WrittenMarkdown };
@@ -434,6 +435,6 @@ export type ApiRoutes = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": { path: { workspace_id: WorkspaceId; page_id: PageId; version_id: VersionId }; query: null; body: RenameVersion; response: null };
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
   "PUT /api/workspaces/{workspace_id}/public-links": { path: { workspace_id: WorkspaceId }; query: null; body: SetPublicLinks; response: null };
-  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SetAccess; response: AccessChanged };
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SetAccess; response: LevelSet };
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: SpaceAssistantInput; response: Space };
 };

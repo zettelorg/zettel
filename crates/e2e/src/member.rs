@@ -5,9 +5,9 @@ use std::net::SocketAddr;
 use anyhow::{Context as _, Result};
 use reqwest::header::HeaderName;
 use zettel_api::{
-    AccessChanged, AccessLevel, CreatedApiToken, GrantChange, GrantWish, Grantee, NewApiToken,
-    NewPage, NewPlace, Page, PageDraft, PageId, PageNode, ParentRef, SetAccess, SetGrant,
-    TokenLifetime, TokenReach, TokenScope, TreePage, WorkspaceEvent, WorkspaceId,
+    AccessLevel, CreatedApiToken, GrantChange, GrantWish, Grantee, LevelSet, NewApiToken, NewPage,
+    NewPlace, Page, PageDraft, PageId, PageNode, ParentRef, SetAccess, SetGrant, TokenLifetime,
+    TokenReach, TokenScope, TreePage, WorkspaceEvent, WorkspaceId,
 };
 use zettel_test_support::page_client::Address;
 use zettel_test_support::socket::{self, Client};
@@ -157,7 +157,7 @@ impl Member {
         let grant = SetGrant { grantee, change };
         let grant = SetAccess::from(GrantWish::from(grant));
         let share = self.call("set_page_access", &[&page]).body(&grant);
-        share.get::<AccessChanged>().await.map(drop)
+        share.get::<LevelSet>().await.map(drop)
     }
 
     /// Every page they can see, to the end of the tree.

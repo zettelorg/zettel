@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessChanged, AccessLevel, AccessListId, ChangedLevel, GivenLevel, LevelsChange, PageId,
-    Person, ReadersChange, UserId,
+    AccessLevel, AccessListId, ChangedLevel, GivenLevel, LevelsChange, PageId, Person,
+    ReadersChange, UserId,
 };
 
 use super::{chain_cte, people_cte};
@@ -81,16 +81,16 @@ impl WhoReads {
         })
     }
 
-    /// What the caller has done to who can do what, now that `after` can. Whoever has taken away their own access is
-    /// told only that it is done: they could not read the list any more. Anybody else sees everybody in it who is named
-    /// here.
+    /// What the caller has done to who can do what, now that `after` can. Nothing for whoever has taken away their own
+    /// access, who is told only that it is done: they could not read the list any more. Anybody else sees everybody in it
+    /// who is named here.
     pub(super) async fn changed_to(
         &self,
         after: &Self,
         tx: &mut WorkspaceTx,
-    ) -> Result<AccessChanged, DbError> {
+    ) -> Result<Option<LevelsChange>, DbError> {
         if !after.0.contains_key(&tx.scope().user_id().0) {
-            return Ok(AccessChanged { readers: None });
+            return Ok(None);
         }
         let level_in = |who: &Self, person: Uuid| GivenLevel::from(who.0.get(&person).copied());
         let everybody: BTreeSet<Uuid> = self.0.keys().chain(after.0.keys()).copied().collect();
@@ -107,15 +107,12 @@ impl WhoReads {
         });
         let (more, less): (Vec<_>, Vec<_>) =
             changes.partition(|change| change.after > change.before);
-        let readers = LevelsChange {
+        Ok(Some(LevelsChange {
             before: self.count()?,
             after: after.count()?,
             more: more.into(),
             less: less.into(),
-        };
-        Ok(AccessChanged {
-            readers: Some(readers),
-        })
+        }))
     }
 }
 

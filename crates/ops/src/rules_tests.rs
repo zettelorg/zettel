@@ -348,10 +348,12 @@ fn a_change_of_access_answers_only_what_somebody_without_access_may_be_told() {
             problems(&[(path, with(with(good(), &share), &nothing))]),
             [""; 0]
         );
-        let changed = json!({ "responses": answers(&reference("AccessChanged")) });
-        let changed = with(with(good(), &share), &changed);
-        let types = json!({ "AccessChanged": { "type": "object", "properties": {} } });
-        assert!(Catalog::read(&document(&[(path, changed)], &types)).is_ok());
+        for answer in ["AccessChanged", "LevelSet"] {
+            let changed = json!({ "responses": answers(&reference(answer)) });
+            let changed = with(with(good(), &share), &changed);
+            let types = json!({ answer: { "type": "object", "properties": {} } });
+            assert!(Catalog::read(&document(&[(path, changed)], &types)).is_ok());
+        }
     }
     let get = json!({ "x-effect": null, "requestBody": null });
     let get = with(good(), &get);

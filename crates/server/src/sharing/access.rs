@@ -3,8 +3,8 @@
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessChanged, AccessLevel, GrantWish, PageId, PageSharing, PublicConsent, RestrictPage,
-    SetAccess, WorkspaceId,
+    AccessChanged, AccessLevel, GrantWish, LevelSet, PageId, PageSharing, PublicConsent,
+    RestrictPage, SetAccess, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -50,8 +50,9 @@ pub(crate) async fn get_page_access(
 /// It counts for the pages below as well, but for those with a restricted list of their own.
 /// Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and
 /// `everyone` as `true`, and `level` as `none` takes away what they have on the page itself: access through a group or
-/// `everyone` stays. The answer says who can do more or less than before (`readers`: the first 25 of them, and how many
-/// others), or only that it is done, if the caller cannot open it any more. `inherited_access_is_wider`: they would keep
+/// `everyone` stays. The answer says what they can do now with all that they have (`level`), and who can do more or less
+/// than before (`readers`: the first 25 of them, and how many others), or only that it is done, if the caller cannot open
+/// it any more. `inherited_access_is_wider`: they would keep
 /// more than this through the page or the space above; restrict the page instead. `last_full_access`: nobody would have
 /// full access. `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.
 /// `not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,
@@ -72,7 +73,7 @@ pub(crate) async fn get_page_access(
     ),
     request_body = SetAccess,
     responses(
-        (status = 200, description = "The access is changed", body = AccessChanged),
+        (status = 200, description = "What they can do now", body = LevelSet),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -82,10 +83,10 @@ pub(crate) async fn set_page_access(
     Scoped(scope, _): Scoped<FullMemberWithFull>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(body): Body<SetAccess>,
-) -> Result<Json<AccessChanged>, AppError> {
+) -> Result<Json<LevelSet>, AppError> {
     let wish = GrantWish::try_from(body)?;
-    let changed = state.db().set_page_grant(&scope, page_id, wish).await?;
-    Ok(Json(changed))
+    let set = state.db().set_page_grant(&scope, page_id, wish).await?;
+    Ok(Json(set))
 }
 
 /// Gives a page an access list that stands alone, so that access to what is above it no longer
@@ -125,8 +126,8 @@ pub(crate) async fn restrict_page(
 
 /// Removes a page's own access list, so that whoever can open what is above it can open the page.
 ///
-/// The answer says who can do more or less than before (`readers`), or only that it is done, if the caller cannot open the
-/// page any more. `page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.
+/// The answer says who can do more or less than before (`readers`: the first 25 of them, and how many others), or only that
+/// it is done, if the caller cannot open the page any more. `page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit",
