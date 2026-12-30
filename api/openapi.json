@@ -7525,7 +7525,7 @@
         "type": "string"
       },
       "McpWrites": {
-        "description": "What an AI client may do with a token for the whole workspace. `refused`: it only reads, whatever\nthe scope. `allowed`: it writes wherever the token's owner may, which they agreed to.",
+        "description": "What used to be said about AI clients beside the whole workspace. Both words are read, and neither changes\nanything.",
         "enum": [
           "refused",
           "allowed"
@@ -7630,6 +7630,40 @@
         "required": [
           "parent",
           "access_change"
+        ],
+        "type": "object"
+      },
+      "MovedPage": {
+        "description": "A page in the place where it was just put.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "$ref": "#/components/schemas/PageNode"
+          },
+          "readers": {
+            "$ref": "#/components/schemas/ReadersChange",
+            "description": "Who reads the page now and who did before. Only there if the page takes its access from another place now."
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageState"
+          }
+        },
+        "required": [
+          "node",
+          "state",
+          "created_at"
         ],
         "type": "object"
       },
@@ -12066,6 +12100,44 @@
         ],
         "type": "object"
       },
+      "ReadersChange": {
+        "description": "What a change has done to who reads a page. A page below it with a list of its own can have others.",
+        "properties": {
+          "after": {
+            "description": "How many read it now.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "before": {
+            "description": "How many people read it before. Whoever has the address of a public link is not counted.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gained": {
+            "description": "Whoever reads it now and did not before.",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "type": "array"
+          },
+          "lost": {
+            "description": "Whoever read it before and does not now.",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "gained",
+          "lost"
+        ],
+        "type": "object"
+      },
       "RecentPage": {
         "properties": {
           "page_id": {
@@ -16034,7 +16106,7 @@
         "type": "string"
       },
       "TokenReach": {
-        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA program that reads everything and writes somewhere can carry a private page to where other\npeople read it. One for a single space cannot: whoever reads what it writes can also read\neverything it reads.\n\nA field that does not belong to the kind is refused: whoever names a space next to `workspace`\nmust not get a token for everything.",
+        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA field that does not belong to the kind is refused: whoever names a space next to `workspace`\nmust not get a token for everything.",
         "oneOf": [
           {
             "description": "This space only, without its restricted pages. The token ends with the space.",
@@ -16056,7 +16128,7 @@
             "type": "object"
           },
           {
-            "description": "Everything that its owner can reach.",
+            "description": "Everything that its owner can reach. The scope alone says what the token may do there.",
             "properties": {
               "kind": {
                 "enum": [
@@ -16065,11 +16137,11 @@
                 "type": "string"
               },
               "mcp": {
-                "$ref": "#/components/schemas/McpWrites"
+                "$ref": "#/components/schemas/McpWrites",
+                "description": "Says nothing any more, and will go: leave it out. An answer has `allowed` here, for older programs."
               }
             },
             "required": [
-              "mcp",
               "kind"
             ],
             "type": "object"
@@ -27872,7 +27944,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is\n`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.",
+        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is\n`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\nIf other people read it afterwards, the answer says who has come and who has gone (`readers`).",
         "operationId": "move_page",
         "parameters": [
           {
@@ -27925,7 +27997,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/MovedPage"
                 }
               }
             },
@@ -28895,7 +28967,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
       "post": {
-        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.",
+        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\nIf other people read it afterwards, the answer says who has come and who has gone (`readers`).",
         "operationId": "restore_page",
         "parameters": [
           {
@@ -28948,7 +29020,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/MovedPage"
                 }
               }
             },
