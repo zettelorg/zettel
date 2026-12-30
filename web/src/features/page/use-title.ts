@@ -100,9 +100,9 @@ interface Sender {
 function sender({ client, workspace, page, person, watch }: Sender): TitleSessionOptions["send"] {
   const path = { workspace_id: workspace, page_id: page };
   const took = (answer: Page, tree: PageAnswer) => {
-    tree.landed(answer.node);
+    tree.landed(answer);
     client.setQueryData(keys.page(workspace, page), answer);
-    return answer.node.title;
+    return answer.title;
   };
   /** What the page is called now, when the server refused a title for another one. */
   const theirs = async (signal: AbortSignal) => {

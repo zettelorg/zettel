@@ -24,7 +24,7 @@ const heading = (name: string) => screen.findByRole("heading", { level: 1, name 
 describe("the head of a page", () => {
   it("shows title and icon from the tree before the page's own answer is there", async () => {
     const answer = deferred();
-    const rocket: Page = { ...plan, node: { ...plan.node, icon: "🚀" } };
+    const rocket: Page = { ...plan, icon: "🚀" };
     const served = serve({ pages: [roadmap, rocket] });
     served.api.mock({
       [`GET ${P}`]: async () => {
@@ -32,7 +32,7 @@ describe("the head of a page", () => {
         return rocket;
       },
     });
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     expect(await titleField()).toHaveValue("Plan");
     expect(await heading("Plan")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Change icon, 🚀" })).toBeInTheDocument();
@@ -43,17 +43,17 @@ describe("the head of a page", () => {
 
   it("tells of the visit once for each time the page is opened, whatever is asked again", async () => {
     const served = serve();
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     await titleField();
     await waitFor(() => expect(served.api.calls(`PUT ${P}/visit`)).toHaveLength(1));
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
-    served.say({ type: "pages_changed", page_ids: [roadmap.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
+    served.say({ type: "pages_changed", page_ids: [roadmap.id] });
     await waitFor(() => expect(served.api.calls(`PUT ${P}/visit`)).toHaveLength(1));
   });
 
   it("shows no toast when the visit could not be told", async () => {
     const served = serve({ more: { [`PUT ${P}/visit`]: () => apiFailure("unavailable") } });
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     await titleField();
     await waitFor(() => expect(served.api.calls(`PUT ${P}/visit`)).toHaveLength(1));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -61,8 +61,8 @@ describe("the head of a page", () => {
   });
 
   it("calls a page without a title Untitled, in the field and in the window", async () => {
-    const untitled: Page = { ...plan, node: { ...plan.node, title: "" } };
-    await open(addressOf(plan.node), serve({ pages: [roadmap, untitled] }));
+    const untitled: Page = { ...plan, title: "" };
+    await open(addressOf(plan), serve({ pages: [roadmap, untitled] }));
     const field = await titleField();
     expect(field).toHaveValue("");
     expect(field).toHaveAttribute("placeholder", "Untitled");
@@ -71,8 +71,8 @@ describe("the head of a page", () => {
   });
 
   it("gives somebody who may only read the title as text, and says what they may do", async () => {
-    const readable: Page = { ...plan, node: { ...plan.node, level: "view" } };
-    await open(addressOf(plan.node), serve({ pages: [roadmap, readable] }));
+    const readable: Page = { ...plan, level: "view" };
+    await open(addressOf(plan), serve({ pages: [roadmap, readable] }));
     expect(await heading("Plan")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
     expect(screen.getByText(/You can view/)).toBeInTheDocument();
@@ -80,17 +80,17 @@ describe("the head of a page", () => {
   });
 
   it("says when the page was last edited", async () => {
-    await open(addressOf(plan.node), serve());
+    await open(addressOf(plan), serve());
     await titleField();
     const edit = screen.getByText(/^Edited/);
-    expect(within(edit).getByRole("time")).toHaveAttribute("datetime", plan.node.updated_at);
+    expect(within(edit).getByRole("time")).toHaveAttribute("datetime", plan.updated_at);
   });
 });
 
 describe("typing a title", () => {
   it("sends it a moment after the last key, and the window and the sidebar follow", async () => {
     const served = editing();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, " B");
     expect(field).toHaveValue("Plan B");
@@ -103,7 +103,7 @@ describe("typing a title", () => {
 
   it.each(["{Enter}", "{Tab}"])("sends it at once on %s, without a line break", async (key) => {
     const served = editing();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, ` B${key}`);
     // It is on its way at once, which takes a few turns and never the wait for another key.
@@ -120,15 +120,15 @@ describe("typing a title", () => {
         const next = edited(served.now(plan), body);
         served.change(next);
         // The workspace's own connection is faster than the answer: the tree asks for the page.
-        served.say({ type: "pages_changed", page_ids: [next.node.id] });
+        served.say({ type: "pages_changed", page_ids: [next.id] });
         return next;
       },
       [`GET ${W}/pages`]: async () => {
         await asked.promise;
-        return [served.now(plan).node];
+        return [served.now(plan)];
       },
     });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, " B");
     // Once for the event, and once more for the answer, which may be older: the title is saved.
@@ -141,7 +141,7 @@ describe("typing a title", () => {
 
   it("sends nothing while an input method composes, and sends when it is done", async () => {
     const served = editing();
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     const field = await titleField();
     holdClock();
     fireEvent.compositionStart(field);
@@ -165,7 +165,7 @@ describe("typing a title", () => {
         return refuse ? apiFailure("forbidden") : edited(plan, body);
       },
     });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, " B{Enter}");
     expect(await screen.findByText(/This title was not saved/)).toBeInTheDocument();
@@ -192,7 +192,7 @@ describe("typing a title", () => {
         },
       },
     });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await user.type(await titleField(), " B{Enter}");
     expect(await screen.findByText(/We don't know if this title was saved/)).toBeInTheDocument();
     expect(screen.queryByText(/was not saved/)).not.toBeInTheDocument();
@@ -200,27 +200,27 @@ describe("typing a title", () => {
 });
 
 describe("a title somebody else changes", () => {
-  const renamedTo = (title: string): Page => ({ ...plan, node: { ...plan.node, title } });
+  const renamedTo = (title: string): Page => ({ ...plan, title });
 
   it("is shown at once while nothing was typed", async () => {
     const served = serve();
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     const field = await titleField();
     served.change(renamedTo("Roadmap 2027"));
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() => expect(field).toHaveValue("Roadmap 2027"));
     expect(document.title).toBe("Roadmap 2027 · Zettel");
   });
 
   it("does not replace what is being typed, and is named when the typed title replaces it", async () => {
     const served = editing();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     // Held in the field by a composition, so that nothing is sent meanwhile.
     fireEvent.compositionStart(field);
     await user.type(field, " B");
     served.change(renamedTo("Roadmap 2027"));
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     expect(await screen.findByRole("treeitem", { name: "Roadmap 2027" })).toBeInTheDocument();
     expect(field).toHaveValue("Plan B");
     fireEvent.compositionEnd(field);
@@ -234,10 +234,10 @@ describe("a title somebody else changes", () => {
 describe("a page that somebody makes read-only while it is open", () => {
   it("keeps the focus on the page, and tells a screen reader what changed", async () => {
     const served = serve();
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     (await titleField()).focus();
-    served.change({ ...plan, node: { ...plan.node, level: "view" } });
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.change({ ...plan, level: "view" });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument(),
     );
@@ -247,7 +247,7 @@ describe("a page that somebody makes read-only while it is open", () => {
     expect(screen.getByText("You can only read this page now.")).toHaveAttribute("role", "status");
     // And back: whoever may change it again hears that too.
     served.change(plan);
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     expect(await screen.findByText("You can change this page now.")).toBeInTheDocument();
   });
 });

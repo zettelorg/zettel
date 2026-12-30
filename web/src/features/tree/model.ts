@@ -1,3 +1,4 @@
+import { parentRefOf } from "@/api/place";
 import type { PageId, PageNode, ParentRef } from "@/api/types";
 
 /**
@@ -40,28 +41,19 @@ export function parentKey(parent: TreeParent): string {
  * Where the tree lists a page. A detached page, and one at the top of a space the reader cannot
  * open, are listed under what was shared with them: nothing says where they really are.
  */
-export function parentOf(node: PageNode): TreeParent {
-  switch (node.placement.at) {
-    case "child":
-      return { in: "page", page_id: node.placement.parent_id };
-    case "root":
-      return node.space_id === null ? { in: "shared" } : { in: "space", space_id: node.space_id };
-    case "detached":
-      return { in: "shared" };
-  }
-}
+export const parentOf = (node: PageNode): TreeParent => parentRefOf(node) ?? { in: "shared" };
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Siblings in the server's order: positions compare as text, code unit by code unit, which for
- * their ASCII is byte by byte. A page without a position has no place among them and comes last.
+ * Siblings in the server's order: sort keys compare as text, code unit by code unit, which for
+ * their ASCII is byte by byte. A page without one has no place among them and comes last.
  */
 function byPosition(a: PageNode, b: PageNode): number {
-  if (a.position === null || b.position === null) {
-    return Number(a.position === null) - Number(b.position === null) || byText(a.id, b.id);
+  if (a.sort_key === null || b.sort_key === null) {
+    return Number(a.sort_key === null) - Number(b.sort_key === null) || byText(a.id, b.id);
   }
-  return byText(a.position, b.position) || byText(a.id, b.id);
+  return byText(a.sort_key, b.sort_key) || byText(a.id, b.id);
 }
 
 const titles = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -78,8 +70,8 @@ function pathTo(byId: ReadonlyMap<PageId, PageNode>, id: PageId): PageNode[] {
   const path: PageNode[] = [];
   const seen = new Set<PageId>([id]);
   let node = byId.get(id);
-  while (node?.placement.at === "child") {
-    const parent = byId.get(node.placement.parent_id);
+  while (node !== undefined && node.parent_page_id !== null) {
+    const parent = byId.get(node.parent_page_id);
     if (parent === undefined || seen.has(parent.id)) break;
     seen.add(parent.id);
     path.unshift(parent);
@@ -98,9 +90,9 @@ const none: readonly PageNode[] = [];
 export function subtreesOf(tree: Tree, pages: readonly PageId[]): PageId[] {
   const below = new Map<PageId, PageId[]>();
   for (const node of tree.byId.values()) {
-    if (node.placement.at !== "child") continue;
-    const siblings = below.get(node.placement.parent_id);
-    if (siblings === undefined) below.set(node.placement.parent_id, [node.id]);
+    if (node.parent_page_id === null) continue;
+    const siblings = below.get(node.parent_page_id);
+    if (siblings === undefined) below.set(node.parent_page_id, [node.id]);
     else siblings.push(node.id);
   }
   const ids = new Set(pages);
@@ -236,7 +228,7 @@ export function patchTree(
 
 /**
  * The tree with these lists of siblings in place of its own, for showing a change the server has
- * not answered yet: the order is the one given, whatever the positions say.
+ * not answered yet: the order is the one given, whatever the sort keys say.
  */
 export function withLists(
   tree: Tree,

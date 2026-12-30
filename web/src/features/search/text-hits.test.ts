@@ -39,7 +39,7 @@ function setUp() {
     waiting.get(text)?.(response);
     return vi.advanceTimersByTimeAsync(0);
   };
-  const titles = () => hits.state().answer?.hits.map(({ page }) => page.title);
+  const titles = () => hits.state().answer?.hits.map(({ title }) => title);
   return { api, client, hits, changes, sent, texts, answer, titles };
 }
 const rest = () => vi.advanceTimersByTimeAsync(ASK_AFTER_MS);

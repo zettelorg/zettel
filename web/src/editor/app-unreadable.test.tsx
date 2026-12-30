@@ -61,7 +61,7 @@ describe("a page whose text cannot be read on the server", () => {
   it("is opened anew through the editor's door once it can be read, without loading the window", async () => {
     const app = await damaged({ typed: false });
     await screen.findByRole("region", LAST);
-    expect(reopenBody(workspace_id, plan.node.id)).toBe(true);
+    expect(reopenBody(workspace_id, plan.id)).toBe(true);
     await settle(app);
     await waitFor(() => expect(saveState()).toBe("Saved"));
     expect(await pageText()).toHaveAttribute("contenteditable", "true");
@@ -72,7 +72,7 @@ describe("a page whose text cannot be read on the server", () => {
   it("is left as it is while it holds words that were not saved and not put away", async () => {
     const app = await damaged({ typed: true });
     await screen.findByRole("region", LAST);
-    expect(reopenBody(workspace_id, plan.node.id)).toBe(false);
+    expect(reopenBody(workspace_id, plan.id)).toBe(false);
     await settle(app);
     expect(await pageText()).toHaveTextContent("first minesecond");
     expect(app.server.sockets).toHaveLength(1);
@@ -87,12 +87,12 @@ describe("a page whose text cannot be read on the server", () => {
       return event.defaultPrevented;
     };
     expect(leaving()).toBe(true);
-    act(() => putAwayUnsent(plan.node.id));
+    act(() => putAwayUnsent(plan.id));
     expect(leaving()).toBe(false);
     expect(
       screen.queryByRole("region", { name: "Text that was not saved" }),
     ).not.toBeInTheDocument();
-    expect(reopenBody(workspace_id, plan.node.id)).toBe(true);
+    expect(reopenBody(workspace_id, plan.id)).toBe(true);
     // The server had taken the words before it stopped the page. It stores them now.
     app.server.save();
     await settle(app);
@@ -108,7 +108,7 @@ describe("a page whose text cannot be read on the server", () => {
     await typeAt(0, 5, " mine");
     await settle(app);
     const offer = await screen.findByRole("region", { name: "Text that was not saved" });
-    act(() => putAwayUnsent(plan.node.id));
+    act(() => putAwayUnsent(plan.id));
     expect(offer).toBeInTheDocument();
     expect(within(offer).getByRole("textbox")).toHaveValue(" mine");
   });
@@ -117,7 +117,7 @@ describe("a page whose text cannot be read on the server", () => {
     const app = await openApp();
     await pageText();
     await settle(app);
-    expect(reopenBody(workspace_id, plan.node.id)).toBe(false);
+    expect(reopenBody(workspace_id, plan.id)).toBe(false);
     expect(app.server.sockets).toHaveLength(1);
   });
 });

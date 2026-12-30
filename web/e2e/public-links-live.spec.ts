@@ -210,7 +210,7 @@ test("4. the question before a restore names the page whose link shows the old p
 }) => {
   await signIn(page, ana);
   const trashed = await call(page, `POST ${P}/trash`, { path: await path(page, known.budget) });
-  expect(trashed.status).toBe(204);
+  expect(trashed.status).toBe(200);
   await page.goto("/w/family/trash");
   await page.getByRole("button", { name: "Restore Budget" }).click();
   const question = page.getByRole("alertdialog", { name: "Make “Budget” public?" });

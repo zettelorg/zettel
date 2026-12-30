@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
+import { atTop } from "@/test/pages";
 
 import { buildTree, parentKey } from "./model";
 import { flatten, type Row } from "./rows";
@@ -33,8 +34,8 @@ describe("flatten", () => {
     aChild(2, 1),
     aChild(3, 2),
     aNode(4),
-    aNode(5, { space_id: mine.id }),
-    aChild(6, 5, { space_id: mine.id }),
+    aNode(5, atTop(mine.id)),
+    aChild(6, 5, { in_space_id: mine.id }),
     aDetached(7, { title: "From Ben" }),
   ]);
 
@@ -101,11 +102,7 @@ describe("flatten", () => {
   });
 
   it("leaves out the heading without a team space, and the section without shared pages", () => {
-    const own = flatten(
-      buildTree([aNode(5, { space_id: mine.id })]),
-      { spaces: [mine], me },
-      new Set(),
-    );
+    const own = flatten(buildTree([aNode(5, atTop(mine.id))]), { spaces: [mine], me }, new Set());
     expect(drawn(own)).toEqual(["Private v", "Page 5"]);
   });
 
@@ -118,7 +115,7 @@ describe("flatten", () => {
 
   it("orders team spaces by position, and names another person's private space", () => {
     const other = aSpace(3, { name: "Ben", kind: { kind: "private", owner: testId("UserId", 2) } });
-    const first = aSpace(4, { name: "Atlas", position: aSpace(0).position });
+    const first = aSpace(4, { name: "Atlas", sort_key: aSpace(0).sort_key });
     const rows = flatten(buildTree([]), { spaces: [other, mine, team, first], me }, new Set());
     expect(drawn(rows)).toEqual(["# Spaces", "Atlas", "Engineering", "Private", "Ben"]);
   });

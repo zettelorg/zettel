@@ -44,7 +44,7 @@ async function makePages(page: Page): Promise<Map<string, string>> {
       body: { space_id, title },
     });
     expect(status).toBe(201);
-    made.set(title, read(body, "node", "id"));
+    made.set(title, read(body, "id"));
   }
   return made;
 }

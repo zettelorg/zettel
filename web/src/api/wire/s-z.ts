@@ -89,6 +89,7 @@ export type { TrashCursor } from "../generated/TrashCursor";
 export type { TrashPages } from "../generated/TrashPages";
 export type { TrashPart } from "../generated/TrashPart";
 export type { TrashedPage } from "../generated/TrashedPage";
+export type { TrashedPages } from "../generated/TrashedPages";
 export type { TreeCursor } from "../generated/TreeCursor";
 export type { TreeDepth } from "../generated/TreeDepth";
 export type { TreeItem } from "../generated/TreeItem";

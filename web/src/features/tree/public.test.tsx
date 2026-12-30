@@ -5,6 +5,7 @@ import type { PagePublicLinks } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { atTop } from "@/test/pages";
 import { aPublicLink } from "@/test/sharing";
 
 import { drag } from "./drag-testing";
@@ -27,7 +28,7 @@ const family = [
   aNode(1, { title: "Plan", is_public: true }),
   aChild(2, 1, { title: "Budget", is_public: true }),
   aNode(4, { title: "Notes" }),
-  aNode(5, { title: "Diary", space_id: mine.id }),
+  aNode(5, { title: "Diary", ...atTop(mine.id) }),
 ];
 
 /** A server that moves Notes below Plan only once the person has said yes to what it asks. */

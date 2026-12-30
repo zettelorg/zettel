@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { pageInTrash } from "@/test/pages";
 import { settle } from "@/test/rest";
 
 import { aChild, aNode } from "./testing";
@@ -263,7 +264,7 @@ describe("changing pages from the tree", () => {
   });
 
   it("has a menu on every page: by the right mouse button, and by the button on the row", async () => {
-    const reply = held<null>();
+    const reply = held<Page>();
     const { user, api } = await openTree({
       pages: family,
       more: { [`POST ${P}/{page_id}/trash`]: () => reply.promise },
@@ -277,7 +278,7 @@ describe("changing pages from the tree", () => {
     await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/trash`)).toHaveLength(1));
     // Still there, and marked, until the server has moved it.
     expect(row("Notes")).toHaveAttribute("aria-busy", "true");
-    reply.release(null);
+    reply.release(pageInTrash(page(4)));
     await waitFor(() =>
       expect(screen.queryByRole("treeitem", { name: "Notes" })).not.toBeInTheDocument(),
     );

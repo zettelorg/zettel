@@ -26,7 +26,7 @@ function serveLost(renamedTo: string | null) {
 describe("a title that was saved, and whose answer got lost", () => {
   it("is saved when it is the title still", async () => {
     const { served, sent } = serveLost(null);
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await user.type(await titleField(), " B{Enter}");
     await waitFor(() => expect(served.api.calls(`GET ${P}`).length).toBeGreaterThan(1));
     expect(await titleField()).toHaveValue("Plan B");
@@ -36,12 +36,12 @@ describe("a title that was saved, and whose answer got lost", () => {
 
   it("is not sent over the one that somebody has given the page since", async () => {
     const { served, sent } = serveLost("Ben's better title");
-    const { user, findByRole } = await open(addressOf(plan.node), served);
+    const { user, findByRole } = await open(addressOf(plan), served);
     await user.type(await titleField(), " B{Enter}");
     // As for a title that came too late: both are there, and the person says which.
     expect(await findByRole("button", { name: "Use theirs" })).toBeInTheDocument();
     await user.click(document.body);
-    expect(served.now(plan).node.title).toBe("Ben's better title");
+    expect(served.now(plan).title).toBe("Ben's better title");
     expect(sent).toEqual(["Plan B"]);
     expect(document.body).not.toHaveTextContent("Your title replaced another one");
   });

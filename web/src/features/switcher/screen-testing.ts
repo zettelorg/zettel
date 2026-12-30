@@ -3,7 +3,7 @@ import { expect } from "vitest";
 
 import type { PageNode, RecentPage } from "@/api/types";
 import { daysFromNow, testId } from "@/test/ids";
-import { aChild, aDetached, aNode, whereIs } from "@/test/pages";
+import { aChild, aDetached, aNode, atTop, whereIs } from "@/test/pages";
 import { openApp, W, type Opening } from "@/test/workspace";
 
 /** What the tests of the switcher on screen share: a few pages, and the switcher opened. */
@@ -11,7 +11,7 @@ import { openApp, W, type Opening } from "@/test/workspace";
 export const architecture = aNode(1, { title: "Architecture" });
 export const acks = aChild(2, 1, { title: "Save acknowledgements" });
 export const backup = aNode(3, { title: "Backup and restore", icon: "🌱" });
-export const packing = aNode(4, { title: "Packing list", space_id: testId("SpaceId", 2) });
+export const packing = aNode(4, { title: "Packing list", ...atTop(testId("SpaceId", 2)) });
 export const shared = aDetached(5, { title: "Shared plan" });
 export const pages = [architecture, acks, backup, packing, shared];
 
@@ -46,7 +46,7 @@ export const group = (name: string) => screen.getByRole("group", { name });
 
 export function pageOf(node: PageNode) {
   return {
-    node,
+    ...node,
     state: { state: "live" } as const,
     created_by: null,
     created_at: node.updated_at,

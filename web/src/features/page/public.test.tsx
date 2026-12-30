@@ -9,7 +9,7 @@ import { addressOf, open, P, plan, roadmap, serve, titleField, W } from "./testi
 
 const shown = (page: Page, is_public: boolean): Page => ({
   ...page,
-  node: { ...page.node, is_public },
+  is_public,
 });
 
 // A server that keeps no address: the one it hands out is shown once, and its dialog holds on.
@@ -38,7 +38,7 @@ function linking() {
     },
   });
   const told = () =>
-    setTimeout(() => served.say({ type: "pages_changed", page_ids: [plan.node.id] }), 0);
+    setTimeout(() => served.say({ type: "pages_changed", page_ids: [plan.id] }), 0);
   served.api.mock({
     [`POST ${P}/public-links`]: () => {
       now = { ...now, links: [link] };
@@ -58,7 +58,7 @@ function linking() {
 
 /** Opens "Plan" and its share dialog, makes a public link, and answers with both dialogs. */
 async function makeLink(served: ReturnType<typeof linking>) {
-  const app = await open(addressOf(plan.node), served);
+  const app = await open(addressOf(plan), served);
   await titleField();
   await app.user.click(screen.getByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
@@ -80,14 +80,14 @@ const mark = () => within(topbar()).queryByText("Public");
 describe("the mark of a public page in its top bar", () => {
   it("is there for a page that a link shows, and for no other", async () => {
     const served = serve({ pages: [roadmap, shown(plan, true)] });
-    const { router } = await open(addressOf(plan.node), served);
+    const { router } = await open(addressOf(plan), served);
     await titleField();
     expect(mark()).toBeInTheDocument();
     expect(mark()?.closest("[title]")).toHaveAttribute(
       "title",
       "Anybody with the link can read this page, without an account",
     );
-    await router.navigate({ to: addressOf(roadmap.node) });
+    await router.navigate({ to: addressOf(roadmap) });
     await screen.findByRole("heading", { level: 1, name: "Roadmap" });
     expect(mark()).not.toBeInTheDocument();
   });
@@ -95,7 +95,7 @@ describe("the mark of a public page in its top bar", () => {
   it("is a word at every width for somebody without a Share button, and beside that button only where there is room", async () => {
     const guest = { workspaces: [aWorkspace({ role: "guest" })] };
     const first = await open(
-      addressOf(plan.node),
+      addressOf(plan),
       serve({ pages: [roadmap, shown(plan, true)], me: guest }),
     );
     await titleField();
@@ -105,7 +105,7 @@ describe("the mark of a public page in its top bar", () => {
     expect(mark()?.closest("[title]")?.className).not.toMatch(/sr-only/);
     first.unmount();
 
-    await open(addressOf(plan.node), serve({ pages: [roadmap, shown(plan, true)] }));
+    await open(addressOf(plan), serve({ pages: [roadmap, shown(plan, true)] }));
     await titleField();
     // The button carries the globe on a narrow screen, and its dialog says the rest.
     expect(screen.getByRole("button", { name: /^Share/ })).toBeInTheDocument();
@@ -116,18 +116,18 @@ describe("the mark of a public page in its top bar", () => {
 
   it("comes and goes for somebody who has the page open when the workspace says that it changed, in the bar and in the tree together", async () => {
     const served = serve();
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     await titleField();
     expect(mark()).not.toBeInTheDocument();
     // Somebody else made a link, and the server tells whoever can open the page.
     served.change(shown(plan, true));
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() => expect(mark()).toBeInTheDocument());
     // The bar reads the row of the tree: one cannot say it without the other.
     expect(inTree()).toHaveAccessibleDescription("Public");
 
     served.change(shown(plan, false));
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() => expect(mark()).not.toBeInTheDocument());
     expect(inTree()).not.toHaveAccessibleDescription();
   });
@@ -164,13 +164,13 @@ describe("the dialog with the address of a new public link", () => {
     // Somebody gives the page another title while the address of the link is shown. A moment
     // later the address of the page follows it, which the app does by itself.
     const now = served.now(plan);
-    served.change({ ...now, node: { ...now.node, title: "Plan B" } });
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.change({ ...now, title: "Plan B" });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(
       () => {
         // Nobody left and nobody asked to close it: it does not ask whether to give the link up.
         expect(asking(address)).not.toBeInTheDocument();
-        expect(router.state.location.pathname).toBe(addressOf(plan.node, "plan-b"));
+        expect(router.state.location.pathname).toBe(addressOf(plan, "plan-b"));
       },
       { timeout: 3000 },
     );

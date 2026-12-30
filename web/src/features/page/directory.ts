@@ -87,7 +87,7 @@ export function usePageDirectory(page: PageId): PageDirectory {
           path: { workspace_id: workspace },
           body: { parent_page_id: page, title: "" },
         });
-        return made.node.id;
+        return made.id;
       },
     };
   }, [page, workspace, slug, router]);

@@ -250,7 +250,7 @@ describe("changing a space", () => {
     const { api } = serveSpaces("owner", [general, designSpace, ops], {
       [`PATCH ${S}`]: async () => {
         await answer.promise;
-        return { ...designSpace, position: positions[0] };
+        return { ...designSpace, sort_key: positions[0] };
       },
     });
     renderApp(path);

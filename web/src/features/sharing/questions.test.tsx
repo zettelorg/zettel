@@ -25,6 +25,7 @@ import {
   serveSharing,
   W,
 } from "./testing";
+import { atTop } from "@/test/pages";
 
 async function open(user = userEvent.setup()) {
   const view = renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);
@@ -280,7 +281,7 @@ describe("what the dialog says about the reader", () => {
 
   it("calls a page without a title that, in the dialog and in its questions", async () => {
     serveSharing(restricted, {
-      [`GET ${P}`]: () => aPage({ title: "", placement: { at: "root" } }),
+      [`GET ${P}`]: () => aPage({ title: "", ...atTop() }),
       [`GET ${W}/spaces`]: () => [aSpace()],
     });
     const user = userEvent.setup();

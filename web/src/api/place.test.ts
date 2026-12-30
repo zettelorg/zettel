@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
 
-import { sayPlace, sayRestore, type PagePlace, type RestoreTo } from "./place";
+import {
+  parentRefOf,
+  placeIn,
+  sayPlace,
+  sayRestore,
+  type PagePlace,
+  type RestoreTo,
+} from "./place";
 
 const page = testId("PageId", 1);
 const other = testId("PageId", 2);
@@ -32,6 +39,21 @@ describe("a place in the words of a request", () => {
     ],
   ])("%j", (place, said) => {
     expect(sayPlace(place)).toEqual(said);
+  });
+});
+
+describe("a place in the words of an answer", () => {
+  it("leads back to what the page is in, and says the space of a page that is in another one", () => {
+    const above = { in_space_id: space };
+    expect(parentRefOf(placeIn(inPage, above))).toEqual(inPage);
+    expect(parentRefOf(placeIn(inSpace, undefined))).toEqual(inSpace);
+    expect(placeIn(inPage, above)).toMatchObject({ space_id: null, in_space_id: space });
+    expect(placeIn(inSpace, undefined)).toMatchObject({ space_id: space, in_space_id: space });
+  });
+
+  it.each([true, false])("names nothing that its reader cannot open, detached: %s", (detached) => {
+    const hidden = { parent_page_id: null, space_id: null, in_space_id: null, detached };
+    expect(parentRefOf(hidden)).toBeNull();
   });
 });
 

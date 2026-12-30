@@ -40,12 +40,12 @@ describe("a title that is saved while the workspace's connection is down", () =>
 
   it("is known all the same: in the sidebar at once, and in the field of whoever comes back", async () => {
     const served = silent();
-    const { user, router } = await open(addressOf(plan.node), served);
+    const { user, router } = await open(addressOf(plan), served);
     await user.type(await titleField(), " new{Enter}");
     expect(await screen.findByRole("treeitem", { name: "Plan new" })).toBeInTheDocument();
 
     await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
-    await router.navigate({ href: addressOf(plan.node) });
+    await router.navigate({ href: addressOf(plan) });
     const again = await titleField();
     expect(again).toHaveValue("Plan new");
     await user.type(again, "!{Enter}");
@@ -55,14 +55,14 @@ describe("a title that is saved while the workspace's connection is down", () =>
       title: "Plan new!",
       expected_titles: ["Plan new"],
     });
-    expect(served.now(plan).node.title).toBe("Plan new!");
+    expect(served.now(plan).title).toBe("Plan new!");
   });
 });
 
 describe("a title when the person is gone from this tab", () => {
   it("is not sent once the browser is somebody else's, whatever happens to the window", async () => {
     const served = editing();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     holdClock();
     const field = await typeHeld(user, " B");
     // Somebody else signs in in another tab: the browser is theirs from that moment, and so is
@@ -89,7 +89,7 @@ describe("a title when the person is gone from this tab", () => {
     ["was cleared under the open tab", () => window.localStorage.clear()],
   ])("is saved as ever when the note of whose the browser is %s", async (_how, lose) => {
     const served = editing();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     lose();
     await user.type(field, " B{Enter}");
@@ -99,7 +99,7 @@ describe("a title when the person is gone from this tab", () => {
 
   it("is not sent between her sign-out and the next sign-in, when the note is gone and so are her titles", async () => {
     const served = editing();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     holdClock();
     const field = await typeHeld(user, " B");
     // Signing out erases what the tab keeps of her, the note included. Nobody has signed in yet.
@@ -115,7 +115,7 @@ describe("a title when the person is gone from this tab", () => {
 
   it("is not sent once the tab has erased its person, and nothing is said about it", async () => {
     const served = editing();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     holdClock();
     const field = await typeHeld(user, " B");
     await act(() => runErasers());
@@ -133,14 +133,14 @@ describe("a title the server refuses because somebody else's stands there", () =
   function renamedUnseen() {
     const served = serve();
     const sent: ChangePage[] = [];
-    served.change({ ...plan, node: { ...plan.node, title: "Agenda" } });
+    served.change({ ...plan, title: "Agenda" });
     served.api.mock({
-      [`GET ${W}/tree`]: () => ({ pages: [roadmap.node, plan.node], next: null }),
+      [`GET ${W}/tree`]: () => ({ pages: [roadmap, plan], next: null }),
       [`PATCH ${P}`]: ({ body }) => {
         sent.push(body);
         const now = served.now(plan);
         const { expected_titles: known } = body;
-        if (known !== undefined && !known.includes(now.node.title)) {
+        if (known !== undefined && !known.includes(now.title)) {
           return apiFailure("title_changed", { message: "the page has another title by now" });
         }
         const next = edited(now, body);
@@ -153,7 +153,7 @@ describe("a title the server refuses because somebody else's stands there", () =
 
   it("stays in the field next to theirs, and replaces it only when the person says so", async () => {
     const served = renamedUnseen();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     expect(field).toHaveValue("Plan");
     await user.type(field, " B{Enter}");
@@ -162,7 +162,7 @@ describe("a title the server refuses because somebody else's stands there", () =
     );
     expect(served.sent).toEqual([{ title: "Plan B", expected_titles: ["Plan"] }]);
     expect(field).toHaveValue("Plan B");
-    expect(served.now(plan).node.title).toBe("Agenda");
+    expect(served.now(plan).title).toBe("Agenda");
     // What is there now is known everywhere, although no event told of it.
     expect(await screen.findByRole("treeitem", { name: "Agenda" })).toBeInTheDocument();
 
@@ -170,7 +170,7 @@ describe("a title the server refuses because somebody else's stands there", () =
     screen.getByRole("button", { name: "Use mine" }).focus();
     await user.keyboard("{Enter}");
     expect(field).toHaveFocus();
-    await waitFor(() => expect(served.now(plan).node.title).toBe("Plan B"));
+    await waitFor(() => expect(served.now(plan).title).toBe("Plan B"));
     expect(served.sent[1]).toEqual({ title: "Plan B", expected_titles: ["Agenda"] });
     await waitFor(() =>
       expect(screen.queryByText(/Somebody else gave this page/)).not.toBeInTheDocument(),
@@ -179,7 +179,7 @@ describe("a title the server refuses because somebody else's stands there", () =
 
   it("gives way to theirs when the person says so", async () => {
     const served = renamedUnseen();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, " B{Enter}");
     (await screen.findByRole("button", { name: "Use theirs" })).focus();

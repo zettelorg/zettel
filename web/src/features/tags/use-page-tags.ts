@@ -5,7 +5,7 @@ import { parseId } from "@/api/boundary";
 import { ApiError } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { PageId, Tag, TagId, WorkspaceId } from "@/api/types";
+import type { PageId, Tag, TagId, TagsOfPage, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals, useChange, type Added } from "@/features/changes";
 import { randomUuid } from "@/lib/random-uuid";
@@ -177,7 +177,7 @@ export function usePageTags(
     },
   });
 
-  const removing = useChange<Removing, null>({
+  const removing = useChange<Removing, TagsOfPage>({
     scope,
     row: ({ tag }) => `remove ${tag.name}`,
     notDone: ({ tag }) => `“${tag.name}” was not removed.`,

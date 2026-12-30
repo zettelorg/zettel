@@ -96,14 +96,14 @@ function upFrom(id: PageId, nodeOf: NodeOf): PageId[] {
   while (next !== null && !path.includes(next)) {
     path.push(next);
     const node: PageNode | undefined = nodeOf(next);
-    next = node?.placement.at === "child" ? node.placement.parent_id : null;
+    next = node?.parent_page_id ?? null;
   }
   return path;
 }
 
 /** Whether a page is a row: a page below a database, which `kindOf` knows if it is in the tree. */
 function isRow(page: PageNode, kindOf: (id: PageId) => PageNode["kind"] | undefined): boolean {
-  return page.placement.at === "child" && kindOf(page.placement.parent_id) === "database";
+  return page.parent_page_id !== null && kindOf(page.parent_page_id) === "database";
 }
 
 /** Whether `id` is a row in `tree`. */

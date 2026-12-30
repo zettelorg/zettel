@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testSlug, testTime } from "@/test/ids";
-import { aNode } from "@/test/pages";
+import { aNode, pagesInTrash } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
 import { aPage } from "@/test/workspace";
@@ -67,7 +67,20 @@ describe("a change that the server has made before", () => {
       path,
       body: { subpages: "all" },
     });
-    expect(await copy).toEqual({ page, skipped_restricted: 2 });
+    expect(await copy).toEqual({ ...page, skipped_restricted: 2 });
+  });
+
+  it("reads which of the pages are in the trash by themselves, and which went along", async () => {
+    const [alone, along] = [testId("PageId", 1), testId("PageId", 2)];
+    const { pages } = pagesInTrash({ page_ids: [testId("PageId", 9), alone] });
+    mockApi({
+      [`POST ${W}/trash`]: () => apiFailure("already_done"),
+      [`GET ${W}/trash`]: () => ({ pages, next: null }),
+    });
+    const sent = { path: { workspace_id }, body: { page_ids: [along, alone] } };
+    const told = await request(`POST ${W}/trash`, sent);
+    expect(told.pages.map(({ id }) => id)).toEqual([alone]);
+    expect(told.went_along).toEqual([along]);
   });
 
   it("finds the preview of a link in the parts of a list", async () => {
@@ -105,7 +118,7 @@ describe("a change that the server has made before", () => {
       }).catch((error: unknown) => errorCode(error));
     expect(await send("Soup", ["Plan"])).toBe("title_changed");
     // The server trims it.
-    expect(await send(` ${page.node.title} `, ["Plan"])).toEqual(page);
+    expect(await send(` ${page.title} `, ["Plan"])).toEqual(page);
     // The last title wins, and is there now.
     expect(await send("Soup")).toEqual(page);
   });

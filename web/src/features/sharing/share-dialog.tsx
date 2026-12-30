@@ -167,7 +167,7 @@ function Sharing({ page, named, sharing, state }: SharingProps) {
         page={page}
         named={named}
         mayChange={mayChange}
-        isPublic={current && state.page.data?.node.is_public === true}
+        isPublic={current && state.page.data?.is_public === true}
         onShow={setSecret}
       />
       {guest !== null && (
@@ -211,7 +211,7 @@ export interface ShareDialogProps {
  */
 export function ShareDialog({ page, onClose }: ShareDialogProps) {
   const state = usePageSharing(page);
-  const title = state.page.data?.node.title;
+  const title = state.page.data?.title;
   const named =
     title === undefined ? "this page" : title === "" ? "this untitled page" : `“${title}”`;
   return (

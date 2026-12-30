@@ -45,21 +45,21 @@ export function hintsOf({ reason, certainty, coverage }: SearchHit): string[] {
  * open is three dots: they are told that something is there, and not what.
  */
 export function HitRow({ hit }: { hit: SearchHit }) {
-  const { page, title, name, path, snippet } = hit;
+  const { title, title_parts, found_as, path, snippet } = hit;
   const hints = hintsOf(hit);
   return (
     <>
-      <PageGlyph icon={page.icon} />
+      <PageGlyph icon={hit.icon} />
       <span dir="auto" className="min-w-0 truncate text-left font-medium">
-        {page.title === "" ? (
+        {title === "" ? (
           <span className="text-ink-faint">{UNTITLED}</span>
         ) : (
-          <TextParts parts={title} />
+          <TextParts parts={title_parts} />
         )}
-        {name !== null && (
+        {found_as !== null && (
           <span className="font-normal text-ink-muted">
             {" "}
-            also <TextParts parts={name} />
+            also <TextParts parts={found_as} />
           </span>
         )}
       </span>

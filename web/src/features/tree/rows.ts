@@ -102,7 +102,7 @@ const sharedGroup: Group = {
 function groupsOf(tree: Tree, { spaces, me }: Sections): Group[] {
   const team = spaces
     .filter((space) => space.kind.kind === "team")
-    .sort((a, b) => byText(a.position, b.position) || byText(a.id, b.id));
+    .sort((a, b) => byText(a.sort_key, b.sort_key) || byText(a.id, b.id));
   const kept = spaces.filter((space) => space.kind.kind === "private");
   const own = kept.filter((space) => isOwnSpace(space, me));
   const others = kept.filter((space) => !isOwnSpace(space, me));

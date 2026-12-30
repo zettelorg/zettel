@@ -10,6 +10,7 @@ import { treeActions, type MoveInput, type MoveQuestion, type TreeActions } from
 import { TreeStore } from "./store";
 import { aNode, aPart, manualSource } from "./testing";
 import { aPage, P, W } from "./view-testing";
+import { inPage, pagesInTrash } from "@/test/pages";
 
 const workspace = testId("WorkspaceId", 1);
 const page = (n: number) => testId("PageId", n);
@@ -68,8 +69,7 @@ describe("several pages that are moved together", () => {
 
   it("stand in the order they had, also when one of them had to wait for a yes", async () => {
     await start(4);
-    const landed = (id: PageId) =>
-      aPage({ ...aNode(9), id, placement: { at: "child", parent_id: page(1) } });
+    const landed = (id: PageId) => aPage({ ...aNode(9), id, ...inPage(page(1)) });
     const api = mockApi({
       [`POST ${P}/{page_id}/move`]: ({ path, body }) =>
         path.page_id === page(3) && body.access_change === "ask"
@@ -116,7 +116,7 @@ describe("several pages that go to the trash together", () => {
     await expect(actions.trashAll.mutateAsync([page(1), page(2)])).rejects.toThrow();
     expect(left()).toBe(3);
     expect(refused).toHaveBeenCalledOnce();
-    api.mock({ [`POST ${W}/trash`]: () => null });
+    api.mock({ [`POST ${W}/trash`]: ({ body }) => pagesInTrash(body) });
     await actions.trashAll.mutateAsync([page(1), page(2)]);
     expect(left()).toBe(1);
     expect(api.calls(`POST ${W}/trash`)).toHaveLength(2);
@@ -125,7 +125,7 @@ describe("several pages that go to the trash together", () => {
   it("go in as many requests as the server needs for them", async () => {
     const count = limits.several_pages + 1;
     await start(count);
-    const api = mockApi({ [`POST ${W}/trash`]: () => null });
+    const api = mockApi({ [`POST ${W}/trash`]: ({ body }) => pagesInTrash(body) });
     const all = Array.from({ length: count }, (_, at) => page(at + 1));
     await actions.trashAll.mutateAsync(all);
     expect(api.calls(`POST ${W}/trash`).map(({ body }) => body)).toEqual([

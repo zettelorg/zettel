@@ -71,7 +71,10 @@ describe("the tags of a page", () => {
     const server = tagServer();
     const answer = deferred();
     const { tags, user } = await openPlan(server, {
-      more: { [`PUT ${P}/tags/{tag_id}`]: () => answer.promise.then(() => null) },
+      more: {
+        [`PUT ${P}/tags/{tag_id}`]: ({ path }) =>
+          answer.promise.then(() => ({ id: path.page_id, tags: [] })),
+      },
     });
     await user.click(await field());
     await user.keyboard("idea{Enter}");

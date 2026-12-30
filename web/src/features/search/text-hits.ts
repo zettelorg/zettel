@@ -246,8 +246,8 @@ export class TextHits {
     try {
       const part = await this.#fetch(question, answer.next);
       if (turn !== this.#turn) return;
-      const had = new Set(answer.hits.map(({ page }) => page.id));
-      const hits = [...answer.hits, ...part.hits.filter(({ page }) => !had.has(page.id))];
+      const had = new Set(answer.hits.map(({ id }) => id));
+      const hits = [...answer.hits, ...part.hits.filter(({ id }) => !had.has(id))];
       const whole = { ...answer, hits, next: part.next, index: part.index };
       this.#set({ ...idle, status: "answered", answer: whole });
     } catch {
@@ -266,9 +266,9 @@ export class TextHits {
       queryKey: keys.search(this.#workspace),
     });
     for (const [, answer] of answers) {
-      for (const { page } of answer?.hits ?? []) pages.add(page.id);
+      for (const { id } of answer?.hits ?? []) pages.add(id);
     }
-    for (const { page } of this.#state.answer?.hits ?? []) pages.add(page.id);
+    for (const { id } of this.#state.answer?.hits ?? []) pages.add(id);
     return pages;
   }
 

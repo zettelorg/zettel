@@ -11,30 +11,31 @@ import { aPage, aSpace, positions } from "@/test/sharing";
 import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 import { INTENT_AFTER_MS } from "./page-intent";
+import { atTop } from "@/test/pages";
 
 const W = "/api/workspaces/{workspace_id}";
-const plan = aPage({ placement: { at: "root" }, position: positions[0] });
+const plan = aPage({ ...atTop(), sort_key: positions[0] });
 const budget = aPage({
   id: testId("PageId", 11),
   title: "Budget",
-  placement: { at: "root" },
-  position: positions[1],
+  ...atTop(),
+  sort_key: positions[1],
 });
 
 /** The home of Family with two pages in the tree, and a server that counts who asks for a page. */
 async function openHome() {
   const sockets = mockSockets();
-  const pages = new Map<PageNode["id"], Page>([plan, budget].map((page) => [page.node.id, page]));
+  const pages = new Map<PageNode["id"], Page>([plan, budget].map((page) => [page.id, page]));
   const asked: string[] = [];
   mockApi({
     "GET /api/session": () => signedIn(),
-    [`GET ${W}/tree`]: () => ({ pages: [plan.node, budget.node], next: null }),
+    [`GET ${W}/tree`]: () => ({ pages: [plan, budget], next: null }),
     [`GET ${W}/spaces`]: () => [aSpace()],
     [`GET ${W}/favorites`]: () => [],
     [`GET ${W}/recent`]: () => [],
     [`GET ${W}/pages/{page_id}`]: ({ path }) => {
       const page = pages.get(path.page_id) ?? plan;
-      asked.push(page.node.title);
+      asked.push(page.title);
       return page;
     },
     [`PUT ${W}/pages/{page_id}/visit`]: () => null,

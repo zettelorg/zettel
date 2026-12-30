@@ -18,12 +18,12 @@ export const designSpace = aSpace({
   id: testId("SpaceId", 2),
   name: "Design",
   icon: "🎨",
-  position: positions[1],
+  sort_key: positions[1],
 });
 export const ops = aSpace({
   id: testId("SpaceId", 3),
   name: "Ops",
-  position: positions[2],
+  sort_key: positions[2],
   level: "view",
 });
 export const mine = aSpace({

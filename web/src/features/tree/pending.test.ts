@@ -70,7 +70,7 @@ describe("applyPending", () => {
     const { tree, pending } = applyPending(base, [move(3, below(1), order)]);
     expect(titles(tree, inPage(1))).toEqual(expected);
     expect(titles(tree, inSpace(1))).toEqual(["Page 1", "Page 2"]);
-    expect(tree.byId.get(page(3))?.placement).toEqual({ at: "child", parent_id: page(1) });
+    expect(tree.byId.get(page(3))?.parent_page_id).toBe(page(1));
     expect(pending.get(page(3))).toBe("move");
   });
 
@@ -91,7 +91,10 @@ describe("applyPending", () => {
     const { tree } = applyPending(base, [move(4, space(2), first)]);
     expect(titles(tree, inSpace(2))).toEqual(["Page 4"]);
     expect(titles(tree, inPage(4))).toEqual(["Page 6"]);
-    expect(tree.byId.get(page(4))?.placement).toEqual({ at: "root" });
+    expect(tree.byId.get(page(4))).toMatchObject({
+      parent_page_id: null,
+      space_id: testId("SpaceId", 1),
+    });
     expect(tree.byId.get(page(4))?.space_id).toBe(testId("SpaceId", 2));
     expect(tree.ancestors(page(6)).map((n) => n.title)).toEqual(["Page 4"]);
   });
@@ -135,9 +138,9 @@ describe("applyPending", () => {
     ]);
     expect(tree.childrenOf(inPage(1)).map((n) => n.id)).toEqual([page(4), fresh.id, page(5)]);
     expect(pending.get(fresh.id)).toBe("create");
-    expect(fresh.placement).toEqual({ at: "child", parent_id: page(1) });
+    expect(fresh).toMatchObject({ parent_page_id: page(1), space_id: null });
     expect(fresh.space_id).toBe(testId("SpaceId", 1));
-    expect(fresh.position).toBeNull();
+    expect(fresh.sort_key).toBeNull();
   });
 
   it("ignores a new page in a page that is gone", () => {
@@ -163,7 +166,7 @@ describe("applyPending", () => {
 
   it("shows the same once the server's answer is in the tree", () => {
     const op = move(3, below(1), after(4));
-    const answered = patchTree(base, [aChild(3, 1, { position: testPosition("0000045") })], []);
+    const answered = patchTree(base, [aChild(3, 1, { sort_key: testPosition("0000045") })], []);
     expect(titles(applyPending(answered, [op]).tree, inPage(1))).toEqual(
       titles(applyPending(base, [op]).tree, inPage(1)),
     );

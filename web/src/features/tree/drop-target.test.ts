@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PageOrder, ParentRef } from "@/api/types";
 import { testId } from "@/test/ids";
+import { atTop } from "@/test/pages";
 
 import { dropTarget, stepMove, stillThere, type Edge, type RowList } from "./drop-target";
 import { buildTree, parentKey, patchTree } from "./model";
@@ -32,8 +33,8 @@ const tree = buildTree([
   aNode(5),
   aNode(6),
   aChild(7, 6),
-  aNode(20, { space_id: testId("SpaceId", 2), level: "view" }),
-  aNode(21, { space_id: testId("SpaceId", 2) }),
+  aNode(20, { ...atTop(testId("SpaceId", 2)), level: "view" }),
+  aNode(21, atTop(testId("SpaceId", 2))),
   aDetached(30),
   aDetached(31, { level: "view" }),
 ]);

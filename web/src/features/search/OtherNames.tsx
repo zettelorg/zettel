@@ -77,7 +77,7 @@ export function OtherNames({ page }: OtherNamesProps) {
           return was === null ? null : { ...was, flying: was.flying - 1 };
         // The last one: the server's list, or after a refusal the page's own again.
         if (error !== null || answer === undefined) return null;
-        return { names: answer.node.other_names, flying: 0, of: said.current };
+        return { names: answer.other_names, flying: 0, of: said.current };
       });
     },
   });

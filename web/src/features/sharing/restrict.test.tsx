@@ -21,6 +21,7 @@ import {
   W,
   workspace_id,
 } from "./testing";
+import { atTop, detached } from "@/test/pages";
 
 const roadmap = testId("PageId", 9);
 
@@ -131,9 +132,7 @@ describe("restricting a page", () => {
 describe("ending a restriction", () => {
   const underRoadmap: MockHandlers = {
     [`GET ${P}`]: ({ path }) =>
-      path.page_id === roadmap
-        ? aPage({ id: roadmap, title: "Roadmap", placement: { at: "root" } })
-        : aPage(),
+      path.page_id === roadmap ? aPage({ id: roadmap, title: "Roadmap", ...atTop() }) : aPage(),
   };
 
   async function stop(sharing: PageSharing, more: MockHandlers) {
@@ -161,7 +160,7 @@ describe("ending a restriction", () => {
 
   it("names the space for a page at the top of one", async () => {
     const { confirm } = await stop(restricted, {
-      [`GET ${P}`]: () => aPage({ placement: { at: "root" } }),
+      [`GET ${P}`]: () => aPage(atTop()),
       [`GET ${W}/spaces`]: () => [aSpace()],
     });
     await waitFor(() =>
@@ -171,7 +170,7 @@ describe("ending a restriction", () => {
 
   it("still warns when the place above cannot be named", async () => {
     const { confirm } = await stop(restricted, {
-      [`GET ${P}`]: () => aPage({ placement: { at: "detached" }, space_id: null }),
+      [`GET ${P}`]: () => aPage(detached(null)),
     });
     expect(confirm).toHaveTextContent("Everyone with access to the place this page is in");
   });

@@ -29,7 +29,6 @@ export type { PasswordState } from "../generated/PasswordState";
 export type { PathStep } from "../generated/PathStep";
 export type { PendingConnection } from "../generated/PendingConnection";
 export type { Person } from "../generated/Person";
-export type { Placement } from "../generated/Placement";
 export type { PlacedPage } from "../generated/PlacedPage";
 export type { Position } from "../generated/Position";
 export type { PresentPerson } from "../generated/PresentPerson";
