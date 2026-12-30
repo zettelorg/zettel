@@ -251,11 +251,8 @@ fn whatever_changes_something_asks_for_a_line() {
 fn whatever_is_in_a_list_has_an_id() {
     let catalog = catalog_of_the_api();
     let mut count = 0;
-    for tool in tools()
-        .all()
-        .iter()
-        .filter(|tool| tool.route.effect == Effect::Read)
-    {
+    // The tree is a text, and its parts are those of the route.
+    for tool in tools().all().iter().filter(|tool| tool.list.is_some()) {
         let Answer::Json(answer) = &tool.route.answer else {
             continue;
         };

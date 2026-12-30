@@ -42,7 +42,8 @@ impl Api<'_> {
         Reply::read(&json).ok_or_else(|| not_ours(status))
     }
 
-    /// What the route answers, for this crate. Not for the text of a page or a list, which can be long.
+    /// What the route answers, for this crate. Not for the text of a page or a list, which can be long, unless the route
+    /// says how long that can be, as the one for the tree does.
     pub(crate) async fn get<T: DeserializeOwned>(&self, call: Call) -> Result<T, Failure> {
         let (_, json) = self.ask(call).await?;
         serde_json::from_slice(&json).map_err(|error| {
