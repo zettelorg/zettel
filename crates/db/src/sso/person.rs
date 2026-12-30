@@ -58,7 +58,11 @@ pub(super) enum Known {
 }
 
 impl ProviderPerson<'_> {
-    async fn account(&self, conn: &mut PgConnection) -> Result<Option<UserId>, DbError> {
+    /// The account that is connected to them.
+    pub(super) async fn connected(
+        &self,
+        conn: &mut PgConnection,
+    ) -> Result<Option<UserId>, DbError> {
         let user: Option<Uuid> =
             sqlx::query_scalar("SELECT user_id FROM identities WHERE issuer = $1 AND subject = $2")
                 .bind(self.issuer)
@@ -84,11 +88,11 @@ impl ProviderPerson<'_> {
 
     /// The same, and changes nothing.
     pub(super) async fn look(&self, conn: &mut PgConnection) -> Result<Known, DbError> {
-        let Some(user) = self.account(conn).await? else {
+        let Some(user) = self.connected(conn).await? else {
             return Ok(Known::Unknown);
         };
         let is_enabled = lock_enabled(conn, user).await?;
-        if self.account(conn).await? != Some(user) {
+        if self.connected(conn).await? != Some(user) {
             return Ok(Known::Unknown);
         }
         Ok(if is_enabled {
@@ -167,6 +171,37 @@ impl ProviderPerson<'_> {
         Ok(())
     }
 
+    /// Writes down their name and address, as the provider says them without anybody signing in. `user` is connected and
+    /// locked.
+    pub(super) async fn describe(
+        &self,
+        conn: &mut PgConnection,
+        user: UserId,
+    ) -> Result<(), DbError> {
+        self.rename(&mut *conn, user).await?;
+        sqlx::query(
+            "UPDATE identities SET email = coalesce($3, email) WHERE issuer = $1 AND subject = $2",
+        )
+        .bind(self.issuer)
+        .bind(self.subject)
+        .bind(self.email.map(EmailAddress::as_str))
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    /// Whether the list that the provider keeps here has them, and says that they are not active.
+    pub(super) async fn is_listed_as_gone(&self, conn: &mut PgConnection) -> Result<bool, DbError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM scim_people
+                             WHERE issuer = $1 AND subject = $2 AND NOT is_active AND NOT is_overruled)",
+        )
+        .bind(self.issuer)
+        .bind(self.subject)
+        .fetch_one(conn)
+        .await?)
+    }
+
     /// Writes down what the provider says at a sign-in, and logs a change of what its group gives.
     pub(super) async fn update(
         &self,
@@ -203,7 +238,8 @@ impl ProviderPerson<'_> {
         let (was_admin, is_admin): (bool, bool) = sqlx::query_as(
             "UPDATE identities
                 SET admin_group = CASE WHEN $5 THEN $3 ELSE admin_group END, email = coalesce($4, email),
-                    provider_groups = coalesce($6, provider_groups)
+                    provider_groups = CASE WHEN groups_said_at > $7 THEN provider_groups
+                                           ELSE coalesce($6, provider_groups) END
               WHERE issuer = $1 AND subject = $2
              RETURNING old.admin_group IS NOT NULL, new.admin_group IS NOT NULL",
         )
@@ -213,6 +249,7 @@ impl ProviderPerson<'_> {
         .bind(self.email.map(EmailAddress::as_str))
         .bind(is_known)
         .bind(KnownGroups::new(self.groups).map(|_| self.groups))
+        .bind(self.said_at.map(OffsetDateTime::from))
         .fetch_one(&mut *conn)
         .await?;
         let entry = match (was_admin, is_admin) {

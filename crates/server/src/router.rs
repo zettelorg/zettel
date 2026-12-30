@@ -14,7 +14,7 @@ use crate::openapi::{
 use crate::{
     ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content, databases,
     docs, events, exports, files, http, identity, imports, inbox, mcp, meta, pages, personal,
-    previews, properties, public, sandbox, search, sharing, spa, spaces, sso, tags, tenancy,
+    previews, properties, public, sandbox, scim, search, sharing, spa, spaces, sso, tags, tenancy,
 };
 
 /// Builds the full application router.
@@ -24,6 +24,8 @@ pub fn router(state: AppState) -> Router {
         .merge(docs::routes(document))
         // For what a block shows, which is neither a route of the API nor a file of the UI.
         .merge(sandbox::routes())
+        // For a program of the sign-in provider, with a secret that opens nothing else.
+        .merge(scim::routes())
         // For the routes added so far. axum adds the `Allow` header.
         .method_not_allowed_fallback(wrong_method)
         .fallback(no_route)
@@ -44,6 +46,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(identity::routes())
         .merge(tenancy::routes())
         .merge(sso::routes())
+        .merge(scim::settings())
         .merge(spaces::routes())
         .merge(assistant::routes())
         .merge(pages::routes())

@@ -2,8 +2,8 @@
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AiAddress, AiConnectionId, AiConnectionName, AuditAction, AuditEntryId, SsoRule, SsoRuleId,
-    UserId, WorkspaceId, WorkspaceName,
+    AiAddress, AiConnectionId, AiConnectionName, AuditAction, AuditEntryId, ScimDecision, SsoRule,
+    SsoRuleId, UserId, WorkspaceId, WorkspaceName,
 };
 
 use super::{Actor, Line, at, detailed, plain};
@@ -85,6 +85,18 @@ pub enum InstanceAudit<'a> {
     SsoRuleApplied {
         user: UserId,
         what: &'a str,
+    },
+    /// The provider may tell this server about people from then on, with a secret that nobody had before.
+    ScimSecretMade {
+        by: UserId,
+    },
+    ScimTurnedOff {
+        by: UserId,
+    },
+    ScimHeldDecided {
+        by: UserId,
+        people: u32,
+        decision: ScimDecision,
     },
     /// A connection to a provider of language models, and where it goes. Never its key.
     AiConnectionAdded {
@@ -173,6 +185,20 @@ impl InstanceAudit<'_> {
                 detailed(A::SsoRuleRemoved, id.0, &rule.to_string())
             }
             Self::SsoRuleApplied { user, what } => detailed(A::SsoRuleApplied, user.0, what),
+            Self::ScimSecretMade { by } => plain(A::ScimSecretMade, by.0),
+            Self::ScimTurnedOff { by } => plain(A::ScimTurnedOff, by.0),
+            Self::ScimHeldDecided {
+                by,
+                people,
+                decision,
+            } => {
+                let what = match decision {
+                    ScimDecision::Apply => "applied",
+                    ScimDecision::Keep => "kept",
+                };
+                let whom = if people == 1 { "person" } else { "people" };
+                detailed(A::ScimHeldDecided, by.0, &format!("{what} {people} {whom}"))
+            }
             Self::AiConnectionAdded { id, name, origin } => {
                 detailed(A::AiConnectionAdded, id.0, &at(name.as_str(), origin))
             }

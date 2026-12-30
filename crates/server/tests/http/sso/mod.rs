@@ -12,5 +12,6 @@ mod logout;
 mod rig;
 mod roles;
 mod rules;
+mod scim;
 mod setup;
 mod start;

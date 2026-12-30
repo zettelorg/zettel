@@ -34,7 +34,8 @@ impl Db {
         if !is_enabled || noted == Noted::TooLate {
             return Ok(Refused::TooLate);
         }
-        let refused = if is_last_admin(tx.conn(), user).await? {
+        let refused = suspend(&mut tx, user, &asking.issuer).await?;
+        if refused == Refused::LastAdmin {
             // They stay enabled, so this refusal is not one to begin with: it would be proven again in a minute.
             sqlx::query(
                 "UPDATE sso_refresh_tokens SET last_refused_at = now() - $3 WHERE issuer = $1 AND subject = $2",
@@ -44,18 +45,43 @@ impl Db {
             .bind(FRESH)
             .execute(tx.conn())
             .await?;
-            end_sessions_from(&mut tx, user, &asking.issuer).await?;
-            Refused::LastAdmin
-        } else {
-            disable_account(&mut tx, user, DisabledBy::Provider).await?;
-            InstanceAudit::SsoAccountDisabled { user }
-                .record(tx.conn(), Actor::Provider)
-                .await?;
-            Refused::Suspended
-        };
+        }
         tx.commit().await?;
         Ok(refused)
     }
+}
+
+/// Suspends the account, which is enabled. The caller has locked it, after [`lock_admins`]. If nobody else is an admin of
+/// this server, only the sessions from the provider end.
+pub(in crate::sso) async fn suspend(
+    tx: &mut WriteTx,
+    user: UserId,
+    issuer: &str,
+) -> Result<Refused, DbError> {
+    if is_last_admin(tx.conn(), user).await? {
+        end_sessions_from(tx, user, issuer).await?;
+        return Ok(Refused::LastAdmin);
+    }
+    disable_account(tx, user, DisabledBy::Provider).await?;
+    InstanceAudit::SsoAccountDisabled { user }
+        .record(tx.conn(), Actor::Provider)
+        .await?;
+    Ok(Refused::Suspended)
+}
+
+/// Whether the list that the provider keeps here says that the person is not active, and no admin has decided otherwise
+/// (`sso/scim`). That counts more than that they can sign in there.
+pub(in crate::sso) async fn is_still_out(
+    conn: &mut PgConnection,
+    user: UserId,
+) -> Result<bool, DbError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM scim_people p JOIN identities i ON i.issuer = p.issuer AND i.subject = p.subject
+                         WHERE i.user_id = $1 AND NOT p.is_active AND NOT p.is_overruled)",
+    )
+    .bind(user.0)
+    .fetch_one(conn)
+    .await?)
 }
 
 async fn end_sessions_from(tx: &mut WriteTx, user: UserId, issuer: &str) -> Result<(), DbError> {
@@ -74,7 +100,7 @@ async fn end_sessions_from(tx: &mut WriteTx, user: UserId, issuer: &str) -> Resu
 }
 
 /// Whether the account is disabled because the provider had let them go, and it let them in after that: at `said_at`, or
-/// now. The caller has locked the account.
+/// now. The caller has locked the account. `false` if an admin disabled it, or the provider's list has them as not active.
 pub(in crate::sso) async fn can_be_back(
     conn: &mut PgConnection,
     user: UserId,
@@ -85,23 +111,18 @@ pub(in crate::sso) async fn can_be_back(
     )
     .bind(user.0)
     .bind(said_at.map(OffsetDateTime::from))
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?;
-    Ok(can.unwrap_or(false))
+    Ok(can == Some(true) && !is_still_out(conn, user).await?)
 }
 
 /// Enables the account of somebody whom the provider lets in or knows again, if it was the provider that had let them
-/// go. The caller has locked the account. `false` if an admin disabled it.
+/// go: see [`can_be_back`]. The caller has locked the account.
 pub(in crate::sso) async fn let_in_again(
     conn: &mut PgConnection,
     user: UserId,
 ) -> Result<bool, DbError> {
-    let is_ours: Option<bool> =
-        sqlx::query_scalar("SELECT disabled_by_provider FROM users WHERE id = $1")
-            .bind(user.0)
-            .fetch_optional(&mut *conn)
-            .await?;
-    if is_ours != Some(true) {
+    if !can_be_back(&mut *conn, user, None).await? {
         return Ok(false);
     }
     enable_account(conn, user).await?;

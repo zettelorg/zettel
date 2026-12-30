@@ -122,6 +122,16 @@ impl ApiError {
         self.code
     }
 
+    /// What it says to people.
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// In how many seconds to try again, if that is known.
+    pub(crate) fn retry_after(&self) -> Option<u64> {
+        self.retry_after
+    }
+
     /// The HTTP status this error is sent with.
     pub fn status(&self) -> StatusCode {
         status(self.code)

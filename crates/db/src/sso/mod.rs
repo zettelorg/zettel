@@ -26,6 +26,7 @@ mod logout;
 mod person;
 mod proof;
 mod rules;
+mod scim;
 mod settle;
 mod sign_in;
 
@@ -39,5 +40,10 @@ pub use person::ProviderPerson;
 pub use proof::Connecting;
 pub(crate) use rules::keep_by_hand;
 pub use rules::{AllRules, GroupRules, KnownGroups, Unknown};
+pub(crate) use scim::overrule_list;
+pub use scim::{
+    Due, ScimCaller, ScimGroup, ScimGroupChange, ScimMembers, ScimPage, ScimPerson,
+    ScimPersonChange, ScimWanted,
+};
 pub use settle::Provider;
 pub use sign_in::{Admit, SsoOutcome, SsoRules, SsoSession};

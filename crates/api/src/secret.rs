@@ -19,6 +19,10 @@ wire_secret! {
     ResetToken
 }
 wire_secret! {
+    /// Lets the sign-in provider say who there is and who is in which group (SCIM), and nothing else.
+    ScimSecret
+}
+wire_secret! {
     /// Lets whoever has it read one page and what its public link shows with it, and nothing else.
     PublicLinkSecret
 }

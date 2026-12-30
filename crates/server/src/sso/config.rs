@@ -85,7 +85,7 @@ impl SsoConfig {
     }
 
     /// For `Db::follow_groups`.
-    pub(super) fn group_rules(&self) -> GroupRules<'_> {
+    pub(crate) fn group_rules(&self) -> GroupRules<'_> {
         GroupRules {
             issuer: &self.issuer,
             workspaces: &self.workspaces,

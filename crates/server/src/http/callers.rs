@@ -46,6 +46,13 @@ const PER_STRANGERS: Room = Room {
     waiting: 1000,
 };
 
+/// For the sign-in provider, when it tells this server about people and groups. Each of its changes waits for the one
+/// before it in the database, and must not keep the connections from everybody else meanwhile.
+const PER_PROVIDER: Room = Room {
+    running: 2,
+    waiting: 64,
+};
+
 /// How long a request waits for its turn. Whatever takes that long would not become useful by waiting on.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -58,7 +65,12 @@ enum Lane {
     Programs(UserId),
     Account(UserId),
     Strangers(Network),
+    Provider,
 }
+
+/// The place of a request of the sign-in provider. It is held until there is an answer.
+#[derive(Debug)]
+pub(crate) struct ProviderTurn(#[expect(dead_code, reason = "it is only held")] Turn<Lane>);
 
 /// Whose a secret is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +141,16 @@ pub(super) struct Callers {
 }
 
 impl Callers {
+    /// While it is asked whether a request comes from the sign-in provider.
+    pub(super) async fn stranger_at(&self, client: &Client) -> Result<ProviderTurn, AppError> {
+        self.stranger(client).await.map(ProviderTurn)
+    }
+
+    pub(super) async fn provider(&self) -> Result<ProviderTurn, AppError> {
+        let turn = self.turns.turn(&[(Lane::Provider, PER_PROVIDER)], PATIENCE);
+        Ok(ProviderTurn(turn.await?))
+    }
+
     async fn turn_of(&self, caller: Known) -> Result<Turn<Lane>, AppError> {
         let account = (Lane::Account(caller.user), PER_ACCOUNT);
         let programs = (Lane::Programs(caller.user), PER_PROGRAMS);

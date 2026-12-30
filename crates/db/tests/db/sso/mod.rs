@@ -15,6 +15,7 @@ mod page_invites;
 mod races;
 mod roles;
 mod rules;
+mod scim;
 mod settle;
 mod sign_in;
 mod support;

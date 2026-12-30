@@ -14,7 +14,7 @@ use crate::app_error::AppError;
 use crate::auth::AsInstanceAdmin;
 use crate::error::Refusals;
 use crate::http::Body;
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, scim};
 
 /// Those of the settings. Without a provider there are none, and what is set here does nothing until there is one.
 fn of_settings(state: &AppState) -> GroupRules<'_> {
@@ -111,5 +111,6 @@ pub(crate) async fn change_sso_rules(
     let settings = of_settings(&state);
     let db = state.db();
     db.change_sso_rules(&admin, settings, &edit, &seen).await?;
+    scim::soon(&state);
     Ok(StatusCode::NO_CONTENT)
 }

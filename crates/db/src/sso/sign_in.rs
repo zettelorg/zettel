@@ -109,12 +109,25 @@ pub(super) async fn account_of(
     match person.find(conn).await? {
         Known::As(user) | Known::Back(user) => Ok(Ok(user)),
         Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
+        Known::Unknown if person.is_listed_as_gone(conn).await? => {
+            Ok(Err(SsoFailure::AccountDisabled))
+        }
         Known::Unknown => match admit {
             Admit::Known => Ok(Err(why_unknown(conn, person).await?)),
-            Admit::Anyone => create_account(conn, person, Some(BY_PROVIDER)).await,
-            Admit::Invited => create_account(conn, person, None).await,
+            Admit::Anyone => create_account(conn, person, Some(BY_PROVIDER), Told::AtASignIn).await,
+            Admit::Invited => create_account(conn, person, None, Told::AtASignIn).await,
         },
     }
+}
+
+/// An account for somebody whom the provider tells this server about by itself, before they have ever signed in. `None` if
+/// there can be none, as when somebody else has their address.
+pub(super) async fn account_for(
+    conn: &mut PgConnection,
+    person: &ProviderPerson<'_>,
+) -> Result<Option<UserId>, DbError> {
+    let made = create_account(conn, person, Some(BY_PROVIDER), Told::ByItself).await?;
+    Ok(made.ok())
 }
 
 /// Somebody who has an account with a password has to be told so, and not to ask for an invite. That the
@@ -137,6 +150,15 @@ pub(super) async fn why_unknown(
 /// A word of `users.let_in`: see `tenancy/new_workspaces.rs`.
 const BY_PROVIDER: &str = "by_provider";
 
+/// How the provider came to say who somebody is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Told {
+    /// The person signs in.
+    AtASignIn,
+    /// It told this server about them, and nobody is there.
+    ByItself,
+}
+
 /// Makes an account without a password.
 ///
 /// An address that an account has already is never connected by itself, even if the provider vouches
@@ -145,6 +167,7 @@ async fn create_account(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
     let_in: Option<&'static str>,
+    told: Told,
 ) -> Result<Result<UserId, SsoFailure>, DbError> {
     let (Some(email), Some(name)) = (person.email, person.display_name) else {
         return Ok(Err(SsoFailure::EmailMissing));
@@ -173,8 +196,12 @@ async fn create_account(
         // The other tab was first, and the provider has changed the address in between.
         return Ok(Err(SsoFailure::Expired));
     }
+    let by = match told {
+        Told::AtASignIn => Actor::Account(user),
+        Told::ByItself => Actor::Provider,
+    };
     InstanceAudit::SsoAccountCreated { user }
-        .record(conn, Actor::Account(user))
+        .record(conn, by)
         .await?;
     Ok(Ok(user))
 }

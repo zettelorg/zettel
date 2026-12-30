@@ -5,6 +5,7 @@ use uuid::Uuid;
 use zettel_api::{GroupFill, PasswordSignIn, UnlinkedAccount, UserId};
 
 use super::rules::{note_fills, store_fills};
+use super::scim::forget_lists;
 use crate::codec::decode;
 use crate::once::Unnamed;
 use crate::write::retry;
@@ -98,6 +99,7 @@ impl Db {
             .bind(asked.map(|provider| provider.issuer))
             .execute(tx.conn())
             .await?;
+        forget_lists(tx.conn(), issuer).await?;
         store_fills(tx.conn(), provider.map_or(&[], |provider| provider.fills)).await?;
         if provider.is_some() {
             note_fills(tx.conn()).await?;

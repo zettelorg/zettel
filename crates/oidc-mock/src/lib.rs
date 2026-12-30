@@ -13,6 +13,7 @@ mod misbehaviour;
 mod persona;
 mod refresh;
 mod rsa;
+mod scim;
 mod signer;
 mod tokens;
 
@@ -30,6 +31,7 @@ use crate::signer::Signer;
 
 pub use misbehaviour::{Endpoint, Misbehaviour, Trouble};
 pub use persona::Persona;
+pub use scim::{Listing, Outgoing};
 pub use signer::{KeyName, SignWith};
 pub use tokens::Ended;
 
@@ -193,6 +195,17 @@ impl MockProvider {
         let mut state = self.shared.state();
         state.people.retain(|other| other.subject != who.subject);
         state.people.push(who);
+    }
+
+    /// Everybody who has an account, with whether it is active: what a [`Listing`] is made of.
+    #[must_use]
+    pub fn everybody(&self) -> Vec<(Persona, bool)> {
+        let state = self.shared.state();
+        let everybody = state.people.iter().map(|who| {
+            let is_active = !state.refreshes.is_deactivated(&who.subject);
+            (who.clone(), is_active)
+        });
+        everybody.collect()
     }
 
     /// Does what a browser does with the address of a sign-in: logs in as `who`, and returns the

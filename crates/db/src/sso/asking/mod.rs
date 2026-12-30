@@ -102,7 +102,7 @@ use due::AGAIN;
 pub use answer::Heard;
 pub use overview::AskedAbout;
 pub use refusal::Refused;
-pub(super) use turn_away::{can_be_back, let_in_again};
+pub(super) use turn_away::{can_be_back, is_still_out, let_in_again, suspend};
 
 /// How often somebody is asked about who has a way in.
 pub const OFTEN: Duration = Duration::from_secs(5 * 60);

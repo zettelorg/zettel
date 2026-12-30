@@ -45,6 +45,11 @@ pub enum AuditAction {
     SsoRuleRemoved,
     /// A rule gave somebody something, or took it back: `detail` says what, and by which rule.
     SsoRuleApplied,
+    /// The provider may tell this server about people and groups by itself from then on (SCIM), with a new secret.
+    ScimSecretMade,
+    ScimTurnedOff,
+    /// The provider's list would have taken something from many people at once. `detail` says whether an admin let it.
+    ScimHeldDecided,
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
@@ -152,6 +157,9 @@ words! {
         SsoRuleChanged = "sso_rule_changed",
         SsoRuleRemoved = "sso_rule_removed",
         SsoRuleApplied = "sso_rule_applied",
+        ScimSecretMade = "scim_secret_made",
+        ScimTurnedOff = "scim_turned_off",
+        ScimHeldDecided = "scim_held_decided",
         WorkspaceRenamed = "workspace_renamed",
         MemberJoined = "member_joined",
         MemberJoinedByGroup = "member_joined_by_group",

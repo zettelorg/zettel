@@ -14,7 +14,7 @@ use crate::audit::{PAGE_ROWS, older_than, page};
 use crate::codec::decode;
 use crate::principal::still_admin;
 use crate::sso::accounts::{clear_admin_grant, end_password_sessions};
-use crate::sso::distrust_token;
+use crate::sso::{distrust_token, overrule_list};
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
@@ -266,6 +266,7 @@ async fn enable(tx: &mut WriteTx, admin: &InstanceAdmin, account: &Current) -> R
     enable_account(tx.conn(), user).await?;
     // Their word stands against a refusal of the provider, until the person signs in there again.
     distrust_token(tx.conn(), user).await?;
+    overrule_list(tx.conn(), user).await?;
     record(tx, admin, InstanceAudit::UserEnabled { user }).await
 }
 

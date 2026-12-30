@@ -14,7 +14,7 @@ use zettel_api::{ApiTokenId, EmailAddress, UserId};
 
 use super::Client;
 use super::buckets::{Buckets, Rate};
-use super::callers::Callers;
+use super::callers::{Callers, ProviderTurn};
 use super::connections::Connections;
 use super::fair::Key;
 use super::visits::Visits;
@@ -81,6 +81,13 @@ const LINK_ROUTES: [(Method, &str); 5] = [
 const PER_VISITORS: Rate = Rate {
     size: 600,
     refill: Duration::from_millis(50),
+};
+
+/// For what the sign-in provider sends by itself about people and groups. authentik sends one request for each person
+/// when it makes its list, and comes back later when it is told to.
+const PER_PROVIDER: Rate = Rate {
+    size: 2000,
+    refill: Duration::from_millis(20),
 };
 
 /// The networks that an address counts for: the length of the prefix in bits, and how many times the
@@ -164,6 +171,9 @@ pub struct Limits {
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
+    provider: Buckets<()>,
+    /// Whoever says that they are the provider, and is not.
+    no_providers: PerNetwork<()>,
 }
 
 impl Default for Limits {
@@ -182,6 +192,8 @@ impl Default for Limits {
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
+            provider: Buckets::new(PER_PROVIDER),
+            no_providers: PerNetwork::new(PER_ADDRESS),
         }
     }
 }
@@ -225,6 +237,28 @@ impl Limits {
     #[cfg(test)]
     pub(super) fn token_is_full_at(&self, token: ApiTokenId) -> Option<Instant> {
         self.tokens.lock().get(&token).copied()
+    }
+
+    /// Counts a request of the sign-in provider that came with its secret.
+    pub(crate) fn provider(&self) -> Result<(), AppError> {
+        let taken = self.provider.take(&(), Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// See [`Callers::provider`].
+    pub(crate) async fn provider_turn(&self) -> Result<ProviderTurn, AppError> {
+        self.callers.provider().await
+    }
+
+    /// See [`Callers::stranger_at`].
+    pub(crate) async fn stranger(&self, client: &Client) -> Result<ProviderTurn, AppError> {
+        self.callers.stranger_at(client).await
+    }
+
+    /// Counts a request like one of the provider, with a wrong secret.
+    pub(crate) fn no_provider(&self, ip: Option<IpAddr>) -> Result<(), AppError> {
+        self.no_providers.attempt(ip, &(), Instant::now())?;
+        Ok(())
     }
 
     /// Counts a change that an AI client is about to make with this token.

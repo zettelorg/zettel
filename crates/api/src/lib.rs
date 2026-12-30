@@ -86,6 +86,7 @@ mod previews;
 mod property;
 mod public;
 mod rows;
+mod scim;
 mod search;
 mod secret;
 mod sharing;
@@ -222,6 +223,10 @@ pub use rows::{
     RowPlace, RowSort, RowTest, Rows, RowsBy, RowsChange, RowsPart, RowsRequest, RowsWanted,
     SortBy, TagAmong, TextTest, Today,
 };
+pub use scim::{
+    CreatedScimSecret, DecideScimHeld, NewScimSecret, OldScimSecret, ScimAccess, ScimDecision,
+    ScimHeld, ScimHeldAccount, ScimSettings, ScimWaiting, ScimWaitingFor,
+};
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,
     SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchLimit,
@@ -229,7 +234,7 @@ pub use search::{
     SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{
-    ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, SecretUrl, SetupToken,
+    ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
@@ -358,6 +363,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     sso::export(&config)?;
     sso_rules::export(&config)?;
     app_sign_in::export(&config)?;
+    scim::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
     version::export(&config)?;

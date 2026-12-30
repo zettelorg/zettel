@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use tokio::sync::Notify;
 use zettel_api::ProviderKey;
 use zettel_db::sso::SsoRules;
 use zettel_oidc::Client;
@@ -27,6 +28,8 @@ pub struct SsoProviderState {
     vault: Option<Vault>,
     /// Why nobody could be asked about, the last time.
     pub(super) trouble: Trouble,
+    /// The list of the provider has changed: see `scim/follow.rs`.
+    pub(crate) list_changed: Notify,
 }
 
 impl SsoProviderState {
@@ -43,6 +46,7 @@ impl SsoProviderState {
             logouts: RecentLogouts::default(),
             vault: secret_key.map(Vault::new),
             trouble: Trouble::default(),
+            list_changed: Notify::new(),
         }
     }
 

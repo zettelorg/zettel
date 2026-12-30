@@ -126,6 +126,9 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::SsoRuleChanged
         | A::SsoRuleRemoved
         | A::SsoRuleApplied
+        | A::ScimSecretMade
+        | A::ScimTurnedOff
+        | A::ScimHeldDecided
         | A::WorkspaceRenamed
         | A::MemberJoined
         | A::MemberJoinedByGroup

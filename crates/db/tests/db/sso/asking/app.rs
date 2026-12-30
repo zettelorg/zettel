@@ -41,7 +41,7 @@ async fn whoever_is_let_go_loses_the_session_in_the_app_as_well() -> Result<()> 
     let people = Watched::new(&["Ben", "Cleo"]).await?;
     let (server, db) = (&people.server, people.db());
     user(server.sign_in(&cleo(1, &[])?, Admit::Known, 1).await?)?;
-    says_yes(server, &cleo(2, &[])?, Admit::Known).await?;
+    says_yes(db, &cleo(2, &[])?, Admit::Known).await?;
     user(comes(db, Admit::Known, 2).await?)?;
     assert_eq!(one(&people, TOKEN).await?, Some("02".repeat(40)));
     people.passes("6 minutes").await?;
@@ -58,7 +58,7 @@ async fn whoever_is_let_go_loses_the_session_in_the_app_as_well() -> Result<()> 
     people.assert_enabled(&["Ben"]).await?;
 
     // The provider lets her in again. Nothing is enabled before the app has come: nobody has said yes to it.
-    says_yes(server, &cleo(3, &[])?, Admit::Known).await?;
+    says_yes(db, &cleo(3, &[])?, Admit::Known).await?;
     people.assert_enabled(&["Ben"]).await?;
     user(comes(db, Admit::Known, 3).await?)?;
     people.assert_enabled(&["Ben", "Cleo"]).await?;
@@ -69,7 +69,7 @@ async fn whoever_is_let_go_loses_the_session_in_the_app_as_well() -> Result<()> 
 #[tokio::test]
 async fn the_word_of_the_provider_is_enough_for_somebody_in_the_app() -> Result<()> {
     let people = Watched::new(&["Cleo"]).await?;
-    says_yes(&people.server, &cleo(1, &[])?, Admit::Known).await?;
+    says_yes(people.db(), &cleo(1, &[])?, Admit::Known).await?;
     user(comes(people.db(), Admit::Known, 1).await?)?;
     people.passes("6 minutes").await?;
     assert_eq!(people.round(|_| Says::Known).await?, [known("Cleo")]);
@@ -87,7 +87,7 @@ async fn the_word_of_the_provider_is_enough_for_somebody_in_the_app() -> Result<
 async fn what_was_heard_while_the_app_was_on_its_way_stays() -> Result<()> {
     let people = Watched::new(&["Cleo"]).await?;
     let (server, db) = (&people.server, people.db());
-    says_yes(server, &cleo(1, &["family"])?, Admit::Known).await?;
+    says_yes(db, &cleo(1, &["family"])?, Admit::Known).await?;
     has_waited(&people, "5 minutes").await?;
     user(
         server
@@ -100,7 +100,7 @@ async fn what_was_heard_while_the_app_was_on_its_way_stays() -> Result<()> {
     assert!(by_secret(db, &secret(1)).await?.is_some());
 
     // Nothing is newer than this one.
-    says_yes(server, &cleo(3, &["family"])?, Admit::Known).await?;
+    says_yes(db, &cleo(3, &["family"])?, Admit::Known).await?;
     user(comes(db, Admit::Known, 3).await?)?;
     assert_eq!(one(&people, GROUPS).await?, Some("{family}".to_owned()));
     assert_eq!(one(&people, TOKEN).await?, Some("03".repeat(40)));
@@ -112,7 +112,7 @@ async fn what_was_heard_while_the_app_was_on_its_way_stays() -> Result<()> {
 async fn a_code_from_before_does_not_bring_back_whoever_was_let_go() -> Result<()> {
     let people = Watched::new(&["Ben", "Cleo"]).await?;
     let (server, db) = (&people.server, people.db());
-    says_yes(server, &cleo(1, &[])?, Admit::Known).await?;
+    says_yes(db, &cleo(1, &[])?, Admit::Known).await?;
     has_waited(&people, "5 minutes").await?;
     let is_let_go = "UPDATE users SET disabled_at = now(), disabled_by_provider = TRUE
                       WHERE display_name = 'Cleo'";

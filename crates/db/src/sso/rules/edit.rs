@@ -15,6 +15,7 @@ use super::stored::{AllRules, Stored, edited, slug_of, stored};
 use crate::identity::disabling::lock_admins;
 use crate::principal::still_admin;
 use crate::sso::asking::ask_about_everybody;
+use crate::sso::scim::everybody_is_due;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Constraint, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
@@ -270,6 +271,7 @@ impl Asked<'_> {
         let (by, issuer) = (self.admin.user_id(), self.settings.issuer);
         store(&mut *conn, self.edit, &ready.about, (by, issuer)).await?;
         ask_about_everybody(&mut *conn, issuer).await?;
+        everybody_is_due(&mut *conn, issuer).await?;
         Ok(ready)
     }
 

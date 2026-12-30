@@ -2571,6 +2571,9 @@
           "sso_rule_changed",
           "sso_rule_removed",
           "sso_rule_applied",
+          "scim_secret_made",
+          "scim_turned_off",
+          "scim_held_decided",
           "workspace_renamed",
           "member_joined",
           "member_joined_by_group",
@@ -3976,6 +3979,18 @@
         ],
         "type": "object"
       },
+      "CreatedScimSecret": {
+        "description": "The secret for the provider, which is shown this one time.",
+        "properties": {
+          "secret": {
+            "$ref": "#/components/schemas/ScimSecret"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "type": "object"
+      },
       "CurrentToken": {
         "description": "The API token that a request came with, for a program that wants to know what it may do.",
         "properties": {
@@ -4298,6 +4313,22 @@
             "type": "object"
           }
         ]
+      },
+      "DecideScimHeld": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ScimDecision"
+          },
+          "seen": {
+            "description": "`held_seen` of what was shown. If this would do something else by now, nothing is done.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "seen"
+        ],
+        "type": "object"
       },
       "DeletedColumn": {
         "description": "A column that was deleted and can still be brought back.",
@@ -8042,6 +8073,17 @@
         ],
         "type": "object"
       },
+      "NewScimSecret": {
+        "properties": {
+          "before": {
+            "$ref": "#/components/schemas/OldScimSecret"
+          }
+        },
+        "required": [
+          "before"
+        ],
+        "type": "object"
+      },
       "NewSpace": {
         "description": "A new team space. Whoever makes it has full access.",
         "properties": {
@@ -8631,6 +8673,14 @@
         "enum": [
           "on",
           "off"
+        ],
+        "type": "string"
+      },
+      "OldScimSecret": {
+        "description": "What becomes of the secret that was good until now.",
+        "enum": [
+          "until_the_new_one_is_used",
+          "ends_now"
         ],
         "type": "string"
       },
@@ -13011,6 +13061,215 @@
             "type": "object"
           }
         ]
+      },
+      "ScimAccess": {
+        "properties": {
+          "groups": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "held": {
+            "description": "The list would take something from these people, and from too many at once. They keep it until an admin decides. At\nmost 200, by name: a decision is about those.",
+            "items": {
+              "$ref": "#/components/schemas/ScimHeld"
+            },
+            "type": "array"
+          },
+          "held_count": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "held_seen": {
+            "description": "Send it back with a decision about them.",
+            "type": "string"
+          },
+          "is_replaced": {
+            "description": "Whether the secret before this one is still good. It is until the provider has used this one.",
+            "type": "boolean"
+          },
+          "known": {
+            "description": "Accounts of people on the list who have signed in through the provider. If there are none, while others have\nsigned in, the provider calls people something else on the list than in its ID tokens.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_used_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "To the minute. `null` until the provider has used it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "made_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "made_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName",
+                "description": "Who made the secret. `null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "people": {
+            "description": "How many people the provider has on its list here.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unlisted": {
+            "description": "Enabled accounts that have signed in through the provider, and that nobody on the list has. Nothing happens to them\nbecause of the list.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Active people on the list who have no account here. At most 200.",
+            "items": {
+              "$ref": "#/components/schemas/ScimWaiting"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "made_at",
+          "is_replaced",
+          "people",
+          "groups",
+          "known",
+          "unlisted",
+          "held",
+          "held_seen",
+          "held_count",
+          "waiting"
+        ],
+        "type": "object"
+      },
+      "ScimDecision": {
+        "description": "Whether the list is right about the people who are held.",
+        "enum": [
+          "apply",
+          "keep"
+        ],
+        "type": "string"
+      },
+      "ScimHeld": {
+        "description": "Somebody from whom the list would take something.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ScimHeldAccount"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "groups": {
+            "description": "The groups of the provider that they have left. They lose what rules gave them for these.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "display_name",
+          "account",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "ScimHeldAccount": {
+        "description": "What would become of the account of somebody who is held.",
+        "enum": [
+          "stays",
+          "is_suspended",
+          "loses_sessions"
+        ],
+        "type": "string"
+      },
+      "ScimSecret": {
+        "description": "Lets the sign-in provider say who there is and who is in which group (SCIM), and nothing else.",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
+        "type": "string"
+      },
+      "ScimSettings": {
+        "description": "What the provider needs, and whether it may.",
+        "properties": {
+          "access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScimAccess",
+                "description": "`null` while nobody may."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "description": "Where the provider sends what it has to say.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "ScimWaiting": {
+        "description": "Somebody whom the provider has told this server about, and who has no account.",
+        "properties": {
+          "email": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EmailAddress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_name": {
+            "description": "What they sign in with at the provider.",
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/ScimWaitingFor"
+          }
+        },
+        "required": [
+          "user_name",
+          "why"
+        ],
+        "type": "object"
+      },
+      "ScimWaitingFor": {
+        "enum": [
+          "connection",
+          "address"
+        ],
+        "type": "string"
       },
       "SearchCertainty": {
         "description": "Whether a page has all that was typed. All `complete` ones come before the first `guessed` one.",
@@ -17995,6 +18254,252 @@
         ],
         "x-audience": "instance_admin",
         "x-effect": "read",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/scim": {
+      "delete": {
+        "description": "Accounts stay as they are. Somebody whom the list had suspended is back when the provider lets them sign in. Succeeds\nalso when it was off.",
+        "operationId": "remove_scim_access",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is off"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Ends what the sign-in provider may tell this server by itself, and forgets its list.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      },
+      "get": {
+        "operationId": "get_scim_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimSettings"
+                }
+              }
+            },
+            "description": "Where it sends that, and what is on its list"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Whether the sign-in provider may tell this server about people and groups by itself (SCIM), and what came of it.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/scim/held": {
+      "post": {
+        "description": "`seen` is `held_seen` of what was shown. `conflict`: it would do something else by now, or nobody is held any more.\nThen nothing is changed.",
+        "operationId": "answer_scim_held",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideScimHeld"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is done"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Says whether the provider's list is right about the people from whom it would take something, from too many at once.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/scim/secret": {
+      "post": {
+        "description": "It is shown this one time. `before` says what becomes of the one that was good until now. The list of the provider\nstays.",
+        "operationId": "create_scim_secret",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewScimSecret"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedScimSecret"
+                }
+              }
+            },
+            "description": "The secret"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes the secret with which the sign-in provider may tell this server about people and groups by itself.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
         "x-token": "none"
       }
     },

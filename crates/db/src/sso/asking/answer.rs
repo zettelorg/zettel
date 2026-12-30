@@ -1,6 +1,11 @@
 //! What came of asking, for all answers but a refusal. Each of them ends what a refusal before it had begun: only two
 //! that follow each other say something about the person.
 
+use std::time::SystemTime;
+
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+
 use super::note::{Came, Noted, note};
 use super::{Asking, SealedRefreshToken, let_in_again};
 use crate::identity::locks::lock_enabled;
@@ -17,6 +22,18 @@ pub enum Heard {
     /// The person has signed in since, was enabled or disabled by an admin, or is not connected any more. What the
     /// provider said is older than that.
     TooLate,
+}
+
+/// When the question began that was just answered: what the provider's list has said since is newer (`sso/scim`).
+async fn asked_at(conn: &mut PgConnection, asking: &Asking) -> Result<Option<SystemTime>, DbError> {
+    let at: Option<Option<OffsetDateTime>> = sqlx::query_scalar(
+        "SELECT accepted_at FROM sso_refresh_tokens WHERE issuer = $1 AND subject = $2",
+    )
+    .bind(&asking.issuer)
+    .bind(&asking.subject)
+    .fetch_optional(conn)
+    .await?;
+    Ok(at.flatten().map(SystemTime::from))
 }
 
 impl Db {
@@ -52,7 +69,8 @@ impl Db {
         let is_back = is_in_time && !is_enabled && let_in_again(tx.conn(), asking.user).await?;
         let heard = if is_in_time && (is_enabled || is_back) {
             let is_known = groups.is_some();
-            person
+            let said_at = asked_at(tx.conn(), asking).await?;
+            ProviderPerson { said_at, ..*person }
                 .follow(
                     tx.conn(),
                     asking.user,
