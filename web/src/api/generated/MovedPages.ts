@@ -23,7 +23,7 @@ went_along: Array<PageId>,
 readers: Array<ReadersOfPages>, 
 /**
  * Where they were before, once for all that stood together. To undo it, send each of these to `move_pages` as it is, in
- * any order. A page that was in something that you cannot see is in none of them, and there are none for pages
- * that came out of the trash to where they had been.
+ * any order. A page that was in something that you cannot see, or in a page that is still in the trash, is in none of
+ * them, and there are none for pages that came out of the trash to where they had been.
  */
 was: Array<PagesWere>, };

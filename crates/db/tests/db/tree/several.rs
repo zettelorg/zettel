@@ -229,6 +229,32 @@ async fn what_was_there_is_told_as_far_as_its_reader_sees() -> Result<()> {
     stage.close().await
 }
 
+/// Nothing can be put into a page that is in the trash, so the answer names no such place.
+#[tokio::test]
+async fn a_page_that_is_still_in_the_trash_is_no_place_to_go_back_to() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
+    let top = stage.create(owner, NewPlace::last_in(pages.team.top()), "Top");
+    let top = top.await?.node.id;
+    // The first one is in the second one, and went there before it.
+    for page in [pages.child, pages.root, top] {
+        db.trash_page(owner, page).await?;
+    }
+    let back = PagesRestore::try_from(into(&[pages.child, top], pages.empty.top()))?;
+    let restored = db.restore_pages(owner, &back).await?;
+    assert_eq!(ids(&restored), [pages.child, top]);
+    let [was] = restored.was.as_slice() else {
+        anyhow::bail!("not only the one from the top: {:?}", restored.was);
+    };
+    assert_eq!(
+        (was.page_ids.as_slice(), was.space_id),
+        (&[top][..], Some(pages.team.id))
+    );
+    put_back(&stage, owner, &restored.was).await?;
+    assert_eq!(stage.titles(pages.empty.top()).await?, ["Budget"]);
+    stage.close().await
+}
+
 /// A hundred of them in one gap, which leaves room for others.
 #[tokio::test]
 async fn as_many_as_one_request_names_fit_between_two() -> Result<()> {

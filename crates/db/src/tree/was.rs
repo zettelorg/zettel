@@ -24,9 +24,11 @@ macro_rules! before_it {
     };
 }
 
-/// What each of the pages `$5` is in, whether the reader can see that, and the page before it that is none of `$5`, up to
-/// the next one of those (`before_it!`). Pages in the same thing come together, in their order. In two halves, below a page
-/// and at the top of a space, so that each can be read in the order of an index: see `nearest!` in `order.rs`.
+/// What each of the pages `$5` is in, whether the reader can see that and could put it back there, and the page before
+/// it that is none of `$5`, up to the next one of those (`before_it!`). What a page is in is in the trash if the page
+/// has just come out of there by itself, to go somewhere else: nothing can be put there. Pages in the same thing come
+/// together, in their order. In two halves, below a page and at the top of a space, so that each can be read in the
+/// order of an index: see `nearest!` in `order.rs`.
 const PLACES: &str = concat!(
     readable_cte!(),
     ", asked AS MATERIALIZED (
@@ -36,7 +38,7 @@ const PLACES: &str = concat!(
      )
      SELECT p.id, p.space_id, p.parent_id,
             coalesce(CASE WHEN p.parent_id IS NULL THEN top.id ELSE above.access_list_id END
-                       IN (SELECT id FROM readable), FALSE) AS is_shown,
+                       IN (SELECT id FROM readable), FALSE) AND above.trashed_at IS NULL AS is_shown,
             coalesce(",
     before_it!("s.parent_id = p.parent_id"),
     ", ",
@@ -86,7 +88,7 @@ impl From<StoodTogether> for PagesWere {
 }
 
 /// Where `pages` are now. Ask before they go somewhere else. A page is missing if the caller cannot see what it is in: then
-/// they are not told what stands beside it either.
+/// they are not told what stands beside it either. It is missing as well if that is in the trash.
 pub(super) async fn places_of(
     tx: &mut WorkspaceTx,
     pages: &[PageId],
