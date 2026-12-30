@@ -12,16 +12,16 @@ use zettel_api::{
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    self, Actor, AssistantWorld, Bodies, BodyWorld, CommentWorld, Comments, Fixture, ImportWorld,
-    Imports, PageWorld, PublicWorld, TagWorld, paragraph, words,
+    self, Actor, AssistantWorld, Bodies, BodyWorld, CommentWorld, Comments, DatabaseWorld, Fixture,
+    ImportWorld, Imports, PageWorld, PublicWorld, TagWorld, paragraph, words,
 };
 
 use crate::public::keep_address;
 use crate::support::{App, Call};
 
 /// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
-/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags`, `imports`, `comments` and
-/// `talk`.
+/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags`, `databases`, `imports`,
+/// `comments` and `talk`.
 #[derive(Debug, Clone)]
 pub(super) struct World {
     people: fixtures::World,
@@ -37,6 +37,9 @@ pub(super) struct World {
     /// On `pages`.
     pub(super) tags: TagWorld,
     tags_of_b: TagWorld,
+    /// Below `pages`: `tasks`, which everybody but the guest edits, and `reading`, which everybody reads.
+    pub(super) databases: DatabaseWorld,
+    databases_of_b: DatabaseWorld,
     /// None of them runs, so another one can be started.
     pub(super) imports: ImportWorld,
     imports_of_b: ImportWorld,
@@ -218,6 +221,8 @@ impl World {
             version_of_b: older_version(db, &people.b, &pages_of_b).await?,
             tags: TagWorld::create(db, &people.a, &pages).await?,
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
+            databases: DatabaseWorld::create(db, &people.a, &pages).await?,
+            databases_of_b: DatabaseWorld::create(db, &people.b, &pages_of_b).await?,
             imports: imports(db, &people.a, &pages).await?,
             imports_of_b: imports(db, &people.b, &pages_of_b).await?,
             assistant,
@@ -395,6 +400,8 @@ pub(super) fn swapped(world: &World) -> World {
         version_of_b: world.version,
         tags: world.tags_of_b,
         tags_of_b: world.tags,
+        databases: world.databases_of_b,
+        databases_of_b: world.databases,
         imports: world.imports_of_b,
         imports_of_b: world.imports,
         assistant: world.assistant_of_b,

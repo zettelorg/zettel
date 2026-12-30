@@ -6,21 +6,26 @@
 //! Each operation has one [`Case`] with ids that exist and a body that is valid, so a refusal can only
 //! come from who is calling.
 //!
-//! A new route needs a case in the file of its area. While its handler is a stub, the case is also in
-//! that file's `NOT_BUILT`; take it out when the handler is written.
+//! A new route needs a case in the file of its area. While its handler is a stub, the route says so where it
+//! is declared, with `x-not-built`: the sweep holds the mark to what the route does, both ways.
 
+mod areas;
 mod cases_assistant;
 mod cases_bodies;
 mod cases_comments;
+mod cases_databases;
 mod cases_exports;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
 mod cases_inbox;
 mod cases_live;
+mod cases_many;
 mod cases_pages;
 mod cases_previews;
+mod cases_properties;
 mod cases_public;
+mod cases_rows;
 mod cases_search;
 mod cases_spaces;
 mod cases_sso;
@@ -53,7 +58,6 @@ use zettel_test_support::TestDb;
 use self::given::{
     after_the_start, before_the_end, id_of, in_workspace, no_body, no_params, no_query,
 };
-use self::listed::is_built;
 use self::promise::{Promise, promises};
 use self::world::{Caller, Credential, World, swapped, tenant_rows};
 use crate::described;
@@ -102,8 +106,9 @@ impl<'a> Sweep<'a> {
         Ok(Self {
             case,
             promise,
-            is_built: is_built(case.op),
-            world: Box::new(World::create(&db).await?),
+            is_built: promise.is_built(),
+            // The world is large, and so is what makes it: it is not carried in every test that waits here.
+            world: Box::new(Box::pin(World::create(&db)).await?),
             app: rooms::app_for(case.op, &db).await?,
             db,
         })
@@ -452,7 +457,7 @@ impl Sweep<'_> {
         if !self.is_built {
             ensure!(
                 self.is_stub(&answer),
-                "it does something now, so take it out of NOT_BUILT: {answer:?}"
+                "it does something now, so take `x-not-built` off its handler: {answer:?}"
             );
             return Ok(());
         }
@@ -484,7 +489,7 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         let swept = Box::pin(sweep.run()).await;
         sweep.db.close().await?;
         let mut found = vec![swept];
-        if is_built(case.op) {
+        if promise.is_built() {
             found.push(Box::pin(levels::check(case, promise)).await);
             found.push(Box::pin(once::check(case, promise)).await);
             found.push(Box::pin(lost::check(case, promise)).await);
@@ -499,94 +504,4 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
     }
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
     Ok(())
-}
-
-#[tokio::test]
-async fn sweep_identity() -> Result<()> {
-    sweep(cases_identity::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_tenancy() -> Result<()> {
-    sweep(cases_tenancy::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_sso() -> Result<()> {
-    sweep(cases_sso::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_spaces() -> Result<()> {
-    sweep(cases_spaces::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_pages() -> Result<()> {
-    sweep(cases_pages::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_previews() -> Result<()> {
-    sweep(cases_previews::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_bodies() -> Result<()> {
-    sweep(cases_bodies::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_versions() -> Result<()> {
-    sweep(cases_versions::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_files() -> Result<()> {
-    sweep(cases_files::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_exports() -> Result<()> {
-    sweep(cases_exports::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_tags() -> Result<()> {
-    sweep(cases_tags::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_comments() -> Result<()> {
-    sweep(cases_comments::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_inbox() -> Result<()> {
-    sweep(cases_inbox::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_assistant() -> Result<()> {
-    sweep(cases_assistant::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_imports() -> Result<()> {
-    sweep(cases_imports::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_search() -> Result<()> {
-    sweep(cases_search::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_public() -> Result<()> {
-    sweep(cases_public::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_live() -> Result<()> {
-    sweep(cases_live::cases()).await
 }

@@ -16,7 +16,7 @@ use crate::{ApiError, AppState};
 
 /// Tells who has access to a page, and why.
 ///
-/// A page or a space above it that the caller cannot open is not named.
+/// That is who may see it or change it. A page or a space above it that the caller cannot open is not named.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/access",

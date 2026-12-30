@@ -30,6 +30,8 @@ export const errorStatuses = {
   parent_trashed: 409,
   page_damaged: 409,
   body_changed: 409,
+  value_changed: 409,
+  too_many_pages: 409,
   import_running: 409,
   not_your_import: 403,
   link_invalid: 410,

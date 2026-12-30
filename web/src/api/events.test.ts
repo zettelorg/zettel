@@ -22,6 +22,8 @@ function handlers() {
     favorites_changed: vi.fn(),
     inbox_changed: vi.fn(),
     tags_changed: vi.fn(),
+    values_changed: vi.fn(),
+    properties_changed: vi.fn(),
     closed: vi.fn(),
   } satisfies EventHandlers;
 }

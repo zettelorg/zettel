@@ -134,7 +134,8 @@ async fn leaves(
 ) -> Result<Vec<Leaf>, AppError> {
     let (mut leaves, mut bytes, mut after) = (Vec::new(), 0_usize, None);
     loop {
-        let TreePage { pages, next } = state.db().tree_page(scope, after).await?;
+        // The rows of a database are pages as well, and the tree of the sidebar leaves them out.
+        let TreePage { pages, next } = state.db().every_page(scope, after).await?;
         for node in pages.into_iter().filter(|node| wanted.may_have(node)) {
             bytes += FOR_A_PAGE + 2 * node.title.as_str().len();
             leaves.push(leaf(node));

@@ -19,6 +19,7 @@ export function testPosition(text: string): Position {
 export function aNode(n: number, changes: Partial<PageNode> = {}): PageNode {
   return {
     id: testId("PageId", n),
+    kind: "page",
     space_id: testId("SpaceId", 1),
     placement: { at: "root" },
     position: testPosition(n.toString(36).padStart(6, "0")),

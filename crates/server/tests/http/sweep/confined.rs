@@ -90,8 +90,26 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
 }
 
 /// The same world in which every page that a case is about is `page`.
+///
+/// A case about a database is then about the one below `extended`, if that is the page, and its row, column,
+/// option and view. Any other page is no database, and the column and the view are those of a database in
+/// another space.
 pub(super) fn with_page(world: &World, page: PageId) -> World {
     let mut world = world.clone();
+    let about = &mut world.databases;
+    if page == world.pages.extended {
+        (about.tasks, about.seeds) = (about.reading, about.novel);
+        (about.status, about.doing, about.table) = (about.genre, about.fiction, about.shelf);
+    } else {
+        for database in [&mut about.tasks, &mut about.reading] {
+            *database = page;
+        }
+        for row in [&mut about.seeds, &mut about.novel] {
+            *row = page;
+        }
+        (about.status, about.genre) = (about.amount, about.amount);
+        (about.table, about.shelf) = (about.book, about.book);
+    }
     let pages = &mut world.pages;
     for about in [
         &mut world.bodies.damaged,

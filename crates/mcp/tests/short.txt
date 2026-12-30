@@ -6,7 +6,7 @@ Adds a comment to a thread of a page. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -37,7 +37,7 @@ Puts a member of the workspace in a group, which gives them everything that is s
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -65,7 +65,7 @@ Changes what a comment says, for whoever wrote it. `find_tools` with this name h
       "type": "string"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -97,7 +97,7 @@ Changes a member's role; an `admin` manages people, groups, spaces and settings.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "role": {
@@ -133,7 +133,7 @@ Changes the title, the icon or the other names of a page. `find_tools` with this
       "type": "object"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -160,7 +160,7 @@ Renames a space, changes its icon, or moves it among the others. `find_tools` wi
       "type": "object"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "space_id": {
@@ -186,7 +186,7 @@ Gives a tag another name or colour, on every page that has it. `find_tools` with
       "type": "object"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "tag_id": {
@@ -208,7 +208,7 @@ Copies files of another page to this one. `find_tools` with this name has the re
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "file_ids": {
@@ -244,7 +244,7 @@ Creates an empty group. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -269,7 +269,7 @@ Makes a team space, to which the caller has full access.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "everyone": {
@@ -322,7 +322,7 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
       "type": "string"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -346,7 +346,7 @@ Starts a comment thread about a page, with its first comment. `find_tools` with 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -396,7 +396,7 @@ Deletes a comment: one's own, or anybody's with full access to the page. `find_t
       "type": "string"
     },
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -423,7 +423,7 @@ Deletes a group, and with it the access it gave. `find_tools` with this name has
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -445,7 +445,7 @@ Deletes a page in the trash for good, with the pages below it. `find_tools` with
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -467,7 +467,7 @@ Deletes an empty space. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "space_id": {
@@ -489,7 +489,7 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "tag_id": {
@@ -511,7 +511,7 @@ Deletes a comment thread with everything that was said in it, whoever said it. `
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -536,7 +536,7 @@ Copies a page with its text and files next to the original, with or without the 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -784,7 +784,7 @@ Removes a page's own access list, so that whoever can open what is above it can 
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1178,7 +1178,7 @@ Moves a page, and everything below it, to another place. `find_tools` with this 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "order": {
@@ -1211,7 +1211,7 @@ It is like `move_page`, but it agrees that other people can see the page afterwa
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "order": {
@@ -1263,7 +1263,7 @@ Makes the search index of the workspace anew, in the background. `find_tools` wi
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     }
   },
@@ -1280,7 +1280,7 @@ Takes someone out of a group, so that they lose everything that is shared only w
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -1306,7 +1306,7 @@ Renames a group. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "group_id": {
@@ -1334,7 +1334,7 @@ Gives an older version of a page a name, or takes the name away. `find_tools` wi
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -1376,7 +1376,7 @@ Its address stays the same.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -1404,7 +1404,7 @@ Takes a page out of the trash, with the pages that went there together with it. 
       "type": "object"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1433,7 +1433,7 @@ It is like `restore_page`, but it agrees that other people can see the page afte
       "type": "object"
     },
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1455,7 +1455,7 @@ Puts the text of a page back as an older version has it. `find_tools` with this 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1483,7 +1483,7 @@ Gives a page an access list that stands alone, so that access to what is above i
   "additionalProperties": false,
   "properties": {
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "keep": {
@@ -1513,7 +1513,7 @@ Sets whether the caller has read one of their notifications, and answers how man
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "notification_id": {
@@ -1543,7 +1543,7 @@ Sets a notification of the caller and every older one as read, and answers how m
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "through": {
@@ -1571,7 +1571,7 @@ Shares a page with someone, changes their level, or stops sharing it with them. 
       "type": "object"
     },
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "grantee": {
@@ -1603,7 +1603,7 @@ Gives someone access to a space, changes their level, or takes it away. `find_to
       "type": "object"
     },
     "consequence": {
-      "description": "Like `For good. Read by 3 people. Page: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "grantee": {
@@ -1630,7 +1630,7 @@ Sets the state of a comment thread: resolved, or open again. `find_tools` with t
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1664,7 +1664,7 @@ Puts a tag on a page. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1689,7 +1689,7 @@ Puts several pages and everything below them in the trash, all of them or none. 
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_ids": {
@@ -1716,7 +1716,7 @@ Takes a tag off a page. `find_tools` with this name has the rest.
   "additionalProperties": false,
   "properties": {
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -1746,7 +1746,7 @@ Uploads a file to a page. `find_tools` with this name has the rest.
       "type": "string"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "name": {
@@ -1780,7 +1780,7 @@ Writes blocks at the end of a page, or in place of all that is there. `find_tool
       "type": "object"
     },
     "destination": {
-      "description": "Like `Read by 3 people: Family`. Omit to get it.",
+      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {

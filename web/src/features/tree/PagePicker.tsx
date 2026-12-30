@@ -5,7 +5,7 @@ import { useMe } from "@/app/session";
 import { cx } from "@/ui";
 
 import type { RowList } from "./drop-target";
-import { patchTree, subtreeOf } from "./model";
+import { patchTree, subtreesOf } from "./model";
 import { UNTITLED } from "./names";
 import { useSpaces } from "./places";
 import { GroupGlyph, indentOf, PageGlyph, RowTitle, treeRow, Twisty } from "./row-parts";
@@ -59,7 +59,7 @@ export function PagePicker({ onPick, exclude }: PagePickerProps) {
 
   const list = useMemo<RowList>(() => {
     // Without the pages that are moved and what is below them: a page cannot go into itself.
-    const without = exclude.flatMap((page) => subtreeOf(view.tree, page));
+    const without = subtreesOf(view.tree, exclude);
     const tree = without.length === 0 ? view.tree : patchTree(view.tree, [], without);
     const rows = flatten(tree, { spaces: spaces ?? [], me }, toggled).filter(
       (row) => row.kind !== "label",

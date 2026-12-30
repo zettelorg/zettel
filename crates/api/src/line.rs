@@ -124,7 +124,7 @@ fn without_nul(text: &str) -> Cow<'_, str> {
 }
 
 /// With `\n` for each end of a line, however it is written.
-fn line_feeds(text: &str) -> Cow<'_, str> {
+pub(crate) fn line_feeds(text: &str) -> Cow<'_, str> {
     match text.contains('\r') {
         true => Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n")),
         false => Cow::Borrowed(text),
