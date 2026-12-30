@@ -40,7 +40,14 @@ pub(super) fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/pages",
             path: in_workspace,
             query: no_query,
-            body: |w| json!({ "parent_page_id": w.pages.root, "title": "New", "markdown": "Its text" }),
+            // A file is in the same commit as its page. Those of a page that is there are commits of their own: see
+            // `files/with_a_text.rs`.
+            body: |w| {
+                let file = json!({ "content": "aGkh", "name": "notes.txt" });
+                json!({
+                    "parent_page_id": w.pages.root, "title": "New", "markdown": "[Notes](file:0)", "files": [file],
+                })
+            },
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },

@@ -8,7 +8,7 @@ use futures_util::{Stream, TryStreamExt as _};
 use tokio_util::sync::CancellationToken;
 use zettel_api::{ApiErrorCode, UserId};
 use zettel_db::DbError;
-use zettel_db::files::{Announced, BlobRef, Stored, Upload};
+use zettel_db::files::{Announced, BlobRef, ComesAhead, Stored, Upload};
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -26,6 +26,30 @@ pub(crate) trait Arriving: Sync {
 impl Arriving for Upload {
     fn blob(&self) -> &BlobRef {
         Self::blob(self)
+    }
+}
+
+impl Arriving for ComesAhead {
+    fn blob(&self) -> &BlobRef {
+        Self::blob(self)
+    }
+}
+
+/// The same for bytes of which nobody may have said how many come.
+pub(super) trait Growing: Arriving {
+    /// Sees to it that there is room for so many bytes in all.
+    fn make_room(&self, bytes: u64) -> impl Future<Output = Result<(), DbError>> + Send;
+}
+
+impl Growing for Upload {
+    async fn make_room(&self, bytes: u64) -> Result<(), DbError> {
+        Self::make_room(self, bytes).await
+    }
+}
+
+impl Growing for ComesAhead {
+    async fn make_room(&self, bytes: u64) -> Result<(), DbError> {
+        Self::make_room(self, bytes).await
     }
 }
 
@@ -55,20 +79,20 @@ pub(crate) async fn receive<Begun: Arriving>(
     .await
 }
 
-/// The same for the bytes of another server, which may not say how many come. Only an [`Upload`] can take more room on the
-/// way. Whoever calls this has a turn already: the other server does not wait for one.
-pub(super) async fn receive_fetched(
+/// The same for the bytes of another server, which may not say how many come. Only what is [`Growing`] can take more room on
+/// the way. Whoever calls this has a turn already: the other server does not wait for one.
+pub(super) async fn receive_fetched<Begun: Growing>(
     state: &AppState,
     (announced, bytes): (Announced, Body),
-    begin: impl Future<Output = Result<Upload, DbError>>,
-) -> Result<(Upload, Stored), AppError> {
+    begin: impl Future<Output = Result<Begun, DbError>>,
+) -> Result<(Begun, Stored), AppError> {
     until_too_late(state, async {
         let mut chunks = Chunks::new(bytes, announced, state.cpu().clone());
-        let upload = begin.await?;
-        let to = upload.blob();
-        let pieces = with_room(chunks.pieces().map_err(AppError::from), &upload);
+        let begun = begin.await?;
+        let to = begun.blob();
+        let pieces = with_room(chunks.pieces().map_err(AppError::from), &begun);
         to.store().put(to, pieces).await?;
-        Ok((upload, chunks.stored()?))
+        Ok((begun, chunks.stored()?))
     })
     .await
 }
@@ -87,13 +111,13 @@ async fn until_too_late<T>(
 /// Each piece once there is room for it.
 fn with_room(
     pieces: impl Stream<Item = Result<Bytes, AppError>> + Send,
-    upload: &Upload,
+    begun: &impl Growing,
 ) -> impl Stream<Item = Result<Bytes, AppError>> + Send {
     let mut size = 0;
     pieces.and_then(move |piece| {
         size += piece.len() as u64;
         async move {
-            upload.make_room(size).await?;
+            begun.make_room(size).await?;
             Ok(piece)
         }
     })

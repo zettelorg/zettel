@@ -7,6 +7,7 @@ use axum::body::Bytes;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
+use zettel_api::FileSource;
 use zettel_ops::{
     Body, Kind, Method, Named, Operation, Parameter as Described, Place, SchemaRef, Schemas,
 };
@@ -15,7 +16,7 @@ use crate::JsonObject;
 use crate::brief::shorten;
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::Failure;
-use crate::file::{self, CONTENT, SHOW, Source, URL};
+use crate::file::{self, CONTENT, SHOW, URL};
 
 /// Comes from the token, and is never an argument.
 const WORKSPACE: &str = "workspace_id";
@@ -91,6 +92,9 @@ pub(crate) enum Late {
     MayBeMade,
     /// The server goes on with it, and another call for the same waits for it.
     GoesOn,
+    /// It is made once files have come that the server fetches, and may be made or not, like every other. But it has waited
+    /// for them already, and would keep a place that other calls of the account need if it were sent again from here.
+    WaitsForFiles,
 }
 
 impl Input {
@@ -187,11 +191,12 @@ impl Input {
             let routes = (operation, by_address.as_deref());
             return self.file_call(routes, arguments, workspace);
         }
+        let late = file::late(&arguments);
         Ok(Call {
             method: operation.method,
             uri: self.uri(operation, &mut arguments, workspace)?,
             body: self.body(arguments)?,
-            late: Late::MayBeMade,
+            late,
         })
     }
 
@@ -208,9 +213,9 @@ impl Input {
             arguments.insert(SHOW.to_owned(), true.into());
         }
         match (file::source(&mut arguments)?, by_address) {
-            (Source::Address(url), Some(fetches)) => {
+            (FileSource::Web(url), Some(fetches)) => {
                 let uri = self.path(fetches, &mut arguments, workspace)?;
-                arguments.insert(URL.to_owned(), url);
+                arguments.insert(URL.to_owned(), url.as_str().into());
                 Ok(Call {
                     method: fetches.method,
                     uri,
@@ -219,11 +224,11 @@ impl Input {
                 })
             }
             // The definition has no `url` then, so nobody gets here with one.
-            (Source::Address(_), None) => Err(Failure::internal()),
-            (Source::Content(file), _) => Ok(Call {
+            (FileSource::Web(_), None) => Err(Failure::internal()),
+            (FileSource::Content(file), _) => Ok(Call {
                 method: sent.method,
                 uri: self.uri(sent, &mut arguments, workspace)?,
-                body: Sent::File(file.into()),
+                body: Sent::File(file.into_bytes().into()),
                 late: Late::MayBeMade,
             }),
         }

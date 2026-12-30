@@ -1,16 +1,19 @@
 //! What a program writes on a page: what a request says about it, in plain fields, and what that means.
 //!
 //! [`WriteMarkdown`] and [`WriteBody`] are the requests. [`MarkdownWrite`] and [`BodyWrite`] are what the server does,
-//! and only the `TryFrom` here makes one of the other: so fields that do not go together are refused in one place.
+//! and only the `TryFrom` here makes one of the other: so fields that do not go together are refused in one place. The files
+//! that come with a text are in `sent_file.rs`.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::body::left_out;
+use crate::sent_file::sent_files;
 use crate::text::wire_text;
 use crate::{
-    Block, MarkdownLoss, MarkdownVersion, PageVersion, TextExchange, VersionId, WrongField,
+    AndFiles, Block, MarkdownLoss, MarkdownVersion, PageVersion, SentFile, TextExchange, VersionId,
+    WrongBody, WrongField,
 };
 
 wire_text! {
@@ -64,6 +67,14 @@ pub struct WriteMarkdown {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub pieces: Vec<TextExchange>,
+    /// Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
+    /// and those that it does not name go to its end.
+    #[serde(
+        default,
+        deserialize_with = "sent_files",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub files: Vec<SentFile>,
     /// The version that was read: nothing is written if the page has another one by now. Left out, it is written
     /// whatever is there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,15 +152,30 @@ fn no_heading(heading: Option<&HeadingWords>) -> Result<(), WrongField> {
     heading.map_or(Ok(()), |_| Err(HEADING_ELSEWHERE))
 }
 
-impl TryFrom<WriteMarkdown> for MarkdownWrite {
-    type Error = WrongField;
+impl TryFrom<WriteMarkdown> for AndFiles<MarkdownWrite> {
+    type Error = WrongBody;
 
-    fn try_from(said: WriteMarkdown) -> Result<Self, WrongField> {
+    fn try_from(mut said: WriteMarkdown) -> Result<Self, WrongBody> {
+        let files = std::mem::take(&mut said.files);
+        // Files can be all that somebody wants to add.
+        let adds = said.pieces.is_empty() && matches!(said.mode, None | Some(WriteMode::Append));
+        if !files.is_empty() && adds && said.markdown.is_none() {
+            said.mode = Some(WriteMode::Append);
+            said.markdown = Some(String::new());
+        }
+        Self::of(MarkdownWrite::without_files(said)?, files)
+    }
+}
+
+impl MarkdownWrite {
+    /// What the other fields mean. Whoever asks has taken the files.
+    fn without_files(said: WriteMarkdown) -> Result<Self, WrongField> {
         let WriteMarkdown {
             mode,
             markdown,
             heading,
             pieces,
+            files: _,
             expected,
         } = said;
         // Each of these means one thing and takes nothing away unasked. A text alone could be either of two.
@@ -236,6 +262,9 @@ pub struct WrittenMarkdown {
     pub lost: Vec<MarkdownLoss>,
     /// What became of each of the `pieces`, in their order. Empty if there were none.
     pub pieces: Vec<ExchangedPiece>,
+    /// The line that shows each of the `files`, in their order. Left out if none came.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 /// `append` adds blocks, and `replace` makes them all there is.

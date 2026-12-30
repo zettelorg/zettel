@@ -19,10 +19,9 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio_util::sync::CancellationToken;
+use zettel_api::FileContent;
 use zettel_ops::Catalog;
-use zettel_tools::{
-    Api, Caller, Failure, MOST_CHARS_OF_A_FILE, NotATool, Reply, Tool, Tools, capped,
-};
+use zettel_tools::{Api, Caller, Failure, NotATool, Reply, Tool, Tools, capped};
 
 use crate::definition::listed;
 use crate::envelope::{Envelope, fill};
@@ -35,7 +34,7 @@ use crate::options::Options;
 const BODY_LIMIT: usize = 1024 * 1024;
 
 /// The largest file that a tool takes fits, with everything that is around it.
-const _: () = assert!(MOST_CHARS_OF_A_FILE + 64 * 1024 < BODY_LIMIT);
+const _: () = assert!(FileContent::MAX_CHARS + 64 * 1024 < BODY_LIMIT);
 
 /// How long a client may keep the list of tools and what the server says about itself: they are the same
 /// for a token as long as the server runs.

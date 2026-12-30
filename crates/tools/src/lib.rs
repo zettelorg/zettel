@@ -45,7 +45,6 @@ mod written;
 pub use api::Api;
 pub use caller::Caller;
 pub use failure::{Failure, ToolProblem};
-pub use file::MOST_CHARS_OF_A_FILE;
 pub use input::Fault;
 pub use repeat::MOST_TIME;
 pub use reply::Reply;

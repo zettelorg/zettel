@@ -1,8 +1,9 @@
 //! Pages that are made with a text.
 
 use anyhow::Context as _;
-use zettel_api::{Block, CreatedPage, Page, PageDraft};
+use zettel_api::{AndFiles, Block, CreatedPage, PageDraft, PageTitle};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
+use zettel_db::files::WaitsForPage;
 use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{KnownThreads, read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
@@ -13,28 +14,64 @@ use zettel_doc::words::without_title;
 use super::markdown::parsed;
 use super::memory::{Size, Work, check_page, claim, most_of_page, whose};
 use super::refused::cannot_write;
+use super::with_files::{Ready, lines, ready_to_make};
 use super::writing::check_replacement;
 use crate::app_error::AppError;
 use crate::{AppState, Lane};
 
-/// Makes a page, and stores its text in the same transaction. The text is read before that begins, because everybody
-/// in the workspace waits for it.
+/// Makes a page, and stores its text and the files that came with it in the same transaction. The files come and the text is
+/// read before that begins, because everybody in the workspace waits for it.
 pub(crate) async fn create(
     state: &AppState,
     scope: &Scope,
-    mut new: PageDraft,
+    AndFiles {
+        change: mut new,
+        files,
+    }: AndFiles<PageDraft>,
 ) -> Result<CreatedPage, AppError> {
     let db = state.db();
-    let Some(markdown) = new.markdown.as_mut().map(std::mem::take) else {
+    let markdown = new.markdown.take();
+    if markdown.is_none() && files.is_empty() {
         let made = db.create_page(scope, &new).await?;
-        return Ok(created(made, None));
-    };
+        return Ok(CreatedPage::new(made, None, Vec::new()));
+    }
     db.may_create_in(scope, new.place).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
     let writer = writer.ok_or_else(cannot_write)?;
+    let is_said = markdown.is_some();
+    // From here on the page has a text, which the transaction holds it to.
+    new.markdown = Some(String::new());
+    let text = AndFiles {
+        change: markdown.unwrap_or_default(),
+        files,
+    };
+    let (markdown, Ready { others, files }) = ready_to_make(state, scope, text).await?;
+    let (first, lost) = first_text(state, scope, (&new.title, markdown, others)).await?;
+    let spent = state.collab().spend(scope.user_id(), first.bytes());
+    spent.map_err(|wait| AppError::RateLimited { wait })?;
+    let lines = lines(&files.files());
+    let files = files.for_good();
+    let files: Vec<&WaitsForPage> = files.iter().map(AsRef::as_ref).collect();
+    let made = db.create_page_with(scope, &new, (writer, &first), &files);
+    let made = made.await;
+    // A page that was not made costs nothing.
+    if made.as_ref().is_err_and(is_certain) {
+        state.collab().give_back(scope.user_id(), first.bytes());
+    }
+    let lost = is_said.then(|| lost.into_iter().collect());
+    Ok(CreatedPage::new(made?, lost, lines))
+}
+
+/// What a page with this `title` and this text begins with, and `others` after it.
+async fn first_text(
+    state: &AppState,
+    scope: &Scope,
+    (title, markdown, others): (&PageTitle, String, Vec<Block>),
+) -> Result<(FirstBody, Losses), AppError> {
     let Parsed { blocks, lost } = parsed(state, scope, markdown).await?;
     // Programs like to write the title there too, and it would be on the page twice.
-    let blocks = without_title(blocks, &new.title);
+    let mut blocks = without_title(blocks, title);
+    blocks.extend(others);
     // What the room of a page would refuse. Nobody has said anything about a page that is not there yet.
     check_page(most_of_page(state), &blocks, 0)?;
     check_replacement(&[], &blocks, &KnownThreads::default())?;
@@ -45,20 +82,7 @@ pub(crate) async fn create(
         let body = first_document(&blocks).map_err(AppError::Internal)?;
         Ok::<_, AppError>(FirstBody::new(body.snapshot, &body.content)?)
     });
-    let first = first.await??;
-    let spent = state.collab().spend(scope.user_id(), first.bytes());
-    spent.map_err(|wait| AppError::RateLimited { wait })?;
-    let made = db.create_page_with(scope, &new, (writer, &first)).await;
-    // A page that was not made costs nothing.
-    if made.as_ref().is_err_and(is_certain) {
-        state.collab().give_back(scope.user_id(), first.bytes());
-    }
-    Ok(created(made?, Some(lost)))
-}
-
-/// The answer, from what was read before the page was stored for good.
-fn created(page: Page, lost: Option<Losses>) -> CreatedPage {
-    CreatedPage::new(page, lost.map(|lost| lost.into_iter().collect()))
+    Ok((first.await??, lost))
 }
 
 /// Whether nothing was stored for sure.

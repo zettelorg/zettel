@@ -20,6 +20,12 @@ use crate::blocks::links;
 /// How the text names a file that comes with it.
 const SENT_ALONG: &str = "file:";
 
+/// Whether a text may name a file that comes with it. One that does not is one that nobody has to look at more closely.
+#[must_use]
+pub fn names_files(markdown: &str) -> bool {
+    markdown.contains(SENT_ALONG)
+}
+
 /// The one line of Markdown that shows a file: a picture as itself, and any other as a link with its name. Everything
 /// that tells how to show a file says this.
 #[must_use]
@@ -133,6 +139,12 @@ impl WithFiles {
             Some(&Place { number, .. }) => Err(NoSuchFile { number, count }),
             None => Ok(Self { markdown, found }),
         }
+    }
+
+    /// The text as its author wrote it.
+    #[must_use]
+    pub fn as_sent(&self) -> &str {
+        &self.markdown
     }
 
     /// The text as a page can have it, now that the files are stored.

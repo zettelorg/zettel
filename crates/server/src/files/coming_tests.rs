@@ -1,10 +1,18 @@
 use std::sync::Mutex as Shared;
 
 use tokio::sync::oneshot;
-use zettel_api::{ApiErrorCode, ApiTokenId, FileId, FileKind};
+use zettel_api::{ApiErrorCode, ApiTokenId, FileId, FileKind, PageId};
+use zettel_db::NamedChange;
 use zettel_test_support::passes;
 
+use super::super::patience::{A_MOMENT, Longest, PATIENT, Patience};
+use super::super::put::Showing;
 use super::*;
+
+/// As `fetch_file` has them.
+type Asked = Wanted<(PageId, Showing)>;
+type Fetches = Coming<Asked, NamedChange, UploadedFile>;
+type Fetching = Fetch<NamedChange, UploadedFile>;
 
 const LINE: Room = Room {
     running: 1,
@@ -13,15 +21,14 @@ const LINE: Room = Room {
 
 const HERE: &str = "https://example.org/a";
 
-fn wanted(address: &str) -> Wanted {
+fn wanted(address: &str) -> Asked {
     Wanted {
         user: UserId(uuid::Uuid::nil()),
         came_with: CameWith::Token(ApiTokenId(uuid::Uuid::nil())),
         workspace: WorkspaceId(uuid::Uuid::nil()),
-        page: PageId(uuid::Uuid::nil()),
+        goes: (PageId(uuid::Uuid::nil()), Showing::AtTheEnd),
         url: address.parse().unwrap(),
         name: None,
-        showing: Showing::AtTheEnd,
     }
 }
 
@@ -41,7 +48,8 @@ fn gone() -> AppError {
 
 /// The places of a test, and the names of the fetches that have begun there.
 struct Desk {
-    coming: Coming,
+    coming: Fetches,
+    patience: Patience,
     tasks: TaskTracker,
     begun: Shared<Vec<NamedChange>>,
 }
@@ -50,13 +58,14 @@ impl Desk {
     fn new() -> Self {
         Self {
             coming: Coming::for_line(LINE),
+            patience: Patience::default(),
             tasks: TaskTracker::new(),
             begun: Shared::default(),
         }
     }
 
     /// Asks for something, with a name of its own, whose fetch does this if there is to be one.
-    fn ask<F>(&self, wanted: Wanted, fetch: F) -> Result<Arc<Fetch>, AppError>
+    fn ask<F>(&self, wanted: Asked, fetch: F) -> Result<Arc<Fetching>, AppError>
     where
         F: Future<Output = Result<UploadedFile, AppError>> + Send + 'static,
     {
@@ -68,15 +77,20 @@ impl Desk {
     }
 
     /// Joins the fetch that is there.
-    fn join(&self, wanted: Wanted) -> Arc<Fetch> {
+    fn join(&self, wanted: Asked) -> Arc<Fetching> {
         let before = self.begun().len();
         let fetch = self.ask(wanted, std::future::pending()).unwrap();
         assert_eq!(self.begun().len(), before, "it is fetched a second time");
         fetch
     }
 
-    async fn told(&self, fetch: &Fetch) -> Option<Told> {
-        self.coming.told(wanted(HERE).user, fetch).await
+    async fn told(&self, fetch: &Fetching) -> Option<Told<UploadedFile>> {
+        self.told_to(wanted(HERE).user, fetch).await
+    }
+
+    async fn told_to(&self, user: UserId, fetch: &Fetching) -> Option<Told<UploadedFile>> {
+        let waits = self.patience.begin(user, Longest::ForAFile);
+        waits.told(fetch).await
     }
 
     fn begun(&self) -> Vec<NamedChange> {
@@ -117,20 +131,21 @@ async fn one_of_an_account_waits_long_and_the_others_a_moment() {
     let fetch = desk.ask(wanted(HERE), std::future::pending()).unwrap();
     let after = async |user: UserId| {
         let began = Instant::now();
-        assert!(desk.coming.told(user, &fetch).await.is_none());
+        assert!(desk.told_to(user, &fetch).await.is_none());
         began.elapsed()
     };
     let (ana, ben) = (UserId::generate(), UserId::generate());
+    let long = Longest::ForAFile.time();
     let waited = tokio::join!(after(ana), after(ana), after(ana), after(ben));
-    assert_eq!(waited, (PATIENCE, A_MOMENT, A_MOMENT, PATIENCE));
+    assert_eq!(waited, (long, A_MOMENT, A_MOMENT, long));
     // The place is free again.
-    assert_eq!(after(ana).await, PATIENCE);
+    assert_eq!(after(ana).await, long);
 
     // Nor do many accounts take all connections.
     let many = (0..=PATIENT).map(|_| after(UserId::generate()));
     let waited = futures_util::future::join_all(many).await;
-    let long = waited.iter().filter(|it| **it == PATIENCE).count();
-    assert_eq!((long, waited.len()), (PATIENT, PATIENT + 1));
+    let patient = waited.iter().filter(|it| **it == long).count();
+    assert_eq!((patient, waited.len()), (PATIENT, PATIENT + 1));
 }
 
 /// A file often comes after its request was given up and before the next one.
@@ -246,12 +261,12 @@ async fn what_differs_in_anything_is_another_request() {
             ..same()
         },
         Wanted {
-            page: PageId::generate(),
+            goes: (PageId::generate(), Showing::AtTheEnd),
             ..same()
         },
         Wanted { name, ..same() },
         Wanted {
-            showing: Showing::NotYet,
+            goes: (same().goes.0, Showing::NotYet),
             ..same()
         },
     ] {

@@ -13,6 +13,7 @@
 //!
 //! **Bytes are deleted later than what they belong to**, however that goes: see `dropped.rs`.
 
+mod ahead;
 mod attach;
 mod dropped;
 mod incoming;
@@ -30,6 +31,8 @@ pub(crate) use incoming::Purpose;
 pub(crate) use pg_chunks::CHUNKS_AT_ONCE;
 pub(crate) use upload::{NewFile, put_on_pages};
 
+pub(crate) use ahead::put_on_new_page;
+pub use ahead::{ComesAhead, WaitsForPage};
 pub use incoming::{Announced, DEAD_AFTER, Incoming, LEAST_SPEED};
 pub use inspect::{BlobDamage, BlobState, FilePlace, KeptBlob, NamedBlob};
 pub use read::FileOnPage;

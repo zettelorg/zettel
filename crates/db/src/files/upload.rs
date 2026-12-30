@@ -7,7 +7,7 @@ use super::incoming::{Announced, Incoming, Purpose, check_room, settle};
 use super::read::{FileRow, stored_file};
 use super::store::{BlobRef, Stored};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, NamedChange, PageAccess, Refusal, Scope, StepNumber};
+use crate::{Db, DbError, NamedChange, PageAccess, Refusal, Scope, StepName};
 
 /// A file that is on its way to a page: see [`Incoming`].
 #[derive(Debug)]
@@ -25,18 +25,8 @@ pub struct Upload {
 enum Storing {
     /// The change that it asks for.
     TheChange,
-    /// A step before that.
-    AStep(StepNumber),
-}
-
-impl Storing {
-    /// What the file goes by, of a request that names its change like this.
-    fn name(self, change: NamedChange) -> NamedChange {
-        match self {
-            Self::TheChange => change,
-            Self::AStep(step) => change.step(step),
-        }
-    }
+    /// A step before that, which goes by this name. `None`: whoever asks has not named the change.
+    AStep(Option<StepName>),
 }
 
 impl Upload {
@@ -50,7 +40,7 @@ impl Upload {
     /// So the file does not say that the change was made, and it stays if that is refused. It has a name of its own: a
     /// request that comes twice stores it once, and finds it with [`Db::stored_as_step`].
     #[must_use]
-    pub fn before_the_change(self, step: StepNumber) -> Self {
+    pub fn before_the_change(self, step: Option<StepName>) -> Self {
         Self {
             storing: Storing::AStep(step),
             ..self
@@ -61,8 +51,8 @@ impl Upload {
     fn storing(&self) -> Scope {
         match self.storing {
             Storing::TheChange => self.asked.clone(),
-            Storing::AStep(_) => {
-                let name = self.asked.change().map(|change| self.storing.name(change));
+            Storing::AStep(name) => {
+                let name = name.map(StepName::as_change);
                 self.asked.beforehand().naming(name)
             }
         }
@@ -86,7 +76,7 @@ impl Upload {
 }
 
 /// Room is no file. If it was taken, it is given back, and nothing was stored for sure.
-fn only_room(error: DbError) -> DbError {
+pub(super) fn only_room(error: DbError) -> DbError {
     match error {
         DbError::OutcomeUnknown(cause) => DbError::Unavailable(cause),
         other @ (DbError::Unavailable(_)
@@ -140,6 +130,19 @@ pub(crate) async fn put_on_pages(
     Ok(())
 }
 
+/// The same for files that somebody has just sent, or that were just fetched: they count as what they are from now on, and
+/// whether there is room for that is asked here.
+pub(super) async fn put_as_they_are(
+    tx: &mut WorkspaceTx,
+    files: &[NewFile<'_>],
+) -> Result<(), DbError> {
+    for file in files {
+        file.incoming.settle_size(tx, file.stored).await?;
+    }
+    check_room(tx).await?;
+    put_on_pages(tx, files).await
+}
+
 impl Db {
     /// Takes room for a file of the size that is announced, or for its beginning. The page is looked at again: whoever sends the file may
     /// have waited for their turn.
@@ -166,10 +169,7 @@ impl Db {
             asked: page.scope().clone(),
             page: page.page_id(),
             name,
-            incoming: match announced {
-                Announced::Bytes(_) => incoming,
-                Announced::Unknown => incoming.growing(),
-            },
+            incoming: incoming.for_what_is(announced),
             storing: Storing::TheChange,
         })
     }
@@ -208,8 +208,8 @@ impl Db {
         let finished = retry(|| self.finish_upload_once(&upload, &stored)).await;
         match (finished, upload.storing) {
             // The same request came twice, and the other one was faster. The change is still to come, for both.
-            (Err(DbError::Refused(Refusal::DONE_ALREADY)), Storing::AStep(_)) => {
-                let first = self.stored_before(&upload.asked, upload.page, upload.storing);
+            (Err(DbError::Refused(Refusal::DONE_ALREADY)), Storing::AStep(Some(name))) => {
+                let first = self.stored_before(&upload.asked, upload.page, name.as_change());
                 // Files stay as long as their page. That it is done would be wrong: the change is not made.
                 Ok(first.await?.ok_or(Refusal::UPLOAD_ENDED)?)
             }
@@ -236,8 +236,8 @@ impl Db {
         tx.commit().await
     }
 
-    /// The file that a request before this one has stored on the page as this step before the same change, if there was
-    /// one: see [`Upload::before_the_change`].
+    /// The file that a request before this one has stored on the page as this step before a change, if there was one: see
+    /// [`Upload::before_the_change`].
     ///
     /// # Errors
     ///
@@ -245,9 +245,9 @@ impl Db {
     pub async fn stored_as_step(
         &self,
         page: &PageAccess,
-        step: StepNumber,
+        step: StepName,
     ) -> Result<Option<StoredFile>, DbError> {
-        self.stored_before(page.scope(), page.page_id(), Storing::AStep(step))
+        self.stored_before(page.scope(), page.page_id(), step.as_change())
             .await
     }
 
@@ -263,7 +263,10 @@ impl Db {
         &self,
         page: &PageAccess,
     ) -> Result<Option<StoredFile>, DbError> {
-        self.stored_before(page.scope(), page.page_id(), Storing::TheChange)
+        let Some(change) = page.scope().change() else {
+            return Ok(None);
+        };
+        self.stored_before(page.scope(), page.page_id(), change)
             .await
     }
 
@@ -271,12 +274,9 @@ impl Db {
         &self,
         asked: &Scope,
         page: PageId,
-        storing: Storing,
+        name: NamedChange,
     ) -> Result<Option<StoredFile>, DbError> {
-        let Some(change) = asked.change() else {
-            return Ok(None);
-        };
-        let made = self.made_by(asked.user_id(), storing.name(change)).await?;
+        let made = self.made_by(asked.user_id(), name).await?;
         let Some(Made::File { file_id }) = made else {
             return Ok(None);
         };
@@ -301,8 +301,6 @@ impl Db {
         let mut tx = self.write_in(&upload.storing()).await?;
         tx.live_page(upload.page, AccessLevel::Edit).await?;
         check_page(&mut tx, upload.page, 1).await?;
-        upload.incoming.settle_size(&mut tx, stored).await?;
-        check_room(&mut tx).await?;
         let id = FileId::generate();
         let file = NewFile {
             page: upload.page,
@@ -311,7 +309,7 @@ impl Db {
             incoming: &upload.incoming,
             stored,
         };
-        put_on_pages(&mut tx, &[file]).await?;
+        put_as_they_are(&mut tx, &[file]).await?;
         let file = stored_file(id, upload.name.clone(), stored.media, stored.size)?;
         tx.tell_subject(upload.page.0);
         tx.tell_made(Made::File { file_id: id });

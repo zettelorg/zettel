@@ -105,16 +105,28 @@ impl NamedChange {
 
     /// The name of a step before this change that stays by itself. It is there for the same request and no other.
     #[must_use]
-    pub(crate) fn step(self, StepNumber(number): StepNumber) -> Self {
+    pub fn step(self, StepNumber(number): StepNumber) -> StepName {
         // The key of a change is the hash of 16 bytes, so none is the hash of this.
         let key = Sha256::new()
             .chain_update("a step before ")
             .chain_update([number])
             .chain_update(self.key);
-        Self {
+        StepName(Self {
             key: key.finalize().into(),
             request: self.request,
-        }
+        })
+    }
+}
+
+/// What a step before a change goes by. Only [`NamedChange::step`] makes one, so nothing that has it says that the change
+/// itself was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepName(NamedChange);
+
+impl StepName {
+    /// For the transaction that makes the step.
+    pub(crate) fn as_change(self) -> NamedChange {
+        self.0
     }
 }
 

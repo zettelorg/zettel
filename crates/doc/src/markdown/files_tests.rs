@@ -113,6 +113,19 @@ fn what_is_no_link_to_a_file_that_came_stays() {
     }
 }
 
+/// So nobody has to read a long text once more for files that it cannot name.
+#[test]
+fn a_text_that_names_a_file_is_known_at_a_glance() {
+    for (markdown, may) in [
+        ("![a](file:0)", true),
+        ("[a][b]\n\n[b]: file:12", true),
+        ("see [this](zettel:file/7) file", false),
+        ("", false),
+    ] {
+        assert_eq!(names_files(markdown), may, "{markdown}");
+    }
+}
+
 /// Before anything is stored.
 #[test]
 fn a_file_that_did_not_come_is_named_in_the_refusal() {

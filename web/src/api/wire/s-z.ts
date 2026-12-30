@@ -19,6 +19,7 @@ export type { SearchSnippet } from "../generated/SearchSnippet";
 export type { SearchSort } from "../generated/SearchSort";
 export type { SearchText } from "../generated/SearchText";
 export type { SecretUrl } from "../generated/SecretUrl";
+export type { SentFile } from "../generated/SentFile";
 export type { SessionDevice } from "../generated/SessionDevice";
 export type { SessionId } from "../generated/SessionId";
 export type { SessionInfo } from "../generated/SessionInfo";

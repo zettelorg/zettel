@@ -67,7 +67,7 @@ impl Failure {
     /// For a change that was given up while it may have been made.
     pub(crate) fn out_of_time(late: Late) -> Self {
         let message = match late {
-            Late::MayBeMade => {
+            Late::MayBeMade | Late::WaitsForFiles => {
                 "this took too long, and may be saved or not: look before you try again"
             }
             Late::GoesOn => "it is still coming: call again with the same arguments to wait for it",

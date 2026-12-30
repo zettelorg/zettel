@@ -204,21 +204,52 @@ async fn a_file_that_is_still_coming_is_waited_for_by_the_same_call() {
 async fn a_file_that_the_server_goes_on_to_fetch_is_not_asked_for_again_from_here() {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
     let caller = caller(TokenScope::Write);
-    let ask = async |arguments: Value| {
+    let ask = async |tool: &'static str, arguments: Value| {
         let fake = FakeApi::default().first([unknown()]);
-        let told = run(&tools, ("upload_file", arguments), &caller, &fake).await;
+        let told = run(&tools, (tool, arguments), &caller, &fake).await;
         (told.map_err(Failure::into_body), fake.got().len())
     };
-    let by_address = json!({ "page_id": PAGE, "url": "https://example.org/film.mp4" });
-    let (told, tries) = ask(by_address).await;
-    let told = told.unwrap_err();
-    assert_eq!(
-        (&told["code"], &told["message"]),
-        (&json!("outcome_unknown"), &json!("x"))
-    );
-    assert_eq!(tries, 1);
-    let by_content = json!({ "page_id": PAGE, "name": "a.txt", "content": "aGk=" });
-    let (told, tries) = ask(by_content).await;
-    assert!(told.is_ok(), "{told:?}");
-    assert_eq!(tries, 2);
+    let film = json!({ "url": "https://example.org/film.mp4" });
+    let sent = json!({ "name": "a.txt", "content": "aGk=" });
+    let with = |file: &Value, rest: Value| {
+        let mut all = file.as_object().unwrap().clone();
+        all.extend(rest.as_object().unwrap().clone());
+        Value::Object(all)
+    };
+    let write = |file: &Value| json!({ "page_id": PAGE, "files": [file] });
+    let make = |file: &Value| json!({ "title": "Trip", "parent_page_id": PAGE, "files": [file] });
+    for (tool, by_address, by_content) in [
+        (
+            "upload_file",
+            with(&film, json!({ "page_id": PAGE })),
+            with(&sent, json!({ "page_id": PAGE })),
+        ),
+        ("write_page", write(&film), write(&sent)),
+        ("create_page", make(&film), make(&sent)),
+    ] {
+        let (told, tries) = ask(tool, by_address).await;
+        let told = told.unwrap_err();
+        assert_eq!(
+            (&told["code"], &told["message"]),
+            (&json!("outcome_unknown"), &json!("x"))
+        );
+        assert_eq!(tries, 1, "{tool}");
+        let (told, tries) = ask(tool, by_content).await;
+        assert!(told.is_ok(), "{tool}: {told:?}");
+        assert_eq!(tries, 2, "{tool}");
+    }
+}
+
+/// Nobody knows whether the text was written when the time is up, so whoever looks before the next call does not write it twice.
+#[tokio::test(start_paused = true)]
+async fn a_text_that_waited_for_a_file_may_be_written_when_the_time_is_up() {
+    let tools = Tools::read(&catalog_of_the_api()).unwrap();
+    let caller = caller(TokenScope::Write);
+    let fake = FakeApi::default().first([First::Hangs]);
+    let files = json!([{ "url": "https://example.org/film.mp4" }]);
+    let call = ("write_page", json!({ "page_id": PAGE, "files": files }));
+    let told = run(&tools, call, &caller, &fake).await;
+    let body = told.unwrap_err().into_body();
+    let message = body["message"].as_str().unwrap();
+    assert!(message.contains("look before you try again"), "{message}");
 }

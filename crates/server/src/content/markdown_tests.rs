@@ -30,12 +30,15 @@ async fn a_word_that_is_there_a_few_times_is_changed_on_a_long_page() -> Result<
         alike: 0,
     };
     assert!(is_too_much(&stage.state, short.takes(&[full])));
-    let Json(written) = rewrite_page(&stage.state, &page, short, None).await?;
+    let written = rewrite_page(&stage.state, &page, (short, Vec::new()), None).await?;
     let changed: Vec<_> = written.pieces.iter().map(|it| it.changed).collect();
     assert_eq!(changed, [5]);
 
     // Where it is there so often, the words about it say what can be done.
-    let refused = rewrite_page(&stage.state, &page, everywhere("words", &link), None).await;
+    let refused = {
+        let text = (everywhere("words", &link), Vec::new());
+        rewrite_page(&stage.state, &page, text, None).await
+    };
     let error = crate::ApiError::from(refused.err().unwrap());
     assert_eq!(error.code(), ApiErrorCode::PayloadTooLarge);
     assert!(error.message().contains("leave out `all`"), "{error:?}");

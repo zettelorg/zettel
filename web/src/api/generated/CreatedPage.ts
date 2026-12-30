@@ -21,4 +21,8 @@ url: string,
 /**
  * What the `markdown` said and a page cannot hold. Only there if the page was made with some.
  */
-lost?: Array<MarkdownLoss>, };
+lost?: Array<MarkdownLoss>, 
+/**
+ * The line that shows each of the `files`, in their order. Left out if none came.
+ */
+files?: Array<string>, };

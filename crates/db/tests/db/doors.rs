@@ -213,6 +213,8 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
             // The thread of a comment about words, which is not there until its mark is stored: that is the
             // change, and the transaction that stores the mark stores its name.
             "comments/place.rs",
+            // Files for a page that is not made yet: the page is the change.
+            "files/ahead.rs",
             "files/upload.rs",
             "imports/upload.rs",
         ])

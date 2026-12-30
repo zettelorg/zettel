@@ -1,5 +1,5 @@
 use anyhow::Result;
-use zettel_api::{NewPlace, PageDraft, PageId, PageTitle, ParentRef};
+use zettel_api::{NewPlace, PageId, ParentRef};
 
 use super::*;
 use crate::content::testing::Stage;
@@ -13,11 +13,14 @@ async fn a_page_that_is_not_made_costs_nothing() -> Result<()> {
     let stage = Stage::new().await?;
     let (state, scope) = (&stage.state, &stage.scope);
     let title = PageTitle::try_from("Soup".to_owned())?;
-    let new = |place| PageDraft {
-        place,
-        title: title.clone(),
-        icon: None,
-        markdown: Some("many words ".repeat(MIB / 11 - 1)),
+    let new = |place| AndFiles {
+        change: PageDraft {
+            place,
+            title: title.clone(),
+            icon: None,
+            markdown: Some("many words ".repeat(MIB / 11 - 1)),
+        },
+        files: Vec::new(),
     };
     // One MiB of text is stored three times: as a document, as blocks and for the search. This leaves room for one.
     state.collab().spend(scope.user_id(), 252 * MIB).unwrap();

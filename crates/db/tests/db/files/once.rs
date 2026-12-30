@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{AccessLevel, ApiErrorCode, ChangeKey, Made, PageId};
-use zettel_db::{DoneAlready, NamedChange, Principal, Scope, StepNumber};
+use zettel_db::{DoneAlready, NamedChange, Principal, Scope, StepName, StepNumber};
 use zettel_test_support::fixtures::Actor;
 
 use super::support::{Stage, content, put, stored};
@@ -16,6 +16,12 @@ async fn asks(stage: &Stage, who: &Actor) -> Result<(Principal, Scope)> {
     let caller = principal(&stage.db, who).await?.naming(Some(change));
     let scope = stage.db.enter(&caller, stage.world.a.id).await?;
     Ok((caller, scope))
+}
+
+/// What a step before the change of this request goes by.
+fn step_of(scope: &Scope, number: u8) -> Result<StepName> {
+    let change = scope.change().context("it has a name")?;
+    Ok(change.step(StepNumber(number)))
 }
 
 async fn files_on(stage: &Stage, page: PageId) -> Result<usize> {
@@ -88,11 +94,11 @@ async fn a_file_before_a_change_is_stored_once_and_is_not_the_change() -> Result
         .db
         .page_access(&member, page, AccessLevel::Edit)
         .await?;
-    let steps = [StepNumber(0), StepNumber(1)];
-    let send = async |step: StepNumber, sent: &[u8]| {
+    let steps = [step_of(&member, 0)?, step_of(&member, 1)?];
+    let send = async |step: StepName, sent: &[u8]| {
         let upload = stage.begin(&member, page, sent.len() as u64).await?;
         put(upload.blob(), sent).await?;
-        let upload = upload.before_the_change(step);
+        let upload = upload.before_the_change(Some(step));
         stage.db.finish_upload(upload, stored(sent)).await
     };
     let mut files = Vec::new();
@@ -114,11 +120,12 @@ async fn a_file_before_a_change_is_stored_once_and_is_not_the_change() -> Result
     // Neither another change of the same person nor the same page by somebody else finds it.
     for who in [&stage.world.a.member, &stage.world.a.owner] {
         let (_, other) = asks(&stage, who).await?;
+        let step = step_of(&other, 0)?;
         let other = stage
             .db
             .page_access(&other, page, AccessLevel::Edit)
             .await?;
-        assert_eq!(stage.db.stored_as_step(&other, steps[0]).await?, None);
+        assert_eq!(stage.db.stored_as_step(&other, step).await?, None);
     }
     // The change itself has its name still.
     let last = stage.send(&member, page, b"the change").await?;
@@ -176,7 +183,7 @@ async fn taking_room_for_a_file_is_not_said_to_be_the_upload() -> Result<()> {
     // Nor is a file that is stored before the change that shows it.
     let step = stage.begin(&program, page, 3).await?;
     put(step.blob(), b"one").await?;
-    let step = step.before_the_change(StepNumber(0));
+    let step = step.before_the_change(None);
     stage.db.finish_upload(step, stored(b"one")).await?;
     assert_eq!(became(&stage.test_db).await?, "open");
     stage.send(&program, page, &content(1000)).await?;

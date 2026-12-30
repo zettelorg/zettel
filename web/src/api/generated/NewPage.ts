@@ -3,6 +3,7 @@ import type { Icon } from "./Icon";
 import type { ListEnd } from "./ListEnd";
 import type { PageId } from "./PageId";
 import type { PageTitle } from "./PageTitle";
+import type { SentFile } from "./SentFile";
 import type { SpaceId } from "./SpaceId";
 
 /**
@@ -34,4 +35,9 @@ position?: ListEnd, icon?: Icon,
  * The text of the page, as Markdown. Left out, the page is empty. Do not repeat the title in it: a first heading that
  * says the same is left out.
  */
-markdown?: string, };
+markdown?: string, 
+/**
+ * Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
+ * and those that it does not name go to its end.
+ */
+files?: Array<SentFile>, };

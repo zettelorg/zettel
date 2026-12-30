@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use zettel_api::{ApiErrorCode, StoredFile, WrongField};
+use zettel_api::{ApiErrorCode, StoredFile, WrongBody, WrongField};
 use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::auth::HashError;
@@ -65,6 +65,23 @@ pub(crate) enum AppError {
         file: Box<StoredFile>,
         error: Box<AppError>,
     },
+    /// One of the files that came with a text could not be had, so nothing was written. `number` is its place among them, and
+    /// `field` what it was sent as.
+    #[error("{error}")]
+    OfFile {
+        number: usize,
+        field: &'static str,
+        error: Box<AppError>,
+    },
+    /// The files of a text are on its page, and the text was not written.
+    #[error("{error}")]
+    NotWritten {
+        files: Vec<StoredFile>,
+        error: Box<AppError>,
+    },
+    /// What a task has found, which others may have been told too. Its cause is in the log already.
+    #[error("{}", .0.message())]
+    Told(ApiError),
     /// A failure that only a bug or a broken machine can cause.
     #[error("request failed")]
     Internal(#[source] anyhow::Error),
@@ -102,7 +119,9 @@ impl AppError {
         match self {
             Self::Within { error, .. }
             | Self::About { error, .. }
-            | Self::NotShown { error, .. } => error.is_stub(),
+            | Self::NotShown { error, .. }
+            | Self::OfFile { error, .. }
+            | Self::NotWritten { error, .. } => error.is_stub(),
             Self::Internal(cause) | Self::Database(DbError::Internal(cause)) => {
                 cause.chain().any(|cause| cause.is::<NotBuilt>())
             }
@@ -115,6 +134,7 @@ impl AppError {
             | Self::BadRequest { .. }
             | Self::RateLimited { .. }
             | Self::PageBusy
+            | Self::Told(_)
             | Self::SearchUnavailable(_) => false,
         }
     }
@@ -125,11 +145,14 @@ impl AppError {
         match self {
             Self::Within { error, .. }
             | Self::About { error, .. }
-            | Self::NotShown { error, .. } => error.has_lost_its_connection(),
+            | Self::NotShown { error, .. }
+            | Self::OfFile { error, .. }
+            | Self::NotWritten { error, .. } => error.has_lost_its_connection(),
             Self::Database(error) => error.is_lost_connection(),
             Self::BadRequest { .. }
             | Self::RateLimited { .. }
             | Self::PageBusy
+            | Self::Told(_)
             | Self::SearchUnavailable(_)
             | Self::Internal(_) => false,
         }
@@ -186,6 +209,15 @@ impl From<WrongField> for AppError {
         Self::BadRequest {
             message: wrong.message.to_owned(),
             field: Some(wrong.field.to_owned()),
+        }
+    }
+}
+
+impl From<WrongBody> for AppError {
+    fn from(wrong: WrongBody) -> Self {
+        Self::BadRequest {
+            message: wrong.to_string(),
+            field: Some(wrong.field()),
         }
     }
 }
@@ -255,6 +287,13 @@ impl From<AppError> for ApiError {
             AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::About { field, error } => Self::from(*error).about(field.to_owned()),
             AppError::NotShown { file, error } => Self::from(*error).beside(&file),
+            AppError::OfFile {
+                number,
+                field,
+                error,
+            } => Self::from(*error).of_file(number, field),
+            AppError::NotWritten { files, error } => Self::from(*error).without_its_text(&files),
+            AppError::Told(told) => told,
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, NO_DATABASE)

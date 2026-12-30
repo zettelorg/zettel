@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    ChangePage, ChangedPage, CreatedPage, DuplicatePage, DuplicatedPage, MovePage, MovedPage,
-    NewPage, PageDraft, PageEdit, PageId, PageMove, PublicConsent, WorkspaceId,
+    AndFiles, ChangePage, ChangedPage, CreatedPage, DuplicatePage, DuplicatedPage, MovePage,
+    MovedPage, NewPage, PageDraft, PageEdit, PageId, PageMove, PublicConsent, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -19,8 +19,9 @@ use crate::{ApiError, AppState, content};
 ///
 /// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
 /// That takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be
-/// in the other one. The page and its text are stored together, or neither is, and
-/// `lost` names what of the text a page cannot hold. Leave the title out of the `markdown`: the page shows it above its
+/// in the other one. The page, its text and its `files` are stored together, or nothing is, and
+/// `lost` names what of the text a page cannot hold. If one of the `files` does not come, there is no page, and the error says
+/// what to do. Leave the title out of the `markdown`: the page shows it above its
 /// text, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to
 /// go before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over
 /// 1 MiB, or the text is too much for one page.
@@ -51,8 +52,8 @@ pub(crate) async fn create_page(
     PageScoped(scope, _): PageScoped<AnyMember>,
     Body(new): Body<NewPage>,
 ) -> Result<(StatusCode, Json<CreatedPage>), AppError> {
-    let draft = PageDraft::try_from(new)?;
-    let page = content::create(&state, &scope, draft).await?;
+    let new = AndFiles::<PageDraft>::try_from(new)?;
+    let page = content::create(&state, &scope, new).await?;
     Ok((StatusCode::CREATED, Json(page)))
 }
 

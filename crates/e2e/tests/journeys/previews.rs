@@ -5,8 +5,9 @@ use std::pin::pin;
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    ChangeKey, FileKind, LinkPreview, LinkPreviewList, LinkPreviewState, MarkdownBody,
-    MarkdownWrite, PageId, PreviewTitle, UploadedFile, WriteMarkdown, WrittenMarkdown,
+    ChangeKey, CreatedPage, FileKind, FileList, LinkPreview, LinkPreviewList, LinkPreviewState,
+    MarkdownBody, MarkdownWrite, PageId, PreviewTitle, UploadedFile, WriteMarkdown,
+    WrittenMarkdown,
 };
 use zettel_e2e::{Member, Settings, Site, Stage, rounds, until};
 use zettel_test_support::TestDb;
@@ -139,6 +140,58 @@ async fn a_file_on_a_machine_at_home_goes_on_a_page_by_its_address() -> Result<(
     let text = read.get::<MarkdownBody>().await?.markdown;
     assert_eq!(text.matches(&file.markdown).count(), 1, "{text}");
     assert_eq!(site.asked(), 1);
+    let verified = stage.server.settings().run(&["verify"]).await?;
+    assert_eq!(verified.code, 0, "{verified:?}");
+    stage.end().await
+}
+
+/// A page with its text and its files is one request and one commit, so all of it is there after a crash, and the same request
+/// makes nothing again. A text for a page that is there brings its files too.
+#[tokio::test]
+async fn a_page_that_was_made_with_its_files_has_them_after_a_crash() -> Result<()> {
+    let site = Site::start().await?;
+    let mut stage = at_home(&site).await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let files = json!([
+        { "url": site.link("picture"), "name": "door.png" },
+        { "content": "aGVsbG8h", "name": "hello.txt" },
+    ]);
+    let title = "Our door";
+    let new = json!({
+        "parent_page_id": stage.pages.root, "title": title, "markdown": "It is green: [so](file:1)", "files": files,
+    });
+    let key = ChangeKey::generate();
+    let make = async |member: &Member| {
+        let call = member.call("create_page", &[]).body(&new).key(key);
+        call.get::<CreatedPage>().await
+    };
+    let page = make(&member).await?.node.id;
+    let write = member.call("write_page", &[&page]);
+    let write = write.body(&json!({ "mode": "append", "files": files }));
+    let written = write.get::<WrittenMarkdown>().await?;
+    assert_eq!(written.files.len(), 2);
+
+    stage.server.kill().await?;
+    stage.server = stage.server.settings().clone().start().await?;
+    let member = stage.member(&stage.world.a.member)?;
+    assert!(make(&member).await.is_err());
+    let text = member.call("read_page", &[&page]);
+    let text = text.get::<MarkdownBody>().await?.markdown;
+    let list = member.call("list_files", &[&page]);
+    let list = list.get::<FileList>().await?.files;
+    assert_eq!(list.len(), 4);
+    for file in list {
+        let address = format!("(zettel:file/{})", file.id.0);
+        assert_eq!(text.matches(&address).count(), 1, "{text}");
+        let bytes = member.call("download_file", &[&page, &file.id]).bytes();
+        let sent: &[u8] = match file.kind {
+            FileKind::Image => Site::PICTURE,
+            FileKind::Document | FileKind::Audio | FileKind::Video => b"hello!",
+        };
+        assert_eq!(bytes.await?, sent);
+    }
+    let made = "SELECT id::text FROM pages WHERE title = $1";
+    assert_eq!(stage.db.texts(made, &[title]).await?.len(), 1);
     let verified = stage.server.settings().run(&["verify"]).await?;
     assert_eq!(verified.code, 0, "{verified:?}");
     stage.end().await

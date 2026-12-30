@@ -179,6 +179,35 @@ pub struct WrongField {
     pub message: &'static str,
 }
 
+/// The same for a request that has a list as well, each item of which is right or wrong by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum WrongBody {
+    #[error(transparent)]
+    Field(#[from] WrongField),
+    #[error("{wrong}")]
+    Item {
+        list: &'static str,
+        /// Counted from 0.
+        number: usize,
+        wrong: WrongField,
+    },
+}
+
+impl WrongBody {
+    /// The field to change, by where it is in the request: `files[2].url`.
+    #[must_use]
+    pub fn field(&self) -> String {
+        match self {
+            Self::Field(wrong) => wrong.field.to_owned(),
+            Self::Item {
+                list,
+                number,
+                wrong,
+            } => format!("{list}[{number}].{}", wrong.field),
+        }
+    }
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     ApiErrorBody::export_all(config)
 }

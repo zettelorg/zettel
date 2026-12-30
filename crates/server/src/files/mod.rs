@@ -3,25 +3,30 @@
 
 mod add;
 mod answer;
+mod bring;
 mod coming;
 mod download;
 mod fetch;
 mod findings;
 mod name;
+mod patience;
 mod put;
 mod range;
 mod read;
 mod receive;
 mod serve;
+mod waiting;
 
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use zettel_api::UserId;
+use zettel_api::{PageId, StoredFile, UploadedFile, UserId};
+use zettel_db::{NamedChange, StepName};
 
 pub(crate) use answer::{Asked, answer};
+pub(crate) use bring::{Ahead, Brought, bring_ahead, bring_onto};
 pub(crate) use download::Reader;
 pub(crate) use name::content_disposition;
 pub(crate) use read::Shown;
@@ -33,7 +38,10 @@ use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{Lanes, Room};
 use crate::http::{FETCHES_AT_ONCE, Haste, Hurry, Network, Parts, Together};
 
-use self::coming::{Coming, PATIENT};
+use self::coming::{Coming, Wanted};
+use self::patience::{PATIENT, Patience};
+use self::put::Showing;
+use self::waiting::{ForNewPage, Waiting};
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::{Arriving, receive};
@@ -107,7 +115,7 @@ const VISITS: Size = Size {
     crowd: 200,
 };
 
-/// Each of them holds a connection, and so does an export and whoever waits long for a file that is fetched. Whoever waits
+/// Each of them holds a connection, and so does an export and whoever waits long for a file that is fetched, also for a text. Whoever waits
 /// for one a moment has a place among the requests of their account, and is no longer here than any other request. Fifty-two
 /// are left for all of those, but in a crowd.
 const _: () = {
@@ -144,7 +152,14 @@ pub(crate) enum FileTurn {
 pub struct Files {
     uploads: FairLine<UserId>,
     fetches: FairLine<UserId>,
-    coming: Coming,
+    /// Those that somebody has asked for by themselves.
+    coming: Coming<Wanted<(PageId, Showing)>, NamedChange, UploadedFile>,
+    /// Those that came with a text for a page, each of which is a step before that is written.
+    for_texts: Coming<Wanted<PageId>, StepName, StoredFile>,
+    /// Those that came with a page to make. Nothing is stored under a name before that is made.
+    for_new_pages: Coming<Wanted<ForNewPage>, (), Waiting>,
+    /// All who wait for one of these.
+    patience: Patience,
     downloads: FairLine<UserId>,
     visits: FairLine<Network>,
     /// How much each visitor has taken, on all their connections.
@@ -157,6 +172,9 @@ impl Default for Files {
             uploads: FairLine::new(UPLOADS),
             fetches: FairLine::new(FETCHES),
             coming: Coming::for_line(FETCHES.in_all),
+            for_texts: Coming::for_line(FETCHES.in_all),
+            for_new_pages: Coming::for_line(FETCHES.in_all),
+            patience: Patience::default(),
             downloads: FairLine::new(DOWNLOADS),
             visits: FairLine::new(VISITS),
             taken: Lanes::default(),
@@ -177,7 +195,7 @@ impl Files {
     /// How many requests wait for a file that this server is fetching. For tests, which have to know when somebody does.
     #[must_use]
     pub fn waiting_for_fetches(&self) -> usize {
-        self.coming.waiting()
+        self.coming.waiting() + self.for_texts.waiting() + self.for_new_pages.waiting()
     }
 
     async fn download(&self, user: UserId) -> Result<FileTurn, AppError> {

@@ -13,6 +13,7 @@ use super::read::read_page;
 use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::{EditedBy, edit_columns, edit_values};
+use crate::files::{WaitsForPage, put_on_new_page};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
 
@@ -23,6 +24,14 @@ pub(super) struct Draft<'a> {
     pub(super) position: &'a Position,
     pub(super) title: &'a PageTitle,
     pub(super) icon: Option<&'a Icon>,
+}
+
+/// The text that a page is made with, and the files that came with it.
+#[derive(Debug, Clone, Copy)]
+struct FirstText<'a> {
+    writer: &'a Writer,
+    body: &'a FirstBody,
+    files: &'a [&'a WaitsForPage],
 }
 
 /// Stores a page in `place`, with the access list that applies there. Announces nothing, because the page
@@ -86,26 +95,36 @@ impl Db {
         finds_container(&self.pool, scope, parent, AccessLevel::Edit).await
     }
 
-    /// Makes a page together with its first text, which `body` was made of `new.markdown`: both are stored, or
-    /// neither is.
+    /// Makes a page together with its first text, which `body` was made of `new.markdown`, and the `files` that came with it:
+    /// all of it is stored, or nothing is.
     ///
     /// # Errors
     ///
-    /// As for [`Db::create_page`]. Fails if `writer` is not the newest.
+    /// As for [`Db::create_page`], and [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`] for the files. Fails if `writer` is
+    /// not the newest.
+    ///
+    /// [`Refusal::NO_ROOM`]: crate::Refusal::NO_ROOM
+    /// [`Refusal::UPLOAD_ENDED`]: crate::Refusal::UPLOAD_ENDED
     pub async fn create_page_with(
         &self,
         scope: &Scope,
         new: &PageDraft,
         (writer, body): (&Writer, &FirstBody),
+        files: &[&WaitsForPage],
     ) -> Result<Page, DbError> {
-        retry(|| self.create_page_once(scope, new, Some((writer, body)))).await
+        let text = FirstText {
+            writer,
+            body,
+            files,
+        };
+        retry(|| self.create_page_once(scope, new, Some(text))).await
     }
 
     async fn create_page_once(
         &self,
         scope: &Scope,
         new: &PageDraft,
-        text: Option<(&Writer, &FirstBody)>,
+        text: Option<FirstText<'_>>,
     ) -> Result<Page, DbError> {
         if new.markdown.is_some() != text.is_some() {
             let error = anyhow::anyhow!("a new page would not have the text that was sent for it");
@@ -121,7 +140,13 @@ impl Db {
             icon: new.icon.as_ref(),
         };
         let list = insert(&mut tx, &place, draft, EditedBy::Caller).await?;
-        if let Some((writer, body)) = text {
+        if let Some(FirstText {
+            writer,
+            body,
+            files,
+        }) = text
+        {
+            put_on_new_page(&mut tx, id, files).await?;
             seed_bodies(&mut tx, writer, &[(id, body)]).await?;
         }
         announce_new(&mut tx, [(id, list)]);

@@ -5736,6 +5736,7 @@ dependencies = [
 name = "zettel-api"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "hex",
  "regex",
  "serde",
@@ -6183,7 +6184,6 @@ name = "zettel-tools"
 version = "0.0.0"
 dependencies = [
  "axum",
- "base64 0.23.1",
  "proptest",
  "serde",
  "serde_json",

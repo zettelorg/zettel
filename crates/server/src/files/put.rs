@@ -12,7 +12,7 @@
 
 use zettel_api::{ShowFile, StoredFile, UploadedFile};
 use zettel_db::files::{Stored, Upload};
-use zettel_db::{DbError, PageAccess, Refusal, StepNumber};
+use zettel_db::{DbError, PageAccess, Refusal, StepName, StepNumber};
 use zettel_doc::markdown::uploaded;
 
 use crate::AppState;
@@ -51,7 +51,8 @@ pub(super) async fn put(
             state.db().finish_upload(upload, stored).await?
         }
         Showing::AtTheEnd => {
-            let file = as_step(state, page, THE_FILE, arriving).await?;
+            let step = page.scope().change().map(|change| change.step(THE_FILE));
+            let file = as_step(state, page, step, arriving).await?;
             match show(state, page, &file).await {
                 // Under this name nothing else is shown, so it is there already.
                 Ok(()) | Err(AppError::Database(DbError::Refused(Refusal::DONE_ALREADY))) => file,
@@ -76,15 +77,18 @@ fn not_shown(state: &AppState, page: &PageAccess, file: StoredFile, error: AppEr
 }
 
 /// Stores what `arriving` brings as this step before the change, or finds what the same request has stored before. A
-/// request that brings several files with a text has a step for each, by its place among them.
-async fn as_step(
+/// request that brings several files with a text has a step for each, by its place among them. `None`: nobody has named the
+/// change, so nobody can ask for it again.
+pub(super) async fn as_step(
     state: &AppState,
     page: &PageAccess,
-    step: StepNumber,
+    step: Option<StepName>,
     arriving: impl Future<Output = Result<(Upload, Stored), AppError>>,
 ) -> Result<StoredFile, AppError> {
     let db = state.db();
-    if let Some(file) = db.stored_as_step(page, step).await? {
+    if let Some(step) = step
+        && let Some(file) = db.stored_as_step(page, step).await?
+    {
         return Ok(file);
     }
     let (upload, stored) = arriving.await?;

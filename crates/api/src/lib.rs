@@ -100,6 +100,7 @@ mod rows;
 mod scim;
 mod search;
 mod secret;
+mod sent_file;
 mod sharing;
 mod signs;
 mod space;
@@ -171,7 +172,7 @@ pub use conversation::{
 };
 pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
 pub use editor::{EditedThrough, Editor};
-pub use error::{ApiErrorBody, ApiErrorCode, WrongField};
+pub use error::{ApiErrorBody, ApiErrorCode, WrongBody, WrongField};
 pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
 pub use files::{
@@ -263,6 +264,7 @@ pub use search::{
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
+pub use sent_file::{AndFiles, FileContent, FileContentError, FileSource, NewFile, SentFile};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
     NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
@@ -407,6 +409,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     collab::export(&config)?;
     export::export(&config)?;
     files::export(&config)?;
+    sent_file::export(&config)?;
     tags::export(&config)?;
     property::export(&config)?;
     value::export(&config)?;

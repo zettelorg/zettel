@@ -20,8 +20,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use futures_util::stream;
 use url::Url;
-use zettel_api::{ApiErrorCode, FetchFile, FileName, PageId, UploadedFile, WorkspaceId};
-use zettel_db::files::{Announced, Stored, Upload};
+use zettel_api::{
+    ApiErrorCode, FetchFile, FileName, PageId, UploadedFile, UserId, WebLink, WorkspaceId,
+};
+use zettel_db::files::{Announced, Stored};
 use zettel_db::{DbError, NamedChange, PageAccess, Refusal, Scope};
 use zettel_doc::markdown::uploaded;
 use zettel_doc::media::MediaType;
@@ -29,8 +31,9 @@ use zettel_fetch::{Download, Failure, Fetcher, Length};
 
 use super::coming::{Fetch, Wanted};
 use super::name::{named_by, named_in};
+use super::patience::Longest;
 use super::put::{Showing, put};
-use super::receive::{receive_fetched, stopping};
+use super::receive::{Growing, receive_fetched, stopping};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::content::may_show;
@@ -85,7 +88,9 @@ pub(crate) async fn fetch_file(
 ) -> Result<(StatusCode, Json<UploadedFile>), ApiError> {
     let page = let_in(&state, &scope, page_id, Showing::of(wanted.show)).await?;
     let fetch = ask(&state, &page, wanted)?;
-    let told = state.files().coming.told(scope.user_id(), &fetch).await;
+    let patience = &state.files().patience;
+    let waits = patience.begin(scope.user_id(), Longest::ForAFile);
+    let told = waits.told(&fetch).await;
     let told = told.ok_or_else(ApiError::still_coming)?;
     let is_another = scope.change().is_some_and(|own| own != fetch.name());
     if let Ok(file) = &told
@@ -120,26 +125,10 @@ fn ask(
     state: &AppState,
     page: &PageAccess,
     FetchFile { url, name, show }: FetchFile,
-) -> Result<Arc<Fetch>, AppError> {
-    let Some(fetcher) = state.fetcher().cloned() else {
-        let message = "this server fetches nothing from the web: its admin has turned that off. Send the file itself, \
-                       with the tool `upload_file` as `content`";
-        return Err(AppError::refused(ApiErrorCode::Forbidden, message));
-    };
-    // What is no address to a browser is none here.
-    let Ok(url) = Url::parse(url.as_str()) else {
-        return Err(why_not(Failure::Unsuitable));
-    };
+) -> Result<Arc<Fetch<NamedChange, UploadedFile>>, AppError> {
+    let from = FromWeb::read(state, &url, name)?;
     let (scope, showing) = (page.scope(), Showing::of(show));
-    let wanted = Wanted {
-        user: scope.user_id(),
-        came_with: scope.came_with(),
-        workspace: scope.workspace_id(),
-        page: page.page_id(),
-        url: url.clone(),
-        name: name.clone(),
-        showing,
-    };
+    let wanted = Wanted::by(scope, (page.page_id(), showing), from.asked());
     let own = scope.change().unwrap_or_else(NamedChange::generate);
     let coming = &state.files().coming;
     // What waits for the last sockets when the server stops waits for this as well.
@@ -153,7 +142,10 @@ fn ask(
             {
                 return Ok(uploaded(file));
             }
-            let arriving = arriving(&state, &fetcher, &page, (url, name));
+            let user = page.scope().user_id();
+            let arriving = from.arriving(&state, user, |name, size| {
+                state.db().begin_upload(&page, name, size)
+            });
             put(&state, &page, showing, arriving).await
         })
     })
@@ -171,41 +163,78 @@ async fn made_as_well(state: &AppState, page: &PageAccess, file: &UploadedFile) 
     }
 }
 
-/// Asks for the file, and stores what comes.
-async fn arriving(
-    state: &AppState,
-    fetcher: &Fetcher,
-    page: &PageAccess,
-    (url, name): (Url, Option<FileName>),
-) -> Result<(Upload, Stored), AppError> {
-    let asked = async {
-        let turn = state.files().fetch(page.scope().user_id()).await;
-        let turn = turn.map_err(never_begun)?;
-        let download = fetcher.file(url.clone()).await.map_err(why_not)?;
-        Ok::<_, AppError>((turn, download))
-    };
-    let asked = state.shutdown().run_until_cancelled(asked).await;
-    let (_turn, download) = asked.ok_or_else(stopping)??;
-    let name = name.or_else(|| download.disposition().and_then(named_in));
-    let name = name.or_else(|| named_by(&url, download.address()));
-    let name = name.ok_or_else(|| {
-        AppError::bad_request("neither the address nor its server says what the file is called")
-            .about("name")
-    })?;
-    let announced = match download.length() {
-        Length::Said(bytes) => Announced::Bytes(bytes),
-        Length::Unsaid => Announced::Unknown,
-    };
-    let looks_like_a_page = download.kind().is_some_and(is_html) && !is_called_a_page(&name);
-    let begin = state.db().begin_upload(page, name, announced);
-    let received = receive_fetched(state, (announced, body(download)), begin).await;
-    let (upload, stored) = received.map_err(about_the_address)?;
-    // The bytes of a picture say what it is, whatever its server calls it.
-    if looks_like_a_page && stored.media == MediaType::Unknown {
-        let message = "this is a web page, not the file: use the address of the file itself";
-        return Err(AppError::bad_request(message).about(URL));
+/// A file on the web, by an address that is one, on a server that fetches files.
+#[derive(Debug, Clone)]
+pub(super) struct FromWeb {
+    fetcher: Fetcher,
+    url: Url,
+    name: Option<FileName>,
+}
+
+impl FromWeb {
+    pub(super) fn read(
+        state: &AppState,
+        url: &WebLink,
+        name: Option<FileName>,
+    ) -> Result<Self, AppError> {
+        let Some(fetcher) = state.fetcher().cloned() else {
+            let message = "this server fetches nothing from the web: its admin has turned that off. Send the file itself, \
+                           with the tool `upload_file` as `content`";
+            return Err(AppError::refused(ApiErrorCode::Forbidden, message));
+        };
+        // What is no address to a browser is none here.
+        let Ok(url) = Url::parse(url.as_str()) else {
+            return Err(why_not(Failure::Unsuitable));
+        };
+        Ok(Self { fetcher, url, name })
     }
-    Ok((upload, stored))
+
+    /// What tells it from other files.
+    pub(super) fn asked(&self) -> (Url, Option<FileName>) {
+        (self.url.clone(), self.name.clone())
+    }
+
+    /// Asks for the file, and stores what comes where `begin` takes room for it.
+    pub(super) async fn arriving<Begun, Room>(
+        self,
+        state: &AppState,
+        user: UserId,
+        begin: impl FnOnce(FileName, Announced) -> Room,
+    ) -> Result<(Begun, Stored), AppError>
+    where
+        Begun: Growing,
+        Room: Future<Output = Result<Begun, DbError>>,
+    {
+        let Self { fetcher, url, name } = self;
+        let asked = async {
+            let turn = state.files().fetch(user).await;
+            let turn = turn.map_err(never_begun)?;
+            let download = fetcher.file(url.clone()).await.map_err(why_not)?;
+            Ok::<_, AppError>((turn, download))
+        };
+        let asked = state.shutdown().run_until_cancelled(asked).await;
+        let (_turn, download) = asked.ok_or_else(stopping)??;
+        let name = name.or_else(|| download.disposition().and_then(named_in));
+        let name = name.or_else(|| named_by(&url, download.address()));
+        let name = name.ok_or_else(|| {
+            AppError::bad_request("neither the address nor its server says what the file is called")
+                .about("name")
+        })?;
+        let announced = match download.length() {
+            Length::Said(bytes) => Announced::Bytes(bytes),
+            Length::Unsaid => Announced::Unknown,
+        };
+        let looks_like_a_page = download.kind().is_some_and(is_html) && !is_called_a_page(&name);
+        let begin = begin(name, announced);
+        let received = receive_fetched(state, (announced, body(download)), begin).await;
+        let (begun, stored) = received.map_err(about_the_address)?;
+        // The bytes of a picture say what it is, whatever its server calls it.
+        if looks_like_a_page && stored.media == MediaType::Unknown {
+            let message = "this is a web page, not the file: use the address of the file itself";
+            return Err(AppError::bad_request(message).about(URL));
+        }
+        Ok((begun, stored))
+    }
 }
 
 /// What to say when it never was the turn of a file. Whoever hears it may have asked once, half an hour ago.
@@ -254,6 +283,9 @@ fn about_the_address(error: AppError) -> AppError {
         | AppError::Within { .. }
         | AppError::About { .. }
         | AppError::NotShown { .. }
+        | AppError::OfFile { .. }
+        | AppError::NotWritten { .. }
+        | AppError::Told(_)
         | AppError::Internal(_) => error,
     }
 }

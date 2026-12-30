@@ -106,6 +106,14 @@ impl ApiError {
         )
     }
 
+    /// The same for the files of a text, which waits for all of them.
+    pub(crate) fn files_still_coming() -> Self {
+        Self::new(
+            ApiErrorCode::OutcomeUnknown,
+            "nothing is written yet, because a file is still coming: send the same request again to wait for it",
+        )
+    }
+
     /// 500 with a fixed message. Log the cause before returning this; it is
     /// deliberately not sent to the client.
     pub fn internal() -> Self {
@@ -140,6 +148,52 @@ impl ApiError {
                  text of the page: {line}"
             ),
             made: Some(Made::File { file_id: file.id }),
+            ..self
+        }
+    }
+
+    /// For a file that came with a text as `field`, and could not be had. The words say that the text is not lost with it: the
+    /// same request without the file has everything else.
+    #[must_use]
+    pub(crate) fn of_file(self, number: usize, field: &str) -> Self {
+        let field = self.field.as_deref().unwrap_or(field);
+        let field = format!("files[{number}].{field}");
+        let why = &self.message;
+        let passes = [
+            ApiErrorCode::Unavailable,
+            ApiErrorCode::Internal,
+            ApiErrorCode::RateLimited,
+        ];
+        let message = if self.code == ApiErrorCode::OutcomeUnknown {
+            "nothing is written yet, because a file took too long: send the same request again"
+                .to_owned()
+        } else if passes.contains(&self.code) {
+            format!("{why}. Nothing was written")
+        } else {
+            // It is about the file, and the same the next time.
+            format!(
+                "{why}. Nothing was written: send it again with another file, or without this one"
+            )
+        };
+        Self {
+            message,
+            field: Some(field),
+            ..self
+        }
+    }
+
+    /// For a text that was refused after its files were stored. Whoever sends it again need not send them a second time.
+    #[must_use]
+    pub(crate) fn without_its_text(self, files: &[StoredFile]) -> Self {
+        let lines = files.iter().enumerate();
+        let lines = lines.map(|(number, file)| format!("\n`file:{number}` is {}", file_line(file)));
+        let lines: String = lines.collect();
+        Self {
+            message: format!(
+                "{}. The text was not written, but its files are stored: leave them out of `files` the next time, and put \
+                 these lines into the text{lines}",
+                self.message
+            ),
             ..self
         }
     }

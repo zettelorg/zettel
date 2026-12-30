@@ -1,5 +1,6 @@
 //! The files of pages, and their bytes.
 
+mod ahead;
 mod clean_up;
 mod copy;
 mod inspecting;

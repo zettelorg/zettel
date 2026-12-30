@@ -4,14 +4,13 @@
 //! The API has a route for each of the two. A model has one tool: which way a file comes is not worth a choice between
 //! tools, and the arguments beside it are the same.
 
-use base64::Engine as _;
-use base64::alphabet;
-use base64::engine::DecodePaddingMode;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use zettel_api::{FileContent, FileSource};
 
 use crate::JsonObject;
 use crate::failure::Failure;
+use crate::input::Late;
 
 /// The route that is sent a file, whose tool this is about, and the one that fetches it.
 pub(crate) const UPLOAD: &str = "upload_file";
@@ -29,22 +28,16 @@ pub(crate) const NAME: &str = "name";
 /// The argument that says whether the page shows the file, which both routes have.
 pub(crate) const SHOW: &str = "show";
 
-/// The largest file, in KiB. It has to fit in one message, and a model writes every character of it.
-const MOST_KIB: usize = 700;
+/// The argument with the files that come with a text, each of which has a `url` or a `content` of its own.
+const FILES: &str = "files";
 
-/// The same as base64. Whoever takes the message has to take as much, and the other arguments beside it.
-pub const MOST_CHARS_OF_A_FILE: usize = (MOST_KIB << 10).div_ceil(3) * 4;
-
-/// Programs leave the signs at the end out as they like.
-const BASE64: GeneralPurpose = GeneralPurpose::new(
-    &alphabet::STANDARD,
-    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
-);
+/// The largest file, in KiB.
+const MOST_KIB: usize = FileContent::MAX_BYTES >> 10;
 
 pub(crate) fn argument() -> Value {
     json!({
         "type": "string",
-        "maxLength": MOST_CHARS_OF_A_FILE,
+        "maxLength": FileContent::MAX_CHARS,
         "description": format!("The file as base64, up to {MOST_KIB} KiB of it"),
     })
 }
@@ -54,46 +47,36 @@ pub(crate) fn about() -> String {
     format!(
         "Here the file is one of two arguments. `url`: the address of a file on the web, of any size that this server takes. \
          The server fetches it itself, so prefer this. `content`: the file as base64, up to {MOST_KIB} KiB. The page shows the \
-         file at its end at once. To have it elsewhere, send `show` as false and put the `markdown` of the answer into the \
-         text with `write_page`. A large file, or one of several at once, can take longer than a call: then call again with the same arguments, which waits for it."
+         file at its end at once. To have it elsewhere, send it with the text instead, as one of the `files` of `write_page` or \
+         `create_page`. A large file, or one of several at once, can take longer than a call: then call again with the same arguments, which waits for it."
     )
 }
 
-/// Where a file comes from.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Source {
-    Content(Vec<u8>),
-    /// It is what the definition of the tool says, and the route reads it.
-    Address(Value),
+/// Takes the one argument that says where the file comes from. That it is one of the two, and what each has to be, is said
+/// where the API says it of the files that come with a text.
+pub(crate) fn source(arguments: &mut JsonObject) -> Result<FileSource, Failure> {
+    let url = take(arguments, URL)?;
+    let content = take(arguments, CONTENT)?;
+    let source = FileSource::read(url, content);
+    source.map_err(|wrong| Failure::bad_request(wrong.message, wrong.field))
 }
 
-/// Takes the one argument that says where the file comes from. A program sends `null` for one that it leaves out.
-pub(crate) fn source(arguments: &mut JsonObject) -> Result<Source, Failure> {
-    let mut take = |name| arguments.remove(name).filter(|it| !it.is_null());
-    match (take(CONTENT), take(URL)) {
-        (Some(content), None) => Ok(Source::Content(read(&content)?)),
-        (None, Some(address)) => Ok(Source::Address(address)),
-        (None, None) => {
-            let message = "say which file: `url` with its address on the web, or `content` with the file as base64";
-            Err(Failure::bad_request(message, URL))
-        }
-        (Some(_), Some(_)) => {
-            let message = "`url` and `content` are two files: send one of them, and the other one with another call";
-            Err(Failure::bad_request(message, CONTENT))
-        }
+/// A program sends `null` for one that it leaves out.
+fn take<T: DeserializeOwned>(arguments: &mut JsonObject, name: &str) -> Result<Option<T>, Failure> {
+    let given = arguments.remove(name).unwrap_or_default();
+    serde_json::from_value(given)
+        .map_err(|error| Failure::bad_request(format!("`{name}`: {error}"), name))
+}
+
+/// What is true of a change when nobody knows what became of it, by whether it waits for files that the server fetches.
+pub(crate) fn late(arguments: &JsonObject) -> Late {
+    let files = arguments.get(FILES).and_then(Value::as_array);
+    let is_fetched = |file: &Value| file.get(URL).is_some_and(|url| !url.is_null());
+    if files.is_some_and(|files| files.iter().any(is_fetched)) {
+        Late::WaitsForFiles
+    } else {
+        Late::MayBeMade
     }
-}
-
-/// The bytes that were meant. Base64 is often broken into lines.
-fn read(given: &Value) -> Result<Vec<u8>, Failure> {
-    let text = given.as_str().unwrap_or_default();
-    let mut text = text.as_bytes().to_vec();
-    text.retain(|byte| !byte.is_ascii_whitespace());
-    BASE64.decode(text).map_err(|error| {
-        let message =
-            format!("`content` is not the base64 of a file, without anything before it: {error}");
-        Failure::bad_request(message, CONTENT)
-    })
 }
 
 #[cfg(test)]
@@ -101,38 +84,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn base64_is_read_as_programs_write_it() {
-        for text in ["aGVsbG8h", "aGVs\nbG8h\n", "aGVs\r\nbG8h"] {
-            assert_eq!(read(&json!(text)).unwrap(), b"hello!");
-        }
-        for text in ["aGk=", "aGk"] {
-            assert_eq!(read(&json!(text)).unwrap(), b"hi");
-        }
-        for wrong in ["data:text/plain;base64,aGk=", "a_-b", "not a file!", "a"] {
-            let failure = read(&json!(wrong)).unwrap_err();
-            assert_eq!(
-                (failure.code(), failure.field()),
-                ("bad_request", Some(CONTENT))
-            );
-        }
-    }
-
-    #[test]
     fn a_file_comes_in_one_way() {
         let source = |arguments: Value| source(&mut arguments.as_object().unwrap().clone());
         let address = json!("https://example.org/a.png");
+        let url = serde_json::from_value(address.clone()).unwrap();
         assert_eq!(
             source(json!({ "url": address, "content": null })).unwrap(),
-            Source::Address(address.clone())
+            FileSource::Web(url)
         );
+        let content = FileContent::try_from(b"hi".to_vec()).unwrap();
         assert_eq!(
             source(json!({ "content": "aGk=" })).unwrap(),
-            Source::Content(b"hi".to_vec())
+            FileSource::Content(content)
         );
         for (wrong, field) in [
             (json!({}), URL),
             (json!({ "url": null, "content": null }), URL),
+            (json!({ "url": "example.org/a.png" }), URL),
             (json!({ "url": address, "content": "aGk=" }), CONTENT),
+            (json!({ "content": "not a file!" }), CONTENT),
         ] {
             let failure = source(wrong.clone()).unwrap_err();
             let told = (failure.code(), failure.field());
@@ -141,10 +111,17 @@ mod tests {
     }
 
     #[test]
-    fn the_largest_file_fits_in_its_argument() {
-        let file = vec![7; MOST_KIB << 10];
-        let text = BASE64.encode(&file);
-        assert_eq!(text.len(), MOST_CHARS_OF_A_FILE);
-        assert_eq!(read(&json!(text)).unwrap(), file);
+    fn only_a_call_that_waits_for_another_server_is_not_sent_again() {
+        let late = |arguments: Value| late(arguments.as_object().unwrap());
+        let url = json!({ "url": "https://example.org/a.png", "content": null });
+        let sent = json!({ "content": "aGk=", "name": "a.txt", "url": null });
+        for (arguments, expected) in [
+            (json!({}), Late::MayBeMade),
+            (json!({ "files": null }), Late::MayBeMade),
+            (json!({ "files": [sent] }), Late::MayBeMade),
+            (json!({ "files": [sent, url] }), Late::WaitsForFiles),
+        ] {
+            assert_eq!(late(arguments.clone()), expected, "{arguments}");
+        }
     }
 }
