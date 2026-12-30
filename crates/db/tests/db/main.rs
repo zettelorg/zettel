@@ -18,6 +18,7 @@ mod imports;
 mod inbox;
 mod once;
 mod personal;
+mod plans;
 #[cfg(test)]
 mod previews;
 mod principal;

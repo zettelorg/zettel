@@ -9,9 +9,9 @@ use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 use zettel_api::{AccessLevel, PageTitle, ParentRef};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree};
+use zettel_test_support::looked_at;
 
 use super::*;
-use crate::search::looked_at;
 use crate::tree::create::{Draft, insert};
 use crate::write::tests::{scope, world};
 use crate::{Db, Scope};

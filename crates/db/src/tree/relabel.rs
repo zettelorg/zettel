@@ -139,6 +139,9 @@ async fn store_own_list(tx: &mut WorkspaceTx, page: PageId, list: PageList) -> R
 }
 
 /// Points `root` and what goes with it from the list `old` to the list `new`.
+///
+/// The pages are found first, and looked up by their ids then. Joined with them, every page of the workspace may be read
+/// for the few that are below one: Postgres cannot tell how many a recursive query gives.
 async fn relink(
     tx: &mut WorkspaceTx,
     root: PageId,
@@ -155,12 +158,12 @@ async fn relink(
              LEFT JOIN access_lists l ON l.workspace_id = $1 AND l.page_id = c.id
             WHERE NOT s.has_own_list
          ), relinked AS (
-           UPDATE access_lists l SET inherits_from = $4 FROM sub
-            WHERE sub.has_own_list AND l.workspace_id = $1 AND l.page_id = sub.id
+           UPDATE access_lists l SET inherits_from = $4
+            WHERE l.workspace_id = $1 AND l.page_id = ANY(ARRAY(SELECT id FROM sub WHERE has_own_list))
               AND l.inherits_from = $3
          )
-         UPDATE pages p SET access_list_id = $4 FROM sub
-          WHERE NOT sub.has_own_list AND p.workspace_id = $1 AND p.id = sub.id
+         UPDATE pages p SET access_list_id = $4
+          WHERE p.workspace_id = $1 AND p.id = ANY(ARRAY(SELECT id FROM sub WHERE NOT has_own_list))
             AND p.access_list_id = $3
          RETURNING p.id",
     )

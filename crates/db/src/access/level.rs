@@ -1,6 +1,7 @@
 //! What a person may do with the pages of each access list.
 
 use std::collections::HashMap;
+use std::panic::Location;
 
 use sqlx::Postgres;
 use sqlx::postgres::{PgArguments, PgRow};
@@ -319,6 +320,7 @@ where
 
 /// The same for somebody who does not call, and so is confined to nothing: whoever made an invite, for
 /// example.
+#[track_caller]
 pub(crate) fn as_person<T>(
     sql: &'static str,
     workspace: WorkspaceId,
@@ -334,6 +336,7 @@ where
 /// The same for the assistant of `person`, whoever asks: what it would be given for them at this moment, which
 /// is what they can read in the spaces that are open to it. Whoever decides what may go to a provider asks
 /// this way, and not as the person, who reads more.
+#[track_caller]
 pub(crate) fn as_assistant_of<T>(
     sql: &'static str,
     workspace: WorkspaceId,
@@ -346,7 +349,12 @@ where
     as_member(sql, workspace, person, ceiling).bind(reach_value(Reach::OpenToAssistant))
 }
 
+/// Where a statement was asked that begins with [`readable_cte`], for whoever listens at this level. By it the test in
+/// `tests/db/plans` knows that it has tried every one.
+const ASKED: &str = "zettel_db::asked";
+
 /// Without the reach, which each caller has to add.
+#[track_caller]
 fn as_member<T>(
     sql: &'static str,
     workspace: WorkspaceId,
@@ -356,6 +364,8 @@ fn as_member<T>(
 where
     T: for<'r> sqlx::FromRow<'r, PgRow>,
 {
+    let at = Location::caller();
+    tracing::trace!(target: ASKED, at = %format_args!("{}:{}", at.file(), at.line()));
     sqlx::query_as(sql)
         .bind(workspace.0)
         .bind(person.0)

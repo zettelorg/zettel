@@ -1,9 +1,9 @@
 use anyhow::{Context as _, Result};
 use serde_json::Value;
 use zettel_test_support::fixtures::{PageWorld, Tree};
+use zettel_test_support::looked_at;
 
 use super::*;
-use crate::search::looked_at;
 use crate::write::tests::{scope, world};
 
 /// How many rows Postgres looks at for the first part of the tree.
@@ -13,7 +13,7 @@ async fn work(db: &Db, who: &Scope) -> Result<f64> {
         .await?;
     let sql = concat!("EXPLAIN (ANALYZE, FORMAT JSON) ", tree_part!());
     let plan = as_reader::<(Value,)>(sql, who)
-        .bind(None::<Uuid>)
+        .bind(Uuid::nil())
         .bind(part::limit(PART));
     let (plan,) = plan.fetch_one(&db.pool).await?;
     Ok(looked_at(plan.pointer("/0/Plan").context("no plan")?))

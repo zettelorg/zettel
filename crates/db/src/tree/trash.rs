@@ -110,7 +110,8 @@ impl Tops {
                SELECT p.id AS page, p.parent_id FROM pages p WHERE p.workspace_id = $1 AND p.id = ANY($2)
                UNION ALL
                SELECT up.page, p.parent_id FROM up
-                 JOIN pages p ON p.workspace_id = $1 AND p.id = up.parent_id
+                CROSS JOIN LATERAL (SELECT parent_id FROM pages
+                                     WHERE workspace_id = $1 AND id = up.parent_id OFFSET 0) p
              )
              SELECT DISTINCT page FROM up WHERE parent_id = ANY($2)",
         )

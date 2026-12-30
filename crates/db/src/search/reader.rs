@@ -171,4 +171,4 @@ impl Db {
 
 #[cfg(test)]
 #[path = "reader_tests.rs"]
-pub(crate) mod tests;
+mod tests;

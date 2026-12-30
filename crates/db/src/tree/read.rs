@@ -132,12 +132,13 @@ macro_rules! nodes {
 }
 pub(crate) use nodes;
 
-/// The query of [`Db::tree_page`]: what comes after the page `$5`, and `$6` pages at most.
+/// The query of [`Db::tree_page`]: what comes after the id `$5`, which is the lowest of all for the first part, and `$6`
+/// pages at most.
 macro_rules! tree_part {
     () => {
         nodes!(
             many
-            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5)
+            "trashed_at IS NULL AND id > $5
                AND NOT EXISTS (
                      SELECT 1 FROM databases d
                        JOIN pages above ON above.workspace_id = $1 AND above.id = d.page_id
@@ -351,7 +352,7 @@ impl Db {
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
         let sql = nodes!(
-            many "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5) ORDER BY id LIMIT $6"
+            many "trashed_at IS NULL AND id > $5 ORDER BY id LIMIT $6"
         );
         self.part_of_pages(sql, scope, after).await
     }
@@ -363,7 +364,7 @@ impl Db {
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
         let rows = as_reader::<NodeRow>(sql, scope)
-            .bind(after.map(|page| page.0))
+            .bind(after.map_or(Uuid::nil(), |page| page.0))
             .bind(part::limit(PART));
         let pages = seen_by(rows.fetch_all(&self.pool).await?, scope)?;
         let (pages, next) = part::cut(pages, PART, |page| page.id);

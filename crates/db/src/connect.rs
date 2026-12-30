@@ -149,6 +149,20 @@ async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
     }
 }
 
+/// How Postgres plans the statements of a server, on every connection.
+pub const PLANNER: [(&str, &str); 3] = [
+    // The planner expects far more access lists than there are, and Postgres then compiles queries that
+    // take a few milliseconds. The compiling takes several hundred.
+    ("jit", "off"),
+    // What it takes to read a block that is not beside the last one. By itself Postgres reckons with a disk that turns,
+    // four times as much as for the next one, and reads a whole table where a few looks into an index would do.
+    ("random_page_cost", "1.1"),
+    // One plan for all values of a statement, made when a connection first runs it. By itself Postgres makes one for the
+    // values of each of the first five times, which takes longer than the statement, and then the same one as this.
+    // So every statement has to be good with it: `tests/db/plans` compares the two.
+    ("plan_cache_mode", "force_generic_plan"),
+];
+
 /// `COMMIT` is answered when it is on the disk, and not before.
 pub(crate) const DURABLE: (&str, &str) = ("synchronous_commit", "on");
 
@@ -178,14 +192,9 @@ pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
         "sslmode in DATABASE_URL, or PGSSLMODE, asks for TLS, and Zettel can speak to Postgres only without it. If \
          you trust the network in between, take it out or set it to disable"
     );
-    Ok(options.options([
-        // The planner expects far more access lists than there are, and Postgres then compiles queries that
-        // take a few milliseconds. The compiling takes several hundred.
-        ("jit", "off"),
-        // Even if the owner of the database has turned it off to have it faster: people are told "Saved",
-        // and which server may write has to be known after a crash as well.
-        DURABLE,
-    ]))
+    // Even if the owner of the database has turned it off to have it faster: people are told "Saved",
+    // and which server may write has to be known after a crash as well.
+    Ok(options.options(PLANNER).options([DURABLE]))
 }
 
 fn limited(options: PgConnectOptions) -> PgConnectOptions {
@@ -338,6 +347,8 @@ mod tests {
             ("lock_timeout", "1000"),
             ("statement_timeout", "30000"),
             ("jit", "off"),
+            ("random_page_cost", "1.1"),
+            ("plan_cache_mode", "force_generic_plan"),
         ] {
             let found: String =
                 sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
