@@ -146,9 +146,9 @@ fn an_older_name_of_what_a_comment_names_already_is_refused_with_the_one_of_toda
     let refused = again(&changed, &now, &before).unwrap_err().to_string();
     let (person, page) = (user_id.0, page_id.0);
     for part in [
-        "`[@Ana]`".to_owned(),
+        "\"@Ana\"".to_owned(),
         format!("`[@Anna Bell](zettel:user/{person})`"),
-        "`[@Ana<!-- -->]`".to_owned(),
+        "`<!-- -->` before its `]`".to_owned(),
     ] {
         assert!(refused.contains(&part), "{part} is not in {refused}");
     }
@@ -165,7 +165,7 @@ fn an_older_name_of_what_a_comment_names_already_is_refused_with_the_one_of_toda
     let only_the_page = changed.replace("[@Ana]", "[@Anna Bell]");
     let refused = again(&only_the_page, &now, &before).unwrap_err();
     let refused = refused.to_string();
-    assert!(refused.contains("`[Plan *B*]`"), "{refused}");
+    assert!(refused.contains("\"Plan *B*\""), "{refused}");
     let today = format!("`[Budget](zettel:page/{page})`");
     assert!(refused.contains(&today), "{refused}");
     // In a comment that does not name them yet, the same words are those of its author.
@@ -199,10 +199,11 @@ fn new_words_on_what_a_comment_names_already_are_kept_or_refused() {
         }],
     };
     let title = || Inline::PageLink { page_id };
-    for (markdown, words, expected) in [
+    // The words of the link as they are written and as they are read.
+    for (markdown, (written, words), expected) in [
         (
             "See [Plan \\*B\\*](zettel:page/PAGE), above all [the March table](zettel:page/PAGE)",
-            "the March table",
+            ("the March table", "the March table"),
             vec![
                 text("See "),
                 title(),
@@ -212,21 +213,27 @@ fn new_words_on_what_a_comment_names_already_are_kept_or_refused() {
         ),
         (
             "[@Ana, please check the sums](zettel:user/ANA)",
-            "@Ana, please check the sums",
+            ("@Ana, please check the sums", "@Ana, please check the sums"),
             vec![mention.clone(), text(", please check the sums")],
+        ),
+        // Its Markdown is kept as it was written.
+        (
+            "[Plan \\*B\\* from May](zettel:page/PAGE)",
+            ("Plan \\*B\\* from May", "Plan *B* from May"),
+            vec![own("Plan *B* from May")],
         ),
         // The name of today is only the beginning of it.
         (
             "[@Ana Bell](zettel:user/ANA)",
-            "@Ana Bell",
+            ("@Ana Bell", "@Ana Bell"),
             vec![mention.clone(), text(" Bell")],
         ),
     ] {
         let markdown = with_ids(markdown);
         let refused = again(&markdown, &names, &before).unwrap_err().to_string();
-        assert!(refused.contains(&format!("`[{words}]`")), "{refused}");
+        assert!(refused.contains(&format!("\"{words}\"")), "{refused}");
         // By the way out that it says.
-        let marked = markdown.replace(&format!("[{words}]"), &format!("[{words}<!-- -->]"));
+        let marked = markdown.replace(&format!("[{written}]"), &format!("[{written}<!-- -->]"));
         assert_ne!(marked, markdown);
         assert_eq!(again(&marked, &names, &before).unwrap(), expected);
         // In a comment that does not name them yet, there is no older name.

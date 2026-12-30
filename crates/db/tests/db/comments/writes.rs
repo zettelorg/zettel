@@ -75,6 +75,7 @@ async fn all_refused(
         refused_as(db.delete_comment(who, (page, thread, comment)).await),
         refused_as(db.delete_thread(who, at).await),
         refused_as(db.page_to_comment(who, page).await),
+        refused_as(db.comment_body(who, (page, thread, comment)).await),
     ])
 }
 
@@ -109,7 +110,7 @@ async fn it_takes_a_live_page_that_one_may_comment_on() -> Result<()> {
         ),
     ] {
         let refused = all_refused(&stage, who, at).await?;
-        assert_eq!(refused, vec![Some(code); 7], "{at:?}");
+        assert_eq!(refused, vec![Some(code); 8], "{at:?}");
     }
     let after = count(&stage, "SELECT count(*)::text FROM comments").await?;
     assert_eq!(after, before);
@@ -141,6 +142,7 @@ async fn a_thread_of_another_page_is_not_there() -> Result<()> {
         assert_eq!(refusal(db.delete_comment(member, at).await), unknown);
         let changed = db.change_comment(member, at, &words).await;
         assert_eq!(refusal(changed), unknown);
+        assert_eq!(refusal(db.comment_body(member, at).await), unknown);
     }
     stage.close().await
 }
@@ -196,9 +198,13 @@ async fn only_its_author_has_a_comment_say_something_else() -> Result<()> {
     for other in [&stage.owner, &stage.guest] {
         let changed = db.change_comment(other, at, &words).await;
         assert_eq!(refused_as(changed), Some(ApiErrorCode::Forbidden));
+        let before = db.comment_body(other, at).await;
+        assert_eq!(refused_as(before), Some(ApiErrorCode::Forbidden));
     }
     let mut signals = db.signals();
     let same = body(CommentWorld::QUESTION)?;
+    let before = db.comment_body(&stage.member, at).await?;
+    assert_eq!(before.as_ref(), Some(&same));
     let unchanged = db.change_comment(&stage.member, at, &same).await?;
     assert_eq!(unchanged.comment.edited_at, None);
     assert_eq!(unchanged.was, unchanged.comment.said);

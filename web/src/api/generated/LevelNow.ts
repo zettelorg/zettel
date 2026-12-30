@@ -8,7 +8,8 @@ import type { LevelsChange } from "./LevelsChange";
 export type LevelNow = { 
 /**
  * The most that whoever it was about can do there now, by every way that they have. If it is more than you asked
- * for, they have it through a group, through everyone or from above. Of a group it is what being in it gives.
+ * for, they have it through a group, through everyone or from above. Of a group it is what being in it gives, and that
+ * can be more than the guests in it have: a guest can do `edit` at most, and has nothing through everyone.
  */
 level: GivenLevel, 
 /**

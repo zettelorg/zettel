@@ -6997,7 +6997,7 @@
         "properties": {
           "level": {
             "$ref": "#/components/schemas/GivenLevel",
-            "description": "The most that whoever it was about can do there now, by every way that they have. If it is more than you asked\nfor, they have it through a group, through everyone or from above. Of a group it is what being in it gives."
+            "description": "The most that whoever it was about can do there now, by every way that they have. If it is more than you asked\nfor, they have it through a group, through everyone or from above. Of a group it is what being in it gives, and that\ncan be more than the guests in it have: a guest can do `edit` at most, and has nothing through everyone."
           },
           "readers": {
             "$ref": "#/components/schemas/LevelsChange",
@@ -31424,7 +31424,7 @@
         "x-token": "full"
       },
       "put": {
-        "description": "Say the whole comment anew, in `markdown` or as `text`. In a link to a page or a person that it names already, write\nthe name of today, or end words of your own with `<!-- -->`: anything else is refused as `bad_request`, because it can be\nan older name. A mention and the title of a page hold no bold, italic or code, which is left out there. Whoever is\nmentioned now and was not before is told if they can open the page. The answer has what it said before (`was`), and\nthat sent back undoes the change. The same words again change nothing. `forbidden`: somebody else wrote it, whatever\nthe caller may do with the page. `page_trashed`: the page is in the trash.",
+        "description": "Say the whole comment anew, in `markdown` or as `text`. In a link to a page or a person that it names already, write\nthe name of today, or end words of your own with `<!-- -->`: anything else is refused as `bad_request`, because it can be\nan older name. A mention and the title of a page hold no bold, italic or code, which is left out there. Whoever is\nmentioned now and was not before is told if they can open the page. The answer has what it said before (`was`), and\nthat sent back undoes the change. Its Markdown, sent back as an answer has it, changes nothing. `forbidden`: somebody\nelse wrote it, whatever the caller may do with the page. `page_trashed`: the page is in the trash.",
         "operationId": "change_comment",
         "parameters": [
           {

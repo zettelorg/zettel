@@ -36,7 +36,7 @@ pub(super) async fn body_of(
 
 /// The same for a comment that is there and says something else from now on. Its writer has read it, and the pages and
 /// people in it may have other names since: a link to one of them has to say the name of today, or that its words are the
-/// author's.
+/// author's. Whoever may not change the comment is told that, and nothing about the names in it.
 pub(super) async fn new_body_of(
     state: &AppState,
     scope: &Scope,
@@ -48,8 +48,8 @@ pub(super) async fn new_body_of(
         CommentWords::Markdown(markdown) => markdown,
     };
     let at = (path.page_id, path.thread_id, path.comment_id);
-    // Without one, the change itself says what is wrong.
     let before = state.db().comment_body(scope, at).await?;
+    // One that is damaged names nothing.
     let named = before.map(|body| NamedThere::of(body.as_slice()));
     read(state, scope, markdown, named.unwrap_or_default()).await
 }

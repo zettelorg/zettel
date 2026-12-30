@@ -324,7 +324,7 @@ Clearing something is a word of its own: `icon: ""` (`IconOrNone`), `name: ""` (
 A name in a request that is not one thing here (a person, a tag) fails as `DbError::RefusedNamed` with a `Named` of its own, which has
 the field and lists what the caller may see. What a tag's name means is said in one place, `KnownTags` in `crates/db/src/tags/by_name.rs`, for
 whoever puts it on a page and for a search. What a comment says comes as `markdown` or `text`, and `CommentWords` (`crates/api/src/saying.rs`) is the one reading of
-the two. A comment is read as `Reading::Remark`, with what it names already: that stays linked, whatever its Markdown calls it. A model
+the two. A comment is read as `Reading::Remark`, with what it names already: other words on a link to that are refused (`OtherWords`), because they can be an older name. A model
 gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.rs`).
 **Names that the document does not have are refused** in every body and every query, by one walk over the document
 (`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query

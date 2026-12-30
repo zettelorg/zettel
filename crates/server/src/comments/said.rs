@@ -63,8 +63,8 @@ pub(crate) async fn answer_thread(
 /// the name of today, or end words of your own with `<!-- -->`: anything else is refused as `bad_request`, because it can be
 /// an older name. A mention and the title of a page hold no bold, italic or code, which is left out there. Whoever is
 /// mentioned now and was not before is told if they can open the page. The answer has what it said before (`was`), and
-/// that sent back undoes the change. The same words again change nothing. `forbidden`: somebody else wrote it, whatever
-/// the caller may do with the page. `page_trashed`: the page is in the trash.
+/// that sent back undoes the change. Its Markdown, sent back as an answer has it, changes nothing. `forbidden`: somebody
+/// else wrote it, whatever the caller may do with the page. `page_trashed`: the page is in the trash.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}",
