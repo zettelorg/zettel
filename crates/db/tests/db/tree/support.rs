@@ -101,7 +101,6 @@ pub(crate) fn new(place: NewPlace, title: &str) -> Result<PageDraft, DbError> {
         place,
         title: title.map_err(|error| DbError::Internal(error.into()))?,
         icon: None,
-        markdown: None,
         tags: Vec::new(),
     })
 }

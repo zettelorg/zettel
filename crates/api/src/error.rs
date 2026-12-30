@@ -113,6 +113,9 @@ pub enum ApiErrorCode {
     /// 429: the page is saving other changes, or is being read again. Nothing was changed: send the same again
     /// after the seconds in `Retry-After`.
     PageBusy,
+    /// 429: a file that this server fetches for the request has not come yet. Nothing was written: send the same request
+    /// again, which waits for that file.
+    StillFetching,
     /// 500: the server failed; the details are in the server log, not here.
     Internal,
     /// 504: the change was sent to the database, and no answer came in time. It may be stored. Look
@@ -163,6 +166,7 @@ words! {
         SearchTooBroad = "search_too_broad",
         RateLimited = "rate_limited",
         PageBusy = "page_busy",
+        StillFetching = "still_fetching",
         Internal = "internal",
         OutcomeUnknown = "outcome_unknown",
         Unavailable = "unavailable",

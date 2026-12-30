@@ -205,7 +205,6 @@ async fn whoever_comes_to_a_list_later_learns_nothing_of_what_was_there_before()
         place: zettel_api::NewPlace::last_in(zettel_api::ParentRef::Page { page_id: page }),
         title: zettel_api::PageTitle::try_from("Marigold".to_owned())?,
         icon: None,
-        markdown: None,
         tags: Vec::new(),
     };
     let secret = stage.db().create_page(&owner, &below).await?.node.id;
@@ -292,7 +291,6 @@ async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()
         place: zettel_api::NewPlace::last_in(stage.pages.private.top()),
         title: zettel_api::PageTitle::try_from("Zinnia".to_owned())?,
         icon: None,
-        markdown: None,
         tags: Vec::new(),
     };
     stage.db().create_page(&member, &new).await?;

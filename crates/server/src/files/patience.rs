@@ -1,9 +1,9 @@
-//! How long somebody waits for a file that the server fetches.
+//! How long somebody waits for files that the server fetches.
 //!
 //! A program gives up after a while, an AI client above all, and whoever waits keeps a connection and a place among the
-//! requests of their account. So the first of an account waits for some seconds ([`Longest`]), and whoever finds them waiting for
-//! [`A_MOMENT`], which is enough for most pictures. A request that brings several files with a text waits once, for all of them
-//! together.
+//! requests of their account. So the first of an account waits for as long as its request has time, and whoever finds them
+//! waiting for [`A_MOMENT`], which is enough for most pictures. A request that brings several files with a text waits once, for
+//! all of them together.
 
 use std::time::Duration;
 
@@ -12,41 +12,24 @@ use zettel_api::UserId;
 
 use super::coming::{Fetch, Fetched, Told};
 use crate::content::MEMORY_PATIENCE;
-use crate::http::{PLACE_PATIENCE, Share, Shares, TIME_LIMIT};
+use crate::http::{Share, Shares, TIME_LIMIT};
 
-/// How long somebody waits, if nobody else of their account does. The programs of an account have three places, so two are
-/// left for whatever else they ask.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Longest {
-    /// For a file, and nothing after it but the line that shows it.
-    ForAFile,
-    /// For the files of a text, which is written after that.
-    ForAText,
-}
+/// The time that is left once a file has come, for the answer.
+pub(super) const AFTER_A_FILE: Duration = Duration::from_secs(5);
 
-impl Longest {
-    pub(super) const fn time(self) -> Duration {
-        match self {
-            Self::ForAFile => Duration::from_secs(20),
-            Self::ForAText => Duration::from_secs(14),
-        }
-    }
-}
+/// The same for the files of a text: it is read and written after that, and may have to wait for memory.
+pub(super) const AFTER_THE_FILES: Duration = Duration::from_secs(14);
 
-// So that the answer is the one from here, also for whoever has waited for a place among the requests of their account, and
-// for memory to write the text with.
 const _: () = {
-    let before = PLACE_PATIENCE.as_secs();
-    assert!(before + Longest::ForAFile.time().as_secs() < TIME_LIMIT.as_secs());
-    let after = MEMORY_PATIENCE.as_secs();
-    assert!(before + Longest::ForAText.time().as_secs() + after < TIME_LIMIT.as_secs());
+    assert!(AFTER_THE_FILES.as_secs() > MEMORY_PATIENCE.as_secs());
+    assert!(TIME_LIMIT.as_secs() > 2 * AFTER_THE_FILES.as_secs());
 };
 
-/// How long everybody else does. An AI client asks for ten pictures at once: through the two other places the last of them
-/// gets in after two seconds, and whoever waits for a place does so for five.
+/// How long everybody else waits. An AI client asks for ten pictures at once: through the two other places that the programs of
+/// an account have, the last of them gets in after two seconds, and whoever waits for a place does so for five.
 pub(super) const A_MOMENT: Duration = Duration::from_millis(500);
 
-/// How many in all wait for as long as [`Longest`] says. Each has a connection meanwhile: see the sum in `mod.rs`.
+/// How many in all wait for longer. Each has a connection meanwhile: see the sum in `mod.rs`.
 pub(super) const PATIENT: usize = 32;
 
 /// Whom somebody counts for who waits as long as anybody may.
@@ -68,17 +51,16 @@ pub(super) struct Waits {
 }
 
 impl Patience {
-    /// Counts `user` among those who wait, from now on until this is dropped.
-    pub(super) fn begin(&self, user: UserId, longest: Longest) -> Waits {
+    /// Counts `user` among those who wait, from now on until this is dropped. `until` is for whoever may wait for long.
+    pub(super) fn begin(&self, user: UserId, until: Instant) -> Waits {
         let counted = vec![(Patient::Of(user), 1), (Patient::OfAnybody, PATIENT)];
         let counted = self.0.take(counted);
-        let time = if counted.is_some() {
-            longest.time()
-        } else {
-            A_MOMENT
+        let until = match counted {
+            Some(_) => until,
+            None => until.min(Instant::now() + A_MOMENT),
         };
         Waits {
-            until: Instant::now() + time,
+            until,
             _counted: counted,
         }
     }

@@ -12,7 +12,7 @@
 
 use zettel_api::{ShowFile, StoredFile, UploadedFile};
 use zettel_db::files::{Stored, Upload};
-use zettel_db::{DbError, PageAccess, Refusal, StepName, StepNumber};
+use zettel_db::{DbError, PageAccess, Refusal, Scope, StepName, StepNumber};
 use zettel_doc::markdown::uploaded;
 
 use crate::AppState;
@@ -56,30 +56,37 @@ pub(super) async fn put(
             match show(state, page, &file).await {
                 // Under this name nothing else is shown, so it is there already.
                 Ok(()) | Err(AppError::Database(DbError::Refused(Refusal::DONE_ALREADY))) => file,
-                Err(error) => return Err(not_shown(state, page, file, error)),
+                Err(error) => return Err(not_shown(state, page.scope(), vec![file], error)),
             }
         }
     };
     Ok(uploaded(file))
 }
 
-/// The page has the file, and does not show it.
-fn not_shown(state: &AppState, page: &PageAccess, file: StoredFile, error: AppError) -> AppError {
+/// The page has these files, and does not show them.
+pub(crate) fn not_shown(
+    state: &AppState,
+    scope: &Scope,
+    files: Vec<StoredFile>,
+    error: AppError,
+) -> AppError {
+    if files.is_empty() {
+        return error;
+    }
     // Whoever made the token reads there that a program has put a file on the page, and so it has. What the answer says
     // later does not change that: see `Db::end_activity`.
-    if let Some(line) = page.scope().activity() {
+    if let Some(line) = scope.activity() {
         state.db().end_activity(line, Ok(()));
     }
     AppError::NotShown {
-        file: Box::new(file),
+        files,
         error: Box::new(error),
     }
 }
 
-/// Stores what `arriving` brings as this step before the change, or finds what the same request has stored before. A
-/// request that brings several files with a text has a step for each, by its place among them. `None`: nobody has named the
-/// change, so nobody can ask for it again.
-pub(super) async fn as_step(
+/// Stores what `arriving` brings as this step before the change, or finds what the same request has stored before. `None`:
+/// nobody has named the change, so nobody can ask for it again.
+async fn as_step(
     state: &AppState,
     page: &PageAccess,
     step: Option<StepName>,

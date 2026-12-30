@@ -15,7 +15,7 @@ use super::web::{Web, held};
 use crate::support::{Answer, App};
 
 const DONE: (u16, ApiErrorCode) = (409, ApiErrorCode::AlreadyDone);
-const COMING: (u16, ApiErrorCode) = (504, ApiErrorCode::OutcomeUnknown);
+const COMING: (u16, ApiErrorCode) = (429, ApiErrorCode::StillFetching);
 
 /// What `example.org` has: a picture, and nothing below `/gone/`.
 fn site(path: &str) -> Reply {
@@ -34,7 +34,12 @@ fn note(name: &str) -> Value {
     json!({ "content": STANDARD.encode(name), "name": format!("{name}.txt") })
 }
 
+/// Adds to the page, unless `body` says something else.
 async fn write(web: &Web, page: PageId, body: &Value, key: ChangeKey) -> Result<Answer> {
+    let mut body = body.clone();
+    if body["mode"].is_null() && body["pieces"].is_null() {
+        body["mode"] = json!("append");
+    }
     let call = web.app.call(Method::PUT, &web.address(page, "markdown"));
     let call = call.cookie(&web.world.a.member);
     call.json(body.to_string()).key(key).send().await
@@ -49,6 +54,20 @@ async fn make(web: &Web, title: &str, rest: &Value, key: ChangeKey) -> Result<An
     let call = web.app.call(Method::POST, &pages);
     let call = call.cookie(&web.world.a.member);
     call.json(body.to_string()).key(key).send().await
+}
+
+/// Has a page made, and gives up once the site is asked for `count` files more.
+async fn give_up(web: &Web, body: &Value, count: usize) -> Result<()> {
+    let asked = web.internet.requests().len();
+    tokio::select! {
+        early = make(web, "Trip", body, ChangeKey::generate()) => {
+            anyhow::bail!("nothing has come yet: {early:?}")
+        }
+        begun = until("the site is asked", async || {
+            Ok(web.internet.requests().len() == asked + count)
+        }) => begun?,
+    }
+    web.until_waiting(0).await
 }
 
 /// The lines of the files in an answer.
@@ -167,8 +186,7 @@ async fn a_file_that_does_not_come_is_named_and_nothing_is_written() -> Result<(
     let page = web.pages.child;
     let before = web.text(page).await?;
     let gone = json!({ "url": "http://example.org/gone/b.png" });
-    let text =
-        |files: Value| json!({ "mode": "append", "markdown": "![](file:0)", "files": files });
+    let text = |files: Value| json!({ "markdown": "![](file:0)", "files": files });
     let bad = text(json!([picture("map"), gone, note("plan")]));
     let good = text(json!([picture("map"), note("plan")]));
     let is_refused = |answer: &Answer| {
@@ -177,7 +195,7 @@ async fn a_file_that_does_not_come_is_named_and_nothing_is_written() -> Result<(
         assert_eq!(error.field.as_deref(), Some("files[1].url"));
         for words in [
             "answered with 404",
-            "Nothing was written",
+            "The text was not written",
             "without this one",
         ] {
             ensure!(error.message.contains(words), "{}", error.message);
@@ -190,8 +208,9 @@ async fn a_file_that_does_not_come_is_named_and_nothing_is_written() -> Result<(
         (web.text(page).await?, called(&web, "Trip").await?),
         (before, 0)
     );
-    until("both pictures have come", async || {
-        Ok(web.internet.requests().len() == 4)
+    // Both have asked for one picture, and each for the file that is not there.
+    until("the picture is asked for", async || {
+        Ok(web.internet.requests().len() == 3)
     })
     .await?;
     // What was sent along is stored last, so it is nowhere.
@@ -235,10 +254,8 @@ async fn what_is_wrong_with_the_request_is_said_at_once() -> Result<()> {
         ),
         (json!({ "files": many }), "files"),
     ] {
-        let mut written = body.clone();
-        written["mode"] = json!("append");
         for refused in [
-            write(&web, page, &written, ChangeKey::generate()).await?,
+            write(&web, page, &body, ChangeKey::generate()).await?,
             make(&web, "Trip", &body, ChangeKey::generate()).await?,
         ] {
             assert_eq!(
@@ -254,7 +271,7 @@ async fn what_is_wrong_with_the_request_is_said_at_once() -> Result<()> {
     let refused = write(&web, page, &pieces, ChangeKey::generate()).await?;
     assert_eq!(refused.error()?.field.as_deref(), Some("pieces[1].new"));
     // Nor for whoever may not write there.
-    let body = json!({ "mode": "append", "files": [map] });
+    let body = json!({ "files": [map] });
     let trashed = write(&web, web.pages.trashed, &body, ChangeKey::generate()).await?;
     assert_eq!(trashed.refused_as()?, (409, ApiErrorCode::PageTrashed));
     let nowhere = json!({ "parent_page_id": web.pages.trashed, "files": [map] });
@@ -281,9 +298,9 @@ async fn a_text_that_is_not_written_finds_its_files_the_next_time() -> Result<()
     let error = refused.error()?;
     assert_eq!(error.field.as_deref(), Some("pieces"));
     for words in [
-        "The text was not written",
-        "`file:0` is ![map.png](zettel:file/",
-        "`file:1` is [plan.txt](zettel:file/",
+        "need not be sent again",
+        "\n![map.png](zettel:file/",
+        "\n[plan.txt](zettel:file/",
     ] {
         ensure!(error.message.contains(words), "{}", error.message);
     }
@@ -314,19 +331,7 @@ async fn a_page_that_nobody_waited_for_leaves_nothing() -> Result<()> {
     let (goes_on, reply) = held();
     let web = Web::new(reply).await?;
     let body = json!({ "files": [{ "url": "http://example.org/notes.txt" }] });
-    let gives_up = async || {
-        let asked = web.internet.requests().len();
-        tokio::select! {
-            early = make(&web, "Trip", &body, ChangeKey::generate()) => {
-                anyhow::bail!("nothing has come yet: {early:?}")
-            }
-            begun = until("the site is asked", async || {
-                Ok(web.internet.requests().len() > asked)
-            }) => begun?,
-        }
-        web.until_waiting(0).await
-    };
-    gives_up().await?;
+    give_up(&web, &body, 1).await?;
     goes_on.add_permits(1);
     // It is there for whoever asks again, however they name it.
     let made: Value = make(&web, "Trip", &body, ChangeKey::generate())
@@ -339,7 +344,7 @@ async fn a_page_that_nobody_waited_for_leaves_nothing() -> Result<()> {
     );
     until_nothing_waits(&web).await?;
 
-    gives_up().await?;
+    give_up(&web, &body, 1).await?;
     goes_on.add_permits(1);
     let arrived = "SELECT c.blob_id::text FROM blob_chunks c JOIN blobs b ON b.id = c.blob_id
                     WHERE b.state = 'uploading'";
@@ -365,7 +370,7 @@ async fn whoever_waits_no_longer_is_told_to_ask_again() -> Result<()> {
     let before = web.text(page).await?;
     let body = |name: &str| {
         let files = json!([{ "url": format!("http://example.org/{name}.txt") }, note("plan")]);
-        json!({ "mode": "append", "markdown": "[a](file:0)", "files": files })
+        json!({ "markdown": "[a](file:0)", "files": files })
     };
     let (slow, other) = (body("slow"), body("other"));
     let new = ChangeKey::generate;
@@ -399,6 +404,54 @@ async fn whoever_waits_no_longer_is_told_to_ask_again() -> Result<()> {
     web.close().await
 }
 
+/// Two files of one page have one address. The site is asked for both once, however often the page is asked for, and nothing is left.
+#[tokio::test]
+async fn an_address_that_a_text_names_twice_is_fetched_twice() -> Result<()> {
+    let (goes_on, reply) = held();
+    let web = Web::new(reply).await?;
+    let logo = json!({ "url": "http://example.org/logo.txt" });
+    let body = json!({ "files": [logo, logo] });
+    give_up(&web, &body, 2).await?;
+    goes_on.add_permits(2);
+    let made = make(&web, "Trip", &body, ChangeKey::generate()).await?;
+    let page = page_of(&made.json()?)?;
+    assert_eq!(web.files(page).await?, ["logo.txt", "logo.txt"]);
+    assert_eq!(
+        (called(&web, "Trip").await?, web.internet.requests().len()),
+        (1, 2)
+    );
+    until_nothing_waits(&web).await?;
+    web.close().await
+}
+
+/// The first file goes on a page that has no room for the second. So the text is not written, and whoever sent it hears which
+/// file is there and which one is not.
+#[tokio::test]
+async fn a_page_that_is_full_says_which_files_it_has() -> Result<()> {
+    let web = Web::new(site).await?;
+    let page = web.pages.child;
+    let before = web.text(page).await?;
+    let fill = "INSERT INTO files (workspace_id, id, page_id, blob_id, name, created_by)
+                SELECT f.workspace_id, gen_random_uuid(), $1::uuid, f.blob_id, 'old', f.created_by
+                  FROM files f, generate_series(1, 1999) WHERE f.id = $2::uuid";
+    let (on, like) = (page.0.to_string(), web.bodies.file.0.to_string());
+    web.db.run(fill, &[&on, &like]).await?;
+    let body = json!({ "markdown": "x", "files": [note("list"), note("plan")] });
+    let refused = write(&web, page, &body, ChangeKey::generate()).await?;
+    assert_eq!(refused.refused_as()?, (409, ApiErrorCode::Conflict));
+    let error = refused.error()?;
+    assert_eq!(error.field.as_deref(), Some("files[1]"));
+    let is_named = |name: &str| {
+        error
+            .message
+            .contains(&format!("[{name}.txt](zettel:file/"))
+    };
+    ensure!(is_named("list") && !is_named("plan"), "{}", error.message);
+    assert_eq!(web.text(page).await?, before);
+    until_nothing_waits(&web).await?;
+    web.close().await
+}
+
 /// A file is on one page. So of two pages with the same picture that are made at the same time, each has one of its own.
 #[tokio::test]
 async fn two_new_pages_do_not_share_a_file() -> Result<()> {
@@ -429,11 +482,11 @@ async fn files_on_a_damaged_page_are_named() -> Result<()> {
     let web = Web::new(site).await?;
     let page = web.bodies.damaged;
     let before = web.files(page).await?.len();
-    let body = json!({ "mode": "append", "files": [note("plan")] });
+    let body = json!({ "files": [note("plan")] });
     let refused = write(&web, page, &body, ChangeKey::generate()).await?;
     assert_eq!(refused.refused_as()?, (409, ApiErrorCode::PageDamaged));
     let message = refused.error()?.message;
-    ensure!(message.contains("`file:0` is [plan.txt]"), "{message}");
+    ensure!(message.contains("\n[plan.txt](zettel:file/"), "{message}");
     assert_eq!(web.files(page).await?.len(), before + 1);
     web.close().await
 }

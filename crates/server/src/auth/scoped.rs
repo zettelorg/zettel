@@ -177,9 +177,8 @@ async fn not_let_in(
         | AppError::SearchUnavailable(_)
         | AppError::Within { .. }
         | AppError::About { .. }
-        | AppError::NotShown { .. }
         | AppError::OfFile { .. }
-        | AppError::NotWritten { .. }
+        | AppError::NotShown { .. }
         | AppError::Told(_)
         | AppError::Internal(_) => return error,
     };

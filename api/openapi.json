@@ -2295,6 +2295,7 @@
           "search_too_broad",
           "rate_limited",
           "page_busy",
+          "still_fetching",
           "internal",
           "outcome_unknown",
           "unavailable"
@@ -2332,6 +2333,7 @@
           "reauthenticate": 403,
           "search_too_broad": 422,
           "slug_taken": 409,
+          "still_fetching": 429,
           "title_changed": 409,
           "too_many_pages": 409,
           "unauthenticated": 401,
@@ -4265,6 +4267,13 @@
               }
             ]
           },
+          "files": {
+            "description": "The line that shows each of the `files`, in their order. Left out if none came.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "lost": {
             "description": "What the `markdown` said and a page cannot hold. Only there if the page was made with some.",
             "items": {
@@ -5017,6 +5026,11 @@
           "href"
         ],
         "type": "object"
+      },
+      "FileContent": {
+        "description": "The bytes of a file, as base64.",
+        "maxLength": 955736,
+        "type": "string"
       },
       "FileDisposition": {
         "description": "What a browser does with a file.\n\n- `inline`: shows it, if it is an image, a sound or a video.\n- `attachment`: saves it.",
@@ -8581,6 +8595,13 @@
           "before_page_id": {
             "$ref": "#/components/schemas/PageId",
             "description": "The page to put it directly before, in whatever that one is in."
+          },
+          "files": {
+            "description": "Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,\nand those that it does not name go to its end.",
+            "items": {
+              "$ref": "#/components/schemas/SentFile"
+            },
+            "type": "array"
           },
           "icon": {
             "$ref": "#/components/schemas/Icon"
@@ -14699,6 +14720,25 @@
           }
         ]
       },
+      "SentFile": {
+        "additionalProperties": false,
+        "description": "A file that comes with a text. Say `url` or `content`.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/FileContent",
+            "description": "Up to 700 KiB of it, which count towards the size of the request."
+          },
+          "name": {
+            "$ref": "#/components/schemas/FileName",
+            "description": "What it is called. Needed with `content`."
+          },
+          "url": {
+            "$ref": "#/components/schemas/WebLink",
+            "description": "The server fetches it from there."
+          }
+        },
+        "type": "object"
+      },
       "SessionDevice": {
         "description": "Whether a session is the one that asks.",
         "enum": [
@@ -18490,6 +18530,13 @@
             "$ref": "#/components/schemas/MarkdownVersion",
             "description": "The version that was read: nothing is written if the page has another one by now. Left out, it is written\nwhatever is there."
           },
+          "files": {
+            "description": "Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,\nand those that it does not name go to its end.",
+            "items": {
+              "$ref": "#/components/schemas/SentFile"
+            },
+            "type": "array"
+          },
           "heading": {
             "$ref": "#/components/schemas/HeadingWords",
             "description": "What a heading of the page says. The text goes to the end of what stands under it. Left out, it goes to the end\nof the page."
@@ -18546,6 +18593,13 @@
       },
       "WrittenMarkdown": {
         "properties": {
+          "files": {
+            "description": "The line that shows each of the `files`, in their order. Left out if none came.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "lost": {
             "description": "What the Markdown said and a page cannot hold, and what changed blocks had to give up.",
             "items": {
@@ -26482,7 +26536,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. `tags` are names: `list_tags` says which there are. A name that differs from one of those only in case\nor accents is that one, and any other makes a new tag, but not for a guest and not for a token for one space: they are\ntold which name is unknown (`not_found`). The page, its text and its tags are stored together, or nothing is, and\n`lost` names what of the text a page cannot hold. Leave the title out of the `markdown`: the page shows it above its\ntext, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. `tags` are names: `list_tags` says which there are. A name that differs from one of those only in case\nor accents is that one, and any other makes a new tag, but not for a guest and not for a token for one space: they are\ntold which name is unknown (`not_found`). The page, its text, its tags and its `files` are stored together, or nothing is, and\n`lost` names what of the text a page cannot hold. If one of the `files` does not come, there is no page, and the error says\nwhat to do. `still_fetching`: one has not come yet. Leave the title out of the `markdown`: the page shows it above its\ntext, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
         "operationId": "create_page",
         "parameters": [
           {
@@ -28606,7 +28660,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/files/fetch": {
       "post": {
-        "description": "The server gets it from `url` itself, of any kind and as large as an upload may be. It goes only to addresses that\nanybody on the internet can reach, unless its admin has listed others. The page shows the file at its end with `show`, and\notherwise not before a block names it: `markdown` in the answer is the line for that. If the file is stored and the page\ncannot show it, the error says why, and names the file and the line.\n`outcome_unknown`: the file is still coming, which this server goes on with. The same request, also with another\n`Change-Key`, waits for it, and gets no second one. Of several that one account waits for, only one is waited for up to 25\nseconds, and the others for a moment.\n`bad_request`: nothing came from the address, or a web page instead of a file, and `message` says why, or it came too slowly. `payload_too_large`: the file\nis larger than this server takes. `quota_exceeded`: the workspace has no room for it. `forbidden`: also when this server\nfetches nothing. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already.",
+        "description": "The server gets it from `url` itself, of any kind and as large as an upload may be. It goes only to addresses that\nanybody on the internet can reach, unless its admin has listed others. The page shows the file at its end with `show`, and\notherwise not before a block names it: `markdown` in the answer is the line for that. If the file is stored and the page\ncannot show it, the error says why, and names the file and the line.\n`still_fetching`: the file has not come yet, and this server goes on with it. The same request, also with another\n`Change-Key`, waits for it, and gets no second one. Of several that one account waits for, only one is waited for up to 25\nseconds, and the others for a moment.\n`bad_request`: nothing came from the address, or a web page instead of a file, and `message` says why, or it came too slowly. `payload_too_large`: the file\nis larger than this server takes. `quota_exceeded`: the workspace has no room for it. `forbidden`: also when this server\nfetches nothing. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already.",
         "operationId": "fetch_file",
         "parameters": [
           {
@@ -29380,7 +29434,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "`append` adds `markdown`, `replace` makes it all there is, and `exchange` puts the `new` of each of the `pieces` where\nits `old` is: prefer that for a small change. It answers once the change is stored. Only blocks that differ are\nchanged, and the rest keeps its colours and comments. People who have the page open see it at once, and what they\ntype meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an\n`exchange`. An `append` is undone by exchanging the new text for `\"\"`; if the page had the same text before, name some of\nthe text around the new one with it.\n`body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does\nnot stand for all of the text. `bad_request`\nalso for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the\nmessage quotes what the page has. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
+        "description": "`append` adds `markdown`, `replace` makes it all there is, and `exchange` puts the `new` of each of the `pieces` where\nits `old` is: prefer that for a small change. It answers once the change is stored. Only blocks that differ are\nchanged, and the rest keeps its colours and comments. People who have the page open see it at once, and what they\ntype meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an\n`exchange`. An `append` is undone by exchanging the new text for `\"\"`; if the page had the same text before, name some of\nthe text around the new one with it.\nIf one of the `files` does not come, nothing is written, and the error says what to do. `still_fetching`: one has not come yet.\n`body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does\nnot stand for all of the text. `bad_request`\nalso for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the\nmessage quotes what the page has. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
         "operationId": "write_page",
         "parameters": [
           {

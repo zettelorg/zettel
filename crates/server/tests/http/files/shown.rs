@@ -188,19 +188,22 @@ async fn a_file_that_was_stored_is_said_to_be_there_in_the_list_of_what_programs
     let fetched = web
         .app
         .call(Method::POST, &web.address(page, "files/fetch"));
-    for call in [sent.bytes(PNG), fetched.json(body)] {
+    let file = json!({ "content": "aGk=", "name": "a.txt" });
+    let text = json!({ "mode": "append", "files": [file] }).to_string();
+    let written = web.app.call(Method::PUT, &web.address(page, "markdown"));
+    for call in [sent.bytes(PNG), fetched.json(body), written.json(text)] {
         let refused = call.header(header::AUTHORIZATION, &bearer).send().await?;
         assert_eq!(refused.refused_as()?, (409, ApiErrorCode::PageDamaged));
         assert!(refused.error()?.made.is_some());
     }
     let lines = format!("/api/workspaces/{}/token-activity", a.id.0);
     // The refusal may be written first, and does not stay.
-    let lines = until_some("both lines say that it was done", async || {
+    let lines = until_some("all lines say that it was done", async || {
         let lines = web.app.call(Method::GET, &lines).cookie(&a.member);
         let lines: TokenActivityPage = lines.send().await?.json()?;
         let lines = lines.entries;
         let is_done = lines.iter().all(|it| it.outcome == ActivityOutcome::Done);
-        Ok((lines.len() == 2 && is_done).then_some(lines))
+        Ok((lines.len() == 3 && is_done).then_some(lines))
     })
     .await?;
     let named = Some(page.0.to_string());

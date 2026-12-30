@@ -38,6 +38,10 @@ position?: ListEnd, icon?: Icon,
  */
 markdown?: string, 
 /**
+ * The names of tags to put on it. A tag that is not there yet is made.
+ */
+tags?: Array<TagName>, 
+/**
  * Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
  * and those that it does not name go to its end.
  */

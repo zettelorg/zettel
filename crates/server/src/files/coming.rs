@@ -13,8 +13,8 @@
 //! All of this is gone when the server stops. The name is that of the request which came first, if it has one, and what goes
 //! by it is in the database: that request, sent again, is not made twice then either.
 //!
-//! There is one [`Coming`] for each thing that becomes of a file: the server puts it on a page and answers with that
-//! (`fetch.rs`), a text that is written shows it (`bring.rs`), or it waits for a page that is not made yet (`waiting.rs`).
+//! There is one [`Coming`] for each of the two things that become of a file: the server puts it on a page and answers with that
+//! (`fetch.rs`), or it waits for the text that shows it (`waiting.rs`).
 
 use std::collections::HashMap;
 use std::fmt;
@@ -28,7 +28,7 @@ use tokio::time::{Instant, timeout_at};
 use tokio_util::task::TaskTracker;
 use tracing::Instrument as _;
 use url::Url;
-use zettel_api::{FileName, StoredFile, UploadedFile, UserId, WorkspaceId};
+use zettel_api::{FileName, UploadedFile, UserId, WorkspaceId};
 use zettel_db::{CameWith, Scope};
 
 use crate::ApiError;
@@ -74,12 +74,6 @@ pub(super) trait Fetched: Clone + Send + Sync + 'static {
 
 /// It is on its page, and stays there.
 impl Fetched for UploadedFile {
-    fn is_there(&self) -> bool {
-        true
-    }
-}
-
-impl Fetched for StoredFile {
     fn is_there(&self) -> bool {
         true
     }
@@ -202,6 +196,12 @@ impl<W, N, F> Coming<W, N, F> {
     /// Nothing that holds the lock can leave the map half changed, so a panic does not spoil it.
     fn fetches(&self) -> MutexGuard<'_, HashMap<W, Arc<Fetch<N, F>>>> {
         self.fetches.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Does something at once while nobody else asks for a file, so that whoever does finds either all of it done or nothing.
+    pub(super) fn while_nobody_asks<T>(&self, then: impl FnOnce() -> T) -> T {
+        let _nobody = self.fetches();
+        then()
     }
 
     /// How many wait for an answer.

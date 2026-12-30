@@ -59,23 +59,12 @@ pub(crate) enum AppError {
         field: &'static str,
         error: Box<AppError>,
     },
-    /// A file is on its page, and what was to show it there failed. So whoever is told need not send the file again.
+    /// Something is wrong with one of the files that came with a text. `number` is its place among them.
+    #[error("{error}")]
+    OfFile { number: u8, error: Box<AppError> },
+    /// These files are on their page, and what was to show them there failed. So whoever is told need not send them again.
     #[error("{error}")]
     NotShown {
-        file: Box<StoredFile>,
-        error: Box<AppError>,
-    },
-    /// One of the files that came with a text could not be had, so nothing was written. `number` is its place among them, and
-    /// `field` what it was sent as.
-    #[error("{error}")]
-    OfFile {
-        number: usize,
-        field: &'static str,
-        error: Box<AppError>,
-    },
-    /// The files of a text are on its page, and the text was not written.
-    #[error("{error}")]
-    NotWritten {
         files: Vec<StoredFile>,
         error: Box<AppError>,
     },
@@ -119,9 +108,8 @@ impl AppError {
         match self {
             Self::Within { error, .. }
             | Self::About { error, .. }
-            | Self::NotShown { error, .. }
             | Self::OfFile { error, .. }
-            | Self::NotWritten { error, .. } => error.is_stub(),
+            | Self::NotShown { error, .. } => error.is_stub(),
             Self::Internal(cause) | Self::Database(DbError::Internal(cause)) => {
                 cause.chain().any(|cause| cause.is::<NotBuilt>())
             }
@@ -146,9 +134,8 @@ impl AppError {
         match self {
             Self::Within { error, .. }
             | Self::About { error, .. }
-            | Self::NotShown { error, .. }
             | Self::OfFile { error, .. }
-            | Self::NotWritten { error, .. } => error.has_lost_its_connection(),
+            | Self::NotShown { error, .. } => error.has_lost_its_connection(),
             Self::Database(error) => error.is_lost_connection(),
             Self::BadRequest { .. }
             | Self::RateLimited { .. }
@@ -287,13 +274,8 @@ impl From<AppError> for ApiError {
             }
             AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::About { field, error } => Self::from(*error).about(field.to_owned()),
-            AppError::NotShown { file, error } => Self::from(*error).beside(&file),
-            AppError::OfFile {
-                number,
-                field,
-                error,
-            } => Self::from(*error).of_file(number, field),
-            AppError::NotWritten { files, error } => Self::from(*error).without_its_text(&files),
+            AppError::OfFile { number, error } => Self::from(*error).of_file(number),
+            AppError::NotShown { files, error } => Self::from(*error).beside(&files),
             AppError::Told(told) => told,
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");

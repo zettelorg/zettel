@@ -24,6 +24,10 @@ url: string,
  */
 lost?: Array<MarkdownLoss>, 
 /**
+ * The names of its tags. Only there if the page was made with some.
+ */
+tags?: Array<TagName>, 
+/**
  * The line that shows each of the `files`, in their order. Left out if none came.
  */
 files?: Array<string>, };

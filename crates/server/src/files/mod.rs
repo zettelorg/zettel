@@ -22,13 +22,14 @@ use std::time::Duration;
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use zettel_api::{PageId, StoredFile, UploadedFile, UserId};
-use zettel_db::{NamedChange, StepName};
+use zettel_api::{PageId, UploadedFile, UserId};
+use zettel_db::NamedChange;
 
 pub(crate) use answer::{Asked, answer};
-pub(crate) use bring::{Ahead, Brought, bring_ahead, bring_onto};
+pub(crate) use bring::{Ahead, bring, stored_before};
 pub(crate) use download::Reader;
 pub(crate) use name::content_disposition;
+pub(crate) use put::not_shown;
 pub(crate) use read::Shown;
 
 use crate::AppState;
@@ -41,7 +42,7 @@ use crate::http::{FETCHES_AT_ONCE, Haste, Hurry, Network, Parts, Together};
 use self::coming::{Coming, Wanted};
 use self::patience::{PATIENT, Patience};
 use self::put::Showing;
-use self::waiting::{ForNewPage, Waiting};
+use self::waiting::{ForText, Waiting};
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::{Arriving, receive};
@@ -154,10 +155,8 @@ pub struct Files {
     fetches: FairLine<UserId>,
     /// Those that somebody has asked for by themselves.
     coming: Coming<Wanted<(PageId, Showing)>, NamedChange, UploadedFile>,
-    /// Those that came with a text for a page, each of which is a step before that is written.
-    for_texts: Coming<Wanted<PageId>, StepName, StoredFile>,
-    /// Those that came with a page to make. Nothing is stored under a name before that is made.
-    for_new_pages: Coming<Wanted<ForNewPage>, (), Waiting>,
+    /// Those that came with a text. Nothing is stored under a name before all of them are there.
+    for_texts: Coming<Wanted<ForText>, (), Waiting>,
     /// All who wait for one of these.
     patience: Patience,
     downloads: FairLine<UserId>,
@@ -173,7 +172,6 @@ impl Default for Files {
             fetches: FairLine::new(FETCHES),
             coming: Coming::for_line(FETCHES.in_all),
             for_texts: Coming::for_line(FETCHES.in_all),
-            for_new_pages: Coming::for_line(FETCHES.in_all),
             patience: Patience::default(),
             downloads: FairLine::new(DOWNLOADS),
             visits: FairLine::new(VISITS),
@@ -195,7 +193,7 @@ impl Files {
     /// How many requests wait for a file that this server is fetching. For tests, which have to know when somebody does.
     #[must_use]
     pub fn waiting_for_fetches(&self) -> usize {
-        self.coming.waiting() + self.for_texts.waiting() + self.for_new_pages.waiting()
+        self.coming.waiting() + self.for_texts.waiting()
     }
 
     async fn download(&self, user: UserId) -> Result<FileTurn, AppError> {

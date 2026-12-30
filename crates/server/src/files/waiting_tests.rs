@@ -1,5 +1,6 @@
 use anyhow::Result;
 use zettel_api::FileName;
+use zettel_db::Refusal;
 use zettel_doc::media::MediaType;
 use zettel_test_support::until;
 
@@ -26,7 +27,7 @@ async fn is_all_given_back(stage: &Stage) -> Result<bool> {
 }
 
 #[tokio::test]
-async fn one_request_has_the_file_and_gives_it_back_unless_it_makes_the_page() -> Result<()> {
+async fn one_request_has_the_file_and_gives_it_back_unless_it_may_be_stored() -> Result<()> {
     let stage = Stage::new().await?;
     let waiting = Waiting::keep(&stage.state, arrived(&stage).await?);
     assert!(waiting.is_there());
@@ -36,11 +37,41 @@ async fn one_request_has_the_file_and_gives_it_back_unless_it_makes_the_page() -
     // Its text was too long, for example.
     drop(taken);
     assert!(waiting.is_there() && !is_all_given_back(&stage).await?);
-    let taken = waiting.take().map(Taken::for_good);
-    assert!(taken.is_some() && !waiting.is_there());
-    drop(taken);
-    assert!(waiting.take().is_none());
-    until("its room is free", async || is_all_given_back(&stage).await).await?;
+    // Nothing was stored for sure.
+    let refused = async || Err::<(), _>(DbError::Refused(Refusal::NO_ROOM));
+    let ended = stored_by(waiting.take().into_iter().collect(), refused()).await;
+    assert!(ended.is_err() && waiting.is_there());
+    // Nobody knows, and so it is when nobody waits for the end.
+    let unknown = async || Err::<(), _>(DbError::OutcomeUnknown(anyhow::anyhow!("lost")));
+    let ended = stored_by(waiting.take().into_iter().collect(), unknown()).await;
+    assert!(ended.is_err() && !waiting.is_there());
+    let other = Waiting::keep(&stage.state, arrived(&stage).await?);
+    let mut given_up = Box::pin(stored_by(
+        other.take().into_iter().collect(),
+        std::future::pending::<Result<(), DbError>>(),
+    ));
+    assert!(futures_util::poll!(&mut given_up).is_pending());
+    drop(given_up);
+    assert!(waiting.take().is_none() && other.take().is_none());
+    until("their room is free", async || {
+        is_all_given_back(&stage).await
+    })
+    .await?;
+    stage.close().await
+}
+
+/// Ten slow files take longer than one of them may wait, and all have to be there at one moment.
+#[tokio::test]
+async fn a_file_stays_for_as_long_as_somebody_asks_for_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let waiting = Waiting::keep(&stage.state, arrived(&stage).await?);
+    assert!(waiting.stays_until().is_some());
+    if let Place::Here { until, .. } = &mut *waiting.place() {
+        *until = Instant::now();
+    }
+    assert!(waiting.stays_until().is_none());
+    waiting.is_asked_for();
+    assert!(waiting.stays_until().is_some());
     stage.close().await
 }
 

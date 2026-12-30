@@ -82,19 +82,6 @@ pub(crate) struct Call {
     /// Made of what the document says, and of ids and words that were read as such.
     pub(crate) uri: String,
     pub(crate) body: Sent,
-    pub(crate) late: Late,
-}
-
-/// What is true of a change when its call ends without anybody knowing what became of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Late {
-    /// It may be made or not, and another call would make it a second time.
-    MayBeMade,
-    /// The server goes on with it, and another call for the same waits for it.
-    GoesOn,
-    /// It is made once files have come that the server fetches, and may be made or not, like every other. But it has waited
-    /// for them already, and would keep a place that other calls of the account need if it were sent again from here.
-    WaitsForFiles,
 }
 
 impl Input {
@@ -191,12 +178,10 @@ impl Input {
             let routes = (operation, by_address.as_deref());
             return self.file_call(routes, arguments, workspace);
         }
-        let late = file::late(&arguments);
         Ok(Call {
             method: operation.method,
             uri: self.uri(operation, &mut arguments, workspace)?,
             body: self.body(arguments)?,
-            late,
         })
     }
 
@@ -220,7 +205,6 @@ impl Input {
                     method: fetches.method,
                     uri,
                     body: Sent::Json(Value::Object(arguments).to_string().into()),
-                    late: Late::GoesOn,
                 })
             }
             // The definition has no `url` then, so nobody gets here with one.
@@ -229,7 +213,6 @@ impl Input {
                 method: sent.method,
                 uri: self.uri(sent, &mut arguments, workspace)?,
                 body: Sent::File(file.into_bytes().into()),
-                late: Late::MayBeMade,
             }),
         }
     }

@@ -231,7 +231,6 @@ pub(super) fn new_page(place: NewPlace) -> Result<PageDraft> {
         place,
         title: PageTitle::try_from("Soup".to_owned())?,
         icon: None,
-        markdown: None,
         tags: Vec::new(),
     })
 }

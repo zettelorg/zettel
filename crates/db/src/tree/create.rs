@@ -84,7 +84,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for [`Db::create_page_with`]. Fails if there is a text.
+    /// As for [`Db::create_page_with`].
     pub async fn create_page(&self, scope: &Scope, new: &PageDraft) -> Result<Page, DbError> {
         Ok(self.create_page_with(scope, new, None).await?.page)
     }
@@ -105,15 +105,14 @@ impl Db {
         finds_container(&self.pool, scope, parent, AccessLevel::Edit).await
     }
 
-    /// Makes a page together with its tags, and with its first text, which that of `text` was made of `new.markdown`, and the
-    /// files of that: all of it is stored, or nothing is.
+    /// Makes a page together with its tags, its first text and the files of that: all of it is stored, or nothing is.
     ///
     /// # Errors
     ///
     /// As for `WorkspaceTx::place`, where the caller needs `edit`. [`Refusal::NO_TAG_TO_USE`] about the first tag that a
     /// caller does not know who cannot make one, and `conflict` if the workspace would have more than 5,000 tags.
-    /// [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`] for the files. Fails if the writer is not the newest, and if there
-    /// is `text` without `new.markdown` or the other way round. Otherwise fails if a query fails.
+    /// [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`] for the files. Fails if the writer is not the newest. Otherwise
+    /// fails if a query fails.
     ///
     /// [`Refusal::NO_TAG_TO_USE`]: crate::Refusal::NO_TAG_TO_USE
     /// [`Refusal::NO_ROOM`]: crate::Refusal::NO_ROOM
@@ -133,10 +132,6 @@ impl Db {
         new: &PageDraft,
         text: Option<FirstText<'_>>,
     ) -> Result<MadePage, DbError> {
-        if new.markdown.is_some() != text.is_some() {
-            let error = anyhow::anyhow!("a new page would not have the text that was sent for it");
-            return Err(DbError::Internal(error));
-        }
         let seen = match new.tags.as_slice() {
             [] => TagsBefore::NotAsked,
             [..] => self.tags_to_name(scope).await?,

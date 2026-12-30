@@ -1,330 +1,227 @@
 //! Files that come with a text: a request that writes on a page, or makes one, brings them along, and its text shows them.
 //!
-//! They come first, and then whoever has asked for them here writes the text. All that are to be fetched come together, and the
-//! request waits once, for all of them (`patience.rs`). If one of them does not come, or not in time, nothing is written, and
-//! whoever asked hears which. The others stay where they are: the same request finds them, and so does one without the file that
-//! was wrong. Files that were sent along are stored after that, so that a request which has to be sent again for a slow file
-//! does not store them twice.
+//! **All of them are there before one is on a page.** Those that are to be fetched come together, and the request waits once,
+//! for all of them (`patience.rs`). If one does not come, or not in time, nothing is written and nothing is stored, and whoever
+//! asked hears which. The others wait (`waiting.rs`): the same request finds them, and so does one without the file that was
+//! wrong. Files that were sent along are taken in after that, so that a request which has to be sent again for a slow file does
+//! not do that twice.
 //!
-//! - **On a page that is there** ([`bring_onto`]) each of them is a step before the change, which has a name of its own
-//!   (`Upload::before_the_change`). Whatever ends between the steps, the request under the same name finds those that are done.
-//! - **For a page that is not made** ([`bring_ahead`]) none of them is stored for good. They are in the transaction that makes the
-//!   page, and if that never comes, nothing of them is left (`waiting.rs`).
+//! - **On a page that is there** ([`Ahead::put_on`]) each is a step before the change, one after the other, with a name of its
+//!   own. Whatever ends between the steps, the request under the same name finds those that are done ([`stored_before`]).
+//! - **A page that is not made** gets them in the transaction that makes it ([`Ahead::stored_by`]).
 
 use std::sync::Arc;
 
-use axum::body::Body as Bytes;
 use futures_util::future::try_join_all;
 use zettel_api::{FileContent, FileName, NewFile, StoredFile};
-use zettel_db::files::WaitsForPage;
-use zettel_db::{NamedChange, PageAccess, Scope, StepName, StepNumber};
+use zettel_db::files::{Announced, WaitsForPage};
+use zettel_db::{DbError, PageAccess, Scope, StepName, StepNumber};
 
 use super::coming::{Fetch, Wanted};
 use super::fetch::FromWeb;
-use super::patience::{Longest, Waits};
-use super::put::as_step;
-use super::receive::receive;
-use super::waiting::{ForNewPage, Taken, Waiting};
+use super::patience::{AFTER_THE_FILES, Waits};
+use super::put::not_shown;
+use super::receive::receive_at_once;
+use super::waiting::{ForText, Taken, Waiting, stored_by};
 use crate::app_error::AppError;
+use crate::http::AnswerBy;
 use crate::{ApiError, AppState};
 
-/// What a file was sent as, for whoever hears that something is wrong with it.
-const URL: &str = "url";
-const CONTENT: &str = "content";
-
-/// The files of a text on the page that is to show them, in the order in which they were sent.
+/// Files that are all there and on no page yet, each with its place among those of its text.
 #[derive(Debug, Default)]
-pub(crate) struct Brought(Vec<OnItsPage>);
-
-#[derive(Debug)]
-struct OnItsPage {
-    file: StoredFile,
-    /// `None`: it was sent along.
-    fetch: Option<Arc<ForText>>,
-}
-
-type ForText = Fetch<StepName, StoredFile>;
-
-impl Brought {
-    pub(crate) fn files(&self) -> Vec<StoredFile> {
-        self.0.iter().map(|it| it.file.clone()).collect()
-    }
-
-    /// Says that the text is written, with these files in it. Until then the same request finds those that were fetched, and
-    /// from then on it asks for others.
-    pub(crate) fn are_shown(&self) {
-        for fetch in self.0.iter().filter_map(|it| it.fetch.as_ref()) {
-            fetch.mark_heard();
-        }
-    }
-}
-
-/// The files for a page that is not made yet, in the order in which they were sent.
-#[derive(Debug, Default)]
-pub(crate) struct Ahead(Vec<Taken>);
+pub(crate) struct Ahead(Vec<(u8, Taken)>);
 
 impl Ahead {
-    pub(crate) fn files(&self) -> Vec<StoredFile> {
-        self.0.iter().map(|it| it.file().clone()).collect()
+    pub(crate) fn files(&self) -> impl Iterator<Item = StoredFile> {
+        self.0.iter().map(|(_, it)| it.file().clone())
     }
 
-    /// For the transaction that makes the page.
-    pub(crate) fn for_good(self) -> Vec<Arc<WaitsForPage>> {
-        self.0.into_iter().map(Taken::for_good).collect()
+    /// For the transaction that puts them on a page: see [`Ahead::stored_by`].
+    pub(crate) fn waits(&self) -> Vec<Arc<WaitsForPage>> {
+        self.0.iter().map(|(_, it)| it.waits()).collect()
+    }
+
+    /// Waits for `storing`, which puts all of them on the page that it makes. If it says for sure that it has not, they are
+    /// there for the next request.
+    pub(crate) async fn stored_by<T>(
+        self,
+        storing: impl Future<Output = Result<T, DbError>>,
+    ) -> Result<T, DbError> {
+        stored_by(self.0.into_iter().map(|(_, it)| it).collect(), storing).await
+    }
+
+    /// Puts them on `page`, one after the other. `files` are all that the text has, also those that were there before.
+    pub(crate) async fn put_on(
+        self,
+        state: &AppState,
+        page: &PageAccess,
+        files: &[StoredFile],
+    ) -> Result<(), AppError> {
+        for (number, file) in self.0 {
+            let waits = file.waits();
+            let storing = state.db().put_as_step(page, step(page, number), &waits);
+            if let Err(error) = stored_by(vec![file], storing).await {
+                let done = files.iter().take(number.into()).cloned().collect();
+                let error = of_file(number)(error.into());
+                return Err(not_shown(state, page.scope(), done, error));
+            }
+        }
+        Ok(())
     }
 }
 
-/// Puts `files` on `page`, whose text is to show them. The caller has been let in there for a change that was not made before.
-pub(crate) async fn bring_onto(
+/// What the file with this number is called as a step before the change that `page` was let in for.
+fn step(page: &PageAccess, number: u8) -> Option<StepName> {
+    let change = page.scope().change();
+    change.map(|change| change.step(StepNumber(number)))
+}
+
+/// Those of the `most` files of a text that the same request has put on `page` before. They are stored in their order, so these
+/// are the first ones.
+pub(crate) async fn stored_before(
     state: &AppState,
     page: &PageAccess,
-    files: Vec<NewFile>,
-) -> Result<Brought, AppError> {
-    let page = ThePage { state, page };
-    Ok(Brought(bring(&page, files).await?))
+    most: usize,
+) -> Result<Vec<StoredFile>, AppError> {
+    let mut stored = Vec::new();
+    for step in (0..).map_while(|number| step(page, number)).take(most) {
+        let Some(file) = state.db().stored_as_step(page, step).await? else {
+            break;
+        };
+        stored.push(file);
+    }
+    Ok(stored)
 }
 
-/// Gets `files` for a page that `scope` is about to make, and may.
-pub(crate) async fn bring_ahead(
+/// Gets `files`, but for the first ones that are `there` already, for a text that `scope` is about to write, and may.
+pub(crate) async fn bring(
     state: &AppState,
     scope: &Scope,
-    files: Vec<NewFile>,
+    (files, there): (Vec<NewFile>, usize),
+    by: AnswerBy,
 ) -> Result<Ahead, AppError> {
-    let page = NoPageYet { state, scope };
-    Ok(Ahead(bring(&page, files).await?))
-}
-
-/// One of the files, once it is asked for.
-enum Begun<W, F> {
-    OnItsWay(W),
-    Come(Come<F>),
-}
-
-/// One of them, when nobody waits for another server any more.
-enum Come<F> {
-    Here(F),
-    /// It came with the request, and is stored last.
-    Along(FileContent, FileName),
-}
-
-/// Where files go. Their numbers count from 0, as in the text.
-trait Goes: Sync {
-    /// One that another server sends.
-    type OnItsWay: Send;
-    type File: Send;
-
-    fn who(&self) -> (&AppState, &Scope);
-
-    fn fetch(&self, number: u8, from: FromWeb) -> Result<Self::OnItsWay, AppError>;
-
-    /// `None`: it is still coming when nobody waits any longer.
-    fn has_come(
-        &self,
-        waits: &Waits,
-        file: Self::OnItsWay,
-    ) -> impl Future<Output = Result<Option<Self::File>, AppError>> + Send;
-
-    fn store(
-        &self,
-        number: u8,
-        file: (FileContent, FileName),
-    ) -> impl Future<Output = Result<Self::File, AppError>> + Send;
-}
-
-async fn bring<G: Goes>(to: &G, files: Vec<NewFile>) -> Result<Vec<G::File>, AppError> {
-    let (state, scope) = to.who();
-    let begin = |(number, file)| match file {
-        NewFile::Content { content, name } => Ok(Begun::Come(Come::Along(content, name))),
-        NewFile::Web { url, name } => {
-            let from = FromWeb::read(state, &url, name);
-            let begun = from.and_then(|from| to.fetch(number, from));
-            begun.map(Begun::OnItsWay).map_err(of_file(number, URL))
-        }
-    };
-    let begun = (0..).zip(files).map(begin);
-    let begun = begun.collect::<Result<Vec<_>, _>>()?;
-    let waits = state
-        .files()
-        .patience
-        .begin(scope.user_id(), Longest::ForAText);
-    let patient = &waits;
-    let come = (0..).zip(begun).map(|(number, file)| async move {
+    let (mut on_web, mut along) = (Vec::<OnWeb>::new(), Vec::new());
+    for (number, file) in (0..).zip(files).skip(there) {
         match file {
-            Begun::Come(come) => Ok(Some(come)),
-            Begun::OnItsWay(file) => {
-                let come = to.has_come(patient, file).await;
-                let come = come.map_err(of_file(number, URL))?;
-                Ok::<_, AppError>(come.map(Come::Here))
+            NewFile::Content { content, name } => along.push((number, content, name)),
+            NewFile::Web { url, name } => {
+                let from = FromWeb::read(state, &url, name).map_err(of_file(number))?;
+                let equal = on_web.iter().filter(|it| it.from.asked() == from.asked());
+                let which = ForText(equal.count());
+                on_web.push(OnWeb {
+                    number,
+                    from,
+                    which,
+                });
             }
         }
-    });
-    let come: Option<Vec<_>> = try_join_all(come).await?.into_iter().collect();
-    let come = come.ok_or_else(|| AppError::Told(ApiError::files_still_coming()))?;
-    // Somebody else of the account may wait now.
-    drop(waits);
-    let mut all = Vec::with_capacity(come.len());
-    // One after the other: an account has few places for what it sends.
-    for (number, file) in (0..).zip(come) {
-        all.push(match file {
-            Come::Here(file) => file,
-            Come::Along(content, name) => {
-                let stored = to.store(number, (content, name)).await;
-                stored.map_err(of_file(number, CONTENT))?
-            }
-        });
     }
-    Ok(all)
+    let mut all = fetched(state, scope, &on_web, by).await?;
+    for (number, content, name) in along {
+        let file = taken_in(state, scope, content, name).await;
+        all.push((number, file.map_err(of_file(number))?));
+    }
+    all.sort_by_key(|(number, _)| *number);
+    Ok(Ahead(all))
 }
 
-fn of_file(number: u8, field: &'static str) -> impl Fn(AppError) -> AppError {
+/// What is wrong with one of them.
+fn of_file(number: u8) -> impl Fn(AppError) -> AppError {
     move |error| AppError::OfFile {
-        number: number.into(),
-        field,
+        number,
         error: Box::new(error),
     }
 }
 
-/// A page that is there.
-struct ThePage<'a> {
-    state: &'a AppState,
-    page: &'a PageAccess,
+/// One that came with the request. Its bytes are in memory, so it needs no turn among those that somebody still sends.
+async fn taken_in(
+    state: &AppState,
+    scope: &Scope,
+    content: FileContent,
+    name: FileName,
+) -> Result<Taken, AppError> {
+    let bytes = content.into_bytes();
+    let size = Announced::Bytes(bytes.len() as u64);
+    let begin = state.db().begin_ahead(scope, name, size);
+    let (upload, stored) = receive_at_once(state, (size, bytes.into()), begin).await?;
+    let file = state.db().finish_ahead(upload, stored).await?;
+    Ok(Taken::of_its_sender(file))
 }
 
-impl Goes for ThePage<'_> {
-    type OnItsWay = Arc<ForText>;
-    type File = OnItsPage;
+/// One that another server sends.
+struct OnWeb {
+    number: u8,
+    from: FromWeb,
+    which: ForText,
+}
 
-    fn who(&self) -> (&AppState, &Scope) {
-        (self.state, self.page.scope())
-    }
-
-    fn fetch(&self, number: u8, from: FromWeb) -> Result<Arc<ForText>, AppError> {
-        let (state, scope) = self.who();
-        let wanted = Wanted::by(scope, self.page.page_id(), from.asked());
-        let change = scope.change().unwrap_or_else(NamedChange::generate);
-        let own = change.step(StepNumber(number));
+impl OnWeb {
+    /// Has it fetched, or finds the fetch that the same caller has asked for before.
+    fn ask(&self, state: &AppState, scope: &Scope) -> Result<Arc<Fetch<(), Waiting>>, AppError> {
+        let wanted = Wanted::by(scope, self.which, self.from.asked());
         let coming = &state.files().for_texts;
-        coming.ask((wanted, own), state.sockets(), |step| {
+        coming.ask((wanted, ()), state.sockets(), |()| {
             state.limits().fetch(scope.user_id())?;
-            let (state, page) = (state.clone(), self.page.clone());
+            let (state, scope, from) = (state.clone(), scope.clone(), self.from.clone());
             Ok(async move {
-                let user = page.scope().user_id();
-                let arriving = from.arriving(&state, user, |name, size| {
-                    state.db().begin_upload(&page, name, size)
+                let arriving = from.arriving(&state, scope.user_id(), |name, size| {
+                    state.db().begin_ahead(&scope, name, size)
                 });
-                as_step(&state, &page, Some(step), arriving).await
+                let (upload, stored) = arriving.await?;
+                let file = state.db().finish_ahead(upload, stored).await?;
+                Ok(Waiting::keep(&state, file))
             })
         })
     }
 
+    /// `None`: it is still coming when nobody waits any longer.
     async fn has_come(
         &self,
         waits: &Waits,
-        fetch: Arc<ForText>,
-    ) -> Result<Option<OnItsPage>, AppError> {
+        fetch: Arc<Fetch<(), Waiting>>,
+    ) -> Result<Option<Waiting>, AppError> {
         match waits.told(&fetch).await {
             None => Ok(None),
-            Some(Ok(file)) => Ok(Some(OnItsPage {
-                file,
-                fetch: Some(fetch),
-            })),
+            Some(Ok(file)) => {
+                file.is_asked_for();
+                Ok(Some(file))
+            }
             Some(Err(why)) => {
                 fetch.mark_heard();
-                Err(AppError::Told(why))
+                Err(of_file(self.number)(AppError::Told(why)))
             }
         }
     }
-
-    async fn store(
-        &self,
-        number: u8,
-        (content, name): (FileContent, FileName),
-    ) -> Result<OnItsPage, AppError> {
-        let (state, scope) = self.who();
-        let step = scope.change();
-        let step = step.map(|change| change.step(StepNumber(number)));
-        let (size, bytes) = sized(content);
-        let begin = state.db().begin_upload(self.page, name, size);
-        let arriving = receive(state, scope.user_id(), (size, bytes), begin);
-        let file = as_step(state, self.page, step, arriving).await?;
-        Ok(OnItsPage { file, fetch: None })
-    }
 }
 
-/// A page that is to be made.
-struct NoPageYet<'a> {
-    state: &'a AppState,
-    scope: &'a Scope,
-}
-
-impl Goes for NoPageYet<'_> {
-    type OnItsWay = (FromWeb, Arc<Fetch<(), Waiting>>);
-    type File = Taken;
-
-    fn who(&self) -> (&AppState, &Scope) {
-        (self.state, self.scope)
-    }
-
-    fn fetch(&self, _: u8, from: FromWeb) -> Result<Self::OnItsWay, AppError> {
-        let (state, scope) = self.who();
-        let wanted = Wanted::by(scope, ForNewPage, from.asked());
-        let coming = &state.files().for_new_pages;
-        let again = from.clone();
-        let fetch = coming.ask((wanted, ()), state.sockets(), |()| {
-            state.limits().fetch(scope.user_id())?;
-            let (state, scope) = (state.clone(), scope.clone());
-            Ok(async move {
-                let user = scope.user_id();
-                let arriving = from.arriving(&state, user, |name, size| {
-                    state.db().begin_ahead(&scope, name, size)
-                });
-                let (file, stored) = arriving.await?;
-                let file = state.db().finish_ahead(file, stored).await?;
-                Ok(Waiting::keep(&state, file))
-            })
-        })?;
-        Ok((again, fetch))
-    }
-
-    async fn has_come(
-        &self,
-        waits: &Waits,
-        (from, mut fetch): Self::OnItsWay,
-    ) -> Result<Option<Taken>, AppError> {
-        loop {
-            match waits.told(&fetch).await {
-                None => return Ok(None),
-                Some(Ok(file)) => {
-                    if let Some(file) = file.take() {
-                        return Ok(Some(file));
-                    }
-                    // Another page has got it, which is made at the same time. A file is on one page, so this one needs its own.
-                    (_, fetch) = self.fetch(0, from.clone())?;
-                }
-                Some(Err(why)) => {
-                    fetch.mark_heard();
-                    return Err(AppError::Told(why));
-                }
-            }
+/// Waits until all of these have come, and only then takes them: until then each is there for whoever asks, so that a request
+/// which gives up finds all that have come the next time.
+async fn fetched(
+    state: &AppState,
+    scope: &Scope,
+    files: &[OnWeb],
+    by: AnswerBy,
+) -> Result<Vec<(u8, Taken)>, AppError> {
+    let until = by.leaves(AFTER_THE_FILES);
+    let waits = state.files().patience.begin(scope.user_id(), until);
+    loop {
+        let asked = files.iter().map(|it| {
+            let fetch = it.ask(state, scope).map_err(of_file(it.number))?;
+            Ok(it.has_come(&waits, fetch))
+        });
+        let asked = asked.collect::<Result<Vec<_>, AppError>>()?;
+        let come: Option<Vec<_>> = try_join_all(asked).await?.into_iter().collect();
+        let come = come.ok_or_else(|| AppError::Told(ApiError::still_fetching()))?;
+        let take = || {
+            let taken = files
+                .iter()
+                .zip(&come)
+                .map(|(it, file)| Some((it.number, file.take()?)));
+            taken.collect::<Option<Vec<_>>>()
+        };
+        if let Some(taken) = state.files().for_texts.while_nobody_asks(take) {
+            return Ok(taken);
         }
+        // Another text has got one of them, which is written at the same time. A file is on one page, so this one needs its own.
     }
-
-    async fn store(
-        &self,
-        _: u8,
-        (content, name): (FileContent, FileName),
-    ) -> Result<Taken, AppError> {
-        let (state, scope) = self.who();
-        let (size, bytes) = sized(content);
-        let begin = state.db().begin_ahead(scope, name, size);
-        let (file, stored) = receive(state, scope.user_id(), (size, bytes), begin).await?;
-        let file = state.db().finish_ahead(file, stored).await?;
-        Ok(Taken::of_its_sender(file))
-    }
-}
-
-/// The bytes as the body of an upload.
-fn sized(content: FileContent) -> (u64, Bytes) {
-    let bytes = content.into_bytes();
-    (bytes.len() as u64, bytes.into())
 }

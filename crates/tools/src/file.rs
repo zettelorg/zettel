@@ -10,7 +10,6 @@ use zettel_api::{FileContent, FileSource};
 
 use crate::JsonObject;
 use crate::failure::Failure;
-use crate::input::Late;
 
 /// The route that is sent a file, whose tool this is about, and the one that fetches it.
 pub(crate) const UPLOAD: &str = "upload_file";
@@ -27,9 +26,6 @@ pub(crate) const NAME: &str = "name";
 
 /// The argument that says whether the page shows the file, which both routes have.
 pub(crate) const SHOW: &str = "show";
-
-/// The argument with the files that come with a text, each of which has a `url` or a `content` of its own.
-const FILES: &str = "files";
 
 /// The largest file, in KiB.
 const MOST_KIB: usize = FileContent::MAX_BYTES >> 10;
@@ -48,7 +44,7 @@ pub(crate) fn about() -> String {
         "Here the file is one of two arguments. `url`: the address of a file on the web, of any size that this server takes. \
          The server fetches it itself, so prefer this. `content`: the file as base64, up to {MOST_KIB} KiB. The page shows the \
          file at its end at once. To have it elsewhere, send it with the text instead, as one of the `files` of `write_page` or \
-         `create_page`. A large file, or one of several at once, can take longer than a call: then call again with the same arguments, which waits for it."
+         `create_page`. `still_fetching`: a large file, or one of several at once, takes longer than a call. Call again with the same arguments, which waits for it."
     )
 }
 
@@ -66,17 +62,6 @@ fn take<T: DeserializeOwned>(arguments: &mut JsonObject, name: &str) -> Result<O
     let given = arguments.remove(name).unwrap_or_default();
     serde_json::from_value(given)
         .map_err(|error| Failure::bad_request(format!("`{name}`: {error}"), name))
-}
-
-/// What is true of a change when nobody knows what became of it, by whether it waits for files that the server fetches.
-pub(crate) fn late(arguments: &JsonObject) -> Late {
-    let files = arguments.get(FILES).and_then(Value::as_array);
-    let is_fetched = |file: &Value| file.get(URL).is_some_and(|url| !url.is_null());
-    if files.is_some_and(|files| files.iter().any(is_fetched)) {
-        Late::WaitsForFiles
-    } else {
-        Late::MayBeMade
-    }
 }
 
 #[cfg(test)]
@@ -107,21 +92,6 @@ mod tests {
             let failure = source(wrong.clone()).unwrap_err();
             let told = (failure.code(), failure.field());
             assert_eq!(told, ("bad_request", Some(field)), "{wrong}");
-        }
-    }
-
-    #[test]
-    fn only_a_call_that_waits_for_another_server_is_not_sent_again() {
-        let late = |arguments: Value| late(arguments.as_object().unwrap());
-        let url = json!({ "url": "https://example.org/a.png", "content": null });
-        let sent = json!({ "content": "aGk=", "name": "a.txt", "url": null });
-        for (arguments, expected) in [
-            (json!({}), Late::MayBeMade),
-            (json!({ "files": null }), Late::MayBeMade),
-            (json!({ "files": [sent] }), Late::MayBeMade),
-            (json!({ "files": [sent, url] }), Late::WaitsForFiles),
-        ] {
-            assert_eq!(late(arguments.clone()), expected, "{arguments}");
         }
     }
 }

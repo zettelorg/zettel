@@ -21,10 +21,12 @@ use super::memory::{Claim, check_new, claim, is_too_much, whose};
 use super::names::NameBook;
 use super::refused::{BODY_CHANGED, NOT_ALL_READ, TOO_LARGE, TOO_MANY_PLACES_AT_ONCE};
 use super::stored::Content;
-use super::with_files::{Ready, ready_to_write, told};
+use super::with_files::{lines, ready_to_write};
 use super::writing::{Change, Expected, Replaced, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::error::Refusals;
+use crate::files::not_shown;
+use crate::http::AnswerBy;
 use crate::{ApiError, AppState, Lane};
 
 /// Writes Markdown at the end of a page or under a heading, in place of all that is there, or in place of single pieces.
@@ -35,7 +37,7 @@ use crate::{ApiError, AppState, Lane};
 /// type meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an
 /// `exchange`. An `append` is undone by exchanging the new text for `""`; if the page had the same text before, name some of
 /// the text around the new one with it.
-/// If one of the `files` does not come, nothing is written, and the error says what to do.
+/// If one of the `files` does not come, nothing is written, and the error says what to do. `still_fetching`: one has not come yet.
 /// `body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does
 /// not stand for all of the text. `bad_request`
 /// also for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the
@@ -67,6 +69,7 @@ use crate::{ApiError, AppState, Lane};
 )]
 pub(crate) async fn write_page(
     State(state): State<AppState>,
+    by: AnswerBy,
     text: PageText<WriteMarkdown>,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
     let PageText {
@@ -75,11 +78,16 @@ pub(crate) async fn write_page(
         text: write,
         turn: _turn,
     } = text;
-    let write = AndFiles::try_from(write)?;
-    let (write, ready) = ready_to_write(&state, (&scope, page_id), write).await?;
-    let Ready { others, files } = ready;
-    let written = written(&state, (&scope, page_id), write, others).await;
-    Ok(Json(told(&files, written)?))
+    let AndFiles { mut change, files } = AndFiles::try_from(write)?;
+    let to = (&scope, page_id);
+    let (others, files) = ready_to_write(&state, to, (&mut change, files), by).await?;
+    let written = written(&state, to, change, others).await;
+    let lines = lines(&files);
+    let written = written.map_err(|error| not_shown(&state, &scope, files, error))?;
+    Ok(Json(WrittenMarkdown {
+        files: lines,
+        ..written
+    }))
 }
 
 /// Writes a text, and `others` after it.

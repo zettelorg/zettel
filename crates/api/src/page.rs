@@ -111,11 +111,17 @@ pub struct PageDraft {
     pub place: NewPlace,
     pub title: PageTitle,
     pub icon: Option<Icon>,
-    pub markdown: Option<String>,
     pub tags: Vec<TagName>,
 }
 
-impl TryFrom<NewPage> for AndFiles<PageDraft> {
+/// The same with the text that it is made with, if there is one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageAndText {
+    pub page: PageDraft,
+    pub markdown: Option<String>,
+}
+
+impl TryFrom<NewPage> for AndFiles<PageAndText> {
     type Error = WrongBody;
 
     fn try_from(said: NewPage) -> Result<Self, WrongBody> {
@@ -138,17 +144,17 @@ impl TryFrom<NewPage> for AndFiles<PageDraft> {
             after_page_id,
             position,
         };
-        let draft = PageDraft {
+        let page = PageDraft {
             place: place.read_one()?,
             title,
             icon,
-            markdown,
             tags: tags.unwrap_or_default(),
         };
-        Self::of(draft, files)
+        Self::of(PageAndText { page, markdown }, files)
     }
 }
 
+/// Without a text.
 impl From<PageDraft> for NewPage {
     fn from(draft: PageDraft) -> Self {
         let place = SaidPlace::from(draft.place);
@@ -160,7 +166,7 @@ impl From<PageDraft> for NewPage {
             after_page_id: place.after_page_id,
             position: place.position,
             icon: draft.icon,
-            markdown: draft.markdown,
+            markdown: None,
             tags: (!draft.tags.is_empty()).then_some(draft.tags),
             files: Vec::new(),
         }

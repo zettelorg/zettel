@@ -4,7 +4,6 @@ use serde_json::{Map, Value, json};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_ops::UnknownName;
 
-use crate::input::Late;
 use crate::reply::Reply;
 
 /// The body of a failed call: that of a failed request to the API, perhaps with more fields.
@@ -65,13 +64,8 @@ impl Failure {
     }
 
     /// For a change that was given up while it may have been made.
-    pub(crate) fn out_of_time(late: Late) -> Self {
-        let message = match late {
-            Late::MayBeMade | Late::WaitsForFiles => {
-                "this took too long, and may be saved or not: look before you try again"
-            }
-            Late::GoesOn => "it is still coming: call again with the same arguments to wait for it",
-        };
+    pub(crate) fn out_of_time() -> Self {
+        let message = "this took too long, and may be saved or not: look before you try again";
         let code = ApiErrorCode::OutcomeUnknown;
         Self::with_code(code.as_str(), message.to_owned(), None)
     }

@@ -52,6 +52,7 @@ export const errorBehaviour = {
   search_too_broad: "inline",
   rate_limited: "inline",
   page_busy: "toast",
+  still_fetching: "toast",
   internal: "toast",
   outcome_unknown: "toast",
   unavailable: "toast",

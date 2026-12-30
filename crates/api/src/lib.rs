@@ -218,8 +218,8 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    CreatedPage, DuplicatePage, DuplicatedPage, LiveOrTrashed, MovedPage, NewPage, Page, PageDraft,
-    PageState, SubpageCopy,
+    CreatedPage, DuplicatePage, DuplicatedPage, LiveOrTrashed, MovedPage, NewPage, Page,
+    PageAndText, PageDraft, PageState, SubpageCopy,
 };
 pub use page_edit::{
     ChangePage, ChangedPage, IconOrNone, KnownTitles, KnownTitlesError, PageEdit, PageSwap,

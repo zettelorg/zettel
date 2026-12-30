@@ -7,7 +7,7 @@ use zettel_api::{
 use zettel_db::body::{FirstBody, PageContent, Started, start};
 use zettel_db::files::{Announced, WaitsForPage};
 use zettel_db::tree::FirstText;
-use zettel_db::{DbError, Refusal};
+use zettel_db::{DbError, NamedChange, Refusal, StepNumber};
 use zettel_doc::blocks::seed;
 use zettel_doc::markdown::file_block;
 
@@ -40,7 +40,6 @@ async fn make(
         place,
         title: title.map_err(|error| DbError::Internal(error.into()))?,
         icon: None,
-        markdown: Some(String::new()),
         tags: Vec::new(),
     };
     let files: Vec<_> = files.iter().collect();
@@ -49,9 +48,7 @@ async fn make(
         body: &body,
         files: &files,
     };
-    let made = started
-        .db
-        .create_page_with(&stage.member, &new, Some(text));
+    let made = started.db.create_page_with(&stage.member, &new, Some(text));
     Ok(made.await?.page)
 }
 
@@ -93,6 +90,34 @@ async fn a_page_has_the_files_that_came_before_it() -> Result<()> {
     let there = stage.test_db.texts(read, &[&page]).await?;
     assert_eq!(there, [Some("3".to_owned())]);
     started.db.close().await;
+    stage.close().await
+}
+
+/// Each is a step before the text of the page is written. The next request finds it by its name, and one that is here at the same
+/// time hears that it is not known yet what becomes of the text, whose file has another id than its own.
+#[tokio::test]
+async fn a_file_goes_on_a_page_that_is_there_as_a_step() -> Result<()> {
+    let stage = Stage::new().await?;
+    let db = &stage.db;
+    let change = NamedChange::generate();
+    let page = db.text_to_change(&stage.member, stage.pages.root).await?;
+    let page = page.naming(change);
+    let step = change.step(StepNumber(0));
+    assert_eq!(db.stored_as_step(&page, step).await?, None);
+    let files = [
+        arrives(&stage, db, b"one").await?,
+        arrives(&stage, db, b"one").await?,
+    ];
+    db.put_as_step(&page, Some(step), &files[0]).await?;
+    let second = db.put_as_step(&page, Some(step), &files[1]).await;
+    assert!(matches!(second, Err(DbError::OutcomeUnknown(_))));
+    let stored = db.stored_as_step(&page, step).await?;
+    assert_eq!(stored.as_ref(), Some(files[0].file()));
+    // The change itself is still to come.
+    db.is_new_edit(page.scope()).await?;
+    drop(files);
+    eventually(async || Ok(stage.blobs("uploading").await? == 0)).await?;
+    assert_eq!(db.stored_as_step(&page, step).await?, stored);
     stage.close().await
 }
 

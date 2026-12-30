@@ -224,7 +224,6 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
         place: zettel_api::NewPlace::last_in(ParentRef::Page { page_id: trip }),
         title: PageTitle::try_from("Flight".to_owned())?,
         icon: None,
-        markdown: None,
         tags: Vec::new(),
     };
 

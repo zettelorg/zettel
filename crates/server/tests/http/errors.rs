@@ -47,6 +47,7 @@ fn every_error_code_round_trips_through_its_status() {
         (ApiErrorCode::PayloadTooLarge, 413, "payload_too_large"),
         (ApiErrorCode::RateLimited, 429, "rate_limited"),
         (ApiErrorCode::PageBusy, 429, "page_busy"),
+        (ApiErrorCode::StillFetching, 429, "still_fetching"),
         (ApiErrorCode::Internal, 500, "internal"),
         (ApiErrorCode::Unavailable, 503, "unavailable"),
     ] {

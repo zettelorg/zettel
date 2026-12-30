@@ -40,6 +40,7 @@ export const errorStatuses = {
   search_too_broad: 422,
   rate_limited: 429,
   page_busy: 429,
+  still_fetching: 429,
   internal: 500,
   outcome_unknown: 504,
   unavailable: 503,

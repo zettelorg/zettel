@@ -56,7 +56,7 @@ const PER_PROVIDER: Room = Room {
 };
 
 /// How long a request waits for its turn. Whatever takes that long would not become useful by waiting on.
-pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The same for the sign-in provider, for which nobody sits and waits.
 const PATIENCE_WITH_PROVIDER: Duration = Duration::from_secs(25);

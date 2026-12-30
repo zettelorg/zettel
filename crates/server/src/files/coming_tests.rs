@@ -5,7 +5,7 @@ use zettel_api::{ApiErrorCode, ApiTokenId, FileId, FileKind, PageId};
 use zettel_db::NamedChange;
 use zettel_test_support::passes;
 
-use super::super::patience::{A_MOMENT, Longest, PATIENT, Patience};
+use super::super::patience::{A_MOMENT, PATIENT, Patience};
 use super::super::put::Showing;
 use super::*;
 
@@ -20,6 +20,9 @@ const LINE: Room = Room {
 };
 
 const HERE: &str = "https://example.org/a";
+
+/// What the request of somebody has time for.
+const LONG: Duration = Duration::from_secs(20);
 
 fn wanted(address: &str) -> Asked {
     Wanted {
@@ -89,7 +92,7 @@ impl Desk {
     }
 
     async fn told_to(&self, user: UserId, fetch: &Fetching) -> Option<Told<UploadedFile>> {
-        let waits = self.patience.begin(user, Longest::ForAFile);
+        let waits = self.patience.begin(user, Instant::now() + LONG);
         waits.told(fetch).await
     }
 
@@ -135,7 +138,7 @@ async fn one_of_an_account_waits_long_and_the_others_a_moment() {
         began.elapsed()
     };
     let (ana, ben) = (UserId::generate(), UserId::generate());
-    let long = Longest::ForAFile.time();
+    let long = LONG;
     let waited = tokio::join!(after(ana), after(ana), after(ana), after(ben));
     assert_eq!(waited, (long, A_MOMENT, A_MOMENT, long));
     // The place is free again.

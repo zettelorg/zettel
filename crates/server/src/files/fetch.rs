@@ -23,7 +23,7 @@ use url::Url;
 use zettel_api::{
     ApiErrorCode, FetchFile, FileName, PageId, UploadedFile, UserId, WebLink, WorkspaceId,
 };
-use zettel_db::files::{Announced, Stored};
+use zettel_db::files::{Announced, Stored, Upload};
 use zettel_db::{DbError, NamedChange, PageAccess, Refusal, Scope};
 use zettel_doc::markdown::uploaded;
 use zettel_doc::media::MediaType;
@@ -31,14 +31,14 @@ use zettel_fetch::{Download, Failure, Fetcher, Length};
 
 use super::coming::{Fetch, Wanted};
 use super::name::{named_by, named_in};
-use super::patience::Longest;
+use super::patience::AFTER_A_FILE;
 use super::put::{Showing, put};
-use super::receive::{Growing, receive_fetched, stopping};
+use super::receive::{receive_at_once, stopping};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::content::may_show;
 use crate::error::Refusals;
-use crate::http::{Body, PathParams};
+use crate::http::{AnswerBy, Body, PathParams};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
@@ -51,7 +51,7 @@ const URL: &str = "url";
 /// anybody on the internet can reach, unless its admin has listed others. The page shows the file at its end with `show`, and
 /// otherwise not before a block names it: `markdown` in the answer is the line for that. If the file is stored and the page
 /// cannot show it, the error says why, and names the file and the line.
-/// `outcome_unknown`: the file is still coming, which this server goes on with. The same request, also with another
+/// `still_fetching`: the file has not come yet, and this server goes on with it. The same request, also with another
 /// `Change-Key`, waits for it, and gets no second one. Of several that one account waits for, only one is waited for up to 25
 /// seconds, and the others for a moment.
 /// `bad_request`: nothing came from the address, or a web page instead of a file, and `message` says why, or it came too slowly. `payload_too_large`: the file
@@ -84,14 +84,15 @@ pub(crate) async fn fetch_file(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
+    by: AnswerBy,
     Body(wanted): Body<FetchFile>,
 ) -> Result<(StatusCode, Json<UploadedFile>), ApiError> {
     let page = let_in(&state, &scope, page_id, Showing::of(wanted.show)).await?;
     let fetch = ask(&state, &page, wanted)?;
     let patience = &state.files().patience;
-    let waits = patience.begin(scope.user_id(), Longest::ForAFile);
+    let waits = patience.begin(scope.user_id(), by.leaves(AFTER_A_FILE));
     let told = waits.told(&fetch).await;
-    let told = told.ok_or_else(ApiError::still_coming)?;
+    let told = told.ok_or_else(ApiError::still_fetching)?;
     let is_another = scope.change().is_some_and(|own| own != fetch.name());
     if let Ok(file) = &told
         && is_another
@@ -195,15 +196,15 @@ impl FromWeb {
     }
 
     /// Asks for the file, and stores what comes where `begin` takes room for it.
-    pub(super) async fn arriving<Begun, Room>(
+    pub(super) async fn arriving<To, Room>(
         self,
         state: &AppState,
         user: UserId,
         begin: impl FnOnce(FileName, Announced) -> Room,
-    ) -> Result<(Begun, Stored), AppError>
+    ) -> Result<(Upload<To>, Stored), AppError>
     where
-        Begun: Growing,
-        Room: Future<Output = Result<Begun, DbError>>,
+        To: Send + Sync,
+        Room: Future<Output = Result<Upload<To>, DbError>>,
     {
         let Self { fetcher, url, name } = self;
         let asked = async {
@@ -226,7 +227,7 @@ impl FromWeb {
         };
         let looks_like_a_page = download.kind().is_some_and(is_html) && !is_called_a_page(&name);
         let begin = begin(name, announced);
-        let received = receive_fetched(state, (announced, body(download)), begin).await;
+        let received = receive_at_once(state, (announced, body(download)), begin).await;
         let (begun, stored) = received.map_err(about_the_address)?;
         // The bytes of a picture say what it is, whatever its server calls it.
         if looks_like_a_page && stored.media == MediaType::Unknown {
@@ -282,9 +283,8 @@ fn about_the_address(error: AppError) -> AppError {
         | AppError::SearchUnavailable(_)
         | AppError::Within { .. }
         | AppError::About { .. }
-        | AppError::NotShown { .. }
         | AppError::OfFile { .. }
-        | AppError::NotWritten { .. }
+        | AppError::NotShown { .. }
         | AppError::Told(_)
         | AppError::Internal(_) => error,
     }

@@ -257,7 +257,7 @@ async fn slow_files_keep_no_other_call_waiting() -> Result<()> {
     };
     let (told, ()) = tokio::try_join!(uploads, meanwhile)?;
     for (call, told) in calls.iter().zip(told) {
-        let file = if told.code() == "outcome_unknown" {
+        let file = if told.code() == "still_fetching" {
             upload(call).await?.done()?
         } else {
             told.done()?

@@ -251,6 +251,19 @@ impl From<sqlx::Error> for DbError {
 }
 
 impl DbError {
+    /// Whether nothing was stored, for sure.
+    #[must_use]
+    pub fn has_stored_nothing(&self) -> bool {
+        match self {
+            Self::OutcomeUnknown(_) => false,
+            Self::Unavailable(_)
+            | Self::Constraint { .. }
+            | Self::Refused(_)
+            | Self::RefusedNamed { .. }
+            | Self::Internal(_) => true,
+        }
+    }
+
     /// Whether Postgres could not read what it had stored, see [`is_corrupted`].
     pub(crate) fn is_corruption(&self) -> bool {
         self.internal().is_some_and(is_corrupted)
