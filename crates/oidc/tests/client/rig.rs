@@ -49,11 +49,20 @@ pub(crate) fn any<'a>(attempt: &'a AttemptSecret, state: &str) -> Result<Returne
 }
 
 pub(crate) fn client(provider: &MockProvider, other_audiences: &[&str]) -> Result<Client> {
+    made(provider, "openid profile email", other_audiences)
+}
+
+/// A client that asks for these scopes.
+pub(crate) fn client_asking(provider: &MockProvider, scopes: &str) -> Result<Client> {
+    made(provider, scopes, &[])
+}
+
+fn made(provider: &MockProvider, scopes: &str, other_audiences: &[&str]) -> Result<Client> {
     Ok(Client::new(Settings::new(Registration {
         issuer: provider.issuer(),
         client_id: CLIENT_ID,
         client_secret: provider.client_secret(),
-        scopes: "openid profile email",
+        scopes,
         redirect_uri: REDIRECT,
         other_audiences,
     })?))

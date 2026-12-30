@@ -11,7 +11,7 @@ use crate::address::Reach;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// For one whole request, its answer included.
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest answer that is read.
 const MAX_BODY: usize = 256 * 1024;
 

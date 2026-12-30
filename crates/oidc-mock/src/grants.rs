@@ -44,6 +44,14 @@ pub(crate) enum Refusal {
     UnsupportedGrantType,
 }
 
+/// What the token endpoint was asked for, once the client has proven who it is.
+#[derive(Debug, Clone)]
+pub(crate) enum Granted {
+    Code(Grant),
+    /// The person as the provider knows them now. There may be another refresh token, for the next time.
+    Refreshed(Persona, String),
+}
+
 impl Request {
     /// Checks the address of a sign-in against the registration.
     pub(crate) fn read(url: &str, redirect_uris: &[String]) -> Result<Self> {

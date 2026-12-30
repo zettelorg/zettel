@@ -9,7 +9,7 @@ use serde_json::json;
 use zettel_oidc::{AnyLogin, AttemptSecret, Error};
 use zettel_oidc_mock::{Ended, Endpoint, Misbehaviour, Trouble};
 
-use crate::rig::{Callback, Rig, any};
+use crate::rig::{Callback, Rig, any, client_asking};
 
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
@@ -68,10 +68,12 @@ async fn the_most_talkative_log_reveals_nothing() -> Result<()> {
         .with_max_level(tracing::Level::TRACE)
         .with_writer(move || writer.clone())
         .init();
-    let rig = Rig::new().await?;
+    let mut rig = Rig::new().await?;
+    rig.client = client_asking(&rig.provider, "openid offline_access")?;
     // Userinfo too, for the access token.
     rig.provider.misbehave(Misbehaviour::NoClaim("groups"));
-    rig.sign_in().await??;
+    let refresh = rig.sign_in().await??.refresh.context("no refresh token")?;
+    rig.client.refresh(&refresh, &rig.who.subject).await?;
     for rule in [
         Misbehaviour::EchoedRequest,
         Misbehaviour::ForeignKey,

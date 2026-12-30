@@ -7,6 +7,7 @@ use crate::Error;
 use crate::http::Answer;
 use crate::metadata::SecretIn;
 use crate::object::Object;
+use crate::refresh::RefreshToken;
 use crate::settings::Settings;
 
 /// The errors the standards define for this endpoint. Another text is not repeated: it could be
@@ -35,6 +36,8 @@ pub enum GrantedScopes {
 pub(crate) struct Tokens {
     pub(crate) id_token: String,
     pub(crate) scopes: GrantedScopes,
+    /// Only [`crate::refresh`] says what it is good for.
+    pub(crate) refresh: Option<RefreshToken>,
     access: Option<Access>,
 }
 
@@ -43,20 +46,37 @@ struct Access {
     kind: Option<String>,
 }
 
-/// Asks for the tokens. The code is worth nothing without the verifier, and neither is without the
-/// client secret.
+/// What the tokens are asked for with.
+#[derive(Clone, Copy)]
+pub(crate) enum Grant<'a> {
+    /// It is worth nothing without the verifier.
+    Code {
+        code: &'a str,
+        verifier: &'a str,
+    },
+    Refresh(&'a RefreshToken),
+}
+
+/// Asks for the tokens. No grant is worth anything without the client secret.
 pub(crate) fn request(
     post: RequestBuilder,
     settings: &Settings,
     secret_in: SecretIn,
-    (code, verifier): (&str, &str),
+    grant: Grant<'_>,
 ) -> RequestBuilder {
-    let mut form = vec![
-        ("grant_type", "authorization_code"),
-        ("code", code),
-        ("redirect_uri", &settings.redirect_uri),
-        ("code_verifier", verifier),
-    ];
+    let mut form = match grant {
+        Grant::Code { code, verifier } => vec![
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", &settings.redirect_uri),
+            ("code_verifier", verifier),
+        ],
+        // Without a scope it means the one that was granted before (RFC 6749, 6).
+        Grant::Refresh(token) => vec![
+            ("grant_type", "refresh_token"),
+            ("refresh_token", token.expose()),
+        ],
+    };
     let request = match secret_in {
         // RFC 6749, 2.3.1: both parts are encoded first.
         SecretIn::Header => post.basic_auth(
@@ -84,12 +104,16 @@ impl Tokens {
         if answer.status != StatusCode::OK {
             return Err(refusal(answer));
         }
-        let body = Object::read("its token answer", &answer.body)?;
+        Self::of(&Object::read("its token answer", &answer.body)?)
+    }
+
+    fn of(body: &Object) -> Result<Self, Error> {
         let owned = |name| Ok::<_, Error>(body.optional_text(name)?.map(str::to_owned));
         let kind = owned("token_type")?;
         Ok(Self {
             id_token: body.text("id_token")?.to_owned(),
             scopes: scopes(body.optional_text("scope")?),
+            refresh: refresh_token(body),
             access: owned("access_token")?.map(|token| Access { token, kind }),
         })
     }
@@ -114,7 +138,14 @@ fn scopes(text: Option<&str>) -> GrantedScopes {
     }
 }
 
-fn refusal(answer: &Answer) -> Error {
+/// The next refresh token in an answer. One that is no text or empty counts as none: the sign-in that it came with
+/// is good all the same.
+pub(crate) fn refresh_token(body: &Object) -> Option<RefreshToken> {
+    let text = body.get("refresh_token")?.as_str()?;
+    (!text.is_empty()).then(|| RefreshToken::new(text.to_owned()))
+}
+
+pub(crate) fn refusal(answer: &Answer) -> Error {
     let body = Object::read("its refusal", &answer.body).ok();
     let given = body.as_ref().and_then(|body| body.text("error").ok());
     let known = given.and_then(|given| REFUSALS.into_iter().find(|one| *one == given));

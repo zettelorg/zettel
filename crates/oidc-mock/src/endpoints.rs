@@ -11,7 +11,7 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::grants::{self, Refusal, authenticate};
+use crate::grants::{self, Granted, Refusal, authenticate};
 use crate::signer::random_text;
 use crate::tokens::id_claims;
 use crate::{Counts, Endpoint, Misbehaviour, Shared, Trouble};
@@ -143,7 +143,12 @@ async fn token(
         let body = Json(json!({ "error": everything, "error_description": everything }));
         return (StatusCode::BAD_REQUEST, body).into_response();
     }
-    match shared.exchange(header, &form) {
+    let answer = shared.exchange(header, &form);
+    let is_lost = Misbehaviour::LosesTheAnswer;
+    if shared.state().misbehaviour.contains(&is_lost) {
+        return std::future::pending().await;
+    }
+    match answer {
         Ok(Ok(answer)) => ([(CACHE_CONTROL, "no-store")], Json(answer)).into_response(),
         Ok(Err(refusal)) => {
             let status = match refusal {
@@ -201,21 +206,32 @@ impl Shared {
         let mut guard = self.state();
         let state = &mut *guard;
         state.secrets.extend(form.get("code_verifier").cloned());
-        let grant = match state.grants.redeem(form) {
-            Ok(grant) => grant,
+        let granted = match state.granted(form) {
+            Ok(granted) => granted,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let id_token = self.sign(state, "JWT", id_claims(&self.issuer, &grant)?)?;
+        let (who, nonce, asked) = match granted {
+            Granted::Code(grant) => (grant.who, Some(grant.request.nonce), grant.request.scope),
+            Granted::Refreshed(who, scope) => (who, None, scope),
+        };
+        let scope = state.refreshes.granted_scope(&asked);
+        let claims = id_claims(&self.issuer, &who, nonce.as_deref())?;
+        let id_token = self.sign(state, "JWT", claims)?;
         let access_token = random_text()?;
         state.secrets.push(access_token.clone());
-        state.grants.add_access(access_token.clone(), grant.who);
+        let next = state.refreshes.next(form, &who, &scope)?;
+        state.secrets.extend(next.clone());
+        state.grants.add_access(access_token.clone(), who);
         let mut answer = json!({
             "access_token": access_token,
             "token_type": "Bearer",
-            "scope": grant.request.scope,
+            "scope": scope,
             "expires_in": 300,
             "id_token": id_token,
         });
+        if let Some(next) = next {
+            answer["refresh_token"] = json!(next);
+        }
         for how in &state.misbehaviour {
             if let Misbehaviour::TokenAnswer(name, value) = how {
                 answer[name] = value.clone();

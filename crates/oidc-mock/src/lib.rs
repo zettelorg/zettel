@@ -11,6 +11,7 @@ mod endpoints;
 mod grants;
 mod misbehaviour;
 mod persona;
+mod refresh;
 mod rsa;
 mod signer;
 mod tokens;
@@ -24,6 +25,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::grants::Grants;
+use crate::refresh::Refreshes;
 use crate::signer::Signer;
 
 pub use misbehaviour::{Endpoint, Misbehaviour, Trouble};
@@ -47,6 +49,7 @@ struct State {
     signer: Signer,
     redirect_uris: Vec<String>,
     grants: Grants,
+    refreshes: Refreshes,
     misbehaviour: Vec<Misbehaviour>,
     counts: Counts,
     /// Whoever can log in over HTTP.
@@ -109,6 +112,9 @@ impl Shared {
         }
         let mut guard = self.state();
         let state = &mut *guard;
+        if state.refreshes.is_deactivated(&who.subject) {
+            bail!("invalid password");
+        }
         let request = grants::Request::read(url, &state.redirect_uris)?;
         let code = signer::random_text()?;
         state.secrets.extend(request.secrets());
@@ -145,6 +151,7 @@ impl MockProvider {
                 signer: Signer::new()?,
                 redirect_uris: Vec::new(),
                 grants: Grants::default(),
+                refreshes: Refreshes::default(),
                 misbehaviour: Vec::new(),
                 counts: Counts::default(),
                 people: Vec::new(),

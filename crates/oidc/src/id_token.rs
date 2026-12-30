@@ -39,7 +39,7 @@ fn login_time(claims: &Object, now: Now) -> Result<SystemTime, Error> {
     moment(at).ok_or_else(|| claims.unusable("auth_time"))
 }
 
-fn check_age(claims: &Object, now: Now) -> Result<(), Error> {
+pub(crate) fn check_age(claims: &Object, now: Now) -> Result<(), Error> {
     if claims.time("iat")? >= now.0 - MAX_AGE {
         return Ok(());
     }
