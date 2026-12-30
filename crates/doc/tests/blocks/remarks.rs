@@ -2,10 +2,10 @@
 
 use proptest::prelude::*;
 use zettel_api::CommentBody;
-use zettel_doc::markdown::{remark, render_remark};
+use zettel_doc::markdown::{NamedThere, Reading, parse_as, remark, render_remark};
 
 use crate::generate::plain_line;
-use crate::markdown_support::{names, parse};
+use crate::markdown_support::names;
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
@@ -18,8 +18,13 @@ proptest! {
             return Ok(());
         };
         let markdown = render_remark(body.as_slice(), &names());
-        let read = remark(parse(&markdown).unwrap());
-        let read = read.map_err(|error| TestCaseError::fail(format!("{error}: {markdown}")))?;
-        prop_assert_eq!(CommentBody::try_from(read).unwrap(), body, "\n{}", markdown);
+        // As a new comment, and as a change to the one that it is.
+        for before in [&[], body.as_slice()] {
+            let reading = Reading::Remark(NamedThere::of(before));
+            let read = remark(parse_as(&markdown, &names(), &reading).unwrap());
+            let read = read.map_err(|error| TestCaseError::fail(format!("{error}: {markdown}")))?;
+            let read = CommentBody::try_from(read).unwrap();
+            prop_assert_eq!(&read, &body, "\n{}", markdown);
+        }
     }
 }

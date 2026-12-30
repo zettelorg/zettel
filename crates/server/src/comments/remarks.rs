@@ -4,12 +4,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    AddComment, AddedComment, CommentBody, CommentPlace, CommentWords, PageId, Remark, Thread,
-    WorkspaceId,
+    AddComment, AddedComment, CommentBody, CommentMarkdown, CommentPlace, CommentWords, PageId,
+    Remark, Thread, WorkspaceId,
 };
 use zettel_db::Scope;
-use zettel_doc::markdown::remark;
+use zettel_doc::markdown::{NamedThere, Reading, remark};
 
+use super::CommentPath;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::content::{Words, parsed, start_thread_on};
@@ -25,15 +26,44 @@ pub(super) async fn body_of(
     scope: &Scope,
     says: CommentWords,
 ) -> Result<CommentBody, AppError> {
+    match says {
+        CommentWords::Line(body) => Ok(body),
+        CommentWords::Markdown(markdown) => {
+            read(state, scope, markdown, NamedThere::default()).await
+        }
+    }
+}
+
+/// The same for a comment that is there and says something else from now on. The pages and people that it names already
+/// stay that, whatever the Markdown calls them: its writer has read it, and they may have other names since.
+pub(super) async fn new_body_of(
+    state: &AppState,
+    scope: &Scope,
+    path: &CommentPath,
+    says: CommentWords,
+) -> Result<CommentBody, AppError> {
     let markdown = match says {
         CommentWords::Line(body) => return Ok(body),
         CommentWords::Markdown(markdown) => markdown,
     };
+    let at = (path.page_id, path.thread_id, path.comment_id);
+    // Without one, the change itself says what is wrong.
+    let before = state.db().comment_body(scope, at).await?;
+    let named = before.map(|body| NamedThere::of(body.as_slice()));
+    read(state, scope, markdown, named.unwrap_or_default()).await
+}
+
+async fn read(
+    state: &AppState,
+    scope: &Scope,
+    markdown: CommentMarkdown,
+    named: NamedThere,
+) -> Result<CommentBody, AppError> {
     let wrong = |message: String| AppError::BadRequest {
         message,
         field: Some("markdown".to_owned()),
     };
-    let parsed = parsed(state, scope, markdown.into()).await?;
+    let parsed = parsed(state, scope, markdown.into(), Reading::Remark(named)).await?;
     let line = remark(parsed).map_err(|error| wrong(error.to_string()))?;
     CommentBody::try_from(line).map_err(|error| wrong(error.to_string()))
 }
@@ -41,10 +71,11 @@ pub(super) async fn body_of(
 /// Comments on a page, on some words of it, or in a thread that is there.
 ///
 /// Say it in `markdown`: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` mentions
-/// somebody, who is told. With `quote` it is about these words of the page, for example
+/// somebody, who is told if they can open the page. The answer does not say if they cannot: `get_page_access` says who
+/// can. With `quote` it is about these words of the page, for example
 /// `{"quote": "next Tuesday", "markdown": "The 14th?"}`: copy them as `read_page` has them, from one paragraph, list item
-/// or cell, and enough of them that they are there only once. With `thread_id` it answers in that thread. With neither it
-/// is about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.
+/// or cell, and enough of them that they are there only once. Code takes no comment. With `thread_id` it answers in that
+/// thread. With neither it is about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.
 /// `bad_request` about `quote`: these words are nowhere on the page or in several places, which the message shows, or they
 /// are too many. `conflict`: the thread is resolved and has to be opened again first, or the page, the thread or the words
 /// have as many comments as they may have. `page_trashed`: the page is in the trash. `page_busy` and `rate_limited`: try

@@ -1,11 +1,10 @@
 //! What a comment says, as Markdown, and back. A comment is one line of text with line breaks in it, and no blocks.
 
-use zettel_api::{BlockContent, Inline, LinkHref, Mark, MarkdownLoss};
+use zettel_api::{BlockContent, Inline, MarkdownLoss};
 
 use super::names::Book;
-use super::render::is_lone_link;
 use super::spans::{Place, line};
-use super::{Losses, Names, Parsed, Places, SEPARATOR};
+use super::{Losses, Names, Parsed, Places};
 
 /// Why Markdown is not what a comment can say. Nothing of it is left out without a word.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -31,15 +30,10 @@ pub fn render_remark(text: &[Inline], names: &Names) -> String {
         places: &places,
     };
     let mut lost = Losses::new();
-    let mut markdown = line(text, Place::Paragraph, book, &mut lost);
-    // A page alone in a paragraph is read as that page, and what is alone and a file as that file.
-    if is_lone_link(text) && !matches!(text, [Inline::PageLink { .. }]) {
-        markdown.push_str(SEPARATOR);
-    }
-    markdown
+    line(text, Place::Paragraph, book, &mut lost)
 }
 
-/// The line that Markdown says as a comment. One paragraph after another is one line after another.
+/// The line that Markdown says as a comment, which was read as [`Reading::Remark`](super::Reading::Remark). One paragraph after another is one line after another.
 ///
 /// # Errors
 ///
@@ -58,20 +52,12 @@ pub fn remark(parsed: Parsed) -> Result<Vec<Inline>, RemarkError> {
     Ok(text)
 }
 
-/// The text of a paragraph, or of what is alone in one and can stand in a line as well.
+/// The text of a paragraph.
 fn said(content: BlockContent) -> Result<Vec<Inline>, RemarkError> {
     let what = match content {
         BlockContent::Paragraph { text } => return Ok(text),
-        BlockContent::PageLink { page_id } => return Ok(vec![Inline::PageLink { page_id }]),
-        BlockContent::File {
-            file_id: Some(file),
-            name,
-        } if !name.is_empty() => {
-            let marks = vec![Mark::Link {
-                href: LinkHref::file(file),
-            }];
-            return Ok(vec![Inline::Text { text: name, marks }]);
-        }
+        // Neither is in what was read as a comment.
+        BlockContent::PageLink { .. } | BlockContent::File { .. } => "a page or a file as a block",
         BlockContent::Heading { .. } => "a heading",
         BlockContent::Bulleted { .. }
         | BlockContent::Numbered { .. }
@@ -81,7 +67,6 @@ fn said(content: BlockContent) -> Result<Vec<Inline>, RemarkError> {
         BlockContent::Code { .. } | BlockContent::Html { .. } => "a block of code",
         BlockContent::Divider => "a line across it",
         BlockContent::Image { .. } => "a picture",
-        BlockContent::File { .. } => "a file without an address or a name",
         BlockContent::LinkPreview { .. } | BlockContent::Embed { .. } => {
             "a link that is to be shown as a card"
         }

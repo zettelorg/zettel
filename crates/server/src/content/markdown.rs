@@ -10,8 +10,8 @@ use zettel_api::{
 use zettel_db::Scope;
 use zettel_doc::blocks::KnownThreads;
 use zettel_doc::markdown::{
-    Exchange, Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rewrite, RewriteError,
-    Rewritten, parse, rewrite, weigh_markdown,
+    Exchange, Losses, NamesFingerprint, ParseError, Parsed, Reading, RenderError, Rewrite,
+    RewriteError, Rewritten, parse_as, rewrite, weigh_markdown,
 };
 
 use super::incoming::PageText;
@@ -87,7 +87,7 @@ async fn append(
     page: &Writing<'_>,
     markdown: String,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
-    let Parsed { blocks, lost } = parsed(state, page.scope(), markdown).await?;
+    let Parsed { blocks, lost } = parsed(state, page.scope(), markdown, Reading::Page).await?;
     let version = page.version(page.append(blocks).await?);
     Ok(Json(WrittenMarkdown {
         version: MarkdownVersion::unread(version),
@@ -101,18 +101,19 @@ pub(crate) async fn parsed(
     state: &AppState,
     scope: &Scope,
     markdown: String,
+    reading: Reading,
 ) -> Result<Parsed, AppError> {
     let takes = weigh_markdown(&markdown);
     check_new(state, takes)?;
     let claim: Claim = claim(state, whose(scope), takes).await?;
-    let markdown: Arc<str> = markdown.into();
+    let (markdown, reading): (Arc<str>, _) = (markdown.into(), Arc::new(reading));
     let mut book = NameBook::new(state.db(), scope);
     loop {
         let (text, names) = (Arc::clone(&markdown), book.names().clone());
-        let claim = claim.clone();
+        let (claim, reading) = (claim.clone(), Arc::clone(&reading));
         let parsed = state.cpu().run(Lane::Interactive, move || {
             let _claim = claim;
-            parse(&text, &names)
+            parse_as(&text, &names, &reading)
         });
         let parsed = parsed.await?.map_err(|error| unreadable(&error))?;
         // Until all that it names is known.

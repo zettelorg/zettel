@@ -7,7 +7,7 @@ use super::merge::{Kept, merge};
 use super::pairs::{Origin, origins};
 use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
 use super::render::{RenderError, can_have_children, render};
-use super::{Losses, Names};
+use super::{Losses, Names, Reading};
 use crate::blocks::{ListNumbers, canonical};
 use crate::words::{NotOne, Written};
 
@@ -111,7 +111,7 @@ pub fn rewrite(
     wanted: Rewrite<'_>,
 ) -> Result<Rewritten, RewriteError> {
     let page = render(current, names)?.markdown;
-    let plain = parse_within(&page, names, usize::MAX)?.blocks;
+    let plain = parse_within(&page, (names, &Reading::Page), usize::MAX)?.blocks;
     let read = |markdown: &str| read_new(markdown, names, &plain);
     let mut exchanged = Vec::new();
     let Parsed { blocks: new, lost } = match wanted {
@@ -205,7 +205,7 @@ fn read_new(markdown: &str, names: &Names, plain: &[Block]) -> Result<Parsed, Pa
     let rows = plain.iter().filter_map(|block| rows_of(&block.content));
     let cells: usize = rows.flatten().map(|row| row.cells.len()).sum();
     let max_blocks = plain.len() + cells + MAX_BLOCKS;
-    parse_within(markdown, names, max_blocks)
+    parse_within(markdown, (names, &Reading::Page), max_blocks)
 }
 
 fn rows_of(content: &BlockContent) -> Option<&[TableRow]> {

@@ -7,7 +7,7 @@ use zettel_api::{
     ChangedComment, Comment, CommentId, CommentInput, CommentWords, PageId, ThreadId, WorkspaceId,
 };
 
-use super::remarks::body_of;
+use super::remarks::{body_of, new_body_of};
 use super::{CommentPath, ThreadPath};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
@@ -59,9 +59,11 @@ pub(crate) async fn answer_thread(
 
 /// Changes what a comment says, for whoever wrote it.
 ///
-/// Say the whole comment anew, in `markdown` or as `text`. The answer has what it said before (`was`). The same words
-/// again change nothing. `forbidden`: somebody else wrote it, whatever the caller may do with
-/// the page. `page_trashed`: the page is in the trash.
+/// Say the whole comment anew, in `markdown` or as `text`. A page or a person that it names already stays linked by the
+/// name of today, whatever stands in the brackets; for words of your own there, end them with `<!-- -->`. Whoever is
+/// mentioned now and was not before is told if they can open the page. The answer has what it said before (`was`), and
+/// that sent back undoes the change. The same words again change nothing. `forbidden`: somebody else wrote it, whatever
+/// the caller may do with the page. `page_trashed`: the page is in the trash.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}",
@@ -92,7 +94,8 @@ pub(crate) async fn change_comment(
     PathParams(path): PathParams<CommentPath>,
     Body(said): Body<CommentInput>,
 ) -> Result<Json<ChangedComment>, AppError> {
-    let says = body_of(&state, &scope, CommentWords::try_from(said)?).await?;
+    let says = CommentWords::try_from(said)?;
+    let says = new_body_of(&state, &scope, &path, says).await?;
     let at = (path.page_id, path.thread_id, path.comment_id);
     Ok(Json(state.db().change_comment(&scope, at, &says).await?))
 }

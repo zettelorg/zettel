@@ -79,6 +79,26 @@ async fn a_comment_in_markdown_is_told_and_read_as_markdown() -> Result<()> {
         back.json::<ChangedComment>()?.comment.said,
         made.comment.said
     );
+
+    // The page and the guest get other names after it was read. They stay what the comment names.
+    let page_now = "UPDATE pages SET title = 'Costs' WHERE id = $1::uuid";
+    let guest_now = "UPDATE users SET display_name = 'Augusta' WHERE id = $1::uuid";
+    for (sql, id) in [(page_now, pages.child.0), (guest_now, a.guest.id.0)] {
+        assert_eq!(db.run(sql, &[&id.to_string()]).await?, 1);
+    }
+    let later = json!({ "markdown": read.replace("Thanks", "Soon") });
+    let later = send(&app, &a.member, Method::PUT, &one, later).await?;
+    let later: ChangedComment = later.json()?;
+    let says = markdown(&later.comment.said)?;
+    let mentioned = format!("[@Augusta](zettel:user/{}), see ", a.guest.id.0);
+    assert!(says.starts_with(&mentioned), "{says}");
+    let linked = format!("[Costs](zettel:page/{})", pages.child.0);
+    assert!(says.contains(&linked), "{says}");
+    assert!(!says.contains("Budget") && says.ends_with("Soon"), "{says}");
+    // Nobody else may change it, and nothing of it is told by trying.
+    let theirs = json!({ "markdown": read });
+    let refused = send(&app, &a.guest, Method::PUT, &one, theirs).await?;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
     db.close().await
 }
 

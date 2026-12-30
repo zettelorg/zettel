@@ -6,7 +6,7 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId};
 
-use super::{ICON, Losses, Names, SEPARATOR, USER, shown};
+use super::{ICON, Losses, Names, Reading, SEPARATOR, USER, shown};
 use crate::blocks::{Line, ShownAs, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
@@ -113,14 +113,16 @@ impl<'a> Piece<'a> {
 #[derive(Debug)]
 pub(super) struct State<'n> {
     names: &'n Names,
+    reading: &'n Reading,
     pub(super) lost: Losses,
     address_bytes: usize,
 }
 
 impl<'n> State<'n> {
-    pub(super) fn new(names: &'n Names) -> Self {
+    pub(super) fn new(names: &'n Names, reading: &'n Reading) -> Self {
         Self {
             names,
+            reading,
             lost: Losses::new(),
             address_bytes: 0,
         }
@@ -272,7 +274,7 @@ struct Link {
     is_first: bool,
     target: Target,
     text: Line,
-    /// Whether the text of a link to a page is the author's own, whatever it says.
+    /// Whether its text is the author's own, whatever it says.
     has_own_text: bool,
     /// How many links and images are open inside.
     inside: usize,
@@ -440,9 +442,11 @@ impl Reader<'_, '_> {
             return;
         };
         let text = std::mem::take(&mut link.text).finish();
-        link.has_own_text |= !is_title(&link, &text, self.state.names);
+        let is_marked = link.has_own_text;
+        link.has_own_text |= !is_title(&link, &text, self.state);
         if link.is_first && is_last {
-            self.alone = alone(&link, &text);
+            let reading = self.state.reading;
+            self.alone = alone(&link, &text).filter(|alone| reading.has_block(alone));
         }
         // One of our words says something of a link to another site. A second link says the same or nothing.
         if let Some(shown) = link.shows {
@@ -462,7 +466,10 @@ impl Reader<'_, '_> {
         if let Target::Person(user_id) = link.target {
             let name = self.state.names.person(user_id);
             self.line.push(Inline::Mention { id: None, user_id });
-            push_further_words(&mut self.line, text, name);
+            // Somebody who is mentioned there already was called that when it was read.
+            if is_marked || !self.state.reading.names_person(user_id) {
+                push_further_words(&mut self.line, text, name);
+            }
             return;
         }
         if matches!(link.target, Target::Refused(_)) {
@@ -481,11 +488,11 @@ impl Reader<'_, '_> {
     }
 }
 
-/// Whether the text of a link to a page is what we would write there, or nothing.
-fn is_title(link: &Link, text: &[Inline], names: &Names) -> bool {
+/// Whether the text of a link to a page is what we would write there, or wrote there once, or nothing.
+fn is_title(link: &Link, text: &[Inline], state: &State<'_>) -> bool {
     let text = plain(text);
-    let title = link.target.page().map(|id| names.page(id));
-    text.is_empty() || title == Some(&text)
+    let is_ours = |id| state.names.page(id) == text || state.reading.names_page(id);
+    text.is_empty() || link.target.page().is_some_and(is_ours)
 }
 
 /// The link that shows the title of the page, whatever that will be.

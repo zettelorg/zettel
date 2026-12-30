@@ -6,8 +6,8 @@ use std::slice;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, CommentId, CommentNames, PageId, ThreadId, ThreadList, ThreadState,
-    ThreadWithComments, UserId,
+    AccessLevel, ApiErrorCode, CommentBody, CommentId, CommentNames, PageId, ThreadId, ThreadList,
+    ThreadState, ThreadWithComments, UserId,
 };
 use zettel_doc::markdown::Names;
 
@@ -471,6 +471,22 @@ impl Db {
             next,
             named: shown(&names),
         })
+    }
+
+    /// What a comment says at this moment, for whoever is about to change it. Nothing for one that is damaged, or that
+    /// the caller cannot read, which [`Db::change_comment`] tells apart.
+    ///
+    /// # Errors
+    ///
+    /// If a query fails.
+    pub async fn comment_body(
+        &self,
+        scope: &Scope,
+        (page, thread, comment): (PageId, ThreadId, CommentId),
+    ) -> Result<Option<CommentBody>, DbError> {
+        let only = Said::Only(comment);
+        let found = thread_of(&self.pool, scope, (page, thread), only).await?;
+        Ok(found.and_then(Kept::into_first_body))
     }
 
     /// What the people and the pages of these threads are called, as far as the caller may know.

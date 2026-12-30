@@ -1,6 +1,6 @@
-use zettel_api::{CommentBody, FileId, PageId, UserId};
+use zettel_api::{CommentBody, FileId, LinkHref, Mark, PageId, UserId};
 
-use super::super::parse;
+use super::super::{NamedThere, Reading, parse_as};
 use super::*;
 
 fn names(page: PageId, person: UserId) -> Names {
@@ -11,7 +11,13 @@ fn names(page: PageId, person: UserId) -> Names {
 }
 
 fn read(markdown: &str, names: &Names) -> Result<Vec<Inline>, RemarkError> {
-    remark(parse(markdown, names).unwrap())
+    again(markdown, names, &[])
+}
+
+/// As a comment that said `before` until now.
+fn again(markdown: &str, names: &Names, before: &[Inline]) -> Result<Vec<Inline>, RemarkError> {
+    let reading = Reading::Remark(NamedThere::of(before));
+    remark(parse_as(markdown, names, &reading).unwrap())
 }
 
 fn text(text: &str) -> Inline {
@@ -84,19 +90,101 @@ fn what_no_comment_has_is_named_and_not_left_out() {
 /// Such a paragraph is a block on a page, and a piece of the line here.
 #[test]
 fn what_is_alone_in_a_comment_comes_back_as_it_was() {
-    let page_id = PageId::generate();
+    let (page_id, file_id) = (PageId::generate(), FileId::generate());
     let names = names(page_id, UserId::generate());
-    let file = Inline::Text {
-        text: "bill.pdf".to_owned(),
-        marks: vec![Mark::Link {
-            href: LinkHref::file(FileId::generate()),
-        }],
+    let link = || Mark::Link {
+        href: LinkHref::file(file_id),
     };
-    for line in [vec![Inline::PageLink { page_id }], vec![file]] {
+    let file = |text: &str, marks: Vec<Mark>| Inline::Text {
+        text: text.to_owned(),
+        marks,
+    };
+    for line in [
+        vec![Inline::PageLink { page_id }],
+        vec![file("bill.pdf", vec![link()])],
+        // The marks on its name are kept, on all of it and on a part.
+        vec![file("bill", vec![Mark::Bold, link()])],
+        vec![
+            file("the ", vec![link()]),
+            file("bill", vec![Mark::Italic, link()]),
+        ],
+    ] {
         let markdown = render_remark(&line, &names);
         assert_eq!(read(&markdown, &names).unwrap(), line, "{markdown}");
     }
+    let written = format!("[**bill**](zettel:file/{})", file_id.0);
+    let bold = [file("bill", vec![Mark::Bold, link()])];
+    assert_eq!(read(&written, &names).unwrap(), bold);
     let page = render_remark(&[Inline::PageLink { page_id }], &names);
     let plain = format!("[Plan \\*B\\*](zettel:page/{})", page_id.0);
     assert_eq!(page, plain);
+}
+
+/// Somebody reads a comment, a page and a person in it get other names, and then the comment comes back with one word
+/// changed.
+#[test]
+fn what_a_comment_names_already_is_no_text_under_an_older_name() {
+    let (page_id, user_id) = (PageId::generate(), UserId::generate());
+    let mention = Inline::Mention { id: None, user_id };
+    let line = |last: &str| {
+        let page = Inline::PageLink { page_id };
+        vec![
+            mention.clone(),
+            text(", see "),
+            page,
+            Inline::LineBreak,
+            text(last),
+        ]
+    };
+    let before = line("Today");
+    let old = render_remark(&before, &names(page_id, user_id));
+    let changed = old.replace("Today", "Tomorrow");
+    let now = Names {
+        pages: [(page_id, "Budget".to_owned().try_into().unwrap())].into(),
+        people: [(user_id, "Anna Bell".to_owned().try_into().unwrap())].into(),
+    };
+    assert_eq!(again(&changed, &now, &before).unwrap(), line("Tomorrow"));
+    // Also where the name of today is the beginning of the older one. Only what is marked as the author's own is more.
+    let shorter = Names {
+        people: [(user_id, "Ana".to_owned().try_into().unwrap())].into(),
+        ..Names::default()
+    };
+    for (markdown, more) in [
+        ("[@Ana Bell](zettel:user/ID)", None),
+        ("[@Ana's<!-- -->](zettel:user/ID)", Some(text("'s"))),
+    ] {
+        let markdown = markdown.replace("ID", &user_id.0.to_string());
+        let said = again(&markdown, &shorter, &before).unwrap();
+        let expected: Vec<Inline> = [mention.clone()].into_iter().chain(more).collect();
+        assert_eq!(said, expected, "{markdown}");
+    }
+    // In a comment that does not name them yet, the same words are those of its author.
+    let words = |line: &[Inline]| {
+        let texts = line.iter().filter_map(|piece| match piece {
+            Inline::Text { text, .. } => Some(text.as_str()),
+            Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => None,
+        });
+        texts.collect::<String>()
+    };
+    let new = words(&read(&changed, &now).unwrap());
+    assert!(new.contains("@Ana") && new.contains("Plan *B*"), "{new}");
+}
+
+/// A comment can have both: the title of a page, and a link to the same page with words of its author.
+#[test]
+fn the_authors_own_words_on_a_link_stay_beside_the_title() {
+    let page_id = PageId::generate();
+    let names = names(page_id, UserId::generate());
+    let own = Inline::Text {
+        text: "the old plan".to_owned(),
+        marks: vec![Mark::Link {
+            href: LinkHref::page(page_id),
+        }],
+    };
+    let line = vec![Inline::PageLink { page_id }, text(" or "), own.clone()];
+    let markdown = render_remark(&line, &names);
+    assert_eq!(again(&markdown, &names, &line).unwrap(), line, "{markdown}");
+    // A link that was only words before is no title now.
+    let bare = format!("[the old plan](zettel:page/{})", page_id.0);
+    assert_eq!(again(&bare, &names, &[own.clone()]).unwrap(), [own]);
 }

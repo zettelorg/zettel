@@ -450,7 +450,7 @@ pub(super) fn can_have_children(content: &BlockContent) -> bool {
 }
 
 /// Whether a paragraph would be read as a block for a file or a page.
-pub(super) fn is_lone_link(text: &[Inline]) -> bool {
+fn is_lone_link(text: &[Inline]) -> bool {
     let file = |inline: &Inline| match inline {
         Inline::Text { marks, .. } => marks.iter().find_map(|mark| match mark {
             Mark::Link { href } => match href.target() {

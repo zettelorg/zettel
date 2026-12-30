@@ -279,6 +279,11 @@ impl Kept {
         end.filter(|_| is_longer)
     }
 
+    /// What the first of these comments says, if that can be read.
+    pub(super) fn into_first_body(self) -> Option<CommentBody> {
+        self.comments.into_iter().next()?.stored.said
+    }
+
     /// The comments that were asked for, oldest first.
     pub(super) fn comments(&self, names: &Names) -> Vec<Comment> {
         let comments = self.comments.iter().filter(|said| said.listed > 0);
