@@ -369,7 +369,12 @@ async fn text_that_comes_back_has_the_marks_of_threads_that_are_there() -> Resul
     let kept = stage.started(guest, page).await?;
     let deleted = stage.started(stage.member(), page).await?;
     let elsewhere = stage.started(stage.member(), stage.pages.shared).await;
-    let with_marks = stage.blocks(page).await?;
+    let mut both = vec![kept.id, deleted.id];
+    both.sort();
+    assert_eq!(
+        marked(&stage.blocks(page).await?),
+        [("Some words".to_owned(), both)]
+    );
     let versions = stage.kept_versions(page).await?;
 
     let mut standing = vec![
@@ -430,7 +435,6 @@ async fn text_that_comes_back_has_the_marks_of_threads_that_are_there() -> Resul
     stage
         .until_about(page, &[(kept.id, quote("New words")?)])
         .await?;
-    drop(with_marks);
     stage.close().await
 }
 

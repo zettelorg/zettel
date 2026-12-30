@@ -20,7 +20,7 @@ use crate::{EditRefused, Plan, Receipt};
 /// if the plan was never made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Planned {
-    /// The edits are made, and wait to be stored.
+    /// The room has come to make the plan. Its answer says whether the edits were made and stored.
     Made,
     /// A block of it can only be read. The answer is [`EditRefused::Changed`] then.
     Unwritable(WriteError),

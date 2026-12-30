@@ -1,8 +1,10 @@
 //! Starting threads, answering in them, and changing and deleting what was said.
 //!
-//! Only the functions here write `comment_threads` and `comments`, and each holds the lock of the workspace. So
-//! a thread has a comment at all times: [`Db::create_thread`] writes both, and [`Db::delete_comment`] takes the
-//! thread away with its last one.
+//! Whoever writes a thread that is there, or what is said in one, does so here and holds the lock of the
+//! workspace. So a thread has a comment at all times: [`Db::create_thread`] writes both, and
+//! [`Db::delete_comment`] takes the thread away with its last one. A thread about words begins in `place.rs`,
+//! where it is not there yet: its rows are written under the same lock, and the save that stores its mark makes
+//! it be there without it.
 //!
 //! A thread is of its page and a comment of its thread. Every statement that looks one up, changes it or
 //! deletes it says so itself, in the words of `this_thread!` and `said_in!`, which the reads use as well.

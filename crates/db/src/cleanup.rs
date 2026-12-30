@@ -73,9 +73,9 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 
 /// Everything that one statement deletes. With it go public links that have ended, each with a line in the log
 /// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`), imports that nobody started
-/// (`imports/over.rs`), old notifications (`inbox/thin.rs`), threads of comments that were never finished
-/// (`comments/place.rs`), and the bytes of files that are gone
-/// (`files/dropped.rs`), and nothing else.
+/// (`imports/over.rs`), old notifications (`inbox/thin.rs`), and the bytes of files that are gone
+/// (`files/dropped.rs`), and nothing else. Threads of comments that were never finished go with the rooms, which
+/// know those that are being made (`comments/place.rs`).
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
