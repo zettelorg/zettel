@@ -48,6 +48,8 @@ mod properties;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
+mod remarks;
+#[cfg(test)]
 mod replace;
 #[cfg(test)]
 mod shown_links;
