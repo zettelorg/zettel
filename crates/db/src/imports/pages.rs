@@ -273,14 +273,17 @@ impl Db {
         Ok(Progress::Stored)
     }
 
-    /// Has Postgres count the pages. It does so by itself after a minute or so. Until then it takes a workspace with
-    /// thousands of new pages for an empty one, and whoever opens the tree waits for seconds.
+    /// Has Postgres count the pages, and what an import puts beside them. It does so by itself after a minute or so. Until
+    /// then it takes a workspace with thousands of new pages for an empty one, and whoever opens the tree waits for seconds.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
     pub async fn count_new_pages(&self) -> Result<(), DbError> {
-        sqlx::query("ANALYZE pages").execute(&self.pool).await?;
+        let count = sqlx::query(
+            "ANALYZE pages, access_lists, property_values, page_link, page_projection, files, blobs",
+        );
+        count.execute(&self.pool).await?;
         Ok(())
     }
 

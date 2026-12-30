@@ -18,6 +18,13 @@ pub(crate) const POOL_SIZE: u32 = 20;
 /// For bodies: four that save, one that tries again, and three that settle.
 pub(crate) const BODY_POOL_SIZE: u32 = 8;
 
+/// How many of the connections of a pool stay open while nobody asks for anything. The first page after a quiet hour takes
+/// several times as long if it has to wait for a new one.
+const KEPT_OPEN: u32 = 2;
+
+/// How long the others stay. A connection has the plans of its statements with it, which a new one has to make again.
+const KEPT_IDLE: Duration = Duration::from_secs(30 * 60);
+
 /// Fail requests fast while the database is down instead of queueing them
 /// behind sqlx's 30 s default.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -74,7 +81,7 @@ pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
         // one block cannot be read.
         ("enable_seqscan", "off"),
     ]);
-    let pool = connect_for(Use::Looks, options, INSPECTING).await?;
+    let pool = connect_with(pool_of(Use::Looks, INSPECTING), options).await?;
     Ok(Db::from_pool(pool))
 }
 
@@ -205,9 +212,10 @@ fn limited(options: PgConnectOptions) -> PgConnectOptions {
 pub(crate) async fn connect_pools(options: PgConnectOptions) -> anyhow::Result<Db> {
     let options = limited(options);
     let for_bodies = options.clone().options([BODY_LOCK_LIMIT]);
+    let kept = |connections| pool_of(Use::Changes, connections).min_connections(KEPT_OPEN);
     Ok(Db::from_pools(
-        connect(options, POOL_SIZE).await?,
-        connect(for_bodies, BODY_POOL_SIZE).await?,
+        connect_with(kept(POOL_SIZE), options).await?,
+        connect_with(kept(BODY_POOL_SIZE), for_bodies).await?,
     ))
 }
 
@@ -264,18 +272,16 @@ pub(crate) async fn is_of_use(
     }
 }
 
-/// Connections for a program that changes something.
+/// Connections like those of a server, of which none stays open for itself.
+#[cfg(test)]
 pub(crate) async fn connect(options: PgConnectOptions, connections: u32) -> anyhow::Result<PgPool> {
-    connect_for(Use::Changes, options, connections).await
+    connect_with(pool_of(Use::Changes, connections), options).await
 }
 
-async fn connect_for(
-    purpose: Use,
-    options: PgConnectOptions,
-    connections: u32,
-) -> anyhow::Result<PgPool> {
+fn pool_of(purpose: Use, connections: u32) -> PgPoolOptions {
     PgPoolOptions::new()
         .max_connections(connections)
+        .idle_timeout(KEPT_IDLE)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .test_before_acquire(false)
         .after_connect(move |conn, _| Box::pin(is_of_use(conn, purpose, SIGN_OF_LIFE_NOW)))
@@ -291,9 +297,11 @@ async fn connect_for(
                 Ok(true)
             })
         })
-        .connect_with(options)
-        .await
-        .context("connecting to DATABASE_URL")
+}
+
+async fn connect_with(pool: PgPoolOptions, options: PgConnectOptions) -> anyhow::Result<PgPool> {
+    let connected = pool.connect_with(options).await;
+    connected.context("connecting to DATABASE_URL")
 }
 
 pub(crate) async fn refuse_old_server(conn: &mut PgConnection) -> anyhow::Result<()> {
@@ -337,6 +345,11 @@ mod tests {
                 limit.as_millis().to_string(),
                 "{name}, in milliseconds"
             );
+        }
+
+        for pool in [&db.pool, &db.body_pool] {
+            assert_eq!(pool.options().get_min_connections(), KEPT_OPEN);
+            assert!(pool.size() >= KEPT_OPEN, "they are there from the start");
         }
 
         let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(&db.pool).await?;
