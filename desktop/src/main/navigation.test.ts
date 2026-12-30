@@ -239,6 +239,46 @@ describe("the beginning of a sign-in at a provider", () => {
   });
 });
 
+describe("an address of the server that is for the app", () => {
+  const start = "https://notes.example.org/app-sign-in?provider=oidc&purpose=sign_in&next=%2Fw%2Fa";
+  const stop = "https://notes.example.org/app-sign-in/stop";
+
+  it.each<Journey>(["home", "armed", "leaving"])(
+    "is never shown when the page goes there from the server, and says what it wants (%s)",
+    (journey) => {
+      expect(asked(start, journey)).toBe("sign_in, then home");
+      expect(asked(stop, journey)).toBe("no_sign_in, then home");
+      // It says something, and nothing that the app understands.
+      expect(asked("https://notes.example.org/app-sign-in?purpose=x", journey)).toBe(
+        "nothing, then home",
+      );
+    },
+  );
+
+  it.each(JOURNEYS)("is nothing when a frame sends the window there (%s)", (journey) => {
+    const then = journey === "leaving" ? "home" : journey;
+    const step = showsServer(journey) ? "nothing" : "stay";
+    expect(asked(start, journey, "frame")).toBe(`${step}, then ${then}`);
+    expect(asked(stop, journey, "frame")).toBe(`${step}, then ${then}`);
+  });
+
+  it.each([
+    "https://example.com/app-sign-in?provider=oidc&purpose=sign_in",
+    "http://notes.example.org/app-sign-in?provider=oidc&purpose=sign_in",
+  ])("is not one of another server: %s", (target) => {
+    expect(asked(target, "home")).toBe(`outside ${target}, then home`);
+  });
+
+  it.each([
+    "https://notes.example.org/app-sign-in/question",
+    "https://notes.example.org/app-sign-in/stop/x",
+    "https://notes.example.org/w/app-sign-in",
+    "https://notes.example.org/?/app-sign-in",
+  ])("is not one beside it: %s", (target) => {
+    expect(asked(target, "home")).toBe("stay, then home");
+  });
+});
+
 describe("the end of a session", () => {
   const out = { method: "POST", statusCode: 204, url: "https://notes.example.org/api/auth/logout" };
 

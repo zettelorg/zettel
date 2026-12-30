@@ -57,6 +57,8 @@ function run(first: Start): void {
     guard(contents, {
       lost: (window) => shell?.lost(window),
       astray: (window) => shell?.astray(window),
+      signIn: (window, request) => shell?.signIns.begin(window, request),
+      noSignIn: (window) => shell?.signIns.stop(window),
     });
     contents.on(
       "context-menu",
