@@ -47,6 +47,50 @@ pub fn between(
     key.write()
 }
 
+/// `count` positions in order, all of them after `before` and before `after`, where `None` is the end of the list on that
+/// side. At an end they are what putting one there after the other gives. Between two others they are spread evenly, so
+/// that they are hardly longer than one there.
+///
+/// # Errors
+///
+/// See [`PositionError`].
+pub fn several_between(
+    before: Option<&Position>,
+    after: Option<&Position>,
+    count: usize,
+) -> Result<Vec<Position>, PositionError> {
+    let before = before.map(Key::read).transpose()?;
+    let after = after.map(Key::read).transpose()?;
+    let mut keys = Vec::new();
+    match (before, after) {
+        (None, None) => return sequence(count),
+        (Some(before), None) => {
+            let next = std::iter::successors(Some(before.next()), |key| Some(key.next()));
+            keys.extend(next.take(count));
+        }
+        (None, Some(after)) => {
+            let last = after.previous();
+            let previous = std::iter::successors(Some(last), |key| Some(key.previous()));
+            keys.extend(previous.take(count));
+            keys.reverse();
+        }
+        (Some(before), Some(after)) if before < after => fill(&before, &after, count, &mut keys),
+        (Some(_), Some(_)) => return Err(PositionError::NotOrdered),
+    }
+    keys.iter().map(Key::write).collect()
+}
+
+/// Adds `count` keys between two others to `keys`: the middle one, and each half of the rest on its side of that.
+fn fill(low: &Key, high: &Key, count: usize, keys: &mut Vec<Key>) {
+    let Some(rest) = count.checked_sub(1) else {
+        return;
+    };
+    let middle = low.middle(high);
+    fill(low, &middle, rest / 2, keys);
+    keys.push(middle.clone());
+    fill(&middle, high, rest - rest / 2, keys);
+}
+
 /// The first `count` positions of a fresh list, in order.
 ///
 /// # Errors
