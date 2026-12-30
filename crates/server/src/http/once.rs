@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest as _, FromRequestParts, MatchedPath, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use futures_util::TryStreamExt as _;
@@ -17,7 +17,7 @@ use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{CHANGE_KEY, ChangeKey};
-use zettel_db::{NameOfChange, NamedChange};
+use zettel_db::{DbError, NameOfChange, NamedChange};
 use zettel_ops::{Audience, Body as Sent, Effect};
 
 use super::extract::is_json;
@@ -168,6 +168,43 @@ impl<S: Sync> FromRequestParts<S> for Named {
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
         Ok(Self(parts.extensions.get().copied()))
+    }
+}
+
+/// Why nobody can say whether a change was made before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unsaid {
+    /// Nobody knows yet whether it is stored.
+    NotOver,
+    /// The database did not say.
+    NotAnswered,
+}
+
+/// Whether the change that a request asks for was made before, by its key alone: for somebody who is not known, at an
+/// address that does not say all. No route is found for that, so [`name_change`] has no name for the change.
+pub(super) async fn made_before(
+    method: &Method,
+    headers: &HeaderMap,
+    state: &AppState,
+) -> Result<bool, Unsaid> {
+    // A key that cannot be read is that of no change.
+    let key = change_key(headers).ok().flatten();
+    let Some(key) = key.filter(|_| !method.is_safe()) else {
+        return Ok(false);
+    };
+    match state.db().done_already_with_key(key).await {
+        Ok(done) => Ok(done.is_some()),
+        Err(DbError::OutcomeUnknown(_)) => Err(Unsaid::NotOver),
+        Err(DbError::Unavailable(_)) => Err(Unsaid::NotAnswered),
+        Err(
+            error @ (DbError::Constraint { .. }
+            | DbError::Refused(_)
+            | DbError::RefusedNamed { .. }
+            | DbError::Internal(_)),
+        ) => {
+            tracing::error!(?error, "nobody could look whether a change was made before");
+            Err(Unsaid::NotAnswered)
+        }
     }
 }
 

@@ -313,7 +313,8 @@ async fn turn(
 ) -> Result<Admitted, AppError> {
     let caller = match whose(state, client, shown, hash).await? {
         Whose::Theirs(caller) => caller,
-        Whose::Nobodys => return Ok(Admitted::Unknown),
+        // The handler asks as well, and then the answer says what is wrong, and the log why.
+        Whose::Nobodys | Whose::Failed(_) => return Ok(Admitted::Unknown),
         Whose::NotAnswered => return Ok(Admitted::NotAnswered),
     };
     if let Some(token) = caller.token {
@@ -343,6 +344,11 @@ pub(super) async fn workspace_of(
         })) => Ok(token.workspace),
         Ok(Whose::Theirs(Known { token: None, .. }) | Whose::Nobodys) => Err(NoWorkspace::Stranger),
         Ok(Whose::NotAnswered) => Err(NoWorkspace::NotAnswered),
+        // Nobody asks after this, and a good token must not be called a wrong one.
+        Ok(Whose::Failed(error)) => {
+            tracing::error!(?error, "the database could not say whose an API token is");
+            Err(NoWorkspace::NotAnswered)
+        }
         Err(AppError::RateLimited { wait }) => Err(NoWorkspace::TooManyAsk { wait }),
         Err(error) => {
             tracing::error!(?error, "nobody could say whose an API token is");
@@ -357,6 +363,8 @@ enum Whose {
     Nobodys,
     /// The database did not say.
     NotAnswered,
+    /// It could not say, for a reason that does not pass by itself.
+    Failed(DbError),
 }
 
 /// Asks the database only about a secret that is new here, and only when it is the turn of its network.
@@ -375,15 +383,15 @@ async fn whose(
     drop(asking);
     Ok(match met {
         Ok(Some(caller)) => Whose::Theirs(caller),
+        Ok(None) => Whose::Nobodys,
         Err(DbError::Unavailable(_)) => Whose::NotAnswered,
-        Ok(None)
-        | Err(
-            DbError::OutcomeUnknown(_)
+        Err(
+            failed @ (DbError::OutcomeUnknown(_)
             | DbError::Constraint { .. }
             | DbError::Refused(_)
             | DbError::RefusedNamed { .. }
-            | DbError::Internal(_),
-        ) => Whose::Nobodys,
+            | DbError::Internal(_)),
+        ) => Whose::Failed(failed),
     })
 }
 

@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use zettel_api::ChangeKey;
 
 use crate::DbError;
 use crate::connect::{BODY_POOL_SIZE, POOL_SIZE};
@@ -111,8 +112,21 @@ impl Places {
     /// Fails if a request with this name is still under way, or nobody knows what became of it. Whoever sends it again
     /// must not hear that nothing was stored.
     pub(crate) fn is_over(&self, name: NamedChange) -> Result<(), DbError> {
+        self.are_over(|it| it == name)
+    }
+
+    /// The same for every request with this key.
+    pub(crate) fn is_key_over(&self, key: ChangeKey) -> Result<(), DbError> {
+        self.are_over(|it| it.has_key(key))
+    }
+
+    fn are_over(&self, meant: impl Fn(NamedChange) -> bool) -> Result<(), DbError> {
         let changes = self.changes();
-        if changes.under_way.iter().any(|it| it.name == Some(name)) {
+        if changes
+            .under_way
+            .iter()
+            .any(|it| it.name.is_some_and(&meant))
+        {
             return Err(is_not_over(anyhow!("it was refused the second time")));
         }
         Ok(())

@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::anyhow;
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::Uri;
+use axum::http::{HeaderMap, Method, Uri};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::Response;
 use tower::Layer as _;
@@ -24,6 +24,7 @@ use zettel_db::{DbError, Refusal};
 
 use super::Client;
 use super::callers::workspace_of;
+use super::once::{Unsaid, made_before};
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::NotAnswered;
@@ -49,6 +50,10 @@ pub(crate) enum NoWorkspace {
     NotNamed,
     /// Nobody is known by what they show, if they show anything.
     Stranger,
+    /// The same, and the change that they ask for was made before, maybe while their token was still good.
+    MadeBefore,
+    /// The same, and nobody knows yet whether that change is stored.
+    MaybeMade,
     /// The database did not say who it is.
     NotAnswered,
     TooManyAsk {
@@ -65,6 +70,10 @@ impl From<NoWorkspace> for AppError {
                 Self::bad_request("workspace_id", message)
             }
             NoWorkspace::Stranger => Refusal::SIGN_IN_FIRST.into(),
+            NoWorkspace::MadeBefore => Refusal::DONE_ALREADY.into(),
+            NoWorkspace::MaybeMade => {
+                DbError::OutcomeUnknown(anyhow!("it was refused the second time")).into()
+            }
             NoWorkspace::NotAnswered => {
                 DbError::Unavailable(anyhow!("nobody could say which workspace this is about"))
                     .into()
@@ -93,6 +102,8 @@ async fn write_out(
                 }
             }
             Err(why) => {
+                let asked = (request.method(), request.headers());
+                let why = unless_made(why, asked, &state).await;
                 if why == NoWorkspace::NotAnswered {
                     request.extensions_mut().insert(NotAnswered);
                 }
@@ -101,6 +112,24 @@ async fn write_out(
         }
     }
     next.run(request).await
+}
+
+/// Whoever sends a change again takes a refusal for the news that it was never made. So somebody whose token is gone since
+/// hears that it was made, as they do at the whole address (`once.rs`).
+async fn unless_made(
+    why: NoWorkspace,
+    (method, headers): (&Method, &HeaderMap),
+    state: &AppState,
+) -> NoWorkspace {
+    if why != NoWorkspace::Stranger {
+        return why;
+    }
+    match made_before(method, headers, state).await {
+        Ok(false) => why,
+        Ok(true) => NoWorkspace::MadeBefore,
+        Err(Unsaid::NotOver) => NoWorkspace::MaybeMade,
+        Err(Unsaid::NotAnswered) => NoWorkspace::NotAnswered,
+    }
 }
 
 fn is_short(path: &str) -> bool {

@@ -143,7 +143,8 @@ async fn whoever_waits_too_long_for_the_same_change_hears_that_it_may_be_stored(
 #[tokio::test]
 async fn a_change_that_is_still_being_made_is_not_said_to_be_undone() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let owner = owner(&db, &world, ChangeKey::generate()).await?;
+    let key = ChangeKey::generate();
+    let owner = owner(&db, &world, key).await?;
     on_commit(&test_db, Trigger::Held).await?;
     let mut first = db.write_in(&owner).await?;
     rename(&mut first, "Stalled").await?;
@@ -155,6 +156,7 @@ async fn a_change_that_is_still_being_made_is_not_said_to_be_undone() -> Result<
     assert!(db.done_already(&caller.into()).await?.is_none());
     let named = owner.change().context("it has a name")?;
     assert!(unknown(db.done_already_by_somebody(named).await.err()));
+    assert!(unknown(db.done_already_with_key(key).await.err()));
     // And one that was started since finds the name in the database, where it waits.
     let options = PgConnectOptions::clone(&test_db.pool().connect_options());
     let options = options.options([("lock_timeout", "300ms")]);

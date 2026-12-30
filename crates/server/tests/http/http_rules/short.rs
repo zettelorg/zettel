@@ -40,8 +40,12 @@ impl Scene {
     }
 
     fn call(&self, method: Method, uri: &str, token: &str, body: &Value) -> Call {
+        self.call_at(&self.app, method, uri, token, body)
+    }
+
+    fn call_at(&self, app: &App, method: Method, uri: &str, token: &str, body: &Value) -> Call {
         // A program says nothing about where it comes from.
-        let call = self.app.call_from_anywhere(method, uri);
+        let call = app.call_from_anywhere(method, uri);
         let call = call.header(header::AUTHORIZATION, format!("Bearer {token}"));
         if body.is_null() {
             call
@@ -110,6 +114,47 @@ async fn a_change_is_the_same_one_by_either_address() -> Result<()> {
     scene.db.close().await
 }
 
+/// The answer got lost, and the token was deleted before the same request came again. Whoever hears that they are not let
+/// in takes it for the news that nothing was made, and makes it a second time in another way.
+#[tokio::test]
+async fn a_change_that_was_made_is_not_refused_when_its_token_is_gone() -> Result<()> {
+    let scene = Scene::new().await?;
+    let token = scene.token(TokenScope::Write).await?;
+    let new = json!({ "name": "Garden" });
+    let key = ChangeKey::generate();
+    let send = async |app: &App, uri: &str, key: Option<ChangeKey>| {
+        let call = scene.call_at(app, Method::POST, uri, &token, &new);
+        match key {
+            Some(key) => call.key(key).send().await,
+            None => call.send().await,
+        }
+    };
+    let made = send(&scene.app, "/api/tags", Some(key)).await?;
+    assert!(made.status.is_success(), "{made:?}");
+    let revoke = "DELETE FROM api_tokens WHERE scope = 'write'";
+    assert!(scene.db.run(revoke, &[]).await? > 0);
+
+    // One that knows whose the token was, and one that was started since.
+    for app in [&scene.app, &App::new(&scene.db)] {
+        for uri in ["/api/tags".to_owned(), scene.whole("tags")] {
+            let again = send(app, &uri, Some(key)).await?;
+            assert_eq!(again.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+            assert_eq!(again.error()?.made, None);
+        }
+        for never in [None, Some(ChangeKey::generate())] {
+            let refused = send(app, "/api/tags", never).await?;
+            assert_eq!(refused.refused_as()?, (401, ApiErrorCode::Unauthenticated));
+        }
+    }
+
+    // If nobody can look, that is the answer.
+    let away = "ALTER TABLE done_changes RENAME TO kept_changes";
+    scene.db.run(away, &[]).await?;
+    let unsaid = send(&App::new(&scene.db), "/api/tags", Some(key)).await?;
+    assert_eq!(unsaid.refused_as()?, (503, ApiErrorCode::Unavailable));
+    scene.db.close().await
+}
+
 /// A page is named by its address as well, with its slashes written as `%2F`.
 #[tokio::test]
 async fn a_page_is_found_by_the_address_that_somebody_copied() -> Result<()> {
@@ -161,6 +206,12 @@ async fn without_the_database_it_is_not_said_that_there_is_no_such_token() -> Re
     let call = away.call_from_anywhere(Method::GET, "/api/spaces");
     let answer = call.header(header::AUTHORIZATION, format!("Bearer {token}"));
     let answer = answer.send().await?;
+    assert_eq!(answer.refused_as()?, (503, ApiErrorCode::Unavailable));
+
+    // Also if it is there, and cannot say whose the token is.
+    let hide = "ALTER TABLE api_tokens RENAME TO gone";
+    scene.db.run(hide, &[]).await?;
+    let answer = scene.get("/api/spaces", &token).await?;
     assert_eq!(answer.refused_as()?, (503, ApiErrorCode::Unavailable));
     scene.db.close().await
 }

@@ -60,6 +60,11 @@ pub struct NameOfChange {
     request: Sha256,
 }
 
+/// What is kept of a key.
+fn hash_of(key: ChangeKey) -> [u8; 32] {
+    Sha256::digest(key.0.as_bytes()).into()
+}
+
 impl NameOfChange {
     /// `address` is the path with its query. Together with the body they tell one request from another.
     #[must_use]
@@ -82,7 +87,7 @@ impl NameOfChange {
     #[must_use]
     pub fn end(self) -> NamedChange {
         NamedChange {
-            key: Sha256::digest(self.key.0.as_bytes()).into(),
+            key: hash_of(self.key),
             request: self.request.finalize().into(),
         }
     }
@@ -95,6 +100,10 @@ impl NamedChange {
         let mut name = NameOfChange::begin(key, method, address);
         name.add(body);
         name.end()
+    }
+
+    pub(crate) fn has_key(self, key: ChangeKey) -> bool {
+        self.key == hash_of(key)
     }
 
     /// For a change that its sender has not named, and that has to be found again all the same.
