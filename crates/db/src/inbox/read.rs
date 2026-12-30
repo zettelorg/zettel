@@ -21,25 +21,37 @@ use crate::{Db, DbError, Scope, SessionPrincipal};
 /// now and with its comment, of the pages that are not in the trash and on which they have the level `$5`,
 /// which is [`TO_READ_COMMENTS`]. A statement goes on after it with `SELECT`, with values from `$6`.
 ///
+/// `$which` is what follows the `WHERE` of their notifications `n`, up to an `ORDER BY`. These are found first, and then
+/// what each is about, one by one: the two `OFFSET 0` keep Postgres to that, and a `LIMIT` ends it. Otherwise it reads
+/// every thread of the workspace for the newest fifty.
+///
 /// This is the one way to the notifications of a person: the list, the count and whoever marks one begin with
 /// it. Its comments come by `readable_comments!`, which is what lets anybody at a comment, so nothing is shown
 /// or counted of a page that the caller cannot open at this moment, whatever they could do when the row was
 /// written.
 macro_rules! inbox_cte {
-    () => {
+    ($which:literal) => {
         concat!(
             $crate::access::readable_cte!(),
             ", inbox AS (
-               SELECT n.id AS notification_id, n.kind, n.read_at, n.created_at AS at,
-                      p.id AS page_id, p.title, p.icon, t.id AS thread_id, r.level AS reader, ",
+               SELECT n.id AS notification_id, n.kind, n.read_at, n.created_at AS at, about.*
+                 FROM (
+                   SELECT * FROM notifications n
+                    WHERE n.workspace_id = $1 AND n.user_id = $2 AND ",
+            $which,
+            " OFFSET 0
+                 ) n CROSS JOIN LATERAL (
+                   SELECT p.id AS page_id, p.title, p.icon, t.id AS thread_id, ",
+            $crate::access::readable_level!("p.access_list_id"),
+            " AS reader, ",
             $crate::comments::said_columns!(),
             "
-                 FROM ",
+                     FROM ",
             $crate::comments::readable_comments!("$5"),
             "
-                 JOIN notifications n ON n.workspace_id = $1 AND n.page_id = p.id
-                                     AND n.thread_id = t.id AND n.comment_id = c.id
-                WHERE p.workspace_id = $1 AND p.trashed_at IS NULL AND n.user_id = $2
+                    WHERE p.workspace_id = $1 AND p.id = n.page_id AND p.trashed_at IS NULL
+                      AND t.id = n.thread_id AND c.id = n.comment_id OFFSET 0
+                 ) about
              )"
         )
     };
@@ -49,17 +61,16 @@ pub(super) use inbox_cte;
 /// One part of the inbox, newest first: what is older than `$6`, or from the newest on, in the state `$7` or
 /// in any, and at most `$8`.
 const LIST: &str = concat!(
-    inbox_cte!(),
-    " SELECT * FROM inbox
-       WHERE ($6::uuid IS NULL OR notification_id < $6)
-         AND ($7::bool IS NULL OR (read_at IS NULL) = $7)
-       ORDER BY notification_id DESC LIMIT $8"
+    inbox_cte!(
+        "($6::uuid IS NULL OR n.id < $6) AND ($7::bool IS NULL OR (n.read_at IS NULL) = $7) ORDER BY n.id DESC"
+    ),
+    " SELECT * FROM inbox ORDER BY notification_id DESC LIMIT $8"
 );
 
 /// How many of the inbox are unread, of at most `$6`.
 const COUNT: &str = concat!(
-    inbox_cte!(),
-    " SELECT count(*) FROM (SELECT 1 FROM inbox WHERE read_at IS NULL LIMIT $6) unread"
+    inbox_cte!("n.read_at IS NULL"),
+    " SELECT count(*) FROM (SELECT 1 FROM inbox LIMIT $6) unread"
 );
 
 #[derive(FromRow)]

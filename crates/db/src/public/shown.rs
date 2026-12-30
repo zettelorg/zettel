@@ -32,8 +32,9 @@ macro_rules! good_links_cte {
                  JOIN workspaces w ON w.id = $1 AND w.public_links AND w.deleted_at IS NULL
                  JOIN users u ON u.id = l.kept_by AND u.disabled_at IS NULL
                  JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id AND p.trashed_at IS NULL
-                 JOIN readable r ON r.id = p.access_list_id AND r.level = 40
                 WHERE l.workspace_id = $1 AND l.kept_by = $2 AND ",
+            $crate::access::has_level!("p.access_list_id", "40"),
+            " AND ",
             $crate::public::not_over!("l"),
             ")"
         )

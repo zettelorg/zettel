@@ -200,8 +200,28 @@ macro_rules! readable_level {
 }
 pub(crate) use readable_level;
 
+/// Whether the caller of a statement that begins with [`readable_cte`] has `$level` or more on the list `$list`: false
+/// for a list that they cannot read, and for none.
+///
+/// It looks the list up in a table that is made once. A join with `readable` says the same, but Postgres cannot tell how
+/// many lists that has. With one plan for all values, which it makes for a statement that runs often, it has read every
+/// page of a workspace that way to say something about a single one.
+macro_rules! has_level {
+    ($list:literal, $level:literal) => {
+        concat!(
+            "(",
+            $list,
+            " IN (SELECT id FROM readable WHERE level >= ",
+            $level,
+            ")) IS TRUE"
+        )
+    };
+}
+pub(crate) use has_level;
+
 /// A statement that begins with [`readable_cte`], for what the caller sees now: a member, or a program
 /// that acts for one.
+#[track_caller]
 pub(crate) fn as_reader<T>(
     sql: &'static str,
     scope: &Scope,

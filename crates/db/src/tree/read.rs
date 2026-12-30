@@ -228,8 +228,8 @@ pub(super) async fn read_page(
 ///
 /// It goes through the pages with the tag in the order of their ids, and stops when it has enough. The two
 /// `OFFSET 0` keep the planner to that, or it may ask about every page of the workspace for a tag that is on
-/// five of them. Before the first `ANALYZE` it still reads the ids of all pages with the tag and sorts them, but
-/// no more than the ids.
+/// five of them. That they are of this workspace is asked last, though only its tags have a page there: asked together
+/// with the tag, there is a second index that seems to answer both, and Postgres reads all values of the workspace in it.
 pub(crate) async fn tagged_part(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
@@ -241,14 +241,14 @@ pub(crate) async fn tagged_part(
         "",
         chosen(
             "SELECT p.* FROM (
-               SELECT v.page_id FROM property_values v
-                WHERE v.workspace_id = $1 AND v.option_id = $5 AND v.page_id > $6
+               SELECT v.workspace_id, v.page_id FROM property_values v
+                WHERE v.option_id = $5 AND v.page_id > $6
                 ORDER BY v.page_id OFFSET 0
              ) tagged CROSS JOIN LATERAL (
                SELECT * FROM pages
                 WHERE workspace_id = $1 AND id = tagged.page_id AND trashed_at IS NULL
                   AND (access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
-             ) p ORDER BY tagged.page_id LIMIT $7"
+             ) p WHERE tagged.workspace_id = $1 ORDER BY tagged.page_id LIMIT $7"
         )
     );
     let rows = as_reader::<NodeRow>(sql, scope)

@@ -17,21 +17,19 @@ impl Refusal {
 
 /// Whether a notification of the caller's inbox is unread.
 const STATE: &str = concat!(
-    inbox_cte!(),
-    " SELECT read_at IS NULL FROM inbox WHERE notification_id = $6"
+    inbox_cte!("n.id = $6"),
+    " SELECT read_at IS NULL FROM inbox"
 );
 
 /// Marks those of the inbox that `$which` names with `$6`, and that are unread if `$7` and read if not, as
-/// the other. Only what `inbox_cte!` gives: nobody marks what they cannot see.
+/// the other: `$which` says both, for `inbox_cte!`. Only what `inbox_cte!` gives: nobody marks what they cannot see.
 macro_rules! mark {
     ($which:literal) => {
         concat!(
-            inbox_cte!(),
+            inbox_cte!($which),
             " UPDATE notifications n SET read_at = CASE WHEN $7 THEN now() END
                 FROM inbox i
-               WHERE n.workspace_id = $1 AND n.id = i.notification_id AND ",
-            $which,
-            " AND (i.read_at IS NULL) = $7
+               WHERE n.workspace_id = $1 AND n.id = i.notification_id
               RETURNING n.id"
         )
     };
@@ -54,8 +52,8 @@ impl Which {
 
     const fn sql(self) -> &'static str {
         /// Ids are in the order in which a workspace wrote them (`notify.rs`).
-        const THROUGH: &str = mark!("i.notification_id <= $6");
-        const ONE: &str = mark!("i.notification_id = $6");
+        const THROUGH: &str = mark!("n.id <= $6 AND (n.read_at IS NULL) = $7");
+        const ONE: &str = mark!("n.id = $6 AND (n.read_at IS NULL) = $7");
         match self {
             Self::One(_) => ONE,
             Self::Through(_) => THROUGH,

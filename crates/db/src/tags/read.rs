@@ -15,6 +15,10 @@ use crate::{Constraint, Db, DbError, PageAccess, Scope};
 /// guest, and for everybody else, a program for one space and the assistant among them, those on a page that
 /// they can read, also if that is in the trash. A row has the
 /// columns of `property_options`. Go on with a `SELECT`; its own values start at `$5`.
+///
+/// It goes through the pages with a tag one by one, until one of them can be read, and the two `OFFSET 0` keep Postgres to
+/// that. That the values are of this workspace is asked last: asked together with the tag, it has Postgres read all
+/// values of the workspace for each tag, to have both.
 macro_rules! seen_tags {
     () => {
         concat!(
@@ -26,10 +30,14 @@ macro_rules! seen_tags {
                   AND ((",
             $crate::access::goes_everywhere!(),
             " AND EXISTS (SELECT 1 FROM me WHERE me.role <> 'guest'))
-                       OR EXISTS (SELECT 1 FROM property_values v
-                                    JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
-                                   WHERE v.workspace_id = $1 AND v.option_id = o.id
-                                     AND p.access_list_id IN (SELECT id FROM readable)))
+                       OR EXISTS (SELECT 1 FROM (
+                                      SELECT v.workspace_id, v.page_id FROM property_values v
+                                       WHERE v.option_id = o.id OFFSET 0) v
+                                   CROSS JOIN LATERAL (
+                                      SELECT 1 FROM pages p
+                                       WHERE p.workspace_id = $1 AND p.id = v.page_id
+                                         AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0) p
+                                   WHERE v.workspace_id = $1))
              ) "
         )
     };

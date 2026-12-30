@@ -12,7 +12,7 @@ use zettel_api::{
 use zettel_doc::markdown::Names;
 
 use super::rows::{Kept, Row, gather, named, shown};
-use crate::access::{as_reader, readable_cte};
+use crate::access::{as_reader, readable_cte, readable_level};
 use crate::body::names_of_people;
 use crate::codec::decode;
 use crate::tree::{LivePage, PageAccess};
@@ -65,19 +65,18 @@ macro_rules! threads_on_readable {
     ($level:literal, $which:expr) => {
         concat!(
             "pages p
-             JOIN readable r ON r.id = p.access_list_id AND r.level >= ",
-            $level,
-            "
              JOIN comment_threads t ON t.workspace_id = $1 AND t.page_id = p.id AND ",
+            $crate::access::has_level!("p.access_list_id", $level),
+            " AND ",
             $which
         )
     };
 }
 pub(crate) use threads_on_readable;
 
-/// The threads `t` that the caller of [`as_reader`] reads at this moment, each with its page `p`, and with what
-/// the caller may do there as `r.level`: those of the pages of the workspace `$1` on which they have the level
-/// `$level`, which is [`TO_READ_COMMENTS`] for whoever binds it.
+/// The threads `t` that the caller of [`as_reader`] reads at this moment, each with its page `p`: those of the pages of the workspace `$1` on which they have the level
+/// `$level`, which is [`TO_READ_COMMENTS`] for whoever binds it. What they may do there is
+/// `readable_level!("p.access_list_id")`.
 ///
 /// This is the one piece of SQL that lets anybody at a thread, and so at a comment. It follows `FROM` in a
 /// statement that begins with [`readable_cte`], and gives nothing to somebody who cannot read the page now,
@@ -235,7 +234,9 @@ macro_rules! threads_from {
                SELECT t.id, t.page_id, ",
             $anchor,
             " AS anchor, t.quote, t.state, t.resolved_by, t.resolved_at,
-                      r.level AS reader
+                      ",
+            readable_level!("p.access_list_id"),
+            " AS reader
                  FROM ",
             $from,
             "
