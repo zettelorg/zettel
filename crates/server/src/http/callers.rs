@@ -9,14 +9,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
 use axum::extract::{FromRequestParts, Request, State};
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
-use zettel_api::{ApiTokenId, UserId};
+use zettel_api::{ApiTokenId, UserId, WorkspaceId};
 use zettel_db::{Channel, ClientInfo, Credential, DbError, Principal};
 
 use super::rate_limit::Network;
+use super::short::NoWorkspace;
 use super::turns::{Missed, Room, Turn, Turns};
 use super::{Client, is_api};
 use crate::AppState;
@@ -79,18 +80,29 @@ pub(crate) struct ProviderTurn {
     _held: Turn<Lane>,
 }
 
-/// Whose a secret is.
+/// Whose a secret is. None of it can change while the secret is good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Known {
     user: UserId,
     /// `None` for a session.
-    token: Option<ApiTokenId>,
+    token: Option<KnownToken>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct KnownToken {
+    id: ApiTokenId,
+    workspace: WorkspaceId,
 }
 
 impl From<&Principal> for Known {
     fn from(principal: &Principal) -> Self {
         let token = match principal.credential() {
-            Credential::Token { id, .. } => Some(*id),
+            Credential::Token {
+                id, workspace_id, ..
+            } => Some(KnownToken {
+                id: *id,
+                workspace: *workspace_id,
+            }),
             Credential::Session { .. } | Credential::Assistant { .. } => None,
         };
         Self {
@@ -245,8 +257,10 @@ pub(crate) async fn admit(
     if is_from_inside(channel) || !is_api(path) {
         return Ok(next.run(request).await);
     }
+    // Whoever has asked already does not wait as long again.
+    let is_asked = request.extensions().get::<NotAnswered>().is_some();
     let shown = presented(request.headers(), state.session_cookie(), channel);
-    let Some(hash) = shown.hash() else {
+    let Some(hash) = shown.hash().filter(|_| !is_asked) else {
         return Ok(next.run(request).await);
     };
     let known = &state.limits().callers.known;
@@ -297,29 +311,79 @@ async fn turn(
     shown: &Presented,
     hash: Hash,
 ) -> Result<Admitted, AppError> {
-    let callers = &state.limits().callers;
-    let caller = if let Some(caller) = callers.known.find(&hash, Instant::now()) {
-        caller
-    } else {
-        let asking = callers.stranger(client).await?;
-        let met = meet(state, client, shown, hash).await;
-        drop(asking);
-        match met {
-            Ok(Some(caller)) => caller,
-            Ok(None) => return Ok(Admitted::Unknown),
-            Err(DbError::Unavailable(_)) => return Ok(Admitted::NotAnswered),
-            Err(
-                DbError::OutcomeUnknown(_)
-                | DbError::Constraint { .. }
-                | DbError::Refused(_)
-                | DbError::Internal(_),
-            ) => return Ok(Admitted::Unknown),
-        }
+    let caller = match whose(state, client, shown, hash).await? {
+        Whose::Theirs(caller) => caller,
+        Whose::Nobodys => return Ok(Admitted::Unknown),
+        Whose::NotAnswered => return Ok(Admitted::NotAnswered),
     };
     if let Some(token) = caller.token {
-        state.limits().token(token)?;
+        state.limits().token(token.id)?;
     }
-    callers.turn_of(caller).await.map(Admitted::Holding)
+    let turn = state.limits().callers.turn_of(caller).await;
+    turn.map(Admitted::Holding)
+}
+
+/// The workspace of the API token in these headers, for an address that does not say it. It lets nobody in either: an old
+/// secret is found out by whoever answers in that workspace.
+pub(super) async fn workspace_of(
+    state: &AppState,
+    client: &Client,
+    headers: &HeaderMap,
+) -> Result<WorkspaceId, NoWorkspace> {
+    let shown = presented(headers, state.session_cookie(), Channel::Rest);
+    let hash = match &shown {
+        Presented::Token(_) => shown.hash().ok_or(NoWorkspace::Stranger)?,
+        // Whether the session is good still is not asked: either way there has to be another address.
+        Presented::Session(_) | Presented::Assistant(_) => return Err(NoWorkspace::NotNamed),
+        Presented::Nothing => return Err(NoWorkspace::Stranger),
+    };
+    match whose(state, client, &shown, hash).await {
+        Ok(Whose::Theirs(Known {
+            token: Some(token), ..
+        })) => Ok(token.workspace),
+        Ok(Whose::Theirs(Known { token: None, .. }) | Whose::Nobodys) => Err(NoWorkspace::Stranger),
+        Ok(Whose::NotAnswered) => Err(NoWorkspace::NotAnswered),
+        Err(AppError::RateLimited { wait }) => Err(NoWorkspace::TooManyAsk { wait }),
+        Err(error) => {
+            tracing::error!(?error, "nobody could say whose an API token is");
+            Err(NoWorkspace::NotAnswered)
+        }
+    }
+}
+
+/// What there is to say about a secret.
+enum Whose {
+    Theirs(Known),
+    Nobodys,
+    /// The database did not say.
+    NotAnswered,
+}
+
+/// Asks the database only about a secret that is new here, and only when it is the turn of its network.
+async fn whose(
+    state: &AppState,
+    client: &Client,
+    shown: &Presented,
+    hash: Hash,
+) -> Result<Whose, AppError> {
+    let callers = &state.limits().callers;
+    if let Some(caller) = callers.known.find(&hash, Instant::now()) {
+        return Ok(Whose::Theirs(caller));
+    }
+    let asking = callers.stranger(client).await?;
+    let met = meet(state, client, shown, hash).await;
+    drop(asking);
+    Ok(match met {
+        Ok(Some(caller)) => Whose::Theirs(caller),
+        Err(DbError::Unavailable(_)) => Whose::NotAnswered,
+        Ok(None)
+        | Err(
+            DbError::OutcomeUnknown(_)
+            | DbError::Constraint { .. }
+            | DbError::Refused(_)
+            | DbError::Internal(_),
+        ) => Whose::Nobodys,
+    })
 }
 
 /// Finds out whose a new secret is, and remembers it. Others may have asked while this one waited.
