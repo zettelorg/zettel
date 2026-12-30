@@ -82,7 +82,10 @@ async fn admitted(state: &AppState, request: Request) -> Result<Request, ApiErro
     }
     let caller = caller::caller(&parts, state).await?;
     let options = Options::read(parts.uri.query());
-    let options = options.map_err(|problem| ApiError::bad_request(problem.to_string()))?;
+    let options = options.map_err(|problem| {
+        let field = problem.option().to_owned();
+        ApiError::bad_request(problem.to_string()).about(field)
+    })?;
     parts.extensions.insert(caller);
     parts.extensions.insert(options);
     // What reads it next makes a tree of it, and has no limit but the length.

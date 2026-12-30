@@ -7,11 +7,12 @@ use std::convert::Infallible;
 use std::net::IpAddr;
 
 use axum::body::Bytes;
-use axum::extract::{self, FromRequest, FromRequestParts, Path, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use url::form_urlencoded;
 use zettel_api::{AuditEntryId, PageId, PublicConsent, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
@@ -19,7 +20,7 @@ use super::client_info;
 use super::known::Documented;
 use super::values::check_values;
 use crate::AppState;
-use crate::app_error::AppError;
+use crate::app_error::{AppError, BODY};
 
 /// The JSON body, of 1 MiB at most, with no names but those of the document. It has to be sent as `application/json`,
 /// which a form on another site cannot do. The text of a page can be larger, and has an extractor of its own:
@@ -50,7 +51,7 @@ pub(crate) fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, AppError> {
     let mut json = serde_json::Deserializer::from_slice(bytes);
     let body = serde_path_to_error::deserialize(&mut json)?;
     json.end()
-        .map_err(|trailing| AppError::bad_request(trailing.to_string()))?;
+        .map_err(|trailing| AppError::bad_request(BODY, trailing.to_string()))?;
     Ok(body)
 }
 
@@ -91,9 +92,10 @@ where
 {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
-        let extract::Query(params) = extract::Query::from_request_parts(parts, state).await?;
-        Ok(Self(params))
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, AppError> {
+        let pairs = form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes());
+        let query = serde_urlencoded::Deserializer::new(pairs);
+        Ok(Self(serde_path_to_error::deserialize(query)?))
     }
 }
 

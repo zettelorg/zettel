@@ -42,7 +42,7 @@ impl WhoReads {
     ) -> Result<ReadersChange, DbError> {
         // Only the assistant is told no names, and it changes nothing.
         if !tx.scope().names_people() {
-            return Err(tx.scope().authority().too_weak().into());
+            return Err(Refusal::ASSISTANT_ONLY_READS.into());
         }
         let number = |people: &BTreeSet<Uuid>| {
             u32::try_from(people.len()).map_err(|error| DbError::Internal(error.into()))

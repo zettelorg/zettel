@@ -115,9 +115,8 @@ fn require_own_address(state: &AppState, headers: &HeaderMap) -> Result<(), AppE
     if headers.get_all(header::ORIGIN).iter().all(|it| it == own) {
         return Ok(());
     }
-    Err(AppError::bad_request(format!(
-        "signing in through the provider works only at {own}"
-    )))
+    let message = format!("signing in through the provider works only at {own}");
+    Err(AppError::bad_request(header::ORIGIN.as_str(), message))
 }
 
 /// Where a password signs somebody in, connecting is for the account's own page.

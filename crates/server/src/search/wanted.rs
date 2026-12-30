@@ -53,9 +53,8 @@ impl Wanted {
         let (after, now) = match place {
             None => (None, now.replace_nanosecond(0).unwrap_or(now)),
             Some(place) => {
-                let (after, as_of) = place.ok_or_else(|| AppError::BadRequest {
-                    message: "`after` is not from this search".to_owned(),
-                    field: Some("after".to_owned()),
+                let (after, as_of) = place.ok_or_else(|| {
+                    AppError::bad_request("after", "`after` is not from this search")
                 })?;
                 (Some(after), as_of)
             }

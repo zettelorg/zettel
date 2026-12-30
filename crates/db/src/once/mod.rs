@@ -32,7 +32,7 @@ pub(crate) use edits::store_receipts;
 
 use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
-use zettel_api::{ApiErrorCode, ChangeKey, Made, UserId, WorkspaceId};
+use zettel_api::{ApiErrorCode, CHANGE_KEY, ChangeKey, Made, UserId, WorkspaceId};
 
 use crate::error::is_locked;
 use crate::signal::{AskedBy, Author};
@@ -316,5 +316,6 @@ impl Refusal {
     pub const KEY_USED: Self = Self::new(
         ApiErrorCode::BadRequest,
         "this `Change-Key` was used for another change: make a new one for each",
-    );
+    )
+    .in_field(CHANGE_KEY);
 }

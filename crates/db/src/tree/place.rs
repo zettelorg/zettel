@@ -46,29 +46,33 @@ impl From<NewPlace> for Order<PageId> {
 ///
 /// # Errors
 ///
-/// [`Refusal::NOT_A_SIBLING`] if there is no such page, the caller cannot see it, or it is not in what the place says;
+/// [`Refusal::no_sibling`] if there is no such page, the caller cannot see it, or it is not in what the place says;
 /// [`Refusal::BESIDE_TRASHED`] and [`Refusal::BESIDE_IN_HIDDEN`]. Otherwise fails if the query fails.
 pub(super) async fn parent_at(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
     place: NewPlace,
 ) -> Result<ParentRef, DbError> {
-    let (page_id, within) = match place {
+    let (page_id, side, within) = match place {
         NewPlace::In { parent, .. } => return Ok(parent),
         NewPlace::NextTo {
-            page_id, within, ..
-        } => (page_id, within),
+            page_id,
+            side,
+            within,
+        } => (page_id, side, within),
     };
+    let elsewhere = Refusal::no_sibling(side);
     let (beside, _) = match locate(conn, scope, page_id, AccessLevel::View).await {
-        Err(DbError::Refused(Refusal::NO_PAGE)) => return Err(Refusal::NOT_A_SIBLING.into()),
+        Err(DbError::Refused(Refusal::NO_PAGE)) => return Err(elsewhere.into()),
         found => found?,
     };
     if beside.trash_root().is_some() {
-        return Err(Refusal::BESIDE_TRASHED.into());
+        return Err(Refusal::BESIDE_TRASHED.in_field(side.field()).into());
     }
-    let parent = beside.parent().ok_or(Refusal::BESIDE_IN_HIDDEN)?;
+    let hidden = Refusal::BESIDE_IN_HIDDEN.in_field(side.field());
+    let parent = beside.parent().ok_or(hidden)?;
     if within.is_some_and(|within| within != parent) {
-        return Err(Refusal::NOT_A_SIBLING.into());
+        return Err(elsewhere.into());
     }
     Ok(parent)
 }

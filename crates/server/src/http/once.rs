@@ -177,9 +177,9 @@ fn change_key(headers: &HeaderMap) -> Result<Option<ChangeKey>, AppError> {
         return Ok(None);
     };
     let key = key.to_str().ok().filter(|_| more.is_none()).and_then(read);
-    key.map(Some).ok_or_else(|| AppError::BadRequest {
-        message: format!("`{CHANGE_KEY}` must be one UUID, a new one for each change"),
-        field: Some(CHANGE_KEY.to_owned()),
+    key.map(Some).ok_or_else(|| {
+        let message = format!("`{CHANGE_KEY}` must be one UUID, a new one for each change");
+        AppError::bad_request(CHANGE_KEY, message)
     })
 }
 

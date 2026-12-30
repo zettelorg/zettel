@@ -71,10 +71,7 @@ static WORDS_FULL: LazyLock<String> = LazyLock::new(|| {
 
 /// What is wrong with the words that somebody wants to comment on.
 fn about_target(message: &str) -> AppError {
-    AppError::BadRequest {
-        message: message.to_owned(),
-        field: Some("target".to_owned()),
-    }
+    AppError::bad_request("target", message)
 }
 
 /// For two ends of which one is no place in a document.
@@ -139,10 +136,7 @@ pub(super) fn cannot_write() -> AppError {
 
 /// A block that can only be read. Which one it is, the message says.
 pub(super) fn unwritable(error: &WriteError) -> AppError {
-    AppError::BadRequest {
-        message: error.to_string(),
-        field: Some("blocks".to_owned()),
-    }
+    AppError::bad_request("blocks", error.to_string())
 }
 
 pub(super) fn refused(why: EditRefused, reached: Reached) -> AppError {
@@ -270,7 +264,7 @@ mod tests {
     /// The part of the request that an error is about.
     fn about(error: &AppError) -> Option<String> {
         if let AppError::BadRequest { field, .. } = error {
-            field.clone()
+            Some(field.clone())
         } else {
             None
         }

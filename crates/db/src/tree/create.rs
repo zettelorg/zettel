@@ -76,10 +76,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Refusal::TOKEN_TOO_WEAK`], and as for `WorkspaceTx::place`, where the caller needs `edit`. Otherwise fails
+    /// `forbidden` for a program that may only read, and as for `WorkspaceTx::place`, where the caller needs `edit`. Otherwise fails
     /// if a query fails.
-    ///
-    /// [`Refusal::TOKEN_TOO_WEAK`]: crate::Refusal::TOKEN_TOO_WEAK
     pub async fn may_create_in(&self, scope: &Scope, place: NewPlace) -> Result<(), DbError> {
         scope.may_write()?;
         let parent = parent_at(&self.pool, scope, place).await?;

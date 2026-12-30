@@ -17,10 +17,7 @@ use crate::openapi::{catalog, operation};
 
 impl From<UnknownName> for AppError {
     fn from(unknown: UnknownName) -> Self {
-        Self::BadRequest {
-            message: unknown.to_string(),
-            field: Some(unknown.field().to_owned()),
-        }
+        Self::bad_request(unknown.field(), unknown.to_string())
     }
 }
 

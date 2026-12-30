@@ -22,7 +22,8 @@ pub(super) const NOBODY: Refusal = Refusal::new(
 const NO_SUBJECT: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,
     "externalId has to be there, and it has to be what the provider calls the person in its ID tokens (`sub`)",
-);
+)
+.in_field("externalId");
 const ANOTHER_SUBJECT: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
     "externalId is who somebody is, and does not change: make another person, and delete this one",

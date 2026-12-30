@@ -30,7 +30,8 @@ impl Refusal {
     pub const NO_SUCH_LIST: Self = Self::new(
         ApiErrorCode::BadRequest,
         "`after` is in a list that is not here, or not any more: ask from the beginning",
-    );
+    )
+    .in_field("after");
 }
 
 /// What the tree is read from.

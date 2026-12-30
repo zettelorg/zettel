@@ -2,7 +2,7 @@
 //!
 //! A refusal that belongs to one area is beside the code of that area.
 
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, TokenScope};
 
 use crate::Refusal;
 
@@ -17,10 +17,10 @@ impl Refusal {
         "your role in this workspace does not allow this",
     );
 
-    /// For an API token whose scope does not allow something its owner may do.
-    pub const TOKEN_TOO_WEAK: Self = Self::new(
+    /// For an API token that asks for something that no token may do, whatever its scope.
+    pub const TAKES_A_PERSON: Self = Self::new(
         ApiErrorCode::Forbidden,
-        "this API token does not allow this",
+        "an API token cannot do this, whatever its scope: sign in with a browser",
     );
 
     /// For a program that may only go into one space, and asks for something else.
@@ -73,4 +73,62 @@ impl Refusal {
 
     /// For someone who shows no valid credential.
     pub const SIGN_IN_FIRST: Self = Self::new(ApiErrorCode::Unauthenticated, "sign in first");
+}
+
+/// For an API token whose scope is less than something takes, though its owner may do it.
+macro_rules! scope_too_small {
+    ($needs:literal, $has:literal) => {
+        Refusal::new(
+            ApiErrorCode::Forbidden,
+            concat!(
+                "this takes an API token with the scope `",
+                $needs,
+                "`, and this one has the scope `",
+                $has,
+                "`: make another one in the settings of the workspace, under \"API tokens\""
+            ),
+        )
+    };
+}
+
+/// Whether a token with the scope `has` may do what takes `needs`.
+pub(crate) const fn scope_is_enough(needs: TokenScope, has: TokenScope) -> Result<(), Refusal> {
+    use TokenScope::{Admin, Full, Read, Write};
+    match (needs, has) {
+        (Read, Read | Write | Full | Admin)
+        | (Write, Write | Full | Admin)
+        | (Full, Full | Admin)
+        | (Admin, Admin) => Ok(()),
+        (Write, Read) => Err(scope_too_small!("write", "read")),
+        (Full, Read) => Err(scope_too_small!("full", "read")),
+        (Full, Write) => Err(scope_too_small!("full", "write")),
+        (Admin, Read) => Err(scope_too_small!("admin", "read")),
+        (Admin, Write) => Err(scope_too_small!("admin", "write")),
+        (Admin, Full) => Err(scope_too_small!("admin", "full")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scope_that_is_too_small_is_told_with_the_one_that_is_enough() {
+        for needs in TokenScope::ALL {
+            for has in TokenScope::ALL {
+                let refused = scope_is_enough(*needs, *has).err();
+                assert_eq!(refused.is_none(), has >= needs, "{needs:?} {has:?}");
+                let Some(Refusal { code, message, .. }) = refused else {
+                    continue;
+                };
+                assert_eq!(code, ApiErrorCode::Forbidden);
+                let words = [("takes", needs), ("this one has", has)];
+                for (before, scope) in words {
+                    let (_, after) = message.split_once(before).unwrap();
+                    let named = after.split('`').nth(1).unwrap();
+                    assert_eq!(named, scope.as_str(), "{message}");
+                }
+            }
+        }
+    }
 }

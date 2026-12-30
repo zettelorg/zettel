@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{AccessLevel, Grantee, PageId, PageOrder, RecentPage, TokenScope, WorkspaceId};
-use zettel_db::{Committed, Db, Refusal, Scope, WorkspaceSignal};
+use zettel_db::{Authority, Committed, Db, Refusal, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, TestSpace, Tree, World};
 
@@ -250,7 +250,8 @@ async fn a_page_the_caller_cannot_see_is_like_one_that_does_not_exist() -> Resul
         db.record_visit(&program, a.root).await,
     ];
     for refused in refused {
-        assert_eq!(refusal(refused)?, Refusal::TOKEN_TOO_WEAK);
+        let too_small = Authority::Token(TokenScope::Read).reaches(TokenScope::Write);
+        assert_eq!(Err(refusal(refused)?), too_small);
     }
     test_db.close().await
 }

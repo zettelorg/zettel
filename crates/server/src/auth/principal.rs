@@ -248,12 +248,7 @@ impl FromRequestParts<AppState> for CurrentSession {
                 .await?
             {
                 None => None,
-                Some(_program) => {
-                    return Err(AppError::refused(
-                        ApiErrorCode::Forbidden,
-                        "an API token cannot do this, sign in with a browser",
-                    ));
-                }
+                Some(_program) => return Err(Refusal::TAKES_A_PERSON.into()),
             },
         };
         person

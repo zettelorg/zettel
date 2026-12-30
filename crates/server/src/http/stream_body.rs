@@ -10,7 +10,7 @@ use futures_util::{Stream, stream};
 use zettel_db::files::{Announced, CHUNK_BYTES, PutError, Stored};
 
 use super::speed::{Patience, Speed, Stopped, WINDOW};
-use crate::app_error::AppError;
+use crate::app_error::{AppError, BODY};
 use crate::cpu::{Cpu, CpuPanic, Lane};
 use crate::files::Findings;
 
@@ -47,7 +47,7 @@ impl From<BodyError> for AppError {
     fn from(error: BodyError) -> Self {
         match error {
             BodyError::Broken(_) | BodyError::WrongSize | BodyError::TooSlow => {
-                Self::bad_request(error.to_string())
+                Self::bad_request(BODY, error.to_string())
             }
             BodyError::Hash(panic) => Self::Internal(panic.into()),
         }
@@ -67,7 +67,8 @@ impl From<PutError<AppError>> for AppError {
 pub(crate) fn announced(headers: &HeaderMap) -> Result<u64, AppError> {
     let length = headers.get(header::CONTENT_LENGTH);
     let length = length.and_then(|length| length.to_str().ok()?.parse().ok());
-    length.ok_or_else(|| AppError::bad_request("say with `Content-Length` how large the file is"))
+    let message = "say with `Content-Length` how large the file is";
+    length.ok_or_else(|| AppError::bad_request(header::CONTENT_LENGTH.as_str(), message))
 }
 
 /// A request body in pieces of [`CHUNK_BYTES`], but for the last one.

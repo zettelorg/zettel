@@ -15,7 +15,8 @@ use crate::{Db, DbError, Refusal};
 const NO_NAME: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,
     "a group needs a displayName: that is what the rules call it",
-);
+)
+.in_field("displayName");
 
 const ANOTHER_GROUP: Refusal = Refusal::new(
     ApiErrorCode::Conflict,

@@ -5,7 +5,9 @@
 
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{AccessListId, ApiErrorCode, PageId, PageOrder, Position, SpaceId, SpaceOrder};
+use zettel_api::{
+    AccessListId, ApiErrorCode, PageId, PageOrder, Position, Side, SpaceId, SpaceOrder,
+};
 
 use super::announce::announce_changed;
 use super::position::{PositionError, between, sequence};
@@ -22,6 +24,11 @@ impl Refusal {
         ApiErrorCode::BadRequest,
         "there is no such page to go before or after, or it is not where the request says",
     );
+
+    /// The same for the page that a request names on this side.
+    pub(crate) const fn no_sibling(side: Side) -> Self {
+        Self::NOT_A_SIBLING.in_field(side.field())
+    }
 }
 
 /// Longer positions make every page of a list longer to send. They come from putting pages in the same
@@ -145,6 +152,16 @@ pub(crate) fn place<Id: Copy + PartialEq>(
     }
 }
 
+/// For an order that names a page which is not among those that the caller sees there.
+fn not_there(order: Order<PageId>) -> Refusal {
+    match order {
+        // These name none.
+        Order::First | Order::Last => Refusal::NOT_A_SIBLING,
+        Order::Before(_) => Refusal::no_sibling(Side::Before),
+        Order::After(_) => Refusal::no_sibling(Side::After),
+    }
+}
+
 /// The position for a page that goes in `container`: a new one, or `moving`, which may be there already.
 /// Reads only the pages that it goes between, because a folder may have thousands. If there is no room left between
 /// those, it reads all of them and gives all new positions.
@@ -167,7 +184,7 @@ pub(super) async fn position_in(
     let Place {
         position,
         mut renumbered,
-    } = place(&siblings, order, Refusal::NOT_A_SIBLING)?;
+    } = place(&siblings, order, not_there(order))?;
     // If it is there already, it has a position that one of the others may get.
     renumbered.extend(moving.map(|page| (page, position.clone())));
     renumber(tx, container, renumbered).await?;
@@ -240,7 +257,9 @@ async fn gap(
         }),
         Order::Before(page_id) => {
             let sql = beside!("AND p.position < named.position", "DESC");
-            let (named, next) = next_to(tx, sql, place, page_id).await?;
+            let (named, next) = next_to(tx, sql, place, page_id)
+                .await?
+                .ok_or(not_there(order))?;
             Ok(Gap {
                 low: next,
                 high: Some(named),
@@ -248,7 +267,9 @@ async fn gap(
         }
         Order::After(page_id) => {
             let sql = beside!("AND p.position > named.position", "");
-            let (named, next) = next_to(tx, sql, place, page_id).await?;
+            let (named, next) = next_to(tx, sql, place, page_id)
+                .await?
+                .ok_or(not_there(order))?;
             Ok(Gap {
                 low: Some(named),
                 high: next,
@@ -271,21 +292,23 @@ async fn at_the_end(
     found.map(|(position,)| decode(position)).transpose()
 }
 
-/// What `beside!` finds: the position of `named`, and that of the next one.
+/// What `beside!` finds: the position of `named`, and that of the next one. `None` if `named` is not there.
 async fn next_to(
     tx: &mut WorkspaceTx,
     sql: &'static str,
     (container, moving): (&Container, Option<PageId>),
     named: PageId,
-) -> Result<(Position, Option<Position>), DbError> {
+) -> Result<Option<(Position, Option<Position>)>, DbError> {
     let found = as_reader::<(String, Option<String>)>(sql, tx.scope())
         .bind(container.space_id().0)
         .bind(container.parent_id().map(|parent| parent.0))
         .bind(moving.map(|page| page.0))
         .bind(named.0);
     let found = found.fetch_optional(tx.conn()).await?;
-    let (named, next) = found.ok_or(Refusal::NOT_A_SIBLING)?;
-    Ok((decode(named)?, next.map(decode).transpose()?))
+    let Some((named, next)) = found else {
+        return Ok(None);
+    };
+    Ok(Some((decode(named)?, next.map(decode).transpose()?)))
 }
 
 #[derive(FromRow)]

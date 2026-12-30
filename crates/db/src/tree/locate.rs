@@ -163,13 +163,20 @@ pub(super) async fn locate(
 ) -> Result<(PageRow, AccessLevel), DbError> {
     let found = as_reader::<PageRow>(PAGE, scope).bind(page.0);
     let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_PAGE)?;
-    let level = at_least(need, row.level)?;
+    let level = at_least(scope, need, row.level)?;
     Ok((row, level))
 }
 
-pub(super) fn at_least(need: AccessLevel, stored: i16) -> Result<AccessLevel, DbError> {
+/// The level that a reader has, if it is `need` or more. Whoever is held back by their token is told so: sharing the page
+/// with them would not help.
+pub(super) fn at_least(
+    scope: &Scope,
+    need: AccessLevel,
+    stored: i16,
+) -> Result<AccessLevel, DbError> {
     let level: AccessLevel = decode(stored)?;
     if level < need {
+        scope.may_have(need)?;
         return Err(Refusal::LEVEL_TOO_LOW.into());
     }
     Ok(level)

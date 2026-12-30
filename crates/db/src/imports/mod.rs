@@ -77,7 +77,8 @@ impl Refusal {
     pub const NO_SUCH_LABEL: Self = Self::new(
         ApiErrorCode::BadRequest,
         "the report has no such label to make a tag of",
-    );
+    )
+    .in_field("tags");
 
     pub const NO_ROOM_FOR_IMPORT: Self = Self::new(
         ApiErrorCode::QuotaExceeded,

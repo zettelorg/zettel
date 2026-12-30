@@ -41,7 +41,7 @@ async fn find_space(
 ) -> Result<(SpaceRow, AccessLevel), DbError> {
     let found = as_reader::<SpaceRow>(SPACE, scope).bind(space.0);
     let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_SPACE)?;
-    let level = at_least(need, row.level)?;
+    let level = at_least(scope, need, row.level)?;
     Ok((row, level))
 }
 

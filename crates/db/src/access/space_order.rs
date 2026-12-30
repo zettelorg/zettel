@@ -31,7 +31,8 @@ pub(crate) use in_order_of_spaces;
 const NO_NEIGHBOUR: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,
     "`order` does not name another team space that you can open",
-);
+)
+.in_field("order");
 
 /// Every team space of the workspace in its order, hidden ones included. Nothing of them goes in an
 /// answer.

@@ -18,7 +18,7 @@ use super::stored::{StoredTurn, turns_before};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Authority, Db, DbError, Refusal, Scope};
+use crate::{Db, DbError, Refusal, Scope};
 
 /// How many conversations one member may keep in a workspace, because they are all sent in one answer.
 pub const MOST_CONVERSATIONS: i64 = 500;
@@ -37,10 +37,7 @@ impl Refusal {
 /// assistant itself has any business with what a person has asked it.
 pub(super) fn own(scope: &Scope) -> Result<(), Refusal> {
     scope.require(WorkspaceRole::Member)?;
-    match scope.authority() {
-        Authority::Session => Ok(()),
-        Authority::Token(_) | Authority::Assistant => Err(scope.authority().too_weak()),
-    }
+    scope.authority().is_a_person()
 }
 
 #[derive(sqlx::FromRow)]

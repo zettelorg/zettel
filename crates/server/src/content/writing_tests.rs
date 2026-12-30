@@ -261,7 +261,8 @@ async fn a_heading_that_gets_a_link_meanwhile_is_found_by_its_name() -> Result<(
     let now = page.headings().await?;
     let nowhere = page.add_under(heading("Garden")?, vec![], now, Expected::Any);
     let nowhere = nowhere.await;
-    let is_about_it = matches!(&nowhere, Err(AppError::BadRequest { field: Some(field), .. }) if field == "heading");
+    let is_about_it =
+        matches!(&nowhere, Err(AppError::BadRequest { field, .. }) if field == "heading");
     assert!(is_about_it, "{nowhere:?}");
 
     drop(page);

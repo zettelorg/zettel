@@ -189,8 +189,8 @@ async fn arriving(
     let name = name.or_else(|| download.disposition().and_then(named_in));
     let name = name.or_else(|| named_by(&url, download.address()));
     let name = name.ok_or_else(|| {
-        AppError::bad_request("neither the address nor its server says what the file is called")
-            .about("name")
+        let message = "neither the address nor its server says what the file is called";
+        AppError::bad_request("name", message)
     })?;
     let announced = match download.length() {
         Length::Said(bytes) => Announced::Bytes(bytes),
@@ -203,7 +203,7 @@ async fn arriving(
     // The bytes of a picture say what it is, whatever its server calls it.
     if looks_like_a_page && stored.media == MediaType::Unknown {
         let message = "this is a web page, not the file: use the address of the file itself";
-        return Err(AppError::bad_request(message).about(URL));
+        return Err(AppError::bad_request(URL, message));
     }
     Ok((upload, stored))
 }
@@ -276,7 +276,7 @@ fn why_not(failure: Failure) -> AppError {
         Failure::NotTrusted => {
             "the server at this address cannot prove that it is the one with this name: its certificate is not trusted"
         }
-        Failure::Answered(status) => return answered(status).about(URL),
+        Failure::Answered(status) => return answered(status),
         Failure::TooSlow => "the server at this address took too long to answer",
         Failure::TooLarge => return AppError::from(Refusal::FILE_TOO_LARGE).about(URL),
         Failure::TooManyRedirects => "this address leads from one to the next without an end",
@@ -293,7 +293,7 @@ fn why_not(failure: Failure) -> AppError {
             return AppError::refused(ApiErrorCode::Unavailable, message);
         }
     };
-    AppError::bad_request(message).about(URL)
+    AppError::bad_request(URL, message)
 }
 
 fn answered(status: u16) -> AppError {
@@ -302,7 +302,6 @@ fn answered(status: u16) -> AppError {
         404 | 410 => ": there is no such file",
         _ => "",
     };
-    AppError::bad_request(format!(
-        "the server at this address answered with {status}{hint}"
-    ))
+    let message = format!("the server at this address answered with {status}{hint}");
+    AppError::bad_request(URL, message)
 }

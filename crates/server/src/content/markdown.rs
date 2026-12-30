@@ -347,10 +347,7 @@ impl Rewriting<'_> {
     }
 
     fn refusal(&self, error: RewriteError) -> AppError {
-        let wrong = |message: String| AppError::BadRequest {
-            message,
-            field: Some("pieces".to_owned()),
-        };
+        let wrong = |message: String| AppError::bad_request("pieces", message);
         match error {
             // Whoever takes a text away may mean the one that they have added, and not those that were there before.
             RewriteError::NotOne {
