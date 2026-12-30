@@ -96,7 +96,9 @@ async fn nothing_is_printed_where_there_is_nothing() {
     let server = Fake::always(204, "").await;
     let home = Home::with_token(&server);
     for form in ["text", "json"] {
-        let ran = home.run(&format!("pages trash {ID} -o {form}")).await;
+        let ran = home
+            .run(&format!("pages delete {ID} --yes -o {form}"))
+            .await;
         assert_eq!(ran.printed(), "");
     }
 }

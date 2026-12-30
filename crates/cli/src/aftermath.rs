@@ -80,8 +80,8 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
         .or_else(|| lists_it(catalog, operation))
 }
 
-/// The command that lists what has an id like the thing that `operation` answers with: of a page that is the tree, and not
-/// the trash.
+/// The command of the same group that lists what has an id like the thing that `operation` answers with: of a page that is
+/// the tree, and not the trash.
 fn lists_it(catalog: &Catalog, operation: &Operation) -> Option<String> {
     let Answer::Json(shape) = &operation.answer else {
         return None;
@@ -91,7 +91,9 @@ fn lists_it(catalog: &Catalog, operation: &Operation) -> Option<String> {
     let Kind::Id(id) = id.kind else {
         return None;
     };
-    Lists::new(catalog).of(&id, operation).map(str::to_owned)
+    Lists::new(catalog)
+        .beside(&id, operation)
+        .map(str::to_owned)
 }
 
 /// The commands of the same group that only read and need nothing but what is in the path.
@@ -137,6 +139,8 @@ mod tests {
             ("change_member_role", Some("ztl members list")),
             ("rename_workspace", Some("ztl workspaces get")),
             ("change_password", None),
+            // Only an admin of the server may list them all.
+            ("create_workspace", None),
         ] {
             let operation = catalog.find(id).unwrap();
             let names = operation.path.placeholders();
