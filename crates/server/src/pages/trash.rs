@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    Page, PageId, PublicConsent, RestorePage, TrashCursor, TrashPages, TrashPart, WorkspaceId,
+    MovedPage, PageId, PublicConsent, RestorePage, TrashCursor, TrashPages, TrashPart, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -121,6 +121,7 @@ pub(crate) async fn trash_several_pages(
 /// `into`: to the end of another page or space, by the rules of a move, `access_would_change`
 /// included. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
 /// `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
+/// If other people read it afterwards, the answer says who has come and who has gone (`readers`).
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/restore",
@@ -139,7 +140,7 @@ pub(crate) async fn trash_several_pages(
     ),
     request_body = RestorePage,
     responses(
-        (status = 200, description = "The restored page", body = Page),
+        (status = 200, description = "The restored page", body = MovedPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -150,7 +151,7 @@ pub(crate) async fn restore_page(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Query(Publishing { public }): Query<Publishing>,
     Body(to): Body<RestorePage>,
-) -> Result<Json<Page>, AppError> {
+) -> Result<Json<MovedPage>, AppError> {
     let scope = scope.publishing(public);
     Ok(Json(state.db().restore_page(&scope, page_id, &to).await?))
 }

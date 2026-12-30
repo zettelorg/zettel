@@ -6,7 +6,7 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MovePage, Page, PageId, PageOrder, RestorePage, RestorePlace,
+    AccessLevel, ApiErrorCode, MovePage, MovedPage, PageId, PageOrder, RestorePage, RestorePlace,
     TrashCursor, TrashPages, TrashPart, TrashedPage,
 };
 
@@ -302,7 +302,7 @@ impl Db {
         scope: &Scope,
         page: PageId,
         to: &RestorePage,
-    ) -> Result<Page, DbError> {
+    ) -> Result<MovedPage, DbError> {
         retry(|| self.restore_page_once(scope, page, to)).await
     }
 
@@ -311,10 +311,10 @@ impl Db {
         scope: &Scope,
         page: PageId,
         to: &RestorePage,
-    ) -> Result<Page, DbError> {
+    ) -> Result<MovedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
         let trashed = tx.page_in_trash(page, AccessLevel::Edit).await?;
-        match *to {
+        let readers = match *to {
             RestorePage::Original => {
                 if !trashed.can_go_back(&mut tx).await? {
                     return Err(Refusal::PARENT_TRASHED.into());
@@ -323,6 +323,7 @@ impl Db {
                 // A link was made while it was in the trash, or ended there. Whoever may take it out may say this.
                 let before = Publicity::NotPublic;
                 tx.agree_to_publish(page, before, AccessLevel::Full).await?;
+                None
             }
             RestorePage::Into {
                 parent,
@@ -334,11 +335,11 @@ impl Db {
                     order: PageOrder::Last,
                     access_change,
                 };
-                relocate(&mut tx, live, &to, Publicity::NotPublic).await?;
+                relocate(&mut tx, live, &to, Publicity::NotPublic).await?
             }
-        }
+        };
         let restored = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        Ok(restored)
+        Ok(MovedPage::new(restored, readers))
     }
 }

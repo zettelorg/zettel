@@ -19,6 +19,7 @@ mod space_order;
 mod spaces;
 mod standing;
 mod visits;
+mod who_reads;
 
 pub(crate) use audience::people_cte;
 pub(crate) use chain::chain_cte;
@@ -38,3 +39,4 @@ pub(crate) use orphans::{held, stamp};
 pub(crate) use readers::readers_of;
 pub(crate) use spaces::space_of;
 pub use visits::{Standing, Visit};
+pub(crate) use who_reads::WhoReads;
