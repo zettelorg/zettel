@@ -345,8 +345,7 @@ no refusal tells anybody of it.
    `PageScoped`. A `POST` that only asks, such as a search, has the effect `read` and the gate
    `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
-   A route that a better tool replaces, and that the app still needs, has `("x-mcp" = json!("off"))`: it is no tool then. A
-   change below `/access` answers with `AccessChanged`, or `LevelSet` for one line of a list, or nothing, read before the commit: the caller may have
+   A change below `/access` answers with `AccessChanged`, or `LevelSet` for one line of a list, or nothing, read before the commit: the caller may have
    lost what they changed.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400; a name in the query that the route
    does not have is refused before all of them, because the document tells everybody which there are):
@@ -390,8 +389,8 @@ no refusal tells anybody of it.
    fetches is a task (`files/coming.rs`): an equal request joins the one that is running, and stores its own name with `Db::made_as_well`. What shows a file is
    `file_line` and `file_block` in `zettel-doc`, and `markdown::{WithFiles, fill}` there puts files into a text that names them as `file:0`, and reads the result to see which of them it shows.
    How long a route may take is `how_long` in `crates/server/src/openapi.rs`.
-6. If it takes a token, it is an MCP tool as well, unless it has `("x-mcp" = json!("off"))` because the tool of another route asks it too, as `upload_file` asks
-   `fetch_file` (`crates/tools/src/file.rs`; a test in `tools_tests.rs` has the list). `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the
+6. If it takes a token, it is an MCP tool as well, unless it has `("x-mcp" = json!("off"))` because the tool of another route does it too: it asks this one as well, as `upload_file` asks
+   `fetch_file` (`crates/tools/src/file.rs`), or it does the same and more, as `move_pages` for `move_page`. A test in `tools_tests.rs` has each of these with the tool that stands for it. `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
    The server's own assistant (`Channel::Assistant`) asks for a person, with their session, and never about a space that is
    closed to it. Only the routes on its list answer it (`crates/server/src/http/assistant.rs`, and `tests/http/sweep/assistant.txt`,

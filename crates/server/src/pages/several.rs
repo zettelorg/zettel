@@ -16,8 +16,9 @@ use crate::{ApiError, AppState};
 
 /// Moves pages, and everything below them, to another place: 1 to 100 of them, or none if one cannot go.
 ///
-/// `parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside,
-/// as for `move_page`. They stand there in the order of `page_ids`. A page that is named twice counts once, where it is
+/// `parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside.
+/// If one of the first two is sent with one of the last two, the page beside which they go has to be there still, or
+/// nothing is moved (`bad_request`). They stand there in the order of `page_ids`. A page that is named twice counts once, where it is
 /// named first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it
 /// beside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can
 /// see a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has

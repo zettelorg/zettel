@@ -1,7 +1,7 @@
 # AI assistants
 
 Zettel speaks the Model Context Protocol (MCP), so an assistant such as Claude or Codex can work in your notes: every
-function of the API that an API token may use is a tool. It acts **in your name, with your permissions and no more**, and
+function of the API that an API token may use is a tool, or something that one of the tools does. It acts **in your name, with your permissions and no more**, and
 within what its token may do.
 
 ## 1. Make a token for it
@@ -171,7 +171,7 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 
 - `run_read_tool` only reads, so you can allow it for good without allowing anything else.
 - `run_tool` runs every tool that the token may use, also those that share or delete for good.
-- `move_pages` and `restore_pages`, and the same for one page, also put a page where other people can read it. That takes a
+- `move_pages` and `restore_pages` also put a page where other people can read it. That takes a
   token with the scope `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
   moved then. Where a public link would show the page, only you can agree to that, in Zettel.
 
@@ -182,8 +182,8 @@ done, if the owner of the token cannot open it any more.
 A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
 and lists those that there are.
 
-**An answer says what was there before.** `change_page` has the old title, icon and other names as `was`, and `move_page`
-and `restore_page` the old place. Sent back as it is, `was` undoes the change. That of `change_page` also says what the
+**An answer says what was there before.** `change_page` has the old title, icon and other names as `was`, and `move_pages`
+and `restore_pages` the old places. Sent back as it is, `was` undoes the change. That of `change_page` also says what the
 change made, so it is refused if somebody has changed the same since, and replaces nothing of theirs. `restore_version`
 with an `undo_version_id` undoes what was written. Text that was added is taken away by exchanging it for `""`, with some
 of the text around it if the page had the same before.

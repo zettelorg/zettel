@@ -382,8 +382,9 @@ async fn a_page_is_made_and_changed_with_one_call_each() -> Result<()> {
     assert_eq!(undone["node"]["title"], "Holiday");
     assert_eq!(undone["node"]["icon"], Value::Null);
     // A client that still has the definition of before hears what is wrong.
-    let old = json!({ "page_id": made["node"]["id"], "destination": "Read by 4 people: General" });
-    let Told::Refused(error) = assistant.call("trash_page", old).await? else {
+    let old =
+        json!({ "page_ids": [made["node"]["id"]], "destination": "Read by 4 people: General" });
+    let Told::Refused(error) = assistant.call("trash_pages", old).await? else {
         anyhow::bail!("not refused");
     };
     assert_eq!(

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::json;
 use zettel_ops::{Answer, Reason, Shape};
 
@@ -25,12 +27,7 @@ fn what_shares_or_deletes_takes_a_token_that_may() {
 #[test]
 fn a_change_of_who_reads_a_page_is_an_argument_like_any_other() {
     let tools = tools();
-    for (name, needed) in [
-        ("move_page", "page_id"),
-        ("restore_page", "page_id"),
-        ("move_pages", "page_ids"),
-        ("restore_pages", "page_ids"),
-    ] {
+    for name in ["move_pages", "restore_pages"] {
         let tool = tools.find(name).unwrap();
         assert_eq!(
             (tool.effect(), tool.needs()),
@@ -42,7 +39,7 @@ fn a_change_of_who_reads_a_page_is_an_argument_like_any_other() {
             json!(["ask", "accept"])
         );
         // Nobody has to say it.
-        assert_eq!(schema["required"], json!([needed]), "{name}");
+        assert_eq!(schema["required"], json!(["page_ids"]), "{name}");
     }
 }
 
@@ -83,7 +80,7 @@ async fn a_change_takes_one_call() {
     let caller = caller(TokenScope::Admin);
     for (name, arguments) in [
         ("create_group", json!({ "name": "Parents" })),
-        ("trash_page", json!({ "page_id": id })),
+        ("trash_pages", json!({ "page_ids": [id] })),
         ("delete_page", json!({ "page_id": id })),
     ] {
         let fake = FakeApi::default();
@@ -245,16 +242,35 @@ async fn a_file_with_an_address_goes_to_the_route_that_fetches_it() {
     }
 }
 
-/// A route says itself that it needs no tool because another one asks it. This is where that is true.
+/// A route says itself that it needs no tool because that of another route does the same. This is where that is true. Each
+/// is here with the tool that stands for it: a route that is not is one that no model could reach.
 #[test]
-fn every_route_that_leaves_its_tool_to_another_has_one_that_asks_it() {
+fn every_route_that_leaves_its_tool_to_another_has_one_that_does_it() {
     let catalog = catalog_of_the_api();
     let left = catalog.operations().iter();
     let left = left.filter(|route| route.tool == Exposure::Off(Reason::InAnother));
-    let left: Vec<_> = left.map(|route| route.id.as_str()).collect();
-    assert_eq!(left, [crate::file::FETCH]);
+    let left: BTreeSet<_> = left.map(|route| route.id.as_str()).collect();
+    let done_by = [
+        ("answer_thread", "add_comment"),
+        ("create_thread", "add_comment"),
+        (crate::file::FETCH, crate::file::UPLOAD),
+        ("list_page_tree", crate::tree::TREE),
+        ("move_page", "move_pages"),
+        ("restore_page", "restore_pages"),
+        ("tag_page", "tag_pages"),
+        ("trash_page", "trash_pages"),
+        ("untag_page", "tag_pages"),
+    ];
+    let known: BTreeSet<_> = done_by.iter().map(|(route, _)| *route).collect();
+    assert_eq!(left, known);
     let tools = tools();
-    assert!(tools.find(crate::file::FETCH).is_none());
+    for (route, tool) in done_by {
+        assert!(tools.find(route).is_none(), "{route}");
+        let (route, tool) = (catalog.find(route).unwrap(), tools.find(tool).unwrap());
+        // Whoever could call the one may call the other, and it does no more to anybody.
+        assert_eq!(tool.effect(), route.effect, "{}", route.id.as_str());
+        assert_eq!(tool.in_space(), route.in_space, "{}", route.id.as_str());
+    }
     let upload = tools.find(crate::file::UPLOAD).unwrap();
     let schema = upload.schema();
     let names: Vec<_> = schema["properties"].as_object().unwrap().keys().collect();

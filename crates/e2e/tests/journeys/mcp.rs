@@ -39,7 +39,7 @@ async fn changes(way: Way) -> Result<()> {
     let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
     let tools = desk.assistant.tools().await?;
     for tool in [
-        "list_page_tree",
+        "get_page_tree",
         "get_page",
         "change_page",
         "set_page_access",
@@ -47,7 +47,7 @@ async fn changes(way: Way) -> Result<()> {
         assert!(tools.contains(&tool.to_owned()), "{tools:?}");
     }
 
-    let tree = desk.call("list_page_tree", json!({})).await?;
+    let tree = desk.call("get_page_tree", json!({})).await?;
     let Told::Done(tree) = tree else {
         anyhow::bail!("{tree:?}");
     };
@@ -349,7 +349,7 @@ async fn a_server_can_do_without_assistants() -> Result<()> {
         let token = member.make_token("Claude", TokenScope::Read).await?;
         let secret = token.secret.expose();
         let desk = Desk::new(way, &stage.server.url(), secret).await?;
-        let still = desk.call("list_page_tree", json!({})).await?;
+        let still = desk.call("get_page_tree", json!({})).await?;
         assert_eq!(still.code(), "done", "{still:?}");
 
         let settings = stage.server.settings().clone().set("ZETTEL_MCP", "off");

@@ -13,7 +13,7 @@ use super::{Assistant, Told, message};
 
 /// One that the usual list has only through `find_tools`, and that changes something. The tools that no list
 /// has at all are run by the same tool.
-const FOUND: &str = "restore_page";
+const FOUND: &str = "restore_pages";
 
 /// The names in the list that a client gets at the address of this assistant: the usual one, if it has no other.
 async fn usual_list(assistant: &Assistant) -> Result<BTreeSet<String>> {
@@ -44,7 +44,7 @@ async fn a_tool_that_no_list_has_is_run_by_another() -> Result<()> {
         "{usual:?}"
     );
     let before = trashed(&scene.db).await?;
-    let arguments = json!({ "page_id": scene.pages.trashed });
+    let arguments = json!({ "page_ids": [scene.pages.trashed] });
     let told = assistant.call("run_read_tool", through(&arguments)).await?;
     assert_eq!(told.code(), "bad_request", "{told:?}");
     let Told::Refused(refusal) = &told else {

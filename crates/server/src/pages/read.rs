@@ -56,7 +56,8 @@ fn read_ids<E: serde::de::Error>(text: &str) -> Result<PageIds, E> {
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
+        // `get_page_tree` shows the same in the order that people see, and as little of it as is asked for.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

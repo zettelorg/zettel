@@ -119,6 +119,8 @@ pub(crate) async fn change_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        // `move_pages` does it too.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

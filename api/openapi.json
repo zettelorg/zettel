@@ -26392,6 +26392,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       }
     },
@@ -26559,7 +26560,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/move": {
       "post": {
-        "description": "`parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside,\nas for `move_page`. They stand there in the order of `page_ids`. A page that is named twice counts once, where it is\nnamed first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it\nbeside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can\nsee a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has\ngone (`readers`). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says\nwhere the pages were: to undo the move, call this again with each of its entries, as it is.\n\nAn error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in\n`message`, each with its reason: `not_found` for those that are not there or that you cannot see, `page_trashed` for\nthose in the trash, `conflict` if they would go into one of them or below it, `would_be_public` if a public link\nwould show them, which only a person can agree to. One about the place has the field that says it, such as\n`parent_page_id`. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes\nalong.",
+        "description": "`parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside.\nIf one of the first two is sent with one of the last two, the page beside which they go has to be there still, or\nnothing is moved (`bad_request`). They stand there in the order of `page_ids`. A page that is named twice counts once, where it is\nnamed first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it\nbeside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can\nsee a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has\ngone (`readers`). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says\nwhere the pages were: to undo the move, call this again with each of its entries, as it is.\n\nAn error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in\n`message`, each with its reason: `not_found` for those that are not there or that you cannot see, `page_trashed` for\nthose in the trash, `conflict` if they would go into one of them or below it, `would_be_public` if a public link\nwould show them, which only a person can agree to. One about the place has the field that says it, such as\n`parent_page_id`. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes\nalong.",
         "operationId": "move_pages",
         "parameters": [
           {
@@ -29563,6 +29564,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "off",
         "x-token": "write"
       }
     },
@@ -30585,6 +30587,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "off",
         "x-token": "write"
       }
     },
@@ -30801,6 +30804,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "off",
         "x-token": "write"
       },
       "put": {
@@ -30881,6 +30885,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "off",
         "x-token": "write"
       }
     },
@@ -31700,6 +31705,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "off",
         "x-token": "write"
       }
     },
@@ -35028,7 +35034,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
-        "x-mcp": "core",
+        "x-mcp": "off",
         "x-token": "read"
       }
     }

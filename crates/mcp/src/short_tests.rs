@@ -43,7 +43,7 @@ fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
 #[test]
 fn where_a_page_goes_is_said_in_plain_arguments_in_short_too() {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
-    for name in ["move_page", "move_pages", "restore_page", "restore_pages"] {
+    for name in ["move_pages", "restore_pages"] {
         let (_, schema) = in_short(tools.find(name).unwrap());
         let arguments = &schema["properties"];
         for id in [

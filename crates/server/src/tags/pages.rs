@@ -99,6 +99,8 @@ pub(crate) async fn list_tags_on_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        // `tag_pages` does it too, and takes the name of the tag.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -133,6 +135,8 @@ pub(crate) async fn tag_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        // `tag_pages` does it too, and takes the name of the tag.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

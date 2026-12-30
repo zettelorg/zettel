@@ -31,7 +31,7 @@ async fn words_find_the_tool_that_does_it() {
         ("who can see a page", "get_page_access"),
         ("share a page with somebody", "set_page_access"),
         ("sharing", "set_page_access"),
-        ("get something out of the trash", "restore_page"),
+        ("get something out of the trash", "restore_pages"),
         ("copy a page", "duplicate_page"),
         ("rename a group", "rename_group"),
         ("people in this workspace", "list_members"),
@@ -255,7 +255,7 @@ async fn a_tool_that_is_run_by_another_makes_the_same_request() {
     let id = "00000000-0000-7000-8000-000000000001";
     // One that the list of all has in short, and one that no list has.
     for (name, arguments) in [
-        ("restore_page", json!({ "page_id": id })),
+        ("restore_pages", json!({ "page_ids": [id] })),
         ("change_page_to_database", json!({ "page_id": id })),
     ] {
         let by_another = FakeApi::default();
@@ -294,14 +294,14 @@ async fn both_run_what_they_may_with_its_own_arguments() {
     run(&tools(), ("run_read_tool", read), &caller, &fake)
         .await
         .unwrap();
-    let back = json!({ "page_id": id });
-    let change = json!({ "name": "restore_page", "arguments": back });
+    let back = json!({ "page_ids": [id] });
+    let change = json!({ "name": "restore_pages", "arguments": back });
     run(&tools(), ("run_tool", change), &caller, &fake)
         .await
         .unwrap();
     let got = fake.got();
     assert!(got[0].ends_with(&format!("/pages/{id}/access")), "{got:?}");
-    assert!(got[1].ends_with(&format!("/pages/{id}/restore")), "{got:?}");
+    assert!(got[1].ends_with("/pages/restore"), "{got:?}");
 }
 
 #[tokio::test]

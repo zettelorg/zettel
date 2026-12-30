@@ -31,7 +31,8 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
     let title = book.next_title();
     let only = |page| json!({ "page_id": book.id(page) });
     let these = |page| json!({ "page_ids": [book.id(page)] });
-    let on_page = |page, tag| json!({ "page_id": book.id(page), "tag_id": book.tag_id(tag) });
+    let on_page =
+        |page, how: &str, tag| json!({ "page_ids": [book.id(page)], how: [book.tag_name(tag)] });
     Some(match change {
         Change::Write { below } => (
             "create_page",
@@ -69,8 +70,10 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         Change::Tag(TagChange::Delete(tag)) => {
             ("delete_tag", json!({ "tag_id": book.tag_id(tag) }))
         }
-        Change::Tag(TagChange::Put { page, tag }) => ("tag_page", on_page(page, tag)),
-        Change::Tag(TagChange::TakeOff { page, tag }) => ("untag_page", on_page(page, tag)),
+        Change::Tag(TagChange::Put { page, tag }) => ("tag_pages", on_page(page, "add", tag)),
+        Change::Tag(TagChange::TakeOff { page, tag }) => {
+            ("tag_pages", on_page(page, "remove", tag))
+        }
         Change::Text(page) => {
             let line = line_of(&title);
             (
