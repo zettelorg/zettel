@@ -143,6 +143,13 @@ impl SessionCookie {
         HostCookie::over(transport, "zettel_session", SESSION_LIFETIME)
     }
 
+    /// What browsers call it.
+    #[must_use]
+    pub fn name(self) -> String {
+        let cookie = self.cookie();
+        format!("{}{}", cookie.prefix(), cookie.name)
+    }
+
     /// Signs the browser in: `(cookie.set(&secret), Json(me))`.
     #[must_use]
     pub fn set(self, secret: &SessionSecret) -> SetCookie {

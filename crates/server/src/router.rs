@@ -23,7 +23,7 @@ use crate::{
 pub fn router(state: AppState) -> Router {
     let (api, document) = documented();
     let app = api
-        .merge(docs::routes(document))
+        .merge(docs::routes(document, state.config()))
         // For what a block shows, which is neither a route of the API nor a file of the UI.
         .merge(sandbox::routes())
         // For a program of the sign-in provider, with a secret that opens nothing else.

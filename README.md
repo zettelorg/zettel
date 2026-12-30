@@ -92,7 +92,8 @@ in [docs/install.md](docs/install.md) first.
 - [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes.
 
-A server describes its API itself, at `/api/docs`.
+A server describes its API itself, at `/api/docs`: how to get a token and make the first call, every route, and examples that you can send
+from there. The same as a file for programs is at `/api/openapi.json`.
 
 ## Work on the code
 
