@@ -177,8 +177,9 @@ pub(super) async fn position_in(
 /// `"DESC"` is down) of those that `$which` keeps, below the page `$6` or, without one, at the top of the space `$5`.
 /// `$7` is a page that does not count.
 ///
-/// In two halves, of which one is always empty: so each can be read in the order of `pages_sibling_position_key`,
-/// which ends with the first row, however many pages there are.
+/// In two halves, of which one is always empty: so each can be read in the order of an index, which ends with the first
+/// row, however many pages there are. Below a page that is `pages_sibling_position_key`, and at the top of a space
+/// `pages_at_the_top`: that key has the pages at the top of all spaces mixed.
 macro_rules! nearest {
     ($which:literal, $direction:literal) => {
         concat!(

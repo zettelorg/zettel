@@ -11,6 +11,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
 use super::*;
+use crate::search::looked_at;
 use crate::tree::create::{Draft, insert};
 use crate::write::tests::{scope, world};
 use crate::{Db, Scope};
@@ -290,5 +291,51 @@ async fn the_two_pages_beside_it_give_the_same_position_as_all_of_them() -> Resu
         found > 80 && refused > 15 && renumbered > 1 && within_its_place > 5,
         "{tally:?} proves little"
     );
+    test_db.close().await
+}
+
+/// Whoever puts a page somewhere holds up all who write in the workspace, so it is not to take longer where there are
+/// many: below a page, or at the top of a space, whatever is at the top of the others.
+#[tokio::test]
+async fn the_ends_of_a_place_are_found_without_looking_at_the_rest() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    for parent in [None, Some(pages.child)] {
+        sqlx::query(
+            "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title)
+             SELECT $1, uuidv7(), $2, $3, 'z' || lpad(n::text, 8, '0') || '1', $4, 'One of many'
+               FROM generate_series(1, 2000) AS n",
+        )
+        .bind(world.a.id.0)
+        .bind(pages.team.id.0)
+        .bind(parent.map(|page: PageId| page.0))
+        .bind(pages.team.list.0)
+        .execute(&db.pool)
+        .await?;
+    }
+    let places = [
+        (pages.team.id, None),
+        (pages.team.id, Some(pages.child)),
+        (pages.closed.id, None),
+    ];
+    for (space, parent) in places {
+        for sql in [
+            concat!("EXPLAIN (ANALYZE, FORMAT JSON) ", nearest!("", "")),
+            concat!("EXPLAIN (ANALYZE, FORMAT JSON) ", nearest!("", "DESC")),
+        ] {
+            let plan = as_reader::<(serde_json::Value,)>(sql, &owner)
+                .bind(space.0)
+                .bind(parent.map(|page| page.0))
+                .bind(None::<uuid::Uuid>);
+            let (plan,) = plan.fetch_one(&db.pool).await?;
+            let work = looked_at(plan.pointer("/0/Plan").context("no plan")?);
+            // The page that was found, once for each step of the plan.
+            assert!(
+                (1.0..10.0).contains(&work),
+                "{work} in {space:?}, {parent:?}"
+            );
+        }
+    }
     test_db.close().await
 }
