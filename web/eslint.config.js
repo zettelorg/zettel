@@ -109,8 +109,9 @@ const noImportsOf = (...folders) => ({
  * @type {ImportBan}
  */
 const appInternals = {
-  regex: "^@/app(?!/(?:session|sidebar-slot|topbar-slot)$)",
-  message: "Of the app, a feature may import only session, sidebar-slot and topbar-slot.",
+  regex: "^@/app(?!/(?:session|sidebar-slot|topbar-slot|panel-slot)$)",
+  message:
+    "Of the app, a feature may import only session, sidebar-slot, topbar-slot and panel-slot.",
 };
 /**
  * The quick note is there at once, in a small window: the bundle check holds how little it loads,

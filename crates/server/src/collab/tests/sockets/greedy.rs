@@ -15,6 +15,7 @@ use super::{Rig, ms, patient};
 use crate::Memory;
 use crate::collab::Setup;
 use crate::collab::memory::{Owner, Payer, Purpose};
+use crate::collab::tests::store::{At, Door};
 
 const MIB: usize = 1 << 20;
 
@@ -53,8 +54,14 @@ async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     let _ana = large_page(&rig, 3).await?;
     let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
     let mut his = try_join_all(coming).await?;
-    // They all are at the point at which they wait for something, and the server would wait an hour for them.
-    tokio::time::sleep(ms(500)).await;
+    // Each of his tabs has claimed the memory for the whole page, and has it or is in line for it before anybody
+    // else. They do not read it, and the server would wait an hour for them.
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let unread = his.len() * 3 * MIB;
+    zettel_test_support::until("his tabs have the memory for the page", async || {
+        Ok(rooms.pools.moving.taken(Owner::All) >= unread)
+    })
+    .await?;
     let others = (10..15).map(|client| rig.open(rig.pages.root, &a.admin, client));
     let others = try_join_all(others).await?;
     assert_eq!(others[0].lines().len(), 3);
@@ -71,24 +78,36 @@ async fn an_account_reads_for_two_of_its_tabs_at_a_time() -> Result<()> {
     let rig = Rig::new().await?;
     let (page, a) = (rig.pages.root, &rig.world.a);
     let _open = rig.open(page, &a.owner, 100).await?;
-    rig.store.hold_reads(true);
+    rig.store.door(At::Reads, Door::Shut);
     let join = async |actor: &Actor, client: u32| {
         PageClient::join(rig.at(page), actor, Browser::new(client)?).await
     };
+    // A tab has a line only while it reads or waits for its turn: there is none before they come, and none when
+    // they are done.
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let his = rooms.budgets.catch_ups.line(a.member.id);
+    assert_eq!(his.others(), 0);
     let mut tabs = Vec::new();
     for client in 1..=8 {
         tabs.push(join(&a.member, client).await?);
     }
-    zettel_test_support::until("two of them read", async || Ok(rig.store.readers() >= 2)).await?;
-    tokio::time::sleep(ms(300)).await;
-    assert_eq!(rig.store.readers(), 2);
+    // So when there are as many as tabs, nobody else comes.
+    zettel_test_support::until("all of his tabs read, or wait for their turn", async || {
+        Ok(his.others() == tabs.len())
+    })
+    .await?;
+    assert_eq!(rig.store.there(At::Reads), 2);
     tabs.push(join(&a.admin, 9).await?);
     // Somebody else does not wait for them.
-    zettel_test_support::until("she reads as well", async || Ok(rig.store.readers() >= 3)).await?;
-    rig.store.hold_reads(false);
+    zettel_test_support::until("she reads as well", async || {
+        Ok(rig.store.there(At::Reads) >= 3)
+    })
+    .await?;
+    rig.store.door(At::Reads, Door::Open);
     for tab in &mut tabs {
         until_ready(tab).await?;
     }
+    zettel_test_support::until("nobody of his is in line", async || Ok(his.others() == 0)).await?;
     rig.stop().await
 }
 

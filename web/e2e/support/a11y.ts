@@ -24,6 +24,7 @@ import {
   workspaceId,
 } from "./app.ts";
 import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./axe.ts";
+import { answerIn, resolveThread, startThread } from "./comments.ts";
 import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace } from "./pages.ts";
 import { ana, type Made, type Screen, screens } from "./screens.ts";
 
@@ -76,6 +77,8 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   const old = await makePage(page, "Old plan", general);
   // What was put in the trash before the page it is in can only go somewhere else.
   const costs = await makePage(page, "Old costs", { in: "page", page_id: old });
+  // What was said about a page is still to be read when the page is in the trash.
+  await startThread(page, { ...path, page_id: old }, "Which plan was this?");
   for (const page_id of [costs, old]) {
     const trashed = await call(page, `POST ${W}/pages/{page_id}/trash`, {
       path: { ...path, page_id },
@@ -116,6 +119,10 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     path: { ...path, page_id: plan, tag_id },
   });
   expect(tagged.status).toBe(204);
+  // On the page that everybody looks at: a thread with an answer, and one that is resolved.
+  const onPlan = { ...path, page_id: plan };
+  await answerIn(page, onPlan, await startThread(page, onPlan, "Is that the 14th?"), "Yes.");
+  await resolveThread(page, onPlan, await startThread(page, onPlan, "The date is in."));
   await importInto(page, path, general, plan);
   // Last, because no program may put a page where a public link shows it.
   const shared = await publish(page, path, { plan, budget, hidden: mine });

@@ -33,9 +33,11 @@
 //! testcontainers' `watchdog`, which removes the container before exiting.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Context as _;
+
+use crate::until::{Seen, until_within};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner as _;
 use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt as _};
@@ -115,10 +117,20 @@ impl TestPostgres {
     ///
     /// Fails if Docker refuses to remove the container.
     pub async fn remove_after_exit_of(self, pid: u32) -> anyhow::Result<()> {
-        let started = Instant::now();
-        while is_alive(pid) && started.elapsed() < MAX_LIFETIME {
-            tokio::time::sleep(POLL_INTERVAL).await;
-        }
+        let gone = until_within(
+            "the process has ended",
+            MAX_LIFETIME,
+            POLL_INTERVAL,
+            async || {
+                Ok(if is_alive(pid) {
+                    Seen::NotYet("it runs".to_owned())
+                } else {
+                    Seen::Yes(())
+                })
+            },
+        );
+        // After that time the number is somebody else's, and the container goes all the same.
+        let _: Option<()> = gone.await.ok();
         self.remove().await
     }
 

@@ -6,6 +6,7 @@ import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
 import { ShellFrame } from "../landmark";
+import { type PanelPlace, PanelSlotPlace } from "../panel-slot";
 import { useMe } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
@@ -56,6 +57,28 @@ function useEditorAhead(): void {
 }
 
 /**
+ * The panel beside the screen, which is there while a screen asks for it (`PanelSlot`). What is
+ * drawn in it is the screen's. `room` is what the shell gets as its panel, or nothing.
+ */
+function usePanel() {
+  const [label, setLabel] = useState<string | null>(null);
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+  const show = useCallback((name: string) => {
+    setLabel(name);
+    return () => setLabel(null);
+  }, []);
+  const place = useMemo<PanelPlace>(() => ({ target, show }), [target, show]);
+  const room =
+    label === null
+      ? {}
+      : {
+          panelLabel: label,
+          panel: <div ref={setTarget} className="flex min-h-0 flex-1 flex-col" />,
+        };
+  return { place, room };
+}
+
+/**
  * The frame around every screen of someone who is signed in: sidebar, top bar, and the main area
  * that the screen is drawn in, "not found" and a failed screen included. The sidebar is that of
  * the workspace in the address. The pages of the account and the server are in no workspace, and
@@ -77,6 +100,7 @@ export function Shell() {
   // dialog and what was typed into it stay.
   const [creating, setCreating] = useState(false);
   const newWorkspace = useCallback(() => setCreating(true), []);
+  const panel = usePanel();
   usePageIntent();
   useEditorAhead();
   usePlaceKept();
@@ -85,51 +109,54 @@ export function Shell() {
     <ShellFrame value={true}>
       <SidebarSlotTargets value={targets}>
         <TopbarSlotTarget value={topbar}>
-          <AppShell
-            sidebarLabel="Workspace"
-            sidebarStorageKey="sidebar"
-            sidebarOpen={drawer}
-            onSidebarOpenChange={setDrawer}
-            sidebar={
-              <>
-                <HistoryButtons place="sidebar" />
-                {workspace === undefined ? (
-                  <NoWorkspaceSidebar />
-                ) : (
-                  <WorkspaceSidebar
-                    workspace={workspace}
-                    actionsPlace={setActions}
-                    treePlace={setTree}
-                    onNewWorkspace={newWorkspace}
+          <PanelSlotPlace value={panel.place}>
+            <AppShell
+              {...panel.room}
+              sidebarLabel="Workspace"
+              sidebarStorageKey="sidebar"
+              sidebarOpen={drawer}
+              onSidebarOpenChange={setDrawer}
+              sidebar={
+                <>
+                  <HistoryButtons place="sidebar" />
+                  {workspace === undefined ? (
+                    <NoWorkspaceSidebar />
+                  ) : (
+                    <WorkspaceSidebar
+                      workspace={workspace}
+                      actionsPlace={setActions}
+                      treePlace={setTree}
+                      onNewWorkspace={newWorkspace}
+                    />
+                  )}
+                </>
+              }
+              topBar={
+                <>
+                  <HistoryButtons place="top bar" />
+                  <div
+                    ref={setTopbar}
+                    className="peer flex min-w-0 flex-1 items-center gap-1.5 empty:hidden"
                   />
-                )}
-              </>
-            }
-            topBar={
-              <>
-                <HistoryButtons place="top bar" />
-                <div
-                  ref={setTopbar}
-                  className="peer flex min-w-0 flex-1 items-center gap-1.5 empty:hidden"
-                />
-                {/* Where the sidebar is a drawer, nothing else says which workspace this is. */}
-                <p className="hidden min-w-0 flex-1 truncate px-1 text-sm font-medium peer-empty:block shell:peer-empty:hidden">
-                  {open?.name}
-                </p>
-                <AccountMenu />
-              </>
-            }
-          >
-            {/* Above the screen, inside what scrolls: it stays in view and covers nothing. */}
-            <BodyNotices />
-            <Outlet />
-          </AppShell>
-          {open === undefined && <AwayFinder workspace={home} />}
-          {creating && (
-            <Suspense>
-              <NewWorkspaceDialog onClose={() => setCreating(false)} />
-            </Suspense>
-          )}
+                  {/* Where the sidebar is a drawer, nothing else says which workspace this is. */}
+                  <p className="hidden min-w-0 flex-1 truncate px-1 text-sm font-medium peer-empty:block shell:peer-empty:hidden">
+                    {open?.name}
+                  </p>
+                  <AccountMenu />
+                </>
+              }
+            >
+              {/* Above the screen, inside what scrolls: it stays in view and covers nothing. */}
+              <BodyNotices />
+              <Outlet />
+            </AppShell>
+            {open === undefined && <AwayFinder workspace={home} />}
+            {creating && (
+              <Suspense>
+                <NewWorkspaceDialog onClose={() => setCreating(false)} />
+              </Suspense>
+            )}
+          </PanelSlotPlace>
         </TopbarSlotTarget>
       </SidebarSlotTargets>
     </ShellFrame>

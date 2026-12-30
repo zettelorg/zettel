@@ -372,7 +372,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 
 - **Layers:** `lib` ← `ui`, `api` ← `editor` ← `features` ← `app` (eslint). Import through `@/`, inside a feature
   through `./`, and another feature only as `@/features/<name>`. Of the app, a feature may import only
-  `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
+  `session`, `sidebar-slot`, `topbar-slot` and `panel-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
 - **What people write never runs in the app.** HTML goes to `ui/shown/html/frame.ts`, which hands it to
   the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`, and is made in a worker

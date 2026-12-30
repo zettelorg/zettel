@@ -1,0 +1,67 @@
+import "./comments.css";
+
+import { useEffect, useMemo } from "react";
+
+import { PanelSlot } from "@/app/panel-slot";
+import { useMe } from "@/app/session";
+import { loadCommentField } from "@/editor";
+import { atLeastLevel } from "@/features/sharing";
+import { VisuallyHidden } from "@/ui";
+
+import { DeskOf, useDeskOf } from "./desk";
+import { type PageCommentsProps, useWhere } from "./entry";
+import { useNews, useSaid } from "./news";
+import { OnPage } from "./on-page";
+import { Panel } from "./panel";
+import type { Who } from "./reader";
+
+export interface CommentsRootProps extends PageCommentsProps {
+  /** The line under the title was pressed before this code was there. */
+  writesAtOnce: boolean;
+}
+
+/**
+ * The comments of a page, once they are needed: the threads under its title, the panel with all of
+ * them, every change to them, and the one region that tells a screen reader what happened.
+ */
+export function CommentsRoot({
+  node,
+  pages,
+  trashed,
+  panel,
+  onPanelChange,
+  writesAtOnce,
+}: CommentsRootProps) {
+  const me = useMe();
+  const where = useWhere(node.id);
+  const [said, announce] = useSaid();
+  const desk = useDeskOf(where, announce);
+  useNews(where, me.user_id, announce);
+  const who = useMemo<Who>(
+    () => ({
+      writes: !trashed && atLeastLevel(node.level, "comment"),
+      rules: !trashed && atLeastLevel(node.level, "full"),
+      me: { id: me.user_id, name: me.display_name },
+      pages,
+    }),
+    [trashed, node.level, me.user_id, me.display_name, pages],
+  );
+  // Whoever may answer has the field before the first key, not after it.
+  useEffect(() => {
+    if (who.writes) loadCommentField();
+  }, [who.writes]);
+  return (
+    <DeskOf value={desk}>
+      {/* There from the start, so that what is put into it later is read out. */}
+      <VisuallyHidden>
+        <span role="status">{said}</span>
+      </VisuallyHidden>
+      <OnPage who={who} frozen={trashed} writesAtOnce={writesAtOnce} />
+      {panel && (
+        <PanelSlot label="Comments">
+          <Panel who={who} frozen={trashed} onClose={() => onPanelChange(false)} />
+        </PanelSlot>
+      )}
+    </DeskOf>
+  );
+}

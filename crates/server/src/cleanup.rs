@@ -58,7 +58,10 @@ mod tests {
             let left = "SELECT id::text FROM workspaces WHERE deleted_at IS NOT NULL";
             test_db.texts(left, &[]).await
         };
-        tokio::time::sleep(pause / 2).await;
+        zettel_test_support::until("the removal was tried", async || {
+            Ok(tree.stopped().await? >= 1)
+        })
+        .await?;
         assert_eq!(left().await?.len(), 1);
         tree.go_on_removing().await?;
         zettel_test_support::until("the workspace is gone", async || {

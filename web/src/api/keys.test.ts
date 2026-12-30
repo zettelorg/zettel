@@ -11,7 +11,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   const i = testId("ImportId", 5);
   const { workspace, spaceAccess, spaceAudience, ...inWorkspaces } = keys;
   const { page, access, pageInvites, pageFiles, backlinks, recovery, ...withLinks } = inWorkspaces;
-  const { publicLink, linkPreviews, ...ofPages } = withLinks;
+  const { publicLink, linkPreviews, threads, ...ofPages } = withLinks;
   const { pageText, versions, versionChanges, ...rest } = ofPages;
   const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminAssistant, ...forAll } = rest;
   const { session, info, devices, invitePreview, ...others } = forAll;
@@ -25,6 +25,7 @@ it("puts every key of a workspace below that workspace's own", () => {
     ...[page, access, pageInvites, pageFiles, backlinks, recovery, pageTags, publicLink].map(
       (key) => key(w, p),
     ),
+    threads(w, p),
     linkPreviews(w, p),
     ...[pageText, versions, pageProperties, database, rows].map((key) => key(w, p)),
     versionChanges(w, p, testId("VersionId", 6), "before"),

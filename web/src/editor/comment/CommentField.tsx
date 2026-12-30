@@ -1,0 +1,138 @@
+import "./field.css";
+
+import type { Editor } from "@tiptap/core";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { limits } from "@/api/limits";
+import type { Inline, UserId } from "@/api/types";
+import { Button } from "@/ui";
+
+import type { PageDirectory } from "../ui/pages/directory";
+import { useEditorValue } from "../ui/useEditorValue";
+import { measureOf, openField, send } from "./field";
+
+export interface CommentFieldProps {
+  /**
+   * Where the words are kept until the server has them: one name for each place that a comment
+   * is written at. Whoever sends them forgets them with `dropCommentDraft` once they are stored.
+   */
+  place: string;
+  /** The name of the field for a screen reader, and what it says while it is empty. */
+  label: string;
+  /** What the button that sends says: "Comment", "Answer", "Save". */
+  action: string;
+  /** The comment that is being changed. A new one begins with nothing. */
+  initial?: readonly Inline[] | undefined;
+  /** The pages that "[[" and "@" offer; `null` where none are known. */
+  pages: PageDirectory | null;
+  /** What a person who is mentioned is called for this reader. */
+  people: (id: UserId) => string | null;
+  /** Whether the caret is in it as soon as it is there: for a field that a person has just asked for. */
+  focused: boolean;
+  /** Why what was sent last was not taken, under the field. */
+  problem: string | null;
+  /** Enter or the button, with the comment as the server takes it. */
+  onSend: (said: Inline[]) => void;
+  /** Escape or "Cancel". The words stay kept for the place. */
+  onClose: () => void;
+}
+
+const whole = new Intl.NumberFormat();
+
+/** From so many letters on, the field says how many are left. */
+const NEAR = limits.comment_chars - Math.floor(limits.comment_chars / 10);
+
+interface FootProps {
+  editor: Editor;
+  action: string;
+  onSend: (said: Inline[]) => void;
+  onClose: () => void;
+}
+
+/** Under the text: how much room is left when it gets short, and the two buttons. */
+function Foot({ editor, action, onSend, onClose }: FootProps) {
+  const { letters, fits } = useEditorValue(editor, measureOf);
+  const left = limits.comment_chars - letters;
+  return (
+    <div className="cmf-foot">
+      {letters >= NEAR && left >= 0 && <span className="cmf-count">{whole.format(left)} left</span>}
+      {left < 0 && (
+        <span role="status" className="cmf-count" data-over="">
+          {whole.format(-left)} too many: a comment has at most {whole.format(limits.comment_chars)}{" "}
+          characters
+        </span>
+      )}
+      <Button size="sm" variant="ghost" onClick={onClose}>
+        Cancel
+      </Button>
+      <Button size="sm" variant="primary" disabled={!fits} onClick={() => send(editor, onSend)}>
+        {action}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * A field to write a comment in: the marks of a page's text by their keys, links to pages by "[["
+ * and "@", an address that becomes a link. Enter sends, Shift Enter ends a line, Escape closes.
+ * What is typed is kept for `place` with every letter, so closing it, or the page, loses nothing.
+ *
+ * It sends and forgets nothing itself: whoever shows it takes the comment, shows what becomes of
+ * it, and opens the field anew with the same `place` if the server refused, where the words are
+ * then. A field that is to begin anew gets another `key`.
+ */
+export function CommentField({
+  place,
+  label,
+  action,
+  initial,
+  pages,
+  people,
+  focused,
+  problem,
+  onSend,
+  onClose,
+}: CommentFieldProps) {
+  const [editor, setEditor] = useState<Editor | null>(null);
+  // What the field calls is what its owner gave last, also for a key that was pressed since.
+  const latest = useRef({ onSend, onClose, people });
+  useEffect(() => {
+    latest.current = { onSend, onClose, people };
+  });
+  // What it begins with is read once, when it opens: its owner gives the same comment each time.
+  const first = useRef({ initial: initial ?? [], focused });
+  const mount = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element === null) return undefined;
+      const made = openField(element, {
+        place,
+        label,
+        initial: first.current.initial,
+        pages,
+        people: (id) => latest.current.people(id),
+        send: (said) => latest.current.onSend(said),
+        close: () => latest.current.onClose(),
+      });
+      if (first.current.focused) made.commands.focus("end");
+      setEditor(made);
+      return () => {
+        setEditor(null);
+        made.destroy();
+      };
+    },
+    [place, label, pages],
+  );
+  return (
+    <div className="cmf">
+      <div ref={mount} className="cmf-text" />
+      {editor !== null && (
+        <Foot editor={editor} action={action} onSend={onSend} onClose={onClose} />
+      )}
+      {problem !== null && (
+        <p role="alert" className="cmf-problem">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}

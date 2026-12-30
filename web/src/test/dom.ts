@@ -121,6 +121,9 @@ function scrollTo(this: Element, options: ScrollToOptions): void {
   this.dispatchEvent(new Event("scroll"));
 }
 
+/** jsdom lays nothing out. Whatever asks where the caret is gets the corner of the window. */
+const nowhere = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0 };
+
 export function installDom(): void {
   const define = (target: object, name: string, value: unknown) => {
     Object.defineProperty(target, name, { configurable: true, writable: true, value });
@@ -134,4 +137,7 @@ export function installDom(): void {
   define(Element.prototype, "setPointerCapture", () => undefined);
   define(Element.prototype, "releasePointerCapture", () => undefined);
   define(Element.prototype, "hasPointerCapture", () => false);
+  // A field of text asks where its caret is whenever something is typed into it.
+  define(Range.prototype, "getClientRects", () => [nowhere]);
+  define(Range.prototype, "getBoundingClientRect", () => nowhere);
 }

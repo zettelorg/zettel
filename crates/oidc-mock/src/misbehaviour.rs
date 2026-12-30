@@ -65,4 +65,7 @@ pub enum Trouble {
     Hangs,
     /// Answers properly, this many seconds late.
     Late(u64),
+    /// Answers properly, once [`crate::MockProvider::let_go`] lets it: a door that the test holds shut. The request is
+    /// counted when it comes, so a test sees that it waits there.
+    Held,
 }
