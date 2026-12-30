@@ -31,13 +31,14 @@ pub(crate) use invite_rights::{can_be_accepted, prune_invites_below, prune_page_
 pub use level::ReadableLists;
 pub(crate) use level::{
     account, as_assistant_of, as_person, as_reader, for_assistant, goes_everywhere, has_level,
-    highest_level, list_of, lists_around, named, names_people, readable_cte, readable_level,
-    readable_of,
+    highest_level, list_of, lists_around, lists_on_the_way, named, names_people, readable_cte,
+    readable_level, readable_of,
 };
 pub use lists::PageList;
 pub(crate) use lists::{list_in, stored_list};
 pub(crate) use orphans::{held, stamp};
 pub(crate) use readers::readers_of;
+pub(crate) use space_order::in_order_of_spaces;
 pub(crate) use spaces::space_of;
 pub use visits::{Standing, Visit};
 pub(crate) use who_reads::WhoReads;

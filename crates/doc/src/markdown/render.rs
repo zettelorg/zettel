@@ -26,6 +26,8 @@ pub struct Rendered {
     pub lost: Losses,
     /// Of the names in it. Whoever writes the page back as a whole has to have read today's.
     pub names: NamesFingerprint,
+    /// Where its blocks begin, in bytes and from top to bottom. Each is the beginning of a line.
+    pub(super) starts: Vec<usize>,
 }
 
 /// Why there is no Markdown.
@@ -64,6 +66,7 @@ pub fn render_at(
     let blocks = canonical(blocks);
     let mut writer = Writer {
         out: String::new(),
+        starts: Vec::new(),
         prefix: String::new(),
         hosts: Vec::new(),
         numbers: ListNumbers::default(),
@@ -86,6 +89,7 @@ pub fn render_at(
         markdown: writer.out,
         lost: writer.lost,
         names: names.fingerprint(&blocks),
+        starts: writer.starts,
     })
 }
 
@@ -131,6 +135,8 @@ impl Shape {
 struct Writer<'a> {
     /// Its last line has no line end yet.
     out: String,
+    /// See [`Rendered::starts`].
+    starts: Vec<usize>,
     /// What every line inside the open blocks starts with.
     prefix: String,
     hosts: Vec<Host>,
@@ -264,6 +270,7 @@ impl Writer<'_> {
             }
             self.out.push('\n');
         }
+        self.starts.push(self.out.len());
         self.out.push_str(&self.prefix);
         self.after_item = false;
     }

@@ -50,8 +50,9 @@ pub(crate) use highest_level;
 /// ids of lists, with values of the statement. Whether somebody can read a list rests on that list and those that it
 /// inherits from, so nothing else is looked at, however many lists the workspace has. `readable` has rows for these and no
 /// others. **To the statement, a list that `$lists` leaves out is one that nobody can read.** So name every list that it
-/// asks about: for what a page shows of its place that is [`lists_around`]. `tests/db/access/among.rs` compares the
-/// two forms.
+/// asks about: for what a page shows of its place that is [`lists_around`], and for the way to it [`lists_on_the_way`].
+/// `tests/db/plans` asks each statement again with every list of the workspace among them, and the rows have to be the
+/// same. `tests/db/access/among.rs` compares the two forms for random people.
 macro_rules! readable_cte {
     () => {
         $crate::access::readable_of!("", "access_lists", "")
@@ -110,6 +111,30 @@ macro_rules! lists_around {
     };
 }
 pub(crate) use lists_around;
+
+/// The lists that decide what the reader of the page `$page` may know of the whole way to it, for
+/// `readable_cte!(among …)`: its own, those of all pages above it, and that of its space.
+macro_rules! lists_on_the_way {
+    ($page:literal) => {
+        concat!(
+            "WITH RECURSIVE way AS (
+              SELECT p.parent_id, p.access_list_id FROM pages p WHERE p.workspace_id = $1 AND p.id = ",
+            $page,
+            "
+              UNION ALL
+              SELECT up.parent_id, up.access_list_id
+                FROM way JOIN pages up ON up.workspace_id = $1 AND up.id = way.parent_id
+            )
+            SELECT access_list_id FROM way
+            UNION ALL
+            SELECT top.id FROM pages p
+              JOIN access_lists top ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL
+             WHERE p.workspace_id = $1 AND p.id = ",
+            $page
+        )
+    };
+}
+pub(crate) use lists_on_the_way;
 
 /// The rule of [`readable_cte`], which is the only one to use it, about the lists that are in `$lists`. `$before` makes
 /// that, unless it is the table, and `$on_these` is what says of a grant `g` that it is on one of them.

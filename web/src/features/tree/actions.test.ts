@@ -6,6 +6,7 @@ import { AnswerLost } from "@/api/outcome";
 import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { whereIs } from "@/test/pages";
 
 import { treeActions, type MoveQuestion, type TreeActions } from "./actions";
 import { TreeStore } from "./store";
@@ -23,6 +24,7 @@ function aPage(node: PageNode): Page {
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),
+    ...whereIs(node),
   };
 }
 
@@ -76,10 +78,9 @@ describe("create", () => {
     expect(titles(1)).toEqual(["", "Page 4"]);
     expect([...store.view().pending.values()]).toEqual(["create"]);
     expect(api.calls(`POST ${P}`)[0]?.body).toEqual({
-      parent: below(1),
-      order: { to: "first" },
+      parent_page_id: page(1),
+      position: "first",
       title: "",
-      icon: null,
     });
     expect(opened).not.toHaveBeenCalled();
 
@@ -197,7 +198,7 @@ describe("move", () => {
     expect(store.view().pending.get(page(3))).toBe("move");
     expect(api.calls(`POST ${P}/{page_id}/move`)[0]).toMatchObject({
       path: { page_id: page(3) },
-      body: { parent: below(1), order: move.order, access_change: "ask" },
+      body: { after_page_id: page(4), access_change: "ask" },
     });
 
     reply.release(aPage(aChild(3, 1, { position: aChild(5, 1).position })));
@@ -237,6 +238,23 @@ describe("move", () => {
       body: { access_change: "accept" },
     });
     expect(titles(1)).toEqual(["Page 4", "Page 3"]);
+  });
+
+  it("moves the page nowhere if the one beside it has gone somewhere else before the yes", async () => {
+    const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("access_would_change") });
+    await expect(actions.move.mutateAsync(move)).rejects.toThrow();
+    const [question] = ask.mock.calls[0] ?? [];
+    if (question === undefined) throw new Error("nobody was asked");
+    api.mock({ [`POST ${P}/{page_id}/move`]: () => apiFailure("bad_request") });
+    await expect(actions.accept(question)).rejects.toThrow();
+    // The yes was for this parent, and the server is told so.
+    expect(api.calls(`POST ${P}/{page_id}/move`)[1]?.body).toEqual({
+      parent_page_id: page(1),
+      after_page_id: page(4),
+      access_change: "accept",
+    });
+    expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
+    expect(refused).toHaveBeenCalledOnce();
   });
 
   it("asks before a move puts the page where a public link shows it, and moves nothing until then", async () => {

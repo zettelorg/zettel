@@ -6,8 +6,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MovePage, MovedPage, PageId, PageOrder, RestorePage, RestorePlace,
-    TrashCursor, TrashPages, TrashPart, TrashedPage,
+    AccessLevel, ApiErrorCode, MovedPage, PageId, PageRestore, RestorePlace, TrashCursor,
+    TrashPages, TrashPart, TrashedPage,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
@@ -25,7 +25,7 @@ impl Refusal {
     /// For a page that cannot go back to where it was. It says no more than the list of the trash.
     pub(crate) const PARENT_TRASHED: Self = Self::new(
         ApiErrorCode::ParentTrashed,
-        "this page was in one that is in the trash: choose another place",
+        "this page was in one that is in the trash: choose another place, for example with `parent_page_id`",
     );
 
     /// For a program that may only go into one space, without its restricted pages.
@@ -289,7 +289,7 @@ impl Db {
     }
 
     /// Takes a page out of the trash, with what went there together with it: back to where it was, or to
-    /// the end of another place. That is a move, with all that a move asks of the caller. Otherwise
+    /// another place. That is a move, with all that a move asks of the caller. Otherwise
     /// somebody who may only edit a page could put it in the trash and take it out in a place of their own.
     ///
     /// # Errors
@@ -302,7 +302,7 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        to: &RestorePage,
+        to: &PageRestore,
     ) -> Result<MovedPage, DbError> {
         retry(|| self.restore_page_once(scope, page, to)).await
     }
@@ -311,12 +311,12 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        to: &RestorePage,
+        to: &PageRestore,
     ) -> Result<MovedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
         let trashed = tx.page_in_trash(page, AccessLevel::Edit).await?;
         let readers = match *to {
-            RestorePage::Original => {
+            PageRestore::Original => {
                 if !trashed.can_go_back(&mut tx).await? {
                     return Err(Refusal::PARENT_TRASHED.into());
                 }
@@ -326,16 +326,8 @@ impl Db {
                 tx.agree_to_publish(page, before, AccessLevel::Full).await?;
                 None
             }
-            RestorePage::Into {
-                parent,
-                access_change,
-            } => {
+            PageRestore::Into(to) => {
                 let live = trashed.restore(&mut tx).await?;
-                let to = MovePage {
-                    parent,
-                    order: PageOrder::Last,
-                    access_change,
-                };
                 relocate(&mut tx, live, &to, Publicity::NotPublic).await?
             }
         };

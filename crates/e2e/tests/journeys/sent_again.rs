@@ -15,7 +15,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::shell::{Ran, Shell};
 
 use crate::command_line::{page_in, sign_in_at};
-use crate::desk::{Desk, Way, with_a_yes};
+use crate::desk::{Desk, Way};
 
 fn is_change(asked: &Asked) -> bool {
     asked.line.starts_with("POST ")
@@ -28,8 +28,7 @@ async fn write(
     title: &str,
     key: ChangeKey,
 ) -> Result<Page, CallError> {
-    let page = json!({ "parent": stage.pages.team.top(), "order": { "to": "last" }, "title": title,
-                       "icon": null });
+    let page = json!({ "space_id": stage.pages.team.id, "title": title });
     member
         .call("create_page", &[])
         .body(&page)
@@ -275,12 +274,10 @@ async fn an_assistant_behind_ztl_makes_a_page_once_wherever_the_connection_break
     let desk = Desk::new(Way::ThroughZtl(Speaks::Older), &tap.url(), &secret).await?;
     for moment in Moment::ALL {
         let title = format!("Assistant {moment:?}");
-        let page =
-            json!({ "parent": stage.pages.team.top(), "order": { "to": "last" }, "title": title });
-        let order = with_a_yes(&desk, "create_page", page).await?;
+        let page = json!({ "space_id": stage.pages.team.id, "title": title });
         tap.seen()?;
         tap.cut(moment, |asked| asked.body.contains("tools/call"));
-        let told = desk.call("create_page", order).await?;
+        let told = desk.call("create_page", page).await?;
         assert!(matches!(told, Heard::Done(_)), "{moment:?}: {told:?}");
         // It hears which page it is, whether this has made it or the one before.
         let there = only(&stage, &title).await?;

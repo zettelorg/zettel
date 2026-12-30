@@ -2,7 +2,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use zettel_api::{NewPage, PageId, PageOrder, PageTitle};
+use zettel_api::{NewPlace, PageDraft, PageId, PageTitle};
 use zettel_db::Db;
 use zettel_test_support::until_equal;
 
@@ -16,9 +16,8 @@ async fn waiting(own: Duration) -> Result<Stage> {
 }
 
 async fn make(db: &Db, who: &Scope, stage: &Stage, title: &str) -> Result<PageId> {
-    let new = NewPage {
-        parent: stage.pages.team.top(),
-        order: PageOrder::Last,
+    let new = PageDraft {
+        place: NewPlace::last_in(stage.pages.team.top()),
         title: PageTitle::try_from(title.to_owned())?,
         icon: None,
         markdown: None,

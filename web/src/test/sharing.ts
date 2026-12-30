@@ -2,6 +2,7 @@ import { parseText } from "../api/boundary";
 import type { Group, Member, Page, PublicLink, Space, WorkspaceRole } from "../api/types";
 import type { MockHandlers } from "./api-mock";
 import { daysFromNow, testId, testTime } from "./ids";
+import { whereIs } from "./pages";
 
 const W = "/api/workspaces/{workspace_id}";
 
@@ -96,6 +97,7 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
     state: { state: "live" },
     created_by: { user_id: ana, display_name: "Ana" },
     created_at: testTime("2026-12-01T10:00:00Z"),
+    ...whereIs({ id: changes.id ?? page_id }),
   };
 }
 

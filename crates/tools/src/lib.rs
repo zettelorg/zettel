@@ -10,12 +10,12 @@
 //!
 //! What it adds is for the case that the caller is a model:
 //!
-//! - agreeing that other people can read a page is a tool of its own (`consent.rs`),
 //! - a change that the server could not make for a moment, or cannot say of whether it was made, is sent again and
 //!   made once (`repeat.rs`),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
 //! - characters that show nothing are shown (`text.rs`),
-//! - a file is written as base64, and a search says less about each page (`file.rs`, `hits.rs`).
+//! - a file is written as base64, a long page is read in parts, a search says less about each page, and the tree is one
+//!   text (`file.rs`, `page.rs`, `hits.rs`, `tree.rs`).
 //!
 //! An answer can have many megabytes. It is passed on as the bytes that the route has sent ([`Reply`]), and
 //! nothing is made of them but the piece that goes out next (`written.rs`).
@@ -26,12 +26,12 @@ mod api;
 mod brief;
 mod caller;
 mod check;
-mod consent;
 mod excerpt;
 mod failure;
 mod file;
 mod hits;
 mod input;
+mod page;
 mod repeat;
 mod reply;
 #[cfg(test)]
@@ -39,6 +39,7 @@ mod testing;
 mod text;
 mod tool_call;
 mod tools;
+mod tree;
 mod written;
 
 pub use api::Api;

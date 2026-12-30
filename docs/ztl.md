@@ -106,20 +106,21 @@ What stands in `<…>` is an id. The help of each command says which other one l
 ```sh
 # 1. What is there
 ztl spaces list
+ztl pages tree --space-id <SPACE>
 ztl pages list-tree --all
 
-# 2. A new page at the end of a space, without an icon
-ztl pages create --title "Soup" --no-icon --order.to last --parent.in space --parent.space-id <SPACE>
+# 2. A new page at the end of a space
+ztl pages create --title "Soup" --space-id <SPACE>
 
 # 3. Another title
 ztl pages change <PAGE> --edit set_title --title "Tomato soup"
 
-# 4. Below another page. It refuses if other people could then read it.
-ztl pages move <PAGE> --parent.in page --parent.page-id <PAGE> --order.to first --access-change ask
+# 4. Below another page. You are asked if other people could then read it.
+ztl pages move <PAGE> --parent-page-id <PAGE> --position first
 
 # 5. Into the trash, and back to where it was
 ztl pages trash <PAGE>
-ztl pages restore <PAGE> --to original
+ztl pages restore <PAGE>
 
 # 6. Who can open it, and one more person who may read it
 ztl sharing page-access <PAGE>
@@ -142,11 +143,15 @@ ztl raw GET /api/info
 
 `ztl --help` lists all groups of commands, `ztl pages --help` those about pages, and `ztl pages create --help` says everything about one.
 
-**`ztl` never fills anything in.** If a value is missing, it says how to give it, and sends nothing. A page without an icon needs `--no-icon`, so
-that nobody forgets one by accident.
+**`ztl` never fills anything in.** If a value is missing that the server needs, it says how to give it, and sends nothing. The help of each
+command says what happens if you leave out one of the others.
+
+**Use the `ztl` of your server's version.** Another one may not know what the server takes. It says so if the server refuses something and is
+not the same version.
 
 **It asks before what cannot be taken back**: deleting for good, and everything that changes who can see or do something. The question shows
-what you are about to agree to.
+what you are about to agree to. `ztl pages move` and `ztl pages restore` ask only if other people could see the page afterwards.
+`--access-change accept` says beforehand that they may, and with `--access-change ask` nothing is moved then, without a question.
 
 **Passwords and tokens are never arguments**, because everybody on the computer can read those. `ztl` asks for them without showing them, or takes
 them from a file, `--password-file <FILE>`, where `-` is standard input.
@@ -175,7 +180,7 @@ ztl members list -o json | jq -r '.[].display_name'
 - **`-o json`** (or `ZTL_OUTPUT=json`) prints what the server sent, one document on one line. Use it: the text for people may change with any
   release. Control characters in names are written as `\uXXXX`, which every JSON reader turns back.
 - **Results go to standard output,** everything else to standard error.
-- **Nobody is there to answer questions,** so a command that would ask needs `--yes`. Without it nothing is sent.
+- **Nobody is there to answer questions,** so a command that would ask needs `--yes`. Without it nothing is changed.
 - **Long lists come in parts.** `--all` follows them to the end, with one JSON document per part.
 - **`--body <FILE>`** takes the whole body as JSON instead of its flags, and `-` takes it from standard input.
 - **Make a token for each script,** with the least scope that is enough. Then you can revoke one without stopping the others.

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewPage,
-    PageOrder, ParentRef, PublicAbove, PublicLinkEnding, PublicLinkPage, PublicLinkSettings,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, NewPlace, PageDraft,
+    PageMove, ParentRef, PublicAbove, PublicLinkEnding, PublicLinkPage, PublicLinkSettings,
     PublicLinksSwitch, PublicReach, SetGrant,
 };
 use zettel_db::{Db, Scope};
@@ -173,10 +173,9 @@ async fn only_full_access_makes_changes_and_ends_a_link() -> Result<()> {
     test_db.close().await
 }
 
-fn into(space: ParentRef) -> MovePage {
-    MovePage {
-        parent: space,
-        order: PageOrder::Last,
+fn into(space: ParentRef) -> PageMove {
+    PageMove {
+        place: NewPlace::last_in(space),
         access_change: AccessChangeConsent::Accept,
     }
 }
@@ -206,9 +205,8 @@ async fn a_page_keeps_its_link_wherever_it_goes() -> Result<()> {
         .await?;
     assert_eq!(titles_below(&db, &address).await?, ["Notes for Gus"]);
     let page_id = pages.root;
-    let new = NewPage {
-        parent: ParentRef::Page { page_id },
-        order: PageOrder::Last,
+    let new = PageDraft {
+        place: NewPlace::last_in(ParentRef::Page { page_id }),
         title: "New".to_owned().try_into()?,
         icon: None,
         markdown: None,

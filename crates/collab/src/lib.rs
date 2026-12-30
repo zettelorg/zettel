@@ -83,8 +83,8 @@ pub use policy::Policy;
 pub use position::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 pub use room::{
     Allowance, EditRefused, Entering, FreshDocumentError, Have, Input, OpenBody, Output, Plan,
-    ReloadReason, Reserve, Room, Settings, SettleNews, SettleWish, SettledSoFar, SnapshotNews,
-    StartOverReason, StartOverResult, fresh_document,
+    QuoteRefused, ReloadReason, Reserve, Room, Settings, SettleNews, SettleWish, SettledSoFar,
+    SnapshotNews, StartOverReason, StartOverResult, fresh_document,
 };
 pub use slot::SaveSlot;
 pub use update::{Difference, OriginalUpdate, StateVector, StoredUpdate};

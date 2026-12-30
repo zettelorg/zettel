@@ -1,18 +1,15 @@
 //! Changing a page through its Markdown.
 
-use std::ops::Range;
+use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow};
 
-use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow, TextExchange};
-
+use super::exchange::{Exchange, Exchanged, exchange};
 use super::merge::{Kept, merge};
 use super::pairs::{Origin, origins};
 use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
 use super::render::{RenderError, can_have_children, render};
 use super::{Losses, Names};
 use crate::blocks::{ListNumbers, canonical};
-
-/// The most pieces that are exchanged at once. Each is looked for in the whole page.
-const MAX_PIECES: usize = 50;
+use crate::words::{NotOne, Written};
 
 /// What to do with the Markdown of a page.
 #[derive(Debug, Clone, Copy)]
@@ -20,7 +17,7 @@ pub enum Rewrite<'a> {
     /// This is all of the new one.
     Whole(&'a str),
     /// These pieces of it are exchanged, all at once.
-    Pieces(&'a [TextExchange]),
+    Pieces(&'a [Exchange]),
 }
 
 /// A page after its Markdown was changed.
@@ -32,13 +29,37 @@ pub struct Rewritten {
     /// What the new Markdown says and a page has no place for, and what the blocks that were changed
     /// or removed had that Markdown cannot say.
     pub lost: Losses,
+    /// What became of each piece, in the order in which they were given. A whole text has none.
+    pub exchanged: Vec<Exchanged>,
 }
 
 /// Why a page was not changed. Pieces count from 1.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RewriteError {
-    #[error("piece {piece} occurs {found} times in the page, it has to occur exactly once")]
-    NotOnce { piece: usize, found: usize },
+    #[error("piece {piece} {why}")]
+    NotOne { piece: usize, why: NotOne },
+    /// The page has one place that is like the piece. But read as Markdown, the piece means something else there,
+    /// so it is quoted. Sent back with the same new text, that changes just this place.
+    #[error(
+        "piece {piece} is not in the page as it is written. There is something like it, which does not mean the \
+         same, so nothing was changed. {written}"
+    )]
+    Unlike { piece: usize, written: Written },
+    /// The page has one place that is like the words of the piece, with other white space around it. Nobody can say
+    /// how much of that is meant, or how the new text would go with it.
+    #[error(
+        "piece {piece} is in the page, but not with the white space that it begins or ends with, so nothing was \
+         changed. Leave the white space at both ends out of `old`, and out of `new` as well"
+    )]
+    OtherEnds { piece: usize },
+    /// It begins or ends inside of a character that the page writes with several.
+    #[error(
+        "piece {piece} begins or ends inside of `{sign}`, with which the page writes one character, so nothing was \
+         changed. If this character is meant, name all of `{sign}`, and write `new` for all of it"
+    )]
+    Cut { piece: usize, sign: String },
+    #[error("the pieces are in {found} places of the page, {max} can be changed at once")]
+    TooManyPlaces { found: usize, max: usize },
     #[error("{found} pieces are too many, {max} are allowed")]
     TooManyPieces { found: usize, max: usize },
     #[error("pieces {piece} and {other} overlap")]
@@ -72,12 +93,18 @@ pub enum RewriteError {
 ///
 /// Written back without a change, the Markdown of a page changes nothing in it.
 ///
+/// A piece that the page does not have as it is written is looked for [leniently](crate::words). It is taken if there
+/// is one such place alone and the piece means the same there: with it in that place, the Markdown of the page would
+/// be read as the same blocks. So an escape can be missing where it changes nothing. White space that the piece begins
+/// or ends with has to be there to the letter, and of the page's no more is taken. What is put there is the new text, to
+/// the letter, and nothing else of the page is written in another way.
+///
 /// A fence around the whole of a new text with the language `markdown` or `md` is taken off, if no block
 /// of the page has that label.
 ///
 /// # Errors
 ///
-/// When a piece does not occur exactly once, or when the Markdown is too long.
+/// When it is not clear which place of the page a piece names, or when the Markdown is too long.
 pub fn rewrite(
     current: &[Block],
     names: &Names,
@@ -86,6 +113,7 @@ pub fn rewrite(
     let page = render(current, names)?.markdown;
     let plain = parse_within(&page, names, usize::MAX)?.blocks;
     let read = |markdown: &str| read_new(markdown, names, &plain);
+    let mut exchanged = Vec::new();
     let Parsed { blocks: new, lost } = match wanted {
         Rewrite::Whole(markdown) => {
             check_length(markdown)?;
@@ -95,11 +123,20 @@ pub fn rewrite(
                 None => parsed,
             }
         }
-        Rewrite::Pieces(pieces) => read(&exchange(&page, pieces)?)?,
+        Rewrite::Pieces(pieces) => {
+            let is_same_page = |markdown: &str| read(markdown).is_ok_and(|it| it.blocks == plain);
+            let (markdown, done) = exchange(&page, pieces, is_same_page)?;
+            exchanged = done;
+            read(&markdown)?
+        }
     };
     if new == plain {
         let blocks = current.to_vec();
-        return Ok(Rewritten { blocks, lost });
+        return Ok(Rewritten {
+            blocks,
+            lost,
+            exchanged,
+        });
     }
 
     let old = canonical(current);
@@ -148,7 +185,11 @@ pub fn rewrite(
     for (block, _) in gone {
         lost.extend(losses(&block.content, names)?);
     }
-    Ok(Rewritten { blocks, lost })
+    Ok(Rewritten {
+        blocks,
+        lost,
+        exchanged,
+    })
 }
 
 /// What Markdown cannot say about a block.
@@ -197,60 +238,6 @@ fn labelled_markdown(block: &Block) -> Option<&str> {
         return None;
     };
     matches!(language.as_str(), "markdown" | "md").then_some(text)
-}
-
-/// The page with other pieces in it.
-fn exchange(page: &str, pieces: &[TextExchange]) -> Result<String, RewriteError> {
-    if pieces.len() > MAX_PIECES {
-        return Err(RewriteError::TooManyPieces {
-            found: pieces.len(),
-            max: MAX_PIECES,
-        });
-    }
-    let mut places: Vec<(Range<usize>, usize)> = Vec::with_capacity(pieces.len());
-    for (index, piece) in pieces.iter().enumerate() {
-        let start = only_place(page, &piece.old).map_err(|found| RewriteError::NotOnce {
-            piece: index + 1,
-            found,
-        })?;
-        places.push((start..start + piece.old.len(), index));
-    }
-    places.sort_by_key(|(place, _)| place.start);
-    let mut exchanged = String::with_capacity(page.len());
-    let mut end = 0;
-    let mut before = 0;
-    for (place, index) in places {
-        if place.start < end {
-            return Err(RewriteError::Overlap {
-                piece: before + 1,
-                other: index + 1,
-            });
-        }
-        exchanged.push_str(page.get(end..place.start).unwrap_or_default());
-        exchanged.push_str(&pieces[index].new);
-        end = place.end;
-        before = index;
-    }
-    exchanged.push_str(page.get(end..).unwrap_or_default());
-    Ok(exchanged)
-}
-
-/// Where `piece` is, or how often it is there if that is not once.
-fn only_place(page: &str, piece: &str) -> Result<usize, usize> {
-    let mut places = page.match_indices(piece);
-    let Some((first, _)) = places.next() else {
-        return Err(0);
-    };
-    let others = places.count();
-    // Two can also overlap, such as `aba` in `ababa`.
-    let next = page.get(first..).and_then(|rest| {
-        let (second, _) = rest.char_indices().nth(1)?;
-        rest.get(second..)?.find(piece)
-    });
-    match others.max(usize::from(next.is_some())) {
-        0 if !piece.is_empty() => Ok(first),
-        others => Err(others + 1),
-    }
 }
 
 /// Gives blocks the indent and the number that they had, unless Markdown would then show them in

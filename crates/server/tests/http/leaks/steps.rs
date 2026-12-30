@@ -220,24 +220,26 @@ impl Steps {
         Some((caller, step))
     }
 
-    fn place(&mut self, truth: &Truth) -> Option<Value> {
-        if self.chance.one_in(3) {
-            let space_id = self.space(truth)?.id;
-            return Some(json!({ "in": "space", "space_id": space_id }));
-        }
-        let page_id = self.page(truth, |page| page.trash_root.is_none())?.id;
-        Some(json!({ "in": "page", "page_id": page_id }))
-    }
-
-    fn order(&mut self, truth: &Truth) -> Value {
-        let to = self
-            .chance
-            .word(&["first", "last", "last", "last", "before", "after"]);
-        match self.page(truth, |_| true) {
-            Some(page) if matches!(to, "before" | "after") => {
-                json!({ "to": to, "page_id": page.id })
+    /// Where a page could go: what a body says about it, and the page or the space that it would be in then.
+    fn place(&mut self, truth: &Truth) -> Option<(Value, Uuid)> {
+        let position = self.chance.word(&["first", "last", "last", "last"]);
+        match self.chance.below(6) {
+            0 | 1 => {
+                let id = self.space(truth)?.id;
+                Some((json!({ "space_id": id, "position": position }), id))
             }
-            Some(_) | None => json!({ "to": if to == "first" { "first" } else { "last" } }),
+            2..=4 => {
+                let id = self.page(truth, |page| page.trash_root.is_none())?.id;
+                Some((json!({ "parent_page_id": id, "position": position }), id))
+            }
+            _ => {
+                let beside = self.page(truth, |_| true)?;
+                let side = self.chance.word(&["before_page_id", "after_page_id"]);
+                Some((
+                    json!({ side: beside.id }),
+                    beside.parent.unwrap_or(beside.space),
+                ))
+            }
         }
     }
 
@@ -257,11 +259,9 @@ impl Steps {
     ) -> Option<(&'a Caller, Step)> {
         let what = self.chance.below(20);
         if what < 6 {
-            let (parent, order) = (self.place(truth)?, self.order(truth));
-            let place = id_of(&parent)?;
+            let (mut body, place) = self.place(truth)?;
             let caller = self.caller(callers, |it| level_at(truth, it, place) >= EDIT);
-            let title = self.name("SECRET");
-            let body = json!({ "parent": parent, "order": order, "title": title, "icon": null });
+            body["title"] = self.name("SECRET").into();
             let step = self.step("create", Method::POST, "/pages", body, Gain::Nobody);
             return Some((caller, step));
         }
@@ -276,14 +276,13 @@ impl Steps {
                 self.step("rename", Method::PATCH, &at(""), body, Gain::Nobody)
             }
             8..=10 => {
-                let (parent, order) = (self.place(truth)?, self.order(truth));
-                let place = id_of(&parent)?;
+                let (mut body, place) = self.place(truth)?;
                 let may = |it: &Caller| {
                     truth.on_page(it, page) >= EDIT && level_at(truth, it, place) >= EDIT
                 };
                 caller = self.caller(callers, may);
                 let (consent, gain) = self.consent();
-                let body = json!({ "parent": parent, "order": order, "access_change": consent });
+                body["access_change"] = consent.into();
                 self.step("move", Method::POST, &at("/move"), body, gain)
             }
             11 => {
@@ -300,13 +299,13 @@ impl Steps {
                 "restore",
                 Method::POST,
                 &at("/restore"),
-                json!({ "to": "original" }),
+                json!({}),
                 Gain::Nobody,
             ),
             14 | 15 => {
                 let (consent, gain) = self.consent();
-                let body =
-                    json!({ "to": "into", "parent": self.place(truth)?, "access_change": consent });
+                let (mut body, _) = self.place(truth)?;
+                body["access_change"] = consent.into();
                 self.step(
                     "restore elsewhere",
                     Method::POST,
@@ -551,12 +550,6 @@ impl Steps {
         };
         Some((caller, step))
     }
-}
-
-/// The page or the space that a page is put in.
-fn id_of(parent: &Value) -> Option<Uuid> {
-    let id = parent.get("page_id").or_else(|| parent.get("space_id"))?;
-    id.as_str()?.parse().ok()
 }
 
 /// What somebody may do with a page or a space.

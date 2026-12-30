@@ -91,7 +91,9 @@ impl AppState {
             exports: Exports::with(config.memory),
             content_turns: ContentTurns::default(),
             unread: Unread::with(config.memory),
-            db: db.with_public_links(config.public_links.into()),
+            db: db
+                .with_public_links(config.public_links.into())
+                .with_origin(config.public_url.origin()),
             sso: sso.map(Arc::new),
             config: Arc::new(config),
             hasher: PasswordHasher::default(),

@@ -5,9 +5,9 @@ use std::net::SocketAddr;
 use anyhow::{Context as _, Result};
 use reqwest::header::HeaderName;
 use zettel_api::{
-    AccessLevel, CreatedApiToken, GrantChange, Grantee, NewApiToken, NewPage, Page, PageId,
-    PageNode, PageOrder, ParentRef, SetGrant, TokenLifetime, TokenReach, TokenScope, TreePage,
-    WorkspaceEvent, WorkspaceId,
+    AccessLevel, CreatedApiToken, GrantChange, Grantee, NewApiToken, NewPage, NewPlace, Page,
+    PageDraft, PageId, PageNode, ParentRef, SetGrant, TokenLifetime, TokenReach, TokenScope,
+    TreePage, WorkspaceEvent, WorkspaceId,
 };
 use zettel_test_support::page_client::Address;
 use zettel_test_support::socket::{self, Client};
@@ -113,13 +113,12 @@ impl Member {
     ///
     /// Fails if it is refused, or not answered.
     pub async fn write_page(&self, parent: ParentRef, title: &str) -> Result<PageId, CallError> {
-        let page = NewPage {
-            parent,
-            order: PageOrder::Last,
+        let page = NewPage::from(PageDraft {
+            place: NewPlace::last_in(parent),
             title: title.to_owned().try_into().context("a title")?,
             icon: None,
             markdown: None,
-        };
+        });
         let page: Page = self.call("create_page", &[]).body(&page).get().await?;
         Ok(page.node.id)
     }

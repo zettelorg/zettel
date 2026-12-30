@@ -167,6 +167,16 @@ words! {
     }
 }
 
+/// Fields of a request that are right by themselves and wrong together. It goes out as `bad_request` about `field`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct WrongField {
+    /// The field to change, by the name that it has in the request.
+    pub field: &'static str,
+    /// What to do about it.
+    pub message: &'static str,
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     ApiErrorBody::export_all(config)
 }

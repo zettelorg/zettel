@@ -11,6 +11,22 @@ use crate::tree::{LockedSpace, Other, Place, place};
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal, WorkspaceSignal};
 
+/// The order in which people see spaces, for an `ORDER BY` and to compare the rows of `spaces` by: team spaces in
+/// their order, and then the private ones.
+macro_rules! in_order_of_spaces {
+    ($space:literal) => {
+        concat!(
+            $space,
+            ".kind = 'private', ",
+            $space,
+            ".position, ",
+            $space,
+            ".id"
+        )
+    };
+}
+pub(crate) use in_order_of_spaces;
+
 /// For a space that does not exist and for one that the caller cannot open: they must not be told apart.
 const NO_NEIGHBOUR: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,

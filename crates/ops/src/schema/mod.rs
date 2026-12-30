@@ -17,7 +17,7 @@ use crate::problem::{Broken, Problem};
 const PREFIX: &str = "#/components/schemas/";
 
 /// The formats that a type may have. A misspelt `secret` would show what it should hide.
-const FORMATS: [&str; 26] = [
+const FORMATS: [&str; 27] = [
     "block-id",
     "cell-text",
     "code-language",
@@ -42,6 +42,7 @@ const FORMATS: [&str; 26] = [
     "slug",
     "text-anchor",
     "trash-cursor",
+    "tree-cursor",
     "uuid",
     "web-address",
 ];
@@ -111,6 +112,11 @@ impl Schemas {
         let name = location.strip_prefix(PREFIX)?;
         let is_known = self.by_name.contains_key(name);
         is_known.then(|| SchemaRef(name.to_owned()))
+    }
+
+    /// The definition of a type.
+    pub(crate) fn json(&self, name: &str) -> Option<&Value> {
+        self.by_name.get(name).map(|it| &it.json)
     }
 
     /// Every type that a value of this one can have in it, at any depth, and this one.

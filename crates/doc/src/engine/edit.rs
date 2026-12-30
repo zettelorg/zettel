@@ -23,6 +23,16 @@ impl<const N: usize> From<[usize; N]> for NodePath {
     }
 }
 
+/// A place in a text of the document, as the [`Tree`](super::Tree) shows it. It is good for that tree alone: an
+/// [`Anchor`](super::Anchor) stays with its letter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextPlace {
+    /// The way to a [`Node::Text`].
+    pub text: NodePath,
+    /// In UTF-16 units from the start of this text, never inside a character.
+    pub offset: usize,
+}
+
 /// One change. It is made completely or, when the engine refuses it, not at all.
 ///
 /// Paths and indexes are those of the [`Tree`](super::Tree) it was planned from. Elements that have to

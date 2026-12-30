@@ -146,7 +146,8 @@ async fn both_eras_get_the_same_tools_and_answers() {
 }
 
 /// A client may compare two answers, or keep them, and a model reads them as they are. So every byte is what it
-/// would be if `rmcp` had written the answer itself, with the fields of every object by their names.
+/// would be if `rmcp` had written the answer itself, with the fields of every object by their names. Only the longest field
+/// of the answer itself comes last: see `Reply::written`.
 #[tokio::test]
 async fn an_answer_is_written_as_it_always_was() {
     let list =
@@ -310,14 +311,6 @@ async fn a_refusal_shows_what_is_hidden_as_well() {
     let answer = result(&app, request(Era::New, "tools/call", run)).await;
     let message = answer["structuredContent"]["message"].as_str().unwrap();
     assert!(message.contains("`x‹U+E0041›`"), "{message}");
-}
-
-/// The route would allow it as long as nobody else can read the page then.
-#[tokio::test]
-async fn consent_takes_a_token_that_may_share() {
-    let app = endpoint(plain(), caller(TokenScope::Write));
-    let answer = result(&app, call(Era::New, "move_page_changing_access")).await;
-    assert_eq!(answer["structuredContent"]["code"], "not_with_this_token");
 }
 
 #[tokio::test]

@@ -15,6 +15,7 @@
 //! | what is different in two versions          | [`compare()`]                         |
 //! | an older version, for the page to have it  | [`bring_back()`]                      |
 //! | the mark of a comment thread on its words  | [`comment_mark()`], [`COMMENT_RANGE`] |
+//! | a range of text as a thread names it       | [`thread_target()`]                   |
 //! | the words that each thread is about        | [`marked()`]                          |
 //! | the threads that a write may name          | [`KnownThreads`]                      |
 //! | how long the text is, for a person         | [`count_letters()`]                   |
@@ -90,10 +91,11 @@ pub(crate) use line::{Line, canonical_marks, clean, single_line};
 pub(crate) use lines::lines;
 
 pub(crate) use outline::canonical;
+pub(crate) use read::{inline, placed};
 pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
 pub use bring_back::bring_back;
-pub use comment::{COMMENT_RANGE, comment_mark};
+pub use comment::{COMMENT_RANGE, comment_mark, thread_target};
 pub use compare::compare;
 pub use copy::{Copies, copy_of};
 pub use letters::count_letters;

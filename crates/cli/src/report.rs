@@ -45,7 +45,9 @@ fn error(problem: &Problem) -> Option<&ClientError> {
 /// What went wrong, and what somebody can do about it.
 pub(crate) fn line(problem: &Problem, route: Option<(&Schemas, &Operation)>) -> String {
     let said = match error(problem).map(ClientError::last) {
-        Some(ClientError::Refused(refusal)) => said(refusal, route),
+        Some(ClientError::Refused(refusal) | ClientError::OtherVersion { refusal, .. }) => {
+            said(refusal, route)
+        }
         Some(_) | None => problem.to_string(),
     };
     let next = match problem {
@@ -53,6 +55,12 @@ pub(crate) fn line(problem: &Problem, route: Option<(&Schemas, &Operation)>) -> 
         Problem::Client(ClientError::Refused(refusal)) if refusal.is_done() => {
             Some(done_before::next(refusal.made, route))
         }
+        Problem::Client(ClientError::OtherVersion { server_version, .. }) => Some(format!(
+            "The server is another version, {}, and this ztl is {}: they may not say the same in the same way. Use the \
+             ztl of the server's version",
+            Clean::line(server_version).cut(100).as_str(),
+            crate::VERSION
+        )),
         Problem::Client(error) => next_step(error).map(str::to_owned),
         Problem::Usage(_)
         | Problem::SignedOut(_)
@@ -85,6 +93,7 @@ fn next_step(error: &ClientError) -> Option<&'static str> {
             "Nothing was sent: check the address and try again"
         }),
         ClientError::TooOld { .. }
+        | ClientError::OtherVersion { .. }
         | ClientError::Foreign { .. }
         | ClientError::Redirected { .. }
         | ClientError::TooLarge { .. }

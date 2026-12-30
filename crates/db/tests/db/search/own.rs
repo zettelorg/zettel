@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::Result;
-use zettel_api::{PageEdit, PageId, PageOrder, PageTitle, RestrictKeep};
+use zettel_api::{NewPlace, PageEdit, PageId, PageTitle, RestrictKeep};
 use zettel_db::Scope;
 
 use crate::tree::support::Stage;
@@ -27,7 +27,7 @@ async fn a_change_is_known_to_whoever_made_it_where_they_can_open_it() -> Result
     assert_eq!(own(member).await?, HashSet::new());
 
     let page = stage
-        .create(member, team.top(), PageOrder::Last, "New")
+        .create(member, NewPlace::last_in(team.top()), "New")
         .await?;
     let page = page.node.id;
     assert_eq!(own(member).await?, only(page));
@@ -36,7 +36,7 @@ async fn a_change_is_known_to_whoever_made_it_where_they_can_open_it() -> Result
     let elsewhere = stage.program_for(private.id).await?;
     assert_eq!(own(&here).await?, HashSet::new());
     let theirs = stage
-        .create(&here, team.top(), PageOrder::Last, "By a program")
+        .create(&here, NewPlace::last_in(team.top()), "By a program")
         .await?;
     let theirs = theirs.node.id;
     assert_eq!(own(&here).await?, only(theirs));

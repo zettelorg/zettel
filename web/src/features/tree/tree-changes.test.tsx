@@ -255,10 +255,9 @@ describe("changing pages from the tree", () => {
     await user.click(screen.getByRole("button", { name: "New page" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(made)));
     expect(api.calls(`POST ${P}`)[0]?.body).toEqual({
-      parent: { in: "space", space_id: mine.id },
-      order: { to: "last" },
+      space_id: mine.id,
+      position: "last",
       title: "",
-      icon: null,
     });
     // The address changes first, and the row follows when the page has been opened.
     await screen.findByRole("treeitem", { name: "Untitled", current: "page" });
@@ -294,9 +293,7 @@ describe("changing pages from the tree", () => {
     await user.hover(row("Notes"));
     await user.click(within(row("Notes")).getByRole("button", { name: "New page in Notes" }));
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
-    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
-      parent: { in: "page", page_id: page(4) },
-    });
+    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({ parent_page_id: page(4) });
     expect(await screen.findByRole("treeitem", { name: "Untitled" })).toHaveAttribute(
       "aria-level",
       "3",
@@ -317,11 +314,7 @@ describe("changing pages from the tree", () => {
     expect(row("Plan")).toHaveAttribute("aria-busy", "true");
     expect(api.calls(`POST ${P}/{page_id}/move`)[0]).toMatchObject({
       path: { page_id: page(1) },
-      body: {
-        parent: { in: "space", space_id: engineering.id },
-        order: { to: "after", page_id: page(4) },
-        access_change: "ask",
-      },
+      body: { after_page_id: page(4), access_change: "ask" },
     });
   });
 
@@ -341,8 +334,8 @@ describe("changing pages from the tree", () => {
 
     await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(1));
     expect(api.calls(`POST ${P}/{page_id}/move`)[0]?.body).toEqual({
-      parent: { in: "page", page_id: page(5) },
-      order: { to: "last" },
+      parent_page_id: page(5),
+      position: "last",
       access_change: "ask",
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -374,7 +367,7 @@ describe("changing pages from the tree", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(api.calls(`POST ${P}/{page_id}/move`).map(({ body }) => body)).toMatchObject([
       { access_change: "ask" },
-      { parent: { in: "space", space_id: engineering.id }, access_change: "accept" },
+      { space_id: engineering.id, access_change: "accept" },
     ]);
     expect(rowNames()).toEqual(["Engineering", "Plan", "Notes", "Diary", "Private"]);
   });

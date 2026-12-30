@@ -1,5 +1,7 @@
 //! Membership in one workspace.
 
+use std::sync::Arc;
+
 use sqlx::PgConnection;
 use zettel_api::{
     AccessLevel, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId, TokenScope,
@@ -62,6 +64,8 @@ pub struct Scope {
     change: Option<NamedChange>,
     /// Whether public links open anything on this server.
     public_links: PublicLinksSwitch,
+    /// Where browsers find this server.
+    origin: Arc<str>,
     /// What this caller says to a page that a public link would show after what they do.
     publishing: PublicConsent,
 }
@@ -257,6 +261,16 @@ impl Scope {
         self.public_links
     }
 
+    /// What the address of a page begins with for this caller. Nothing for whoever is told of nobody, because they are not
+    /// told either where this server is: a path leads to the page as well.
+    pub(crate) fn origin(&self) -> &str {
+        if self.names_people() {
+            &self.origin
+        } else {
+            ""
+        }
+    }
+
     pub(crate) fn change(&self) -> Option<NamedChange> {
         self.change
     }
@@ -373,6 +387,8 @@ impl Scope {
             entered_with: EnteredWith::Joining,
             change: None,
             public_links: PublicLinksSwitch::On,
+            // Nobody reads a page with it: that takes one from `Db::enter`.
+            origin: Arc::default(),
             publishing: PublicConsent::Ask,
         }
     }
@@ -555,6 +571,7 @@ impl Db {
             entered_with,
             change: principal.change(),
             public_links: self.public_links,
+            origin: Arc::clone(&self.origin),
             publishing: PublicConsent::Ask,
         })
     }

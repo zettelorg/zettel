@@ -39,13 +39,22 @@ fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
     assert!(texts > 10 && fields > 5, "{texts}, {fields}");
 }
 
+/// These are in short in every list, so a model has to know from that how to say where a page goes.
 #[test]
-fn a_tool_that_shows_a_page_to_others_says_so_in_short_too() {
+fn where_a_page_goes_is_said_in_plain_arguments_in_short_too() {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
-    for tool in tools.all().iter().filter(|it| it.agrees_to_new_readers()) {
-        let (text, _) = in_short(tool);
-        let says_it = text.contains("it agrees that other people can see the page");
-        assert!(says_it, "{}: {text}", tool.name());
+    for name in ["move_page", "restore_page"] {
+        let (_, schema) = in_short(tools.find(name).unwrap());
+        let arguments = &schema["properties"];
+        for id in [
+            "parent_page_id",
+            "space_id",
+            "before_page_id",
+            "after_page_id",
+        ] {
+            assert_eq!(arguments[id]["type"], "string", "{name}: {id}");
+        }
+        assert_eq!(arguments["position"]["enum"], json!(["first", "last"]));
     }
 }
 

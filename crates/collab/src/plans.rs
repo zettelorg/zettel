@@ -12,6 +12,8 @@ use zettel_doc::blocks::{
     COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write,
 };
 use zettel_doc::engine::{Beside, Edit, NodePath, TextRange, Tree};
+use zettel_doc::markdown::Names;
+use zettel_doc::words::{HeadingError, section};
 
 use crate::batch::ThreadMark;
 use crate::{EditRefused, Plan, Receipt};
@@ -24,6 +26,8 @@ pub enum Planned {
     Made,
     /// A block of it can only be read. The answer is [`EditRefused::Changed`] then.
     Unwritable(WriteError),
+    /// The page has not the one heading that the text was to go under. The answer is [`EditRefused::Changed`] then.
+    NoSection(HeadingError),
 }
 
 impl Plan {
@@ -85,7 +89,30 @@ impl Plan {
         Self::new(held(&blocks), move |tree, _| {
             let have = tree.children.len();
             check_blocks(have, have + blocks.len())?;
-            told(at_the_end(tree, blocks), tell)
+            told(inserted(tree, have, blocks), tell)
+        })
+    }
+
+    /// Adds blocks under the heading that says `heading`, as the last thing before the next heading of the same or
+    /// a higher level ([`section()`]). It is found on the page as it is at that moment, and nothing of the page is
+    /// written anew. `names` are those that whoever asks can see.
+    #[must_use]
+    pub fn append_under(
+        heading: String,
+        names: Names,
+        blocks: Vec<Block>,
+        tell: impl FnOnce(Planned) + Send + 'static,
+    ) -> Self {
+        Self::new(held(&blocks) + heading.len(), move |tree, _| {
+            let have = tree.children.len();
+            check_blocks(have, have + blocks.len())?;
+            match section(tree, &names, &heading) {
+                Ok(section) => told(inserted(tree, section.end(), section.inside(blocks)), tell),
+                Err(error) => {
+                    tell(Planned::NoSection(error));
+                    Err(EditRefused::Changed)
+                }
+            }
         })
     }
 
@@ -141,8 +168,8 @@ fn told(
     }
 }
 
-/// One edit, so that it is there as a whole or not at all, whoever has to undo it.
-fn at_the_end(tree: &Tree, mut blocks: Vec<Block>) -> Result<Vec<Edit>, WriteError> {
+/// Blocks before the child at `index`. One edit, so that it is there as a whole or not at all, whoever has to undo it.
+fn inserted(tree: &Tree, index: usize, mut blocks: Vec<Block>) -> Result<Vec<Edit>, WriteError> {
     // It takes long to read a large page, and those who type on it wait meanwhile.
     if blocks.iter().any(|block| block.id.is_some()) {
         let there = read(tree);
@@ -154,7 +181,7 @@ fn at_the_end(tree: &Tree, mut blocks: Vec<Block>) -> Result<Vec<Edit>, WriteErr
     let nodes = write(&blocks)?;
     let edit = Edit::Insert {
         parent: NodePath::ROOT,
-        index: tree.children.len(),
+        index,
         nodes,
     };
     Ok(if blocks.is_empty() {

@@ -7,7 +7,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, AiChoice, AiTurnFailure, Grantee, PageId, RestorePage, SpaceAssistant,
+    AccessLevel, AiChoice, AiTurnFailure, Grantee, PageId, PageRestore, SpaceAssistant,
     WorkspaceRole,
 };
 use zettel_db::assistant::{Over, RunningTurn, TurnEnd};
@@ -329,7 +329,7 @@ async fn an_answer_that_repeats_an_earlier_one_goes_again_only_while_that_one_ma
     // In the trash, and shared away from the person: the same.
     t.db.trash_page(&t.owner, root).await?;
     assert_eq!(t.may_send(&next).await?, none);
-    t.db.restore_page(&t.owner, root, &RestorePage::Original)
+    t.db.restore_page(&t.owner, root, &PageRestore::Original)
         .await?;
     assert_eq!(t.may_send(&next).await?, (all(), 0, Vec::new()));
     let nobody = "DELETE FROM access_grants

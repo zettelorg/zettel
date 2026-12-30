@@ -43,8 +43,7 @@ fn everybody_may(rig: &Rig, level: &str) -> Change {
 fn move_away(rig: &Rig) -> Change {
     let rest = format!("/pages/{}/move", rig.pages.root.0);
     let body = json!({
-        "parent": { "in": "space", "space_id": rig.pages.empty.id },
-        "order": { "to": "last" },
+        "space_id": rig.pages.empty.id,
         "access_change": "accept",
     });
     (Method::POST, rest, body)
@@ -144,13 +143,8 @@ async fn a_level_goes_down_and_up_while_somebody_types() -> Result<()> {
     ben.until(|ben| ben.level() == Some(AccessLevel::View))
         .await?;
     let restore = format!("/pages/{}/restore", page.0);
-    rig.send(
-        &a.owner,
-        Method::POST,
-        &restore,
-        json!({ "to": "original" }),
-    )
-    .await?;
+    rig.send(&a.owner, Method::POST, &restore, json!({}))
+        .await?;
     ben.until(|ben| ben.level() == Some(AccessLevel::Edit))
         .await?;
     ben.write("and on").await?;

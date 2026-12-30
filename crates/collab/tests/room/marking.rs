@@ -2,11 +2,13 @@
 
 use zettel_api::ThreadId;
 use zettel_collab::{
-    EditName, EditRefused, EditTicket, Input, Output, Plan, Policy, Receipt, ReloadReason,
-    SaveResult,
+    EditName, EditRefused, EditTicket, Input, Output, Plan, Policy, QuoteRefused, Receipt,
+    ReloadReason, SaveResult,
 };
 use zettel_doc::blocks::comment_mark;
 use zettel_doc::engine::{DocEngine, EditRefusal, MarkName, Node, TextRange};
+use zettel_doc::markdown::Names;
+use zettel_doc::words::{NotOne, QuoteError};
 
 use crate::support::account;
 use crate::support::db::Db;
@@ -140,6 +142,33 @@ fn a_room_says_which_text_a_mark_would_lie_on() {
     let (words, outputs) = rig.room.words_between(&TextRange::everything());
     assert_eq!(words.unwrap(), ["two words", "more"]);
     assert!(outputs.is_empty(), "{outputs:?}");
+    assert_eq!(answers(&mut rig), []);
+}
+
+/// A program names words by what they say. They are looked for in the document that people type into, so the mark
+/// lies on the very words, whatever has not been stored yet.
+#[test]
+fn a_room_finds_the_words_that_somebody_has_quoted() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "“two” words");
+    rig.send(&ana, update);
+    rig.save_all();
+    let update = ana.editor.add_block(1, "b", "two more");
+    rig.send(&ana, update);
+
+    let names = Names::default();
+    for (quote, words) in [("two more", "two more"), ("\"two\" w", "“two” w")] {
+        let (range, outputs) = rig.room.range_of(quote, &names);
+        assert!(outputs.is_empty(), "{outputs:?}");
+        let (found, _) = rig.room.words_between(&range.unwrap());
+        assert_eq!(found.unwrap(), [words]);
+    }
+    let (twice, _) = rig.room.range_of("two", &names);
+    let Err(QuoteRefused::Quote(QuoteError::NotOne(NotOne::Several { found, .. }))) = twice else {
+        panic!("{twice:?}");
+    };
+    assert_eq!(found, 2);
     assert_eq!(answers(&mut rig), []);
 }
 

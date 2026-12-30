@@ -14,7 +14,6 @@ vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
 });
 
 const page = (n: number) => testId("PageId", n);
-const general = { in: "space", space_id: engineering.id };
 const moves = `POST ${P}/{page_id}/move`;
 
 // Engineering: One (1), Two (2) > Inner (5), Three (3), Locked (4, view only).
@@ -46,22 +45,19 @@ describe("dragging a page", () => {
     {
       name: "onto a page: into it",
       part: 0.5,
-      order: { to: "last" },
-      parent: { in: "page", page_id: page(3) },
+      said: { parent_page_id: page(3), position: "last" },
     },
     {
       name: "onto its upper edge: before it",
       part: 0.1,
-      order: { to: "before", page_id: page(3) },
-      parent: general,
+      said: { before_page_id: page(3) },
     },
     {
       name: "onto its lower edge: after it",
       part: 0.9,
-      order: { to: "after", page_id: page(3) },
-      parent: general,
+      said: { after_page_id: page(3) },
     },
-  ])("$name", async ({ part, order, parent }) => {
+  ])("$name", async ({ part, said }) => {
     const { held, sent } = await open();
     const one = held("One");
     one.over(row("Three"), { part });
@@ -69,7 +65,7 @@ describe("dragging a page", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]).toMatchObject({
       path: { page_id: page(1) },
-      body: { parent, order, access_change: "ask" },
+      body: { ...said, access_change: "ask" },
     });
   });
 
@@ -99,20 +95,14 @@ describe("dragging a page", () => {
     inside.over(row("Inner"), { part: 0.9, x: 6 + 2 * 16 });
     inside.drop();
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]?.body).toMatchObject({
-      parent: { in: "page", page_id: page(2) },
-      order: { to: "after", page_id: page(5) },
-    });
+    expect(sent()[0]?.body).toMatchObject({ after_page_id: page(5) });
     // One step out it comes after Two.
     await waitFor(() => expect(row("One")).not.toHaveAttribute("aria-busy"));
     const out = held("One");
     out.over(row("Inner"), { part: 0.9, x: 6 + 16 });
     out.drop();
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]?.body).toMatchObject({
-      parent: general,
-      order: { to: "after", page_id: page(2) },
-    });
+    expect(sent()[1]?.body).toMatchObject({ after_page_id: page(2) });
   });
 
   it("leaves focus on the page that was dragged, so the keys go on from it", async () => {
@@ -162,7 +152,7 @@ describe("while a page is dragged", () => {
 
     one.drop();
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]?.body).toMatchObject({ parent: { in: "page", page_id: page(3) } });
+    expect(sent()[0]?.body).toMatchObject({ parent_page_id: page(3) });
     // What happened meanwhile shows once the page is let go.
     await waitFor(() => expect(rowNames()).toContain("New above"));
   });

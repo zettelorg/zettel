@@ -1,101 +1,35 @@
-//! The content of a page as Markdown.
+//! Writing the content of a page as Markdown. It is read in `reading.rs`.
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, MarkdownBody, MarkdownVersion, PageId, PageVersion,
-    TextExchange, WorkspaceId, WriteMarkdown, WrittenMarkdown,
+    ApiErrorCode, MarkdownVersion, PageId, WorkspaceId, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_db::Scope;
 use zettel_doc::blocks::KnownThreads;
 use zettel_doc::markdown::{
-    Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rendered, Rewrite, RewriteError,
-    Rewritten, parse, render, rewrite, weigh_markdown,
+    Exchange, Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rewrite, RewriteError,
+    Rewritten, parse, rewrite, weigh_markdown,
 };
 
 use super::incoming::PageText;
 use super::memory::{Claim, check_new, claim, whose};
 use super::names::NameBook;
-use super::refused::{BODY_CHANGED, TOO_LARGE};
-use super::stored::{self, Content};
+use super::refused::{BODY_CHANGED, NOT_ALL_READ, TOO_LARGE};
+use super::stored::Content;
 use super::writing::{Change, Expected, Replaced, Wanted, Writing};
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::PathParams;
-use crate::pages::PagePath;
 use crate::{ApiError, AppState, Lane};
-
-/// Reads the content of a page as Markdown.
-///
-/// Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller
-/// can see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be
-/// read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
-#[utoipa::path(
-    get,
-    path = "/api/workspaces/{workspace_id}/pages/{page_id}/markdown",
-    tag = "pages",
-    extensions(
-        ("x-audience" = json!("member")),
-        ("x-token" = json!("read")),
-        ("x-level" = json!("view")),
-        ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
-    ),
-    params(
-        ("workspace_id" = WorkspaceId, Path),
-        ("page_id" = PageId, Path),
-    ),
-    responses(
-        (status = 200, description = "The content", body = MarkdownBody),
-        Refusals,
-        (status = 409, response = ApiError),
-    )
-)]
-pub(crate) async fn read_page(
-    State(state): State<AppState>,
-    PageScoped(scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id }): PathParams<PagePath>,
-) -> Result<Json<MarkdownBody>, AppError> {
-    let page = state.db().page_access(&scope, page_id, AccessLevel::View);
-    let (Content { at, blocks }, claim) = stored::read(&state, &page.await?).await?;
-    let Rendered {
-        markdown,
-        lost,
-        names,
-    } = rendered(&state, &scope, blocks, claim).await?;
-    Ok(Json(MarkdownBody {
-        version: MarkdownVersion::new(PageVersion::of(page_id, at), names.to_bytes()),
-        markdown,
-        loses: lost.into_iter().collect(),
-    }))
-}
-
-/// Blocks as Markdown, with the names that the caller may know today.
-pub(super) async fn rendered(
-    state: &AppState,
-    scope: &Scope,
-    blocks: Vec<Block>,
-    claim: Claim,
-) -> Result<Rendered, AppError> {
-    let mut book = NameBook::new(state.db(), scope);
-    book.learn(&blocks).await?;
-    let names = book.names().clone();
-    let rendered = state.cpu().run(Lane::Interactive, move || {
-        let rendered = render(&blocks, &names);
-        drop((blocks, claim));
-        rendered
-    });
-    rendered.await?.map_err(no_markdown)
-}
 
 /// Writes Markdown at the end of a page, in place of all that is there, or in place of single pieces.
 ///
 /// It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its
 /// colours and comments. People who have the page open see it at once, and what they type meanwhile stays.
-/// `body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`
+/// `body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does
+/// not stand for all of the text. `bad_request`
 /// also for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.
 /// `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
 /// or the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.
@@ -136,9 +70,13 @@ pub(crate) async fn write_page(
     match write {
         WriteMarkdown::Append { markdown } => append(&state, &page, markdown).await,
         WriteMarkdown::Replace { markdown, expected } => {
+            if expected.is_some_and(|read| !read.is_whole()) {
+                return Err(NOT_ALL_READ.into());
+            }
             rewrite_page(&state, &page, Text::Whole(markdown), expected).await
         }
         WriteMarkdown::Exchange { pieces, expected } => {
+            let pieces = pieces.into_iter().map(Exchange::from).collect();
             rewrite_page(&state, &page, Text::Pieces(pieces), Some(expected)).await
         }
     }
@@ -188,7 +126,7 @@ pub(super) async fn parsed(
 #[derive(Debug)]
 enum Text {
     Whole(String),
-    Pieces(Vec<TextExchange>),
+    Pieces(Vec<Exchange>),
 }
 
 impl Text {
@@ -270,13 +208,13 @@ impl Change for Rewriting<'_> {
         let mut book = NameBook::new(self.state.db(), self.scope);
         book.learn(&current.blocks).await?;
         let today = book.names().fingerprint(&current.blocks);
-        let knows_names = (self.read).is_none_or(|read| read.names() == today.to_bytes());
+        let knows_names = (self.read).is_none_or(|read| read.knows(today.to_bytes()));
         match *self.text {
             Text::Whole(_) if !knows_names => return Err(BODY_CHANGED.into()),
             // Pieces are looked for in the text with the names of today.
             Text::Whole(_) | Text::Pieces(_) => {}
         }
-        let Rewritten { blocks, lost } = self.rewritten(current, &mut book, claim).await?;
+        let Rewritten { blocks, lost, .. } = self.rewritten(current, &mut book, claim).await?;
         let names = book.names().fingerprint(&blocks);
         let note = Note {
             names: knows_names.then_some(names),
@@ -312,7 +250,7 @@ impl Rewriting<'_> {
 }
 
 /// For a page that has no Markdown.
-fn no_markdown(error: RenderError) -> AppError {
+pub(super) fn no_markdown(error: RenderError) -> AppError {
     match error {
         RenderError::TooLong { .. } | RenderError::TooManyFillers { .. } => AppError::refused(
             ApiErrorCode::Conflict,
@@ -330,7 +268,11 @@ fn unreadable(error: &ParseError) -> AppError {
 
 fn not_rewritten(error: RewriteError) -> AppError {
     match error {
-        RewriteError::NotOnce { .. }
+        RewriteError::NotOne { .. }
+        | RewriteError::Unlike { .. }
+        | RewriteError::OtherEnds { .. }
+        | RewriteError::Cut { .. }
+        | RewriteError::TooManyPlaces { .. }
         | RewriteError::TooManyPieces { .. }
         | RewriteError::Overlap { .. } => AppError::BadRequest {
             message: error.to_string(),

@@ -299,6 +299,10 @@ impl<'a> Writing<'a> {
         };
         match (told.await, refusal) {
             (Ok(Planned::Unwritable(error)), _) => Err(unwritable(&error)),
+            (Ok(Planned::NoSection(error)), _) => Err(AppError::BadRequest {
+                message: error.to_string(),
+                field: Some("heading".to_owned()),
+            }),
             (_, EditRefused::Changed) => Ok(None),
             (Ok(Planned::Made), refusal) => Err(refused(refusal, Reached::Save)),
             // Nobody will say anything any more: the plan was never made.

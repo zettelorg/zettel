@@ -2,10 +2,10 @@
 //! none: never in another one.
 
 use proptest::prelude::*;
-use zettel_api::{BlockContent, TableRow, TextExchange};
+use zettel_api::{BlockContent, TableRow};
 use zettel_doc::blocks::{read, replace, write};
 use zettel_doc::engine::{DocEngine, NodePath};
-use zettel_doc::markdown::{Names, Rewrite, render, rewrite};
+use zettel_doc::markdown::{Exchange, Names, Occurs, Rewrite, render, rewrite};
 
 use crate::changes::while_typing;
 use crate::changes_tables::data;
@@ -62,9 +62,10 @@ fn a_paragraph_that_was_changed_at_both_ends_is_still_the_same() {
 /// As most assistants write.
 #[test]
 fn pieces_that_were_exchanged_leave_a_paragraph_the_same() {
-    let piece = |old: &str, new: String| TextExchange {
+    let piece = |old: &str, new: String| Exchange {
         old: old.to_owned(),
         new,
+        occurs: Occurs::Once,
     };
     let pieces = [
         piece("Remember", format!("{TRAIN}\n\nPlease remember")),

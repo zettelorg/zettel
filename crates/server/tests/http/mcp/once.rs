@@ -17,8 +17,7 @@ async fn a_call_with_one_key_is_done_once_and_says_what_it_made() -> Result<()> 
         .api_token(&db, &world.a.member, TokenScope::Write)
         .await?;
     let assistant = Assistant::new(&app, &token).with_key(ChangeKey::generate());
-    let page = json!({ "parent": { "in": "page", "page_id": pages.root },
-                           "order": { "to": "last" }, "title": "Soup", "icon": null });
+    let page = json!({ "parent_page_id": pages.root, "title": "Soup" });
     let made = assistant.call("create_page", page.clone()).await?.done()?;
     let again = assistant.call("create_page", page).await?.done()?;
     let id = &made["node"]["id"];

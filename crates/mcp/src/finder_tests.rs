@@ -145,11 +145,7 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
     assert_eq!(shares["input_schema"]["type"], "object");
 
     let reader = caller(TokenScope::Read);
-    for name in [
-        "rename_group",
-        "set_page_access",
-        "move_page_changing_access",
-    ] {
+    for name in ["rename_group", "set_page_access"] {
         let entry = entry(name, &reader).await;
         let call = entry["call"].as_str().unwrap();
         assert!(
@@ -252,21 +248,6 @@ async fn one_runs_everything_and_the_other_only_what_reads() {
     }
 }
 
-/// What agrees that other people read a page takes a token that may share, whichever way it is called.
-#[tokio::test]
-async fn a_tool_that_agrees_to_new_readers_is_in_vain_without_a_token_that_shares() {
-    let id = "00000000-0000-7000-8000-000000000001";
-    let arguments = json!({ "page_id": id, "body": { "to": "original" } });
-    let call = json!({ "name": "restore_page_changing_access", "arguments": arguments });
-    for scope in TokenScope::ALL {
-        let (tools, caller, fake) = (tools(), caller(*scope), FakeApi::default());
-        let answer = run(&tools, ("run_tool", call.clone()), &caller, &fake);
-        let refused = answer.await.err().map(|failure| failure.code().to_owned());
-        let expected = (*scope < TokenScope::Full).then(|| "not_with_this_token".to_owned());
-        assert_eq!(refused, expected, "{scope:?}");
-    }
-}
-
 /// What is found and run is the same call as under its own name.
 #[tokio::test]
 async fn a_tool_that_is_run_by_another_makes_the_same_request() {
@@ -274,10 +255,7 @@ async fn a_tool_that_is_run_by_another_makes_the_same_request() {
     let id = "00000000-0000-7000-8000-000000000001";
     // One that the list of all has in short, and one that no list has.
     for (name, arguments) in [
-        (
-            "restore_page",
-            json!({ "page_id": id, "body": { "to": "original" } }),
-        ),
+        ("restore_page", json!({ "page_id": id })),
         ("change_page_to_database", json!({ "page_id": id })),
     ] {
         let by_another = FakeApi::default();
@@ -316,7 +294,7 @@ async fn both_run_what_they_may_with_its_own_arguments() {
     run(&tools(), ("run_read_tool", read), &caller, &fake)
         .await
         .unwrap();
-    let back = json!({ "page_id": id, "body": { "to": "original" } });
+    let back = json!({ "page_id": id });
     let change = json!({ "name": "restore_page", "arguments": back });
     run(&tools(), ("run_tool", change), &caller, &fake)
         .await

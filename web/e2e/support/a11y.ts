@@ -25,7 +25,7 @@ import {
 } from "./app.ts";
 import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./axe.ts";
 import { answerIn, resolveThread, startThread } from "./comments.ts";
-import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace } from "./pages.ts";
+import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace, within } from "./pages.ts";
 import { ana, type Made, type Screen, screens } from "./screens.ts";
 
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
@@ -198,14 +198,13 @@ async function importInto(
     extraHTTPHeaders: { authorization: `Bearer ${read(token.body, "secret")}` },
   });
   const pages = `/api/workspaces/${path.workspace_id}/pages`;
-  const order = { to: "last" };
   const made = await program.post(pages, {
-    data: { parent: space, order, title: "Imported", icon: null },
+    data: { ...within(space), title: "Imported" },
   });
   expect(made.status(), await made.text()).toBe(201);
   const body: unknown = await made.json();
   const moved = await program.post(`${pages}/${read(body, "node", "id")}/move`, {
-    data: { parent: { in: "page", page_id: below }, order, access_change: "ask" },
+    data: { parent_page_id: below, access_change: "ask" },
   });
   expect(moved.status(), await moved.text()).toBe(200);
   await program.dispose();

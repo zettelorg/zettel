@@ -42,6 +42,14 @@
 //!   value fits in a JS number, or a string newtype (an id, a decimal) when it
 //!   does not.
 //!
+//! # Requests
+//!
+//! The body of a request is a flat struct: plain fields, and no union in it. What its fields mean together is one
+//! type that is not on the wire, which `TryFrom` makes of it: see `place.rs`. A combination that means nothing is a
+//! [`WrongField`]. Fields that it does not have are refused by the server for every route, from the document, so no
+//! type says `deny_unknown_fields`. `null` says the same as nothing for a field that may be left out. Where it says
+//! more, the field has to be there: `body::decided`.
+//!
 //! # Ids and names
 //!
 //! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which
@@ -81,7 +89,9 @@ mod member;
 mod newtypes;
 mod once;
 mod page;
+mod page_tree;
 mod personal;
+mod place;
 mod previews;
 mod property;
 mod public;
@@ -141,8 +151,8 @@ pub use blocks::{
     TableCell, TableRow, TextExchange, TextKind, TodoState,
 };
 pub use body::{
-    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,
-    WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
+    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, PartNumber,
+    RecoverBody, Subpage, Subpages, WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
@@ -158,7 +168,7 @@ pub use conversation::{
 };
 pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
 pub use editor::{EditedThrough, Editor};
-pub use error::{ApiErrorBody, ApiErrorCode};
+pub use error::{ApiErrorBody, ApiErrorCode, WrongField};
 pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
@@ -194,11 +204,18 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    AccessChangeConsent, CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError,
-    MovePage, MovedPage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace,
-    SubpageCopy, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
+    CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, LiveOrTrashed,
+    MovedPage, NewPage, Page, PageDraft, PageEdit, PageState, RestorePlace, SubpageCopy,
+    TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
+};
+pub use page_tree::{
+    PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,
+    TreeDepth, TreeItem, TreeItemError, TreeItemId, TreeItemKind, TreeLimit, TreePlace, TreeThing,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
+pub use place::{
+    AccessChangeConsent, ListEnd, MovePage, NewPlace, PageMove, PageRestore, SaidPlace, Side,
+};
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
     LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
@@ -357,6 +374,8 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     editor::export(&config)?;
     tree::export(&config)?;
     page::export(&config)?;
+    page_tree::export(&config)?;
+    place::export(&config)?;
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;

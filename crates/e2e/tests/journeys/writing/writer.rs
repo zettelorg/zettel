@@ -9,10 +9,10 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
-    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageId,
-    PageOrder, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestorePage,
-    RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId,
-    VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
+    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewPlace, NewTag, Page, PageEdit, PageId,
+    PageMove, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep,
+    RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId, VersionId,
+    VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
     Assistant, Call, CallError, Commit, Member, Person, Speaks, Stage, Wire, refused, typed, until,
@@ -299,11 +299,10 @@ impl Writer {
                 call("change_page", page).body(&edit).get::<Page>().await?;
             }
             Change::Move { page, below } => {
-                let to = MovePage {
-                    parent: place(below),
-                    order: PageOrder::First,
+                let to = MovePage::from(PageMove {
+                    place: NewPlace::first_in(place(below)),
                     access_change: AccessChangeConsent::Accept,
-                };
+                });
                 let to = call("move_page", page).body(&to);
                 agreed(to).get::<Page>().await?;
             }
@@ -325,7 +324,7 @@ impl Writer {
             Change::TakeBack(page) => call("revoke_page_public_links", page).done().await?,
             Change::Trash(page) => call("trash_page", page).done().await?,
             Change::Restore(page) => {
-                let restore = call("restore_page", page).body(&RestorePage::Original);
+                let restore = call("restore_page", page).body(&MovePage::default());
                 agreed(restore).get::<Page>().await?;
             }
             Change::Delete(page) => call("delete_page", page).done().await?,

@@ -28,6 +28,12 @@ pub(crate) fn is_probe(path: &str) -> bool {
     matches!(path, "/api/health" | "/api/ready")
 }
 
+/// Whether a request to this route may say anything in its query. A monitor or a proxy that asks whether the server is
+/// there adds what it likes to the address, such as the time, and would take a refusal for a server that is not well.
+pub(crate) fn takes_any_query(route: &str) -> bool {
+    is_probe(route) || route == "/api/info"
+}
+
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_health))

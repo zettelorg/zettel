@@ -10,10 +10,12 @@ mod assistants;
 pub(crate) mod chance;
 mod complete;
 mod databases;
+mod facts;
 mod inbox;
 mod known;
 mod links;
 mod may;
+mod page_tree;
 mod people;
 mod properties;
 mod random;
@@ -307,8 +309,7 @@ async fn an_editor_cannot_take_a_page_through_the_trash() -> Result<()> {
     // Agreeing to the change is for people with full access.
     for consent in ["ask", "accept"] {
         let into = json!({
-            "to": "into",
-            "parent": { "in": "space", "space_id": pages.private.id },
+            "space_id": pages.private.id,
             "access_change": consent,
         });
         let restore = format!("{page}/restore");

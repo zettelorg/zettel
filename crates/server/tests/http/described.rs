@@ -89,7 +89,9 @@ pub(crate) fn request(operation: &Operation, query: &str, body: &[u8]) -> Result
         ),
         Body::Bytes => {}
         Body::Json(schema) => {
-            let body = serde_json::from_slice(body).context("the document wants a body")?;
+            let mut body = serde_json::from_slice(body).context("the document wants a body")?;
+            let written = catalog()?.schemas().written_out(schema);
+            leave_out_nulls(&written, &written.schema, &mut body);
             fits(schema, &body).context("the body is not what the document says")?;
         }
     }
@@ -238,6 +240,74 @@ pub(crate) fn has_items(operation: &Operation, answer: &Answer) -> Result<bool> 
 fn fits(schema: &SchemaRef, json: &Value) -> Result<()> {
     let written = catalog()?.schemas().written_out(schema);
     check(&written, &written.schema, json).with_context(|| schema.name().to_owned())
+}
+
+/// Takes out what is `null` and only belongs to another variant than the one whose word is there: it says nothing either.
+fn leave_out_of_others(written: &Written, variants: &[Value], json: &mut Value) {
+    let Some(object) = json.as_object_mut() else {
+        return;
+    };
+    let resolved = variants
+        .iter()
+        .map(|variant| match variant["$ref"].as_str() {
+            Some(name) => written.defs.get(name.trim_start_matches("#/$defs/")),
+            None => Some(variant),
+        });
+    let fields = resolved.filter_map(|it| it?["properties"].as_object());
+    let fields: Vec<_> = fields.collect();
+    // A field in which every variant has words of its own.
+    let is_mark = |name: &String| {
+        fields
+            .iter()
+            .all(|all| all.get(name).is_some_and(|it| it["enum"].is_array()))
+    };
+    let is_meant = |all: &&serde_json::Map<String, Value>| {
+        let mut marks = all.iter().filter(|(name, _)| is_mark(name));
+        let has_word = |(name, field): (&String, &Value)| {
+            let words = field["enum"].as_array();
+            words.is_some_and(|words| object.get(name).is_some_and(|it| words.contains(it)))
+        };
+        marks.clone().next().is_some() && marks.all(has_word)
+    };
+    let Some(meant) = fields.iter().copied().find(is_meant) else {
+        return;
+    };
+    let is_of_another = |name: &String| {
+        !meant.contains_key(name) && fields.iter().any(|all| all.contains_key(name))
+    };
+    object.retain(|name, value| !(value.is_null() && is_of_another(name)));
+}
+
+/// In a request, `null` for a field that may be left out says that it was. Only there: an answer has what its schema says.
+fn leave_out_nulls(written: &Written, schema: &Value, json: &mut Value) {
+    if let Some(name) = schema["$ref"].as_str() {
+        if let Some(target) = written.defs.get(name.trim_start_matches("#/$defs/")) {
+            leave_out_nulls(written, target, json);
+        }
+        return;
+    }
+    if let Some(variants) = schema["oneOf"].as_array() {
+        leave_out_of_others(written, variants, json);
+    }
+    for variant in schema["oneOf"].as_array().into_iter().flatten() {
+        // `check` finds the one that is meant: a field that another one does not have is no field of it.
+        leave_out_nulls(written, variant, json);
+    }
+    if let Some(items) = json.as_array_mut() {
+        for item in items {
+            leave_out_nulls(written, &schema["items"], item);
+        }
+    } else if let Some(object) = json.as_object_mut() {
+        let required = schema["required"].as_array();
+        let is_required = |name: &str| required.is_some_and(|all| all.iter().any(|it| it == name));
+        for (name, field) in schema["properties"].as_object().into_iter().flatten() {
+            if object.get(name).is_some_and(Value::is_null) && !is_required(name) {
+                object.remove(name);
+            } else if let Some(value) = object.get_mut(name) {
+                leave_out_nulls(written, field, value);
+            }
+        }
+    }
 }
 
 /// A small part of JSON Schema: what the types of the API use. A field that the schema does not know is

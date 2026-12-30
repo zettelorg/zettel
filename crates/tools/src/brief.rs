@@ -21,6 +21,17 @@ pub(crate) fn shorten(schema: &mut Value) {
         }
     }
     merge_variants(schema);
+    leave_out_that_there_is_no_more(schema);
+}
+
+/// An object with fields has no others, and `check` holds a call to that. Only the arguments themselves say so in words.
+fn leave_out_that_there_is_no_more(schema: &mut Value) {
+    if let Some(schema) = schema.as_object_mut()
+        && schema.contains_key("properties")
+        && schema.get("additionalProperties") == Some(&Value::Bool(false))
+    {
+        schema.remove("additionalProperties");
+    }
 }
 
 /// `page_id` needs nobody to say that it is a page, and an id. The route reads it as one, whatever is here.

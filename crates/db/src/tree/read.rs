@@ -9,8 +9,9 @@ use zettel_api::{
 };
 
 use super::locate::placement;
+use super::way::{Way, WayRow, way};
 use super::{PageAccess, PageIds, part};
-use crate::access::{account, as_reader, lists_around, named, readable_cte, readable_level};
+use crate::access::{account, as_reader, lists_on_the_way, named, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tenancy::person;
@@ -41,7 +42,7 @@ const SHORT_PART: u16 = 100;
 /// 110 ms the first way, and takes 15 ms this way.
 ///
 /// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages. `one` is for a single
-/// page: it asks about no lists but those around it.
+/// page: it asks about no lists but those on the way to it.
 macro_rules! nodes {
     (many $which:literal) => {
         nodes!(
@@ -57,7 +58,7 @@ macro_rules! nodes {
     };
     (one $page:literal, $columns:expr, $joins:expr) => {
         nodes!(
-            read(readable_cte!(among lists_around!($page))),
+            read(readable_cte!(among lists_on_the_way!($page))),
             public("", $crate::public::is_public!("p.id")),
             $columns,
             $joins,
@@ -213,9 +214,11 @@ struct FullRow {
     trashed_at: Option<OffsetDateTime>,
     trashed_by: Option<Uuid>,
     trasher_name: Option<String>,
+    #[sqlx(flatten)]
+    way: WayRow,
 }
 
-/// `page` as somebody sees it now, live or in the trash.
+/// `page` as somebody sees it now, live or in the trash, and where it is, all in one statement.
 pub(super) async fn read_page(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
@@ -228,11 +231,13 @@ pub(super) async fn read_page(
             account!("p.created_by"),
             " AS created_by, creator.display_name AS creator_name, p.trashed_at, ",
             account!("p.trashed_by"),
-            " AS trashed_by, trasher.display_name AS trasher_name"
+            " AS trashed_by, trasher.display_name AS trasher_name, ",
+            way!(columns)
         ),
         concat!(
             named!("creator", "p.created_by"),
-            named!("trasher", "p.trashed_by")
+            named!("trasher", "p.trashed_by"),
+            way!(joins)
         )
     );
     let found = as_reader::<FullRow>(sql, scope).bind(page.0);
@@ -244,11 +249,14 @@ pub(super) async fn read_page(
             by: person(row.trashed_by, row.trasher_name)?,
         },
     };
+    let Way { path, url } = row.way.leads_to(page, scope)?;
     Ok(Page {
         node: row.node.seen_by(scope)?,
         state,
         created_by: person(row.created_by, row.creator_name)?,
         created_at: row.created_at.into(),
+        path,
+        url,
     })
 }
 

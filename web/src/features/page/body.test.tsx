@@ -47,10 +47,9 @@ describe("the pages inside a page", () => {
     expect(await main().findByText("Untitled")).toBeInTheDocument();
     expect(main().queryByRole("link", { name: "Untitled" })).not.toBeInTheDocument();
     expect(served.api.calls(`POST ${W}/pages`)[0]?.body).toEqual({
-      parent: { in: "page", page_id: budget.node.id },
-      order: { to: "last" },
+      parent_page_id: budget.node.id,
+      position: "last",
       title: "",
-      icon: null,
     });
     answer.resolve();
     // The new page opens, and its title has the focus: it is there to be named.

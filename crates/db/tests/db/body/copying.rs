@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, BlockContent, FileId, Inline, PageId, PageOrder, PageTitle,
-    ParentRef, SubpageCopy,
+    AccessLevel, ApiErrorCode, Block, BlockContent, FileId, Inline, PageId, PageTitle, ParentRef,
+    SubpageCopy,
 };
 use zettel_collab::fresh_document;
 use zettel_db::body::{BodyRef, FirstBody, PageContent};
@@ -220,9 +220,8 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
         .await?;
     bodies.write(hotel, &[image(photo)]).await?;
     let count = "SELECT count(*)::text FROM pages";
-    let new = zettel_api::NewPage {
-        parent: ParentRef::Page { page_id: trip },
-        order: PageOrder::Last,
+    let new = zettel_api::PageDraft {
+        place: zettel_api::NewPlace::last_in(ParentRef::Page { page_id: trip }),
         title: PageTitle::try_from("Flight".to_owned())?,
         icon: None,
         markdown: None,
@@ -247,7 +246,7 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
             .await?
             .is_none()
     );
-    db.restore_page(scope, hotel, &zettel_api::RestorePage::Original)
+    db.restore_page(scope, hotel, &zettel_api::PageRestore::Original)
         .await?;
     server
         .run("DELETE FROM files WHERE page_id = $1", hotel)

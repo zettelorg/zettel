@@ -112,7 +112,16 @@ same way whatever the assistant has read before.
 A long list comes in parts of about 40,000 characters, and each says how to get the next one.
 
 `search_pages` gives up to 20 pages at a time, or fewer with `limit`, and of each only what it takes to choose one: the
-title, where it is, a piece of its text, when it was edited and its address. `get_page` and `read_page` have the rest.
+title, where it is, a piece of its text, when it was edited and its address. `read_page` has the rest.
+
+**`read_page` says what the next step needs**, beside the text: the title, the icon, the path from the space down, the
+address, the tags, when the page was edited, and the first 50 pages below it with how many there are. A page of more than
+about 40,000 characters comes in parts, which are cut between blocks: `parts` says how many there are, and `part` asks for
+one. With `expected`, the `version` of the part before, the answer to the next one is `body_changed` if somebody has changed
+the page meanwhile, because a paragraph could be missing between the two, or be there twice. With the version of a part, an
+assistant can add to the page and change pieces of its text. To replace all of a page that it has read in parts, it leaves
+`expected` out, and the text before is kept as a version. The API and `ztl` give the whole page unless they are asked for a
+part. `state` says whether the page is in the trash. Whatever else answers with a page gives its path and its address too.
 
 **A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
 together or not at all.
@@ -128,10 +137,12 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 
 - `run_read_tool` only reads, so you can allow it for good without allowing anything else.
 - `run_tool` runs every tool that the token may use, also those that share or delete for good.
-- The usual `move_page` never shows a page to other people. `move_page_changing_access` does, takes a token with the
-  scope `full`, and answers with who can read the page now and who could before.
+- `move_page` and `restore_page` also put a page where other people can read it. That takes a token with the scope
+  `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
+  moved then. Where a public link would show the page, only you can agree to that, in Zettel.
 
-A call with an argument that the tool does not know is refused, and the answer names it.
+A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
+and lists those that there are.
 
 **What an assistant has read can leave through its other tools**, a browser or a shell for example, and Zettel cannot see
 that. Give it a token for one space if it is to read less.

@@ -341,7 +341,7 @@ fn writing_out_a_type_that_contains_itself_ends() {
     assert_eq!(itself.defs, written.defs);
 }
 
-/// Consent to a change of access is a tool of its own, but it is made from the same type as this.
+/// Its words are there for a command and for a tool, so whoever moves a page can say which one they mean.
 #[test]
 fn moving_a_page_can_be_asked_for_and_accepted() {
     let file = include_str!("../../../api/openapi.json");

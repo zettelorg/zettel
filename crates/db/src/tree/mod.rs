@@ -8,28 +8,36 @@ mod copies;
 mod create;
 mod duplicate;
 mod edit;
+mod facts;
 mod imported;
 mod locate;
 mod locked;
 mod moves;
 mod order;
 mod page_ids;
+mod page_tree;
 pub(crate) mod part;
+mod place;
 pub mod position;
 mod purge;
 mod read;
 mod relabel;
 mod trash;
+mod way;
 
 pub(crate) use announce::announce_changed;
 pub use copies::{CopiedFile, CopiedText, CopyPlan, CopySource};
+pub use facts::PageFacts;
 pub(crate) use imported::{ImportedPlace, Landed, insert_import_root, insert_imported};
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use order::{Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
+pub use page_tree::{TreeFrom, WantedTree};
 pub(crate) use read::{NodeRow, linking_part, nodes, tagged_part};
 pub(crate) use relabel::relabel;
+pub use way::Way;
+pub(crate) use way::{WayRow, way};
 
 #[cfg(test)]
 mod stale_tests;

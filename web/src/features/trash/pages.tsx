@@ -2,7 +2,8 @@ import { Trash2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type Dispatch, type SetStateAction } from "react";
 
-import type { PageId, ParentRef, RestorePage, TrashedPage } from "@/api/types";
+import type { RestoreTo } from "@/api/place";
+import type { PageId, ParentRef, TrashedPage } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import {
   Confirm,
@@ -44,13 +45,13 @@ type Asking =
   | { kind: "nothing" }
   | { kind: "place"; page: PageId; why: NoWayBack }
   | { kind: "consent"; page: PageId; parent: ParentRef }
-  | { kind: "public"; page: PageId; place: PublicPlace; to: RestorePage }
+  | { kind: "public"; page: PageId; place: PublicPlace; to: RestoreTo }
   | { kind: "delete"; page: PageId };
 
 const nothing: Asking = { kind: "nothing" };
 
 /** What to ask the person about `page` after the server asked for more. */
-function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage): Asking {
+function nextQuestion(question: RestoreQuestion, page: PageId, to: RestoreTo): Asking {
   const next = restoreAsk(question, page, to);
   if (next === null) return nothing;
   switch (next.ask) {

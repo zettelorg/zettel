@@ -79,7 +79,7 @@ notifications set-state <NOTIFICATION> --state <unread|read>
 pages audience <PAGE>
 pages blocks <PAGE>
 pages change <PAGE> --edit <set_title|set_icon|clear_icon|set_other_names> [--expected <EXPECTED>...] [--icon <ICON>] [--names <NAMES>...] [--title <TITLE>]
-pages create (--icon <ICON> | --no-icon) [--markdown <MARKDOWN>] [--order.to <first|last|before|after>] [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --title <TITLE>
+pages create [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--icon <ICON>] [--markdown <MARKDOWN>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>] --title <TITLE>
 pages delete <PAGE>
 pages duplicate <PAGE> --subpages <none|all>
 pages get <PAGE>
@@ -88,15 +88,16 @@ pages list-backlinks <PAGE> [--after <ID>]
 pages list-recent
 pages list-trashed [--after <AFTER>]
 pages list-tree [--after <ID>]
-pages move <PAGE> [--public <ask|accept>] --access-change <ask|accept> [--order.to <first|last|before|after>] [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
-pages read <PAGE>
+pages move <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
+pages read <PAGE> [--part <PART>] [--expected <EXPECTED>]
 pages record-visit <PAGE>
 pages recover <PAGE> (--from <FROM> | --no-from)
 pages recovery <PAGE>
-pages restore <PAGE> [--public <ask|accept>] --to <original|into> [--access-change <ask|accept>] [--parent.in <space|page>] [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
+pages restore <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
 pages search [--after <AFTER>] [--filters <JSON>...] [--limit <LIMIT>] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] --text <TEXT> [--typing <in_progress|complete>]
 pages trash <PAGE>
 pages trash-several --page-ids <ID>...
+pages tree [--after <AFTER>] [--depth <DEPTH>] [--limit <LIMIT>] [--page-ids <ID>...] [--space-id <SPACE>]
 pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --no-expected] [--markdown <MARKDOWN>] [--pieces <JSON>...]
 pages write-blocks <PAGE> --mode <append|replace> --blocks <JSON>... [--expected <EXPECTED> | --no-expected]
 previews fetch <PAGE> --href <HREF>

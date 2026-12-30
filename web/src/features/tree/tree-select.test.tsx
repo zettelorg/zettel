@@ -202,7 +202,7 @@ describe("what is done with the selected pages", () => {
     await waitFor(() =>
       expect(moved()).toMatchObject([{ page_id: page(2) }, { page_id: page(1) }]),
     );
-    expect(api.calls(moves)[0]?.body).toMatchObject({ order: { to: "after", page_id: page(3) } });
+    expect(api.calls(moves)[0]?.body).toMatchObject({ after_page_id: page(3) });
 
     const alone = drag(row("Three"));
     expect(selected()).toEqual([]);
