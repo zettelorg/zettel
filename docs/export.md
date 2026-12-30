@@ -222,9 +222,13 @@ comments:
 | `comments` | All of them, oldest first: `id`, `by`, `said`, `created_at` and `edited_at`, which is `null` for a comment that was never changed. |
 
 `by` is `{"kind":"person","person":…,"through":…}` with the program that wrote the comment for them, if one did, or `{"kind":"gone"}`
-for somebody who has left the workspace. `said` is `{"kind":"text","text":[…]}`, a line as a paragraph has one, or
-`{"kind":"unreadable"}` for a comment whose stored words are damaged. A comment that was deleted is not there. A mention or a link in
-a comment names a person or a page by its id; the manifest has the names of the people.
+for somebody who has left the workspace. `said` is `{"kind":"text","text":[…],"markdown":"…"}`: `text` is a line as a paragraph
+has one, and `markdown` is the same as Markdown, with the names of pages and people as the reader of the export sees them. Or it
+is `{"kind":"unreadable"}` for a comment whose stored words are damaged. A comment that was deleted is not there. A mention or a
+link in a comment names a person or a page by its id; the manifest has the names of the people.
+
+Read a comment from its `text`, which has all of it in every archive. The releases up to `0.2.2` wrote no `markdown`, and an
+archive of theirs is read without it.
 
 Open and resolved threads are together in `threads`, oldest first. Each thread is as it was when it was written into the archive,
 not as it was when the export began: one that was deleted while the export ran is not there, and one that was answered or resolved

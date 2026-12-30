@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 use utoipa::PartialSchema;
-use zettel_api::{Block, CommentAuthor, CommentSaid, ExportFormat, ThreadAnchor, ThreadStatus};
+use zettel_api::{
+    Block, CommentAuthor, CommentBody, CommentSaid, ExportFormat, ThreadAnchor, ThreadStatus,
+};
 use zettel_export::{ArchiveError, Manifest, PageRecord, ThreadRecord};
 
 use crate::support::{Setting, Sheet, page_id, person, texts, unpacked, written};
@@ -26,13 +28,14 @@ fn examples() -> Vec<ThreadRecord> {
     let ana = json!({ "user_id": uuid(ANA), "display_name": "Ana" });
     let ben = json!({ "user_id": uuid(BEN), "display_name": "Ben" });
     let by = |person: &Value, through: Value| json!({ "kind": "person", "person": person, "through": through });
-    let said = |words: &str| json!({ "kind": "text", "text": [{ "type": "text", "text": words, "marks": [] }] });
+    let said = |words: &str| json!({ "kind": "text", "text": [{ "type": "text", "text": words, "marks": [] }], "markdown": words });
+    let (cleo, other) = (uuid(CLEO), uuid(2));
     let asks_cleo = json!({ "kind": "text", "text": [
         { "type": "text", "text": "Lanterns for ", "marks": [{ "type": "bold" }] },
-        { "type": "mention", "id": null, "user_id": uuid(CLEO) },
+        { "type": "mention", "id": null, "user_id": cleo },
         { "type": "line_break" },
-        { "type": "page_link", "page_id": uuid(2) },
-    ] });
+        { "type": "page_link", "page_id": other },
+    ], "markdown": format!("**Lanterns for** [@Cleo](zettel:user/{cleo})\\\n[Other](zettel:page/{other})") });
     let threads = json!([
         {
             "id": uuid(0xa0),
@@ -170,6 +173,34 @@ fn the_threads_of_a_page_are_in_its_file_for_zettel_and_read_back() {
             .collect();
         assert_eq!(people, BTreeSet::from(["Ana", "Ben", "Cleo"]));
     }
+}
+
+/// The releases up to 0.2.2 wrote what a comment says only as the pieces of its line.
+#[test]
+fn an_archive_without_the_markdown_of_its_comments_is_read() {
+    let archive = written(&Setting::new(ExportFormat::Markdown), &sheets());
+    let name = format!("zettel/pages/{}.json", page_id(1).0);
+    let entries = unpacked(&archive);
+    let (_, entry) = entries.iter().find(|(entry, _)| *entry == name).unwrap();
+    let mut older: Value = serde_json::from_slice(entry).unwrap();
+    let mut left_out = 0;
+    for thread in older["threads"].as_array_mut().unwrap() {
+        for comment in thread["comments"].as_array_mut().unwrap() {
+            let said = comment["said"].as_object_mut().unwrap();
+            left_out += usize::from(said.remove("markdown").is_some());
+        }
+    }
+    assert_eq!(left_out, 4);
+    let read = PageRecord::read(&serde_json::to_vec(&older).unwrap()).unwrap();
+    let lines = |threads: &[ThreadRecord]| -> Vec<Option<CommentBody>> {
+        let comments = threads.iter().flat_map(|thread| &thread.comments);
+        let said = comments.map(|comment| match &comment.said {
+            CommentSaid::Text { text, .. } => Some(text.clone()),
+            CommentSaid::Unreadable => None,
+        });
+        said.collect()
+    };
+    assert_eq!(lines(&read.threads), lines(&examples()));
 }
 
 /// Markdown and HTML are the page. What is said about it is for Zettel alone.
