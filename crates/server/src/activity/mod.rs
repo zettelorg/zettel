@@ -17,7 +17,6 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
 use zettel_db::Scope;
 use zettel_ops::{Effect, Operation};
-use zettel_tools::ToolCall;
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -60,9 +59,9 @@ pub(crate) async fn begin(
         scope
     } else {
         let subject = subject(parts, state).await;
-        let name = name_of(operation, parts);
         let db = state.db();
-        db.begin_activity(scope, name, subject).await?
+        db.begin_activity(scope, operation.id.as_str(), subject)
+            .await?
     };
     if let Some(Noted(noted)) = parts.extensions.get() {
         // Nobody else fills it. If somebody did, theirs would be the same.
@@ -91,14 +90,8 @@ pub(crate) async fn refused(
         return;
     }
     let subject = subject(parts, state).await;
-    let name = name_of(operation, parts);
-    state.db().count_refusal(scope, name, subject, code);
-}
-
-/// The name that the program used. Two tools can be the same route, and one of them does more.
-fn name_of<'a>(operation: &'a Operation, parts: &'a Parts) -> &'a str {
-    let call = parts.extensions.get::<ToolCall>();
-    call.map_or(operation.id.as_str(), ToolCall::tool)
+    let db = state.db();
+    db.count_refusal(scope, operation.id.as_str(), subject, code);
 }
 
 /// The most specific id in the path. The workspace says nothing: everything is in it.

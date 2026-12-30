@@ -14,11 +14,11 @@ use serde_json::{Value, json};
 use zettel_api::{TokenScope, WorkspaceId};
 use zettel_ops::Catalog;
 
+use crate::Caller;
 use crate::api::Api;
 use crate::failure::Failure;
 use crate::reply::Reply;
 use crate::tools::Tools;
-use crate::{Caller, ToolCall};
 
 /// The document as it is committed, which `check:gen` holds to the routes.
 pub(crate) fn catalog_of_the_api() -> Catalog {
@@ -36,21 +36,14 @@ pub(crate) fn caller(scope: TokenScope) -> Caller {
     }
 }
 
-/// A document with these routes and types, and `PageId`, `WorkspaceId`, `ParentRef` and
-/// `AccessChangeConsent` as the API has them.
+/// A document with these routes and types, and `PageId` and `WorkspaceId` as the API has them.
 pub(crate) fn catalog(paths: &Value, types: &Value) -> Catalog {
     let real: Value = serde_json::from_str(include_str!("../../../api/openapi.json")).unwrap();
     let mut document = json!({
         "openapi": "3.1.0", "info": { "title": "t", "version": "1" }, "paths": paths,
         "components": { "schemas": types },
     });
-    for name in [
-        "PageId",
-        "SpaceId",
-        "WorkspaceId",
-        "ParentRef",
-        "AccessChangeConsent",
-    ] {
+    for name in ["PageId", "WorkspaceId"] {
         document["components"]["schemas"][name] = real["components"]["schemas"][name].clone();
     }
     Catalog::read(&serde_json::from_value(document).unwrap()).unwrap()
@@ -90,8 +83,6 @@ pub(crate) struct Got {
     pub(crate) route: String,
     pub(crate) headers: HeaderMap,
     pub(crate) address: Option<SocketAddr>,
-    /// The tool that made it.
-    pub(crate) by: Option<String>,
     /// `null` for none.
     pub(crate) body: Value,
 }
@@ -140,10 +131,6 @@ impl FakeApi {
                 .extensions
                 .get::<ConnectInfo<SocketAddr>>()
                 .map(|it| it.0),
-            by: parts
-                .extensions
-                .get::<ToolCall>()
-                .map(|by| by.tool().to_owned()),
             body: serde_json::from_slice(&body).unwrap_or_default(),
         });
         let first = self.first.lock().unwrap().pop_front();

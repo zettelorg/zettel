@@ -9,7 +9,6 @@ use serde::Deserialize;
 use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Credential, DbError, Principal, Reach, Refusal, Scope};
 use zettel_ops::Effect;
-use zettel_tools::ToolCall;
 
 use super::principal::principal;
 use crate::app_error::AppError;
@@ -145,11 +144,7 @@ async fn enter<G: Gate>(
         return Err(Refusal::NO_WORKSPACE.into());
     };
     let scope = state.db().enter(&caller, workspace_id).await?;
-    let standing = match parts.extensions.get::<ToolCall>() {
-        Some(call) if call.is_in_vain() => Standing::InVain,
-        Some(_) | None => Standing::Open,
-    };
-    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
+    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space) {
         return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }
     if let Err(error) = count_sharing(&caller, parts, state) {
@@ -189,27 +184,10 @@ async fn not_let_in(
     error
 }
 
-/// What the endpoint for AI clients knows of a call before the gate does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Standing {
-    Open,
-    /// The tool that was called takes more than the token of this caller, whatever the route takes: it
-    /// agrees that other people read a page afterwards, which the route asks about only where that happens.
-    InVain,
-}
-
 /// Whether somebody who is in the workspace gets through the gate `G`: by their role, by what their
 /// credential may do, and by where it may go.
-fn pass<G: Gate>(
-    scope: &Scope,
-    method: &Method,
-    one_space: OneSpace,
-    standing: Standing,
-) -> Result<(), Refusal> {
+fn pass<G: Gate>(scope: &Scope, method: &Method, one_space: OneSpace) -> Result<(), Refusal> {
     scope.require(G::MIN_ROLE)?;
-    if standing == Standing::InVain {
-        return Err(Refusal::TOKEN_TOO_WEAK);
-    }
     if !goes_far_enough(scope.authority(), G::TOKENS, method) {
         return Err(scope.authority().too_weak());
     }

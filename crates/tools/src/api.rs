@@ -14,7 +14,6 @@ use crate::failure::Failure;
 use crate::input::{Call, Sent};
 use crate::repeat::{Then, Tries};
 use crate::reply::Reply;
-use crate::tool_call::ToolCall;
 
 /// The most that an answer may have, in bytes. Nothing the API sends as JSON comes near it.
 const ANSWER_LIMIT: usize = 64 * 1024 * 1024;
@@ -33,20 +32,20 @@ pub struct Api<'a> {
 
 impl Api<'_> {
     /// What a route answers that only reads, for a client.
-    pub(crate) async fn read(&self, call: &Call, by: &ToolCall) -> Result<Reply, Failure> {
-        self.ask(call, by, None).await
+    pub(crate) async fn read(&self, call: &Call) -> Result<Reply, Failure> {
+        self.ask(call, None).await
     }
 
     /// The same for one that changes something. The change is made once, however often it has to be sent: see
     /// `repeat.rs`.
-    pub(crate) async fn change(&self, call: &Call, by: &ToolCall) -> Result<Reply, Failure> {
+    pub(crate) async fn change(&self, call: &Call) -> Result<Reply, Failure> {
         let key = self.key()?;
         let mut tries = Tries::begin();
-        let mut told = self.ask(call, by, Some(&key)).await;
+        let mut told = self.ask(call, Some(&key)).await;
         while let Err(failure) = &told
             && tries.after(failure).await == Then::Again
         {
-            told = tries.in_time(self.ask(call, by, Some(&key))).await;
+            told = tries.in_time(self.ask(call, Some(&key))).await;
         }
         told.or_else(|failure| failure.done_before().ok_or(failure))
     }
@@ -64,13 +63,8 @@ impl Api<'_> {
         })
     }
 
-    async fn ask(
-        &self,
-        call: &Call,
-        by: &ToolCall,
-        key: Option<&HeaderValue>,
-    ) -> Result<Reply, Failure> {
-        let request = self.request(call, by, key).map_err(|error| {
+    async fn ask(&self, call: &Call, key: Option<&HeaderValue>) -> Result<Reply, Failure> {
+        let request = self.request(call, key).map_err(|error| {
             tracing::error!(%error, "a tool made a request that is none");
             Failure::internal()
         })?;
@@ -84,7 +78,6 @@ impl Api<'_> {
     fn request(
         &self,
         call: &Call,
-        by: &ToolCall,
         key: Option<&HeaderValue>,
     ) -> Result<Request<Body>, axum::http::Error> {
         let Parts {
@@ -95,8 +88,7 @@ impl Api<'_> {
         let mut request = Request::builder()
             .method(call.method.to_string().as_str())
             .uri(call.uri.as_str())
-            .header(header::AUTHORIZATION, &self.caller.authorization)
-            .extension(by.clone());
+            .header(header::AUTHORIZATION, &self.caller.authorization);
         for proxy in headers.get_all(FORWARDED_FOR) {
             request = request.header(FORWARDED_FOR, proxy);
         }
