@@ -4,8 +4,8 @@ use zettel_test_support::until;
 use anyhow::{Context as _, Result};
 use tempfile::TempDir;
 use zettel_api::{
-    AccessChangeConsent, MovePage, NewPage, PageEdit, PageOrder, PageTitle, ParentRef, RestorePage,
-    RestrictKeep, WorkspaceSlug,
+    AccessChangeConsent, NewPlace, PageDraft, PageEdit, PageMove, PageRestore, PageTitle,
+    ParentRef, RestrictKeep, WorkspaceSlug,
 };
 use zettel_db::{DbError, Scope};
 
@@ -51,9 +51,8 @@ async fn change(
     };
     let done = match chance.below(8) {
         0 | 1 => {
-            let new = NewPage {
-                parent: other,
-                order: PageOrder::Last,
+            let new = PageDraft {
+                place: NewPlace::last_in(other),
                 title: title(format!("New {number}")),
                 icon: None,
                 markdown: None,
@@ -70,15 +69,14 @@ async fn change(
         }
         3 => db.trash_page(owner, page).await,
         4 => db
-            .restore_page(owner, page, &RestorePage::Original)
+            .restore_page(owner, page, &PageRestore::Original)
             .await
             .map(drop),
         5 => db.restrict_page(owner, page, RestrictKeep::OnlyMe).await,
         6 => db.delete_page(owner, page).await,
         _ => {
-            let to = MovePage {
-                parent: anywhere,
-                order: PageOrder::First,
+            let to = PageMove {
+                place: NewPlace::first_in(anywhere),
                 access_change: AccessChangeConsent::Accept,
             };
             db.move_page(owner, page, &to).await.map(drop)

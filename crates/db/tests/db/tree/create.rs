@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, Icon, NewPage, PageOrder, ParentRef, Placement};
+use zettel_api::{ApiErrorCode, Icon, NewPlace, PageDraft, ParentRef, Placement};
 use zettel_db::{PageSet, WorkspaceSignal};
 
 use super::support::{EDIT, Stage, announced, below, new, refusal, same_list};
@@ -14,10 +14,10 @@ async fn a_new_page_is_where_and_what_was_asked_for() -> Result<()> {
     let root = stage.pages.root;
     let mut signals = stage.db.signals();
     let icon = Some(Icon::try_from("\u{1f41f}".to_owned())?);
-    let asked = NewPage {
+    let asked = PageDraft {
         icon: icon.clone(),
         markdown: None,
-        ..new(below(root), PageOrder::Last, "  Fish ")?
+        ..new(NewPlace::last_in(below(root)), "  Fish ")?
     };
     let page = stage.db.create_page(&stage.member, &asked).await?;
     let node = &page.node;
@@ -63,7 +63,7 @@ async fn a_new_page_is_read_by_those_who_read_what_it_is_in() -> Result<()> {
         (below(pages.shared), member, [false, true, false]),
         (pages.private.top(), member, [false, true, false]),
     ] {
-        let page = stage.create(by, parent, PageOrder::First, "New");
+        let page = stage.create(by, NewPlace::first_in(parent), "New");
         let page = page.await?.node.id;
         let mut read = [false; 3];
         for (reader, read) in [owner, member, guest].into_iter().zip(&mut read) {
@@ -78,15 +78,15 @@ async fn a_new_page_is_read_by_those_who_read_what_it_is_in() -> Result<()> {
 async fn pages_go_first_last_before_and_after() -> Result<()> {
     let stage = Stage::new().await?;
     let top = stage.pages.empty.top();
-    let make = async |order, title: &str| {
-        let made = stage.create(&stage.owner, top, order, title).await?;
+    let make = async |place, title: &str| {
+        let made = stage.create(&stage.owner, place, title).await?;
         anyhow::Ok(made.node.id)
     };
-    let b = make(PageOrder::Last, "b").await?;
-    make(PageOrder::First, "a").await?;
-    let d = make(PageOrder::Last, "d").await?;
-    make(PageOrder::Before { page_id: d }, "c2").await?;
-    make(PageOrder::After { page_id: b }, "c1").await?;
+    let b = make(NewPlace::last_in(top), "b").await?;
+    make(NewPlace::first_in(top), "a").await?;
+    let d = make(NewPlace::last_in(top), "d").await?;
+    make(NewPlace::before(d), "c2").await?;
+    make(NewPlace::after(b), "c1").await?;
     assert_eq!(stage.titles(top).await?, ["a", "b", "c1", "c2", "d"]);
     stage.close().await
 }
@@ -98,11 +98,11 @@ async fn hidden_and_trashed_siblings_keep_their_places() -> Result<()> {
     let stage = Stage::new().await?;
     let top = stage.pages.team.top();
     let page_id = stage.pages.root;
-    for (order, title) in [
-        (PageOrder::After { page_id }, "next"),
-        (PageOrder::Last, "last"),
+    for (place, title) in [
+        (NewPlace::after(page_id), "next"),
+        (NewPlace::last_in(top), "last"),
     ] {
-        stage.create(&stage.member, top, order, title).await?;
+        stage.create(&stage.member, place, title).await?;
     }
     let order = ["Plan", "next", "Old plan", "Left behind", "last"];
     assert_eq!(stage.titles(top).await?, order);
@@ -116,9 +116,9 @@ async fn a_neighbour_that_is_not_there_cannot_be_told_from_one_that_is_hidden() 
     let pages = &stage.pages;
     let unknown = zettel_api::PageId::generate();
     let mut refusals = Vec::new();
-    for page_id in [unknown, pages.child, pages.orphaned, pages.shared] {
-        for order in [PageOrder::Before { page_id }, PageOrder::After { page_id }] {
-            let made = stage.create(&stage.member, pages.team.top(), order, "x");
+    for page_id in [unknown, pages.orphaned, pages.shared] {
+        for place in [NewPlace::before(page_id), NewPlace::after(page_id)] {
+            let made = stage.create(&stage.member, place, "x");
             refusals.push(refusal(made.await));
         }
     }
@@ -154,7 +154,7 @@ async fn a_place_has_to_be_there_and_to_be_the_callers_to_change() -> Result<()>
         (&stage.guest, below(pages.extended), ApiErrorCode::Forbidden),
         (&stage.guest, pages.team.top(), ApiErrorCode::NotFound),
     ] {
-        let made = stage.create(who, parent, PageOrder::Last, "x");
+        let made = stage.create(who, NewPlace::last_in(parent), "x");
         assert_eq!(refused_as(made.await), Some(code), "{parent:?}");
     }
     stage.close().await
@@ -166,12 +166,12 @@ async fn a_guest_who_may_edit_a_page_makes_pages_below_it_and_nowhere_else() -> 
     let raise = "UPDATE access_grants SET level = 40 WHERE user_id = $1";
     crate::support::run(stage.test_db.pool(), raise, &stage.world.a.guest).await?;
     let extended = below(stage.pages.extended);
-    let made = stage.create(&stage.guest, extended, PageOrder::Last, "Mine");
+    let made = stage.create(&stage.guest, NewPlace::last_in(extended), "Mine");
     // They see neither the space nor what else is in it.
     let node = made.await?.node;
     assert_eq!((node.space_id, node.level), (None, EDIT));
     for parent in [stage.pages.team.top(), below(stage.pages.root)] {
-        let made = stage.create(&stage.guest, parent, PageOrder::Last, "x");
+        let made = stage.create(&stage.guest, NewPlace::last_in(parent), "x");
         assert_eq!(refused_as(made.await), Some(ApiErrorCode::NotFound));
     }
     stage.close().await
@@ -184,7 +184,7 @@ async fn pages_that_are_made_at_once_are_all_there_in_some_order() -> Result<()>
     let mut makers = JoinSet::new();
     for index in 0..6 {
         let (db, owner) = (stage.db.clone(), stage.owner.clone());
-        let new = new(top, PageOrder::First, &format!("p{index}"))?;
+        let new = new(NewPlace::first_in(top), &format!("p{index}"))?;
         makers.spawn(async move { db.create_page(&owner, &new).await });
     }
     let made = makers.join_all().await;
@@ -217,7 +217,7 @@ async fn a_full_gap_gives_everybody_a_new_position_and_nobody_another_place() ->
     let mut made = Vec::new();
     for index in 0..12 {
         let title = format!("p{index}");
-        let page = stage.create(member, top, PageOrder::After { page_id }, &title);
+        let page = stage.create(member, NewPlace::after(page_id), &title);
         made.push(page.await?.node.id);
         let signals = announced(&mut signals)?;
         let lengths: Vec<i32> = sqlx::query_scalar("SELECT length(position) FROM pages")
@@ -249,27 +249,25 @@ async fn a_program_for_one_space_makes_pages_there_only() -> Result<()> {
     let stage = Stage::new().await?;
     let program = stage.program_for(stage.pages.team.id).await?;
     let pages = &stage.pages;
-    let made = stage.create(&program, below(pages.root), PageOrder::Last, "x");
+    let made = stage.create(&program, NewPlace::last_in(below(pages.root)), "x");
     assert_eq!(made.await?.node.level, EDIT);
-    let beside_hidden = PageOrder::After {
-        page_id: pages.restricted,
-    };
-    for (parent, order, code) in [
+    for (place, code) in [
         (
-            below(pages.extended),
-            PageOrder::Last,
+            NewPlace::last_in(below(pages.extended)),
             ApiErrorCode::Forbidden,
         ),
         (
-            below(pages.restricted),
-            PageOrder::Last,
+            NewPlace::last_in(below(pages.restricted)),
             ApiErrorCode::NotFound,
         ),
-        (pages.private.top(), PageOrder::Last, ApiErrorCode::NotFound),
-        (below(pages.child), beside_hidden, ApiErrorCode::BadRequest),
+        (
+            NewPlace::last_in(pages.private.top()),
+            ApiErrorCode::NotFound,
+        ),
+        (NewPlace::after(pages.restricted), ApiErrorCode::BadRequest),
     ] {
-        let made = stage.create(&program, parent, order, "x");
-        assert_eq!(refused_as(made.await), Some(code), "{parent:?}");
+        let made = stage.create(&program, place, "x");
+        assert_eq!(refused_as(made.await), Some(code), "{place:?}");
     }
     stage.close().await
 }

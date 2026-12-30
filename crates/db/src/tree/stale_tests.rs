@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, MovePage, PageEdit, PageOrder, PageTitle, ParentRef,
+    AccessChangeConsent, AccessLevel, NewPlace, PageEdit, PageMove, PageOrder, PageTitle, ParentRef,
 };
 use zettel_test_support::fixtures::PageWorld;
 
@@ -36,11 +36,10 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
     first.commit().await?;
 
     let mut tx = db.write_in(&owner).await?;
-    let to = MovePage {
-        parent: ParentRef::Page {
+    let to = PageMove {
+        place: NewPlace::last_in(ParentRef::Page {
             page_id: pages.child,
-        },
-        order: PageOrder::Last,
+        }),
         access_change: AccessChangeConsent::Accept,
     };
     let title = PageTitle::try_from("New".to_owned())?;

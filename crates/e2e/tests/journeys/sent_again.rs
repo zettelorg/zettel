@@ -20,8 +20,7 @@ async fn write(
     title: &str,
     key: ChangeKey,
 ) -> Result<Page, CallError> {
-    let page = json!({ "parent": stage.pages.team.top(), "order": { "to": "last" }, "title": title,
-                       "icon": null });
+    let page = json!({ "space_id": stage.pages.team.id, "title": title });
     member
         .call("create_page", &[])
         .body(&page)

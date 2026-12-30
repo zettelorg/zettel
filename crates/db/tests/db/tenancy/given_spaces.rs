@@ -2,8 +2,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, Grantee, InstanceRole, InviteRole, MovePage, NewWorkspace,
-    PageOrder, ParentRef, RestrictKeep, SpaceKind, TakeoverReason, TokenScope, WorkspaceName,
+    AccessChangeConsent, AccessLevel, Grantee, InstanceRole, InviteRole, NewPlace, NewWorkspace,
+    PageMove, ParentRef, RestrictKeep, SpaceKind, TakeoverReason, TokenScope, WorkspaceName,
     WorkspaceRole, WorkspaceSlug,
 };
 use zettel_db::{Committed, Db, Invitee, Readers, WorkspaceSignal};
@@ -378,9 +378,8 @@ async fn detour(way: Way) -> Result<[Option<AccessLevel>; 2]> {
         db.set_page_grant(&by_carol, hers, set(to, level)).await?;
     }
     let by_bob = scope(&db, bob, a.id).await?;
-    let to = MovePage {
-        parent: pages.private.top(),
-        order: PageOrder::Last,
+    let to = PageMove {
+        place: NewPlace::last_in(pages.private.top()),
         access_change: AccessChangeConsent::Accept,
     };
     db.move_page(&by_bob, plan, &to).await?;

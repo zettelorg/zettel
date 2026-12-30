@@ -65,10 +65,7 @@ async fn invite(server: &Server, by: &Shell, name: &str, role: &str) -> Result<S
 }
 
 fn page_in(space: SpaceId, title: &str) -> String {
-    format!(
-        "pages create --title {title} --no-icon --order.to last --parent.in space --parent.space-id {}",
-        space.0
-    )
+    format!("pages create --title {title} --space-id {}", space.0)
 }
 
 #[tokio::test]
@@ -249,7 +246,7 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     assert!(tree.printed().contains("Soup"), "{tree:?}");
 
     let moved = format!(
-        "pages move {soup} --parent.in page --parent.page-id {recipes} --order.to first --access-change ask"
+        "pages move {soup} --parent-page-id {recipes} --position first --access-change ask"
     );
     json::<Page>(&admin, &moved).await?;
     let title = format!("pages change {soup} --edit set_title --title Broth");
@@ -289,7 +286,7 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     admin.run(&format!("pages trash {soup}")).await?.printed();
     let trash = admin.run("pages list-trashed").await?;
     assert!(trash.printed().contains("Broth"), "{trash:?}");
-    let restore = format!("pages restore {soup} --to original");
+    let restore = format!("pages restore {soup}");
     json::<Page>(&admin, &restore).await?;
     let again = admin.run(&restore).await?;
     assert_eq!(again.code, 6, "{again:?}");

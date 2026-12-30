@@ -6,9 +6,9 @@ use zettel_api::{
     AiAgreementInput, AiChoice, AiConnection, AiConnectionInput, AiKeyChange, AiProvider, AiReach,
     AiSettingsInput, AiStanding, BlockColor, ChangeKey, Comment, CommentInput, CreatedPublicLink,
     FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview, LinkPreviewList,
-    LinkPreviewState, NewPage, NewTag, NewThread, Page, PageId, PageOrder, PublicLinkAddress,
-    PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, StartImport, StoredFile, Tag,
-    Thread, ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
+    LinkPreviewState, NewPage, NewPlace, NewTag, NewThread, Page, PageDraft, PageId,
+    PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, StartImport,
+    StoredFile, Tag, Thread, ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::words;
@@ -227,13 +227,12 @@ async fn switch_the_assistant_on(stage: &Stage, owner: &Member, member: &Member)
 
 /// The owner makes a page, and names the change as a browser does. A program adds to it.
 async fn make_a_list(stage: &Stage, owner: &Member) -> Result<()> {
-    let page = NewPage {
-        parent: stage.pages.team.top(),
-        order: PageOrder::Last,
+    let page = NewPage::from(PageDraft {
+        place: NewPlace::last_in(stage.pages.team.top()),
         title: typed(shipped::LIST.0)?,
         icon: None,
         markdown: None,
-    };
+    });
     let make = owner.call("create_page", &[]).body(&page);
     let made: Page = make.key(ChangeKey::generate()).get().await?;
     run_a_program(stage, made.node.id).await

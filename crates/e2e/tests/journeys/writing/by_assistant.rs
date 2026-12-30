@@ -34,15 +34,18 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
     Some(match change {
         Change::Write { below } => (
             "create_page",
-            json!({ "parent": place(below), "order": { "to": "last" }, "title": title }),
+            placed(place(below), json!({ "title": title })),
         ),
         Change::Rename(page) => (
             "change_page",
             json!({ "page_id": book.id(page), "body": { "edit": "set_title", "title": title } }),
         ),
         Change::Move { page, below } => (
-            "move_page_changing_access",
-            json!({ "page_id": book.id(page), "parent": place(below), "order": { "to": "first" } }),
+            "move_page",
+            placed(
+                place(below),
+                json!({ "page_id": book.id(page), "position": "first" }),
+            ),
         ),
         Change::Restrict(page) => (
             "restrict_page",
@@ -50,10 +53,7 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         ),
         Change::Inherit(page) => ("inherit_page_access", only(page)),
         Change::Trash(page) => ("trash_page", only(page)),
-        Change::Restore(page) => (
-            "restore_page",
-            json!({ "page_id": book.id(page), "body": { "to": "original" } }),
-        ),
+        Change::Restore(page) => ("restore_page", only(page)),
         Change::Delete(page) => ("delete_page", only(page)),
         Change::Duplicate(page) => (
             "duplicate_page",
@@ -91,6 +91,16 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
             return None;
         }
     })
+}
+
+/// These arguments, and what a page goes into.
+fn placed(parent: ParentRef, mut arguments: Value) -> Value {
+    let (name, id) = match parent {
+        ParentRef::Space { space_id } => ("space_id", json!(space_id)),
+        ParentRef::Page { page_id } => ("parent_page_id", json!(page_id)),
+    };
+    arguments[name] = id;
+    arguments
 }
 
 /// Makes the change with what [`call`] gave, and says what is new with it.

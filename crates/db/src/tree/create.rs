@@ -1,7 +1,7 @@
 //! Making pages.
 
 use zettel_api::{
-    AccessLevel, AccessListId, Icon, Made, NewPage, Page, PageId, PageTitle, ParentRef, Position,
+    AccessLevel, AccessListId, Icon, Made, NewPlace, Page, PageDraft, PageId, PageTitle, Position,
 };
 
 use super::Container;
@@ -57,10 +57,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::container`, where the caller needs `edit`, and
-    /// `bad_request` if the order names no page there that they can see. Otherwise fails if a query
-    /// fails, or if there is a text: see [`Db::create_page_with`].
-    pub async fn create_page(&self, scope: &Scope, new: &NewPage) -> Result<Page, DbError> {
+    /// As for `WorkspaceTx::place`, where the caller needs `edit`. Otherwise fails if a query fails, or if there is a text: see [`Db::create_page_with`].
+    pub async fn create_page(&self, scope: &Scope, new: &PageDraft) -> Result<Page, DbError> {
         retry(|| self.create_page_once(scope, new, None)).await
     }
 
@@ -70,10 +68,10 @@ impl Db {
     /// # Errors
     ///
     /// As for [`Db::create_page`].
-    pub async fn may_create_in(&self, scope: &Scope, parent: ParentRef) -> Result<(), DbError> {
+    pub async fn may_create_in(&self, scope: &Scope, place: NewPlace) -> Result<(), DbError> {
         // Nothing is changed, so there is nothing to commit.
         let mut tx = self.write_in(&scope.beforehand()).await?;
-        tx.container(parent, AccessLevel::Edit).await.map(drop)
+        tx.place(place, AccessLevel::Edit).await.map(drop)
     }
 
     /// Makes a page together with its first text, which `body` was made of `new.markdown`: both are stored, or
@@ -85,7 +83,7 @@ impl Db {
     pub async fn create_page_with(
         &self,
         scope: &Scope,
-        new: &NewPage,
+        new: &PageDraft,
         (writer, body): (&Writer, &FirstBody),
     ) -> Result<Page, DbError> {
         retry(|| self.create_page_once(scope, new, Some((writer, body)))).await
@@ -94,7 +92,7 @@ impl Db {
     async fn create_page_once(
         &self,
         scope: &Scope,
-        new: &NewPage,
+        new: &PageDraft,
         text: Option<(&Writer, &FirstBody)>,
     ) -> Result<Page, DbError> {
         if new.markdown.is_some() != text.is_some() {
@@ -102,11 +100,11 @@ impl Db {
             return Err(DbError::Internal(error));
         }
         let mut tx = self.write_in(scope).await?;
-        let place = tx.container(new.parent, AccessLevel::Edit).await?;
+        let (place, order) = tx.place(new.place, AccessLevel::Edit).await?;
         let id = PageId::generate();
         let draft = Draft {
             id,
-            position: &position_in(&mut tx, &place, new.order, None).await?,
+            position: &position_in(&mut tx, &place, order, None).await?,
             title: &new.title,
             icon: new.icon.as_ref(),
         };

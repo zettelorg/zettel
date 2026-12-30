@@ -63,11 +63,11 @@ async fn end_without_twins(stage: Stage) -> Result<()> {
 async fn orders(stage: &Stage, name: &str) -> Result<[(&'static str, Value, String); 3]> {
     let [old, original] = [format!("old {name}"), format!("original {name}")];
     let (renamed, new) = (format!("renamed {name}"), format!("new {name}"));
-    let top = stage.pages.team.top();
+    let space = stage.pages.team.id;
     Ok([
         (
             "create_page",
-            json!({ "parent": top, "order": { "to": "last" }, "title": new }),
+            json!({ "space_id": space, "title": new }),
             new,
         ),
         (
@@ -174,15 +174,11 @@ async fn ztl_changes_a_thing_once_and_reads_again_wherever_the_connection_breaks
         let old = page(&stage, &format!("Old-{moment:?}")).await?.0;
         let original = page(&stage, &format!("Original-{moment:?}")).await?.0;
         let body = json!({
-            "parent": stage.pages.team.top(), "order": { "to": "last" }, "title": format!("Raw-{moment:?}"),
-            "icon": null,
+            "space_id": space, "title": format!("Raw-{moment:?}"),
         });
         for (command, input, title) in [
             (
-                format!(
-                    "pages create --title New-{moment:?} --no-icon --order.to last --parent.in space \
-                     --parent.space-id {space}"
-                ),
+                format!("pages create --title New-{moment:?} --space-id {space}"),
                 String::new(),
                 format!("New-{moment:?}"),
             ),

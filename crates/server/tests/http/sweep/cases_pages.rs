@@ -28,7 +28,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/pages",
             path: in_workspace,
             query: no_query,
-            body: |w| json!({ "parent": { "in": "page", "page_id": w.pages.root }, "order": { "to": "last" }, "title": "New", "icon": null, "markdown": "Its text" }),
+            body: |w| json!({ "parent_page_id": w.pages.root, "title": "New", "markdown": "Its text" }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
@@ -67,7 +67,7 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.team.id }, "order": { "to": "first" }, "access_change": "ask" }),
+            body: |w| json!({ "space_id": w.pages.team.id, "position": "first", "access_change": "ask" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -106,7 +106,7 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |_| json!({ "to": "original" }),
+            body: |_| json!({}),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -156,7 +156,7 @@ pub(super) fn consenting() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.closed.id }, "order": { "to": "last" }, "access_change": "accept" }),
+            body: |w| json!({ "space_id": w.pages.closed.id }),
             caller: Caller::Owner,
             success: StatusCode::OK,
         },
@@ -169,7 +169,7 @@ pub(super) fn consenting() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |w| json!({ "to": "into", "parent": { "in": "space", "space_id": w.pages.closed.id }, "access_change": "accept" }),
+            body: |w| json!({ "space_id": w.pages.closed.id }),
             caller: Caller::Owner,
             success: StatusCode::OK,
         },

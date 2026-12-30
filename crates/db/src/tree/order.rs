@@ -122,7 +122,7 @@ pub(crate) fn place<Id: Copy + PartialEq>(
 pub(super) async fn position_in(
     tx: &mut WorkspaceTx,
     container: &Container,
-    order: PageOrder,
+    order: impl Into<Order<PageId>>,
     moving: Option<&LivePage>,
 ) -> Result<Position, DbError> {
     container.belongs_to(tx)?;

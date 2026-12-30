@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, WrongField};
 use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::auth::HashError;
@@ -139,6 +139,15 @@ impl From<Refusal> for AppError {
     }
 }
 
+impl From<WrongField> for AppError {
+    fn from(wrong: WrongField) -> Self {
+        Self::BadRequest {
+            message: wrong.message.to_owned(),
+            field: Some(wrong.field.to_owned()),
+        }
+    }
+}
+
 impl From<PathRejection> for AppError {
     fn from(rejection: PathRejection) -> Self {
         Self::bad_request(rejection.body_text())
@@ -165,12 +174,23 @@ impl From<BytesRejection> for AppError {
 impl From<serde_path_to_error::Error<serde_json::Error>> for AppError {
     fn from(error: serde_path_to_error::Error<serde_json::Error>) -> Self {
         let path = error.path().to_string();
-        Self::BadRequest {
-            message: error.into_inner().to_string(),
-            // How the crate writes the body itself.
-            field: (path != ".").then_some(path),
-        }
+        // How the crate writes the body itself.
+        let path = (path != ".").then_some(path);
+        let message = error.into_inner().to_string();
+        let field = match (path, missing(&message)) {
+            (Some(within), Some(field)) => Some(format!("{within}.{field}")),
+            (Some(path), None) => Some(path),
+            (None, field) => field.map(str::to_owned),
+        };
+        Self::BadRequest { message, field }
     }
+}
+
+/// The field that is not there, if that is what the message is about. The path only leads to the object that lacks it, and
+/// `serde` tells the name in words alone.
+fn missing(message: &str) -> Option<&str> {
+    let rest = message.strip_prefix("missing field `")?;
+    Some(rest.split_once('`')?.0)
 }
 
 // The one place that decides what an error looks like on the wire: every
@@ -316,6 +336,41 @@ mod tests {
         assert_eq!(ApiError::from(within), field("account.with.email"));
         let whole = AppError::bad_request("x").within("account.with");
         assert_eq!(ApiError::from(whole), ApiError::bad_request("x"));
+    }
+
+    #[test]
+    fn a_field_that_is_missing_is_named_as_well_as_one_that_is_wrong() {
+        #[derive(Debug, serde::Deserialize)]
+        struct Outer {
+            #[serde(rename = "inner")]
+            _inner: Option<Inner>,
+            #[serde(rename = "name")]
+            _name: String,
+        }
+        #[derive(Debug, serde::Deserialize)]
+        struct Inner {
+            #[serde(rename = "id")]
+            _id: u8,
+        }
+        let field = |json: &str| {
+            let error = crate::http::parse::<Outer>(json.as_bytes()).unwrap_err();
+            let AppError::BadRequest { field, .. } = error else {
+                panic!("{error:?}");
+            };
+            field
+        };
+        for (json, named) in [
+            ("{}", Some("name")),
+            (r#"{ "inner": {}, "name": "" }"#, Some("inner.id")),
+            (
+                r#"{ "inner": { "id": "x" }, "name": "" }"#,
+                Some("inner.id"),
+            ),
+            (r#"{ "name": 1 }"#, Some("name")),
+            ("[]", None),
+        ] {
+            assert_eq!(field(json).as_deref(), named, "{json}");
+        }
     }
 
     #[test]

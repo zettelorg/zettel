@@ -10,7 +10,7 @@ use zettel_api::{
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 use zettel_test_support::{Seen, TestDb, until_found, until_seen, until_some};
 
-use super::Assistant;
+use super::{Assistant, Told};
 use crate::support::App;
 use crate::tenancy::{send, send_with_token, uri, world};
 
@@ -66,10 +66,7 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
     let assistant = Assistant::new(&scene.app, &token);
     let (root, closed) = (scene.pages.root, scene.pages.closed.id);
-    let new = |title: &str| {
-        json!({ "parent": { "in": "page", "page_id": root }, "order": { "to": "last" },
-                "title": title, "icon": null })
-    };
+    let new = |title: &str| json!({ "parent_page_id": root, "title": title });
     let edit = json!({ "edit": "set_title", "title": "Budget 2027" });
     let page = scene.pages.child.0.to_string();
 
@@ -77,9 +74,8 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     let change = json!({ "page_id": page, "body": edit });
     assistant.call("change_page", change).await?.done()?;
     assistant.call("list_spaces", json!({})).await?.done()?;
-    let elsewhere = json!({ "page_id": page, "parent": { "in": "space", "space_id": closed },
-                            "order": { "to": "last" } });
-    let told = assistant.call("move_page", elsewhere.clone()).await?;
+    let elsewhere = json!({ "page_id": page, "space_id": closed });
+    let told = assistant.call("move_page", elsewhere).await?;
     assert_eq!(told.code(), "not_found");
     let over = |method: Method, path: &str, body: Value| {
         let (app, token, uri) = (&scene.app, &token, uri(a, path));
@@ -89,8 +85,7 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     let by_rest: Value = by_rest.json()?;
     over(Method::PATCH, &format!("/pages/{page}"), edit).await?;
     over(Method::GET, "/spaces", Value::Null).await?;
-    let mut elsewhere = elsewhere;
-    elsewhere["access_change"] = "ask".into();
+    let elsewhere = json!({ "space_id": closed });
     let refusal = over(Method::POST, &format!("/pages/{page}/move"), elsewhere).await?;
     assert_eq!(refusal.status, StatusCode::NOT_FOUND);
     let nonsense = over(Method::PATCH, &format!("/pages/{page}"), json!({})).await?;
@@ -153,25 +148,41 @@ async fn a_line_is_about_the_person_who_goes_into_a_group() -> Result<()> {
     scene.db.close().await
 }
 
-/// One route is two tools, and only one of them lets other people read the page.
+/// A token that only writes lets nobody else read a page by moving it. It is told what it can do instead, and the owner
+/// of the token reads that it was tried.
 #[tokio::test]
-async fn a_change_of_who_can_read_a_page_is_called_that() -> Result<()> {
+async fn a_move_to_other_readers_takes_a_token_that_shares_and_is_listed() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, owner) = (&scene.world.a, &scene.world.a.owner);
-    let token = a.api_token(&scene.db, owner, TokenScope::Full).await?;
-    let parent = json!({ "in": "page", "page_id": scene.pages.extended });
-    let to_the_guest =
-        json!({ "page_id": scene.pages.child, "parent": parent, "order": { "to": "last" } });
-    let assistant = Assistant::new(&scene.app, token);
-    let tool = "move_page_changing_access";
-    assistant.call(tool, to_the_guest).await?.done()?;
-    let [line] = scene
-        .settled(owner)
-        .await?
-        .try_into()
-        .ok()
-        .context("not one line")?;
-    assert_eq!(line.operation, tool);
+    let child = scene.pages.child;
+    let to_the_guest = json!({ "page_id": child, "parent_page_id": scene.pages.extended });
+    let writes = a.api_token(&scene.db, owner, TokenScope::Write).await?;
+    let writes = Assistant::new(&scene.app, writes);
+    let told = writes.call("move_page", to_the_guest.clone()).await?;
+    let Told::Refused(refused) = &told else {
+        anyhow::bail!("it is moved: {told:?}");
+    };
+    assert_eq!(refused["code"], "forbidden");
+    let message = refused["message"].as_str().unwrap_or_default();
+    assert!(message.contains("the scope `full`"), "{message}");
+
+    let shares = a.api_token(&scene.db, owner, TokenScope::Full).await?;
+    let shares = Assistant::new(&scene.app, shares);
+    let moved = shares.call("move_page", to_the_guest).await?.done()?;
+    let gained = moved["readers"]["gained"].as_array();
+    assert!(gained.is_some_and(|it| !it.is_empty()), "{moved}");
+
+    let lines = scene.settled(owner).await?;
+    let lines: Vec<_> = lines
+        .iter()
+        .rev()
+        .map(|it| (it.operation.as_str(), it.outcome))
+        .collect();
+    let expected = [
+        ("move_page", self::refused(ApiErrorCode::Forbidden)),
+        ("move_page", ActivityOutcome::Done),
+    ];
+    assert_eq!(lines, expected);
     scene.db.close().await
 }
 
@@ -414,18 +425,11 @@ async fn a_move_says_where_the_page_was_unless_that_is_hidden() -> Result<()> {
     let assistant = Assistant::new(&scene.app, &token);
     let (root, child, extended) = (scene.pages.root, scene.pages.child, scene.pages.extended);
     let team = scene.pages.team.id;
-    let to = |page: zettel_api::PageId, parent: Value| json!({ "page_id": page, "parent": parent, "order": { "to": "last" } });
-    let top = json!({ "in": "space", "space_id": team });
-    let below = |page: zettel_api::PageId| json!({ "in": "page", "page_id": page });
-    assistant
-        .call("move_page", to(child, top.clone()))
-        .await?
-        .done()?;
-    assistant
-        .call("move_page", to(child, below(root)))
-        .await?
-        .done()?;
-    let refused = assistant.call("move_page", to(child, below(child))).await?;
+    let below = |page: zettel_api::PageId| json!({ "page_id": child, "parent_page_id": page });
+    let to_the_top = json!({ "page_id": child, "space_id": team });
+    assistant.call("move_page", to_the_top).await?.done()?;
+    assistant.call("move_page", below(root)).await?.done()?;
+    let refused = assistant.call("move_page", below(child)).await?;
     assert_eq!(refused.code(), "conflict");
     let trash = json!({ "page_id": extended });
     assistant.call("trash_page", trash).await?.done()?;

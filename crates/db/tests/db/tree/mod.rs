@@ -7,6 +7,7 @@ mod edit;
 mod fixtures;
 mod model;
 mod moves;
+mod places;
 mod positions;
 mod purge;
 mod random;

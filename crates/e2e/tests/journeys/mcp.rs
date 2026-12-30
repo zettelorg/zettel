@@ -98,8 +98,7 @@ async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
         "# Costs\n\n{}\n",
         "A line about money. ".repeat(500).trim_end()
     );
-    let parent = json!({ "in": "page", "page_id": below });
-    let page = json!({ "parent": parent, "title": "Costs", "markdown": text });
+    let page = json!({ "parent_page_id": below, "title": "Costs", "markdown": text });
     let made = desk.call("create_page", page).await?;
     let Told::Done(made) = made else {
         anyhow::bail!("{made:?}");
@@ -304,14 +303,14 @@ async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Resul
     let stage = Stage::with(db, &settings).await?;
     let member = stage.member(&stage.world.a.member)?;
     let token = member.make_token("Claude", TokenScope::Write).await?;
-    let top = stage.pages.team.top();
+    let space = stage.pages.team.id;
     for (number, way) in ALL.into_iter().enumerate() {
         let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
         for commit in [Commit::Lost, Commit::Unanswered] {
             let new = format!("{commit:?} {number}");
             // Of the transaction that stores the title, and of no other that happens to end now.
             postgres.set(commit.of(&new));
-            let told = desk.call("create_page", json!({ "parent": top, "title": new }));
+            let told = desk.call("create_page", json!({ "space_id": space, "title": new }));
             let Told::Done(told) = told.await? else {
                 anyhow::bail!("{way:?}: {commit:?} is not told as done");
             };

@@ -15,6 +15,7 @@ mod moves;
 mod order;
 mod page_ids;
 pub(crate) mod part;
+mod place;
 pub mod position;
 mod purge;
 mod read;
