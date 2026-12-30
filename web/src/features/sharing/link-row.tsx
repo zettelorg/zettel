@@ -18,6 +18,9 @@ const quiet = "text-xs text-pretty text-ink-muted";
 
 const times = (opened: number) => (opened === 1 ? "once" : `${opened} times`);
 
+const rests =
+  "The sign-in provider has let go whoever keeps it, so it opens nothing for now. It works again when they are back, or when somebody else keeps it.";
+
 /** Until when the link works. One whose time is over says so, and that it opens nothing. */
 function Ends({ link, over }: { link: PublicLink; over: boolean }) {
   const { ends_at } = link.settings;
@@ -97,6 +100,7 @@ export function LinkRow({ link, state, onAsk }: LinkRowProps) {
   const { copy, keep, isUnshown } = state;
   const { name, shows, ends_at } = link.settings;
   const over = isOver(ends_at);
+  const resting = !over && link.standing === "rests";
   const why = link.address === "shown_once" ? "shown_once" : isUnshown(link) ? "unreadable" : null;
   const subject = called(link);
   const renew = () => onAsk({ kind: "renew", link });
@@ -108,10 +112,12 @@ export function LinkRow({ link, state, onAsk }: LinkRowProps) {
             {name ?? <span className="text-ink-muted">No name</span>}
           </bdi>
           {over && <Tag color="amber">Its time is over</Tag>}
+          {resting && <Tag color="amber">It rests</Tag>}
         </p>
         <p className={quiet}>
           Shows {reachNames[shows]}. <Ends link={link} over={over} />
         </p>
+        {resting && <p className={quiet}>{rests}</p>}
         <People link={link} />
         <Opened link={link} />
         {why !== null && <p className={quiet}>{uncopied[why]}</p>}

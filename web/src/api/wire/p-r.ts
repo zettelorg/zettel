@@ -47,6 +47,7 @@ export type { PublicLinkPage } from "../generated/PublicLinkPage";
 export type { PublicLinkPreview } from "../generated/PublicLinkPreview";
 export type { PublicLinkSecret } from "../generated/PublicLinkSecret";
 export type { PublicLinkSettings } from "../generated/PublicLinkSettings";
+export type { PublicLinkStanding } from "../generated/PublicLinkStanding";
 export type { PublicLinksAllowed } from "../generated/PublicLinksAllowed";
 export type { PublicLinksSwitch } from "../generated/PublicLinksSwitch";
 export type { PublicMark } from "../generated/PublicMark";

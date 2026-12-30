@@ -203,9 +203,10 @@ pub use property::{
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
     PublicInline, PublicLink, PublicLinkAddress, PublicLinkEnding, PublicLinkName, PublicLinkPage,
-    PublicLinkPreview, PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch, PublicMark,
-    PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell, PublicTableRow,
-    SetPublicLinks, ShownAddress, WorkspacePublicLink, WorkspacePublicLinks,
+    PublicLinkPreview, PublicLinkSettings, PublicLinkStanding, PublicLinksAllowed,
+    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
+    PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
+    WorkspacePublicLinks,
 };
 pub use rows::{
     ChangedRows, ChangedValue, CountRequest, DayRef, DaysTest, Direction, FilterPart, GroupCount,

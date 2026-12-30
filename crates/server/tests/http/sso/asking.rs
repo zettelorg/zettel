@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_oidc_mock::{Endpoint, Misbehaviour, Persona, Trouble};
 use zettel_server::sso::run_sso_questions;
 use zettel_server::{Config, SecretKey};
-use zettel_test_support::{until, until_equal};
+use zettel_test_support::until;
 
 use super::join::{roles, workspaces};
 use super::rig::{Browser, GROUP, Rig, landed, link, sign_in};
@@ -68,6 +68,7 @@ impl Asking {
                       SET signed_in_at = signed_in_at - interval '6 minutes',
                       given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
                           asked_at = asked_at - interval '6 minutes', refused_at = refused_at - interval '6 minutes',
+                          last_refused_at = last_refused_at - interval '6 minutes',
                           next_at = next_at - interval '6 minutes'";
         self.0.db.run(sql, &[]).await?;
         let stop = CancellationToken::new();
@@ -206,6 +207,8 @@ async fn whoever_is_deactivated_is_out_and_nobody_else() -> Result<()> {
     };
     assert_eq!(program().await?, 200);
 
+    // Dan signed in after her token was given. The next one is younger than that, and he can show something about it.
+    it.asks_about_everybody().await?;
     it.0.provider.deactivate(&Persona::new("cy"));
     let refused = "SELECT subject FROM sso_refresh_tokens WHERE refused_at IS NOT NULL";
     it.asks_until("she is refused", async || {
@@ -381,21 +384,11 @@ async fn whoever_connected_their_account_gets_what_their_groups_give() -> Result
     })
     .await?;
     it.regroup("ana", &["others"]);
-    let expected: Vec<String> = Vec::new();
     let sql = "SELECT u.display_name FROM memberships m JOIN users u ON u.id = m.user_id
                 WHERE u.instance_role <> 'admin'";
     it.asks_until("she is out again", async || Ok(it.0.count(sql).await? == 0))
         .await?;
-    until_equal("nobody is there", &expected, async || {
-        Ok(it
-            .0
-            .db
-            .texts(sql, &[])
-            .await?
-            .into_iter()
-            .flatten()
-            .collect())
-    })
-    .await?;
+    let me = it.0.me(&mut ana).await?.context("signed out")?;
+    assert_eq!(roles(&me), []);
     it.close().await
 }

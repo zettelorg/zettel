@@ -3,7 +3,7 @@
 
 use uuid::Uuid;
 
-use super::{Asking, SealedRefreshToken};
+use super::{Asking, SealedRefreshToken, let_in_again};
 use crate::identity::locks::lock_enabled;
 use crate::once::Unnamed;
 use crate::sso::KnownGroups;
@@ -45,13 +45,14 @@ impl Db {
         (groups, admin_group): (Option<KnownGroups<'_>>, Option<&str>),
     ) -> Result<Heard, DbError> {
         let mut tx = self.write(Unnamed::Machine).await?;
+        // Whoever was suspended has their account back: the provider knows them.
         let is_enabled = lock_enabled(tx.conn(), asking.user).await?;
         let stored = sqlx::query(
             "UPDATE sso_refresh_tokens
                 SET id = $4, sealed = coalesce($5, sealed),
                     given_at = CASE WHEN $5::bytea IS NULL THEN given_at ELSE now() END,
                     accepted_at = now(), accepted_age = greatest(accepted_age, now() - given_at), asked_at = NULL,
-                    maybe_used = FALSE, refused_at = NULL, next_at = NULL,
+                    maybe_used = FALSE, refused_at = NULL, last_refused_at = NULL, next_at = NULL,
                     kept_in = 'sso_refresh_tokens'::regclass::oid::bigint
               WHERE issuer = $1 AND subject = $2 AND id = $3",
         )
@@ -62,7 +63,9 @@ impl Db {
         .bind(person.refresh.map(SealedRefreshToken::as_bytes))
         .execute(tx.conn())
         .await?;
-        let heard = if stored.rows_affected() == 1 && is_enabled {
+        let is_in_time = stored.rows_affected() == 1;
+        let is_back = is_in_time && !is_enabled && let_in_again(tx.conn(), asking.user).await?;
+        let heard = if is_in_time && (is_enabled || is_back) {
             let is_known = groups.is_some();
             person
                 .follow(
@@ -88,7 +91,7 @@ impl Db {
     /// Fails if the query fails.
     pub async fn was_not_asked(&self, asking: &Asking) -> Result<(), DbError> {
         sqlx::query(
-            "UPDATE sso_refresh_tokens SET asked_at = NULL, refused_at = NULL, next_at = now() + interval '1 minute'
+            "UPDATE sso_refresh_tokens SET asked_at = NULL, refused_at = NULL, last_refused_at = NULL, next_at = now() + interval '1 minute'
               WHERE issuer = $1 AND subject = $2 AND id = $3",
         )
         .bind(&asking.issuer)
@@ -108,7 +111,7 @@ impl Db {
     pub async fn got_no_answer(&self, asking: &Asking) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE sso_refresh_tokens
-                SET asked_at = NULL, refused_at = NULL, maybe_used = TRUE,
+                SET asked_at = NULL, refused_at = NULL, last_refused_at = NULL, maybe_used = TRUE,
                     next_at = now() + CASE WHEN maybe_used THEN interval '1 minute' ELSE interval '5 seconds' END
               WHERE issuer = $1 AND subject = $2 AND id = $3 AND asked_at IS NOT NULL",
         )
@@ -135,7 +138,7 @@ impl Db {
             "UPDATE sso_refresh_tokens
                 SET id = $4, sealed = coalesce($5, sealed),
                     given_at = CASE WHEN $5::bytea IS NULL THEN given_at ELSE now() END,
-                    asked_at = NULL, refused_at = NULL, maybe_used = $5::bytea IS NULL,
+                    asked_at = NULL, refused_at = NULL, last_refused_at = NULL, maybe_used = $5::bytea IS NULL,
                     next_at = now() + interval '5 minutes'
               WHERE issuer = $1 AND subject = $2 AND id = $3",
         )

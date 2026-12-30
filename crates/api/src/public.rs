@@ -68,6 +68,16 @@ impl PublicLinkSettings {
     pub const MAX_PER_PAGE: usize = 20;
 }
 
+/// Whether a public link opens its page now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicLinkStanding {
+    Open,
+    /// The sign-in provider has let go whoever keeps it. It opens nothing, and does again when they are back, or when
+    /// somebody else with full access to the page changes it and so keeps it.
+    Rests,
+}
+
 /// Whether the address of a public link can be shown again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -84,12 +94,13 @@ pub enum PublicLinkAddress {
 pub struct PublicLink {
     pub id: PublicLinkId,
     pub settings: PublicLinkSettings,
+    pub standing: PublicLinkStanding,
     pub address: PublicLinkAddress,
     /// `null` once that account is deleted.
     pub made_by: Option<Person>,
     pub made_at: Timestamp,
     /// Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the
-    /// page any more, leave the workspace, or have their account disabled.
+    /// page any more, leave the workspace, or have their account disabled by an admin.
     pub kept_by: Person,
     /// About how often somebody opened it. Who that was is not known.
     pub opened: u32,

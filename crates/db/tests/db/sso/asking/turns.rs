@@ -227,8 +227,8 @@ async fn whoever_is_signed_out_there_is_asked_about_soon() -> Result<()> {
         asked,
         [
             known("Cleo"),
-            came("Dan", Refused::Disabled),
             came("Dan", Refused::Open),
+            came("Dan", Refused::Suspended),
         ]
     );
     people.close().await

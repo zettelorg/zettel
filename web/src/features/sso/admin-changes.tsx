@@ -137,12 +137,14 @@ function NotEnough({ changes, provider }: { changes: WithinMinutes; provider: Pr
     );
   }
   // With only one person, a refusal could as well be about everybody.
-  if (others.length === 0 && people > 1) return null;
+  const isAlone = people === 1;
+  if (others.length === 0 && !isAlone) return null;
   return (
     <Callout tone="warn" title={`For some, deactivating them in ${provider} is not enough`}>
-      {others.length > 0
-        ? `This server cannot ask about whoever is listed under “Changes at ${provider}”.`
-        : `With only one person to ask about, this server cannot tell whether ${provider} let them go or refuses everybody.`}{" "}
+      {others.length > 0 &&
+        `This server cannot ask about whoever is listed under “Changes at ${provider}”. `}
+      {isAlone &&
+        `With only one person to ask about, this server cannot tell whether ${provider} let them go or refuses everybody. `}
       Only their sessions that began at {provider} end then. Disable their account here too: that
       ends all of it.
     </Callout>

@@ -13,7 +13,7 @@ use super::resets::forget_links_made_by;
 use crate::audit::{PAGE_ROWS, older_than, page};
 use crate::codec::decode;
 use crate::principal::still_admin;
-use crate::sso::accounts::{clear_admin_grant, end_password_sessions};
+use crate::sso::accounts::{clear_admin_grant, end_password_sessions, forget_refused};
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
@@ -263,6 +263,8 @@ async fn enable(tx: &mut WriteTx, admin: &InstanceAdmin, account: &Current) -> R
         return Ok(());
     }
     enable_account(tx.conn(), user).await?;
+    // Their word stands against that of the provider, which is asked about the person again once they have signed in.
+    forget_refused(tx.conn(), user).await?;
     record(tx, admin, InstanceAudit::UserEnabled { user }).await
 }
 

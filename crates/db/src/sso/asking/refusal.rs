@@ -10,8 +10,8 @@ pub enum Refused {
     Open,
     /// The token may have been used before. It is given up, and nothing happened to them.
     GivenUp,
-    /// The provider has let the person go. Their account is disabled.
-    Disabled,
+    /// The provider has let the person go. Their account is suspended.
+    Suspended,
     /// The same, but nobody else is an admin of this server. Only the sessions that began at the provider ended.
     LastAdmin,
     /// They have signed in since, or are not connected any more.
@@ -56,7 +56,7 @@ impl Db {
     async fn leave_open(&self, asking: &Asking) -> Result<Refused, DbError> {
         let noted = sqlx::query(
             "UPDATE sso_refresh_tokens
-                SET asked_at = NULL, refused_at = coalesce(refused_at, now()),
+                SET asked_at = NULL, refused_at = coalesce(refused_at, now()), last_refused_at = now(),
                     next_at = now() + CASE WHEN refused_at < now() - interval '1 day' THEN interval '6 hours'
                                            ELSE interval '45 minutes' END
               WHERE issuer = $1 AND subject = $2 AND id = $3",

@@ -27,7 +27,7 @@ test.afterAll(async () => {
   await provider?.stop();
 });
 
-/** Signs in for the first time, or once more, and has a workspace of their own. */
+/** Signs in through the provider, for the first time or once more. */
 async function arrive(page: Page, who: Who): Promise<void> {
   await page.goto("/login");
   await page.getByRole("button", { name: `Continue with ${NAME}`, exact: true }).click();

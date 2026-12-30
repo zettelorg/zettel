@@ -1,6 +1,7 @@
 //! Asking the provider about people again. Here the provider is a function of the test, and time passes in the table.
 
 mod answers;
+mod chance;
 mod people;
 mod refusals;
 mod turns;
@@ -128,6 +129,37 @@ impl Watched {
         Ok(())
     }
 
+    /// Whose account is disabled because the provider let them go.
+    async fn suspended(&self) -> Result<BTreeSet<String>> {
+        let sql = "SELECT display_name FROM users WHERE disabled_by_provider";
+        let names = self.server.test.texts(sql, &[]).await?;
+        Ok(names.into_iter().flatten().collect())
+    }
+
+    async fn delete(&self, name: &str) -> Result<()> {
+        let sql = "DELETE FROM users WHERE display_name = $1";
+        self.server.test.run(sql, &[name]).await?;
+        Ok(())
+    }
+
+    async fn is_gone(&self, name: &str) -> Result<bool> {
+        let sql = "SELECT id::text FROM users WHERE display_name = $1";
+        Ok(self.server.test.texts(sql, &[name]).await?.is_empty())
+    }
+
+    /// Whoever the provider refuses, while it takes the token of somebody who had signed in before theirs was given.
+    async fn can_be_known_to_be_gone(&self) -> Result<BTreeSet<String>> {
+        let sql = "SELECT u.display_name FROM sso_refresh_tokens t
+                     JOIN identities i USING (issuer, subject) JOIN users u ON u.id = i.user_id
+                    WHERE t.refused_at IS NOT NULL AND NOT t.maybe_used
+                      AND EXISTS (SELECT 1 FROM sso_refresh_tokens w
+                                   WHERE w.refused_at IS NULL AND w.signed_in_at < t.given_at
+                                     AND (t.refused_at - t.given_at <= interval '1 hour'
+                                          OR w.accepted_age >= t.refused_at - t.given_at))";
+        let names = self.server.test.texts(sql, &[]).await?;
+        Ok(names.into_iter().flatten().collect())
+    }
+
     /// Whoever can be asked about.
     async fn with_token(&self) -> Result<Vec<String>> {
         let sql = "SELECT u.display_name FROM sso_refresh_tokens t
@@ -145,11 +177,13 @@ fn token(n: u8) -> SealedRefreshToken {
     SealedRefreshToken::new(vec![n; 40])
 }
 
-/// What signing in through the provider leaves behind.
+/// What signing in through the provider an hour ago leaves behind, with a token that was given just now.
 async fn give_token(test: &TestDb, actor: &Actor) -> Result<()> {
-    let sql = "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, kept_in)
-               VALUES ($1, $2, gen_random_uuid(), 'token', 'sso_refresh_tokens'::regclass::oid::bigint)
-               ON CONFLICT (issuer, subject) DO UPDATE SET id = excluded.id, signed_in_at = now(), given_at = now()";
+    let sql = "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, signed_in_at, kept_in)
+               VALUES ($1, $2, gen_random_uuid(), 'token', now() - interval '1 hour',
+                       'sso_refresh_tokens'::regclass::oid::bigint)
+               ON CONFLICT (issuer, subject) DO UPDATE
+                  SET id = excluded.id, signed_in_at = excluded.signed_in_at, given_at = now()";
     test.run(sql, &[ISSUER, &actor.subject()]).await?;
     Ok(())
 }
@@ -160,6 +194,7 @@ async fn passes(test: &TestDb, time: &str, subject: &str) -> Result<()> {
                   SET signed_in_at = signed_in_at - $1::text::interval,
                       given_at = given_at - $1::text::interval, accepted_at = accepted_at - $1::text::interval,
                       asked_at = asked_at - $1::text::interval, refused_at = refused_at - $1::text::interval,
+                      last_refused_at = last_refused_at - $1::text::interval,
                       next_at = next_at - $1::text::interval
                 WHERE $2 = '' OR subject = $2";
     test.run(sql, &[time, subject]).await?;

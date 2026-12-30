@@ -11099,7 +11099,7 @@
           },
           "kept_by": {
             "$ref": "#/components/schemas/Person",
-            "description": "Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the\npage any more, leave the workspace, or have their account disabled."
+            "description": "Who answers for it: whoever made it, or changed it last. It ends when they have no full access to the\npage any more, leave the workspace, or have their account disabled by an admin."
           },
           "last_opened_at": {
             "oneOf": [
@@ -11133,11 +11133,15 @@
           },
           "settings": {
             "$ref": "#/components/schemas/PublicLinkSettings"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/PublicLinkStanding"
           }
         },
         "required": [
           "id",
           "settings",
+          "standing",
           "address",
           "made_at",
           "kept_by",
@@ -11314,6 +11318,14 @@
           "ends_at"
         ],
         "type": "object"
+      },
+      "PublicLinkStanding": {
+        "description": "Whether a public link opens its page now.",
+        "enum": [
+          "open",
+          "rests"
+        ],
+        "type": "string"
       },
       "PublicLinksAllowed": {
         "description": "Whether there can be public links here.",

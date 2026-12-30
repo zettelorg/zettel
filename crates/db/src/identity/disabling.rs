@@ -34,6 +34,10 @@ pub(crate) async fn is_last_admin(conn: &mut PgConnection, user: UserId) -> Resu
 
 /// Disables the account, whose row is locked, and ends all that would let somebody in with it. The caller writes it
 /// down, and has asked [`is_last_admin`].
+///
+/// If the provider says so, the account is only suspended, and may be back in an hour: nothing ends for good then. What
+/// belongs to the account does nothing while it is disabled, whoever did that: its API tokens and invites, the reset
+/// links that it made, and the public links that it keeps, which rest (`public/ends.rs`).
 pub(crate) async fn disable_account(
     tx: &mut WriteTx,
     user: UserId,
@@ -48,10 +52,15 @@ pub(crate) async fn disable_account(
         .bind(user.0)
         .execute(tx.conn())
         .await?;
-    forget_own_link(tx.conn(), user).await?;
-    forget_links_made_by(tx.conn(), user).await?;
     forget_attempts(tx.conn(), user).await?;
-    end_links_of(tx, user, LinkEnd::KeeperDisabled, None).await?;
+    match by {
+        DisabledBy::Provider => {}
+        DisabledBy::Admin => {
+            forget_own_link(tx.conn(), user).await?;
+            forget_links_made_by(tx.conn(), user).await?;
+            end_links_of(tx, user, LinkEnd::KeeperDisabled, None).await?;
+        }
+    }
     tx.signal(AccountSignal::UserDisabled(user));
     Ok(())
 }

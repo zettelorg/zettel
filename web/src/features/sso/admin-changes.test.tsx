@@ -112,7 +112,34 @@ describe("when a change at the provider counts", () => {
     });
     const leaving = within(await region("When somebody leaves")).getByRole("note");
     expect(leaving).toHaveTextContent(/With only one person to ask about/);
+    expect(leaving).not.toHaveTextContent(/whoever is listed/);
     expect(leaving).toHaveTextContent(/Disable their account here too/);
+  });
+
+  it("gives both reasons where there are both", async () => {
+    changesAt({
+      count: "within_minutes",
+      people: 1,
+      heard_at: daysFromNow(0),
+      trouble: null,
+      others: [unlinked(2, "Ben")],
+    });
+    const leaving = within(await region("When somebody leaves")).getByRole("note");
+    expect(leaving).toHaveTextContent(/whoever is listed under “Changes at authentik”/);
+    expect(leaving).toHaveTextContent(/With only one person to ask about/);
+  });
+
+  it("does not speak of only one person where there is none", async () => {
+    changesAt({
+      count: "within_minutes",
+      people: 0,
+      heard_at: null,
+      trouble: null,
+      others: [unlinked(2, "Ben")],
+    });
+    const leaving = within(await region("When somebody leaves")).getByRole("note");
+    expect(leaving).toHaveTextContent(/whoever is listed under “Changes at authentik”/);
+    expect(leaving).not.toHaveTextContent(/only one person/);
   });
 
   it("lists whom nobody can ask about, and says where to look if that is everybody", async () => {

@@ -909,9 +909,10 @@ workspace without that access, no API token, no AI client and not the assistant.
 again at any time, and each time is a line in the audit log of the workspace. Without it an address is shown once, when the link is made. The list of all links in
 the settings of a workspace has their names and pages, and never an address.
 
-A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
+A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when an admin disables their account, or when a rule of
 `ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, or within minutes with
-[`offline_access`](#zettel_oidc_scopes). Without it, disable the account of somebody who is gone. After a
+[`offline_access`](#zettel_oidc_scopes). Without it, disable the account of somebody who is gone. If the sign-in
+provider lets the keeper go, the link does not end but rests: it opens nothing until they are back, or somebody else with full access to the page keeps it. After a
 backup is put back, links that were withdrawn since are there again: see [backup.md](backup.md#public-links).
 
 The address of a link is all that somebody needs to read the page. Zettel leaves it out of its own log. The log of a proxy in front may have it: keep that

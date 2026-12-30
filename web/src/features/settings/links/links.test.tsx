@@ -111,6 +111,13 @@ describe("the public links of a workspace", () => {
     expect(await allow()).toBeChecked();
   });
 
+  it("says of a link whose keeper was let go that it opens nothing for now", async () => {
+    serve(listed([{ ...plan, link: { ...plan.link, standing: "rests" } }, budget]));
+    renderApp(path);
+    expect(await row(/^Plan/)).toHaveTextContent(/It opens nothing for now/);
+    expect(await row(/^Untitled/)).not.toHaveTextContent(/opens nothing/);
+  });
+
   it("offers no ending to an admin who has no full access to the page, and says who can end it", async () => {
     // Whether the reader may end a link is in the list's answer, for each row.
     const levels = ["view", "comment", "edit"] as const;

@@ -13,6 +13,12 @@
 //! An account is disabled, and gets a new password, outside of any workspace. That ends its links by itself
 //! ([`end_links_of`]).
 //!
+//! **One kind of link rests and does not end:** that of somebody whom the sign-in provider has let go
+//! (`users.disabled_by_provider`). It opens nothing, because it is not good, and it is good again when they are back.
+//! The provider can be wrong, and then nobody's word had ended anything. If an admin disables the account by hand,
+//! somebody takes the page away, or its keeper is taken out of the workspace, it ends like any other. A page that has one still counts as public wherever that is
+//! asked (`shows_page_cte!`): whoever puts a page below it is asked now, because nobody is when the link wakes.
+//!
 //! Whichever way a link ends, the readers of the pages that it showed are told to read them again, also when another
 //! link of its page goes on showing them: nobody here asks what the other links show (`marks.rs` says why). A page
 //! can have several links, each with a keeper of its own: the rule is asked of each link, and one of them ends
@@ -93,7 +99,11 @@ async fn dead_links(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<V
                 FROM public_links l
                 LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id
                 LEFT JOIN users u ON u.id = l.kept_by
-               WHERE l.workspace_id = $1 AND l.kept_by = $2 AND NOT EXISTS (SELECT 1 FROM good WHERE good.id = l.id)"
+               WHERE l.workspace_id = $1 AND l.kept_by = $2
+                 AND NOT (coalesce(u.disabled_by_provider, FALSE) AND coalesce(l.ends_at > now(), TRUE)
+                          AND coalesce(p.trashed_at IS NULL, FALSE)
+                          AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2))
+                 AND NOT EXISTS (SELECT 1 FROM good WHERE good.id = l.id)"
         );
         let found: Vec<(Uuid, Uuid, String, bool, bool, bool)> =
             as_person(sql, workspace, keeper, AccessLevel::Full)

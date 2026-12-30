@@ -203,9 +203,10 @@ asks about everybody who is signed in or has an API token every 5 minutes, and a
 
 - **Groups, the name and the role of a server admin** then are as after a new sign-in, in every session that is open.
 - **Whoever was deactivated** has their account disabled: every session ends, whatever it began with, their API tokens stop, and what they have
-  open closes. Their password does not let them in any more. Their pages, roles and places stay as they are. As when an admin disables an account, the public links
-  that they keep end for good. The sessions that began at authentik end within seconds, because authentik says so by itself.
-- **When authentik lets them in again,** signing in there enables the account, and everything is there. An account that an admin of Zettel disabled stays disabled.
+  open closes. Their password does not let them in any more. Their pages, roles and places stay as they are. The public links
+  that they keep rest: they open nothing until their keeper is back, or somebody else with full access to the page keeps them. The sessions that began at authentik end within seconds, because authentik says so by itself.
+- **When authentik lets them in again,** signing in there enables the account, and everything is there, public links and API tokens too. An account that an admin of Zettel
+  disabled stays disabled, and its public links end for good. So do that as well for somebody who will not come back.
 
 **Turn it on for a server that runs already:** change both, restart Zettel, and have everybody sign in with authentik once more. **Server admin → Single sign-on** says
 under _Changes at authentik_ about how many people it asks, and lists those about whom it cannot ask yet. Without all of this Zettel works as before: groups are read when
@@ -214,16 +215,16 @@ somebody signs in, and a deactivated person keeps API tokens and sessions that b
 **What Zettel does when it is not certain.** authentik gives the same answer for somebody who was deactivated, for a token that is too old, for one that was used
 before, and while the grant type _Refresh Token_ is missing at its provider. So Zettel disables nobody because of one such answer:
 
-- It asks about others, and a minute later about the same person once more. More people have to be known to authentik since then than were refused. So if it refuses
-  everybody, or most people, nothing happens to anybody, however long that lasts.
+- It asks about others, and a minute later about the same person once more. In between, authentik has to know somebody else who was connected before. If the person's token was older than an hour, it has to take one that was at least as old. So if
+  it refuses everybody, nothing happens to anybody, however long that lasts, and it never counts against somebody what happens to the others.
 - **With only one connected person nobody can tell,** so nothing happens to them. Connect your own account as well (section 3), or disable that account by hand.
 - When you set authentik's provider up anew, everybody has to sign in once more before they can be asked about. Nothing happens to them until then.
 - If authentik is away, or answers with something else, nothing happens. Zettel asks less and less often, up to once a minute, and the page above says why.
-- If Zettel was stopped in the middle of a question, was off for longer than authentik's tokens last, or runs on a restored backup, it may not find out. Then it leaves the
+- If Zettel was stopped in the middle of a question, was off for more than an hour, or runs on a restored backup, it may not find out. Then it leaves the
   person alone, and lists them on that page until they sign in again. **Look at that list after such a thing,** and disable by hand who is gone.
 - **The last server admin keeps their account,** and only loses the sessions that began at authentik. So a mistake there never locks everybody out.
-- Should an account be disabled by mistake all the same, its person signs in with authentik and has it back. That is so for somebody whose refresh token was
-  deleted in authentik, and can be so after a backup of authentik was put back.
+- Should an account be disabled by mistake all the same, nothing of it is lost. Zettel goes on asking, and enables it as soon as authentik knows the person again, without
+  anybody doing anything. If authentik has lost only the token, as after a backup of authentik was put back, the person signs in there once.
 
 **Not tried with authentik itself:** how it handles refresh tokens was read in the source of authentik 2026.11.1, and Zettel is tested with a provider that does the same.
 

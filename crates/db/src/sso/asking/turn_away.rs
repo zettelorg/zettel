@@ -12,8 +12,8 @@ use crate::write::{WriteTx, retry};
 use crate::{AccountSignal, Actor, Db, DbError, InstanceAudit};
 
 impl Db {
-    /// Disables the account, as an admin would, but for the last admin of the server: a mistake at the provider must
-    /// leave somebody who can put it right.
+    /// Suspends the account, but not that of the last admin of the server: a mistake at the provider must leave somebody
+    /// who can put it right.
     pub(super) async fn turn_away(&self, asking: &Asking) -> Result<Refused, DbError> {
         retry(|| self.turn_away_once(asking)).await
     }
@@ -24,8 +24,11 @@ impl Db {
         let user = asking.user;
         let is_enabled = lock_enabled(tx.conn(), user).await?;
         // Whoever signs in locks the account too, and brings another token.
+        // The token stays: they are asked about again, and the provider may know them one day.
         let is_the_same = sqlx::query(
-            "DELETE FROM sso_refresh_tokens WHERE issuer = $1 AND subject = $2 AND id = $3",
+            "UPDATE sso_refresh_tokens
+                SET asked_at = NULL, last_refused_at = now(), next_at = now() + interval '45 minutes'
+              WHERE issuer = $1 AND subject = $2 AND id = $3",
         )
         .bind(&asking.issuer)
         .bind(&asking.subject)
@@ -43,7 +46,7 @@ impl Db {
             InstanceAudit::SsoAccountDisabled { user }
                 .record(tx.conn(), Actor::Provider)
                 .await?;
-            Refused::Disabled
+            Refused::Suspended
         };
         tx.commit().await?;
         Ok(refused)
@@ -65,8 +68,8 @@ async fn end_sessions_from(tx: &mut WriteTx, user: UserId, issuer: &str) -> Resu
     Ok(())
 }
 
-/// Enables the account of somebody whom the provider lets in again, if it was the provider that had let them go. The
-/// caller has locked the account, and signs them in. `false` if an admin disabled it.
+/// Enables the account of somebody whom the provider lets in or knows again, if it was the provider that had let them
+/// go. The caller has locked the account. `false` if an admin disabled it.
 pub(in crate::sso) async fn let_in_again(
     conn: &mut PgConnection,
     user: UserId,

@@ -32,12 +32,16 @@ async fn whoever_is_gone_is_refused_twice_while_others_are_known() -> Result<()>
     people.passes("10 seconds").await?;
     assert_eq!(
         people.round(without("Cleo")).await?,
-        [came("Cleo", Refused::Disabled)]
+        [came("Cleo", Refused::Suspended)]
     );
     people.assert_enabled(&["Ben", "Dan"]).await?;
-    assert_eq!(people.with_token().await?, ["Ben", "Dan"]);
+    // She is asked about now and then: the provider may know her again.
     people.passes("6 minutes").await?;
     assert_eq!(people.round(without("Cleo")).await?.len(), 2);
+    people.passes("40 minutes").await?;
+    let heard = people.round(without("Cleo")).await?;
+    assert!(heard.contains(&came("Cleo", Refused::Open)), "{heard:?}");
+    people.assert_enabled(&["Ben", "Dan"]).await?;
     people.close().await
 }
 
@@ -124,24 +128,55 @@ async fn a_provider_that_begins_anew_removes_nobody() -> Result<()> {
     Ok(())
 }
 
-/// One of its servers is wrong, and most of what is asked comes there. That somebody is known does not mean that all
-/// the others are gone.
+/// One of its servers is wrong, and refuses whoever comes there. Nobody can tell that from people who are gone. So the
+/// mistake undoes itself: when it is well, all are back, and none of them has done anything for it.
 #[tokio::test]
-async fn a_provider_that_refuses_most_removes_nobody() -> Result<()> {
+async fn whoever_was_let_go_by_mistake_is_back_by_themselves() -> Result<()> {
     let everybody = ["Ben", "Cleo", "Dan", "Eve"];
     let people = Watched::new(&everybody).await?;
-    people.passes("6 minutes").await?;
-    assert_eq!(people.round(|_| Says::Known).await?.len(), 4);
-    for _ in 0..40 {
+    let says = |name: &str| {
+        if name == "Ben" {
+            Says::Known
+        } else {
+            Says::Refused
+        }
+    };
+    for _ in 0..4 {
         people.passes("46 minutes").await?;
-        let says = |name: &str| {
-            if name == "Ben" {
-                Says::Known
-            } else {
-                Says::Refused
-            }
-        };
         people.two_rounds(says).await?;
+    }
+    people.assert_enabled(&["Ben"]).await?;
+    people.passes("46 minutes").await?;
+    people.round(|_| Says::Known).await?;
+    people.assert_enabled(&everybody).await?;
+    assert_eq!(people.suspended().await?.len(), 0);
+    people.close().await
+}
+
+/// Those who were refused with her sign in again, which says that it was not about them. It says nothing about her.
+#[tokio::test]
+async fn whoever_signs_in_again_shows_nothing_about_the_others() -> Result<()> {
+    let everybody = ["Ben", "Cleo", "Dan"];
+    let people = Watched::new(&everybody).await?;
+    people.passes("6 minutes").await?;
+    assert_eq!(people.round(|_| Says::Known).await?.len(), 3);
+    people.passes("6 minutes").await?;
+    people.two_rounds(|_| Says::Refused).await?;
+    for (name, n, still_refused) in [("Ben", 1, vec!["Cleo", "Dan"]), ("Dan", 2, vec!["Cleo"])] {
+        let mut claims = Claims::of(name)?;
+        claims.refresh = Some(token(n));
+        user(people.server.sign_in(&claims, Admit::Known, n).await?)?;
+        for _ in 0..5 {
+            people.passes("46 minutes").await?;
+            let says = |name: &str| {
+                if still_refused.contains(&name) {
+                    Says::Refused
+                } else {
+                    Says::Known
+                }
+            };
+            people.two_rounds(says).await?;
+        }
         people.assert_enabled(&everybody).await?;
     }
     people.close().await
@@ -182,31 +217,37 @@ async fn a_token_that_may_be_too_old_says_nothing() -> Result<()> {
         &people.actor("Cleo")?.subject(),
     )
     .await?;
+    // Ben had signed in before that, and he was asked about in time.
+    let long_ago = "UPDATE sso_refresh_tokens SET signed_in_at = now() - interval '5 days'
+                     WHERE subject = $1";
+    let ben = people.actor("Ben")?.subject();
+    people.server.test.run(long_ago, &[&ben]).await?;
     people.passes("6 minutes").await?;
     let heard = people.round(without("Cleo")).await?;
     assert_eq!(heard, [came("Cleo", Refused::Open), known("Ben")]);
     for _ in 0..40 {
         people.passes("46 minutes").await?;
-        people.round(without("Cleo")).await?;
+        people.two_rounds(without("Cleo")).await?;
     }
     people.assert_enabled(&["Ben", "Cleo"]).await?;
     people.close().await
 }
 
-/// The same, with a provider that still takes tokens of that age: Ben's was as old, whether he was asked about before
-/// her or after. So hers is not refused for that.
+/// The same, with a provider that still takes tokens of that age. If Ben's was as old, hers is not refused for that. If
+/// his was a minute younger, hers may have been too old by that minute.
 #[tokio::test]
 async fn a_token_as_old_that_is_taken_shows_that_age_is_no_reason() -> Result<()> {
-    for (first, times) in [("Ben", 2), ("Cleo", 1)] {
+    for (older, is_let_go) in [("Ben", true), ("Cleo", false)] {
         let people = Watched::new(&["Ben", "Cleo"]).await?;
         people.passes("3 days").await?;
-        let subject = people.actor(first)?.subject();
+        let subject = people.actor(older)?.subject();
         passes(&people.server.test, "1 minute", &subject).await?;
-        let mut heard = people.two_rounds(without("Cleo")).await?;
-        heard.sort();
-        let mut expected = vec![known("Ben"); times];
-        expected.extend([came("Cleo", Refused::Disabled), came("Cleo", Refused::Open)]);
-        assert_eq!(heard, expected, "{first} came first");
+        for _ in 0..3 {
+            people.two_rounds(without("Cleo")).await?;
+            people.passes("46 minutes").await?;
+        }
+        let is_out = people.suspended().await?.contains("Cleo");
+        assert_eq!(is_out, is_let_go, "{older} had the older one");
         people.close().await?;
     }
     Ok(())

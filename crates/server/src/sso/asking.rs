@@ -258,7 +258,10 @@ impl Asker {
 
     /// It is about one person, and others may have groups. So it is said once, and not again after somebody who has some.
     fn note_groups(&self, are_known: bool) {
-        if are_known || !self.provider.config().group_rules().name_a_group() {
+        let config = self.provider.config();
+        // Nobody stops being an admin either, while it does not say.
+        let matters = config.admin_group.is_some() || config.group_rules().name_a_group();
+        if are_known || !matters {
             return;
         }
         if self.knows_groups.swap(false, Ordering::Relaxed) {
@@ -305,8 +308,8 @@ fn sealed(
 fn log_refusal(asking: &Asking, refused: Option<Refused>) {
     let user = asking.user_id().0;
     match refused {
-        Some(Refused::Disabled) => {
-            tracing::warn!(%user, "the sign-in provider has let somebody go, and their account is disabled");
+        Some(Refused::Suspended) => {
+            tracing::warn!(%user, "the sign-in provider has let somebody go, and their account is suspended");
         }
         Some(Refused::LastAdmin) => tracing::warn!(
             %user,

@@ -2,12 +2,13 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccountStatus, DisabledBy, InstanceRole, PasswordSignIn, SsoFailure, TokenScope, UserChange,
+    AccountStatus, DisabledBy, InstanceRole, PasswordSignIn, PublicLinkSecret, SsoFailure,
+    TokenScope, UserChange,
 };
 use zettel_db::sso::{Admit, Refused};
 use zettel_db::{AccountSignal, Channel, Committed, SecretHash};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, ISSUER, World};
+use zettel_test_support::fixtures::{Actor, ISSUER, PageWorld, PublicWorld, World};
 
 use super::{Says, Watched, give_token, known, passes, token};
 use crate::sso::support::{Claims, Server, by_secret, secret, user, why};
@@ -52,7 +53,7 @@ async fn all_that_lets_them_in_ends_at_once_and_nothing_else() -> Result<()> {
     let mut signals = db.signals();
     let second = db.ask_about(ISSUER).await?.context("not again")?;
     assert_eq!(second.user_id(), cleo.id);
-    assert_eq!(db.was_refused(&second).await?, Refused::Disabled);
+    assert_eq!(db.was_refused(&second).await?, Refused::Suspended);
 
     let told = AccountSignal::UserDisabled(cleo.id);
     assert_eq!(*signals.try_recv()?, Committed::Account(vec![told]));
@@ -72,6 +73,104 @@ async fn all_that_lets_them_in_ends_at_once_and_nothing_else() -> Result<()> {
     // An answer that comes twice changes nothing more.
     assert_eq!(db.was_refused(&second).await?, Refused::TooLate);
     test.close().await
+}
+
+/// The public links of somebody whom it lets go open nothing, and wait for them. They end if an admin says so too.
+#[tokio::test]
+async fn public_links_rest_until_whoever_keeps_them_is_back() -> Result<()> {
+    let test = TestDb::new().await?;
+    let world = World::create(&test).await?;
+    let pages = PageWorld::create(&test, &world.a).await?;
+    let public = PublicWorld::create(&test, &world.a, &pages).await?;
+    let (db, pool) = (&handle(&test), test.pool());
+    let root = session(db, &world.instance_admin).await?.context("out")?;
+    let root = root.instance_admin().context("an admin")?;
+    let policy = PasswordSignIn::Everyone;
+    let (cleo, other) = (&world.a.member, &world.a.owner);
+    for actor in [cleo, other] {
+        actor.connect(pool, ISSUER, None).await?;
+        give_token(&test, actor).await?;
+    }
+    let all = "SELECT id::text FROM public_links ORDER BY id";
+    let kept = test.texts(all, &[]).await?;
+    assert!(!kept.is_empty());
+    let opens = async || {
+        let secret = SecretHash::of(&PublicLinkSecret::try_from(
+            public.restricted_secret.clone(),
+        )?);
+        anyhow::Ok(db.visitor(&secret).await.is_ok())
+    };
+    assert!(opens().await?);
+
+    for by_mistake in [true, false] {
+        passes(&test, "6 minutes", &cleo.subject()).await?;
+        let first = db.ask_about(ISSUER).await?.context("nobody")?;
+        assert_eq!(db.was_refused(&first).await?, Refused::Open);
+        let witness = db.ask_about(ISSUER).await?.context("no witness")?;
+        let claims = Claims {
+            subject: other.subject(),
+            refresh: Some(token(2)),
+            ..Claims::of("Owner")?
+        };
+        db.still_there(&witness, &claims.person(), (None, None))
+            .await?;
+        passes(&test, "1 minute", "").await?;
+        let second = db.ask_about(ISSUER).await?.context("not again")?;
+        assert_eq!(db.was_refused(&second).await?, Refused::Suspended);
+        assert!(!opens().await?, "a visitor reads it");
+        db.clean_up().await;
+        assert_eq!(test.texts(all, &[]).await?, kept, "they rest");
+        if by_mistake {
+            passes(&test, "46 minutes", &cleo.subject()).await?;
+            let again = db.ask_about(ISSUER).await?.context("never again")?;
+            assert_eq!(again.user_id(), cleo.id);
+            let claims = Claims {
+                subject: cleo.subject(),
+                refresh: Some(token(3)),
+                ..Claims::of("Member")?
+            };
+            db.still_there(&again, &claims.person(), (None, None))
+                .await?;
+            assert!(opens().await?, "they are back");
+        } else {
+            db.change_user(&root, cleo.id, UserChange::Disable, policy)
+                .await?;
+            let left = "SELECT id::text FROM public_links WHERE kept_by = $1::uuid";
+            let left = test.texts(left, &[&cleo.id.0.to_string()]).await?;
+            assert_eq!(left.len(), 0, "an admin has said so");
+        }
+    }
+    test.close().await
+}
+
+/// An admin enables somebody whom the provider refuses. That stands until they sign in there.
+#[tokio::test]
+async fn whoever_an_admin_enables_is_not_let_go_again() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    let root = people.server.principal(&people.server.root).await?;
+    let root = root.instance_admin().context("an admin")?;
+    let gone = |name: &str| {
+        if name == "Cleo" {
+            Says::Refused
+        } else {
+            Says::Known
+        }
+    };
+    people.passes("6 minutes").await?;
+    people.two_rounds(gone).await?;
+    people.assert_enabled(&["Ben"]).await?;
+    let cleo = people.actor("Cleo")?.id;
+    let policy = PasswordSignIn::Everyone;
+    people
+        .db()
+        .change_user(&root, cleo, UserChange::Enable, policy)
+        .await?;
+    for _ in 0..5 {
+        people.passes("46 minutes").await?;
+        people.two_rounds(gone).await?;
+    }
+    people.assert_enabled(&["Ben", "Cleo"]).await?;
+    people.close().await
 }
 
 /// The provider is wrong, or it has let them in again. Signing in there is all that it takes, and everything is there.
@@ -173,7 +272,7 @@ async fn the_last_admin_keeps_their_account() -> Result<()> {
     phone.began_at(pool, ISSUER).await?;
 
     // While there are two of them, neither is the last.
-    for (admin, expected) in [(&ben, Refused::Disabled), (root, Refused::LastAdmin)] {
+    for (admin, expected) in [(&ben, Refused::Suspended), (root, Refused::LastAdmin)] {
         passes(&server.test, "6 minutes", &admin.subject()).await?;
         let first = db.ask_about(ISSUER).await?.context("nobody")?;
         assert_eq!(first.user_id(), admin.id);
