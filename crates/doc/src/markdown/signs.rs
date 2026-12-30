@@ -5,13 +5,14 @@ use std::ops::Range;
 use pulldown_cmark::{Event, Tag, TagEnd};
 
 use super::parse::parser;
-use crate::words::character;
+use crate::words::{Layers, character};
 
 /// The stretches of a page that each stand for one character, such as `\*` and `&lt;`, in their order. Whoever changes
 /// a part of one changes what the rest of it says.
 ///
 /// In code a backslash and a `&` are what they are, so there are none, but for the `\|` in a table. In the line of a
-/// toggle, code is not told from other text: a doubt there costs whoever names it one more call.
+/// toggle, code is not told from other text: a doubt there costs whoever names it one more call. That line is the one
+/// place where a character is written twice, as `&amp;lt;`. Anywhere else that says `&lt;` in four.
 #[derive(Debug, Default)]
 pub(super) struct Signs(Vec<Range<usize>>);
 
@@ -26,21 +27,25 @@ impl Signs {
             } else if matches!(event, Event::End(TagEnd::Table)) {
                 is_in_table = false;
             } else if matches!(event, Event::Start(Tag::CodeBlock(_)) | Event::Code(_)) {
-                signs.add_text(markdown, end..source.start);
+                signs.add_text(markdown, end..source.start, Layers::Markdown);
                 if is_in_table {
                     signs.add_bars(markdown, &source);
                 }
                 end = source.end;
+            } else if matches!(event, Event::Start(Tag::HtmlBlock)) {
+                signs.add_text(markdown, end..source.start, Layers::Markdown);
+                signs.add_text(markdown, source.clone(), Layers::Html);
+                end = source.end;
             }
         }
-        signs.add_text(markdown, end..markdown.len());
+        signs.add_text(markdown, end..markdown.len(), Layers::Markdown);
         signs
     }
 
-    fn add_text(&mut self, markdown: &str, text: Range<usize>) {
+    fn add_text(&mut self, markdown: &str, text: Range<usize>, layers: Layers) {
         let mut at = text.start;
         while let Some(rest) = markdown.get(at..text.end)
-            && let Some((_, len)) = character(rest)
+            && let Some((_, len)) = character(rest, layers)
         {
             if rest.chars().next().is_some_and(|c| c.len_utf8() < len) {
                 self.0.push(at..at + len);
@@ -64,16 +69,13 @@ impl Signs {
 
     /// Whether a stretch has all of each that it has a part of.
     pub(super) fn are_whole_in(&self, stretch: &Range<usize>) -> bool {
-        self.around(stretch.start).is_none() && self.around(stretch.end).is_none()
+        self.cut_by(stretch).is_none()
     }
 
-    /// The stretch with all of each that it has a part of.
-    pub(super) fn completed(&self, stretch: &Range<usize>) -> Range<usize> {
-        let start = self
-            .around(stretch.start)
-            .map_or(stretch.start, |it| it.start);
-        let end = self.around(stretch.end).map_or(stretch.end, |it| it.end);
-        start..end
+    /// The first one that the stretch has only a part of.
+    pub(super) fn cut_by(&self, stretch: &Range<usize>) -> Option<Range<usize>> {
+        let cut = self.around(stretch.start);
+        cut.or_else(|| self.around(stretch.end)).cloned()
     }
 }
 
@@ -97,6 +99,11 @@ mod tests {
             signs("<details><summary>a &amp;lt; b</summary>\n\n</details>\n"),
             ["&amp;lt;"]
         );
+        // As text that says `&lt;`, there and in a paragraph.
+        assert_eq!(
+            signs("<details><summary>&amp;amp;lt;</summary>\n\n&amp;lt; \\&amp;\n\n</details>\n"),
+            ["&amp;amp;", "&amp;", "\\&"]
+        );
     }
 
     #[test]
@@ -118,7 +125,8 @@ mod tests {
         assert!(signs.are_whole_in(&(0..11)));
         assert!(!signs.are_whole_in(&(3..5)));
         assert!(!signs.are_whole_in(&(0..3)));
-        assert_eq!(signs.completed(&(3..7)), 2..9);
-        assert_eq!(signs.completed(&(0..2)), 0..2);
+        assert_eq!(signs.cut_by(&(3..7)), Some(2..4));
+        assert_eq!(signs.cut_by(&(2..7)), Some(5..9));
+        assert_eq!(signs.cut_by(&(0..2)), None);
     }
 }

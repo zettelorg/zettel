@@ -2,7 +2,6 @@
 
 use std::cell::OnceCell;
 use std::fmt::Write as _;
-use std::iter;
 use std::ops::Range;
 
 use super::excerpt::{Excerpt, SHOWN, closest};
@@ -136,11 +135,15 @@ impl<'a> Searched<'a> {
         self.text
     }
 
+    fn folded(&self) -> &Folded<'a> {
+        self.folded.get_or_init(|| Folded::of(self.text))
+    }
+
     pub(crate) fn places(&self, words: &str, how: Likeness) -> Places {
         if how == Likeness::Exact {
             return self.exact_places(words, |_| true);
         }
-        let text = self.folded.get_or_init(|| Folded::of(self.text));
+        let text = self.folded();
         let source = |place: &Range<usize>| text.source_of(place);
         match Places::of(&folded(words), text.shown(), |_| true) {
             Places::Nowhere => Places::Nowhere,
@@ -167,14 +170,17 @@ impl<'a> Searched<'a> {
         if words.is_empty() {
             return 0;
         }
-        let starts = places.iter().map(|place| place.start);
-        let ends = places.iter().map(|place| place.end);
-        let gaps = iter::once(0)
-            .chain(ends)
-            .zip(starts.chain([self.text.len()]));
-        gaps.filter_map(|(start, end)| self.text.get(start..end))
-            .map(|gap| folded(gap).matches(&words).count())
-            .sum()
+        let text = self.folded();
+        let taken = places.iter().map(|place| text.shown_of(place));
+        let end = text.shown().len();
+        let (mut start, mut count) = (0, 0);
+        for place in taken.chain([end..end]) {
+            // Two places can be parts of one sign, such as the dots of `...`. Then nothing is between them.
+            let between = text.shown().get(start..place.start).unwrap_or_default();
+            count += between.matches(&words).count();
+            start = place.end;
+        }
+        count
     }
 
     /// The one place of the words, which can be read in several ways: as each of them is written before any is

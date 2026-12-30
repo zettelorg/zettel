@@ -69,9 +69,14 @@ impl Slip {
     }
 }
 
-/// From one word of a text to another one, without the white space around them. `None` if a character that is written
-/// with several is at an end of it and is white space.
-fn stretch(markdown: &str, from: Index, words: usize) -> Option<&str> {
+/// From one word of a text to another one, and up to so many characters of the white space before and behind them.
+/// `None` if a character that is written with several is at an end of the words and is white space.
+fn stretch(
+    markdown: &str,
+    from: Index,
+    words: usize,
+    (before, after): (usize, usize),
+) -> Option<[&str; 3]> {
     let all: Vec<&str> = markdown.split_whitespace().collect();
     if all.is_empty() {
         return None;
@@ -81,10 +86,15 @@ fn stretch(markdown: &str, from: Index, words: usize) -> Option<&str> {
     let start = all.get(first)?.as_ptr().addr() - markdown.as_ptr().addr();
     let end = last.as_ptr().addr() - markdown.as_ptr().addr() + last.len();
     let stretch = markdown.get(start..end)?;
-    let is_open = stretch.starts_with("&#")
-        || stretch.ends_with(';') && stretch.contains("&#")
-        || stretch.ends_with('\\');
-    (!is_open).then_some(stretch)
+    let is_number = |it: &str| it.contains("&#") || it.contains(";#");
+    let is_open = is_number(all.get(first)?) || is_number(last) || stretch.ends_with('\\');
+    let has_space = |c: &char| c.is_whitespace();
+    let (above, below) = (markdown.get(..start)?, markdown.get(end..)?);
+    let space = above.chars().rev().take_while(has_space).take(before);
+    let above = above.get(start - space.map(char::len_utf8).sum::<usize>()..)?;
+    let space = below.chars().take_while(has_space).take(after);
+    let below = below.get(..space.map(char::len_utf8).sum())?;
+    (!is_open).then_some([above, stretch, below])
 }
 
 /// What is put in the place of `old`: all that Markdown has, and what was there with more around it.
@@ -98,6 +108,8 @@ fn new_text(old: &str) -> impl Strategy<Value = String> + use<> {
         format!("```\n{old}\n```"),
         "w".to_owned(),
         String::new(),
+        // With the white space at its ends as it was.
+        old.replace(old.trim(), "- w"),
     ];
     prop_oneof![
         select(changed.to_vec()),
@@ -105,20 +117,28 @@ fn new_text(old: &str) -> impl Strategy<Value = String> + use<> {
     ]
 }
 
-/// A page, a stretch of its Markdown, the same with a slip, and what is to be there.
+/// A page, a stretch of its Markdown, the same with a slip, and what is to be there. If the white space at the ends has
+/// the slip too, it has that in both, so the stretch can be one that the page does not have.
 fn any_exchange() -> impl Strategy<Value = (Vec<Block>, String, String, String)> {
     let page = (
         any_blocks(),
         any::<Index>(),
         0..12_usize,
-        select(&Slip::ALL[..]),
+        (0..4_usize, 0..4_usize),
+        (select(&Slip::ALL[..]), any::<bool>()),
     );
-    let exchange = page.prop_filter_map("no stretch", |(blocks, from, words, slip)| {
+    let exchange = page.prop_filter_map("no stretch", |(blocks, from, words, space, slip)| {
         let markdown = render(&blocks, &names()).unwrap().markdown;
-        let exact = stretch(&markdown, from, words)?;
-        let old = slip.on(exact)?;
+        let [before, exact, after] = stretch(&markdown, from, words, space)?;
+        let (slip, is_at_its_ends) = slip;
+        let end = |space: &str| match is_at_its_ends {
+            true => slip.on(space),
+            false => Some(space.to_owned()),
+        };
+        let (before, after) = (end(before)?, end(after)?);
+        let old = format!("{before}{}{after}", slip.on(exact)?);
         // What is there as it is written is another matter.
-        (!markdown.contains(&old)).then(|| (blocks, exact.to_owned(), old))
+        (!markdown.contains(&old)).then(|| (blocks, format!("{before}{exact}{after}"), old))
     });
     exchange.prop_flat_map(|(blocks, exact, old)| {
         let new = new_text(&old);
@@ -164,7 +184,8 @@ proptest! {
     })]
 
     /// **A piece that is not written as the page has it does what it does if it is, or nothing.** Then it is quoted, and
-    /// what is quoted does it.
+    /// what is quoted does it. White space at its ends is never written in another way: if the page has other white
+    /// space there, nothing is quoted, just as for the exact piece.
     #[test]
     fn a_piece_with_a_slip_ends_like_the_exact_one((blocks, exact, old, new) in any_exchange()) {
         let wanted = exchange(&blocks, &[(&exact, &new)]);
@@ -180,6 +201,9 @@ proptest! {
             Err(RewriteError::Unlike { piece: 1, written: Written::Whole(written) }) => {
                 prop_assert_eq!(&written, &exact, "{:?}", old);
                 prop_assert!(wanted.is_ok(), "{:?}: {:?}", exact, wanted);
+            }
+            Err(error @ (RewriteError::OtherEnds { .. } | RewriteError::Cut { .. })) => {
+                prop_assert_eq!(wanted, Err(error), "{:?} for {:?}", old, exact);
             }
             Err(RewriteError::Unlike { .. } | RewriteError::NotOne { why: NotOne::Several { .. }, .. }) => {}
             Err(error) => prop_assert!(false, "{:?} for {:?}: {}", old, exact, error),
@@ -232,7 +256,8 @@ proptest! {
                 let rewritten = everywhere(&blocks, &written, "Z");
                 prop_assert!(rewritten.is_ok(), "{:?}: {:?}", written, rewritten);
             }
-            Err(RewriteError::NotOne { why: NotOne::Nowhere { .. }, .. }) => {
+            // A letter of `&amp;` is none that anybody reads.
+            Err(RewriteError::NotOne { why: NotOne::Nowhere { .. }, .. } | RewriteError::Cut { .. }) => {
                 prop_assert_eq!(count(&have, sign), 0);
             }
             Err(RewriteError::NotOne { why: NotOne::Several { found, .. }, .. }) => {

@@ -86,6 +86,8 @@ proptest! {
             // What is quoted is one place of the page.
             Err(RewriteError::Unlike { written: Written::Whole(written), .. }) => {
                 prop_assert!(page.contains(&written));
+                let ([before, _, after], [first, _, last]) = (split_ends(&old), split_ends(&written));
+                prop_assert_eq!((before, after), (first, last), "{:?} for {:?}", written, old);
                 let changed = exchange(&page, &[piece(&written, "X")]);
                 prop_assert!(changed.is_ok(), "{:?}: {:?} for {:?}", page, written, old);
                 return Ok(());
@@ -100,7 +102,10 @@ proptest! {
         prop_assert!(Signs::of(&page).are_whole_in(&place), "{:?} > {:?}", page, changed);
         let gone = &page[place];
         if gone != old {
-            let alike = Searched::new(&page).places(gone, Likeness::Lenient);
+            // White space at the ends is what was named, and no more.
+            let ([before, _, after], [first, words, last]) = (split_ends(&old), split_ends(gone));
+            prop_assert_eq!((before, after), (first, last), "{:?} for {:?}", gone, old);
+            let alike = Searched::new(&page).places(words, Likeness::Lenient);
             prop_assert!(matches!(alike, Places::One(_)), "{:?} for {:?}", gone, old);
             let read = |markdown: &str| parse(markdown, &Names::default()).unwrap().blocks;
             prop_assert_eq!(read(&format!("{top}{old}{bottom}")), read(&page));

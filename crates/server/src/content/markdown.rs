@@ -333,6 +333,8 @@ fn not_rewritten(error: RewriteError) -> AppError {
     match error {
         RewriteError::NotOne { .. }
         | RewriteError::Unlike { .. }
+        | RewriteError::OtherEnds { .. }
+        | RewriteError::Cut { .. }
         | RewriteError::TooManyPlaces { .. }
         | RewriteError::TooManyPieces { .. }
         | RewriteError::Overlap { .. } => AppError::BadRequest {

@@ -70,4 +70,8 @@ fn what_is_only_like_the_words_is_counted_beside_them() {
     assert_eq!(text.count_beside("it's", &first), 2);
     assert_eq!(text.count_beside("it's", &[]), 4);
     assert_eq!(text.count_beside("\u{ad}", &[]), 0);
+    // Three dots are one sign, and three places.
+    let text = Searched::new("... a. \\.");
+    let places = [0..1, 1..2, 2..3, 5..6];
+    assert_eq!(text.count_beside(".", &places), 1);
 }

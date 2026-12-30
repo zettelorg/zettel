@@ -39,12 +39,25 @@ pub enum RewriteError {
     #[error("piece {piece} {why}")]
     NotOne { piece: usize, why: NotOne },
     /// The page has one place that is like the piece. But read as Markdown, the piece means something else there,
-    /// or it begins or ends in the middle of a character that is written with several.
+    /// so it is quoted. Sent back with the same new text, that changes just this place.
     #[error(
         "piece {piece} is not in the page as it is written. There is something like it, which does not mean the \
          same, so nothing was changed. {written}"
     )]
     Unlike { piece: usize, written: Written },
+    /// The page has one place that is like the words of the piece, with other white space around it. Nobody can say
+    /// how much of that is meant, or how the new text would go with it.
+    #[error(
+        "piece {piece} is in the page, but not with the white space that it begins or ends with, so nothing was \
+         changed. Leave the white space at both ends out of `old`, and out of `new` as well"
+    )]
+    OtherEnds { piece: usize },
+    /// It begins or ends inside of a character that the page writes with several.
+    #[error(
+        "piece {piece} begins or ends inside of `{sign}`, with which the page writes one character, so nothing was \
+         changed. If this character is meant, name all of `{sign}`, and write `new` for all of it"
+    )]
+    Cut { piece: usize, sign: String },
     #[error("the pieces are in {found} places of the page, {max} can be changed at once")]
     TooManyPlaces { found: usize, max: usize },
     #[error("{found} pieces are too many, {max} are allowed")]
@@ -82,8 +95,9 @@ pub enum RewriteError {
 ///
 /// A piece that the page does not have as it is written is looked for [leniently](crate::words). It is taken if there
 /// is one such place alone and the piece means the same there: with it in that place, the Markdown of the page would
-/// be read as the same blocks. So an escape can be missing where it changes nothing. What is put there is the new text,
-/// to the letter, and nothing else of the page is written in another way.
+/// be read as the same blocks. So an escape can be missing where it changes nothing. White space that the piece begins
+/// or ends with has to be there to the letter, and of the page's no more is taken. What is put there is the new text, to
+/// the letter, and nothing else of the page is written in another way.
 ///
 /// A fence around the whole of a new text with the language `markdown` or `md` is taken off, if no block
 /// of the page has that label.

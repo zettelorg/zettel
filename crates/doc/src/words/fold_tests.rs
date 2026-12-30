@@ -68,6 +68,20 @@ fn a_stretch_leads_back_to_all_that_it_was_made_of() {
     assert_eq!(source("y"), "y");
 }
 
+#[test]
+fn white_space_at_the_ends_of_words_is_told_from_them() {
+    for (words, parts) in [
+        ("a * b", ["", "a * b", ""]),
+        ("\n  - b\r\n", ["\n  ", "- b", "\r\n"]),
+        ("a\\\n", ["", "a", "\\\n"]),
+        ("&#32;\u{ad} a&nbsp;", ["&#32;\u{ad} ", "a", "&nbsp;"]),
+        (" \n", [" \n", "", ""]),
+        ("", ["", "", ""]),
+    ] {
+        assert_eq!(split_ends(words), parts, "{words:?}");
+    }
+}
+
 proptest! {
     /// The way back is right wherever it begins, also far down in a long text.
     #[test]
@@ -84,6 +98,7 @@ proptest! {
         let from = start % places.len();
         let end = places.get(from + len).copied().unwrap_or(whole.shown().len());
         let source = whole.source_of(&(places[from]..end));
+        prop_assert_eq!(whole.shown_of(&source), places[from]..end);
         prop_assert_eq!(folded(&text[source]), &whole.shown()[places[from]..end]);
     }
 }

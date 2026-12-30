@@ -32,7 +32,7 @@ impl Iterator for Atoms<'_> {
     fn next(&mut self) -> Option<Atom> {
         let start = self.at;
         let rest = self.text.get(start..)?;
-        let (c, len) = character(rest)?;
+        let (c, len) = character(rest, Layers::Any)?;
         let (shown, len) = match c.is_whitespace() {
             true => space(rest),
             false => sign(c, len, rest),
@@ -45,8 +45,31 @@ impl Iterator for Atoms<'_> {
     }
 }
 
+/// How often a character can have been written as another text wrote it before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Layers {
+    /// Once, as Markdown: `&lt;`.
+    Markdown,
+    /// And that as HTML, as the line of a toggle is: `&amp;lt;`.
+    Html,
+    /// For whoever compares, and does not know where a text is from.
+    Any,
+}
+
+impl Layers {
+    /// How many names of characters can stand for one. A backslash is the Markdown of it.
+    fn references(self, is_escaped: bool) -> usize {
+        match (self, is_escaped) {
+            (Self::Markdown, true) => 0,
+            (Self::Markdown, false) | (Self::Html, true) => 1,
+            (Self::Html, false) => 2,
+            (Self::Any, _) => usize::MAX,
+        }
+    }
+}
+
 /// The character that a text begins with, however it is written, and the bytes that it takes.
-pub(crate) fn character(text: &str) -> Option<(char, usize)> {
+pub(crate) fn character(text: &str, layers: Layers) -> Option<(char, usize)> {
     if let Some(end) = line_end(text) {
         return Some(('\n', end));
     }
@@ -61,10 +84,11 @@ pub(crate) fn character(text: &str) -> Option<(char, usize)> {
             (c, len) = (escaped, 2);
         }
     }
-    // The line of a toggle is written as HTML a second time: `&amp;lt;`.
-    while c == '&'
-        && let Some((named, more)) = reference(text.get(len..).unwrap_or_default())
-    {
+    for _ in 0..layers.references(len > first.len_utf8()) {
+        let after = text.get(len..).unwrap_or_default();
+        let Some((named, more)) = reference(after).filter(|_| c == '&') else {
+            break;
+        };
         c = named;
         len += more;
     }
@@ -116,7 +140,7 @@ fn reference(after: &str) -> Option<(char, usize)> {
 fn space(text: &str) -> (Option<char>, usize) {
     let mut len = 0;
     let mut line_ends = 0_usize;
-    while let Some((c, more)) = character(text.get(len..).unwrap_or_default())
+    while let Some((c, more)) = character(text.get(len..).unwrap_or_default(), Layers::Any)
         && c.is_whitespace()
     {
         len += more;
@@ -126,14 +150,24 @@ fn space(text: &str) -> (Option<char>, usize) {
     (Some(shown), len)
 }
 
+/// After a sign that can be a letter or a picture: it is the picture.
+const COLORFUL: char = '\u{fe0f}';
+
+/// Whether nobody sees that a character is there.
+pub(super) fn shows_nothing(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{200b}' | '\u{2060}' | '\u{feff}' | COLORFUL
+    )
+}
+
 /// `c`, which takes `len` bytes of `text`, as it is compared.
 fn sign(c: char, mut len: usize, text: &str) -> (Option<char>, usize) {
-    /// After a sign that can be a letter or a picture: it is the picture.
-    const COLORFUL: char = '\u{fe0f}';
-
+    if shows_nothing(c) {
+        return (None, len);
+    }
     let after = |len: usize| text.get(len..).unwrap_or_default();
     let shown = match c {
-        '\u{ad}' | '\u{200b}' | '\u{2060}' | '\u{feff}' | COLORFUL => return (None, len),
         '.' if after(len).starts_with("..") => {
             len += 2;
             '…'
@@ -154,6 +188,17 @@ pub(super) fn folded(words: &str) -> String {
     Atoms::of(words).filter_map(|atom| atom.shown).collect()
 }
 
+/// Some words, and what is before and after all that they show: white space, however it is written. Words that show
+/// nothing are all before.
+pub(crate) fn split_ends(words: &str) -> [&str; 3] {
+    let shows = |atom: &Atom| atom.shown.is_some_and(|c| !c.is_whitespace());
+    let mut shown = Atoms::of(words).filter(shows).map(|atom| atom.source);
+    let first = shown.next().unwrap_or(words.len()..words.len());
+    let end = shown.last().unwrap_or(first.clone()).end;
+    [0..first.start, first.start..end, end..words.len()]
+        .map(|part| words.get(part).unwrap_or_default())
+}
+
 /// Whether two lines say the same, but for how they are written. One without any text says nothing.
 pub(super) fn is_same(one: &str, other: &str) -> bool {
     let (one, other) = (folded(one), folded(other));
@@ -172,7 +217,7 @@ pub(super) struct Folded<'a> {
 
 impl<'a> Folded<'a> {
     /// The bytes between two marks.
-    const STEP: usize = 4096;
+    const STEP: usize = 256;
 
     pub(super) fn of(text: &'a str) -> Self {
         let mut shown = String::with_capacity(text.len());
@@ -195,29 +240,48 @@ impl<'a> Folded<'a> {
     /// The stretch of the text that a stretch of [`shown`](Self::shown) comes from. It begins and ends with a
     /// sign that shows something, and has the whole of both.
     pub(super) fn source_of(&self, stretch: &Range<usize>) -> Range<usize> {
-        let marks = self
+        let mark = self
             .marks
             .partition_point(|(shown, _)| *shown <= stretch.start);
-        let mark = marks.checked_sub(1).and_then(|mark| self.marks.get(mark));
-        let (mut shown, at) = mark.copied().unwrap_or_default();
-        let mut start = at;
-        for atom in (Atoms {
-            text: self.text,
-            at,
-        }) {
-            let Some(c) = atom.shown else {
-                continue;
-            };
-            if shown == stretch.start {
-                start = atom.source.start;
-            }
-            shown += c.len_utf8();
-            if shown >= stretch.end {
-                return start..atom.source.end;
-            }
-        }
-        start..self.text.len()
+        hull(self.signs_from(mark), stretch)
     }
+
+    /// The stretch of [`shown`](Self::shown) that a stretch of the text is in, with the whole of each sign that it
+    /// has a part of.
+    pub(super) fn shown_of(&self, stretch: &Range<usize>) -> Range<usize> {
+        let mark = self
+            .marks
+            .partition_point(|(_, source)| *source <= stretch.start);
+        let signs = self.signs_from(mark);
+        hull(signs.map(|(shown, source)| (source, shown)), stretch)
+    }
+
+    /// All signs that show something, each as it is compared and as it is written, from the last of so many marks on.
+    fn signs_from(&self, marks: usize) -> impl Iterator<Item = (Range<usize>, Range<usize>)> {
+        let mark = marks.checked_sub(1).and_then(|mark| self.marks.get(mark));
+        let (mut end, at) = mark.copied().unwrap_or_default();
+        let text = self.text;
+        Atoms { text, at }.filter_map(move |atom| {
+            let start = end;
+            end += atom.shown?.len_utf8();
+            Some((start..end, atom.source))
+        })
+    }
+}
+
+/// From the first to the last of the signs that have a part of `stretch`. Each comes with the side that the stretch is
+/// of, and then the other one, which is wanted.
+fn hull(
+    signs: impl Iterator<Item = (Range<usize>, Range<usize>)>,
+    stretch: &Range<usize>,
+) -> Range<usize> {
+    let mut inside = signs
+        .skip_while(|(side, _)| side.end <= stretch.start)
+        .take_while(|(side, _)| side.start < stretch.end)
+        .map(|(_, other)| other);
+    let first = inside.next().unwrap_or_default();
+    let end = inside.last().map_or(first.end, |last| last.end);
+    first.start..end
 }
 
 #[cfg(test)]

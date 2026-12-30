@@ -1,13 +1,15 @@
 //! Pieces of the Markdown of a page: which place they name, and what is written there.
 
-use zettel_api::{Block, HeadingLevel, Inline, Mark, PageTitle, WIRE_LIMITS};
+use zettel_api::{
+    Block, BlockContent, CellKind, HeadingLevel, Inline, Mark, PageTitle, TableRow, WIRE_LIMITS,
+};
 use zettel_doc::markdown::{
     Exchange, Exchanged, Names, Occurs, Rewrite, RewriteError, Rewritten, render, rewrite,
 };
 use zettel_doc::words::{Likeness, NotOne, Written};
 
 use crate::markdown_rewrite::{assert_rewritten, exchange, pieces, sentence};
-use crate::markdown_support::{bulleted, code, heading, line, names, one, page, toggle};
+use crate::markdown_support::{bulleted, cell, code, heading, line, names, one, page, toggle};
 use crate::support::{marked, page_id, paragraph, text};
 
 pub(crate) fn everywhere(
@@ -260,21 +262,61 @@ fn a_piece_with_other_lines_is_taken_if_it_is_the_same_list() {
     assert_eq!(rewritten.blocks.len(), 2);
 }
 
-/// White space at the ends of a piece can be more than the page has.
+/// What a piece begins and ends with is as much of the white space of the page as it says, so the new text goes with the
+/// rest of it.
 #[test]
-fn white_space_beside_a_piece_can_be_other_white_space() {
-    let have = page(vec![(0, paragraph("a * b")), (0, paragraph("c"))]);
-    let mut want = have.clone();
-    want[0].content = paragraph("a * d");
-    for old in ["a * b", " a * b ", "a * b ", "\n\na * b"] {
-        assert_exchanged(&have, (old, "a * d"), &want);
+fn white_space_at_the_ends_of_a_piece_is_taken_to_the_letter() {
+    let nested = page(vec![(0, bulleted("a")), (1, bulleted("b * c"))]);
+    let mut want = nested.clone();
+    want[1].content = bulleted("b * d");
+    for before in ["", " ", "  ", "\n  "] {
+        let of = |line: &str| format!("{before}- b * {line}");
+        assert_exchanged(&nested, (&of("c"), &of("d")), &want);
     }
+
+    // What is below an item stays there.
+    for (below, after) in [(paragraph("p"), "\n\n"), (bulleted("p"), "\n")] {
+        let have = page(vec![(0, bulleted("a * b")), (1, below)]);
+        let mut want = have.clone();
+        want[0].content = bulleted("a * c");
+        let of = |line: &str| format!("- a * {line}{after}");
+        assert_exchanged(&have, (&of("b"), &of("c")), &want);
+    }
+
+    // What the new text does to the line behind it is what it does without any slip.
+    let have = one(BlockContent::Bulleted {
+        text: vec![text("a * b"), Inline::LineBreak, text("c")],
+    });
+    let new = "a * d\n\n";
+    let exact = exchange(&have, &[("a \\* b\\\n", new)]).unwrap();
+    assert_eq!(exchange(&have, &[("a * b\\\n", new)]).unwrap(), exact);
+
+    let have = one(code(None, "if x:\n\ty = “1”"));
+    let want = one(code(None, "if x:\n\ty = 2"));
+    assert_quoted(&have, ("\ty = \"1\"", "\ty = 2"), "\ty = “1”", &want);
+}
+
+/// How the new text would go with other white space than it was written for is a guess.
+#[test]
+fn a_piece_with_other_white_space_at_its_ends_changes_nothing() {
+    let have = page(vec![(0, paragraph("a * b")), (0, paragraph("c"))]);
     assert_exchanged(&have, ("a * b\n\n", ""), &have[1..]);
-    assert_exchanged(&have, ("a * b\n\n\n", ""), &have[1..]);
-    // In the middle of a line it would be another text.
-    let have = one(paragraph("xa * by"));
-    let want = one(paragraph("xcy"));
-    assert_quoted(&have, (" a * b ", "c"), r"a \* b", &want);
+    let code = one(code(None, "if x:\n\ta * b"));
+    let refused = RewriteError::OtherEnds { piece: 1 };
+    for (have, old) in [
+        (&have, " a * b "),
+        (&have, "a * b "),
+        (&have, "\n\na * b"),
+        (&have, "a * b\n\n\n"),
+        (&code, "    a * b"),
+        (&code, "\n    a * b"),
+    ] {
+        let error = exchange(have, &[(old, "c")]).unwrap_err();
+        assert_eq!(error, refused, "{old:?}");
+        // What it says to do is enough.
+        assert!(exchange(have, &[(old.trim(), "c")]).is_ok(), "{old:?}");
+    }
+    assert!(refused.to_string().contains("out of `old`"), "{refused}");
 }
 
 /// The page writes some characters with several, and a part of one is no text of the page.
@@ -303,8 +345,29 @@ fn a_part_of_an_escape_is_no_place() {
     assert_eq!(everywhere_blocks(&have, "&", "and").unwrap(), want);
     let have = one(paragraph("AT&T"));
     let error = everywhere(&have, "amp", "speaker").unwrap_err();
-    let written = Written::Whole("&amp;".to_owned());
-    assert_eq!(error, RewriteError::Unlike { piece: 1, written });
+    let sign = "&amp;".to_owned();
+    assert_eq!(error, RewriteError::Cut { piece: 1, sign });
+
+    // In a paragraph, a character is written once: these are two.
+    let have = one(paragraph("R&D and &lt;"));
+    let want = (one(paragraph("RandD and andlt;")), done(2, 0));
+    assert_eq!(everywhere_blocks(&have, "&amp;", "and").unwrap(), want);
+    let RewriteError::NotOne { why, .. } = exchange(&have, &[("&amp;", "and")]).unwrap_err() else {
+        panic!("it is there twice");
+    };
+    assert!(matches!(why, NotOne::Several { found: 2, .. }), "{why:?}");
+
+    // Even in code, a table writes a bar with a backslash.
+    let bars = |words: &str| {
+        let words = vec![marked(words, &[Mark::Code])];
+        let cells = vec![cell(CellKind::Header, 1, 1, words)];
+        let rows = vec![TableRow { cells }];
+        one(BlockContent::Table { rows })
+    };
+    let error = exchange(&bars(r"a\|b"), &[("|b`", "x`")]).unwrap_err();
+    let sign = r"\|".to_owned();
+    assert_eq!(error, RewriteError::Cut { piece: 1, sign });
+    assert_exchanged(&bars(r"a\|b"), (r"\|b`", "x`"), &bars(r"a\x"));
 
     // In code there is no escape.
     let have = one(code(None, r"\*\*"));

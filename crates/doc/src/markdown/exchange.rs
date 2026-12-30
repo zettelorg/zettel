@@ -7,7 +7,7 @@ use zettel_api::{TextExchange, WIRE_LIMITS};
 use super::parse::ParseError;
 use super::rewrite::RewriteError;
 use super::signs::Signs;
-use crate::words::{Likeness, NotOne, Places, Searched, Written};
+use crate::words::{Likeness, NotOne, Places, Searched, Written, split_ends};
 
 /// The most pieces that are exchanged at once. Each is looked for in the whole page.
 const MAX_PIECES: usize = 50;
@@ -105,7 +105,6 @@ pub(super) fn exchange(
         };
         let (places, alike) = match page.find(piece, exchange, changes.len())? {
             Found::Exactly(places) => {
-                // To count them takes a look at the whole page.
                 let alike = match occurs {
                     Occurs::Once => 0,
                     Occurs::Everywhere => page.text.count_beside(old, &places),
@@ -227,7 +226,7 @@ impl<'a> Page<'a> {
                 let why = self.text.several(found, Likeness::Exact, &first);
                 Err(RewriteError::NotOne { piece, why })
             }
-            (Places::Nowhere, _) => self.alike(piece, old, *occurs).map(Found::Alike),
+            (Places::Nowhere, _) => self.alike(piece, old).map(Found::Alike),
         }
     }
 
@@ -249,31 +248,44 @@ impl<'a> Page<'a> {
 
     /// The only place that is like a piece which the page does not have as it is written. Whether the piece means the
     /// same there is still to be asked.
-    fn alike(&self, piece: usize, old: &str, occurs: Occurs) -> Result<Range<usize>, RewriteError> {
+    ///
+    /// Only what is between its ends can be written in another way. The white space that it begins and ends with is
+    /// there to the letter, and what the page has beyond that is not in the place: so the new text goes with the page
+    /// just as it goes with the piece.
+    fn alike(&self, piece: usize, old: &str) -> Result<Range<usize>, RewriteError> {
         let not_one = |why: NotOne| RewriteError::NotOne { piece, why };
-        // White space at its ends can be more than the page has there.
-        for words in [old, old.trim()] {
-            match self.text.places(words, Likeness::Lenient) {
-                Places::One(place) => return Ok(place),
-                Places::Several { found, first } => {
-                    let why = self.text.several(found, Likeness::Lenient, &first);
-                    return Err(not_one(why));
+        let page = self.text.text();
+        let [before, words, after] = split_ends(old);
+        let place = match self.text.places(words, Likeness::Lenient) {
+            Places::One(Range { start, end }) => {
+                let begins = page.get(..start).is_some_and(|it| it.ends_with(before));
+                let ends = page.get(end..).is_some_and(|it| it.starts_with(after));
+                if !(begins && ends) {
+                    return Err(RewriteError::OtherEnds { piece });
                 }
-                Places::Nowhere => {}
+                start - before.len()..end + after.len()
             }
-        }
-        // It can be there and yet begin or end inside of a character.
-        match self.text.text().find(old).filter(|_| !old.is_empty()) {
-            Some(start) => {
-                let place = self.signs.completed(&(start..start + old.len()));
-                Err(self.unlike(&place, piece, occurs))
+            Places::Several { found, first } => {
+                let why = self.text.several(found, Likeness::Lenient, &first);
+                return Err(not_one(why));
             }
-            None => Err(not_one(self.text.nowhere(old))),
+            // What is there to the letter and was not found has only a part of how the page writes a character.
+            Places::Nowhere => match page.find(old).filter(|_| !old.is_empty()) {
+                Some(start) => start..start + old.len(),
+                None => return Err(not_one(self.text.nowhere(old))),
+            },
+        };
+        match self.signs.cut_by(&place) {
+            Some(sign) => Err(RewriteError::Cut {
+                piece,
+                sign: page.get(sign).unwrap_or_default().to_owned(),
+            }),
+            None => Ok(place),
         }
     }
 
-    /// Says how the page writes the place that a piece seems to name. Whoever sends that names this place, or is told
-    /// that there are several.
+    /// Says how the page writes the place that a piece seems to name. It has the same white space at its ends as the
+    /// piece, so whoever sends it with the same new text changes just this place, or is told that there are several.
     fn unlike(&self, place: &Range<usize>, piece: usize, occurs: Occurs) -> RewriteError {
         let written = self.text.text().get(place.clone()).unwrap_or_default();
         match (self.exactly(written), occurs) {
