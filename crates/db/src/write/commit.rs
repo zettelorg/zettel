@@ -12,7 +12,7 @@ use crate::connect::STATEMENT_LIMIT;
 use crate::error::is_undone;
 use crate::once::{By, Naming, Unnamed};
 use crate::queue::Turn;
-use crate::signal::AskedBy;
+use crate::signal::{AskedBy, Author};
 use crate::{Committed, Db, DbError};
 
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
@@ -92,7 +92,7 @@ impl Open {
 
     /// Says whose link it was that the transaction was opened for: see [`By::Holder`].
     pub(super) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
-        self.asked_by = AskedBy::Account(user);
+        self.asked_by = AskedBy::Somebody(Author::at_browser(user));
         self.naming.is_by(&mut self.tx, user).await
     }
 

@@ -1,3 +1,4 @@
+use std::task::Poll;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -60,6 +61,31 @@ async fn only_whoever_made_a_page_waits_and_is_told_that_it_is_missing() -> Resu
         ask(&member).await
     })
     .await?;
+    stage.close().await
+}
+
+/// What there is cannot be read or written. Whoever searches is told so, and not only after a while.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_waits_while_there_is_no_search() -> Result<()> {
+    let stage = waiting(Duration::from_mins(5)).await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    stage.settle().await?;
+    let stopped = stage.stopped().await?;
+    make(stage.db(), &member, &stage, "Harbour").await?;
+    let desk = stage.search().desk(stage.workspace());
+    let mut search = Box::pin(wait(stage.search(), &member));
+    let own = loop {
+        // Again each time: the keeper may just have said that the last thing went well.
+        desk.is_in_trouble(true, false);
+        if let Poll::Ready(own) = futures_util::poll!(&mut search) {
+            break own?;
+        }
+        tokio::task::yield_now().await;
+    };
+    drop(search);
+    assert_eq!(own, OwnChanges::Missing);
+    assert_eq!(desk.hurried(), 0);
+    drop(stopped);
     stage.close().await
 }
 

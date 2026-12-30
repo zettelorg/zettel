@@ -32,7 +32,7 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
 use zettel_api::{ApiErrorCode, ChangeKey, Made, UserId, WorkspaceId};
 
-use crate::signal::AskedBy;
+use crate::signal::{AskedBy, Author};
 use crate::{DbError, InstanceAdmin, Refusal, Scope, SessionPrincipal};
 
 /// How many names are kept for one account, however many it uses in a day. The oldest go first.
@@ -99,7 +99,7 @@ impl NamedChange {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum By {
     /// An account that is known, and how it names the change, if it does.
-    Account(UserId, Option<NamedChange>),
+    Account(Author, Option<NamedChange>),
     /// Whoever holds a link: the transaction finds out, or makes the account, and then has to say so with
     /// `Open::is_by`. It cannot be committed before.
     Holder(Option<NamedChange>),
@@ -125,7 +125,7 @@ pub(crate) enum Unnamed {
 impl By {
     pub(crate) fn asked_by(&self) -> AskedBy {
         match self {
-            Self::Account(user, _) => AskedBy::Account(*user),
+            Self::Account(author, _) => AskedBy::Somebody(*author),
             Self::Holder(_) | Self::Nobody => AskedBy::Nobody,
         }
     }
@@ -139,19 +139,19 @@ impl From<Unnamed> for By {
 
 impl From<&SessionPrincipal> for By {
     fn from(person: &SessionPrincipal) -> Self {
-        Self::Account(person.user_id(), person.change())
+        Self::Account(Author::at_browser(person.user_id()), person.change())
     }
 }
 
 impl From<&InstanceAdmin> for By {
     fn from(admin: &InstanceAdmin) -> Self {
-        Self::Account(admin.user_id(), admin.change())
+        Self::Account(Author::at_browser(admin.user_id()), admin.change())
     }
 }
 
 impl From<&Scope> for By {
     fn from(scope: &Scope) -> Self {
-        Self::Account(scope.user_id(), scope.change())
+        Self::Account(scope.author(), scope.change())
     }
 }
 
@@ -168,8 +168,9 @@ impl Naming {
     /// See [`Claim::take`].
     pub(crate) async fn begin(conn: &mut PgConnection, by: By) -> Result<Self, DbError> {
         match by {
-            By::Account(user, Some(change)) => {
-                Ok(Self::Claimed(Claim::take(conn, user, change).await?))
+            By::Account(author, Some(change)) => {
+                let claim = Claim::take(conn, author.account, change).await?;
+                Ok(Self::Claimed(claim))
             }
             By::Holder(change) => Ok(Self::Awaited(change)),
             By::Account(_, None) | By::Nobody => Ok(Self::None),
@@ -183,7 +184,8 @@ impl Naming {
         user: UserId,
     ) -> Result<(), DbError> {
         if let Self::Awaited(change) = *self {
-            *self = Self::begin(conn, By::Account(user, change)).await?;
+            let by = By::Account(Author::at_browser(user), change);
+            *self = Self::begin(conn, by).await?;
         }
         Ok(())
     }

@@ -3,13 +3,21 @@
 //! Whoever makes a page and looks for it at once would miss it, and might make it twice. So it is remembered for a
 //! short while who has changed which pages, until the index has read them, and their next search waits for that. It
 //! waits for nothing that others have changed: how long that takes would tell something about pages that they cannot
-//! open. For the same reason nobody waits for a page that they cannot open now, though they may have changed it with
-//! another right: a program that is confined to one space waits for nothing of its person elsewhere.
+//! open. For the same reason nobody waits for a page that they cannot open now, though they could when they changed it.
+//!
+//! A person at a browser and each of their programs are others to each other here ([`Author`]). Somebody who types
+//! always has text that is not read yet, and a program of theirs that looks for something else would never get an
+//! answer that is complete.
 //!
 //! A change in the tree comes from where a commit is announced, with whoever has asked for it ([`AskedBy`]). A text
 //! comes from where it is saved. The server stores it for search some time later, and only then can the index read it.
 //!
+//! How long somebody waits is counted from the change, and not from the search. So a change that no index gets to read
+//! costs its author one wait, however often they search.
+//!
 //! All of it is in memory. A server that has started knows nothing, and nobody waits for anything.
+
+mod change;
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -18,106 +26,98 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 use uuid::Uuid;
-use zettel_api::{PageId, UserId, WorkspaceId};
-use zettel_collab::{Batch, Generation, LogSeq, Position};
+use zettel_api::{PageId, WorkspaceId};
+use zettel_collab::{Batch, Position};
 
+use self::change::{Besides, Change, Changed, KEPT, Lacks, Written};
 use super::{Mark, Moves, uuids};
 use crate::access::{as_reader, readable_cte};
 use crate::body::BodyRef;
-use crate::signal::AskedBy;
+use crate::signal::{AskedBy, Author};
 use crate::{Db, DbError, Scope, WorkspaceSignal};
 
-/// How long a change is remembered. An index that is further behind says so by itself.
-const KEPT: Duration = Duration::from_mins(1);
-/// How many pages are remembered of one person in one workspace. With more than that nothing is, so whoever keeps an
-/// index has to find it behind before it lacks so many: then everybody is told who can read them.
-pub const MOST: usize = if cfg!(test) { 5 } else { 20_000 };
+/// How many pages of one author in one workspace are remembered by name. Of more it is only known that there are some:
+/// see [`Besides`].
+const MOST: usize = if cfg!(test) { 5 } else { 20_000 };
 /// And of all together.
 const MOST_IN_ALL: usize = if cfg!(test) { 8 } else { 100_000 };
 
-/// An entry of the log of a page, in the order in which this server has stored them. Only its own are compared here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Written {
-    generation: u32,
-    seq: LogSeq,
+/// What is known of one author in one workspace.
+#[derive(Debug, Default)]
+struct Known {
+    pages: HashMap<PageId, Changed>,
+    besides: Besides,
 }
 
-impl Written {
-    fn new(generation: Generation, seq: LogSeq) -> Self {
-        Self {
-            generation: generation.get(),
-            seq,
+impl Known {
+    fn is_empty(&self) -> bool {
+        self.pages.is_empty() && matches!(self.besides, Besides::Nothing)
+    }
+
+    /// What `left` leaves of each page.
+    fn keep(&mut self, left: impl Fn(Change) -> Option<Change>) {
+        self.pages.retain(|_, changed| match changed.left(&left) {
+            Some(rest) => {
+                *changed = rest;
+                true
+            }
+            None => false,
+        });
+    }
+
+    fn forget_old(&mut self) {
+        self.keep(Change::if_new);
+        self.besides = self.besides.if_new();
+    }
+
+    /// Forgets which pages they were, and never that there were some: a search would call an answer complete that lacks
+    /// them.
+    fn forget_which(&mut self) {
+        for Changed { first, later } in std::mem::take(&mut self.pages).into_values() {
+            self.besides = later
+                .into_iter()
+                .fold(self.besides.and(first), Besides::and);
         }
+    }
+
+    fn is_unread(&self, page: PageId) -> bool {
+        let changed = self.pages.get(&page);
+        changed.is_some_and(|it| it.if_new().is_some())
     }
 }
 
-/// What an index lacks of a page. If that is nothing, there is no such value.
+/// What somebody has changed lately and no index has read since: see [`Db::own_changes`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OwnUnread {
+    /// Each page with the moment of the first change of it that is not read.
+    pages: HashMap<PageId, Instant>,
+    /// The same of those that are not known by name, if there are any.
+    besides: Option<Instant>,
+}
+
+impl OwnUnread {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.pages.is_empty() && self.besides.is_none()
+    }
+
+    /// The pages that are known by name and that somebody still waits for who waits so long after a change.
+    #[must_use]
+    pub fn awaited(&self, patience: Duration) -> HashSet<PageId> {
+        let pages = self.pages.iter();
+        let awaited = pages.filter(|(_, since)| since.elapsed() < patience);
+        awaited.map(|(page, _)| *page).collect()
+    }
+}
+
+/// Some of what somebody has changed was not read in time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lacks {
-    /// It has to read the page after this.
-    Reading(Mark),
-    /// The text up to this entry has to be stored for search first.
-    Text(Written),
-    Both(Written, Mark),
-}
-
-impl Lacks {
-    fn of(text: Option<Written>, reading: Option<Mark>) -> Option<Self> {
-        match (text, reading) {
-            (Some(text), Some(reading)) => Some(Self::Both(text, reading)),
-            (Some(text), None) => Some(Self::Text(text)),
-            (None, Some(reading)) => Some(Self::Reading(reading)),
-            (None, None) => None,
-        }
-    }
-
-    fn text(self) -> Option<Written> {
-        match self {
-            Self::Text(text) | Self::Both(text, _) => Some(text),
-            Self::Reading(_) => None,
-        }
-    }
-
-    fn reading(self) -> Option<Mark> {
-        match self {
-            Self::Reading(reading) | Self::Both(_, reading) => Some(reading),
-            Self::Text(_) => None,
-        }
-    }
-
-    /// Both of them, the later one of each kind.
-    fn and(self, more: Self) -> Self {
-        let text = self.text().max(more.text());
-        Self::of(text, self.reading().max(more.reading())).unwrap_or(self)
-    }
-
-    /// The text of the page was stored for search, up to whatever entry, and announced at this mark.
-    fn has_new_text(self, at: Mark) -> Self {
-        match self {
-            Self::Reading(_) => self,
-            Self::Text(_) | Self::Both(..) => self.and(Self::Reading(at)),
-        }
-    }
-
-    fn is_stored(self, up_to: Written) -> Option<Self> {
-        Self::of(self.text().filter(|text| *text > up_to), self.reading())
-    }
-
-    fn is_read(self, after: Mark) -> Option<Self> {
-        Self::of(self.text(), self.reading().filter(|since| *since > after))
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Changed {
-    lacks: Lacks,
-    at: Instant,
-}
+pub struct StillUnread;
 
 /// The pages that people have changed and an index lacks.
 #[derive(Debug, Default)]
 pub(super) struct Own {
-    people: HashMap<(WorkspaceId, UserId), HashMap<PageId, Changed>>,
+    authors: HashMap<(WorkspaceId, Author), Known>,
     /// When the old ones were removed the last time.
     swept: Option<Instant>,
 }
@@ -130,9 +130,10 @@ impl Own {
         asked_by: AskedBy,
         at: Mark,
     ) {
-        if let AskedBy::Account(user) = asked_by {
+        if let AskedBy::Somebody(author) = asked_by {
+            let change = Change::now(Lacks::Reading(at));
             for page in signals.iter().flat_map(WorkspaceSignal::in_search) {
-                self.add((workspace, user), *page, Lacks::Reading(at));
+                self.add((workspace, author), *page, change);
             }
             self.keep_within_bounds();
         }
@@ -147,64 +148,75 @@ impl Own {
         let body = batch.body();
         for row in batch.rows() {
             // What the server has written by itself is nobody's.
-            if let Some(author) = row.author {
+            if let Some(account) = row.author {
+                let author = Author::of_edit(account, row.through);
                 let text = Lacks::Text(Written::new(body.generation, row.seq));
-                self.add((body.workspace, author), body.page, text);
+                self.add((body.workspace, author), body.page, Change::now(text));
             }
         }
     }
 
-    fn add(&mut self, who: (WorkspaceId, UserId), page: PageId, lacks: Lacks) {
-        let at = Instant::now();
-        let changed = self.people.entry(who).or_default().entry(page);
-        let changed = changed.or_insert(Changed { lacks, at });
-        *changed = Changed {
-            lacks: changed.lacks.and(lacks),
-            at,
-        };
+    fn add(&mut self, who: (WorkspaceId, Author), page: PageId, change: Change) {
+        let changed = self.authors.entry(who).or_default().pages.entry(page);
+        changed
+            .and_modify(|it| it.add(change))
+            .or_insert_with(|| change.into());
     }
 
     /// To be called after every [`add`](Self::add): nothing else keeps this from growing.
     fn keep_within_bounds(&mut self) {
         if self.swept.is_none_or(|at| at.elapsed() >= KEPT) {
             self.swept = Some(Instant::now());
-            for changed in self.people.values_mut() {
-                changed.retain(|_, it| it.at.elapsed() < KEPT);
-            }
+            self.authors.values_mut().for_each(Known::forget_old);
         }
-        self.people
-            .retain(|_, changed| (1..=MOST).contains(&changed.len()));
-        while self.people.values().map(HashMap::len).sum::<usize>() > MOST_IN_ALL {
-            let most = self.people.iter().max_by_key(|(_, changed)| changed.len());
-            let Some(who) = most.map(|(who, _)| *who) else {
-                return;
+        let too_many = self.authors.values_mut();
+        too_many
+            .filter(|known| known.pages.len() > MOST)
+            .for_each(Known::forget_which);
+        while self.named() > MOST_IN_ALL {
+            let most = self.authors.values_mut().max_by_key(|it| it.pages.len());
+            let Some(most) = most else {
+                break;
             };
-            self.people.remove(&who);
+            most.forget_which();
         }
+        self.authors.retain(|_, known| !known.is_empty());
     }
 
-    /// Something has happened to these pages, whoever has changed them.
+    /// How many pages are remembered by name.
+    fn named(&self) -> usize {
+        self.authors.values().map(|known| known.pages.len()).sum()
+    }
+
+    /// Something has happened in this workspace, whoever has changed what there.
+    fn in_workspace(&mut self, workspace: WorkspaceId, what: impl Fn(&mut Known)) {
+        self.authors.retain(|(at, _), known| {
+            if *at == workspace {
+                what(known);
+            }
+            !known.is_empty()
+        });
+    }
+
+    /// The same to these pages.
     fn update(
         &mut self,
         workspace: WorkspaceId,
         pages: &[PageId],
         what: impl Fn(Lacks) -> Option<Lacks>,
     ) {
-        self.people.retain(|(at, _), changed| {
-            if *at != workspace {
-                return true;
-            }
+        let left = |change: Change| what(change.lacks).map(|lacks| Change { lacks, ..change });
+        self.in_workspace(workspace, |known| {
             for page in pages {
-                if let Entry::Occupied(mut it) = changed.entry(*page) {
-                    match what(it.get().lacks) {
-                        Some(lacks) => it.get_mut().lacks = lacks,
+                if let Entry::Occupied(mut changed) = known.pages.entry(*page) {
+                    match changed.get().left(left) {
+                        Some(rest) => *changed.get_mut() = rest,
                         None => {
-                            it.remove();
+                            changed.remove();
                         }
                     }
                 }
             }
-            !changed.is_empty()
         });
     }
 
@@ -215,23 +227,40 @@ impl Own {
 
     /// Whatever the index lacks that was there before this is known by other means.
     pub(super) fn is_compared(&mut self, workspace: WorkspaceId, after: Mark) {
-        let people = self.people.iter_mut();
-        for (_, changed) in people.filter(|((at, _), _)| *at == workspace) {
-            changed.retain(|_, it| match it.lacks.is_read(after) {
-                Some(lacks) => {
-                    it.lacks = lacks;
-                    true
-                }
-                None => false,
+        self.in_workspace(workspace, |known| {
+            known.keep(|change| {
+                let lacks = change.lacks.is_read(after)?;
+                Some(Change { lacks, ..change })
             });
+            known.besides = known.besides.is_compared(after);
+        });
+    }
+
+    fn of(&self, scope: &Scope) -> OwnUnread {
+        let known = self.authors.get(&(scope.workspace_id(), scope.author()));
+        let Some(Known { pages, besides }) = known else {
+            return OwnUnread::default();
+        };
+        let new = pages
+            .iter()
+            .filter_map(|(page, it)| Some((*page, it.if_new()?.first.times.first)));
+        OwnUnread {
+            pages: new.collect(),
+            besides: besides.if_new().times().map(|times| times.first),
         }
     }
 
-    fn of(&self, scope: &Scope) -> HashSet<PageId> {
-        let changed = self.people.get(&(scope.workspace_id(), scope.user_id()));
-        let changed = changed.into_iter().flatten();
-        let new = changed.filter(|(_, it)| it.at.elapsed() < KEPT);
-        new.map(|(page, _)| *page).collect()
+    /// When the last of these changes was made that is still not read. `None` if all are.
+    fn last_unread(&self, scope: &Scope, of: &OwnUnread) -> Option<Instant> {
+        let known = (scope.workspace_id(), scope.author());
+        let known = self.authors.get(&known)?;
+        let has_besides = known.besides.if_new().times().is_some();
+        // Then these may be among those that nobody can name any more.
+        let is_lost = has_besides && of.besides.is_none();
+        let pages = of.pages.iter();
+        let pages = pages.filter(|(page, _)| is_lost || known.is_unread(**page));
+        let besides = of.besides.filter(|_| has_besides);
+        pages.map(|(_, since)| *since).chain(besides).max()
     }
 }
 
@@ -265,38 +294,56 @@ const OPEN_TO_CALLER: &str = concat!(
 );
 
 impl Db {
-    /// The pages that the caller has changed lately and that they would miss, or find as they were, because no index
-    /// has read them since. None that they cannot open now: no search shows them those.
+    /// What the caller has changed lately and would miss, or find as it was, because no index has read it since. No page
+    /// that they cannot open now: no search shows them those. If there are too many to name, it only says that there are
+    /// some. That is about their own changes, too.
     ///
     /// Without such a change it asks the database nothing.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn own_changes(&self, scope: &Scope) -> Result<HashSet<PageId>, DbError> {
-        let changed = self.hub.moves.noted().own.of(scope);
-        if changed.is_empty() {
-            return Ok(changed);
+    pub async fn own_changes(&self, scope: &Scope) -> Result<OwnUnread, DbError> {
+        let mut unread = self.hub.moves.noted().own.of(scope);
+        if unread.pages.is_empty() {
+            return Ok(unread);
         }
-        let changed: Vec<PageId> = changed.into_iter().collect();
+        let changed: Vec<PageId> = unread.pages.keys().copied().collect();
         let open = as_reader::<(Uuid,)>(OPEN_TO_CALLER, scope)
             .bind(uuids(&changed))
             .fetch_all(&self.pool);
         let open = open.await?.into_iter();
-        Ok(open.map(|(page,)| PageId(page)).collect())
+        let open: HashSet<PageId> = open.map(|(page,)| PageId(page)).collect();
+        unread.pages.retain(|page, _| open.contains(page));
+        Ok(unread)
     }
 
-    /// Waits until an index has these pages as the caller has left them. That may never be: put a limit on it.
-    pub async fn own_changes_read(&self, scope: &Scope, pages: &HashSet<PageId>) {
+    /// Waits until an index has all of this as the caller has left it, and for each change no longer than `patience`
+    /// after it was made.
+    ///
+    /// # Errors
+    ///
+    /// [`StillUnread`] as soon as there is nothing left to wait for, and not all of it is read.
+    pub async fn own_changes_read(
+        &self,
+        scope: &Scope,
+        unread: &OwnUnread,
+        patience: Duration,
+    ) -> Result<(), StillUnread> {
         let moves = &self.hub.moves;
         loop {
             let mut caught_up = pin!(moves.caught_up.notified());
             // From here on nothing is missed.
             caught_up.as_mut().enable();
-            if moves.noted().own.of(scope).is_disjoint(pages) {
-                return;
+            let last = moves.noted().own.last_unread(scope, unread);
+            let Some(last) = last else {
+                return Ok(());
+            };
+            if last.elapsed() >= patience {
+                return Err(StillUnread);
             }
-            caught_up.await;
+            // Either way it looks again.
+            let _ = tokio::time::timeout_at(last + patience, caught_up).await;
         }
     }
 }

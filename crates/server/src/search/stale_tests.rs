@@ -9,10 +9,11 @@ use anyhow::Result;
 use serde_json::json;
 use tokio::sync::SemaphorePermit;
 use zettel_api::{
-    AccessLevel, GrantChange, Grantee, PageId, RestrictKeep, SearchCertainty, SearchCursor,
-    SearchPlace, SearchRank, SearchResponse, SetGrant,
+    AccessLevel, GrantChange, Grantee, IndexState, PageId, RestrictKeep, SearchCertainty,
+    SearchCursor, SearchPlace, SearchRank, SearchResponse, SetGrant,
 };
 use zettel_db::Scope;
+use zettel_test_support::until_equal;
 
 use super::desk::Standing;
 use super::shared::{PATIENCE, Patience};
@@ -268,15 +269,14 @@ async fn nobody_is_told_that_others_have_pages_that_are_not_read_yet() -> Result
 }
 
 /// Somebody makes a page while others import pages that they cannot open. What they are told of the index is about their
-/// own page alone, as if nobody did.
+/// own page alone. If that is not read in time, they learn that the server has much to do, and no more: whoever has
+/// changed nothing is told that all is there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()> {
-    let patience = Patience {
-        own: Duration::from_mins(5),
-        ..PATIENCE
-    };
-    let stage = Stage::with(None, patience).await?;
+    // It waits as long as on any server.
+    let stage = Stage::new().await?;
     let member = stage.scope(&stage.world.a.member).await?;
+    let guest = stage.scope(&stage.world.a.guest).await?;
     stage.settle().await?;
     let stopped = stage.stopped().await?;
     stage.many(1_500, "Filling", "of no interest").await?;
@@ -301,12 +301,19 @@ async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()
     let lists = stage.db().readable_lists(&member).await?;
     assert_ne!(open.standing, Standing::Whole);
     assert!(!open.standing.is_behind_for(&lists));
+    let ask = async |who: &Scope| {
+        let answer = stage.ask(who, query("zinnia")).await;
+        let answer = answer.map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        anyhow::Ok((answer.hits.len(), answer.index))
+    };
+    assert_eq!(ask(&member).await?, (0, IndexState::Building));
+    assert_eq!(ask(&guest).await?, (0, IndexState::Ready));
     // As soon as anybody writes, their own page is there, whatever else is missing.
     drop(stopped);
-    let answer = stage.ask(&member, query("zinnia")).await;
-    let answer = answer.map_err(|error| anyhow::anyhow!("{error:?}"))?;
-    assert_eq!(answer.hits.len(), 1);
-    assert_eq!(answer.index, zettel_api::IndexState::Ready);
+    until_equal("it is there", &(1, IndexState::Ready), async || {
+        ask(&member).await
+    })
+    .await?;
     stage.close().await
 }
 

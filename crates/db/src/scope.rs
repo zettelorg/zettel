@@ -15,6 +15,7 @@ use crate::assistant::assistant_may_ask;
 use crate::audit::via_of;
 use crate::codec::decode;
 use crate::principal::reach_of_token;
+use crate::signal::{Author, Means};
 use crate::tenancy::ActivityLine;
 use crate::{Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
 
@@ -207,6 +208,19 @@ impl Scope {
         match self.entered_with {
             EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_) => None,
             EnteredWith::Token { id, via, .. } => Some(Through { via, token: id }),
+        }
+    }
+
+    /// The caller as whoever changes something here, or looks for what they have changed.
+    pub(crate) fn author(&self) -> Author {
+        let with = match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => Means::Browser,
+            EnteredWith::Token { id, .. } => Means::Token(id),
+            EnteredWith::Assistant(_) => Means::Assistant,
+        };
+        Author {
+            account: self.user_id,
+            with,
         }
     }
 

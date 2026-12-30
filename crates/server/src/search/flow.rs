@@ -9,8 +9,12 @@
 //!
 //! Nothing here gives up after a time. How long a search takes depends a little on pages that its reader cannot
 //! see, so that would tell something about them. A search ends early when nobody waits for it any more, and when
-//! the index has counted too much work on pages that this person can read. The one thing with a limit in time is the
-//! wait before it. That is about pages of their own, which they can open: it says nothing about those of others.
+//! the index has counted too much work on pages that this person can read.
+//!
+//! The one thing with a limit in time is the wait before it, for pages of their own. Whoever writes the index does one
+//! thing after the other, and a little at the same time for all workspaces. So somebody whose own page is not there in
+//! time learns that the server has much to do, as from anything that is slow. They do not learn whose work that is, nor
+//! in which workspace, nor that it is about pages at all: the index may be made anew, or the disk may be slow.
 
 use std::collections::HashMap;
 use std::sync::Arc;

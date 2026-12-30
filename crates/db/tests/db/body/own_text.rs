@@ -1,6 +1,7 @@
 //! What somebody has just typed, for their next search.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use anyhow::Result;
 
@@ -11,7 +12,10 @@ use super::support::{Server, end};
 async fn what_somebody_types_is_waited_for_until_an_index_can_have_it() -> Result<()> {
     let server = Server::start().await?;
     let (db, page) = (server.db(), server.pages.child);
-    let own = async || anyhow::Ok(db.own_changes(&server.scope).await?);
+    let own = async || {
+        let unread = db.own_changes(&server.scope).await?;
+        anyhow::Ok(unread.awaited(Duration::MAX))
+    };
     let read = || db.have_settled(server.world.a.id, &[page], db.mark());
     let (nothing, this) = (HashSet::new(), HashSet::from([page]));
     assert_eq!(own().await?, nothing);

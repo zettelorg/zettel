@@ -34,7 +34,7 @@ pub(super) struct Patience {
     pub(super) index: Duration,
     /// The same when there are too many.
     pub(super) crowded: Duration,
-    /// How long a search waits for what whoever searches has just changed themselves.
+    /// How long after a change a search of whoever has made it still waits for it.
     pub(super) own: Duration,
     /// How long to wait after something failed for the first time, the second time, and from then on.
     pub(super) again: [Duration; 3],

@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use zettel_api::{AccessListId, PageId, Timestamp, WorkspaceId};
-use zettel_db::search::{MOST_OWN_CHANGES, Moved};
+use zettel_db::search::Moved;
 use zettel_db::{Db, ReadableLists};
 use zettel_index::Index;
 
@@ -22,8 +22,6 @@ const TOGETHER: Duration = Duration::from_millis(250);
 pub(super) const BATCH: usize = 500;
 /// How many changed pages are remembered. With more than that the whole index is compared, which finds them too.
 const MOST: usize = 10_000;
-// Whoever has changed so many pages that nobody remembers which ones is told by the comparison what is missing.
-const _: () = assert!(MOST + BATCH < MOST_OWN_CHANGES);
 
 /// The index of one workspace, while somebody uses it.
 #[derive(Debug)]
@@ -168,12 +166,6 @@ pub(super) struct Hurried {
     pages: HashSet<PageId>,
 }
 
-impl Hurried {
-    pub(super) fn pages(&self) -> &HashSet<PageId> {
-        &self.pages
-    }
-}
-
 impl Drop for Hurried {
     fn drop(&mut self) {
         let hurried = &mut self.desk.state().changes.hurried;
@@ -301,6 +293,14 @@ impl Desk {
             }
         })
         .await
+    }
+
+    /// Waits until nobody can search, which may never be. If this is closed, the next one has to say it.
+    pub(super) async fn no_search(&self) {
+        let none = self.wait_for(|state| (!state.can_search).then_some(()));
+        if none.await == Err(Closed) {
+            std::future::pending().await
+        }
     }
 
     /// `None` if nobody can search now.

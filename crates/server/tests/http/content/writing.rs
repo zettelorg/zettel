@@ -5,13 +5,14 @@ use axum::http::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, BodyPoint, ChangeKey, IndexState, PageVersion, SearchResponse, WIRE_LIMITS,
+    ApiErrorCode, BodyPoint, ChangeKey, IndexState, PageVersion, SearchResponse, TokenScope,
+    WIRE_LIMITS,
 };
 use zettel_test_support::fixtures::{Tree, paragraph};
 use zettel_test_support::until;
 
 use super::support::{Stage, append, exchange, refused, replace, version_of};
-use crate::tenancy::{send, uri};
+use crate::tenancy::{send, send_with_token, uri};
 
 fn lines(texts: &[&str]) -> Value {
     json!(texts.iter().map(|text| paragraph(text)).collect::<Vec<_>>())
@@ -65,6 +66,32 @@ async fn whoever_writes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is
             Ok(is_there)
         })
         .await?;
+    }
+    stage.close().await
+}
+
+/// What a person types is not in the index before they pause. A program of theirs that looks for something else gets an
+/// answer that is complete, and is told so.
+#[tokio::test]
+async fn a_program_is_not_told_that_the_text_of_its_person_is_missing() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, member) = (&stage.world.a, stage.member());
+    let secret = a.api_token(&stage.db, member, TokenScope::Read).await?;
+    let state = async || {
+        let search = json!({ "text": "marigold", "filters": [], "sort": "best" });
+        let at = uri(a, "/search");
+        let answer = send_with_token(&stage.app, &secret, Method::POST, &at, search);
+        anyhow::Ok(answer.await?.json::<SearchResponse>()?.index)
+    };
+    until("the index has every page", async || {
+        Ok(state().await? == IndexState::Ready)
+    })
+    .await?;
+    let mut mia = stage.open(stage.pages.child, member, 7001).await?;
+    for number in 0..3 {
+        mia.write(&format!("Line {number}.")).await?;
+        mia.saved().await?;
+        assert_eq!(state().await?, IndexState::Ready);
     }
     stage.close().await
 }

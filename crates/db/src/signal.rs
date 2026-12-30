@@ -5,6 +5,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use tokio::sync::broadcast;
 use zettel_api::{AccessListId, ApiTokenId, PageId, SessionId, UserId, WorkspaceId};
+use zettel_collab::Through;
 
 use crate::search::Moves;
 
@@ -26,9 +27,41 @@ pub enum Committed {
 /// Who has asked for a change, and may look at once for what they have changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AskedBy {
-    Account(UserId),
+    Somebody(Author),
     /// Nobody waits for it. The server did it by itself, if only in the name of somebody, as an import does.
     Nobody,
+}
+
+/// Whoever changes something or looks for something: an account, and what it does that with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Author {
+    pub(crate) account: UserId,
+    pub(crate) with: Means,
+}
+
+/// What an account does something with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Means {
+    Browser,
+    /// A program, whichever way it came in.
+    Token(ApiTokenId),
+    /// The assistant of the server. It changes nothing.
+    Assistant,
+}
+
+impl Author {
+    pub(crate) fn at_browser(account: UserId) -> Self {
+        Self {
+            account,
+            with: Means::Browser,
+        }
+    }
+
+    /// Whoever has written a row of the log of a page.
+    pub(crate) fn of_edit(account: UserId, through: Option<Through>) -> Self {
+        let with = through.map_or(Means::Browser, |it| Means::Token(it.token));
+        Self { account, with }
+    }
 }
 
 /// All of these end something, or put it in the place of something else.
