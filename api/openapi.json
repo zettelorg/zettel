@@ -11631,6 +11631,22 @@
         "format": "trash-cursor",
         "type": "string"
       },
+      "TrashPages": {
+        "description": "Pages to put in the trash together: all of them, or none.",
+        "properties": {
+          "page_ids": {
+            "description": "1 to 100. One that is below another one of them goes along with that, and comes back with it.",
+            "items": {
+              "$ref": "#/components/schemas/PageId"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_ids"
+        ],
+        "type": "object"
+      },
       "TrashPart": {
         "description": "Up to 500 lines of the trash, newest first.",
         "properties": {
@@ -25379,6 +25395,83 @@
         "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
+      },
+      "post": {
+        "description": "One that is below another one of them goes along with that, and comes back with it. If one of them cannot\ngo, none does, with the answer that `trash_page` gives for that one. `page_trashed`: one is there already.",
+        "operationId": "trash_several_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashPages"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The pages are in the trash"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Puts several pages and everything below them in the trash, all of them or none.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
       }
     },
     "/api/workspaces/{workspace_id}/tree": {

@@ -1,11 +1,13 @@
 //! The trash: what is in it, how pages get there, and how they come back.
 
+use std::collections::BTreeSet;
+
 use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, MovePage, Page, PageId, PageOrder, RestorePage, RestorePlace,
-    TrashCursor, TrashPart, TrashedPage,
+    TrashCursor, TrashPages, TrashPart, TrashedPage,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
@@ -95,25 +97,53 @@ impl TryFrom<TrashRow> for TrashedPage {
     }
 }
 
-impl LivePage {
-    /// Puts the page in the trash, with every live page below it, also those that the caller cannot see.
+/// Pages to put in the trash together, of which none is below another one: that one goes along with it, and
+/// comes back with it.
+#[derive(Debug)]
+pub(crate) struct Tops(Vec<LivePage>);
+
+impl Tops {
+    /// Those of `pages` that are not below another one of them.
+    pub(crate) async fn of(tx: &mut WorkspaceTx, pages: Vec<LivePage>) -> Result<Self, DbError> {
+        let ids: Vec<Uuid> = pages.iter().map(|page| page.page_id().0).collect();
+        let below: Vec<Uuid> = sqlx::query_scalar(
+            "WITH RECURSIVE up AS (
+               SELECT p.id AS page, p.parent_id FROM pages p WHERE p.workspace_id = $1 AND p.id = ANY($2)
+               UNION ALL
+               SELECT up.page, p.parent_id FROM up
+                 JOIN pages p ON p.workspace_id = $1 AND p.id = up.parent_id
+             )
+             SELECT DISTINCT page FROM up WHERE parent_id = ANY($2)",
+        )
+        .bind(tx.scope().workspace_id().0)
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+        let is_top = |page: &LivePage| !below.contains(&page.page_id().0);
+        Ok(Self(pages.into_iter().filter(is_top).collect()))
+    }
+
+    /// Puts them in the trash, each with every live page below it, also those that the caller cannot see.
     /// Pages below that are in the trash already stay what they are: somebody put them there before.
     pub(crate) async fn trash(self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
-        self.belongs_to(tx)?;
+        for page in &self.0 {
+            page.belongs_to(tx)?;
+        }
         let scope = tx.scope().clone();
+        let roots: Vec<Uuid> = self.0.iter().map(|page| page.page_id().0).collect();
         let trashed: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "WITH RECURSIVE sub AS (
-               SELECT $2::uuid AS id
+               SELECT root AS id, root FROM unnest($2::uuid[]) AS root
                UNION ALL
-               SELECT c.id FROM sub s
+               SELECT c.id, s.root FROM sub s
                  JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trashed_at IS NULL
              )
-             UPDATE pages p SET trashed_at = now(), trash_root_id = $2, trashed_by = $3 FROM sub
+             UPDATE pages p SET trashed_at = now(), trash_root_id = sub.root, trashed_by = $3 FROM sub
               WHERE p.workspace_id = $1 AND p.id = sub.id AND p.trashed_at IS NULL
              RETURNING p.id, p.access_list_id",
         )
         .bind(scope.workspace_id().0)
-        .bind(self.page_id().0)
+        .bind(roots)
         .bind(scope.user_id().0)
         .fetch_all(tx.conn())
         .await?;
@@ -213,15 +243,34 @@ impl Db {
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. `forbidden` for a program that is confined
     /// to a space and cannot see all of these pages. Otherwise fails if a query fails.
     pub async fn trash_page(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
-        retry(|| self.trash_page_once(scope, page)).await
+        let page = [page];
+        retry(|| self.trash_once(scope, &page)).await
     }
 
-    async fn trash_page_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
+    /// Puts several pages and everything below them in the trash: all of them, or none.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::trash_page`], for whichever of them it is.
+    pub async fn trash_pages(&self, scope: &Scope, pages: &TrashPages) -> Result<(), DbError> {
+        retry(|| self.trash_once(scope, &pages.page_ids)).await
+    }
+
+    async fn trash_once(&self, scope: &Scope, pages: &[PageId]) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
-        let live = tx.live_page(page, AccessLevel::Edit).await?;
-        only_what_it_can_see(&mut tx, page).await?;
-        let before = tx.look_at_page(page, None).await?;
-        live.trash(&mut tx).await?;
+        let mut live = Vec::new();
+        // Whoever names a page twice means it once.
+        for page in pages.iter().copied().collect::<BTreeSet<_>>() {
+            live.push(tx.live_page(page, AccessLevel::Edit).await?);
+        }
+        let tops = Tops::of(&mut tx, live).await?;
+        let mut before = Vec::new();
+        // All of them as they are now, before the first is gone: a line tells a page from others like it.
+        for page in &tops.0 {
+            only_what_it_can_see(&mut tx, page.page_id()).await?;
+            before.extend(tx.look_at_page(page.page_id(), None).await?);
+        }
+        tops.trash(&mut tx).await?;
         tx.tell_trash(before).await?;
         tx.commit().await
     }

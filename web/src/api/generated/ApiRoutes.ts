@@ -150,6 +150,7 @@ import type { TokenActivityId } from "./TokenActivityId";
 import type { TokenActivityPage } from "./TokenActivityPage";
 import type { TokenReads } from "./TokenReads";
 import type { TrashCursor } from "./TrashCursor";
+import type { TrashPages } from "./TrashPages";
 import type { TrashPart } from "./TrashPart";
 import type { TreePage } from "./TreePage";
 import type { Unread } from "./Unread";
@@ -328,6 +329,7 @@ export type ApiRoutes = {
   "POST /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: NewSpace; response: Space };
   "POST /api/workspaces/{workspace_id}/tags": { path: { workspace_id: WorkspaceId }; query: null; body: NewTag; response: Tag };
   "POST /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: NewApiToken; response: CreatedApiToken };
+  "POST /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: null; body: TrashPages; response: null };
   "PUT /api/admin/assistant/connections/{connection_id}": { path: { connection_id: AiConnectionId }; query: null; body: AiConnectionInput; response: AiConnection };
   "PUT /api/me/password": { path: null; query: null; body: ChangePassword; response: null };
   "PUT /api/workspaces/{workspace_id}/assistant/agreement": { path: { workspace_id: WorkspaceId }; query: null; body: AiAgreementInput; response: null };

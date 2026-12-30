@@ -333,6 +333,13 @@ impl Steps {
                 Value::Null,
                 Gain::Nobody,
             ),
+            // With any other one, which the caller may not even know of.
+            _ if self.chance.one_in(2) => {
+                let other = self.page(truth, |_| true)?.id;
+                let body = json!({ "page_ids": [page.id, other] });
+                let post = Method::POST;
+                self.step("trash two", post, "/trash", body, Gain::Nobody)
+            }
             _ => self.step(
                 "trash",
                 Method::POST,

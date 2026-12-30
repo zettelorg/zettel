@@ -14,7 +14,7 @@ export type PendingOp =
   | { op: "rename"; page: PageId; title: PageTitle }
   | { op: "icon"; page: PageId; icon: Icon | null }
   | { op: "move"; page: PageId; parent: ParentRef; order: PageOrder }
-  | { op: "trash"; page: PageId };
+  | { op: "trash"; pages: readonly PageId[] };
 
 /**
  * What a row says about a page until the server has answered: it is being made, it is on its way
@@ -175,6 +175,10 @@ function apply(draft: Draft, op: PendingOp): void {
     if (insert(draft, op.node, op.parent, op.order)) draft.pending.set(op.node.id, "create");
     return;
   }
+  if (op.op === "trash") {
+    for (const id of op.pages) if (draft.node(id) !== undefined) draft.pending.set(id, "trash");
+    return;
+  }
   const node = draft.node(op.page);
   if (node === undefined) return;
   switch (op.op) {
@@ -190,9 +194,6 @@ function apply(draft: Draft, op: PendingOp): void {
       if (insert(draft, node, op.parent, op.order) && !draft.pending.has(node.id)) {
         draft.pending.set(node.id, "move");
       }
-      return;
-    case "trash":
-      draft.pending.set(node.id, "trash");
   }
 }
 

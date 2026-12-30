@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState, type SyntheticEvent } from "react";
+import { useId, useMemo, useState, type SyntheticEvent } from "react";
 
 import { spacesQuery } from "@/api/spaces";
 import type { ParentRef, Space, TrashedPage, UserId } from "@/api/types";
@@ -60,6 +60,8 @@ export function ChoosePlace({ page, why, restore, onClose }: ChoosePlaceProps) {
   const formId = useId();
   const [parent, setParent] = useState<ParentRef | null>(null);
   const picked = usePickedName(parent);
+  // The same list on every draw, or the picker would make its rows anew.
+  const exclude = useMemo(() => [page.id], [page.id]);
   const pending = restore.pending(page.id);
   const failure = restore.failures.find(({ row }) => row === page.id);
   const submit = (event: SyntheticEvent) => {
@@ -94,7 +96,7 @@ export function ChoosePlace({ page, why, restore, onClose }: ChoosePlaceProps) {
       }
     >
       <form id={formId} noValidate onSubmit={submit} className="flex flex-col gap-4">
-        <PagePicker onPick={setParent} exclude={page.id} />
+        <PagePicker onPick={setParent} exclude={exclude} />
         <p role="status" className="text-sm text-ink-muted">
           {picked === null
             ? "Pick a space or a page. Enter or a click picks it."

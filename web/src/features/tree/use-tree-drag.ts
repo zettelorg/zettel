@@ -6,7 +6,8 @@ import {
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { dropTarget, type Drop, type DropMark, type Edge, type RowList } from "./drop-target";
+import { dropAll } from "./drop-several";
+import type { Drop, DropMark, Edge, RowList } from "./drop-target";
 import { canEdit } from "./names";
 import type { ItemRow, PageRow } from "./rows";
 
@@ -52,12 +53,15 @@ function readEdge(value: unknown): Edge {
   return value === "before" || value === "after" ? value : "into";
 }
 
-function dropFor(list: RowList, source: Data, target: Data | undefined): Drop | null {
-  const from = pageOf(list, source[ROW]);
+function dropFor(
+  list: RowList,
+  from: readonly PageRow[] | null,
+  target: Data | undefined,
+): Drop | null {
   const over = target === undefined ? null : rowOf(list, target[ROW]);
   if (from === null || over === null) return null;
   const depth = typeof target?.["depth"] === "number" ? target["depth"] : 0;
-  return dropTarget(list, from, over, readEdge(target?.["edge"]), depth);
+  return dropAll(list, from, over, readEdge(target?.["edge"]), depth);
 }
 
 const sameMark = (a: DropMark | null, b: DropMark | null) =>
@@ -93,15 +97,17 @@ export interface TreeDrag {
 export interface DragEvents {
   /** A row was picked up. */
   onStart: (key: string) => void;
-  /** It was let go where a page can go. */
-  onDrop: (row: PageRow, drop: Drop) => void;
+  /** The pages that go when `row` is dragged: it alone, or all that are selected. */
+  meant: (row: PageRow) => readonly PageRow[];
+  /** They were let go where they can go. */
+  onDrop: (rows: readonly PageRow[], drop: Drop) => void;
   /** The drag of the row `key` is over, however it ended. Called after `onDrop`. */
   onEnd: (key: string) => void;
 }
 
 /**
- * Dragging the pages of the tree. A row is dragged by itself, a drop moves its page to where
- * `dropTarget` says, and the list scrolls when the pointer nears its edge. What the keyboard does
+ * Dragging the pages of the tree. A row is dragged by itself or with the others that are selected,
+ * a drop moves their pages to where `dropAll` says, and the list scrolls when the pointer nears its edge. What the keyboard does
  * instead is in `stepMove` and in "Move to…".
  */
 export function useTreeDrag(
@@ -141,6 +147,10 @@ export function useTreeDrag(
   useEffect(() => {
     const pointer: { y: number | null } = { y: null };
     let stopScrolling: () => void = () => undefined;
+    const meant = (key: unknown) => {
+      const row = pageOf(now.current.list, key);
+      return row === null ? null : now.current.on.meant(row);
+    };
     const end = () => {
       stopScrolling();
       pointer.y = null;
@@ -159,19 +169,18 @@ export function useTreeDrag(
           pointer.y = location.current.input.clientY;
           const drop = dropFor(
             now.current.list,
-            source.data,
+            meant(source.data[ROW]),
             location.current.dropTargets[0]?.data,
           );
           const mark = drop?.mark ?? null;
           setDrag((was) => (sameMark(was.mark, mark) ? was : { ...was, mark }));
         },
         onDrop: ({ source, location }) => {
-          const { list: rows } = now.current;
-          const drop = dropFor(rows, source.data, location.current.dropTargets[0]?.data);
-          const row = pageOf(rows, source.data[ROW]);
+          const rows = meant(source.data[ROW]);
+          const drop = dropFor(now.current.list, rows, location.current.dropTargets[0]?.data);
           end();
           const { on: tell } = now.current;
-          if (drop !== null && row !== null) tell.onDrop(row, drop);
+          if (drop !== null && rows !== null) tell.onDrop(rows, drop);
           tell.onEnd(String(source.data[ROW]));
         },
       }),

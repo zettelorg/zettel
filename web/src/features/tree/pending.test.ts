@@ -149,10 +149,10 @@ describe("applyPending", () => {
   });
 
   it("keeps a page that is on its way to the trash, and marks it", () => {
-    const { tree, pending } = applyPending(base, [{ op: "trash", page: page(1) }]);
+    const { tree, pending } = applyPending(base, [{ op: "trash", pages: [page(1)] }]);
     expect(tree).toBe(base);
     expect(pending.get(page(1))).toBe("trash");
-    expect(applyPending(base, [{ op: "trash", page: page(99) }]).pending.size).toBe(0);
+    expect(applyPending(base, [{ op: "trash", pages: [page(99)] }]).pending.size).toBe(0);
   });
 
   it("changes nothing in the tree it was given", () => {

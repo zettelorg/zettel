@@ -17,8 +17,8 @@ import { TreeStatus } from "./TreeStatus";
 export interface PagePickerProps {
   /** The person chose where a page is to go: the top of a space, or another page. */
   onPick: (parent: ParentRef) => void;
-  /** A page that cannot be chosen, with everything below it: the one that is being moved. */
-  exclude: PageId | null;
+  /** Pages that cannot be chosen, with everything below them: those that are being moved. */
+  exclude: readonly PageId[];
 }
 
 interface PickRowProps {
@@ -58,9 +58,9 @@ export function PagePicker({ onPick, exclude }: PagePickerProps) {
   const [focused, setFocused] = useState<string | null>(null);
 
   const list = useMemo<RowList>(() => {
-    // Without the page that is moved and what is below it: a page cannot go into itself.
-    const tree =
-      exclude === null ? view.tree : patchTree(view.tree, [], subtreeOf(view.tree, exclude));
+    // Without the pages that are moved and what is below them: a page cannot go into itself.
+    const without = exclude.flatMap((page) => subtreeOf(view.tree, page));
+    const tree = without.length === 0 ? view.tree : patchTree(view.tree, [], without);
     const rows = flatten(tree, { spaces: spaces ?? [], me }, toggled).filter(
       (row) => row.kind !== "label",
     );

@@ -50,6 +50,7 @@ const writtenFrom = {
     "set_thread_state",
     "tag_page",
     "trash_page",
+    "trash_several_pages",
     "untag_page",
     "upload_file",
     "write_page",
