@@ -6,14 +6,21 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use zettel_api::{FileName, Import, WorkspaceId};
+use zettel_db::files::BlobRef;
 use zettel_db::imports::ImportUpload;
 
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
-use crate::files::receive;
+use crate::files::{Arriving, receive};
 use crate::http::{FileBytes, Place, Query, announced};
 use crate::{ApiError, AppState};
+
+impl Arriving for ImportUpload {
+    fn blob(&self) -> &BlobRef {
+        Self::blob(self)
+    }
+}
 
 /// `?name=`
 #[derive(Debug, Deserialize)]
@@ -60,8 +67,8 @@ pub(crate) async fn upload_import(
     // The file may take hours.
     place.give_back();
     let (db, user) = (state.db(), scope.user_id());
-    let begin = async || db.begin_import(&scope, &name, size).await;
-    let (upload, stored) = receive(&state, user, (size, file), begin, ImportUpload::blob).await?;
+    let begin = db.begin_import(&scope, &name, size);
+    let (upload, stored) = receive(&state, user, (size, file), begin).await?;
     let import = db.finish_import_upload(&scope, upload, stored).await?;
     Ok((StatusCode::CREATED, Json(import)))
 }

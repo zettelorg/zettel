@@ -10,7 +10,7 @@ use zettel_doc::words::QuoteError;
 use super::io::{Allowance, EditRefused, Output, Plan, ReloadReason, Signed};
 use super::log::{Along, NewRow};
 use super::{Body, Room};
-use crate::batch::{EditTicket, Origin, Receipt};
+use crate::batch::{EditMakes, EditTicket, Origin, Receipt};
 use crate::document::{Document, EditFailure};
 use crate::position::LogSeq;
 
@@ -157,7 +157,8 @@ impl<E: DocEngine> Room<E> {
         receipt: Option<Arc<Receipt>>,
     ) {
         // A mark that is on nothing is no mark, and nothing may be stored as if it were one.
-        if receipt.as_ref().is_some_and(|it| it.marks.is_some()) {
+        let makes = receipt.as_ref().and_then(|receipt| receipt.makes);
+        if matches!(makes, Some(EditMakes::Mark(_))) {
             let nothing = EditRefused::Refused(EditRefusal::EmptyRange);
             return self.answer(ticket, Err(nothing));
         }

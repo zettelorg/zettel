@@ -14,8 +14,8 @@
 //!   made once (`repeat.rs`),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
 //! - characters that show nothing are shown (`text.rs`),
-//! - a file is written as base64, a long page is read in parts, a search says less about each page, and the tree is one
-//!   text (`file.rs`, `page.rs`, `hits.rs`, `tree.rs`).
+//! - a file is written as base64 or named by its address, in one tool for both routes, a long page is read in parts, a search
+//!   says less about each page, and the tree is one text (`file.rs`, `page.rs`, `hits.rs`, `tree.rs`).
 //!
 //! An answer can have many megabytes. It is passed on as the bytes that the route has sent ([`Reply`]), and
 //! nothing is made of them but the piece that goes out next (`written.rs`).

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::effect::{Effect, Exposure, Level, TokenNeed};
+use crate::effect::{Effect, Exposure, Level, Reason, TokenNeed, Wish};
 use crate::operation::{Answer, Body, Method, Named, Operation, Parameter, Place};
 use crate::problem::{Broken, Problem};
 use crate::schema::{SchemaRef, Schemas};
@@ -107,7 +107,7 @@ pub(crate) fn id_type(parameter: &Parameter) -> Option<Broken> {
 }
 
 /// The rules for a route by itself, once it is read.
-pub(crate) fn alone(operation: &Operation, is_core: bool, schemas: &Schemas) -> Vec<Broken> {
+pub(crate) fn alone(operation: &Operation, wish: Option<Wish>, schemas: &Schemas) -> Vec<Broken> {
     let mut broken: Vec<_> = (operation.parameters.iter())
         .filter_map(description)
         .collect();
@@ -118,8 +118,16 @@ pub(crate) fn alone(operation: &Operation, is_core: bool, schemas: &Schemas) -> 
     broken.extend(in_space(operation));
     broken.extend(secret(operation, schemas));
     broken.extend(secret_of_a_get(operation, schemas));
-    broken.extend((is_core && operation.tool != Exposure::Core).then_some(Broken::Core));
+    broken.extend(wish.and_then(|wish| not_as_wished(wish, operation.tool)));
     broken
+}
+
+fn not_as_wished(wish: Wish, tool: Exposure) -> Option<Broken> {
+    let (is_so, broken) = match wish {
+        Wish::Core => (tool == Exposure::Core, Broken::Core),
+        Wish::Off => (tool == Exposure::Off(Reason::InAnother), Broken::Off),
+    };
+    (!is_so).then_some(broken)
 }
 
 fn description(parameter: &Parameter) -> Option<Broken> {

@@ -1,11 +1,14 @@
-//! The files of pages. Whoever sends or reads one may be slow, so nothing here holds a connection to the
-//! database while it waits for them.
+//! The files of pages. Whoever sends or reads one may be slow, and so may the server that one is fetched from, so nothing
+//! here holds a connection to the database while it waits for them.
 
 mod add;
 mod answer;
+mod coming;
 mod download;
+mod fetch;
 mod findings;
 mod name;
+mod put;
 mod range;
 mod read;
 mod receive;
@@ -28,10 +31,12 @@ use crate::app_error::AppError;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{Lanes, Room};
-use crate::http::{Haste, Hurry, Network, Parts, Together};
+use crate::http::{FETCHES_AT_ONCE, Haste, Hurry, Network, Parts, Together};
+
+use self::coming::{Coming, PATIENT};
 
 pub(crate) use findings::Findings;
-pub(crate) use receive::receive;
+pub(crate) use receive::{Arriving, receive};
 
 /// The UI sends three at a time. The others wait for a program that does not wait for the one before. Each that
 /// runs needs about a megabyte of memory.
@@ -43,6 +48,23 @@ const UPLOADS: Size = Size {
     for_each: Room {
         running: 3,
         waiting: 7,
+    },
+    around: &[],
+    crowd: 0,
+};
+
+/// Files that the server gets from other servers. They have places of their own: some of those servers are slow, and may be so
+/// for hours, and nobody who sends a file of theirs waits for that. All that one account can ask for at once has room to
+/// wait. What waits is a task, which goes on without a connection: whoever asked hears after some seconds that it is still
+/// coming, and what became of it if they ask again (`coming.rs`).
+const FETCHES: Size = Size {
+    in_all: Room {
+        running: 32,
+        waiting: 2 * FETCHES_AT_ONCE as usize,
+    },
+    for_each: Room {
+        running: 3,
+        waiting: FETCHES_AT_ONCE as usize,
     },
     around: &[],
     crowd: 0,
@@ -85,19 +107,24 @@ const VISITS: Size = Size {
     crowd: 200,
 };
 
-/// Each of them holds a connection, and so does an export. Eighty-four are left for everything else, but in a
-/// crowd.
+/// Each of them holds a connection, and so does an export and whoever waits long for a file that is fetched. Whoever waits
+/// for one a moment has a place among the requests of their account, and is no longer here than any other request. Fifty-two
+/// are left for all of those, but in a crowd.
 const _: () = {
     let (up, down, visits) = (UPLOADS.in_all, DOWNLOADS.in_all, VISITS.in_all);
     let members = up.running + up.waiting + down.running + down.waiting;
     let files = members + visits.running + visits.waiting;
-    assert!(files + crate::exports::CONNECTIONS + 84 <= TOTAL);
+    assert!(files + crate::exports::CONNECTIONS + PATIENT + 52 <= TOTAL);
 };
 
 /// How long somebody waits. Many proxies wait 60 seconds for an answer.
 const PATIENCE: Duration = Duration::from_secs(50);
 
-/// The right to send a file, until it is dropped.
+/// How long a fetch waits for its turn. It does not need whoever asked, so no proxy sets the limit: the turn of the last of
+/// many comes late.
+const FETCH_PATIENCE: Duration = Duration::from_secs(30 * 60);
+
+/// The right to send a file, or to have one sent, until it is dropped.
 type Upload = Place<UserId>;
 
 /// The right to receive one.
@@ -116,6 +143,8 @@ pub(crate) enum FileTurn {
 #[derive(Debug, Clone)]
 pub struct Files {
     uploads: FairLine<UserId>,
+    fetches: FairLine<UserId>,
+    coming: Coming,
     downloads: FairLine<UserId>,
     visits: FairLine<Network>,
     /// How much each visitor has taken, on all their connections.
@@ -126,6 +155,8 @@ impl Default for Files {
     fn default() -> Self {
         Self {
             uploads: FairLine::new(UPLOADS),
+            fetches: FairLine::new(FETCHES),
+            coming: Coming::for_line(FETCHES.in_all),
             downloads: FairLine::new(DOWNLOADS),
             visits: FairLine::new(VISITS),
             taken: Lanes::default(),
@@ -136,6 +167,17 @@ impl Default for Files {
 impl Files {
     async fn upload(&self, user: UserId) -> Result<Upload, AppError> {
         self.uploads.turn(user, PATIENCE).await
+    }
+
+    /// The right to have another server send a file.
+    async fn fetch(&self, user: UserId) -> Result<Upload, AppError> {
+        self.fetches.turn(user, FETCH_PATIENCE).await
+    }
+
+    /// How many requests wait for a file that this server is fetching. For tests, which have to know when somebody does.
+    #[must_use]
+    pub fn waiting_for_fetches(&self) -> usize {
+        self.coming.waiting()
     }
 
     async fn download(&self, user: UserId) -> Result<FileTurn, AppError> {
@@ -164,5 +206,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(read::list_files, add::upload_file))
         .routes(routes!(add::copy_files))
+        .routes(routes!(fetch::fetch_file))
         .routes(routes!(read::download_file))
 }

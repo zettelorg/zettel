@@ -18,7 +18,8 @@ pub struct ApiErrorBody {
     /// The part of the request the error is about, when it is about one: the name of a field, or a
     /// path such as `account.email`.
     pub field: Option<String>,
-    /// With `already_done`: what the change made, if it made something and you can still see it.
+    /// With `already_done`: what the change made, if it made something and you can still see it. With any other code: what
+    /// is there although the request failed, such as a file that is stored and that its page could not show.
     pub made: Option<Made>,
 }
 

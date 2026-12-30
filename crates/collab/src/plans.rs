@@ -15,7 +15,7 @@ use zettel_doc::engine::{Beside, Edit, NodePath, TextRange, Tree};
 use zettel_doc::markdown::Names;
 use zettel_doc::words::{HeadingError, section};
 
-use crate::batch::ThreadMark;
+use crate::batch::{EditMakes, ThreadMark};
 use crate::{EditRefused, Plan, Receipt};
 
 /// What a room has found out about a plan, beside what it answers. It is said before the answer, and not at all
@@ -39,7 +39,7 @@ impl Plan {
     /// the engine's [`EditRefusal`](zettel_doc::engine::EditRefusal) for a place that the page does not have,
     /// for a range without text that takes a mark, for more text than one thread may be about, and for words
     /// that have as many threads as words may have. `receipt` is stored with the mark, and says that it is the
-    /// mark of `thread` ([`Receipt::marks`]): so the thread is marked exactly if that is stored. `tell` hears
+    /// mark of `thread` ([`Receipt::makes`]): so the thread is marked exactly if that is stored. `tell` hears
     /// that the room has come to make the plan: a room that ends before that has stored nothing of it.
     ///
     /// `beside` is asked at that moment for the threads of the page that are there, or on their way to be:
@@ -55,7 +55,7 @@ impl Plan {
     ) -> Self {
         let mark = comment_mark(thread);
         let receipt = Receipt {
-            marks: Some(ThreadMark::of(thread)),
+            makes: Some(EditMakes::Mark(ThreadMark::of(thread))),
             ..receipt
         };
         let most = COMMENT_RANGE;

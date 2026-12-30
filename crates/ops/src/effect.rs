@@ -115,8 +115,25 @@ pub enum Exposure {
     Off(Reason),
 }
 
-/// Why a route is no tool. Every reason follows from the route itself, so nobody can leave one out by
-/// hand.
+/// What a route says of itself as a tool: `x-mcp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wish {
+    Core,
+    Off,
+}
+
+impl Wish {
+    pub(crate) fn read(word: &str) -> Option<Self> {
+        match word {
+            "core" => Some(Self::Core),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
+/// Why a route is no tool. Every reason but [`Reason::InAnother`] follows from the route itself, and that one is held
+/// by `zettel-tools`: it has the tool that asks such a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
     /// Its handler is not written (`x-not-built`): nobody is offered what answers `internal`.
@@ -129,6 +146,8 @@ pub enum Reason {
     Bytes,
     /// Its answer goes on for as long as somebody listens. A tool answers once.
     Events,
+    /// `x-mcp: "off"`: the tool of another route asks this one as well, so that a model has one for both.
+    InAnother,
 }
 
 impl Exposure {
@@ -136,7 +155,7 @@ impl Exposure {
         token: TokenNeed,
         effect: Effect,
         (body, answer): (&Body, &Answer),
-        is_core: bool,
+        wish: Option<Wish>,
         is_built: bool,
     ) -> Self {
         let off = match (token, body, answer) {
@@ -148,7 +167,7 @@ impl Exposure {
             (_, _, Answer::Events(_)) => Some(Reason::Events),
             // A file that is sent can be written as text, as long as it is small.
             (_, Body::None | Body::Json(_) | Body::Bytes, Answer::Nothing | Answer::Json(_)) => {
-                None
+                (wish == Some(Wish::Off)).then_some(Reason::InAnother)
             }
         };
         // Before every other reason: whatever else it is, it does nothing yet.
@@ -159,7 +178,9 @@ impl Exposure {
         };
         match (off, effect) {
             (Some(reason), _) => Self::Off(reason),
-            (None, Effect::Read | Effect::Add | Effect::Change) if is_core => Self::Core,
+            (None, Effect::Read | Effect::Add | Effect::Change) if wish == Some(Wish::Core) => {
+                Self::Core
+            }
             (
                 None,
                 Effect::Read | Effect::Add | Effect::Change | Effect::Share | Effect::Destroy,

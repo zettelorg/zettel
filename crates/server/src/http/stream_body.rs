@@ -7,7 +7,7 @@ use axum::body::{Body, BodyDataStream};
 use axum::http::{HeaderMap, header};
 use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, stream};
-use zettel_db::files::{CHUNK_BYTES, PutError, Stored};
+use zettel_db::files::{Announced, CHUNK_BYTES, PutError, Stored};
 
 use super::speed::{Patience, Speed, Stopped, WINDOW};
 use crate::app_error::AppError;
@@ -54,10 +54,10 @@ impl From<BodyError> for AppError {
     }
 }
 
-impl From<PutError<BodyError>> for AppError {
-    fn from(error: PutError<BodyError>) -> Self {
+impl From<PutError<AppError>> for AppError {
+    fn from(error: PutError<AppError>) -> Self {
         match error {
-            PutError::Source(error) => error.into(),
+            PutError::Source(error) => error,
             PutError::Store(error) => error.into(),
         }
     }
@@ -77,7 +77,9 @@ pub(crate) struct Chunks {
     piece: BytesMut,
     /// What came with it and belongs to the one after.
     rest: Bytes,
-    announced: u64,
+    /// Whether the body has come to its end. Nobody may ask it for more then.
+    is_over: bool,
+    announced: Announced,
     size: u64,
     /// About all pieces so far. `None` while the next is looked at, and after that failed.
     findings: Option<Findings>,
@@ -86,13 +88,14 @@ pub(crate) struct Chunks {
 }
 
 impl Chunks {
-    /// `announced` is how much there has to be, no more and no less.
-    pub(crate) fn new(body: Body, announced: u64, cpu: Cpu) -> Self {
+    /// `announced` is how much there has to be, no more and no less, if anybody says so.
+    pub(crate) fn new(body: Body, announced: impl Into<Announced>, cpu: Cpu) -> Self {
         Self {
             body: body.into_data_stream(),
             piece: BytesMut::new(),
             rest: Bytes::new(),
-            announced,
+            is_over: false,
+            announced: announced.into(),
             size: 0,
             findings: Some(Findings::default()),
             speed: Speed::new(PATIENCE),
@@ -111,7 +114,11 @@ impl Chunks {
 
     /// What was found out, once all the pieces were taken.
     pub(crate) fn stored(self) -> Result<Stored, BodyError> {
-        let findings = self.findings.filter(|_| self.size == self.announced);
+        let is_whole = match self.announced {
+            Announced::Bytes(bytes) => self.size == bytes,
+            Announced::Unknown => self.is_over && self.piece.is_empty() && self.rest.is_empty(),
+        };
+        let findings = self.findings.filter(|_| is_whole);
         Ok(findings.ok_or(BodyError::WrongSize)?.stored())
     }
 
@@ -125,15 +132,34 @@ impl Chunks {
         }
     }
 
-    /// Waits until the next piece is whole. What there is of it stays when this is given up.
+    /// The next part of the body as it came, or `None` at its end, however often that is asked.
+    async fn more(&mut self) -> Result<Option<Bytes>, BodyError> {
+        if self.is_over {
+            return Ok(None);
+        }
+        let more = self.speed.next(&mut self.body).await?;
+        self.is_over = more.is_none();
+        Ok(more)
+    }
+
+    /// Waits until the next piece is whole. What there is of it stays when this is given up. Where nobody has said how
+    /// much comes, the last one is what there is at the end.
     async fn fill(&mut self) -> Result<(), BodyError> {
-        let missing = self.announced - self.size;
-        let wanted = usize::try_from(missing).map_or(CHUNK_BYTES, |size| size.min(CHUNK_BYTES));
+        let wanted = match self.announced {
+            Announced::Bytes(bytes) => {
+                let missing = usize::try_from(bytes - self.size);
+                missing.map_or(CHUNK_BYTES, |size| size.min(CHUNK_BYTES))
+            }
+            Announced::Unknown => CHUNK_BYTES,
+        };
         self.piece.reserve(wanted - self.piece.len());
         while self.piece.len() < wanted {
             if self.rest.is_empty() {
-                let more = self.speed.next(&mut self.body).await?;
-                self.rest = more.ok_or(BodyError::WrongSize)?;
+                self.rest = match (self.more().await?, self.announced) {
+                    (Some(more), _) => more,
+                    (None, Announced::Unknown) => return Ok(()),
+                    (None, Announced::Bytes(_)) => return Err(BodyError::WrongSize),
+                };
             }
             let fits = self.rest.len().min(wanted - self.piece.len());
             self.piece.extend_from_slice(&self.rest.split_to(fits));
@@ -162,7 +188,7 @@ impl Chunks {
     /// There must be nothing after what was announced.
     async fn end(&mut self) -> Result<Option<Bytes>, BodyError> {
         while self.rest.is_empty() {
-            let Some(more) = self.speed.next(&mut self.body).await? else {
+            let Some(more) = self.more().await? else {
                 return Ok(None);
             };
             self.rest = more;

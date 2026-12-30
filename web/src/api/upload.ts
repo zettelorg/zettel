@@ -57,7 +57,8 @@ export function uploadFile(
   const route = "POST /api/workspaces/{workspace_id}/pages/{page_id}/files";
   const input = {
     path: { workspace_id: workspace, page_id: page },
-    query: { name: uploadName(file.name) },
+    // The editor has a block for it already, or makes one.
+    query: { name: uploadName(file.name), show: null },
     body: file,
   };
   const send = async () => {

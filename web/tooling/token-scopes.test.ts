@@ -48,6 +48,7 @@ const writtenFrom = {
     "create_thread",
     "create_view",
     "duplicate_page",
+    "fetch_file",
     "get_version",
     "get_version_changes",
     "list_versions",

@@ -42,6 +42,7 @@ favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]
 files copy <PAGE> --file-ids <ID>... --from-page-id <FROM_PAGE>
+files fetch <PAGE> [--name <NAME>] [--show <true|false>] --url <URL>
 files list <PAGE> [--after <ID>]
 groups add-member <GROUP> <USER>
 groups create --name <NAME>

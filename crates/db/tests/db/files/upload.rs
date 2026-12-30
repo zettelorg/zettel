@@ -181,7 +181,7 @@ async fn only_those_who_may_edit_the_page_begin_an_upload() -> Result<()> {
         .page_access(&stage.member, pages.root, AccessLevel::Edit)
         .await?;
     stage.db.trash_page(&stage.member, pages.root).await?;
-    let late = stage.db.begin_upload(&page, name("late")?, 1).await;
+    let late = stage.db.begin_upload(&page, name("late")?, 1_u64).await;
     assert_eq!(refused_as(late), Some(ApiErrorCode::PageTrashed));
     assert_eq!(stage.blobs("uploading").await?, 0);
     stage.close().await

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use uuid::Uuid;
-use zettel_api::{PageId, UserId};
-use zettel_collab::{Batch, EditName, Output, Plan, Receipt, SaveResult};
+use zettel_api::{FileId, PageId, UserId};
+use zettel_collab::{Batch, EditMakes, EditName, Output, Plan, Receipt, SaveResult};
 use zettel_db::DbError;
 use zettel_db::body::{BodyRef, Damage, DamagedBody, SaveError, start};
 use zettel_test_support::fixtures::paragraph;
@@ -385,6 +385,23 @@ async fn edited(server: &Server, page: PageId, receipt: Receipt) -> Result<Arc<B
     let plan = Plan::append(vec![paragraph("Added")], drop);
     open.edit_as_server(server.member(), plan.with(Arc::new(receipt)));
     batch(&open)
+}
+
+/// An edit that shows a new file has made that file, as far as whoever asked for it can see.
+#[tokio::test]
+async fn an_edit_that_shows_a_file_says_which_one() -> Result<()> {
+    let server = Server::start().await?;
+    let file = FileId::generate();
+    let receipt = Receipt {
+        makes: Some(EditMakes::File(file)),
+        ..named(server.member(), 1)
+    };
+    let shown = edited(&server, server.pages.root, receipt).await?;
+    assert_eq!(server.save(&[&shown]).await?, [SaveResult::Saved]);
+    let made = "SELECT concat_ws(' ', made_kind, made_id, made_in) FROM done_changes";
+    let expected = format!("file {} {}", file.0, server.world.a.id.0);
+    assert_eq!(server.test_db.texts(made, &[]).await?, [Some(expected)]);
+    server.close().await
 }
 
 /// It is what tells a second request that the first one was done, so it must be there exactly if the text is. And text

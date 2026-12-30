@@ -77,6 +77,7 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
         let value = match properties[name]["type"].as_str() {
             Some("array") => value.split(',').map(Value::from).collect::<Value>(),
             Some("integer") => value.parse::<i64>()?.into(),
+            Some("boolean") => value.parse::<bool>()?.into(),
             Some(_) | None => value.into(),
         };
         arguments.insert(name.to_owned(), value);

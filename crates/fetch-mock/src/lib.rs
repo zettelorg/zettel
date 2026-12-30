@@ -19,12 +19,16 @@ use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use tokio::io::{
     AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, duplex,
 };
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use zettel_fetch::{Connection, Network, Own, Reachable};
 
 /// How much a pipe holds before whoever writes has to wait for the other side.
 const PIPE_BYTES: usize = 64 * 1024;
+
+/// How large a chunk of [`Reply::chunked`] is.
+const CHUNK_BYTES: usize = 10_000;
 
 /// What a site sends back.
 #[derive(Debug, Clone)]
@@ -33,6 +37,10 @@ pub enum Reply {
     Bytes(Vec<u8>),
     /// The first, and then the second again and again for as long as anybody reads, with a pause before each.
     Endless(Vec<u8>, Vec<u8>, Duration),
+    /// The first, and the second once there is a permit for it, which it takes.
+    Held(Vec<u8>, Arc<Semaphore>, Vec<u8>),
+    /// These bytes, and then the server is gone without a word: a connection with TLS does not end as it should.
+    BreaksOff(Vec<u8>),
     /// Nothing, and the connection stays open.
     Silence,
 }
@@ -46,6 +54,21 @@ impl Reply {
         let head =
             format!("HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {length}\r\n\r\n");
         Self::Bytes([head.as_bytes(), body].concat())
+    }
+
+    /// An answer that does not say how long it is, and does say where it ends. `headers` are whole lines.
+    #[must_use]
+    pub fn chunked(headers: &str, body: impl AsRef<[u8]>) -> Self {
+        let body = body.as_ref();
+        let mut bytes =
+            format!("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n{headers}\r\n").into_bytes();
+        // A chunk without anything is the end.
+        for chunk in body.chunks(CHUNK_BYTES).chain([&[][..]]) {
+            bytes.extend(format!("{:x}\r\n", chunk.len()).into_bytes());
+            bytes.extend(chunk);
+            bytes.extend(b"\r\n");
+        }
+        Self::Bytes(bytes)
     }
 
     #[must_use]
@@ -214,6 +237,17 @@ impl Internet {
                     stream.write_all(&then).await?;
                     stream.flush().await?;
                 }
+            }
+            Reply::Held(first, permits, then) => {
+                stream.write_all(&first).await?;
+                stream.flush().await?;
+                permits.acquire().await.map_err(Error::other)?.forget();
+                stream.write_all(&then).await?;
+                stream.shutdown().await
+            }
+            Reply::BreaksOff(bytes) => {
+                stream.write_all(&bytes).await?;
+                stream.flush().await
             }
             Reply::Silence => std::future::pending().await,
         }

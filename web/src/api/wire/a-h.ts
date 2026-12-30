@@ -140,6 +140,7 @@ export type { EditRefusal } from "../generated/EditRefusal";
 export type { EmailAddress } from "../generated/EmailAddress";
 export type { Emphasis } from "../generated/Emphasis";
 export type { Favorite } from "../generated/Favorite";
+export type { FetchFile } from "../generated/FetchFile";
 export type { FetchLinkPreview } from "../generated/FetchLinkPreview";
 export type { FileDisposition } from "../generated/FileDisposition";
 export type { FileId } from "../generated/FileId";

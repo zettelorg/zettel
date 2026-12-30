@@ -22,6 +22,8 @@ use tower_http::decompression::Decompression;
 use zettel_api::{ApiErrorBody, ApiErrorCode, ChangeKey};
 use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Committed, Db, NotBuilt};
+use zettel_fetch::{Allowed, Fetcher, Rules, Schemes};
+use zettel_fetch_mock::Internet;
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
 use zettel_server::{AppState, Collab, Config, Cpu, Haste, Memory, Search, SecretKey};
@@ -108,6 +110,12 @@ fn the_servers_of_these_tests_have_a_secret_key() {
     assert!(config().secret_key.is_some());
 }
 
+/// Fetches from this internet by the usual rules, and also without encryption, so that no test needs a certificate.
+pub(crate) fn fetcher_in(internet: &Internet) -> Fetcher {
+    let rules = Rules::new(Schemes::HttpToo, Allowed::default(), Vec::new());
+    Fetcher::with_network(rules, Arc::new(internet.clone()))
+}
+
 impl App {
     pub(crate) fn new(db: &TestDb) -> Self {
         Self::with_config(db, config())
@@ -155,6 +163,18 @@ impl App {
         let rooms = Rooms { state, _lock: lock };
         Ok(Self {
             rooms: Some(Arc::new(rooms)),
+            ..app
+        })
+    }
+
+    /// The same server, with rooms, that fetches from this internet and not from the one of this machine.
+    pub(crate) fn fetching_from(self, internet: &Internet) -> Result<Self> {
+        let rooms = self.rooms.and_then(Arc::into_inner);
+        let Rooms { state, _lock } = rooms.context("it has no rooms, or somebody else has them")?;
+        let state = state.with_fetcher(fetcher_in(internet));
+        let app = Self::with_state(state.clone());
+        Ok(Self {
+            rooms: Some(Arc::new(Rooms { state, _lock })),
             ..app
         })
     }

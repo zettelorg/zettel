@@ -57,3 +57,29 @@ fn a_connection_is_opened_in_the_places_of_the_list() {
     ]);
     assert_eq!(found, listed);
 }
+
+/// Whoever has the fetcher can have this server go to an address of somebody's choice, by the rules that hold for all. What
+/// the asker then learns is for each of these to decide.
+#[test]
+fn an_address_of_somebody_is_fetched_in_the_places_of_the_list() {
+    let sources = sources();
+    let asks = |code: &str| {
+        let lines = code.lines();
+        let mut code = lines.filter(|line| !line.trim_start().starts_with("//"));
+        code.any(|line| line.contains(".fetcher()"))
+    };
+    let found = sources.iter().filter(|(_, code)| asks(code));
+    let found: BTreeSet<&str> = found.map(|(name, _)| name.as_str()).collect();
+    let listed = BTreeSet::from([
+        // Makes it, by the settings.
+        "server/src/state.rs",
+        // Only whether there is one: that is whether previews are on.
+        "server/src/meta.rs",
+        "server/src/previews/routes.rs",
+        // A person at a browser asks, and learns only whether it worked.
+        "server/src/previews/worker.rs",
+        // A person or a program asks, and gets the file, or hears why not.
+        "server/src/files/fetch.rs",
+    ]);
+    assert_eq!(found, listed);
+}

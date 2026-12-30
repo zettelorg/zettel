@@ -175,6 +175,10 @@ fn every_rule_is_enforced() {
             "`x-mcp: core` is for",
         ),
         (
+            json!({ "x-token": "none", "x-mcp": "off" }),
+            "`x-mcp: off` is for",
+        ),
+        (
             json!({ "parameters": in_query(json!(null)) }),
             "after: a parameter in the query",
         ),
@@ -238,6 +242,7 @@ fn what_the_rules_allow() {
         json!({ "x-token": "write", "x-audience": "token" }),
         json!({ "operationId": "delete_page", "x-effect": "destroy" }),
         json!({ "x-in-space": true, "x-mcp": "core" }),
+        json!({ "x-mcp": "off" }),
         json!({ "summary": format!("{}.", "a".repeat(199)) }),
     ] {
         assert_eq!(said(&changes), [""; 0], "{changes}");

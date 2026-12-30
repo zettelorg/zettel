@@ -5,27 +5,35 @@ use axum::body::Body as Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
-use zettel_api::{AccessLevel, CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId};
-use zettel_db::files::Upload;
+use tracing::Instrument as _;
+use zettel_api::{
+    AccessLevel, CopiedFile, CopyFiles, FileName, PageId, ShowFile, UploadedFile, WorkspaceId,
+};
 
+use super::put::{Showing, put};
 use super::receive;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
+use crate::content::may_show;
 use crate::error::Refusals;
 use crate::http::{Body, FileBytes, PathParams, Place, Query, announced};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
-/// `?name=`
+/// `?name=&show=`
 #[derive(Debug, Deserialize)]
 pub(crate) struct Named {
     name: FileName,
+    #[serde(default)]
+    show: ShowFile,
 }
 
 /// Uploads a file to a page.
 ///
 /// The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the
-/// server finds out by itself. The page does not show it before a block names it. `bad_request`: the length
+/// server finds out by itself. The page shows it at its end with `show`, and otherwise not before a block names it:
+/// `markdown` in the answer is the line for that. If the file is stored and the page cannot show it, the error says why,
+/// and names the file and the line. `bad_request`: the length
 /// is missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:
 /// the workspace has no room for it; every file counts in full, rounded up to 64 KiB, or to a MiB if it is larger than one, also one that is stored already.
 /// `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send
@@ -45,10 +53,11 @@ pub(crate) struct Named {
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("name" = FileName, Query, description = "What the file is called"),
+        ("show" = Option<ShowFile>, Query, description = "Whether the page shows the file, as its last block; left out, it does not"),
     ),
     request_body(content = inline(FileBytes), content_type = "application/octet-stream", description = "The file"),
     responses(
-        (status = 201, description = "The file", body = StoredFile),
+        (status = 201, description = "The file", body = UploadedFile),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -57,20 +66,32 @@ pub(crate) async fn upload_file(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Named { name }): Query<Named>,
+    Query(Named { name, show }): Query<Named>,
     headers: HeaderMap,
     place: Place,
     file: Bytes,
-) -> Result<(StatusCode, Json<StoredFile>), AppError> {
-    let page = state.db().page_access(&scope, page_id, AccessLevel::Edit);
-    let page = page.await?;
+) -> Result<(StatusCode, Json<UploadedFile>), AppError> {
+    let showing = Showing::of(show);
+    let page = match showing {
+        Showing::NotYet => {
+            let page = state.db().page_access(&scope, page_id, AccessLevel::Edit);
+            page.await?
+        }
+        Showing::AtTheEnd => may_show(&state, &scope, page_id).await?,
+    };
     let size = announced(&headers)?;
     // The file may take minutes, and so may waiting for a turn.
     place.give_back();
-    let (db, user) = (state.db(), scope.user_id());
-    let begin = async || db.begin_upload(&page, name, size).await;
-    let (upload, stored) = receive(&state, user, (size, file), begin, Upload::blob).await?;
-    let file = db.finish_upload(upload, stored).await?;
+    // A task, so that the page shows a file that is there: see `put.rs`. If its sender leaves before that, the bytes break off,
+    // and the task ends as well. What waits for the last sockets when the server stops waits for this too.
+    let tasks = state.sockets().clone();
+    let putting = async move {
+        let begin = state.db().begin_upload(&page, name, size);
+        let arriving = receive(&state, scope.user_id(), (size, file), begin);
+        put(&state, &page, showing, arriving).await
+    };
+    let file = tasks.spawn(putting.in_current_span()).await;
+    let file = file.map_err(|gone| AppError::Internal(gone.into()))??;
     Ok((StatusCode::CREATED, Json(file)))
 }
 

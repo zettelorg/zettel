@@ -135,6 +135,10 @@ export const deeds: Record<string, Deed> = {
     "name an older version of {page}, or take its name away",
   ),
   upload_file: deed("put a file on {page}", "put a file on {page}"),
+  fetch_file: deed(
+    "had the server put a file from the web on {page}",
+    "have the server put a file from the web on {page}",
+  ),
   copy_files: deed("copied files to {page}", "copy files to {page}"),
   tag_page: deed("put a tag on a page", "put a tag on a page"),
   untag_page: deed("took a tag off a page", "take a tag off a page"),

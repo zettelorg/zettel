@@ -12,7 +12,9 @@
 //! ended the session. So whatever is refused is looked up once more ([`crate::Db::done_already`]).
 //!
 //! A transaction that comes before the change, to take room for a file, must not store the name: what comes after
-//! it can fail. It is opened with `Scope::beforehand`.
+//! it can fail. It is opened with `Scope::beforehand`. If it makes something that stays when the change is refused, such
+//! as a file that the change was to show, it stores a name of its own, which is made of that of the change
+//! ([`NamedChange::step`]). So a second request finds what the first one has made, and makes only what is missing.
 //!
 //! The text of a page is changed by its room, and stored a moment later together with what other people type. The
 //! name goes there with the edit (`edits.rs`), and is stored in that transaction.
@@ -94,7 +96,31 @@ impl NamedChange {
         name.add(body);
         name.end()
     }
+
+    /// For a change that its sender has not named, and that has to be found again all the same.
+    #[must_use]
+    pub fn generate() -> Self {
+        Self::new(ChangeKey::generate(), "", "", &[])
+    }
+
+    /// The name of a step before this change that stays by itself. It is there for the same request and no other.
+    #[must_use]
+    pub(crate) fn step(self, StepNumber(number): StepNumber) -> Self {
+        // The key of a change is the hash of 16 bytes, so none is the hash of this.
+        let key = Sha256::new()
+            .chain_update("a step before ")
+            .chain_update([number])
+            .chain_update(self.key);
+        Self {
+            key: key.finalize().into(),
+            request: self.request,
+        }
+    }
 }
+
+/// Which of the steps before a change it is, in the order in which the request asks for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct StepNumber(pub u8);
 
 /// In whose name a transaction is opened.
 #[derive(Debug, Clone, Copy)]

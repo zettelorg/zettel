@@ -234,6 +234,8 @@ const answers: { [Route in Change]: Again<Route> } = {
   // room and are seen nowhere, because no block names them.
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy": ({ ask, input }) =>
     ask("POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy", input),
+  // For programs. The app sends the bytes of a file, from the machine of whoever has it.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/fetch": never,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": secret,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/link-previews": ({

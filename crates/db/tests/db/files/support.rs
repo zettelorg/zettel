@@ -10,7 +10,9 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use zettel_api::{AccessLevel, FileName, PageId, StoredFile};
-use zettel_db::files::{BlobRef, ByteRange, CHUNK_BYTES, PutError, Sha256Hash, Stored, Upload};
+use zettel_db::files::{
+    Announced, BlobRef, ByteRange, CHUNK_BYTES, PutError, Sha256Hash, Stored, Upload,
+};
 use zettel_db::{Db, DbError, Scope};
 use zettel_doc::media::sniff;
 use zettel_test_support::TestDb;
@@ -55,8 +57,17 @@ impl Stage {
         page: PageId,
         size: u64,
     ) -> Result<Upload, DbError> {
+        self.begin_any(who, page, Announced::Bytes(size)).await
+    }
+
+    pub(super) async fn begin_any(
+        &self,
+        who: &Scope,
+        page: PageId,
+        announced: Announced,
+    ) -> Result<Upload, DbError> {
         let page = self.db.page_access(who, page, AccessLevel::Edit).await?;
-        self.db.begin_upload(&page, name("file")?, size).await
+        self.db.begin_upload(&page, name("file")?, announced).await
     }
 
     /// All of an upload, in one go.

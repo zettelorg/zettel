@@ -2,7 +2,8 @@
 //! everybody who reads the page sees what it has found.
 //!
 //! Only a person at a browser can ask. What a program reads, an AI client above all, may tell it to send what it knows
-//! somewhere, and an address is enough to do that.
+//! somewhere, and an address is enough to do that. A preview is nothing that a program needs. A file is: `files/fetch.rs`
+//! has the server get one for whoever may write, a program too, by the same rules for where it goes.
 
 mod config;
 mod routes;

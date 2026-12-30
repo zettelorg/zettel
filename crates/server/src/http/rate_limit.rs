@@ -59,6 +59,15 @@ const PER_ASKER_FOR_PREVIEWS: Rate = Rate {
     refill: Duration::from_secs(60),
 };
 
+/// How many files one account can have this server fetch without a pause. As many have to have room to wait: see `files/mod.rs`.
+pub(crate) const FETCHES_AT_ONCE: u32 = 300;
+
+/// For files that one account has this server fetch. A program that fills a workspace brings many at once.
+const PER_ASKER_FOR_FILES: Rate = Rate {
+    size: FETCHES_AT_ONCE,
+    refill: Duration::from_secs(2),
+};
+
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
 /// at a provider. They share one limit per address. A provider's own calls are not among them: one
 /// that ends many sessions at once must not be refused.
@@ -152,6 +161,7 @@ pub struct Limits {
     sharing: Buckets<UserId>,
     new_workspaces: Buckets<UserId>,
     previews: Buckets<UserId>,
+    fetched_files: Buckets<UserId>,
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
@@ -171,6 +181,7 @@ impl Default for Limits {
             sharing: Buckets::new(PER_SHARER),
             new_workspaces: Buckets::new(PER_MAKER),
             previews: Buckets::new(PER_ASKER_FOR_PREVIEWS),
+            fetched_files: Buckets::new(PER_ASKER_FOR_FILES),
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
@@ -251,6 +262,12 @@ impl Limits {
     /// Counts the preview of a link that somebody asks for.
     pub(crate) fn preview(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.previews.take(&user, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Counts a file that somebody has this server fetch.
+    pub(crate) fn fetch(&self, user: UserId) -> Result<(), AppError> {
+        let taken = self.fetched_files.take(&user, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 

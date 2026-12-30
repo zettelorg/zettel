@@ -66,8 +66,8 @@ controllers:
           # Whether a page can be shared by a link with people who have no account: on (default) or off.
           # ZETTEL_PUBLIC_LINKS: "off"
           #
-          # Whether the server fetches what links lead to, for a preview: on (default), off or with-http. It only goes to
-          # public addresses.
+          # Whether the server fetches what links lead to, for a preview, and files that programs name by their address: on
+          # (default), off or with-http. It only goes to public addresses.
           # ZETTEL_LINK_PREVIEWS: "off"
           # Addresses and names in your own network that it may fetch as well. Everybody who writes here can then see
           # what answers there: read docs/configuration.md first.

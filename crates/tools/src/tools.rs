@@ -96,7 +96,11 @@ fn offered(route: &Operation) -> Option<TokenScope> {
 
 impl Tool {
     fn of(catalog: &Catalog, route: &Operation, needs: TokenScope) -> Result<Self, Fault> {
-        let input = Input::of(route, catalog.schemas())?;
+        let mut others = catalog.operations().iter();
+        let by_address = (route.id.as_str() == file::UPLOAD)
+            .then(|| others.find(|other| other.id.as_str() == file::FETCH))
+            .flatten();
+        let input = Input::of(route, by_address, catalog.schemas())?;
         let mut tool = Self {
             text: String::new(),
             route: route.clone(),
