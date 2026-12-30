@@ -2,11 +2,11 @@
 
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, Icon, NewPage, PageOrder, ParentRef, Placement};
+use zettel_api::{ApiErrorCode, Icon, NewPage, PageOrder, ParentRef, Placement, TokenScope};
 use zettel_db::{PageSet, WorkspaceSignal};
 
 use super::support::{EDIT, Stage, announced, below, new, refusal, same_list};
-use crate::support::refused_as;
+use crate::support::{refused_as, token_scope};
 
 #[tokio::test]
 async fn a_new_page_is_where_and_what_was_asked_for() -> Result<()> {
@@ -157,6 +157,65 @@ async fn a_place_has_to_be_there_and_to_be_the_callers_to_change() -> Result<()>
         let made = stage.create(who, parent, PageOrder::Last, "x");
         assert_eq!(refused_as(made.await), Some(code), "{parent:?}");
     }
+    stage.close().await
+}
+
+/// Whoever sends a text with a new page is asked about the place first. The answer has to be the one that they get when
+/// the page is made.
+#[tokio::test]
+async fn whether_a_page_may_be_made_is_said_as_when_it_is_made() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (pages, a) = (&stage.pages, &stage.world.a);
+    let reads = token_scope(&stage.test_db, &stage.db, a, &a.member, TokenScope::Read);
+    let (reads, confined) = (reads.await?, stage.program_for(pages.team.id).await?);
+    let space_id = zettel_api::SpaceId::generate();
+    let (mut allowed, mut refused) = (0, 0);
+    for who in [
+        &stage.owner,
+        &stage.admin,
+        &stage.member,
+        &stage.guest,
+        &reads,
+        &confined,
+    ] {
+        for parent in [
+            pages.team.top(),
+            pages.closed.top(),
+            pages.private.top(),
+            ParentRef::Space { space_id },
+            below(pages.root),
+            below(pages.restricted),
+            below(pages.extended),
+            below(pages.trashed),
+            below(pages.shared),
+            below(zettel_api::PageId::generate()),
+        ] {
+            let said = refusal(stage.db.may_create_in(who, parent).await);
+            let made = refusal(stage.create(who, parent, PageOrder::Last, "x").await);
+            assert_eq!(said, made, "{who:?} in {parent:?}");
+            if said.is_none() {
+                allowed += 1;
+            } else {
+                refused += 1;
+            }
+        }
+    }
+    assert!(allowed > 10 && refused > 20, "{allowed} and {refused}");
+    stage.close().await
+}
+
+/// Somebody else writes in the workspace, and does not end before the answer is there.
+#[tokio::test]
+async fn whoever_asks_about_a_place_waits_for_nobody() -> Result<()> {
+    let stage = Stage::new().await?;
+    let mut writer = stage.test_db.pool().begin().await?;
+    let locked = sqlx::query("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(stage.world.a.id.0)
+        .execute(&mut *writer);
+    assert_eq!(locked.await?.rows_affected(), 1);
+    let top = stage.pages.team.top();
+    stage.db.may_create_in(&stage.member, top).await?;
+    writer.rollback().await?;
     stage.close().await
 }
 
