@@ -105,6 +105,7 @@ struct Changes {
     pages: HashSet<PageId>,
     /// Pages that searches wait for, and how many do. They wait for no others.
     hurried: HashMap<PageId, usize>,
+    last: Turn,
     /// When the first of these came.
     since: Option<Instant>,
     /// Nobody knows which pages changed.
@@ -115,26 +116,48 @@ struct Changes {
     is_deleted: bool,
 }
 
+/// Whose pages were read last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Turn {
+    /// Those that a search waited for.
+    Hurried,
+    #[default]
+    Others,
+}
+
 impl Changes {
     /// The pages to read now, which are nobody's afterwards. Those that a search waits for go at once, and by
     /// themselves: whoever waits for them would have to wait for what others have changed too.
-    fn next_batch(&mut self) -> Option<Vec<PageId>> {
-        let since = self.since?;
+    ///
+    /// The others have waited for them once when they are due, and go next. Somebody who changes something and searches
+    /// for it all the time would otherwise keep them out for as long as that goes on, and nobody would be told.
+    fn next_batch(&mut self) -> Option<Job> {
+        let is_due = self.since?.elapsed() >= TOGETHER || self.pages.len() >= BATCH;
         let hurried = self.hurried.keys().filter(|it| self.pages.contains(*it));
-        let mut batch: Vec<PageId> = hurried.take(BATCH).copied().collect();
-        if batch.is_empty() {
-            if since.elapsed() < TOGETHER && self.pages.len() < BATCH {
-                return None;
-            }
-            batch = self.pages.iter().take(BATCH).copied().collect();
-        }
+        let hurried: Vec<PageId> = hurried.take(BATCH).copied().collect();
+        let others: Vec<PageId> = if is_due && (hurried.is_empty() || self.last == Turn::Hurried) {
+            let others = self.pages.iter();
+            let others = others.filter(|it| !self.hurried.contains_key(*it));
+            others.take(BATCH).copied().collect()
+        } else {
+            Vec::new()
+        };
+        let (batch, turn) = match (others.is_empty(), hurried.is_empty()) {
+            (false, _) => (others, Turn::Others),
+            (true, false) => (hurried, Turn::Hurried),
+            (true, true) => return None,
+        };
+        self.last = turn;
         for page in &batch {
             self.pages.remove(page);
         }
         if self.pages.is_empty() {
             self.since = None;
         }
-        Some(batch)
+        Some(match turn {
+            Turn::Hurried => Job::Hurry(batch),
+            Turn::Others => Job::Read(batch),
+        })
     }
 }
 
@@ -193,6 +216,8 @@ pub(super) enum Job {
     Compare,
     Rebuild,
     Read(Vec<PageId>),
+    /// The same with pages that a search waits for. Whatever else is left has to get on as well.
+    Hurry(Vec<PageId>),
 }
 
 /// Why nobody waits for the desk any longer.
@@ -424,7 +449,7 @@ impl Desk {
         if state.rebuild == Rebuild::Wanted {
             return Some(Job::Rebuild);
         }
-        state.changes.next_batch().map(Job::Read)
+        state.changes.next_batch()
     }
 
     /// Waits until there may be something to [`take`](Self::take).

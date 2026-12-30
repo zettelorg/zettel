@@ -278,6 +278,30 @@ async fn whoever_reads_waits_for_a_turn() -> Result<()> {
     stage.close().await
 }
 
+/// Somebody changes a page and searches for it again and again, while a large import is read.
+#[tokio::test]
+async fn what_is_left_from_before_goes_on_beside_pages_that_searches_wait_for() -> Result<()> {
+    let stage = Stage::new().await?;
+    stage.many(1300, "Filling", "of no interest").await?;
+    let mut keeper = by_hand(&stage);
+    assert_eq!(keeper.step().await.unwrap(), After::GoOn);
+    let left = |keeper: &Keeper| keeper.live.as_ref().unwrap().copy.backlog.len();
+    let page = stage.pages.root;
+    let desk = Arc::clone(&keeper.desk);
+    let _hurried = desk.hurry([page].into());
+    let before = left(&keeper);
+    assert!(before > 2 * BATCH);
+    for round in 1..3 {
+        desk.note([page]).unwrap();
+        assert_eq!(keeper.step().await.unwrap(), After::GoOn);
+        assert_eq!(left(&keeper), before - round * BATCH);
+    }
+    keeper.finish().await;
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
+    drop(keeper);
+    stage.close().await
+}
+
 /// Two indexes of one workspace are written then. If every workspace held one writer and waited for a second, none
 /// would ever get it.
 #[tokio::test]
