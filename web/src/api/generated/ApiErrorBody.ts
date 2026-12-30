@@ -15,6 +15,7 @@ export type ApiErrorBody = { code: ApiErrorCode, message: string,
  */
 field: string | null, 
 /**
- * With `already_done`: what the change made, if it made something and you can still see it.
+ * With `already_done`: what the change made, if it made something and you can still see it. With any other code: what
+ * is there although the request failed, such as a file that is stored and that its page could not show.
  */
 made: Made | null, };

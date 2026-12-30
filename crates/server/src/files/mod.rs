@@ -1,11 +1,13 @@
-//! The files of pages. Whoever sends or reads one may be slow, so nothing here holds a connection to the
-//! database while it waits for them.
+//! The files of pages. Whoever sends or reads one may be slow, and so may the server that one is fetched from, so nothing
+//! here holds a connection to the database while it waits for them.
 
 mod add;
 mod answer;
 mod download;
+mod fetch;
 mod findings;
 mod name;
+mod put;
 mod range;
 mod read;
 mod receive;
@@ -31,7 +33,7 @@ use crate::http::turns::{Lanes, Room};
 use crate::http::{Haste, Hurry, Network, Parts, Together};
 
 pub(crate) use findings::Findings;
-pub(crate) use receive::receive;
+pub(crate) use receive::{Arriving, receive};
 
 /// The UI sends three at a time. The others wait for a program that does not wait for the one before. Each that
 /// runs needs about a megabyte of memory.
@@ -164,5 +166,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(read::list_files, add::upload_file))
         .routes(routes!(add::copy_files))
+        .routes(routes!(fetch::fetch_file))
         .routes(routes!(read::download_file))
 }

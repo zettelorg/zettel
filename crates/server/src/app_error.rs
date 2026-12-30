@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, StoredFile};
 use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::auth::HashError;
@@ -53,6 +53,18 @@ pub(crate) enum AppError {
         parent: &'static str,
         error: Box<AppError>,
     },
+    /// A failure about one field of the request, which whoever found it did not know. See [`AppError::about`].
+    #[error("{error}")]
+    About {
+        field: &'static str,
+        error: Box<AppError>,
+    },
+    /// A file is on its page, and what was to show it there failed. So whoever is told need not send the file again.
+    #[error("{error}")]
+    NotShown {
+        file: Box<StoredFile>,
+        error: Box<AppError>,
+    },
     /// A failure that only a bug or a broken machine can cause.
     #[error("request failed")]
     Internal(#[source] anyhow::Error),
@@ -77,10 +89,20 @@ impl AppError {
         }
     }
 
+    /// Names the field that has to change, in place of any other.
+    pub(crate) fn about(self, field: &'static str) -> Self {
+        Self::About {
+            field,
+            error: Box::new(self),
+        }
+    }
+
     /// Whether something that this needs is not written yet, here or in the database's crate.
     fn is_stub(&self) -> bool {
         match self {
-            Self::Within { error, .. } => error.is_stub(),
+            Self::Within { error, .. }
+            | Self::About { error, .. }
+            | Self::NotShown { error, .. } => error.is_stub(),
             Self::Internal(cause) | Self::Database(DbError::Internal(cause)) => {
                 cause.chain().any(|cause| cause.is::<NotBuilt>())
             }
@@ -101,7 +123,9 @@ impl AppError {
     /// only reads may ask at once: see `http/again.rs`.
     fn has_lost_its_connection(&self) -> bool {
         match self {
-            Self::Within { error, .. } => error.has_lost_its_connection(),
+            Self::Within { error, .. }
+            | Self::About { error, .. }
+            | Self::NotShown { error, .. } => error.has_lost_its_connection(),
             Self::Database(error) => error.is_lost_connection(),
             Self::BadRequest { .. }
             | Self::RateLimited { .. }
@@ -209,6 +233,8 @@ impl From<AppError> for ApiError {
                 )
             }
             AppError::Within { parent, error } => Self::from(*error).within(parent),
+            AppError::About { field, error } => Self::from(*error).about(field.to_owned()),
+            AppError::NotShown { file, error } => Self::from(*error).beside(&file),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
                 Self::new(ApiErrorCode::Unavailable, NO_DATABASE)

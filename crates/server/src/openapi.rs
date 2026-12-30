@@ -206,14 +206,31 @@ pub(crate) fn operation(
     Ok(method.and_then(|method| catalog.at(&method, route)))
 }
 
-/// Whether a route is sent a file: bytes of any number, which take as long as they take.
-///
+/// How long a request may take, by its route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Takes {
+    /// Soon there is an answer, or something is wrong.
+    AMoment,
+    /// It brings a file: bytes of any number, which take as long as they take. Whoever reads them looks after how fast they
+    /// come.
+    AsLongAsItsBody,
+    /// Once it is there, the server fetches a file from another one, and looks after how fast that comes.
+    AsLongAsAnotherServer,
+}
+
+/// The one operation that fetches a file.
+const FETCHES_A_FILE: &str = "fetch_file";
+
 /// # Errors
 ///
 /// As for [`catalog`].
-pub(crate) fn takes_a_file(method: &http::Method, route: &str) -> Result<bool, AppError> {
+pub(crate) fn how_long(method: &http::Method, route: &str) -> Result<Takes, AppError> {
     let operation = operation(method, route)?;
-    Ok(operation.is_some_and(|operation| operation.body == Body::Bytes))
+    Ok(match operation {
+        Some(it) if it.body == Body::Bytes => Takes::AsLongAsItsBody,
+        Some(it) if it.id.as_str() == FETCHES_A_FILE => Takes::AsLongAsAnotherServer,
+        Some(_) | None => Takes::AMoment,
+    })
 }
 
 /// Renders the OpenAPI document exactly as it is committed to

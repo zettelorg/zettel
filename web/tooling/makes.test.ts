@@ -31,6 +31,8 @@ const LEFT_OUT: Record<string, string> = {
   "POST /api/workspaces/{workspace_id}/imports": "a file: one import runs at a time",
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/files":
     "a file: one that no block names is seen nowhere",
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/fetch":
+    "for programs, which name their changes themselves",
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate":
     "nothing is typed, and whoever asks for a second copy wants one",
 };

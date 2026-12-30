@@ -162,7 +162,10 @@ pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
-pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
+pub use files::{
+    CopiedFile, CopyFiles, FetchFile, FileDisposition, FileKind, FileList, FileName, ShowFile,
+    StoredFile, UploadedFile,
+};
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,

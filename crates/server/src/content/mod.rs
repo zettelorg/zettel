@@ -12,6 +12,7 @@ mod names;
 mod recovery;
 mod refused;
 mod restoring;
+mod showing;
 mod stored;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -27,6 +28,7 @@ pub(crate) use incoming::name_text;
 pub(crate) use marking::{Words, start_thread_on, take_off};
 pub(crate) use memory::{Claim, ContentTurns, claim_for_visitor};
 pub(crate) use names::NameBook;
+pub(crate) use showing::{may_show, show};
 pub(crate) use stored::{Content, Found, read_for_export};
 
 use crate::AppState;

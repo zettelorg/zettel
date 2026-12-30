@@ -1,12 +1,12 @@
-//! Previews of links on a real server, to a site on this machine: in the way of whoever runs both at home.
+//! Previews of links and files by their address on a real server, from a site on this machine: in the way of whoever runs both at home.
 
 use std::pin::pin;
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    LinkPreview, LinkPreviewList, LinkPreviewState, PageId, PreviewTitle, WriteMarkdown,
-    WrittenMarkdown,
+    ChangeKey, FileKind, LinkPreview, LinkPreviewList, LinkPreviewState, MarkdownBody, PageId,
+    PreviewTitle, UploadedFile, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Settings, Site, Stage, rounds, until};
 use zettel_test_support::TestDb;
@@ -107,6 +107,40 @@ async fn a_link_to_this_machine_leads_nowhere_as_a_server_is_set_up_at_first() -
         );
     }
     assert_eq!(site.asked(), 0);
+    stage.end().await
+}
+
+/// The other way to the same machine: whole, as a file on the page. Everybody who may write there has it from then on.
+#[tokio::test]
+async fn a_file_on_a_machine_at_home_goes_on_a_page_by_its_address() -> Result<()> {
+    let site = Site::start().await?;
+    let mut stage = at_home(&site).await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let page = stage.pages.child;
+    let key = ChangeKey::generate();
+    let fetch = async |member: &Member| {
+        let body = json!({ "url": site.link("picture"), "name": "door.png", "show": true });
+        let call = member.call("fetch_file", &[&page]).body(&body);
+        call.key(key).get::<UploadedFile>().await
+    };
+    let file = fetch(&member).await?;
+    assert_eq!(file.kind, FileKind::Image);
+    let bytes = member.call("download_file", &[&page, &file.id]).bytes();
+    assert_eq!(bytes.await?, Site::PICTURE);
+    let log = stage.server.log();
+    assert!(!log.contains(&site.address().to_string()), "{log}");
+
+    // It is on the page after a crash as well, once, and the same request is known.
+    stage.server.kill().await?;
+    stage.server = stage.server.settings().clone().start().await?;
+    let member = stage.member(&stage.world.a.member)?;
+    assert!(fetch(&member).await.is_err());
+    let read = member.call("read_page", &[&page]);
+    let text = read.get::<MarkdownBody>().await?.markdown;
+    assert_eq!(text.matches(&file.markdown).count(), 1, "{text}");
+    assert_eq!(site.asked(), 1);
+    let verified = stage.server.settings().run(&["verify"]).await?;
+    assert_eq!(verified.code, 0, "{verified:?}");
     stage.end().await
 }
 

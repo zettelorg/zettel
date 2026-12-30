@@ -1,15 +1,21 @@
 //! What takes one call: a page with its text, and a file.
 
+use std::net::{IpAddr, SocketAddr};
+
 use anyhow::{Context as _, Result, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use zettel_api::TokenScope;
+use zettel_api::{ChangeKey, PageId, TokenScope};
+use zettel_fetch_mock::{Internet, Reply};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
 
-use super::Assistant;
+use super::{Assistant, Told};
 use crate::support::App;
+
+/// The smallest there is.
+const GIF: &[u8] = b"GIF89a\x01\0\x01\0\0\0\0;";
 
 struct Scene {
     db: TestDb,
@@ -24,7 +30,11 @@ impl Scene {
         let db = TestDb::new().await?;
         let world = World::create(&db).await?;
         let pages = PageWorld::create(&db, &world.a).await?;
-        let app = App::with_rooms(&db).await?;
+        let internet = Internet::new();
+        let site = IpAddr::from([93, 184, 216, 34]);
+        internet.name("example.org", &[&[site]]);
+        internet.site(SocketAddr::new(site, 80), |_| Reply::ok("image/gif", GIF));
+        let app = App::with_rooms(&db).await?.fetching_from(&internet)?;
         let token = world
             .a
             .api_token(&db, &world.a.member, TokenScope::Write)
@@ -65,14 +75,21 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     scene.close().await
 }
 
+/// The page as an assistant reads it.
+async fn text_of(scene: &Scene, page: PageId) -> Result<String> {
+    let read = json!({ "page_id": page });
+    let mut read = scene.assistant.call("read_page", read).await?.done()?;
+    let text = read["markdown"].take();
+    text.as_str().map(str::to_owned).context("no text")
+}
+
+/// One call puts the image on the page, where people see it.
 #[tokio::test]
 async fn an_image_is_uploaded_and_shown() -> Result<()> {
     let scene = Scene::new().await?;
-    // The smallest GIF there is.
-    let image = b"GIF89a\x01\0\x01\0\0\0\0;";
     let page = scene.pages.child;
-    let mut upload =
-        json!({ "page_id": page, "name": "dot.gif", "content": STANDARD.encode(image) });
+    let before = text_of(&scene, page).await?;
+    let mut upload = json!({ "page_id": page, "name": "dot.gif", "content": STANDARD.encode(GIF) });
     let file = scene
         .assistant
         .call("upload_file", upload.clone())
@@ -83,21 +100,80 @@ async fn an_image_is_uploaded_and_shown() -> Result<()> {
         (&json!("dot.gif"), &json!("image"))
     );
     let id = file["id"].as_str().context("no id")?;
-    let line = format!("![A dot](zettel:file/{id})\n");
-    let body = json!({ "mode": "append", "markdown": line });
+    let line = format!("![dot.gif](zettel:file/{id})");
+    assert_eq!(file["markdown"], line);
+    let shown = text_of(&scene, page).await?;
+    ensure!(
+        shown.starts_with(before.trim_end()) && shown.ends_with(&format!("{line}\n")),
+        "{shown}"
+    );
+
+    // Where the assistant wants it elsewhere, it says so, and has the line for it.
+    upload["show"] = json!(false);
+    let file = scene
+        .assistant
+        .call("upload_file", upload.clone())
+        .await?
+        .done()?;
+    assert_eq!(text_of(&scene, page).await?, shown);
+    let body = json!({ "mode": "append", "markdown": file["markdown"] });
     let show = json!({ "page_id": page, "body": body });
     scene.assistant.call("write_page", show).await?.done()?;
-    let read = scene
-        .assistant
-        .call("read_page", json!({ "page_id": page }));
-    let text: Value = read.await?.done()?["markdown"].take();
-    ensure!(
-        text.as_str().is_some_and(|text| text.ends_with(&line)),
-        "{text}"
-    );
+    let line = file["markdown"].as_str().context("no line")?;
+    let shown = text_of(&scene, page).await?;
+    ensure!(shown.ends_with(&format!("{line}\n")), "{shown}");
 
     upload["content"] = json!("no base64!");
     let told = scene.assistant.call("upload_file", upload).await?;
     assert_eq!(told.code(), "bad_request");
+    scene.close().await
+}
+
+/// A model cannot write out a photo, and names its address.
+#[tokio::test]
+async fn a_file_from_the_web_takes_one_call() -> Result<()> {
+    let scene = Scene::new().await?;
+    let page = scene.pages.child;
+    let fetch = |url: &str| json!({ "page_id": page, "url": url });
+    let url = "http://example.org/pictures/dot.gif";
+    // The same message sent again is the same call.
+    let key = ChangeKey::generate();
+    let assistant = scene.assistant.clone().with_key(key);
+    let file = assistant.call("upload_file", fetch(url)).await?.done()?;
+    assert_eq!(
+        (&file["name"], &file["kind"], &file["size_bytes"]),
+        (&json!("dot.gif"), &json!("image"), &json!(GIF.len()))
+    );
+    let again = assistant.call("upload_file", fetch(url)).await?.done()?;
+    assert_eq!(
+        again["made"],
+        json!({ "kind": "file", "file_id": file["id"] })
+    );
+    let line = file["markdown"].as_str().context("no line")?;
+    let text = text_of(&scene, page).await?;
+    assert_eq!(text.matches(line).count(), 1, "{text}");
+    let files = scene
+        .assistant
+        .call("list_files", json!({ "page_id": page }));
+    let files = files.await?.done()?;
+    let files = files["items"].as_array().or(files["files"].as_array());
+    let shown = files
+        .context("no list")?
+        .iter()
+        .filter(|it| it["id"] == file["id"]);
+    assert_eq!(shown.count(), 1);
+
+    let Told::Refused(refused) = scene
+        .assistant
+        .call("upload_file", fetch("http://10.0.0.1/secret"))
+        .await?
+    else {
+        anyhow::bail!("it was fetched");
+    };
+    assert_eq!(
+        (&refused["code"], &refused["field"]),
+        (&json!("bad_request"), &json!("url"))
+    );
+    assert_eq!(text_of(&scene, page).await?, text);
     scene.close().await
 }

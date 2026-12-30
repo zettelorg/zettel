@@ -14,8 +14,9 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{IntoResponses, ToResponse, ToSchema as _};
-use zettel_api::{ApiErrorBody, ApiErrorCode, Made};
+use zettel_api::{ApiErrorBody, ApiErrorCode, Made, StoredFile};
 use zettel_db::Refusal;
+use zettel_doc::markdown::file_line;
 
 /// In how many seconds to try again what is `unavailable`. Postgres is back within some seconds after a restart, and
 /// whoever comes too early hears the same once more.
@@ -28,7 +29,7 @@ pub struct ApiError {
     message: String,
     /// The part of the request that has to change.
     field: Option<String>,
-    /// What the change made that is not made again.
+    /// What the change made that is not made again, or what is there although the request failed.
     made: Option<Made>,
     /// Seconds, for the `Retry-After` header.
     retry_after: Option<u64>,
@@ -117,6 +118,20 @@ impl ApiError {
     pub fn within(self, parent: &str) -> Self {
         Self {
             field: self.field.map(|field| format!("{parent}.{field}")),
+            ..self
+        }
+    }
+
+    /// The same for whoever has put a file on a page all the same. The words are for a person and for a model: neither has
+    /// to send the file again.
+    pub(crate) fn beside(self, file: &StoredFile) -> Self {
+        let (why, line) = (self.message, file_line(file));
+        Self {
+            message: format!(
+                "{why}. The file is stored all the same, so do not send it again: it is shown where this line is in the \
+                 text of the page: {line}"
+            ),
+            made: Some(Made::File { file_id: file.id }),
             ..self
         }
     }

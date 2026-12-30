@@ -2168,7 +2168,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Made",
-                "description": "With `already_done`: what the change made, if it made something and you can still see it."
+                "description": "With `already_done`: what the change made, if it made something and you can still see it. With any other code: what\nis there although the request failed, such as a file that is stored and that its page could not show."
               },
               {
                 "type": "null"
@@ -4603,6 +4603,28 @@
         "required": [
           "page_id",
           "position"
+        ],
+        "type": "object"
+      },
+      "FetchFile": {
+        "additionalProperties": false,
+        "description": "Has the server fetch a file from the web and put it on a page.",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/FileName",
+            "description": "What the file is called. Left out, it is what the other server says, or else the end of the address."
+          },
+          "show": {
+            "$ref": "#/components/schemas/ShowFile",
+            "description": "Left out, the page does not show the file yet."
+          },
+          "url": {
+            "$ref": "#/components/schemas/WebLink",
+            "description": "The address of the file itself, not of a page that shows it."
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -14129,6 +14151,10 @@
         ],
         "type": "string"
       },
+      "ShowFile": {
+        "description": "Whether a page shows a file that is put on it, as its last block. If not, a block has to name the file first.",
+        "type": "boolean"
+      },
       "ShownAddress": {
         "description": "The address of a public link, for whoever asks for it again.",
         "oneOf": [
@@ -16594,6 +16620,37 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "UploadedFile": {
+        "description": "A file that was put on a page just now.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FileKind"
+          },
+          "markdown": {
+            "description": "The line of Markdown that shows it, for the text of its page: `![name](zettel:file/<id>)` for an image, and\n`[name](zettel:file/<id>)` for any other file.",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FileName"
+          },
+          "size_bytes": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "size_bytes",
+          "markdown"
         ],
         "type": "object"
       },
@@ -27231,7 +27288,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the\nserver finds out by itself. The page does not show it before a block names it. `bad_request`: the length\nis missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:\nthe workspace has no room for it; every file counts in full, rounded up to 64 KiB, or to a MiB if it is larger than one, also one that is stored already.\n`page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send\nthree files at a time.",
+        "description": "The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the\nserver finds out by itself. The page shows it at its end with `show`, and otherwise not before a block names it:\n`markdown` in the answer is the line for that. If the file is stored and the page cannot show it, the error says why,\nand names the file and the line. `bad_request`: the length\nis missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:\nthe workspace has no room for it; every file counts in full, rounded up to 64 KiB, or to a MiB if it is larger than one, also one that is stored already.\n`page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send\nthree files at a time.",
         "operationId": "upload_file",
         "parameters": [
           {
@@ -27257,6 +27314,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/FileName"
+            }
+          },
+          {
+            "description": "Whether the page shows the file, as its last block; left out, it does not",
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ShowFile"
             }
           },
           {
@@ -27286,7 +27352,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StoredFile"
+                  "$ref": "#/components/schemas/UploadedFile"
                 }
               }
             },
@@ -27428,6 +27494,101 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/files/fetch": {
+      "post": {
+        "description": "The server gets it from `url` itself, of any kind and as large as an upload may be. It goes only to addresses that\nanybody on the internet can reach, unless its admin has listed others. The page shows the file at its end with `show`, and\notherwise not before a block names it: `markdown` in the answer is the line for that. If the file is stored and the page\ncannot show it, the error says why, and names the file and the line. It goes on when nobody waits for the answer any more.\n`bad_request`: nothing came from the address, and `message` says why, or it came too slowly. `payload_too_large`: the file\nis larger than this server takes. `quota_exceeded`: the workspace has no room for it. `forbidden`: also when this server\nfetches nothing. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already.",
+        "operationId": "fetch_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedFile"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Fetches a file from the web and puts it on a page.",
+        "tags": [
+          "files"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-mcp": "off",
         "x-token": "write"
       }
     },

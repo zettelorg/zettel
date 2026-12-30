@@ -17,7 +17,7 @@ use crate::brief::shorten;
 use crate::consent::{Consent, Question, is_asked};
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::Failure;
-use crate::file::{self, CONTENT};
+use crate::file::{self, CONTENT, SHOW, Source, URL};
 
 /// Comes from the token, and is never an argument.
 const WORKSPACE: &str = "workspace_id";
@@ -69,7 +69,10 @@ enum Shape {
     /// All of it is the argument `body`.
     Whole,
     /// It is a file, which is the argument `content`.
-    File,
+    File {
+        /// The route that gets it from the argument `url` instead, if the API has one.
+        by_address: Option<Box<Operation>>,
+    },
 }
 
 /// What a request brings. It can be sent more than once, and is there once.
@@ -91,15 +94,21 @@ pub(crate) struct Call {
 }
 
 impl Input {
-    /// The arguments for a route.
-    pub(crate) fn of(operation: &Operation, schemas: &Schemas) -> Result<Self, Fault> {
+    /// The arguments for a route. `by_address` is the one that fetches a file, for the one that is sent it.
+    pub(crate) fn of(
+        operation: &Operation,
+        by_address: Option<&Operation>,
+        schemas: &Schemas,
+    ) -> Result<Self, Fault> {
         let mut arguments = Arguments::default();
         let mut parameters = Vec::new();
         // Only a person can agree that anybody may read a page, so nobody else has to hear of the question.
         let ours = |it: &&Described| it.name != WORKSPACE && !for_a_person(it);
         for parameter in operation.parameters.iter().filter(ours) {
             let read = Parameter::read(parameter, schemas)?;
-            arguments.add(&read.name, described(parameter, schemas), read.required)?;
+            // A file with an address has a name without being given one.
+            let is_required = read.required && !(by_address.is_some() && read.name == file::NAME);
+            arguments.add(&read.name, described(parameter, schemas), is_required)?;
             parameters.push(read);
         }
         if excerpt::list_in(operation).is_some() {
@@ -116,8 +125,15 @@ impl Input {
             Body::None => {}
             Body::Json(body) => input.take_body(body, schemas, &mut arguments)?,
             Body::Bytes => {
-                arguments.add(CONTENT, file::argument(), true)?;
-                input.body = Shape::File;
+                let is_only_way = by_address.is_none();
+                arguments.add(CONTENT, file::argument(), is_only_way)?;
+                if let Some(Body::Json(body)) = by_address.map(|other| &other.body) {
+                    let url = schemas.written_out(body).schema["properties"][URL].take();
+                    arguments.add(URL, url, false)?;
+                }
+                input.body = Shape::File {
+                    by_address: by_address.cloned().map(Box::new),
+                };
             }
         }
         input.schema = Arc::new(arguments.into_schema());
@@ -169,7 +185,7 @@ impl Input {
     }
 
     pub(crate) fn takes_a_file(&self) -> bool {
-        matches!(self.body, Shape::File)
+        matches!(self.body, Shape::File { .. })
     }
 
     pub(crate) fn asks_for_consent(&self) -> bool {
@@ -185,45 +201,98 @@ impl Input {
         workspace: Uuid,
         consent: Consent,
     ) -> Result<Call, Failure> {
+        if let Shape::File { by_address } = &self.body {
+            let routes = (operation, by_address.as_deref());
+            return self.file_call(routes, arguments, workspace);
+        }
+        Ok(Call {
+            method: operation.method,
+            uri: self.uri(operation, &mut arguments, workspace)?,
+            body: self.body(arguments, consent)?,
+        })
+    }
+
+    /// The call for a file: to the route that is sent it, or to the other one, whose body has what is in the query of the
+    /// first. A model that puts a file on a page wants it to be seen, so it has to say if not.
+    fn file_call(
+        &self,
+        (sent, by_address): (&Operation, Option<&Operation>),
+        mut arguments: JsonObject,
+        workspace: Uuid,
+    ) -> Result<Call, Failure> {
+        let shows = self.parameters.iter().any(|it| it.name == SHOW);
+        if shows && arguments.get(SHOW).is_none_or(Value::is_null) {
+            arguments.insert(SHOW.to_owned(), true.into());
+        }
+        match (file::source(&mut arguments)?, by_address) {
+            (Source::Address(url), Some(fetches)) => {
+                let uri = self.path(fetches, &mut arguments, workspace)?;
+                arguments.insert(URL.to_owned(), url);
+                // The route has a type for each that says no `null`.
+                arguments.retain(|_, value| !value.is_null());
+                Ok(Call {
+                    method: fetches.method,
+                    uri,
+                    body: Sent::Json(Value::Object(arguments).to_string().into()),
+                })
+            }
+            // The definition has no `url` then, so nobody gets here with one.
+            (Source::Address(_), None) => Err(Failure::internal()),
+            (Source::Content(file), _) => Ok(Call {
+                method: sent.method,
+                uri: self.uri(sent, &mut arguments, workspace)?,
+                body: Sent::File(file.into()),
+            }),
+        }
+    }
+
+    /// The path of a route with the arguments that belong there, which are taken out.
+    fn path(
+        &self,
+        operation: &Operation,
+        arguments: &mut JsonObject,
+        workspace: Uuid,
+    ) -> Result<String, Failure> {
         let mut path = operation
             .path
             .as_str()
             .replace("{workspace_id}", &workspace.to_string());
-        let mut query = form_urlencoded::Serializer::new(String::new());
-        for parameter in &self.parameters {
+        for parameter in self.parameters.iter().filter(|it| it.place == Place::Path) {
             let given = arguments.remove(&parameter.name);
-            let Some(text) = parameter.text(given)? else {
-                continue;
-            };
-            match parameter.place {
-                Place::Path => {
-                    path = path.replace(&format!("{{{}}}", parameter.name), &text);
-                }
-                Place::Query => {
-                    query.append_pair(&parameter.name, &text);
-                }
+            if let Some(text) = parameter.text(given)? {
+                path = path.replace(&format!("{{{}}}", parameter.name), &text);
+            }
+        }
+        Ok(path)
+    }
+
+    /// The same with the query.
+    fn uri(
+        &self,
+        operation: &Operation,
+        arguments: &mut JsonObject,
+        workspace: Uuid,
+    ) -> Result<String, Failure> {
+        let path = self.path(operation, arguments, workspace)?;
+        let mut query = form_urlencoded::Serializer::new(String::new());
+        for parameter in self.parameters.iter().filter(|it| it.place == Place::Query) {
+            let given = arguments.remove(&parameter.name);
+            if let Some(text) = parameter.text(given)? {
+                query.append_pair(&parameter.name, &text);
             }
         }
         let query = query.finish();
-        let uri = if query.is_empty() {
+        Ok(if query.is_empty() {
             path
         } else {
             format!("{path}?{query}")
-        };
-        Ok(Call {
-            method: operation.method,
-            uri,
-            body: self.body(arguments, consent)?,
         })
     }
 
     fn body(&self, mut arguments: JsonObject, consent: Consent) -> Result<Sent, Failure> {
         let mut body = match self.body {
-            Shape::None => return Ok(Sent::Nothing),
-            Shape::File => {
-                let file = file::read(arguments.remove(CONTENT))?;
-                return Ok(Sent::File(file.into()));
-            }
+            // A file has a call of its own: see above.
+            Shape::None | Shape::File { .. } => return Ok(Sent::Nothing),
             Shape::Fields => arguments,
             Shape::Whole => match arguments.remove(BODY) {
                 Some(Value::Object(body)) => body,

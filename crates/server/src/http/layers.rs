@@ -18,11 +18,12 @@ use super::arrival::Arrival;
 use super::speed::Stopped;
 use crate::ApiError;
 use crate::app_error::AppError;
-use crate::openapi::{operation, takes_a_file};
+use crate::openapi::{Takes, how_long, operation};
 
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago, and so has
-/// a download. An upload is not limited here: whoever reads the file looks after how fast it comes.
+/// a download. An upload is not limited here, nor is a file that the server fetches once it knows which: whoever reads the
+/// file looks after how fast it comes.
 pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(30);
 // So that a write that begins with the request has its own answer, which knows more than `limit_time` does.
 const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
@@ -107,7 +108,8 @@ pub(crate) async fn limit_time(
 ) -> Result<Response, AppError> {
     let route = request.extensions().get::<MatchedPath>();
     let route = route.map_or("", MatchedPath::as_str);
-    if takes_a_file(request.method(), route)? {
+    let takes = how_long(request.method(), route)?;
+    if takes == Takes::AsLongAsItsBody {
         return Ok(next.run(request).await);
     }
     // A search only reads as well, although it is a `POST`.
@@ -126,6 +128,8 @@ pub(crate) async fn limit_time(
     } else if arrival.is_awaited() {
         tracing::info!("the request did not come in whole in time");
         Err(Stopped::TooSlow.into())
+    } else if takes == Takes::AsLongAsAnotherServer {
+        Ok(work.await)
     } else {
         tracing::error!("the request took too long and was given up");
         Ok(ApiError::outcome_unknown().into_response())
@@ -174,6 +178,11 @@ mod tests {
         passes(TIME_LIMIT + Duration::from_secs(10)).await;
     }
 
+    /// The same for a file that the server gets from another one, once it has read which.
+    async fn fetch(_: axum::body::Bytes) {
+        passes(TIME_LIMIT + Duration::from_secs(10)).await;
+    }
+
     /// Begins at once, and goes on when every other request is given up: a download of much.
     async fn long() -> impl axum::response::IntoResponse {
         let late = async {
@@ -202,6 +211,7 @@ mod tests {
 
     const SEARCH: &str = "/api/workspaces/{workspace_id}/search";
     const FILES: &str = "/api/workspaces/{workspace_id}/pages/{page_id}/files";
+    const FETCH: &str = "/api/workspaces/{workspace_id}/pages/{page_id}/files/fetch";
 
     /// Routes that behave badly, with everything around them that the real ones have.
     fn app() -> Router {
@@ -214,6 +224,7 @@ mod tests {
             .route("/api/after-reading", post(after_reading))
             .route("/api/own", get(describe_itself))
             .route(FILES, get(never).post(upload))
+            .route(FETCH, post(fetch))
             .route(SEARCH, post(never))
             .route("/api/docs/x", get(|| async {}))
             .route("/api/setup", post(|| async {}))
@@ -324,6 +335,22 @@ mod tests {
             let response = app.clone().oneshot(request).await.unwrap();
             assert_eq!(response.status(), status, "{method}");
         }
+    }
+
+    /// Only the other server has as long as it needs. Whoever asks has to say what for, like everybody else.
+    #[tokio::test(start_paused = true)]
+    async fn a_file_that_is_fetched_may_take_longer_and_the_request_for_it_may_not() {
+        let send = |body: Body| {
+            let request = Request::post("/api/workspaces/w/pages/p/files/fetch");
+            let request = request.header("sec-fetch-site", "same-origin").body(body);
+            app().oneshot(request.unwrap())
+        };
+        assert_eq!(send(Body::empty()).await.unwrap().status(), StatusCode::OK);
+        let before = tokio::time::Instant::now();
+        let slow = Body::from_stream(stream::pending::<Result<&str, io::Error>>());
+        let (status, _, code) = failure_of(send(slow).await.unwrap()).await;
+        assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
+        assert_eq!(before.elapsed().as_secs(), 30);
     }
 
     #[tokio::test]

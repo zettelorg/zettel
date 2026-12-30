@@ -63,6 +63,7 @@ describe("JsonRoutes", () => {
     expectTypeOf<Files>().toEqualTypeOf<
       | "GET /api/workspaces/{workspace_id}/pages/{page_id}/files"
       | "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy"
+      | "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/fetch"
     >();
   });
 });

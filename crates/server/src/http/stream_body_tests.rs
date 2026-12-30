@@ -28,7 +28,10 @@ fn body(content: &[u8], size: usize, pause: Duration) -> Body {
 }
 
 /// The sizes of the pieces, and what was found out.
-async fn take(body: Body, announced: u64) -> Result<(Vec<usize>, Stored), BodyError> {
+async fn take(
+    body: Body,
+    announced: impl Into<Announced>,
+) -> Result<(Vec<usize>, Stored), BodyError> {
     let mut chunks = Chunks::new(body, announced, Cpu::with_cores(1));
     let pieces: Vec<Bytes> = chunks.pieces().try_collect().await?;
     let sizes = pieces.iter().map(Bytes::len).collect();
@@ -94,6 +97,41 @@ async fn there_is_as_much_as_was_announced() {
     }
     // Whoever stops half-way knows nothing of the whole.
     let mut chunks = Chunks::new(Body::from(content(2 * c)), 2 * c as u64, Cpu::with_cores(1));
+    let mut pieces = Box::pin(chunks.pieces());
+    pieces.next().await.unwrap().unwrap();
+    drop(pieces);
+    assert!(matches!(chunks.stored(), Err(BodyError::WrongSize)));
+}
+
+/// As of a server that sends a file and does not say how long it is.
+#[tokio::test]
+async fn without_a_size_all_of_it_is_taken_up_to_its_end() {
+    let c = CHUNK_BYTES;
+    for (size, expected) in [
+        (0, vec![]),
+        (1, vec![1]),
+        (c, vec![c]),
+        (2 * c + 5, vec![c, c, 5]),
+    ] {
+        for part in [1000, c, 10 * c] {
+            let body = body(&content(size), part, Duration::ZERO);
+            let (sizes, stored) = take(body, Announced::Unknown).await.unwrap();
+            assert_eq!(sizes, expected, "{size} in parts of {part}");
+            assert_eq!(stored.size, size as u64);
+        }
+    }
+    let parts = [
+        Ok(Bytes::from_static(b"half")),
+        Err(io::Error::other("gone")),
+    ];
+    let failed = take(Body::from_stream(stream::iter(parts)), Announced::Unknown).await;
+    assert!(matches!(failed, Err(BodyError::Broken(_))), "{failed:?}");
+    // Whoever stops half-way knows nothing of the whole.
+    let mut chunks = Chunks::new(
+        Body::from(content(2 * c)),
+        Announced::Unknown,
+        Cpu::with_cores(1),
+    );
     let mut pieces = Box::pin(chunks.pieces());
     pieces.next().await.unwrap().unwrap();
     drop(pieces);

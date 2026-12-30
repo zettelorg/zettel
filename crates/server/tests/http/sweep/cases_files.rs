@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::cases_bodies::{edited_by_members, read_by_all};
+use super::rooms::A_FILE;
 use super::world::Caller;
 use super::{Case, after_the_start, no_body, no_query};
 
@@ -20,9 +21,18 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/files",
             path: edited_by_members,
-            query: |_| "?name=notes.txt".to_owned(),
+            // That the page shows the file is another commit, on a server with rooms: see `files/shown.rs`.
+            query: |_| "?name=notes.txt&show=false".to_owned(),
             // Of a route that takes bytes, the string itself is the body.
             body: |_| json!("The bytes of a file"),
+            caller: Caller::Member,
+            success: StatusCode::CREATED,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/fetch",
+            path: edited_by_members,
+            query: no_query,
+            body: |_| json!({ "url": A_FILE, "name": "notes.txt", "show": false }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
