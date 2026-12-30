@@ -675,7 +675,7 @@ Error: ZETTEL_OIDC_SESSION_DAYS="365" is not a number from 1 to 180
 Whether the sign-in page goes on to the provider by itself.
 
 - **Default:** `false`
-- **Values:** `true` or `false`, or `on` or `off`. With `true` the page itself is still at `https://notes.example.org/login?password`.
+- **Values:** `true` or `false`, or `on` or `off`. With `true` the page itself is still at `https://notes.example.org/login?password`. The [desktop app](desktop.md#sign-in-with-a-provider) shows its button all the same: it opens a browser for a press only.
 - **Example:** `ZETTEL_OIDC_AUTO_REDIRECT=true`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`
 
