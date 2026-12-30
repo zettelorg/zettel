@@ -9,16 +9,20 @@ interface Known {
   groups: readonly string[];
 }
 
-/** Ana and Cy get accounts in the tests. Sam is known to the provider and to nobody else. */
+/** Ana and Cy get accounts in the tests. Sam and those after him are known to the provider and to nobody else. */
 export const known = {
   ana: { name: "Ana", email: "ana@sso.example.org", groups: [] },
   cy: { name: "Cy", email: "cy@sso.example.org", groups: [] },
   sam: { name: "Sam", email: "sam@sso.example.org", groups: [] },
+  dee: { name: "Dee", email: "dee@sso.example.org", groups: [] },
+  eve: { name: "Eve", email: "eve@sso.example.org", groups: [] },
+  finn: { name: "Finn", email: "finn@sso.example.org", groups: [] },
+  gil: { name: "Gil", email: "gil@sso.example.org", groups: [] },
 } as const satisfies Record<string, Known>;
 
 export type Who = keyof typeof known;
 
-export const everyone: readonly Who[] = ["ana", "cy", "sam"];
+export const everyone: readonly Who[] = ["ana", "cy", "sam", "dee", "eve", "finn", "gil"];
 export const readWho = (text: string | null): Who | null =>
   everyone.find((who) => who === text) ?? null;
 
