@@ -12,7 +12,7 @@ mod page_invites;
 mod tokens;
 mod workspaces;
 
-pub use activity::{ActivityLine, Intent, NewReads};
+pub use activity::{ActivityLine, NewReads};
 pub(crate) use activity::{mark_done, note_done, note_old_place};
 pub(crate) use groups::{NO_GROUP, put_in_group, take_from_group};
 pub use invite_accept::Invitee;

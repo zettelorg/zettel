@@ -1,15 +1,13 @@
 //! A change that is asked for twice with one key happens once.
 
-use std::sync::Arc;
-
 use anyhow::{Context as _, Result};
 use zettel_api::{
     ApiErrorCode, ApiTokenSecret, ChangeKey, CommentBody, DisplayName, GroupName, InviteLabel,
     InviteLifetime, InviteRole, InviteToken, Made, NewApiToken, NewInvite, NewPage, NewPassword,
-    NewTag, NewThread, NewWorkspace, PageOrder, PageTitle, ResetToken, SubpageCopy, TagName,
-    ThreadTarget, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName, WorkspaceSlug,
+    NewTag, NewThread, NewWorkspace, PageId, PageOrder, PageTitle, ResetToken, SubpageCopy,
+    TagName, ThreadTarget, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName,
+    WorkspaceSlug,
 };
-use zettel_db::approval::{Approver, Deed};
 use zettel_db::{
     Channel, Db, DbError, DoneAlready, Invitee, NamedChange, PasswordHash, Principal, Scope,
     SecretHash,
@@ -54,10 +52,14 @@ impl Stage {
     }
 
     async fn page(&self, scope: &Scope) -> Result<Made, DbError> {
+        self.page_at(scope, PageOrder::Last).await
+    }
+
+    async fn page_at(&self, scope: &Scope, order: PageOrder) -> Result<Made, DbError> {
         let title = PageTitle::try_from("Soup".to_owned());
         let page = NewPage {
             parent: self.pages.team.top(),
-            order: PageOrder::Last,
+            order,
             title: title.map_err(|error| DbError::Internal(error.into()))?,
             icon: None,
             markdown: None,
@@ -115,32 +117,15 @@ async fn a_change_without_a_key_happens_as_often_as_it_is_asked_for() -> Result<
     stage.test_db.close().await
 }
 
-#[derive(Debug)]
-struct Never;
-
-impl Approver for Never {
-    fn approves(&self, _: &Deed) -> bool {
-        false
-    }
-
-    fn look_of_title(&self, title: &str) -> String {
-        title.to_owned()
-    }
-
-    fn look_of_name(&self, name: &str) -> String {
-        name.to_owned()
-    }
-}
-
-/// So a program that only asks what a change would do can go on with the same key.
 #[tokio::test]
-async fn a_change_that_was_undone_or_refused_uses_no_key_up() -> Result<()> {
+async fn a_change_that_was_refused_uses_no_key_up() -> Result<()> {
     let stage = Stage::new().await?;
     let caller = change(ChangeKey::generate(), "a page");
     let caller = asks(&stage.db, &stage.world.a.member, caller).await?;
     let scope = stage.enter(&caller).await?;
-    let refused = stage.page(&scope.clone().asking(Arc::new(Never))).await;
-    assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
+    let page_id = PageId::generate();
+    let nowhere = stage.page_at(&scope, PageOrder::After { page_id }).await;
+    assert_eq!(refused_as(nowhere), Some(ApiErrorCode::BadRequest));
     assert_eq!(stage.db.done_already(&caller).await?, None);
     stage.page(&scope).await?;
     assert_eq!((stage.soups().await?, stage.keys().await?), (1, 1));

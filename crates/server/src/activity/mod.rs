@@ -15,7 +15,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
-use zettel_db::{Intent, Scope};
+use zettel_db::Scope;
 use zettel_ops::{Effect, Operation};
 use zettel_tools::ToolCall;
 
@@ -62,8 +62,7 @@ pub(crate) async fn begin(
         let subject = subject(parts, state).await;
         let name = name_of(operation, parts);
         let db = state.db();
-        db.begin_activity(scope, name, subject, Intent::ToChange)
-            .await?
+        db.begin_activity(scope, name, subject).await?
     };
     if let Some(Noted(noted)) = parts.extensions.get() {
         // Nobody else fills it. If somebody did, theirs would be the same.

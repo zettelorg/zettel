@@ -169,7 +169,6 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
         set([
             // Asking before each call to a provider, for a question whose beginning was the change.
             "assistant/turns.rs",
-            "body/agree.rs",
             // The thread of a comment about words, which is not there until its mark is stored: that is the
             // change, and the transaction that stores the mark stores its name.
             "comments/place.rs",

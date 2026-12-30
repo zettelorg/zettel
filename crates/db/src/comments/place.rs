@@ -30,7 +30,6 @@ use super::read::{Said, not_there, people_of, there, this_thread, thread_of, unp
 use super::told::{Written, tell_people};
 use super::under_way::{Confirmed, UnderWay};
 use super::write::{add, room_for_thread, to_store, vanished};
-use crate::approval::{CommentDeed, Marked, NewComment};
 use crate::body::{Writer, generation_column, seq_column};
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
 use crate::inbox::tell_anew;
@@ -69,8 +68,7 @@ impl PlacedThread {
 impl Db {
     /// Writes a thread about words of a page with its first comment, for whoever may comment there, as one
     /// that is not there yet: see the module. The change that the caller has named is the mark, so this stores
-    /// no name, and whoever has to approve what a program does is asked here, and told how much of the text
-    /// is `marked`.
+    /// no name, and does not say that anything was done.
     ///
     /// # Errors
     ///
@@ -79,24 +77,22 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        (says, marked): (&CommentBody, Marked),
+        says: &CommentBody,
     ) -> Result<PlacedThread, DbError> {
-        retry(|| self.place_thread_once(scope, page, (says, marked))).await
+        retry(|| self.place_thread_once(scope, page, says)).await
     }
 
     async fn place_thread_once(
         &self,
         scope: &Scope,
         page: PageId,
-        (says, marked): (&CommentBody, Marked),
+        says: &CommentBody,
     ) -> Result<PlacedThread, DbError> {
         let body = to_store(says)?;
         // Before anything of it is written, so that no row is ever nobody's while it is on its way.
         let under = self.placings.start(page);
         let thread = under.thread();
         let mut tx = self.write_in(&scope.beforehand()).await?;
-        // That it was done is written down with the mark.
-        tx.only_asks();
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let beside = self.placings.on_their_way(page, Some(thread));
         room_for_thread(&mut tx, &live, beside).await?;
@@ -113,10 +109,7 @@ impl Db {
         .await?;
         let comment = add(&mut tx, &live, thread, &body, self.clock).await?;
         let wrote = Written::SaidUnplaced { says };
-        let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
-        let new = NewComment::ThreadOnWords(marked);
-        tx.tell_comments(&live, CommentDeed::Write { new, told })
-            .await?;
+        tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         let reader = tx.scope().clone();
         let said = Said::BothEndsUnplaced;
         let found = thread_of(tx.conn(), &reader, (page, thread), said).await?;

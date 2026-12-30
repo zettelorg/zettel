@@ -11,7 +11,7 @@ use super::column::{generation, generation_column, in_time, seq_column};
 use super::json::ContentColumns;
 use super::projection::{LockedPage, date_page, lock_page, store_content};
 use super::revisions::store_revision;
-use super::{Beginning, BodyRef, NewRevision, PageContent, TextChange, Writer, notes};
+use super::{BodyRef, NewRevision, PageContent, Writer, notes};
 use crate::codec::decode;
 use crate::error::is_corrupted;
 use crate::write::retry;
@@ -32,11 +32,10 @@ pub struct Restart {
     pub from: Position,
 }
 
-/// Which document cannot be read any more, and what the page begins again with.
+/// Which document cannot be read any more, and what is kept of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recovery {
     pub damaged: Generation,
-    pub with: Beginning,
     /// The last content that can still be read, see [`Db::last_good`], if there is any. It stays as a version of
     /// the page, whatever that begins again with: what it was made from may be overwritten now.
     pub kept: Option<NewRevision>,
@@ -98,8 +97,7 @@ impl Db {
     /// of the old one is kept, its log too, and so is `recovery.kept`. Text that waits to be put back goes along to the new one,
     /// whose room does that. `None`: the page does not have this damaged document any more.
     ///
-    /// It is a change like any other of a page: it takes the right to edit, and whoever has to approve what
-    /// this caller does is asked.
+    /// It is a change like any other of a page: it takes the right to edit.
     ///
     /// # Errors
     ///
@@ -120,9 +118,7 @@ impl Db {
                 None => None,
             };
             let mut tx = self.write_in(scope).await?;
-            let live = tx.live_page(page, AccessLevel::Edit).await?;
-            let change = TextChange::BeginAgain(recovery.with);
-            tx.tell_text(&live, change).await?;
+            tx.live_page(page, AccessLevel::Edit).await?;
             let body = BodyRef {
                 workspace: scope.workspace_id(),
                 page,

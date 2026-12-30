@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenScope};
-use zettel_db::{Intent, NewReads};
+use zettel_db::NewReads;
 use zettel_test_support::{Seen, until_seen};
 
 use crate::support::{refused_as, scope, token_scope, world};
@@ -17,19 +17,15 @@ async fn a_token_that_has_ended_begins_nothing() -> Result<()> {
     let a = &world.a;
     let program = token_scope(&test_db, &db, a, &a.member, TokenScope::Write).await?;
     let begun = db
-        .begin_activity(program.clone(), "create_page", None, Intent::ToChange)
+        .begin_activity(program.clone(), "create_page", None)
         .await?;
     assert!(begun.activity().is_some());
     test_db.run("DELETE FROM api_tokens", &[]).await?;
-    let late = db
-        .begin_activity(program, "trash_page", None, Intent::ToChange)
-        .await;
+    let late = db.begin_activity(program, "trash_page", None).await;
     assert_eq!(refused_as(late), Some(ApiErrorCode::Unauthenticated));
 
     let person = scope(&db, &a.member, a.id).await?;
-    let person = db
-        .begin_activity(person, "create_page", None, Intent::ToChange)
-        .await?;
+    let person = db.begin_activity(person, "create_page", None).await?;
     assert!(person.activity().is_none(), "nobody's program");
     // The line about what it began is still there, though the token is not.
     let lines = test_db.texts(LINES, &[]).await?;
@@ -101,7 +97,7 @@ async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
         .await?;
     db.count_refusal(&program, "change_page", Some(soup), forbidden);
     let begun = db
-        .begin_activity(program.clone(), "change_page", Some(soup), Intent::ToChange)
+        .begin_activity(program.clone(), "change_page", Some(soup))
         .await?;
     db.end_activity(begun.activity().context("no line")?, Err(forbidden));
     counted(5, 9).await?;

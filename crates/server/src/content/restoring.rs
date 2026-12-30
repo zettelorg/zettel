@@ -10,11 +10,11 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AuditAction, MarkdownLoss, PageId, PageVersion, RestoredVersion, Timestamp, VersionCause,
-    VersionId, WorkspaceId,
+    AuditAction, MarkdownLoss, PageId, PageVersion, RestoredVersion, VersionCause, VersionId,
+    WorkspaceId,
 };
-use zettel_db::body::{TextChange, VersionText};
-use zettel_doc::blocks::{Extent, KnownThreads, bring_back, held};
+use zettel_db::body::VersionText;
+use zettel_doc::blocks::{KnownThreads, bring_back, held};
 
 use super::memory::Claim;
 use super::stored::Content;
@@ -70,7 +70,6 @@ pub(crate) async fn restore_version(
     let writing = Writing::begin_with(&state, &scope, page_id, receipt).await?;
     let restoring = Restoring {
         state: &state,
-        from: db.version(&page, version_id).await?.version.at,
         text: db.version_text(&page, version_id).await?,
     };
     let Replaced { at, kept, note } = writing.replace(Expected::Any, &restoring).await?;
@@ -83,7 +82,6 @@ pub(crate) async fn restore_version(
 
 struct Restoring<'a> {
     state: &'a AppState,
-    from: Timestamp,
     text: VersionText,
 }
 
@@ -92,10 +90,6 @@ impl Change for Restoring<'_> {
     type Note = BTreeSet<MarkdownLoss>;
 
     const KEPT: VersionCause = VersionCause::BeforeRestore;
-
-    fn told(&self, extent: Extent) -> TextChange {
-        TextChange::Restore(self.from, extent)
-    }
 
     fn takes(&self) -> usize {
         takes(&self.text)

@@ -15,7 +15,6 @@ use super::moves::relocate;
 use super::read::read_page;
 use super::{LivePage, PageInTrash, part};
 use crate::access::{account, as_reader, named, readable_cte, readable_level};
-use crate::approval::hides_some_below;
 use crate::codec::decode;
 use crate::public::Publicity;
 use crate::tenancy::{person, read_all};
@@ -205,13 +204,30 @@ impl PageInTrash {
     }
 }
 
+/// Whether there are live pages below the page `$5` that the caller cannot see.
+const HIDES_SOME: &str = concat!(
+    readable_cte!(),
+    ", sub AS (
+       SELECT $5::uuid AS id, NULL::uuid AS access_list_id
+       UNION ALL
+       SELECT c.id, c.access_list_id FROM sub s
+         JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trashed_at IS NULL
+     ) SELECT EXISTS (SELECT 1 FROM sub WHERE access_list_id IS NOT NULL
+                         AND access_list_id NOT IN (SELECT id FROM readable))"
+);
+
 /// Refuses a program that is confined to a space if there is something below the page that it cannot see: it
-/// would take away pages that it knows nothing about, and so nobody would tell the person behind it.
+/// would take away pages that it knows nothing about.
 async fn only_what_it_can_see(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
-    if tx.scope().is_confined() && hides_some_below(tx, page).await? {
-        return Err(Refusal::HIDDEN_BELOW.into());
+    let scope = tx.scope().clone();
+    if !scope.is_confined() {
+        return Ok(());
     }
-    Ok(())
+    let hides_some = as_reader::<(bool,)>(HIDES_SOME, &scope).bind(page.0);
+    match hides_some.fetch_one(tx.conn()).await? {
+        (true,) => Err(Refusal::HIDDEN_BELOW.into()),
+        (false,) => Ok(()),
+    }
 }
 
 impl Db {
@@ -264,14 +280,10 @@ impl Db {
             live.push(tx.live_page(page, AccessLevel::Edit).await?);
         }
         let tops = Tops::of(&mut tx, live).await?;
-        let mut before = Vec::new();
-        // All of them as they are now, before the first is gone: a line tells a page from others like it.
         for page in &tops.0 {
             only_what_it_can_see(&mut tx, page.page_id()).await?;
-            before.extend(tx.look_at_page(page.page_id(), None).await?);
         }
         tops.trash(&mut tx).await?;
-        tx.tell_trash(before).await?;
         tx.commit().await
     }
 
@@ -302,7 +314,6 @@ impl Db {
     ) -> Result<Page, DbError> {
         let mut tx = self.write_in(scope).await?;
         let trashed = tx.page_in_trash(page, AccessLevel::Edit).await?;
-        let before = tx.look_at_page(page, Some(trashed.root())).await?;
         match *to {
             RestorePage::Original => {
                 if !trashed.can_go_back(&mut tx).await? {
@@ -326,7 +337,6 @@ impl Db {
                 relocate(&mut tx, live, &to, Publicity::NotPublic).await?;
             }
         }
-        tx.tell_restore(page, before).await?;
         let restored = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
         Ok(restored)

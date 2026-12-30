@@ -1,6 +1,5 @@
 //! Threads about a page, and the comments in them.
 
-mod approval;
 mod bodies;
 mod deletes;
 mod inspect;

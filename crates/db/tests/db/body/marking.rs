@@ -10,7 +10,6 @@ use zettel_api::{
     PageId, ThreadAnchor, ThreadId, ThreadState, ThreadTarget, Unread, WIRE_LIMITS,
 };
 use zettel_collab::{Batch, EditName, LogSeq, Plan, Position, Receipt, SaveResult};
-use zettel_db::approval::Marked;
 use zettel_db::body::{PageContent, Projection};
 use zettel_db::comments::{LeftInText, PlacedThread};
 use zettel_db::{Committed, Scope, WorkspaceSignal};
@@ -133,12 +132,8 @@ async fn place(server: &Server, page: PageId) -> Result<PlacedThread> {
 }
 
 async fn place_by(server: &Server, who: &Scope, page: PageId) -> Result<PlacedThread> {
-    let marked = Marked {
-        words: 2,
-        characters: 10,
-    };
-    let said = (&says(server)?, marked);
-    Ok(server.db().place_thread(who, page, said).await?)
+    let said = says(server)?;
+    Ok(server.db().place_thread(who, page, &said).await?)
 }
 
 /// The thread of a placing, once its mark is stored.
@@ -447,12 +442,8 @@ async fn a_page_counts_the_threads_that_are_there_and_those_on_their_way() -> Re
     about_page().await??;
     let full = Some(ApiErrorCode::Conflict);
     assert_eq!(refused_as(about_page().await?), full);
-    let marked = Marked {
-        words: 2,
-        characters: 10,
-    };
     let said = says(&server)?;
-    let about_words = db.place_thread(&server.scope, page, (&said, marked));
+    let about_words = db.place_thread(&server.scope, page, &said);
     assert_eq!(refused_as(about_words.await.map(|it| it.id())), full);
 
     // It is given up, and there is room for one.

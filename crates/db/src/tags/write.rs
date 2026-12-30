@@ -234,7 +234,6 @@ impl Db {
         .await?;
         has_room(&mut tx, property).await?;
         tx.tell_made(Made::Tag { tag_id: tag.id });
-        tx.tell_new_tag().await?;
         tx.signal(WorkspaceSignal::TagsChanged(Vec::new()));
         tx.commit().await?;
         Ok(tag)
@@ -272,8 +271,6 @@ impl Db {
         if after == before {
             return Ok(before);
         }
-        // With the name that it has had.
-        tx.tell_tag_edit(tag, edit).await?;
         sqlx::query(
             "UPDATE property_options SET name = $3, color = $4 WHERE workspace_id = $1 AND id = $2",
         )
@@ -303,7 +300,6 @@ impl Db {
         let Some(gone) = stored(&mut tx, tag).await? else {
             return Ok(());
         };
-        tx.tell_tag_gone(tag).await?;
         announce(&mut tx, tag).await?;
         // The tag goes off the pages with it.
         sqlx::query("DELETE FROM property_options WHERE workspace_id = $1 AND id = $2")
@@ -355,7 +351,6 @@ impl Db {
         if on_the_page >= i64::from(MOST_TAGS_ON_A_PAGE) {
             return Err(TOO_MANY_ON_A_PAGE.into());
         }
-        tx.tell_tagging(tag, live.space_id(), page).await?;
         sqlx::query(
             "INSERT INTO property_values (workspace_id, page_id, property_id, slot, option_id)
              VALUES ($1, $2, $3, $4, $4)",
@@ -388,8 +383,6 @@ impl Db {
         if !is_on(&mut tx, page, tag).await? {
             return Ok(());
         }
-        // While the caller knows the tag: this may be the only page where they see it.
-        tx.tell_untagging(tag, live.space_id(), page).await?;
         sqlx::query(
             "DELETE FROM property_values WHERE workspace_id = $1 AND page_id = $2 AND option_id = $3",
         )

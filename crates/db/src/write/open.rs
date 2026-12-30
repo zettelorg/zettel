@@ -4,8 +4,8 @@ use zettel_api::WorkspaceId;
 
 use super::attempts::began;
 use super::commit::{Open, Row};
+use super::told::Told;
 use super::{LockedTx, TxId, WorkspaceTx, WriteTx};
-use crate::approval::Told;
 use crate::identity::disabling::lock_admins;
 use crate::once::By;
 use crate::{Db, DbError, InstanceAdmin, Refusal, Scope};

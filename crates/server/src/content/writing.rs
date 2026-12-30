@@ -11,7 +11,7 @@
 //!
 //! 1. who asks may edit the page, and its room is opened;
 //! 2. the page is read, and the change made of it. What no version of the page could take is refused here;
-//! 3. they still may, and whoever has to approve what a program does agrees to this very change;
+//! 3. they still may;
 //! 4. the version before it is kept, unless something is only added, and is taken back if step 5 refuses for whatever
 //!    reason. It stays if the change may have been stored, and if the request or the server ends just here;
 //! 5. the room takes the change, if the page is still what was read, and stores it. That it was made, by which name and
@@ -22,9 +22,9 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 use zettel_api::{Block, BodyPoint, PageId, PageVersion, VersionCause, VersionId};
 use zettel_collab::{EditRefused, Plan, Planned, Receipt, check_blocks};
-use zettel_db::body::{Kept, NewRevision, PageContent, TextChange};
+use zettel_db::body::{Kept, NewRevision, PageContent};
 use zettel_db::{DbError, PageAccess, Scope};
-use zettel_doc::blocks::{Extent, KnownThreads, check_new_among, held, weigh};
+use zettel_doc::blocks::{KnownThreads, check_new_among, held, weigh};
 
 use super::memory::{
     Claim, Size, Work, check_page, claim, most_of_page, replacing, turn_of, whose,
@@ -61,11 +61,6 @@ pub(super) trait Change: Sync {
 
     /// Why the version before it is kept.
     const KEPT: VersionCause = VersionCause::BeforeReplace;
-
-    /// What it is for whoever has to approve it.
-    fn told(&self, extent: Extent) -> TextChange {
-        TextChange::Rewrite(extent)
-    }
 
     /// The memory that this and what is made of it take, beside the page as it is.
     fn takes(&self) -> usize;
@@ -160,7 +155,7 @@ impl<'a> Writing<'a> {
         check_page(most_of_page(self.state), &blocks, 0)?;
         let takes = Work::Blocks.takes(Size::of_blocks(&blocks));
         let _claim = claim(self.state, whose(self.scope()), takes).await?;
-        self.agree(TextChange::Append).await?;
+        self.may_still_write().await?;
         let bytes = held(&blocks);
         let edited = self.edit(|tell| Plan::append(blocks, tell));
         // This plan fits every version.
@@ -209,15 +204,14 @@ impl<'a> Writing<'a> {
         let have = Arc::clone(&current);
         let held_there = claim.clone();
         let most = most_of_page(self.state);
-        let measured = self.state.cpu().run(Lane::Interactive, move || {
+        let checked = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = held_there;
             check_page(most, &wanted.blocks, weigh(&have.blocks))?;
             check_replacement(&have.blocks, &wanted.blocks, &known)?;
-            let extent = Extent::between(&have.blocks, &wanted.blocks);
-            Ok::<_, AppError>((extent, wanted, known))
+            Ok::<_, AppError>((wanted, known))
         });
-        let (extent, Wanted { blocks, new_bytes }, known) = measured.await??;
-        self.agree(change.told(extent)).await?;
+        let (Wanted { blocks, new_bytes }, known) = checked.await??;
+        self.may_still_write().await?;
         let at = current.at;
         let is_changed = current.blocks != blocks;
         let to_keep = if is_changed { held(&current.blocks) } else { 0 };
@@ -259,8 +253,8 @@ impl<'a> Writing<'a> {
 
     /// The last look at what the caller may do. After this there is nothing to wait for but the version that is
     /// kept, and the save.
-    async fn agree(&self, change: TextChange) -> Result<(), AppError> {
-        Ok(self.state.db().agree_to_text(&self.page, change).await?)
+    async fn may_still_write(&self) -> Result<(), AppError> {
+        Ok(self.state.db().may_still_write(&self.page).await?)
     }
 
     /// There is a way back from everything that was replaced.

@@ -165,7 +165,7 @@ pub(crate) async fn begun(
 ) -> Result<Scope> {
     let program = token_scope(test_db, db, fixture, actor, TokenScope::Write).await?;
     test_db.run("DELETE FROM token_activity", &[]).await?;
-    let program = db.begin_activity(program, operation, None, zettel_db::Intent::ToChange);
+    let program = db.begin_activity(program, operation, None);
     Ok(program.await?)
 }
 

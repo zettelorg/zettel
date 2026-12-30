@@ -15,7 +15,6 @@
 use tokio::sync::oneshot;
 use zettel_api::{CommentBody, DocAnchor, PageId, Thread, ThreadTarget, WIRE_LIMITS};
 use zettel_collab::{EditRefused, Plan, Planned};
-use zettel_db::approval::Marked;
 use zettel_db::comments::{LeftInText, PlacedThread};
 use zettel_db::{DbError, Scope};
 use zettel_doc::engine::{Anchor, TextRange};
@@ -53,16 +52,6 @@ impl Words {
                 (None, _) | (_, None) => Self::Nowhere,
             }),
         }
-    }
-}
-
-/// How many words these pieces of text are, and how many characters: a text without spaces is one word.
-fn count(pieces: &[String]) -> Marked {
-    let words = pieces.iter().map(|piece| piece.split_whitespace().count());
-    let characters = pieces.iter().map(|piece| piece.chars().count());
-    Marked {
-        words: u32::try_from(words.sum::<usize>()).unwrap_or(u32::MAX),
-        characters: u32::try_from(characters.sum::<usize>()).unwrap_or(u32::MAX),
     }
 }
 
@@ -117,12 +106,11 @@ async fn start(
     let room = room.map_err(|why| refused(why, Reached::Nothing))?;
     // Not before the page is open: that waits for a save which an earlier room, or server, has begun.
     db.is_new_edit(scope).await?;
-    // Places that take no comment are refused before anything is written, and whoever has to agree to what a
-    // program does is told how much text gets the mark.
-    let marked = count(&room.words(range.clone()).await.map_err(not_marked)?);
+    // Places that take no comment are refused before anything is written.
+    room.words(range.clone()).await.map_err(not_marked)?;
     let spent = room.spend(MARK_BYTES);
     spent.map_err(|wait| AppError::RateLimited { wait })?;
-    let placed = match db.place_thread(scope, page, (says, marked)).await {
+    let placed = match db.place_thread(scope, page, says).await {
         Ok(placed) => placed,
         Err(error) => {
             room.give_back(MARK_BYTES);

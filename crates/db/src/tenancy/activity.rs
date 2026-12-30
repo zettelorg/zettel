@@ -23,10 +23,6 @@ use crate::{Db, DbError, Refusal, Scope};
 /// `token_activity.outcome` of a change that was made. All others are the code of an error.
 const DONE: &str = "done";
 
-/// The outcome of a question as long as it is not answered. If the program leaves before that, this stays:
-/// nobody lists it, because nothing can have happened.
-const ASKED: &str = "asked";
-
 /// Writes down that these changes were made, in the transaction that stores them.
 pub(crate) async fn mark_done(
     conn: &mut PgConnection,
@@ -67,14 +63,6 @@ const ROOM: usize = 1000;
 
 /// How long one of them may take.
 const LIMIT: Duration = Duration::from_secs(5);
-
-/// What a program wants from an operation that changes something.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Intent {
-    ToChange,
-    /// Only to know what it would do. Whoever has to approve it does not.
-    ToAsk,
-}
 
 /// A line about a change that a program has begun.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +168,6 @@ impl Db {
         scope: Scope,
         operation: &str,
         subject: Option<Uuid>,
-        intent: Intent,
     ) -> Result<Scope, DbError> {
         let (via, Some(token)) = scope.via() else {
             return Ok(scope);
@@ -191,8 +178,8 @@ impl Db {
         };
         let written = sqlx::query(
             "INSERT INTO token_activity
-                (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome)
-             SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7 FROM api_tokens t
+                (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id)
+             SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6 FROM api_tokens t
               WHERE t.workspace_id = $1 AND t.id = $2",
         )
         .bind(line.workspace.0)
@@ -201,10 +188,6 @@ impl Db {
         .bind(via)
         .bind(operation)
         .bind(subject)
-        .bind(match intent {
-            Intent::ToChange => None,
-            Intent::ToAsk => Some(ASKED),
-        })
         .execute(&self.pool)
         .await?;
         if written.rows_affected() == 0 {
@@ -259,7 +242,7 @@ impl Db {
         });
     }
 
-    /// Takes a line back, for a change that was only looked at and never meant to be made, and returns at once.
+    /// Takes a line back, for a change that was made before and has its line, and returns at once.
     pub fn forget_activity(&self, line: ActivityLine) {
         let pool = self.pool.clone();
         self.write_later(async move {
@@ -314,14 +297,12 @@ impl Db {
                             AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent
                    FROM token_activity a
                   WHERE a.workspace_id = $1 AND a.user_id = $2 AND a.id < $5
-                    AND a.outcome IS DISTINCT FROM $7
                   ORDER BY a.id DESC LIMIT $6"
             ),
             scope,
         )
         .bind(before.map_or(Uuid::max(), |entry| entry.0))
         .bind(i64::from(PAGE_ROWS))
-        .bind(ASKED)
         .fetch_all(&self.pool)
         .await?;
         let (rows, has_more) = without_the_extra_row(rows);

@@ -2,13 +2,10 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{AccessLevel, GrantChange, Grantee, NotificationState, SetGrant, Unread};
-use zettel_db::Refusal;
-use zettel_db::approval::{CommentDeed, Deed};
 
 use super::{
     MENTION, ON_PAGE, REPLY, hear, ids, inbox, kinds, mentioning, stored, thread_for, told_of,
 };
-use crate::approver::Always;
 use crate::tree::support::{Stage, announced, refusal};
 
 const READ: NotificationState = NotificationState::Read;
@@ -247,32 +244,5 @@ async fn a_change_touches_only_those_whose_mention_came_or_went() -> Result<()> 
     db.change_comment(&stage.member, (page, thread.id, answer), &with)
         .await?;
     assert_eq!(told_of(&stage, answer).await?, told);
-    stage.close().await
-}
-
-/// Before a program changes a comment, its person reads how many people that tells who were not told
-/// before. Whoever is mentioned again, or was told of the comment for another reason, is none of them.
-#[tokio::test]
-async fn a_change_by_a_program_says_whom_it_tells_now() -> Result<()> {
-    let stage = Stage::new().await?;
-    let (db, a, page) = (&stage.db, &stage.world.a, stage.pages.extended);
-    let (owner, admin) = (a.owner.id, a.admin.id);
-    let new = thread_for("Who books?", &[])?;
-    let thread = db.create_thread(&stage.member, page, &new).await?;
-    let at = (page, thread.id, thread.first.id);
-    let approver = Always::new(false);
-    let asking = stage.member.clone().asking(approver.clone());
-    // The owner made the page and has a notification of the thread: only the admin is new.
-    for (people, told) in [(vec![owner, admin], 1), (vec![owner], 0), (vec![], 0)] {
-        let says = mentioning("Who books? ", &people)?;
-        let changed = db.change_comment(&asking, at, &says).await;
-        assert_eq!(refusal(changed), Some(Refusal::NOT_APPROVED));
-        let asked = approver.asked().pop().context("nobody was asked")?;
-        let Deed::Comments { what, .. } = asked else {
-            anyhow::bail!("{asked:?}");
-        };
-        assert_eq!(what, CommentDeed::Change { told }, "{people:?}");
-    }
-    assert_eq!(stored(&stage).await?, 1);
     stage.close().await
 }

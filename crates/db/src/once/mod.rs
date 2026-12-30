@@ -11,8 +11,8 @@
 //! A second request may never get as far as that: the first one has used up the link that it came with, or
 //! ended the session. So whatever is refused is looked up once more ([`crate::Db::done_already`]).
 //!
-//! A transaction that comes before the change, to take room for a file or to ask somebody, must not store the
-//! name: what comes after it can fail. It is opened with `Scope::beforehand`.
+//! A transaction that comes before the change, to take room for a file, must not store the name: what comes after
+//! it can fail. It is opened with `Scope::beforehand`.
 //!
 //! The text of a page is changed by its room, and stored a moment later together with what other people type. The
 //! name goes there with the edit (`edits.rs`), and is stored in that transaction.

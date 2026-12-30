@@ -19,7 +19,6 @@ use zettel_api::{
 
 use super::column::point;
 use super::json::read_blocks;
-use crate::approval::VersionNaming;
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tree::{LivePage, part};
@@ -330,23 +329,20 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let page = page_with_history(&mut tx, page).await?;
-        let kept_at: Option<OffsetDateTime> = sqlx::query_scalar(
+        let named = sqlx::query(
             "UPDATE page_revision
                 SET name = $4, thinned = CASE WHEN $4 IS NULL THEN 0 ELSE thinned END
-              WHERE workspace_id = $1 AND page_id = $2 AND id = $3 RETURNING created_at",
+              WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
         )
         .bind(scope.workspace_id().0)
         .bind(page.page_id().0)
         .bind(version.0)
         .bind(name.map(VersionName::as_str))
-        .fetch_optional(tx.conn())
+        .execute(tx.conn())
         .await?;
-        let kept_at = kept_at.ok_or(Refusal::NO_VERSION)?;
-        let naming = match name {
-            Some(_) => VersionNaming::Given,
-            None => VersionNaming::TakenAway,
-        };
-        tx.tell_version_name(&page, kept_at.into(), naming).await?;
+        if named.rows_affected() == 0 {
+            return Err(Refusal::NO_VERSION.into());
+        }
         tx.commit().await
     }
 }
