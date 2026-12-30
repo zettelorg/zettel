@@ -116,7 +116,11 @@ async fn comment_on_words(desk: &Desk, below: PageId) -> Result<()> {
     };
     assert_eq!(read["thread"]["anchor"]["kind"], "text", "{read}");
     let said = read["comments"].as_array().into_iter().flatten();
-    let said: Vec<_> = said.map(|it| &it["said"]["markdown"]).collect();
+    // Once each, and not as the pieces of its line as well.
+    let said: Vec<_> = said
+        .filter(|it| it["said"]["text"].is_null())
+        .map(|it| &it["said"]["markdown"])
+        .collect();
     assert_eq!(said, ["Is that *sure*?", "It is."]);
     let nowhere = json!({ "page_id": page, "quote": "arrive", "markdown": "?" });
     let nowhere = desk.call("add_comment", nowhere).await?;
