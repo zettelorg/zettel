@@ -10,15 +10,35 @@ use crate::short::in_short;
 
 /// What `tools/list` answers: always in the same order, and by token and address alone.
 pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<Definition> {
-    let is_shown = |tool: &&Tool| match (options.tools, tool.reached()) {
-        (Shown::All, _) | (Shown::Core, Reached::InCore | Reached::ByName) => true,
-        (Shown::Core, Reached::ByFinding) => false,
-    };
     let offered = tools.all().iter().filter(|tool| tool.is_for(caller));
-    let mut listed: Vec<_> = offered.filter(is_shown).map(define).collect();
+    let theirs = offered.filter(|tool| is_listed(tool, options.tools));
+    let mut listed: Vec<_> = theirs.map(define).collect();
     listed.extend(finder::definitions(tools, caller, options.tools));
     listed.sort_by(|one, other| one.name.cmp(&other.name));
     listed
+}
+
+/// What the tools are about that no list has, by the group of their routes: few conversations need them, and the
+/// longest list has no room for more (`the_lists_stay_small`). `find_tools` knows them, and the tools that run
+/// others run them, as they do for the usual list. One that only its own name reaches is in the list of `all` all
+/// the same: nothing runs it there.
+const ONLY_FOUND: [&str; 2] = ["databases", "properties"];
+
+/// Tools of those areas that change something with a token of full access, and that the usual list leaves out
+/// all the same: there `run_tool` runs them, and says with its mark that a person decides each time. Neither
+/// shares anything or deletes anything for good. One more here is a decision about what an "always" for
+/// `run_tool` covers for a client that does not know the mark.
+const FOUND_WITH_FULL_ACCESS: [&str; 2] = ["change_page_to_database", "restore_property"];
+
+/// Whether a list has a tool under its own name. What it does not have is found, and run by another tool
+/// (`finder::runner_of`): this is the one place that says which.
+pub(crate) fn is_listed(tool: &Tool, shown: Shown) -> bool {
+    match (shown, tool.reached()) {
+        (_, Reached::InCore) | (Shown::All, Reached::ByName) => true,
+        (Shown::Core, Reached::ByFinding) => false,
+        (Shown::All, Reached::ByFinding) => !ONLY_FOUND.contains(&tool.route().group.as_str()),
+        (Shown::Core, Reached::ByName) => !FOUND_WITH_FULL_ACCESS.contains(&tool.name()),
+    }
 }
 
 /// Usual enough to be in every list, but few conversations need them, and what they take is long.
@@ -107,7 +127,7 @@ pub(crate) fn hints(effect: Effect, is_repeatable: bool, words: Words) -> ToolAn
 }
 
 /// Asks Claude Code for a prompt that no setting and no earlier "always" answers.
-fn a_person_decides() -> MetaObject {
+pub(crate) fn a_person_decides() -> MetaObject {
     let mut meta = MetaObject::new();
     meta.insert("anthropic/requiresUserInteraction".to_owned(), true.into());
     meta

@@ -5,7 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::{
-    AccessLevel, Editor, Icon, OtherName, PageId, PageTitle, Position, SpaceId, Timestamp,
+    AccessLevel, Editor, Icon, OtherName, PageId, PageKind, PageTitle, Position, SpaceId, Timestamp,
 };
 
 /// What a page is put in: the top of a space, or another page.
@@ -48,6 +48,7 @@ pub enum Placement {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PageNode {
     pub id: PageId,
+    pub kind: PageKind,
     /// `null` when the reader may not open the space.
     pub space_id: Option<SpaceId>,
     pub placement: Placement,
@@ -69,7 +70,9 @@ pub struct PageNode {
     pub is_public: bool,
 }
 
-/// Up to 5,000 pages of the tree, by id, without those in the trash.
+/// Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that
+/// the reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,
+/// and names that row as what it is in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TreePage {
     pub pages: Vec<PageNode>,
@@ -94,6 +97,7 @@ mod tests {
     fn a_page_below_a_hidden_one_has_no_position() {
         let node = json!({
             "id": PageId::generate(),
+            "kind": "page",
             "space_id": null,
             "placement": { "at": "detached" },
             "position": null,

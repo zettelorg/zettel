@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use zettel_api::{Import, ImportStatus};
 use zettel_test_support::trilium::{TriliumNote, export};
 
-use super::{Rig, ms};
+use super::Rig;
 use crate::run_imports;
 
 /// Uploads made-up notes into the workspace, starts the import when it is ready, and waits until it is done.
@@ -43,22 +43,25 @@ async fn import(rig: &Rig, notes: usize) -> Result<()> {
     };
     let upload = rig.http.post(format!("{imports}?name=notes.zip")).body(zip);
     let one = format!("{imports}/{}", request(upload).await?.id.0);
-    loop {
+    zettel_test_support::until("the import is done", async || {
         match request(rig.http.get(&one)).await?.status {
             ImportStatus::Ready { .. } => {
                 let parent = rig.pages.team.top();
                 let start =
                     json!({ "parent": parent, "tags": [], "unlinked_attachments": "append" });
                 request(rig.http.post(format!("{one}/start")).json(&start)).await?;
+                Ok(false)
             }
-            ImportStatus::Done { .. } => return Ok(()),
-            ImportStatus::Uploading | ImportStatus::Analysing | ImportStatus::Running { .. } => {}
+            ImportStatus::Done { .. } => Ok(true),
+            ImportStatus::Uploading | ImportStatus::Analysing | ImportStatus::Running { .. } => {
+                Ok(false)
+            }
             failed @ (ImportStatus::Failed { .. } | ImportStatus::Cancelled { .. }) => {
                 anyhow::bail!("{failed:?}");
             }
         }
-        tokio::time::sleep(ms(20)).await;
-    }
+    })
+    .await
 }
 
 /// What they type is saved and seen by somebody else, again and again, before the import is over.

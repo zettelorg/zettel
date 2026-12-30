@@ -3,7 +3,7 @@
 //! The one that all tests share does not care about its files, because nothing there has to survive. This one
 //! is as somebody runs it who has something to lose.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Context as _;
 use sqlx::postgres::PgConnectOptions;
@@ -15,6 +15,7 @@ use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt as _};
 use tokio::process::Command;
 
 use crate::container::{LABEL_KEY, POSTGRES_TAG};
+use crate::until::{Seen, until_within};
 use crate::{TestDb, build_template};
 
 /// How long it may take to repair itself after it was killed.
@@ -82,16 +83,15 @@ impl OwnPostgres {
     /// Fails if it does not come back.
     pub async fn start_again(&self) -> anyhow::Result<()> {
         docker(&["start", self.container.id()]).await?;
-        let began = Instant::now();
-        loop {
-            match PgConnection::connect_with(&self.admin).await {
-                Ok(conn) => return Ok(conn.close().await?),
-                Err(error) if began.elapsed() > START_LIMIT => {
-                    return Err(error).context("Postgres does not come back");
-                }
-                Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
-            }
-        }
+        let pause = Duration::from_millis(50);
+        let back = until_within("Postgres is back", START_LIMIT, pause, async || {
+            Ok(match PgConnection::connect_with(&self.admin).await {
+                Ok(conn) => Seen::Yes(conn),
+                Err(error) => Seen::NotYet(error.to_string()),
+            })
+        });
+        let conn = back.await.context("Postgres does not come back")?;
+        Ok(conn.close().await?)
     }
 }
 

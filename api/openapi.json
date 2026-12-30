@@ -2209,6 +2209,8 @@
           "would_be_public",
           "page_trashed",
           "title_changed",
+          "value_changed",
+          "too_many_pages",
           "parent_trashed",
           "page_damaged",
           "body_changed",
@@ -2258,9 +2260,11 @@
           "search_too_broad": 422,
           "slug_taken": 409,
           "title_changed": 409,
+          "too_many_pages": 409,
           "unauthenticated": 401,
           "unavailable": 503,
           "unknown_route": 404,
+          "value_changed": 409,
           "workspace_limit": 409,
           "workspaces_by_admins": 403,
           "workspaces_not_let_in": 403,
@@ -3366,12 +3370,24 @@
         ],
         "type": "string"
       },
+      "CellNumber": {
+        "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
+        "format": "double",
+        "type": "number"
+      },
       "CellSpan": {
         "description": "How many columns or rows a table cell covers.",
         "format": "int32",
         "maximum": 100,
         "minimum": 1,
         "type": "integer"
+      },
+      "CellText": {
+        "description": "The text in a cell. It may have several lines, each ended by a line feed, however it was sent. White\nspace around it is removed, so that the first and the last line are never blank. There is no empty one,\nand none that shows nothing: a cell without text has no value.",
+        "format": "cell-text",
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
       },
       "ChangeKey": {
         "description": "Tells one change from all others of its account: a new random UUID for each, and the same one when the\nsame request is sent again.",
@@ -3390,6 +3406,41 @@
         "required": [
           "current",
           "new"
+        ],
+        "type": "object"
+      },
+      "ChangedRows": {
+        "properties": {
+          "values": {
+            "description": "One for each change, in their order.",
+            "items": {
+              "$ref": "#/components/schemas/ChangedValue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "type": "object"
+      },
+      "ChangedValue": {
+        "description": "What one cell holds after a change.",
+        "properties": {
+          "now": {
+            "$ref": "#/components/schemas/ValueNow"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          }
+        },
+        "required": [
+          "page_id",
+          "property_id",
+          "now"
         ],
         "type": "object"
       },
@@ -3448,6 +3499,105 @@
         "maxLength": 40,
         "minLength": 1,
         "type": "string"
+      },
+      "ColumnMove": {
+        "properties": {
+          "to": {
+            "$ref": "#/components/schemas/ColumnPlace"
+          }
+        },
+        "required": [
+          "to"
+        ],
+        "type": "object"
+      },
+      "ColumnPlace": {
+        "description": "Where a column goes among the others.",
+        "oneOf": [
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "first"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "last"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "to": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "property_id",
+              "to"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ColumnWidth": {
+        "oneOf": [
+          {
+            "description": "As wide as its kind usually is.",
+            "properties": {
+              "width": {
+                "enum": [
+                  "usual"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "width"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "pixels": {
+                "$ref": "#/components/schemas/Pixels"
+              },
+              "width": {
+                "enum": [
+                  "set"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "pixels",
+              "width"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Comment": {
         "description": "One comment of a thread.",
@@ -3691,6 +3841,22 @@
         ],
         "type": "object"
       },
+      "CountRequest": {
+        "description": "Asks how many rows a view has.",
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/RowsBy"
+          },
+          "today": {
+            "$ref": "#/components/schemas/Today",
+            "description": "Left out, it is `utc`."
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "type": "object"
+      },
       "Counted": {
         "description": "Whether a count is the number itself.",
         "enum": [
@@ -3804,6 +3970,42 @@
         ],
         "type": "object"
       },
+      "Database": {
+        "description": "What a database is made of, as far as the reader knows it. Its rows are asked for by themselves.",
+        "properties": {
+          "columns": {
+            "description": "In their order, at most 100.",
+            "items": {
+              "$ref": "#/components/schemas/Property"
+            },
+            "type": "array"
+          },
+          "deleted": {
+            "description": "Only for somebody who can bring them back.",
+            "items": {
+              "$ref": "#/components/schemas/DeletedColumn"
+            },
+            "type": "array"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "views": {
+            "description": "In their order, at most 50. A database always has one.",
+            "items": {
+              "$ref": "#/components/schemas/View"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_id",
+          "columns",
+          "views",
+          "deleted"
+        ],
+        "type": "object"
+      },
       "DateRange": {
         "description": "Some days, in UTC.",
         "oneOf": [
@@ -3872,6 +4074,225 @@
         "format": "date",
         "type": "string"
       },
+      "DayRef": {
+        "description": "A day, or one that moves with the calendar.",
+        "oneOf": [
+          {
+            "properties": {
+              "day": {
+                "enum": [
+                  "on"
+                ],
+                "type": "string"
+              },
+              "on": {
+                "$ref": "#/components/schemas/Day"
+              }
+            },
+            "required": [
+              "on",
+              "day"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "So many days after today; before it, if negative. `0` is today.",
+            "properties": {
+              "day": {
+                "enum": [
+                  "from_today"
+                ],
+                "type": "string"
+              },
+              "days": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "days",
+              "day"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Days": {
+        "description": "One day, or all days from one to a later one. They have no time and no zone.",
+        "oneOf": [
+          {
+            "properties": {
+              "day": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "days": {
+                "enum": [
+                  "one"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "day",
+              "days"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "`last` is after `first`, or it is refused.",
+            "properties": {
+              "days": {
+                "enum": [
+                  "span"
+                ],
+                "type": "string"
+              },
+              "first": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "last": {
+                "$ref": "#/components/schemas/Day"
+              }
+            },
+            "required": [
+              "first",
+              "last",
+              "days"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "DaysTest": {
+        "description": "A span of days is on each of its days, before a day if it ends before it, and after one if it begins after\nit. `within` means that it touches the days from `from` to `to`.",
+        "oneOf": [
+          {
+            "properties": {
+              "day": {
+                "$ref": "#/components/schemas/DayRef"
+              },
+              "is": {
+                "enum": [
+                  "on"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "day",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "day": {
+                "$ref": "#/components/schemas/DayRef"
+              },
+              "is": {
+                "enum": [
+                  "before"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "day",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "day": {
+                "$ref": "#/components/schemas/DayRef"
+              },
+              "is": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "day",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "from": {
+                "$ref": "#/components/schemas/DayRef"
+              },
+              "is": {
+                "enum": [
+                  "within"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/components/schemas/DayRef"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "filled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "DeletedColumn": {
+        "description": "A column that was deleted and can still be brought back.",
+        "properties": {
+          "deleted_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "goes_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "From then on it cannot be brought back."
+          },
+          "property": {
+            "$ref": "#/components/schemas/Property"
+          }
+        },
+        "required": [
+          "property",
+          "deleted_at",
+          "goes_at"
+        ],
+        "type": "object"
+      },
       "DirectGrant": {
         "description": "What a page or a space itself gives to somebody, and what happens when that is taken away.",
         "properties": {
@@ -3905,6 +4326,13 @@
           "level"
         ],
         "type": "object"
+      },
+      "Direction": {
+        "enum": [
+          "ascending",
+          "descending"
+        ],
+        "type": "string"
       },
       "Disconnect": {
         "enum": [
@@ -4172,6 +4600,53 @@
         "minLength": 1,
         "type": "string"
       },
+      "FilterPart": {
+        "description": "A test, or some of them in brackets. There is no group in a group: two levels and no more. A group without\ntests asks for nothing: it is as if it were not there.",
+        "oneOf": [
+          {
+            "properties": {
+              "part": {
+                "enum": [
+                  "test"
+                ],
+                "type": "string"
+              },
+              "test": {
+                "$ref": "#/components/schemas/RowTest"
+              }
+            },
+            "required": [
+              "test",
+              "part"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "hold": {
+                "$ref": "#/components/schemas/Hold"
+              },
+              "part": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              },
+              "tests": {
+                "items": {
+                  "$ref": "#/components/schemas/RowTest"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "hold",
+              "part"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "GrantChange": {
         "oneOf": [
           {
@@ -4290,6 +4765,45 @@
         ],
         "type": "object"
       },
+      "GroupCount": {
+        "description": "How many rows a group has that the asker can open.",
+        "oneOf": [
+          {
+            "properties": {
+              "count": {
+                "enum": [
+                  "not_counted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "enum": [
+                  "rows"
+                ],
+                "type": "string"
+              },
+              "rows": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rows",
+              "count"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "GroupEffect": {
         "description": "What a rule does about somebody who is not in its group any more when they sign in.",
         "enum": [
@@ -4379,6 +4893,80 @@
         ],
         "type": "object"
       },
+      "GroupKey": {
+        "description": "What a row is put under when rows are in groups.",
+        "oneOf": [
+          {
+            "description": "The rows without a value.",
+            "properties": {
+              "key": {
+                "enum": [
+                  "nothing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "key": {
+                "enum": [
+                  "option"
+                ],
+                "type": "string"
+              },
+              "option_id": {
+                "$ref": "#/components/schemas/OptionId"
+              }
+            },
+            "required": [
+              "option_id",
+              "key"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "key": {
+                "enum": [
+                  "person"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "$ref": "#/components/schemas/UserId"
+              }
+            },
+            "required": [
+              "user_id",
+              "key"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "key": {
+                "enum": [
+                  "tick"
+                ],
+                "type": "string"
+              },
+              "tick": {
+                "$ref": "#/components/schemas/Tick"
+              }
+            },
+            "required": [
+              "tick",
+              "key"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "GroupName": {
         "description": "What a group is called: a single line. White space around it is removed.",
         "maxLength": 100,
@@ -4445,6 +5033,14 @@
         "enum": [
           "ok",
           "degraded"
+        ],
+        "type": "string"
+      },
+      "Hold": {
+        "description": "Whether all of some tests have to hold, or any one of them.",
+        "enum": [
+          "all",
+          "any"
         ],
         "type": "string"
       },
@@ -6595,6 +7191,63 @@
               "kind"
             ],
             "type": "object"
+          },
+          {
+            "description": "Also a column of a database.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "property"
+                ],
+                "type": "string"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              }
+            },
+            "required": [
+              "property_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a property.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "option"
+                ],
+                "type": "string"
+              },
+              "option_id": {
+                "$ref": "#/components/schemas/OptionId"
+              }
+            },
+            "required": [
+              "option_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a database.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "view"
+                ],
+                "type": "string"
+              },
+              "view_id": {
+                "$ref": "#/components/schemas/ViewId"
+              }
+            },
+            "required": [
+              "view_id",
+              "kind"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -6905,6 +7558,22 @@
         ],
         "type": "object"
       },
+      "NamedEdit": {
+        "description": "A change to the value of one property.",
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/ValueEdit"
+          },
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          }
+        },
+        "required": [
+          "property_id",
+          "edit"
+        ],
+        "type": "object"
+      },
       "NamedInComments": {
         "description": "What the people and the pages of some comments are called, for one reader.",
         "properties": {
@@ -6926,6 +7595,22 @@
         "required": [
           "people",
           "pages"
+        ],
+        "type": "object"
+      },
+      "NamedValue": {
+        "description": "A value by the id of its property, where the properties are known already.",
+        "properties": {
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PropertyValue"
+          }
+        },
+        "required": [
+          "property_id",
+          "value"
         ],
         "type": "object"
       },
@@ -6971,6 +7656,57 @@
           "lifetime"
         ],
         "type": "object"
+      },
+      "NewColumn": {
+        "description": "A column for a database.",
+        "oneOf": [
+          {
+            "description": "A property of its own, which only the rows of this database have.",
+            "properties": {
+              "column": {
+                "enum": [
+                  "new"
+                ],
+                "type": "string"
+              },
+              "property": {
+                "$ref": "#/components/schemas/NewProperty"
+              },
+              "to": {
+                "$ref": "#/components/schemas/ColumnPlace"
+              }
+            },
+            "required": [
+              "property",
+              "to",
+              "column"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A property of the workspace, such as the tags.",
+            "properties": {
+              "column": {
+                "enum": [
+                  "existing"
+                ],
+                "type": "string"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "to": {
+                "$ref": "#/components/schemas/ColumnPlace"
+              }
+            },
+            "required": [
+              "property_id",
+              "to",
+              "column"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "NewGuestInvite": {
         "description": "An invite for a guest, to one page.",
@@ -7031,6 +7767,25 @@
         ],
         "type": "object"
       },
+      "NewOption": {
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/OptionColor"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OptionName"
+          },
+          "to": {
+            "$ref": "#/components/schemas/OptionPlace"
+          }
+        },
+        "required": [
+          "name",
+          "color",
+          "to"
+        ],
+        "type": "object"
+      },
       "NewPage": {
         "properties": {
           "icon": {
@@ -7071,6 +7826,179 @@
         "maxLength": 200,
         "minLength": 10,
         "type": "string"
+      },
+      "NewProperty": {
+        "description": "A property to make. Tags are there from the start and cannot be made.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NewPropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "NewPropertyKind": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "checkbox"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "date"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "select"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "multi_select"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "person"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "relation"
+                ],
+                "type": "string"
+              },
+              "offers": {
+                "$ref": "#/components/schemas/RelationOffers"
+              }
+            },
+            "required": [
+              "offers",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "NewRow": {
+        "description": "A row to make. It is a page below the database.",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/PageOrder"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "values": {
+            "description": "What it has from the start, at most 100: for a row that is made in a group or under a filter. Left out,\nit has no value.",
+            "items": {
+              "$ref": "#/components/schemas/NamedEdit"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "order"
+        ],
+        "type": "object"
       },
       "NewSpace": {
         "description": "A new team space. Whoever makes it has full access.",
@@ -7133,6 +8061,25 @@
         "required": [
           "target",
           "text"
+        ],
+        "type": "object"
+      },
+      "NewView": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/ViewName"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/ViewSetup"
+          },
+          "to": {
+            "$ref": "#/components/schemas/ViewPlace"
+          }
+        },
+        "required": [
+          "name",
+          "setup",
+          "to"
         ],
         "type": "object"
       },
@@ -7424,6 +8371,146 @@
         ],
         "type": "object"
       },
+      "NumberTest": {
+        "oneOf": [
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "exactly"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "not"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "below"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "at_most"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "above"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "at_least"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "filled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Offered": {
         "description": "Whether this server has something, as its admin has set it up.",
         "enum": [
@@ -7431,6 +8518,241 @@
           "off"
         ],
         "type": "string"
+      },
+      "OptionAmong": {
+        "description": "Which options a row has.",
+        "oneOf": [
+          {
+            "description": "At most 100. Of none, no row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "any_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/OptionId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "At most 100. Of none, every row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "none_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/OptionId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "filled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "OptionColor": {
+        "description": "The colour of a new option.",
+        "oneOf": [
+          {
+            "description": "The same name always gets the same one.",
+            "properties": {
+              "color": {
+                "enum": [
+                  "by_name"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "color"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "color": {
+                "enum": [
+                  "this"
+                ],
+                "type": "string"
+              },
+              "is": {
+                "$ref": "#/components/schemas/BlockColor"
+              }
+            },
+            "required": [
+              "is",
+              "color"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "OptionEdit": {
+        "description": "One change to an option, on every page that has it.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/OptionName"
+              }
+            },
+            "required": [
+              "name",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "color": {
+                "$ref": "#/components/schemas/BlockColor"
+              },
+              "edit": {
+                "enum": [
+                  "set_color"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "color",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "move"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/components/schemas/OptionPlace"
+              }
+            },
+            "required": [
+              "to",
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "OptionId": {
+        "description": "One of the values that a select can have. A tag is one: an option of the tags of a workspace.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "OptionName": {
+        "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "OptionPlace": {
+        "description": "Where an option goes among the others of its property.",
+        "oneOf": [
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "first"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "last"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "option_id": {
+                "$ref": "#/components/schemas/OptionId"
+              },
+              "to": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "option_id",
+              "to"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "OrphanPlace": {
         "description": "What an access list belongs to.",
@@ -7514,6 +8836,14 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "OtherPages": {
+        "description": "Whether a relation names pages that the reader cannot open. How many is nobody's business.",
+        "enum": [
+          "none",
+          "hidden"
+        ],
+        "type": "string"
+      },
       "Page": {
         "description": "A page without its content.",
         "properties": {
@@ -7544,6 +8874,81 @@
           "created_at"
         ],
         "type": "object"
+      },
+      "PageAmong": {
+        "description": "Which pages a row names.",
+        "oneOf": [
+          {
+            "description": "At most 100. Of none, no row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "any_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "At most 100. Of none, every row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "none_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "filled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "PageBody": {
         "description": "The content of a page at one moment.",
@@ -7651,6 +9056,14 @@
         "format": "uuid",
         "type": "string"
       },
+      "PageKind": {
+        "description": "What kind of page a page is. A row is a page like any other: its parent, a database, says that it is one.",
+        "enum": [
+          "page",
+          "database"
+        ],
+        "type": "string"
+      },
       "PageList": {
         "description": "One part of a list of pages, by id.",
         "properties": {
@@ -7708,6 +9121,9 @@
             "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
             "type": "boolean"
           },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
           "level": {
             "$ref": "#/components/schemas/AccessLevel",
             "description": "What the reader may do with the page."
@@ -7754,6 +9170,7 @@
         },
         "required": [
           "id",
+          "kind",
           "placement",
           "title",
           "other_names",
@@ -7831,6 +9248,34 @@
             "type": "object"
           }
         ]
+      },
+      "PageProperty": {
+        "description": "A property with what a page has of it. It has the fields of a [`Property`] itself, so that it is called by\nits id, as everything is that a list has.",
+        "properties": {
+          "home": {
+            "$ref": "#/components/schemas/PropertyHome"
+          },
+          "id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          },
+          "now": {
+            "$ref": "#/components/schemas/ValueNow"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "home",
+          "now"
+        ],
+        "type": "object"
       },
       "PagePublicLinks": {
         "description": "How a page can be read without an account.",
@@ -8074,6 +9519,118 @@
           }
         ]
       },
+      "PartEnd": {
+        "description": "Whether more rows follow those of a part.",
+        "oneOf": [
+          {
+            "properties": {
+              "end": {
+                "enum": [
+                  "last"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "end"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "after": {
+                "$ref": "#/components/schemas/RowPlace"
+              },
+              "end": {
+                "enum": [
+                  "more"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "after",
+              "end"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PartGroup": {
+        "description": "Which rows a part holds.",
+        "oneOf": [
+          {
+            "description": "The list is not in groups.",
+            "properties": {
+              "group": {
+                "enum": [
+                  "all"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group": {
+                "enum": [
+                  "of"
+                ],
+                "type": "string"
+              },
+              "key": {
+                "$ref": "#/components/schemas/GroupKey"
+              }
+            },
+            "required": [
+              "key",
+              "group"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PartStart": {
+        "description": "Where a part begins.",
+        "oneOf": [
+          {
+            "properties": {
+              "from": {
+                "enum": [
+                  "first"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "after": {
+                "$ref": "#/components/schemas/RowPlace"
+              },
+              "from": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "after",
+              "from"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "PasswordInput": {
         "description": "What somebody typed as their current password. Only its length is checked, so that signing\nin does not explain the rules for passwords.",
         "format": "password",
@@ -8211,6 +9768,125 @@
         ],
         "type": "object"
       },
+      "PersonAmong": {
+        "description": "Which people a row names.",
+        "oneOf": [
+          {
+            "description": "At most 100. Of none, no row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "any_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/PersonRef"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "At most 100. Of none, every row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "none_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/PersonRef"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "filled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PersonRef": {
+        "description": "A person, or whoever asks.",
+        "oneOf": [
+          {
+            "properties": {
+              "person": {
+                "enum": [
+                  "me"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "person"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "person": {
+                "enum": [
+                  "user"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "$ref": "#/components/schemas/UserId"
+              }
+            },
+            "required": [
+              "user_id",
+              "person"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Pixels": {
+        "description": "How wide a column is, in pixels: 40 to 2,000.",
+        "format": "int32",
+        "maximum": 2000,
+        "minimum": 40,
+        "type": "integer"
+      },
       "Placement": {
         "description": "Where a page is, as far as the reader may know.",
         "oneOf": [
@@ -8316,6 +9992,529 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "Property": {
+        "description": "Something that pages can have a value of.",
+        "properties": {
+          "home": {
+            "$ref": "#/components/schemas/PropertyHome"
+          },
+          "id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "home"
+        ],
+        "type": "object"
+      },
+      "PropertyEdit": {
+        "description": "One change to a property, wherever it stands.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/PropertyName"
+              }
+            },
+            "required": [
+              "name",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a relation.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_offers"
+                ],
+                "type": "string"
+              },
+              "offers": {
+                "$ref": "#/components/schemas/RelationOffers"
+              }
+            },
+            "required": [
+              "offers",
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PropertyHome": {
+        "description": "Where a property belongs, as far as the reader is told. It is the same for one reader wherever the property\nstands.",
+        "oneOf": [
+          {
+            "description": "Any page of the workspace can have a value of it. Said to members who are no guests, and to no program\nfor one space: they know every property of the workspace.",
+            "properties": {
+              "home": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "home"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It belongs to this database, which the reader can open.",
+            "properties": {
+              "home": {
+                "enum": [
+                  "database"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "home"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The reader knows the property by a page that has a value of it, and is not told where it belongs. A guest\nand a program for one space are told this of a property of the workspace as well, so that a page which\nwas shared with them alone does not say that it is a row of a database that they cannot open. A member\nknows that such a property belongs to no database of theirs and not to the workspace: whoever shares a\nrow with a member shares the names of its columns with it.",
+            "properties": {
+              "home": {
+                "enum": [
+                  "not_told"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "home"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PropertyId": {
+        "description": "Something that pages can have a value of.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "PropertyKind": {
+        "description": "What kind of value a property holds. It never changes.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "checkbox"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A day, or the days from one to another.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "date"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One of its options.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "select"
+                ],
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/PropertyOption"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "options",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Any number of its options.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "multi_select"
+                ],
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/PropertyOption"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "options",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The tags of the workspace. They are not listed here: there may be thousands.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tags"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "person"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Other pages.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "relation"
+                ],
+                "type": "string"
+              },
+              "offers": {
+                "$ref": "#/components/schemas/RelationOffers"
+              }
+            },
+            "required": [
+              "offers",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The address of something on the web.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PropertyName": {
+        "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "PropertyOption": {
+        "description": "One of the values that a select can have.",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "id": {
+            "$ref": "#/components/schemas/OptionId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OptionName"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
+      "PropertyValue": {
+        "description": "What a page has of one property. The names of options, people and pages come with it, so that a program\nneeds no second question.",
+        "oneOf": [
+          {
+            "properties": {
+              "text": {
+                "$ref": "#/components/schemas/CellText"
+              },
+              "value": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "url": {
+                "$ref": "#/components/schemas/LinkHref"
+              },
+              "value": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              },
+              "value": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "number",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "tick": {
+                "$ref": "#/components/schemas/Tick"
+              },
+              "value": {
+                "enum": [
+                  "checkbox"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "tick",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "days": {
+                "$ref": "#/components/schemas/Days"
+              },
+              "value": {
+                "enum": [
+                  "days"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "days",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "option": {
+                "$ref": "#/components/schemas/PropertyOption"
+              },
+              "value": {
+                "enum": [
+                  "option"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "option",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "In the order of the property.",
+            "properties": {
+              "options": {
+                "items": {
+                  "$ref": "#/components/schemas/PropertyOption"
+                },
+                "type": "array"
+              },
+              "value": {
+                "enum": [
+                  "options"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "options",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "tags": {
+                "items": {
+                  "$ref": "#/components/schemas/Tag"
+                },
+                "type": "array"
+              },
+              "value": {
+                "enum": [
+                  "tags"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "tags",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "people": {
+                "items": {
+                  "$ref": "#/components/schemas/Person"
+                },
+                "type": "array"
+              },
+              "value": {
+                "enum": [
+                  "people"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "people",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "others": {
+                "$ref": "#/components/schemas/OtherPages"
+              },
+              "pages": {
+                "items": {
+                  "$ref": "#/components/schemas/RelatedPage"
+                },
+                "type": "array"
+              },
+              "value": {
+                "enum": [
+                  "pages"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "pages",
+              "others",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ProviderCheck": {
         "description": "Whether the provider answers the way it should.",
@@ -9635,6 +11834,82 @@
         ],
         "type": "object"
       },
+      "RelatedPage": {
+        "description": "A page that a relation names, and that the reader can open.",
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RelatedState"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "page_id",
+          "title",
+          "state"
+        ],
+        "type": "object"
+      },
+      "RelatedState": {
+        "description": "Whether a page that a relation names is still there.",
+        "enum": [
+          "live",
+          "trashed"
+        ],
+        "type": "string"
+      },
+      "RelationOffers": {
+        "description": "Which pages a relation offers first. Any page can be chosen all the same.",
+        "oneOf": [
+          {
+            "description": "Also said of a database that the reader cannot open.",
+            "properties": {
+              "offers": {
+                "enum": [
+                  "any_page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "offers"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "offers": {
+                "enum": [
+                  "rows_of"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "offers"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "RemovedFromGroup": {
         "properties": {
           "afterwards": {
@@ -9845,6 +12120,680 @@
         "maxLength": 500,
         "minLength": 1,
         "type": "string"
+      },
+      "Row": {
+        "description": "A row: its page, and its values for the columns that the view shows.",
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageNode"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RowPlace",
+            "description": "Where it stands in this order."
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/NamedValue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page",
+          "values",
+          "place"
+        ],
+        "type": "object"
+      },
+      "RowCount": {
+        "description": "How many rows the asker can open. Nobody counts further than 10,000.",
+        "oneOf": [
+          {
+            "properties": {
+              "count": {
+                "enum": [
+                  "exactly"
+                ],
+                "type": "string"
+              },
+              "rows": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rows",
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "enum": [
+                  "more_than"
+                ],
+                "type": "string"
+              },
+              "rows": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rows",
+              "count"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "RowEdit": {
+        "description": "A change to one value of one row.",
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/NamedEdit"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          }
+        },
+        "required": [
+          "page_id",
+          "change"
+        ],
+        "type": "object"
+      },
+      "RowFilter": {
+        "description": "Which rows a view shows. Without parts: every row.",
+        "properties": {
+          "hold": {
+            "$ref": "#/components/schemas/Hold"
+          },
+          "parts": {
+            "description": "At most 50 tests in all, those in groups counted.",
+            "items": {
+              "$ref": "#/components/schemas/FilterPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hold"
+        ],
+        "type": "object"
+      },
+      "RowMove": {
+        "description": "A row that is dragged: out of one group, into another and to its place there, as one change.",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/RowOrder"
+          },
+          "values": {
+            "description": "At most 100.",
+            "items": {
+              "$ref": "#/components/schemas/NamedEdit"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "type": "object"
+      },
+      "RowOrder": {
+        "description": "Where a row goes among the others.",
+        "oneOf": [
+          {
+            "properties": {
+              "order": {
+                "enum": [
+                  "keep"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "order"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "order": {
+                "enum": [
+                  "to"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/components/schemas/PageOrder"
+              }
+            },
+            "required": [
+              "to",
+              "order"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "RowPlace": {
+        "description": "A place in a list of rows. Send back what the answer said, with the same filter, sorts and group: one\nfrom another list is refused. It is still good when its row has gone.",
+        "format": "row-place",
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "RowSort": {
+        "description": "Rows without a value come last, whichever the direction.",
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/SortBy"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          }
+        },
+        "required": [
+          "by",
+          "direction"
+        ],
+        "type": "object"
+      },
+      "RowTest": {
+        "description": "One sentence about a row. \"Is not\", \"lacks\" and \"none of\" are true for a row without a value. A test has\nto fit the kind of its property.",
+        "oneOf": [
+          {
+            "properties": {
+              "test": {
+                "enum": [
+                  "title"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "$ref": "#/components/schemas/TextTest"
+              }
+            },
+            "required": [
+              "title",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a text or an address.",
+            "properties": {
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "test": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "$ref": "#/components/schemas/TextTest"
+              }
+            },
+            "required": [
+              "property_id",
+              "text",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "number": {
+                "$ref": "#/components/schemas/NumberTest"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "test": {
+                "enum": [
+                  "number"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "property_id",
+              "number",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "test": {
+                "enum": [
+                  "checkbox"
+                ],
+                "type": "string"
+              },
+              "tick": {
+                "$ref": "#/components/schemas/Tick"
+              }
+            },
+            "required": [
+              "property_id",
+              "tick",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "days": {
+                "$ref": "#/components/schemas/DaysTest"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "test": {
+                "enum": [
+                  "days"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "property_id",
+              "days",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a select, of one or of several.",
+            "properties": {
+              "options": {
+                "$ref": "#/components/schemas/OptionAmong"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "test": {
+                "enum": [
+                  "option"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "property_id",
+              "options",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "tags": {
+                "$ref": "#/components/schemas/TagAmong"
+              },
+              "test": {
+                "enum": [
+                  "tag"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "tags",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "people": {
+                "$ref": "#/components/schemas/PersonAmong"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "test": {
+                "enum": [
+                  "person"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "property_id",
+              "people",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a relation. Pages that the asker cannot open are not there for it.",
+            "properties": {
+              "pages": {
+                "$ref": "#/components/schemas/PageAmong"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              },
+              "test": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "property_id",
+              "pages",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "test": {
+                "enum": [
+                  "created"
+                ],
+                "type": "string"
+              },
+              "within": {
+                "$ref": "#/components/schemas/DateRange"
+              }
+            },
+            "required": [
+              "within",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "test": {
+                "enum": [
+                  "edited"
+                ],
+                "type": "string"
+              },
+              "within": {
+                "$ref": "#/components/schemas/DateRange"
+              }
+            },
+            "required": [
+              "within",
+              "test"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "people": {
+                "$ref": "#/components/schemas/PersonAmong"
+              },
+              "test": {
+                "enum": [
+                  "created_by"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "people",
+              "test"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Rows": {
+        "description": "Rows of a database that the asker can open, in the order that was asked for.",
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/RowsPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "type": "object"
+      },
+      "RowsBy": {
+        "description": "By what the rows are chosen and ordered.",
+        "oneOf": [
+          {
+            "description": "The first view of the database, so that the rows can be asked for together with the database itself.",
+            "properties": {
+              "by": {
+                "enum": [
+                  "first_view"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "by": {
+                "enum": [
+                  "view"
+                ],
+                "type": "string"
+              },
+              "view_id": {
+                "$ref": "#/components/schemas/ViewId"
+              }
+            },
+            "required": [
+              "view_id",
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One that is stored nowhere: what somebody has changed for themselves alone.",
+            "properties": {
+              "by": {
+                "enum": [
+                  "setup"
+                ],
+                "type": "string"
+              },
+              "setup": {
+                "$ref": "#/components/schemas/ViewSetup"
+              }
+            },
+            "required": [
+              "setup",
+              "by"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "RowsChange": {
+        "description": "Changes to rows of one database. All of them happen, or none.",
+        "properties": {
+          "changes": {
+            "description": "1 to 100.",
+            "items": {
+              "$ref": "#/components/schemas/RowEdit"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
+      "RowsPart": {
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/GroupCount"
+          },
+          "group": {
+            "$ref": "#/components/schemas/PartGroup"
+          },
+          "next": {
+            "$ref": "#/components/schemas/PartEnd"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Row"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "rows",
+          "count",
+          "next"
+        ],
+        "type": "object"
+      },
+      "RowsRequest": {
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/RowsBy"
+          },
+          "today": {
+            "$ref": "#/components/schemas/Today",
+            "description": "Left out, it is `utc`."
+          },
+          "wanted": {
+            "$ref": "#/components/schemas/RowsWanted"
+          }
+        },
+        "required": [
+          "by",
+          "wanted"
+        ],
+        "type": "object"
+      },
+      "RowsWanted": {
+        "description": "Which of the rows.",
+        "oneOf": [
+          {
+            "description": "The first 100; in groups, 25 of each of the first 50 groups, and of further groups the number alone.",
+            "properties": {
+              "wanted": {
+                "enum": [
+                  "first"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "wanted"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The next 100.",
+            "properties": {
+              "after": {
+                "$ref": "#/components/schemas/RowPlace"
+              },
+              "wanted": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "after",
+              "wanted"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "25 more of one group.",
+            "properties": {
+              "group": {
+                "$ref": "#/components/schemas/GroupKey"
+              },
+              "start": {
+                "$ref": "#/components/schemas/PartStart"
+              },
+              "wanted": {
+                "enum": [
+                  "in_group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group",
+              "start",
+              "wanted"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of a calendar: the rows that touch these days, at most 42 days and 1,000 rows.",
+            "properties": {
+              "from": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "to": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "wanted": {
+                "enum": [
+                  "days"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "wanted"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Those of these that are in the list, at most 100: whoever hears that rows changed asks whether they\nstill belong.",
+            "properties": {
+              "page_ids": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              },
+              "wanted": {
+                "enum": [
+                  "only"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "wanted"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "SearchCertainty": {
         "description": "Whether a page has all that was typed. All `complete` ones come before the first `guessed` one.",
@@ -10274,6 +13223,79 @@
         "format": "secret",
         "type": "string"
       },
+      "SeenValue": {
+        "description": "What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold\nof the two can be said here as it was read.",
+        "oneOf": [
+          {
+            "description": "The last change wins.",
+            "properties": {
+              "seen": {
+                "enum": [
+                  "anything"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "seen"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The cell had no value.",
+            "properties": {
+              "seen": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "seen"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The cell of a text held this. That of an address never does.",
+            "properties": {
+              "seen": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "$ref": "#/components/schemas/CellText"
+              }
+            },
+            "required": [
+              "text",
+              "seen"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The cell of an address held this. That of a text never does.",
+            "properties": {
+              "seen": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              },
+              "url": {
+                "$ref": "#/components/schemas/LinkHref"
+              }
+            },
+            "required": [
+              "url",
+              "seen"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "SessionDevice": {
         "description": "Whether a session is the one that asks.",
         "enum": [
@@ -10448,6 +13470,14 @@
         ],
         "type": "object"
       },
+      "SetupSeen": {
+        "description": "Whether a setup is all that is stored. `in_part`: it names something that the reader does not know, which\nwas left out. Such a view cannot be saved over, only saved as a new one.",
+        "enum": [
+          "whole",
+          "in_part"
+        ],
+        "type": "string"
+      },
       "SetupToken": {
         "description": "Printed by a server that nobody has claimed yet; whoever holds it becomes its first admin.",
         "format": "secret",
@@ -10502,6 +13532,22 @@
           }
         ]
       },
+      "ShownColumn": {
+        "description": "A column that a view shows. A view shows them in this order.",
+        "properties": {
+          "property_id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "width": {
+            "$ref": "#/components/schemas/ColumnWidth"
+          }
+        },
+        "required": [
+          "property_id",
+          "width"
+        ],
+        "type": "object"
+      },
       "SignInMethods": {
         "description": "What the sign-in page offers.",
         "properties": {
@@ -10553,6 +13599,71 @@
           "notes"
         ],
         "type": "object"
+      },
+      "SortBy": {
+        "description": "What rows are ordered by. Not by a person, a relation, tags or several options: those have no order that\npeople agree on.",
+        "oneOf": [
+          {
+            "properties": {
+              "by": {
+                "enum": [
+                  "title"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "by": {
+                "enum": [
+                  "created"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "by": {
+                "enum": [
+                  "edited"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "by": {
+                "enum": [
+                  "property"
+                ],
+                "type": "string"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              }
+            },
+            "required": [
+              "property_id",
+              "by"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Space": {
         "description": "A space the reader can open.",
@@ -11199,6 +14310,44 @@
         ],
         "type": "object"
       },
+      "TableGroup": {
+        "description": "Whether the rows of a table are under headings.",
+        "oneOf": [
+          {
+            "properties": {
+              "group": {
+                "enum": [
+                  "none"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By a select, a person or a checkbox.",
+            "properties": {
+              "group": {
+                "enum": [
+                  "by"
+                ],
+                "type": "string"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              }
+            },
+            "required": [
+              "property_id",
+              "group"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "TableRow": {
         "properties": {
           "cells": {
@@ -11232,6 +14381,81 @@
           "color"
         ],
         "type": "object"
+      },
+      "TagAmong": {
+        "description": "Which tags a row has.",
+        "oneOf": [
+          {
+            "description": "At most 100. Of none, no row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "any_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/TagId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "At most 100. Of none, every row passes.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "none_of"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "items": {
+                  "$ref": "#/components/schemas/TagId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "filled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "TagCandidate": {
         "description": "A label without a value.",
@@ -11373,6 +14597,111 @@
           "emphasis"
         ],
         "type": "object"
+      },
+      "TextTest": {
+        "description": "Texts are compared without regard to case. A letter that Unicode composes of a letter and a mark is compared\nby the letter: `é` is `e`, and `й` is `и`. `ø`, `ł`, `đ` and `æ` are letters of their own. `empty` and\n`filled` ask whether there is a text at all.",
+        "oneOf": [
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "contains"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "$ref": "#/components/schemas/CellText"
+              }
+            },
+            "required": [
+              "text",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "lacks"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "$ref": "#/components/schemas/CellText"
+              }
+            },
+            "required": [
+              "text",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "exactly"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "$ref": "#/components/schemas/CellText"
+              }
+            },
+            "required": [
+              "text",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "not"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "$ref": "#/components/schemas/CellText"
+              }
+            },
+            "required": [
+              "text",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "filled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Thread": {
         "description": "A conversation about a page, or about some words of it.",
@@ -11637,10 +14966,56 @@
         ],
         "type": "object"
       },
+      "Tick": {
+        "description": "What a checkbox says. One that was never touched has no value, and is shown `unticked`.",
+        "enum": [
+          "ticked",
+          "unticked"
+        ],
+        "type": "string"
+      },
       "Timestamp": {
         "description": "A point in time: RFC 3339 in UTC, always with six digits after the second, such as\n`2026-12-25T15:00:00.500000Z`. So two of them compare as text the way they do in time.",
         "format": "date-time",
         "type": "string"
+      },
+      "Today": {
+        "description": "Which day \"today\" is for whoever asks.",
+        "oneOf": [
+          {
+            "description": "The day that it is in UTC.",
+            "properties": {
+              "today": {
+                "enum": [
+                  "utc"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "today"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "day": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "today": {
+                "enum": [
+                  "on"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "day",
+              "today"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "TodoState": {
         "enum": [
@@ -11952,7 +15327,7 @@
         "type": "object"
       },
       "TreePage": {
-        "description": "Up to 5,000 pages of the tree, by id, without those in the trash.",
+        "description": "Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that\nthe reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,\nand names that row as what it is in.",
         "properties": {
           "next": {
             "oneOf": [
@@ -12131,6 +15506,286 @@
         "format": "uuid",
         "type": "string"
       },
+      "ValueEdit": {
+        "description": "One change to what a page has of a property. Each of them can be sent twice and is the same as once.\nIt has to fit the kind of the property.",
+        "oneOf": [
+          {
+            "description": "If the cell holds something else than `expected` by now, and not this text either, nothing is changed\nand the answer is `value_changed`.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_text"
+                ],
+                "type": "string"
+              },
+              "expected": {
+                "$ref": "#/components/schemas/SeenValue"
+              },
+              "text": {
+                "$ref": "#/components/schemas/CellText"
+              }
+            },
+            "required": [
+              "text",
+              "expected",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "As for a text.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_url"
+                ],
+                "type": "string"
+              },
+              "expected": {
+                "$ref": "#/components/schemas/SeenValue"
+              },
+              "url": {
+                "$ref": "#/components/schemas/LinkHref"
+              }
+            },
+            "required": [
+              "url",
+              "expected",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_number"
+                ],
+                "type": "string"
+              },
+              "number": {
+                "$ref": "#/components/schemas/CellNumber"
+              }
+            },
+            "required": [
+              "number",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_tick"
+                ],
+                "type": "string"
+              },
+              "tick": {
+                "$ref": "#/components/schemas/Tick"
+              }
+            },
+            "required": [
+              "tick",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "days": {
+                "$ref": "#/components/schemas/Days"
+              },
+              "edit": {
+                "enum": [
+                  "set_days"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "days",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_option"
+                ],
+                "type": "string"
+              },
+              "option_id": {
+                "$ref": "#/components/schemas/OptionId"
+              }
+            },
+            "required": [
+              "option_id",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Only what was added and what was removed is said, so that two people who change the same cell both\nkeep their change. At most 100 of each, here and below.",
+            "properties": {
+              "add": {
+                "items": {
+                  "$ref": "#/components/schemas/OptionId"
+                },
+                "type": "array"
+              },
+              "edit": {
+                "enum": [
+                  "change_options"
+                ],
+                "type": "string"
+              },
+              "remove": {
+                "items": {
+                  "$ref": "#/components/schemas/OptionId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "add": {
+                "items": {
+                  "$ref": "#/components/schemas/TagId"
+                },
+                "type": "array"
+              },
+              "edit": {
+                "enum": [
+                  "change_tags"
+                ],
+                "type": "string"
+              },
+              "remove": {
+                "items": {
+                  "$ref": "#/components/schemas/TagId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "add": {
+                "items": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "type": "array"
+              },
+              "edit": {
+                "enum": [
+                  "change_people"
+                ],
+                "type": "string"
+              },
+              "remove": {
+                "items": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "add": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              },
+              "edit": {
+                "enum": [
+                  "change_pages"
+                ],
+                "type": "string"
+              },
+              "remove": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Takes the value away. Pages of a relation that the caller cannot open stay.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "clear"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ValueNow": {
+        "description": "What a cell holds.",
+        "oneOf": [
+          {
+            "properties": {
+              "now": {
+                "enum": [
+                  "empty"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "now"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "now": {
+                "enum": [
+                  "value"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/components/schemas/PropertyValue"
+              }
+            },
+            "required": [
+              "value",
+              "now"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "VersionBody": {
         "description": "A version with what was on the page.",
         "properties": {
@@ -12248,6 +15903,264 @@
         "maxLength": 100,
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "View": {
+        "description": "A view of a database, for everybody who can open it.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ViewId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/ViewName"
+          },
+          "seen": {
+            "$ref": "#/components/schemas/SetupSeen"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/ViewSetup"
+          },
+          "version": {
+            "$ref": "#/components/schemas/ViewVersion",
+            "description": "Another one after each change of the setup."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "setup",
+          "version",
+          "seen"
+        ],
+        "type": "object"
+      },
+      "ViewEdit": {
+        "description": "One change to a view, for everybody.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/ViewName"
+              }
+            },
+            "required": [
+              "name",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "If the view has another version than `seen` by now, nothing is changed, and the answer is `conflict`.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_setup"
+                ],
+                "type": "string"
+              },
+              "seen": {
+                "$ref": "#/components/schemas/ViewVersion"
+              },
+              "setup": {
+                "$ref": "#/components/schemas/ViewSetup"
+              }
+            },
+            "required": [
+              "setup",
+              "seen",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "move"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/components/schemas/ViewPlace"
+              }
+            },
+            "required": [
+              "to",
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ViewId": {
+        "description": "A view of a database.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "ViewLayout": {
+        "oneOf": [
+          {
+            "properties": {
+              "group": {
+                "$ref": "#/components/schemas/TableGroup"
+              },
+              "layout": {
+                "enum": [
+                  "table"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group",
+              "layout"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A column of cards for each option, person, or yes and no.",
+            "properties": {
+              "folded": {
+                "description": "The columns that are folded away, at most 100.",
+                "items": {
+                  "$ref": "#/components/schemas/GroupKey"
+                },
+                "type": "array"
+              },
+              "layout": {
+                "enum": [
+                  "board"
+                ],
+                "type": "string"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              }
+            },
+            "required": [
+              "property_id",
+              "layout"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By a date.",
+            "properties": {
+              "layout": {
+                "enum": [
+                  "calendar"
+                ],
+                "type": "string"
+              },
+              "property_id": {
+                "$ref": "#/components/schemas/PropertyId"
+              }
+            },
+            "required": [
+              "property_id",
+              "layout"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ViewName": {
+        "description": "What a view is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "ViewPlace": {
+        "description": "Where a view goes among the tabs.",
+        "oneOf": [
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "first"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "last"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              },
+              "view_id": {
+                "$ref": "#/components/schemas/ViewId"
+              }
+            },
+            "required": [
+              "view_id",
+              "to"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ViewSetup": {
+        "description": "What a view shows and how. It names properties and options by id. One that is gone, or that the reader\ndoes not know, is left out when it is read.",
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/RowFilter"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/ViewLayout"
+          },
+          "shown": {
+            "description": "At most 100.",
+            "items": {
+              "$ref": "#/components/schemas/ShownColumn"
+            },
+            "type": "array"
+          },
+          "sorts": {
+            "description": "At most 3. Without one, the rows are in the order that people gave them by hand.",
+            "items": {
+              "$ref": "#/components/schemas/RowSort"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout",
+          "filter"
+        ],
+        "type": "object"
+      },
+      "ViewVersion": {
+        "description": "What a view was when somebody read it: another one after each change of its setup.",
+        "format": "uuid",
         "type": "string"
       },
       "WarningCount": {
@@ -12486,6 +16399,43 @@
               "type": {
                 "enum": [
                   "tags_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What these pages, at most 100, have of their properties changed: ask for it again. Nothing else about\nthem did, so their nodes are as they were.",
+            "properties": {
+              "page_ids": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "values_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_ids",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A property, an option, or a column or view of a database that the reader may know of was made, changed\nor deleted, or more than 100 values at once: ask again for what is on the screen.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "properties_changed"
                 ],
                 "type": "string"
               }
@@ -16576,6 +20526,1267 @@
         "x-token": "admin"
       }
     },
+    "/api/workspaces/{workspace_id}/databases": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt is a page, and whatever is made below it or moved there is one of its rows. It takes `edit` on the\npage or the space it goes in. `page_trashed`: the parent is in the trash. `bad_request`: `before` or\n`after` names no page in that place that the caller can see.",
+        "operationId": "create_database",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The page of the new database"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a database in a space or below another page, with one table and no columns.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}": {
+      "get": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIts rows are asked for with `search_rows`. Columns and options that the caller does not know are left\nout, and a view that named one says `in_part`. `not_found`: the page is no database, or the caller\ncannot open it.",
+        "operationId": "get_database",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            },
+            "description": "The database"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Reads the columns and the views of a database.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-not-built": true,
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/columns": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody who can open the database sees its name. `conflict`: the database has a column with this\nname, whatever its case and its accents (`field` is `name`), or it has 100 columns, which is the most. `not_found`:\nthere is no such property of the workspace that the caller knows.",
+        "operationId": "add_column",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewColumn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Property"
+                }
+              }
+            },
+            "description": "The property that is a column now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives a database a column: a new property of its own, or a property of the workspace.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": {
+      "delete": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe pages keep their values of it. A column that is not there stays away. `conflict`: the property\nbelongs to this database, and is deleted with `delete_property`.",
+        "operationId": "remove_column",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The database does not have the column"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes a property of the workspace out of the columns of a database.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      },
+      "patch": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request`: `after` names no column of this database. `page_trashed`: the database is in the trash.",
+        "operationId": "move_column",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColumnMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The column is there"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Moves a column of a database among the others, for everybody.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/count": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request` and `not_found` as for `search_rows`.",
+        "operationId": "get_row_count",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowCount"
+                }
+              }
+            },
+            "description": "How many there are"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Counts the rows of a view that the caller can open, up to 10,000.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "read",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-not-built": true,
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/csv": {
+      "get": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe first line has the names of the columns that the view shows. `not_found`: the page is no database,\nor there is no such view.",
+        "operationId": "download_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "The view whose filter, order and columns the file has",
+            "in": "query",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ViewId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The rows"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Downloads the rows of a view that the caller can open as CSV, with the names of options, people and\npages.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-not-built": true,
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/rows": {
+      "patch": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes `edit` on each row. `bad_request`: a page is no row of this database that the caller can see,\nor a value does not fit its property. `value_changed`: a text is not the one that was expected.\n`conflict`: a cell would hold more than 100 things.",
+        "operationId": "change_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedRows"
+                }
+              }
+            },
+            "description": "What the changed cells hold now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes up to 100 values of rows of one database: all of them, or none.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      },
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe row is a page below the database, as `create_page` makes one there. `bad_request`: a value does not\nfit its property, or the order names no row that the caller can see. `page_trashed`: the database is in\nthe trash.",
+        "operationId": "create_row",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The page of the new row"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a row of a database, with the values that it has from the start.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}": {
+      "patch": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes `edit` on the row for its values, and on the database for the order. `bad_request`: a value\ndoes not fit its property, or the order names no row that the caller can see. `value_changed`: a text\nis not the one that was expected.",
+        "operationId": "move_row",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "row_page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedRows"
+                }
+              }
+            },
+            "description": "What the changed cells hold now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Moves a row among the others, and changes the values that put it in another group, as one change.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/search": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nA POST, so that no address says what somebody filters by. To go on, send the same again with the place\nthat the answer gave. A row that the caller cannot open is not there, and nothing says so.\n`bad_request`: a test or a sort names a property that the caller does not know or that is of another\nkind, or a place is from another list. `not_found`: the page is no database, or there is no such view.",
+        "operationId": "search_rows",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rows"
+                }
+              }
+            },
+            "description": "The rows, in the order that was asked for"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists rows of a database that the caller can open, by a view or a setup of their own, a part at a time.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "read",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-not-built": true,
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/views": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request`: its setup names a property that the caller does not know, or that is of another kind\nthan a test, a sort or a group needs. `conflict`: the database has 50 views, which is the most.",
+        "operationId": "create_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/View"
+                }
+              }
+            },
+            "description": "The new view"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a view of a database, for everybody who can open it.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}": {
+      "delete": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nNo row is changed. A view that is not there stays away. `conflict`: it is the only view.",
+        "operationId": "delete_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ViewId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The view is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes a view of a database, for everybody.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "destroy",
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "full"
+      },
+      "patch": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\n`bad_request` as for `create_view`. `conflict`: somebody changed the view since `seen`, or the caller\nwas given only a part of its setup, and can save it as a new view.",
+        "operationId": "change_view",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ViewId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/View"
+                }
+              }
+            },
+            "description": "The changed view"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes the name, the setup or the place of a view, for everybody.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
     "/api/workspaces/{workspace_id}/events": {
       "get": {
         "description": "Each text frame is one `WorkspaceEvent`; load data after `ready`. The client sends nothing.\nThe server closes with 4401 when the session or token ended, 4403 when the caller is no longer\na member, 4404 when the workspace is deleted, and 1001, 1011, 1012 or 1013 when it is worth\nconnecting again.",
@@ -19163,7 +24374,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access": {
       "get": {
-        "description": "A page or a space above it that the caller cannot open is not named.",
+        "description": "That is who may see it or change it. A page or a space above it that the caller cannot open is not named.",
         "operationId": "get_page_access",
         "parameters": [
           {
@@ -19879,6 +25090,87 @@
         "x-effect": "change",
         "x-level": "edit",
         "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/database": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIts text stays. There is no way back but moving the rows out. A page that is a database already stays\nas it is. `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages\nbelow it.",
+        "operationId": "change_page_to_database",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            },
+            "description": "The database that the page is now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Turns a page into a database: the pages right below it become its rows.",
+        "tags": [
+          "databases"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "full",
+        "x-not-built": true,
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
@@ -21242,7 +26534,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is\n`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
+        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is\n`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -21341,6 +26633,181 @@
         "x-in-space": true,
         "x-level": "edit",
         "x-mcp": "core",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/properties": {
+      "get": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nA row of a database has the columns of its database first, in their order and also where it has no\nvalue, then whatever else it has a value of. The tags are not among them: `list_tags_on_page` has\nthose. Of a relation, the pages that the caller cannot open are not named.",
+        "operationId": "list_page_properties",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PageProperty"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The properties of the page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the properties of a page with their values.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-not-built": true,
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/properties/{property_id}": {
+      "patch": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe same change twice is the same as once. `bad_request`: the change does not fit the kind of the\nproperty, or names an option, a person or a page that the caller does not know. `value_changed`: the\ncell holds another text by now than the one that was expected. `page_trashed`: the page is in the\ntrash. `conflict`: the cell would hold more than 100 things.",
+        "operationId": "change_page_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValueEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValueNow"
+                }
+              }
+            },
+            "description": "What the cell holds now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes what a page has of one property.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
         "x-token": "write"
       }
     },
@@ -22090,7 +27557,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
       "post": {
-        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.",
+        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.",
         "operationId": "restore_page",
         "parameters": [
           {
@@ -23885,6 +29352,678 @@
         "x-effect": "change",
         "x-level": "view",
         "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/properties": {
+      "get": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nThe columns of databases are not among them: `get_database` has those. A guest, and a token for one\nspace, get only those that a page has a value of which they can read.",
+        "operationId": "list_properties",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Property"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The properties"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the properties of the workspace, by name.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-not-built": true,
+        "x-token": "read"
+      },
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nEverybody in the workspace but guests can see its name. `conflict`: there is one with this name,\nwhatever its case and its accents, or the name is \"Tags\", which the tags of the workspace have (`field`\nis `name`), or the workspace has 500 properties, which is the most.",
+        "operationId": "create_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProperty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Property"
+                }
+              }
+            },
+            "description": "The new property"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a property of the workspace, which any page can have a value of.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "add",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/properties/{property_id}": {
+      "delete": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt can be brought back for 30 days, and is gone for good then. For a column of\na database it takes full access to the database. A property of the workspace is deleted by an admin.\nOne that is not there stays away. `conflict`: it is the tags of the workspace.",
+        "operationId": "delete_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The property is deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes a property and its values on every page, also on those that the caller cannot see.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "destroy",
+        "x-level": "full",
+        "x-not-built": true,
+        "x-token": "full"
+      },
+      "patch": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. `conflict`: its home has another one with this name, whatever its case and its\naccents, or it is of the workspace and the name is \"Tags\" (`field` is `name`); or it is the tags of the\nworkspace, which cannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).",
+        "operationId": "change_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PropertyEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Property"
+                }
+              }
+            },
+            "description": "The changed property"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives a property another name, or has a relation offer other pages, wherever the property stands.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/properties/{property_id}/options": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes `edit` on the database. An option of a property of the workspace\nis made by everybody but guests. The tags of the workspace are made with `create_tag`. `conflict`: the\nproperty has an option with this name, whatever its case (`field` is `name`), or it has 500 options,\nwhich is the most, or it is the tags of the workspace. `bad_request`: the property is of a kind that has\nno options.",
+        "operationId": "create_option",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOption"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOption"
+                }
+              }
+            },
+            "description": "The new option"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives a select one more option.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}": {
+      "delete": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nFor a column of a database it takes full access to the database. An option of a property of the\nworkspace is deleted by an admin. One that is not there stays away. `conflict`: the property is the tags of the workspace, and a tag\nis deleted with `delete_tag`.",
+        "operationId": "delete_option",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "option_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OptionId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The option is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes an option and takes it off every page, also off those that the caller cannot see.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "destroy",
+        "x-level": "full",
+        "x-not-built": true,
+        "x-token": "full"
+      },
+      "patch": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes what making one takes. `conflict`: the property has another option with this name, whatever\nits case (`field` is `name`). `bad_request`: `after` names no option of this property.",
+        "operationId": "change_option",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "option_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OptionId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptionEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOption"
+                }
+              }
+            },
+            "description": "The changed option"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives an option another name, colour or place, on every page that has it.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-not-built": true,
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/properties/{property_id}/restore": {
+      "post": {
+        "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIt takes what deleting it takes. A column of a database comes back as its last one. `conflict`: its home\nhas another one with this name by now (`field` is `name`), or as many as it can have: 500 properties in\na workspace, 100 columns in a database. `not_found`: it was deleted more than 30 days ago, or never.",
+        "operationId": "restore_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Property"
+                }
+              }
+            },
+            "description": "The property that is there again"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Brings a deleted property back, with the values that the pages had of it.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "full",
+        "x-not-built": true,
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/public-links": {
@@ -25942,7 +32081,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash.",
+        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.",
         "tags": [
           "pages"
         ],

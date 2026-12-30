@@ -21,7 +21,7 @@ async fn read(scope: TokenScope, pages: usize, top: Value, audience: Value) -> (
         let node = json!({
             "id": id(n), "space_id": null, "placement": placement, "position": null,
             "title": format!("P{n}"), "other_names": [], "icon": null, "level": "edit",
-            "updated_at": "2026-12-25T15:00:00.000000Z", "is_public": false,
+            "updated_at": "2026-12-25T15:00:00.000000Z", "is_public": false, "kind": "page",
         });
         let page = json!({
             "node": node, "state": { "state": "live" }, "created_by": null,

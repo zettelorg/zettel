@@ -23,7 +23,7 @@ import type {
 
 import { questions, reasons, together, type Refusal } from "./batch";
 import { besideTheOthers, standing } from "./drop-several";
-import { subtreeOf } from "./model";
+import { subtreesOf } from "./model";
 import { placeholder, type PendingOp } from "./pending";
 import type { TreeStore } from "./store";
 
@@ -294,7 +294,7 @@ export function treeActions(context: ActionContext): TreeActions {
             path: { ...path, page_id: page },
           }),
         // The trash takes the pages below along.
-        landed: () => ({ changed: [], removed: subtreeOf(store.view().tree, page) }),
+        landed: () => ({ changed: [], removed: subtreesOf(store.view().tree, [page]) }),
       },
       say,
     );
@@ -310,10 +310,7 @@ export function treeActions(context: ActionContext): TreeActions {
             path,
             body: { page_ids: [...pages] },
           }),
-        landed: () => {
-          const { tree } = store.view();
-          return { changed: [], removed: pages.flatMap((page) => subtreeOf(tree, page)) };
-        },
+        landed: () => ({ changed: [], removed: subtreesOf(store.view().tree, pages) }),
       },
       refused,
     );

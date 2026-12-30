@@ -6,9 +6,6 @@ use serde_json::json;
 use super::world::{Caller, World};
 use super::{Case, in_workspace, no_body, no_query};
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[];
-
 /// One of the member that waits to be started. Admins see it as well.
 fn ready(world: &World) -> Vec<(&'static str, String)> {
     let mut path = in_workspace(world);

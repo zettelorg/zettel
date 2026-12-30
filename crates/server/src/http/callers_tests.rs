@@ -28,8 +28,18 @@ use crate::Config;
 #[derive(Clone)]
 struct Slow {
     app: Router,
+    state: AppState,
     entered: Arc<AtomicUsize>,
     leave: Arc<Semaphore>,
+}
+
+/// Where the requests are that a test has sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Requests {
+    /// How many have reached a handler.
+    entered: usize,
+    /// How many have a turn or wait for one. A request has reached its handler as soon as it has its turn.
+    in_line: usize,
 }
 
 /// An answer that never ends.
@@ -63,6 +73,7 @@ impl Slow {
             .layer(from_fn_with_state(state.clone(), admit));
         Self {
             app,
+            state: state.clone(),
             entered,
             leave,
         }
@@ -77,21 +88,20 @@ impl Slow {
         });
     }
 
-    /// Waits until exactly `count` requests have reached the handler.
-    async fn has(&self, count: usize) -> Result<()> {
-        let reached =
-            zettel_test_support::until("the requests have reached the handler", async || {
-                Ok(self.entered.load(Ordering::SeqCst) >= count)
-            })
-            .await;
-        // Nobody else comes.
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        let entered = self.entered.load(Ordering::SeqCst);
-        ensure!(
-            reached.is_ok() && entered == count,
-            "{entered}, not {count}"
-        );
-        Ok(())
+    fn requests(&self) -> Requests {
+        let turns = &self.state.limits().callers.turns;
+        Requests {
+            entered: self.entered.load(Ordering::SeqCst),
+            in_line: turns.in_line(|lane| matches!(lane, Lane::Account(_))),
+        }
+    }
+
+    /// Waits until so many requests have reached a handler, and so many have a turn or wait for one. Every
+    /// request that was sent is one of them then, so nobody else comes.
+    async fn has(&self, entered: usize, in_line: usize) -> Result<()> {
+        let expected = Requests { entered, in_line };
+        let what = "the requests are where they belong";
+        zettel_test_support::until_equal(what, &expected, async || Ok(self.requests())).await
     }
 }
 
@@ -136,7 +146,8 @@ async fn an_upload_and_a_download_take_no_place_for_long() -> Result<()> {
         let (app, request) = (app.clone(), member.get("/api/upload"));
         going_on.spawn(async move { app.oneshot(request).await.map(|_| ()) });
     }
-    slow.has(2 * PER_ACCOUNT.running).await?;
+    // Each has given its place back.
+    slow.has(2 * PER_ACCOUNT.running, 0).await?;
     let mut answers = Vec::new();
     for _ in 0..2 * PER_ACCOUNT.running {
         let answer = app.clone().oneshot(member.get("/api/download")).await?;
@@ -149,7 +160,8 @@ async fn an_upload_and_a_download_take_no_place_for_long() -> Result<()> {
     for _ in 0..2 * PER_ACCOUNT.running {
         slow.send(&mut sent, &member);
     }
-    slow.has(3 * PER_ACCOUNT.running).await?;
+    slow.has(3 * PER_ACCOUNT.running, 2 * PER_ACCOUNT.running)
+        .await?;
     db.close().await
 }
 
@@ -167,14 +179,14 @@ async fn all_that_an_account_signs_in_with_has_the_same_places() -> Result<()> {
     for who in [&one, &other, &one, &other, &one] {
         slow.send(&mut sent, who);
     }
-    slow.has(3).await?;
+    slow.has(3, 5).await?;
     // The person has the rest, in all browsers together.
     for who in [member, &elsewhere, member, &elsewhere, member] {
         slow.send(&mut sent, &Shown::cookie(who));
     }
-    slow.has(6).await?;
+    slow.has(6, 10).await?;
     slow.send(&mut sent, &Shown::cookie(&a.admin));
-    slow.has(7).await?;
+    slow.has(7, 11).await?;
 
     slow.leave.add_permits(100);
     while let Some(status) = sent.join_next().await {
@@ -199,11 +211,11 @@ async fn a_person_never_waits_for_their_own_programs() -> Result<()> {
     for program in &programs {
         slow.send(&mut sent, program);
     }
-    slow.has(3).await?;
+    slow.has(3, 3).await?;
     for program in programs.iter().cycle().take(PER_PROGRAMS.waiting) {
         slow.send(&mut sent, program);
     }
-    slow.has(3).await?;
+    slow.has(3, 3 + PER_PROGRAMS.waiting).await?;
     let full = slow.app.clone().oneshot(programs[0].get("/api/slow"));
     assert_eq!(full.await?.status(), StatusCode::TOO_MANY_REQUESTS);
 
@@ -212,22 +224,29 @@ async fn a_person_never_waits_for_their_own_programs() -> Result<()> {
     let click = tokio::time::timeout(Duration::from_secs(1), click).await;
     let click = click.context("the person waits for their programs")??;
     assert_eq!(click.status(), StatusCode::OK);
-    slow.has(3).await?;
+    slow.has(3, 3 + PER_PROGRAMS.waiting).await?;
     sent.shutdown().await;
     db.close().await
 }
 
-/// A body that never comes, and never ends.
-struct Endless;
+/// A body that never comes, and never ends. It counts itself when somebody asks for it first.
+struct Endless {
+    asked_for: Arc<AtomicUsize>,
+    is_counted: bool,
+}
 
 impl hyper::body::Body for Endless {
     type Data = Bytes;
     type Error = Infallible;
 
     fn poll_frame(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         _: &mut task::Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        if !self.is_counted {
+            self.is_counted = true;
+            self.asked_for.fetch_add(1, Ordering::SeqCst);
+        }
         Poll::Pending
     }
 }
@@ -238,7 +257,9 @@ async fn a_made_up_secret_has_no_place_once_nobody_has_it() -> Result<()> {
     let (db, world, state) = server().await?;
     let app = crate::router(state);
     let mut sent = JoinSet::new();
-    for n in 0..2 * u8::try_from(PER_STRANGERS.running)? {
+    let asked_for = Arc::new(AtomicUsize::new(0));
+    let made_up = 2 * PER_STRANGERS.running;
+    for n in 0..u8::try_from(made_up)? {
         let secret = SessionSecret::from_bytes(&[n; 32]);
         let request = Request::post("/api/auth/login")
             .header(
@@ -247,11 +268,20 @@ async fn a_made_up_secret_has_no_place_once_nobody_has_it() -> Result<()> {
             )
             .header(header::CONTENT_TYPE, "application/json")
             .header("sec-fetch-site", "same-origin")
-            .body(Body::new(Endless))?;
+            .body(Body::new(Endless {
+                asked_for: Arc::clone(&asked_for),
+                is_counted: false,
+            }))?;
         sent.spawn(app.clone().oneshot(request));
     }
     // All of them are asked about, and then wait for their body.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let what = "the handler waits for the body of each";
+    zettel_test_support::until_equal(
+        what,
+        &made_up,
+        async || Ok(asked_for.load(Ordering::SeqCst)),
+    )
+    .await?;
     assert!(sent.try_join_next().is_none(), "one has an answer");
 
     let newcomer = Shown::cookie(&world.a.member);
@@ -352,11 +382,15 @@ async fn whoever_finds_no_room_to_wait_is_told_when_to_come_back() -> Result<()>
     let mut sent = JoinSet::new();
     // The first one is the only one that the database is asked about.
     slow.send(&mut sent, &who);
-    slow.has(1).await?;
+    slow.has(1, 1).await?;
     for _ in 1..PER_ACCOUNT.running + PER_ACCOUNT.waiting {
         slow.send(&mut sent, &who);
     }
-    slow.has(PER_ACCOUNT.running).await?;
+    slow.has(
+        PER_ACCOUNT.running,
+        PER_ACCOUNT.running + PER_ACCOUNT.waiting,
+    )
+    .await?;
     let answer = slow.app.clone().oneshot(who.get("/api/slow")).await?;
     assert_eq!(answer.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(answer.headers()[header::RETRY_AFTER], "1");
@@ -375,19 +409,23 @@ async fn a_request_from_inside_does_not_wait_for_itself() -> Result<()> {
     for _ in 0..PER_PROGRAMS.running + 1 {
         slow.send(&mut sent, &who);
     }
-    slow.has(PER_PROGRAMS.running).await?;
+    slow.has(PER_PROGRAMS.running, PER_PROGRAMS.running + 1)
+        .await?;
     let inside = Slow {
         app: slow.app.clone().layer(Extension(Channel::Mcp)),
         ..slow.clone()
     };
+    // It has no turn, and needs none.
     inside.send(&mut sent, &who);
-    slow.has(PER_PROGRAMS.running + 1).await?;
+    slow.has(PER_PROGRAMS.running + 1, PER_PROGRAMS.running + 1)
+        .await?;
     let from_outside = Slow {
         app: slow.app.clone().layer(Extension(Channel::Rest)),
         ..slow.clone()
     };
     from_outside.send(&mut sent, &who);
-    slow.has(PER_PROGRAMS.running + 1).await?;
+    slow.has(PER_PROGRAMS.running + 1, PER_PROGRAMS.running + 2)
+        .await?;
     sent.shutdown().await;
     db.close().await
 }

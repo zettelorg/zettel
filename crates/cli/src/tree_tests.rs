@@ -26,6 +26,11 @@ fn every_operation_has_a_command() {
         let group = tree.find_subcommand(operation.group.as_str());
         let found = group.and_then(|group| group.find_subcommand(&operation.verb));
         let instead = INSTEAD.iter().find(|(other, _)| *other == id);
+        if !operation.is_built {
+            // Nobody is offered what answers `internal`.
+            assert!(found.is_none(), "{id} is not built, and has a command");
+            continue;
+        }
         match (found, instead) {
             (Some(_), None) => {}
             (Some(_), Some(_)) => panic!("{id} has a command, so it does not belong in INSTEAD"),

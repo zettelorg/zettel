@@ -90,14 +90,23 @@ function pathTo(byId: ReadonlyMap<PageId, PageNode>, id: PageId): PageNode[] {
 
 const none: readonly PageNode[] = [];
 
-/** `id` and every page below it that the tree holds, the page itself first. */
-export function subtreeOf(tree: Tree, id: PageId): PageId[] {
-  const ids = [id];
-  // The list grows while it is read: each page adds the pages below it.
-  for (const page_id of ids) {
-    for (const child of tree.childrenOf({ in: "page", page_id })) ids.push(child.id);
+/**
+ * `pages` and every page below one of them that the tree holds, each once and those that were asked
+ * for first. The rows of a database are among them, which `childrenOf` does not list: whatever is
+ * moved or goes to the trash takes them along. It reads the whole tree, once for all of them.
+ */
+export function subtreesOf(tree: Tree, pages: readonly PageId[]): PageId[] {
+  const below = new Map<PageId, PageId[]>();
+  for (const node of tree.byId.values()) {
+    if (node.placement.at !== "child") continue;
+    const siblings = below.get(node.placement.parent_id);
+    if (siblings === undefined) below.set(node.placement.parent_id, [node.id]);
+    else siblings.push(node.id);
   }
-  return ids;
+  const ids = new Set(pages);
+  // The set grows while it is read: each page adds the pages below it.
+  for (const page_id of ids) for (const child of below.get(page_id) ?? []) ids.add(child);
+  return [...ids];
 }
 
 class Model implements Tree {
@@ -109,7 +118,13 @@ class Model implements Tree {
     this.lists = lists;
   }
 
+  /**
+   * A database lists nothing below it. Its rows are pages, but it shows them itself, a part at a
+   * time, and the tree holds only those that a screen showed: listed here, those few would stand
+   * below the database as if they were all, wherever pages are listed.
+   */
   childrenOf(parent: TreeParent): readonly PageNode[] {
+    if (parent.in === "page" && this.byId.get(parent.page_id)?.kind === "database") return none;
     return this.lists.get(parentKey(parent)) ?? none;
   }
 

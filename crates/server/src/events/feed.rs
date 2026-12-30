@@ -32,11 +32,15 @@ impl Access {
         self.lists.level(list).is_some()
     }
 
+    fn reads_any(&self, lists: &[AccessListId]) -> bool {
+        lists.iter().any(|list| self.reads(*list))
+    }
+
     fn is_among(&self, readers: &Readers) -> bool {
         match readers {
             Readers::People(people) => people.contains(&self.scope.user_id()),
             Readers::Everyone => self.scope.shown_role() > WorkspaceRole::Guest,
-            Readers::Of(lists) => lists.iter().any(|list| self.reads(*list)),
+            Readers::Of(lists) => self.reads_any(lists),
         }
     }
 
@@ -138,7 +142,9 @@ impl Listener {
                 | WorkspaceSignal::BodyProjected(_)
                 | WorkspaceSignal::FavoritesChanged(_)
                 | WorkspaceSignal::InboxChanged(_)
-                | WorkspaceSignal::TagsChanged(_) => {}
+                | WorkspaceSignal::TagsChanged(_)
+                | WorkspaceSignal::Values { .. }
+                | WorkspaceSignal::PropertiesChanged { .. } => {}
             }
         }
         backlog.access_changes += usize::from(changes_access);
@@ -159,45 +165,50 @@ pub(super) fn tell(
     backlog: &Backlog,
 ) -> Vec<WorkspaceEvent> {
     let after = reloaded.unwrap_or(before);
-    let mut pages = Pages {
-        before,
-        reloaded,
-        count: 0,
-        fates: BTreeMap::new(),
-        is_uncertain: false,
-    };
+    let mut pages = Pages::new(before, reloaded);
+    // Pages of which only the values changed are followed apart, and by the same rule: no reader is told the
+    // id of one that they could see at no time. So it goes with them where they are put afterwards.
+    let mut values = Pages::new(before, reloaded);
     let mut others = Others::default();
     let mut is_touched = false;
     // A program for one space hears of pages and spaces that it can read, and nothing else.
     let is_confined = after.scope.is_confined();
+    // What every member who is no guest knows without reading a page: who is here, and the names of tags and of
+    // the properties of the workspace.
+    let is_told_as_member = !is_confined && after.scope.require(WorkspaceRole::Member).is_ok();
+    // Whom this socket tells what is one person's alone. A program for one space is told nothing of what is
+    // outside of it, and so none of that.
+    let person = (!is_confined).then(|| before.scope.user_id());
     let signals = backlog.commits.iter().filter_map(|commit| match &**commit {
         Committed::Workspace { signals, .. } => Some(signals),
         Committed::Account(_) | Committed::Resync => None,
     });
     for signal in signals.flatten() {
         match signal {
-            WorkspaceSignal::Pages(set) => pages.add(set),
+            WorkspaceSignal::Pages(set) => {
+                pages.add(set);
+                values.go_with(set);
+            }
+            WorkspaceSignal::Values { list, page_ids } => {
+                values.follow_all(Some(*list), Some(*list), page_ids);
+            }
+            WorkspaceSignal::PropertiesChanged { known, lists } => {
+                // Whoever has lost what showed it since is told that access changed, and asks again too.
+                others.properties |= known.includes(is_told_as_member) || after.reads_any(lists);
+            }
             WorkspaceSignal::SpacesChanged(list) => {
                 others.spaces |= before.reads(*list) || after.reads(*list);
             }
-            WorkspaceSignal::MembersChanged => {
-                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
-                others.members |= !is_guest && !is_confined;
-            }
+            WorkspaceSignal::MembersChanged => others.members |= is_told_as_member,
             WorkspaceSignal::WorkspaceChanged => others.workspace |= !is_confined,
-            WorkspaceSignal::FavoritesChanged(user) => {
-                others.favorites |= *user == before.scope.user_id() && !is_confined;
-            }
-            // Only to those whom it names, and each of them could read the page when it was written. A
-            // program for one space is told nothing of what is outside of it, and so not this.
+            WorkspaceSignal::FavoritesChanged(user) => others.favorites |= person == Some(*user),
+            // Only to those whom it names, and each of them could read the page when it was written.
             WorkspaceSignal::InboxChanged(people) => {
-                others.inbox |= people.contains(&before.scope.user_id()) && !is_confined;
+                others.inbox |= person.is_some_and(|person| people.contains(&person));
             }
             WorkspaceSignal::TagsChanged(lists) => {
-                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
                 // Whoever has lost a page with it since is told that access changed, and fetches the tags too.
-                others.tags |=
-                    (!is_guest && !is_confined) || lists.iter().any(|list| after.reads(*list));
+                others.tags |= is_told_as_member || after.reads_any(lists);
             }
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
@@ -213,9 +224,14 @@ pub(super) fn tell(
     let may_be_stale = is_touched && backlog.access_changes > 1;
     others.access = !after.is_the_same_as(before) || may_be_stale;
     let mut events = pages.events();
+    let values = values.sorted();
+    // Too many to name, or one that must not be named: ask again for what is on the screen. Whoever is told
+    // that access changed does that anyway, and is not told how many they were: they may have been gone
+    // before the reader could see the list they were on.
+    others.properties |= values.is_none() && !others.access;
+    events.extend(values.and_then(Named::values_changed));
     if others.access {
-        // The client fetches the tree anyway. This would only tell that there were many pages, which may
-        // have been gone before the reader could see the list they were on.
+        // The client fetches the tree anyway, and this would tell the same of the pages of the tree.
         events.retain(|event| *event != WorkspaceEvent::TreeChanged);
     }
     events.extend(others.events());
@@ -232,6 +248,7 @@ struct Others {
     favorites: bool,
     inbox: bool,
     tags: bool,
+    properties: bool,
 }
 
 impl Others {
@@ -244,9 +261,23 @@ impl Others {
             (self.favorites, WorkspaceEvent::FavoritesChanged),
             (self.inbox, WorkspaceEvent::InboxChanged),
             (self.tags, WorkspaceEvent::TagsChanged),
+            (self.properties, WorkspaceEvent::PropertiesChanged),
         ]
         .into_iter()
         .filter_map(|(has_changed, event)| has_changed.then_some(event))
+    }
+}
+
+/// The list that the pages of `set` were on, the one that they are on, and the pages. `None` is the trash.
+fn places(set: &PageSet) -> (Option<AccessListId>, Option<AccessListId>, &[PageId]) {
+    match set {
+        PageSet::Appeared { after, page_ids } => (None, Some(*after), page_ids),
+        PageSet::Disappeared { before, page_ids } => (Some(*before), None, page_ids),
+        PageSet::Changed {
+            before,
+            after,
+            page_ids,
+        } => (Some(*before), Some(*after), page_ids),
     }
 }
 
@@ -269,17 +300,55 @@ struct Fate {
     list: Option<AccessListId>,
 }
 
-impl Pages<'_> {
+/// The pages that the reader can open now, and those that they have seen and cannot.
+struct Named {
+    changed: Vec<PageId>,
+    removed: Vec<PageId>,
+}
+
+impl Named {
+    /// The event about pages of which only the values changed. One that the reader cannot open any more
+    /// is not in it: they hear that it is gone when it is.
+    fn values_changed(self) -> Option<WorkspaceEvent> {
+        let page_ids = self.changed;
+        (!page_ids.is_empty()).then_some(WorkspaceEvent::ValuesChanged { page_ids })
+    }
+}
+
+impl<'a> Pages<'a> {
+    fn new(before: &'a Access, reloaded: Option<&'a Access>) -> Self {
+        Self {
+            before,
+            reloaded,
+            count: 0,
+            fates: BTreeMap::new(),
+            is_uncertain: false,
+        }
+    }
+
     fn add(&mut self, set: &PageSet) {
-        let (before, after, page_ids) = match set {
-            PageSet::Appeared { after, page_ids } => (None, Some(*after), page_ids),
-            PageSet::Disappeared { before, page_ids } => (Some(*before), None, page_ids),
-            PageSet::Changed {
-                before,
-                after,
-                page_ids,
-            } => (Some(*before), Some(*after), page_ids),
-        };
+        let (before, after, page_ids) = places(set);
+        self.follow_all(before, after, page_ids);
+    }
+
+    /// The pages of `set` that are followed already are where it has put them. It begins to follow none: a
+    /// page whose values changed where the reader could not see it is not named for having moved.
+    fn go_with(&mut self, set: &PageSet) {
+        let (_, after, page_ids) = places(set);
+        for page in page_ids {
+            if let Some(fate) = self.fates.get_mut(page) {
+                fate.list = after;
+            }
+        }
+    }
+
+    /// Pages that were on one list and are on another now. `None` is the trash.
+    fn follow_all(
+        &mut self,
+        before: Option<AccessListId>,
+        after: Option<AccessListId>,
+        page_ids: &[PageId],
+    ) {
         if !self.may_read(before) && !self.may_read(after) {
             return;
         }
@@ -325,9 +394,10 @@ impl Pages<'_> {
         }
     }
 
-    fn events(self) -> Vec<WorkspaceEvent> {
+    /// `None` if they are too many to name, or if the reader might have seen one that must not be named.
+    fn sorted(self) -> Option<Named> {
         if self.count > PageIds::MAX || self.is_uncertain {
-            return vec![WorkspaceEvent::TreeChanged];
+            return None;
         }
         let now = self.reloaded.unwrap_or(self.before);
         let (mut changed, mut removed) = (Vec::new(), Vec::new());
@@ -338,6 +408,13 @@ impl Pages<'_> {
                 removed.push(page);
             }
         }
+        Some(Named { changed, removed })
+    }
+
+    fn events(self) -> Vec<WorkspaceEvent> {
+        let Some(Named { changed, removed }) = self.sorted() else {
+            return vec![WorkspaceEvent::TreeChanged];
+        };
         [
             (!removed.is_empty()).then_some(WorkspaceEvent::PagesRemoved { page_ids: removed }),
             (!changed.is_empty()).then_some(WorkspaceEvent::PagesChanged { page_ids: changed }),

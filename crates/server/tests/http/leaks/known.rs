@@ -25,9 +25,9 @@ impl Known {
 }
 
 /// What each kind of mark begins with. A number and a dot follow.
-pub(super) const MARKS: [&str; 11] = [
+pub(super) const MARKS: [&str; 15] = [
     "SECRET-", "TEXT-", "LINK-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
-    "SAID-",
+    "SAID-", "PROP-", "OPTION-", "VIEW-", "CELL-",
 ];
 
 /// The words in a text that belong to one thing and to nothing else: `SECRET-12.`, `ROOM-3.`, `FILE-1.` and so

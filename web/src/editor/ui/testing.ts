@@ -40,12 +40,7 @@ export interface OpenPage {
   guard: MergeGuard;
 }
 
-/** jsdom lays nothing out. Whatever asks where the caret is gets the corner of the window. */
-const nowhere = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0 };
-Object.assign(Range.prototype, {
-  getClientRects: () => [nowhere],
-  getBoundingClientRect: () => nowhere,
-});
+// jsdom lays nothing out: `src/test/dom.ts` says where a caret is. What scrolls there scrolls nothing.
 Object.assign(Element.prototype, { scrollIntoView: () => undefined });
 Object.assign(document, { elementFromPoint: () => null });
 
@@ -128,7 +123,7 @@ export function caretAt(
 }
 
 /** Types as a keyboard does: each character goes to whatever reads typed text first. */
-export function typeText({ editor }: OpenPage, text: string): void {
+export function typeText({ editor }: Pick<OpenPage, "editor">, text: string): void {
   for (const char of text) {
     act(() => {
       const { view } = editor;
@@ -143,7 +138,7 @@ export function typeText({ editor }: OpenPage, text: string): void {
 }
 
 /** `"Mod-Shift-ArrowUp"`, as a key map names it. Tells whether the editor took the key. */
-export function press({ editor }: OpenPage, name: string): boolean {
+export function press({ editor }: Pick<OpenPage, "editor">, name: string): boolean {
   const parts = name.split("-");
   const key = parts.at(-1) ?? "";
   const has = (modifier: string) => parts.includes(modifier);

@@ -53,6 +53,10 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page: whoever reads the page reads them, by `readable_threads!`), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
+  `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
+  `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
+  the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
+  is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
@@ -60,7 +64,13 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   the database, nor how a model gets to know of the tools.
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
-  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
+  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
+  can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
+  in no list, and are found and run, but for those that share, delete for good or take a token above `write`. Which list has a tool under its own name is one function, `is_listed`, and a tool that
+  runs others runs what the list of its caller lacks, and nothing that it has (`docs/mcp.md` says what no list has, and a test compares). Whatever shares, deletes for good or
+  changes something with a token above `write` asks a person each time: it carries the mark in the list, or `run_tool` does
+  where the usual list leaves it out (`FOUND_WITH_FULL_ACCESS`). The tests there go over the routes as they are and as they
+  will be once every one is built.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
@@ -182,7 +192,8 @@ mise, run `mise x -- lefthook install` once.
 - SQL goes in `crates/db`, with a test in the one test binary `crates/db/tests/db/`. A test in a
   crate without `sqlx` uses `TestDb::run` and `TestDb::texts`.
 - `crates/db/tests/catalog.rs` checks the schema itself: a new table has to be listed there by kind,
-  and a tenant table needs `workspace_id` in its keys. A constraint that a client can violate goes in
+  and a tenant table needs `workspace_id` in its keys. A foreign key needs an index that finds its rows, for all
+  of them and not only for those that are not deleted (`catalog/found_by_key.rs`). A constraint that a client can violate goes in
   `Constraint::KNOWN`.
 - Use sqlx's runtime API (`sqlx::query`, `query_as`, `query_scalar`), never the `query!` macros:
   no build may need a database or a `.sqlx` cache. SQL is a string literal and every value is
@@ -301,8 +312,10 @@ one transaction that commits: a second one would be told that it is done.
    time and size for it, and counts the bytes itself. One that takes more JSON than 1 MiB has a layer with its
    limit in `routes()`.
 5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
-   everybody who must not get in. A route whose handler is not written fails as `AppError::Internal(NotBuilt.into())` and is
-   listed in `NOT_BUILT`; the sweep fails on a listed route that answers, so take the line out when you write it.
+   everybody who must not get in. A route whose handler is not written fails as `AppError::Internal(NotBuilt.into())` and says
+   so where it is declared, with `("x-not-built" = json!(true))` among its extensions. Such a route is offered to nobody: it is no
+   tool, `ztl` has no command for it, and no word of the UI or the docs promises it. The sweep holds the mark to what the route
+   does, both ways, so take it off when you write the handler.
    The case sends every query parameter that the document has, ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. The one thing that a `read` leaves behind is the line in the audit log which says that the address of a
@@ -333,7 +346,8 @@ one transaction that commits: a second one would be told that it is done.
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
-   `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
+   `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
+   `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
@@ -364,7 +378,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 
 - **Layers:** `lib` ← `ui`, `api` ← `editor` ← `features` ← `app` (eslint). Import through `@/`, inside a feature
   through `./`, and another feature only as `@/features/<name>`. Of the app, a feature may import only
-  `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
+  `session`, `sidebar-slot`, `topbar-slot` and `panel-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
 - **What people write never runs in the app.** HTML goes to `ui/shown/html/frame.ts`, which hands it to
   the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`, and is made in a worker

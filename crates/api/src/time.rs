@@ -78,8 +78,13 @@ fn date<S: Serializer>(day: &Date, json: S) -> Result<S::Ok, S::Error> {
 
 fn from_date<'de, D: Deserializer<'de>>(json: D) -> Result<Date, D::Error> {
     let text = String::deserialize(json)?;
-    // The parser also takes the day out of a longer text.
-    if text.len() != "2026-12-25".len() {
+    // The parser also takes the day out of a longer text, and reads a day by its week (`2026-W52-5`). A day has
+    // one form here: four digits, two and two.
+    let is_written_so = text.bytes().enumerate().all(|(at, byte)| match at {
+        4 | 7 => byte == b'-',
+        _ => byte.is_ascii_digit(),
+    });
+    if text.len() != "2026-12-25".len() || !is_written_so {
         return Err(serde::de::Error::custom("not a day such as 2026-12-25"));
     }
     Date::parse(&text, &Iso8601::DATE).map_err(serde::de::Error::custom)
@@ -110,8 +115,24 @@ mod tests {
             r#""2026-02-30""#,
             r#""2026-12-25T15:00:00Z""#,
             "20261225",
+            // Other ways to write a day that ISO 8601 has: by its week, by its number in the year, without the
+            // dashes, and with something after it.
+            r#""2026-W52-5""#,
+            r#""2026-359""#,
+            r#""2026-359  ""#,
+            r#""20261225""#,
+            r#""  20261225""#,
+            r#""2026-12-25Z""#,
+            r#""2026-12-2 ""#,
+            r#""+026-12-25""#,
+            r#""2026/12/25""#,
         ] {
             assert!(serde_json::from_str::<Day>(bad).is_err(), "{bad}");
+        }
+        // The first and the last that there are.
+        for day in [r#""0000-01-01""#, r#""9999-12-31""#] {
+            let read: Day = serde_json::from_str(day).unwrap();
+            assert_eq!(serde_json::to_string(&read).unwrap(), day);
         }
     }
 

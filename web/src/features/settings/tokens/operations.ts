@@ -52,6 +52,46 @@ const restoredToReaders = deed(
   `take {page} out of the trash, ${letRead}`,
 );
 
+/** What a program does with properties and with what pages have of them. */
+const properties: Record<string, Deed> = {
+  create_property: deed("made a property", "make a property"),
+  change_property: deed("changed a property", "change a property"),
+  delete_property: deed("deleted a property", "delete a property"),
+  restore_property: deed("brought a deleted property back", "bring a deleted property back"),
+  create_option: deed("added an option to a property", "add an option to a property"),
+  change_option: deed(
+    "changed the name, the colour or the place of an option of a property",
+    "change the name, the colour or the place of an option of a property",
+  ),
+  delete_option: deed(
+    "deleted an option of a property",
+    "delete an option of a property",
+    "from_backup",
+  ),
+  change_page_property: deed(
+    "changed what a page has of a property",
+    "change what a page has of a property",
+  ),
+};
+
+/** What a program does with a database: its columns, its views and its rows. */
+const databases: Record<string, Deed> = {
+  create_database: deed("made {page}, a database", "make a database", "trash_it"),
+  change_page_to_database: deed("made {page} a database", "make {page} a database"),
+  add_column: deed("added a column to {page}", "add a column to {page}"),
+  move_column: deed("moved a column of a database", "move a column of a database"),
+  remove_column: deed("took a column out of a database", "take a column out of a database"),
+  create_view: deed("made a view of {page}", "make a view of {page}"),
+  change_view: deed("changed a view of a database", "change a view of a database"),
+  delete_view: deed("deleted a view of a database", "delete a view of a database", "from_backup"),
+  create_row: deed("added a row to {page}", "add a row to {page}"),
+  move_row: deed(
+    "moved {page} among the rows of its database",
+    "move {page} among the rows of its database",
+  ),
+  change_rows: deed("changed rows of {page}", "change rows of {page}"),
+};
+
 /**
  * Every operation that an API token can use to change something, by its name in the API
  * document, and the two that AI clients call by another name when a move changes who can see
@@ -101,6 +141,8 @@ export const deeds: Record<string, Deed> = {
   create_tag: deed("made a tag", "make a tag"),
   change_tag: deed("renamed a tag, or changed its colour", "rename a tag, or change its colour"),
   delete_tag: deed("deleted a tag", "delete a tag"),
+  ...properties,
+  ...databases,
   create_thread: deed("started a comment thread on {page}", "start a comment thread on {page}"),
   add_comment: deed(
     "answered in a comment thread on a page",

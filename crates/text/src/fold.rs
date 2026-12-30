@@ -1,4 +1,9 @@
-//! Case, accent and compatibility folding.
+//! Case, accent and compatibility folding, for finding words: in search, in the names of tags and in the titles
+//! that the browser matches.
+//!
+//! What a filter of a database compares and sorts is folded by Postgres, by the function `folded` of the
+//! migrations, because the filter runs there. The two rules differ, so nothing that one of them folded is
+//! compared with something that the other folded: a test of `zettel-db` reads its sources for that.
 
 use super::symbol::is_emoji;
 use unicode_normalization::UnicodeNormalization;

@@ -43,6 +43,8 @@ describe("live updates after signing in again", () => {
       workspace_changed: ignore,
       favorites_changed: ignore,
       tags_changed: ignore,
+      values_changed: ignore,
+      properties_changed: ignore,
       closed: ignore,
     };
     queryClient.setQueryData(keys.session, signedIn());

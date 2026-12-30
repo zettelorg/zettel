@@ -12,6 +12,8 @@ use super::*;
 mod access_changes;
 #[path = "feed_story_tests.rs"]
 mod stories;
+#[path = "feed_value_tests.rs"]
+mod values;
 
 /// A list, by when the member can read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

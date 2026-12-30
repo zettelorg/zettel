@@ -4,7 +4,6 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::pin::pin;
 use std::sync::Arc;
-use std::time::Duration;
 use zettel_test_support::wait_until;
 
 use axum::body::Body;
@@ -213,15 +212,13 @@ async fn while_it_comes_in_it_is_a_new_file_that_only_its_owner_reads() {
     let line = format!("export {}", home.path("family.zip").display());
     let run = home.run(&line);
     let mut run = pin!(run);
-    let part = loop {
+    let begun = zettel_test_support::until_some("the archive has begun", async || {
         let new = files(&home).into_iter().find(|name| !before.contains(name));
-        if let Some(new) = new {
-            break new;
-        }
-        tokio::select! {
-            _ = &mut run => panic!("it ended before the archive did"),
-            () = tokio::time::sleep(Duration::from_millis(10)) => {}
-        }
+        Ok(new)
+    });
+    let part = tokio::select! {
+        _ = &mut run => panic!("it ended before the archive did"),
+        part = begun => part.unwrap(),
     };
     assert!(
         part.starts_with(".new-") && part.ends_with(".part"),

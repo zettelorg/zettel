@@ -48,6 +48,13 @@ export class SpacesKept {
     return asked === this.#asked ? spaces : null;
   }
 
+  /** Asks for them and shows the answer. `false` when they were asked for again before it came. */
+  async readAgain(): Promise<boolean> {
+    const spaces = await this.read();
+    if (spaces !== null) this.show(spaces);
+    return spaces !== null;
+  }
+
   show(spaces: readonly Space[]): void {
     this.#spaces = spaces;
     this.#known = true;

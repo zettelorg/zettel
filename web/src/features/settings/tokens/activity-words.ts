@@ -51,6 +51,8 @@ const reasons: Record<ApiErrorCode, string> = {
     "anybody could have read the page by a public link, and only a person can agree to that",
   page_trashed: "the page, or the place it was to go to, was in the trash",
   title_changed: "the page had another title by then than the program expected",
+  value_changed: "the page had another value there by then than the program expected",
+  too_many_pages: "the page has too many pages below it to go to another space in one step",
   parent_trashed: "the place the page was in is in the trash",
   page_damaged: "what was on the page could not be read any more",
   body_changed: "the page had been changed since the program read it",

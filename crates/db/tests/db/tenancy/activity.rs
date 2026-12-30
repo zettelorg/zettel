@@ -1,7 +1,5 @@
 //! What is written down about programs, below what a client sees of it.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenScope};
@@ -114,9 +112,11 @@ async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
     db.count_refusal(&program, "change_page", Some(soup), forbidden);
     counted(5, 10).await?;
     test_db.run("DELETE FROM api_tokens", &[]).await?;
-    db.count_refusal(&program, "delete_page", Some(soup), forbidden);
-    db.count_refusal(&program, "change_page", Some(soup), forbidden);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Through a handle of its own, which has written all that it writes after an answer when it is closed.
+    let other = zettel_db::connect_to_change(&test_db.url()).await?;
+    other.count_refusal(&program, "delete_page", Some(soup), forbidden);
+    other.count_refusal(&program, "change_page", Some(soup), forbidden);
+    other.close().await;
     counted(5, 10).await?;
 
     // The owner reads the number with the line.

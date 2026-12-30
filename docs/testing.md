@@ -49,7 +49,10 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   `open_door()` lets it go on. The door is a lock that only the test holds, so nobody looks again and again, and
   whoever waits at it is not among those that `until_waiting` counts. A journey has the gate of
   `journeys/imports/gate.rs`, and a browser test a route that it holds until it opens it (`door()` in
-  `web/e2e/support/search.ts`).
+  `web/e2e/support/search.ts`). A fake has a door as well, and counts who has come to it: the provider of single
+  sign-on keeps an answer that is `Trouble::Held` until `let_go()`, and the store of the collab tests a save
+  (`Fate::Held`), and whoever reads or gets a part of the log (`Door::Shut`). A fake that is only slow is slow on a
+  stopped clock.
 - **For time itself:** a test that is about a time limit stops the clock (`start_paused`) and lets it pass with
   `passes(…)`, which refuses a clock that runs. What is stored with a time is put into the past in the database.
   In vitest `holdClock()` gives the test the clock of the page before the code under test starts to wait, and
@@ -60,6 +63,11 @@ thing itself, and `mise run ratchet:waits` counts every fixed wait that is left 
   answered, nothing was drawn and no timer of no length waits, twelve turns in a row. It follows a chain of those
   however long it is, and fails if they never end. It does not follow a timer of some length: for that, fake the
   clock. In Rust, wait for what would have come after the thing, such as the end of the task that would have done it.
+  Or count everybody who could still bring it: the tests of the server read how many have a turn and how many wait
+  for one, and whether every socket has taken what was announced (`heard`). When all who were sent are in those
+  numbers, nobody else comes. Such a number is read at the moment that the test is about, and not once before it,
+  while it can still rise. And it has to count what its name says: `Line::others` counts a line that somebody only
+  keeps as well, so a test that reads it also sees none while nobody asks.
   Then break the code once and see the test fail: a look that comes too early is green for ever.
 - **For a place:** a browser test that presses the mouse on a handle first waits, by name, for whatever still moves
   that handle, such as a block that has yet to say how high it is. Then it brings the pointer there with `hover()`,
