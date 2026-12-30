@@ -70,9 +70,19 @@ impl Reply {
         self.fields.remove(name);
     }
 
+    /// The fields as they are sent: by name, but the longest one last. A client that cuts a long answer short has all the
+    /// rest of it then, such as how many parts a text has, and which version it is.
+    fn in_order(self) -> impl Iterator<Item = (String, Bytes)> + Send + 'static {
+        let mut fields = self.fields;
+        let longest = fields.iter().max_by_key(|(_, value)| value.len());
+        let longest = longest.map(|(name, _)| name.clone());
+        let longest = longest.and_then(|name| fields.remove_entry(&name));
+        fields.into_iter().chain(longest)
+    }
+
     /// All of it as it is sent, in pieces.
     pub fn written(self) -> impl Iterator<Item = Bytes> + Send + 'static {
-        let fields = self.fields.into_iter().enumerate();
+        let fields = self.in_order().enumerate();
         let fields = fields.flat_map(|(at, (name, value))| {
             once(before(at, &name).into()).chain(Writer::new(value))
         });
@@ -85,7 +95,7 @@ impl Reply {
         serde_json::from_slice(&written.concat()).unwrap()
     }
 
-    /// What [`Reply::written`] gives will have this length.
+    /// What [`Reply::written`] gives will have this length, which is the same in every order.
     #[must_use]
     pub fn length(&self) -> Length {
         let mut length = Length::default();
@@ -116,4 +126,34 @@ const END: &str = "}";
 fn before(at: usize, name: &str) -> String {
     let comma = if at == 0 { "" } else { "," };
     format!("{comma}{}:", Value::from(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn written(fields: Value) -> String {
+        let Value::Object(fields) = fields else {
+            panic!("no object: {fields}");
+        };
+        let reply = Reply::from(fields);
+        let length = reply.length().plain;
+        let written: Vec<Bytes> = reply.written().collect();
+        let written = String::from_utf8(written.concat()).unwrap();
+        assert_eq!(length, written.len());
+        written
+    }
+
+    /// Whatever cuts it off leaves the fields that say how to go on.
+    #[test]
+    fn the_longest_field_is_the_last_one() {
+        let text = "Peas and more peas";
+        let read = json!({ "version": "1f", "markdown": text, "parts": 3, "part": 1 });
+        let expected = format!(r#"{{"part":1,"parts":3,"version":"1f","markdown":"{text}"}}"#);
+        assert_eq!(written(read), expected);
+        assert_eq!(written(json!({ "done": true })), r#"{"done":true}"#);
+        assert_eq!(written(json!({})), "{}");
+    }
 }
