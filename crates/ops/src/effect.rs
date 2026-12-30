@@ -138,6 +138,8 @@ impl Wish {
 pub enum Reason {
     /// Its handler is not written (`x-not-built`): nobody is offered what answers `internal`.
     NotBuilt,
+    /// `deprecated`: it is there for programs that know it already, and goes some day.
+    Deprecated,
     RefusesTokens,
     NeedsNoToken,
     Socket,
@@ -151,12 +153,13 @@ pub enum Reason {
 }
 
 impl Exposure {
+    /// `left_out` is why the route is offered to nobody, whatever it does.
     pub(crate) fn of(
         token: TokenNeed,
         effect: Effect,
         (body, answer): (&Body, &Answer),
         wish: Option<Wish>,
-        is_built: bool,
+        left_out: Option<Reason>,
     ) -> Self {
         let off = match (token, body, answer) {
             (TokenNeed::NotAsked, _, _) => Some(Reason::NeedsNoToken),
@@ -170,13 +173,8 @@ impl Exposure {
                 (wish == Some(Wish::Off)).then_some(Reason::InAnother)
             }
         };
-        // Before every other reason: whatever else it is, it does nothing yet.
-        let off = if is_built {
-            off
-        } else {
-            Some(Reason::NotBuilt)
-        };
-        match (off, effect) {
+        // Before every other reason: whatever else it is, nobody is to begin with it.
+        match (left_out.or(off), effect) {
             (Some(reason), _) => Self::Off(reason),
             (None, Effect::Read | Effect::Add | Effect::Change) if wish == Some(Wish::Core) => {
                 Self::Core

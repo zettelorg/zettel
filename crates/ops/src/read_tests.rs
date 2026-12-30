@@ -355,11 +355,15 @@ fn how_a_route_is_a_tool_follows_from_it() {
             json!({ "x-not-built": true, "x-token": "none" }),
             off(Reason::NotBuilt),
         ),
+        (json!({ "deprecated": true }), off(Reason::Deprecated)),
+        (json!({ "deprecated": false }), Exposure::Listed),
     ] {
         assert_eq!(tool(changes.clone()), want, "{changes}");
     }
     let stub = only(ROUTE, with(good(), &json!({ "x-not-built": true })));
     assert!(!stub.is_built);
+    let old = only(ROUTE, with(good(), &json!({ "deprecated": true })));
+    assert!(old.is_built && old.is_deprecated);
 }
 
 /// Each change to a good route, and the only thing that is said about it.

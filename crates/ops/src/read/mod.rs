@@ -3,10 +3,10 @@
 mod content;
 
 use serde_json::Value;
-use utoipa::openapi::OpenApi;
 use utoipa::openapi::path::{self, PathItem};
+use utoipa::openapi::{Deprecated, OpenApi};
 
-use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed, Wish};
+use crate::effect::{Audience, Effect, Exposure, Level, Reason, TokenNeed, Wish};
 use crate::names::{Group, OperationId, command};
 use crate::operation::{Answer, Method, NOT_BUILT, Operation, PathTemplate};
 use crate::problem::{Broken, Problem};
@@ -116,6 +116,12 @@ impl Route<'_> {
         let in_space = self.flag("x-in-space", &true.into());
         let wish = self.word("x-mcp", Wish::read);
         let is_built = !self.flag(NOT_BUILT, &true.into());
+        let is_deprecated = self.operation.deprecated == Some(Deprecated::True);
+        let left_out = match (is_built, is_deprecated) {
+            (false, _) => Some(Reason::NotBuilt),
+            (true, true) => Some(Reason::Deprecated),
+            (true, false) => None,
+        };
 
         let answer = self.kept(content::answer(self.operation, self.schemas));
         let is_redirect = matches!(answer, Some((_, Answer::Redirect)));
@@ -151,7 +157,8 @@ impl Route<'_> {
             effect,
             in_space,
             is_built,
-            tool: Exposure::of(token, effect, (&body, &answer), wish, is_built),
+            is_deprecated,
+            tool: Exposure::of(token, effect, (&body, &answer), wish, left_out),
             parameters,
             body,
             status,

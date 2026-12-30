@@ -361,6 +361,11 @@ fn parameter_help<'l>(
     parameter: &Parameter,
 ) -> String {
     let help = one_line(&parameter.description);
+    let help = if parameter.is_deprecated {
+        format!("Deprecated. {help}")
+    } else {
+        help
+    };
     match kind {
         // One in the query says itself where it comes from.
         Kind::Id(of) if parameter.place == Place::Path => {

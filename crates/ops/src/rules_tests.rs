@@ -395,3 +395,27 @@ fn only_so_many_tools_are_in_the_first_list() {
         ["the document: 21 routes are `x-mcp: core`; at most 20 may be"]
     );
 }
+
+/// Whoever reads the document for the first time is not told of it, and could never call the route.
+#[test]
+fn nothing_that_is_deprecated_is_needed() {
+    let page = parameter("path", "page_id", true, &reference("PageId"));
+    let old = |required: bool| {
+        let mut old = parameter("query", "old", required, &reference("PageId"));
+        old["deprecated"] = true.into();
+        complaints(&json!({ "parameters": [page, old] }), &json!({}))
+    };
+    assert_eq!(old(false), Vec::<String>::new());
+    assert!(
+        old(true)[0].contains("old is deprecated"),
+        "{:?}",
+        old(true)
+    );
+    let field = |required: Value| {
+        let old = json!({ "type": "string", "deprecated": true });
+        let edit = json!({ "type": "object", "properties": { "set": old }, "required": required });
+        complaints(&json!({}), &json!({ "PageEdit": edit }))
+    };
+    assert_eq!(field(json!([])), Vec::<String>::new());
+    assert!(field(json!(["set"]))[0].contains("set is deprecated"));
+}

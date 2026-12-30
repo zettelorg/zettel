@@ -4,7 +4,7 @@ use zettel_ops::Catalog;
 
 use crate::problem::Problem;
 
-const DOCUMENT: &str = include_str!("../../../api/openapi.json");
+pub(crate) const DOCUMENT: &str = include_str!("../../../api/openapi.json");
 
 pub(crate) fn catalog() -> Result<Catalog, Problem> {
     let broken =

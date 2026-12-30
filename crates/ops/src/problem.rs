@@ -123,6 +123,8 @@ pub enum Broken {
     Name,
     #[error("its summary is not one sentence of at most 200 characters")]
     Summary,
+    #[error("{0} is deprecated, so no new program sends it: it cannot be required")]
+    NeedsDeprecated(String),
     #[error("{0}: a parameter in the query needs a description")]
     NoDescription(String),
     #[error("has the same name as {0}")]

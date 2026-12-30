@@ -38,6 +38,9 @@ pub struct Operation {
     /// Whether its handler is written. One that is not says so where it is declared ([`NOT_BUILT`]), answers
     /// `internal` to whoever gets through, and is offered to nobody: it is no tool and no command.
     pub is_built: bool,
+    /// Whether it is only there still for programs that know it (`deprecated`). It works as ever. No tool is made of it,
+    /// and its command says so. What takes its place is for its description to say.
+    pub is_deprecated: bool,
     pub tool: Exposure,
     /// Those of the path in its order, then those of the query. None for [`Answer::Redirect`]: another
     /// server sends a browser there, with whatever that server chose.
@@ -104,6 +107,8 @@ pub struct Parameter {
     pub required: bool,
     /// Never empty for one in the query.
     pub description: String,
+    /// Whether it is only still taken from older programs. No tool has it, and a command says so.
+    pub is_deprecated: bool,
     /// A list is written as `a,b,c`.
     pub value: Named,
 }

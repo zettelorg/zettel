@@ -111,6 +111,7 @@ pub(crate) fn alone(operation: &Operation, wish: Option<Wish>, schemas: &Schemas
     let mut broken: Vec<_> = (operation.parameters.iter())
         .filter_map(description)
         .collect();
+    broken.extend(needs_deprecated(operation, schemas));
     broken.extend(shares(operation, schemas));
     broken.extend(answers_after_share(operation));
     broken.extend(deletes(operation));
@@ -133,6 +134,21 @@ fn not_as_wished(wish: Wish, tool: Exposure) -> Option<Broken> {
 fn description(parameter: &Parameter) -> Option<Broken> {
     let is_missing = parameter.place == Place::Query && parameter.description.is_empty();
     is_missing.then(|| Broken::NoDescription(parameter.name.clone()))
+}
+
+/// No tool has what is deprecated, and nobody hears of it: so a request has to be good without it.
+fn needs_deprecated(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
+    let mut parameters = operation.parameters.iter();
+    let parameter = parameters.find(|it| it.is_deprecated && it.required);
+    let fields = match &operation.body {
+        Body::Json(body) => schemas.fields(body).map(|fields| fields.all),
+        Body::None | Body::Bytes => None,
+    };
+    let mut fields = fields.into_iter().flatten();
+    let field = fields.find(|it| it.is_deprecated && it.is_required());
+    let name = parameter.map(|it| it.name.clone());
+    let name = name.or_else(|| field.map(|it| it.name));
+    name.map(Broken::NeedsDeprecated)
 }
 
 /// A GET that asks for a role lists whoever has it, and gives nobody anything. Nor does a preview that says it only

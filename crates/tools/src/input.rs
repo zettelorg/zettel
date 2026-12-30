@@ -104,7 +104,7 @@ impl Input {
         let mut arguments = Arguments::default();
         let mut parameters = Vec::new();
         // Only a person can agree that anybody may read a page, so nobody else has to hear of the question.
-        let ours = |it: &&Described| it.name != WORKSPACE && !for_a_person(it);
+        let ours = |it: &&Described| it.name != WORKSPACE && !for_a_person(it) && !it.is_deprecated;
         for parameter in operation.parameters.iter().filter(ours) {
             let read = Parameter::read(parameter, schemas)?;
             // A file with an address has a name without being given one.
@@ -148,11 +148,12 @@ impl Input {
         let fields = schemas.fields(body);
         let mut written = schemas.written_out(body);
         for field in fields.iter().flat_map(|fields| &fields.all) {
-            let is_typing = field.of.as_ref().is_some_and(|of| of.name() == TYPING);
-            if is_typing || field.is_deprecated {
+            if field.of.as_ref().is_some_and(|of| of.name() == TYPING) {
                 leave_out(&field.name, &mut written.schema);
             }
         }
+        leave_out_deprecated(&mut written.schema);
+        written.defs.values_mut().for_each(leave_out_deprecated);
         // Whether `serde_json` keeps the order of fields depends on what else is built with it, and then a field
         // that is taken out leaves its place to the last one. The list of what is required follows that order.
         written.schema.sort_all_objects();
@@ -293,6 +294,18 @@ impl Input {
 fn leave_out(field: &str, schema: &mut Value) {
     if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         properties.remove(field);
+    }
+}
+
+/// Takes out every field that is only still taken from older programs, at any depth.
+fn leave_out_deprecated(schema: &mut Value) {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.retain(|_, field| field["deprecated"] != true);
+    }
+    match schema {
+        Value::Object(inner) => inner.values_mut().for_each(leave_out_deprecated),
+        Value::Array(inner) => inner.iter_mut().for_each(leave_out_deprecated),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
 }
 

@@ -143,6 +143,8 @@ ztl raw GET /api/info
 
 `ztl --help` lists all groups of commands, `ztl pages --help` those about pages, and `ztl pages create --help` says everything about one.
 
+`<PAGE>` is the id of a page, or its address as you copy it from the browser. A command that goes some day says `Deprecated` in its help.
+
 **`ztl` never fills anything in.** If a value is missing that the server needs, it says how to give it, and sends nothing. The help of each
 command says what happens if you leave out one of the others.
 

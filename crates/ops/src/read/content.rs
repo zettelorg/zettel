@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use utoipa::openapi::path::{self, ParameterIn, ParameterStyle};
 use utoipa::openapi::schema::{ArrayItems, SchemaType, Type};
-use utoipa::openapi::{Content, RefOr, Required, Response, Schema};
+use utoipa::openapi::{Content, Deprecated, RefOr, Required, Response, Schema};
 
 use crate::operation::{
     Answer, Body, Bytes, Extent, Media, Named, Parameter, PathTemplate, Place, Shape,
@@ -279,6 +279,7 @@ fn parameter(parameter: &RefOr<path::Parameter>, schemas: &Schemas) -> Result<Pa
         place,
         required: parameter.required == Required::True,
         description: parameter.description.clone().unwrap_or_default(),
+        is_deprecated: parameter.deprecated == Some(Deprecated::True),
         value,
     })
 }
