@@ -58,6 +58,11 @@ async fn all_the_room_there_is_can_be_used_and_no_more() -> Result<()> {
         .begin_any(&stage.member, page, Announced::Unknown)
         .await?;
     upload.make_room(2 * mib).await?;
+    // The next piece takes all that is left, and not only what it needs: every other piece would ask again.
+    let (before, _) = stage.room_taken().await?;
+    upload.make_room(2 * mib + 1).await?;
+    let all = before + MIB;
+    assert_eq!(stage.room_taken().await?, (all, all));
     upload.make_room(3 * mib).await?;
     let full = upload.make_room(3 * mib + 1).await;
     assert_eq!(refusal(full)?, Refusal::NO_ROOM);
@@ -81,5 +86,32 @@ async fn all_the_room_there_is_can_be_used_and_no_more() -> Result<()> {
         .begin_any(&stage.member, page, Announced::Unknown)
         .await;
     assert_eq!(refused_as(none), Some(ApiErrorCode::QuotaExceeded));
+    stage.close().await
+}
+
+/// Room counts in steps, and an upload that grows gets the largest file that fits into what is left, whatever that is.
+#[tokio::test]
+async fn what_fits_is_what_counts_no_more_than_is_left() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.root;
+    for (left, fits) in [
+        (STEP, STEP),
+        (2 * STEP - 1, STEP),
+        (15 * STEP + 7, 15 * STEP),
+        (MIB, MIB),
+        (2 * MIB - 1, MIB),
+        (3 * MIB + STEP, 3 * MIB),
+    ] {
+        stage.leave_room(left).await?;
+        let upload = stage
+            .begin_any(&stage.member, page, Announced::Unknown)
+            .await?;
+        let fits = fits.unsigned_abs();
+        upload.make_room(fits).await?;
+        let more = upload.make_room(fits + 1).await;
+        assert_eq!(refusal(more)?, Refusal::NO_ROOM, "{left}");
+        drop(upload);
+        eventually(async || Ok(stage.blobs("uploading").await? == 0)).await?;
+    }
     stage.close().await
 }

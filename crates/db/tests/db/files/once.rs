@@ -128,6 +128,32 @@ async fn a_file_before_a_change_is_stored_once_and_is_not_the_change() -> Result
     stage.close().await
 }
 
+/// Two requests for the same file that the server fetches are one fetch. Each of them has its own name all the same.
+#[tokio::test]
+async fn a_request_that_waited_for_the_file_of_another_is_done_as_well() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    let member = &stage.world.a.member;
+    let (first, second) = (asks(&stage, member).await?, asks(&stage, member).await?);
+    let file_id = stage.send(&first.1, page, &content(1000)).await?.id;
+    let before = files_on(&stage, page).await?;
+    let access = async |scope: &Scope| {
+        let access = stage.db.page_access(scope, page, AccessLevel::Edit);
+        access.await
+    };
+    let waited = access(&second.1).await?;
+    stage.db.made_as_well(&waited, file_id).await?;
+    let made = Some(Made::File { file_id });
+    for (caller, scope) in [&first, &second] {
+        let told = stage.db.done_already(caller).await?;
+        assert_eq!(told, Some(DoneAlready { made }));
+        let again = stage.db.made_as_well(&access(scope).await?, file_id).await;
+        assert_eq!(refused_as(again), ONCE);
+    }
+    assert_eq!(files_on(&stage, page).await?, before);
+    stage.close().await
+}
+
 /// Somebody may send nothing more after that, so the line about the upload says nothing yet.
 #[tokio::test]
 async fn taking_room_for_a_file_is_not_said_to_be_the_upload() -> Result<()> {

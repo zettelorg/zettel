@@ -87,6 +87,14 @@ enum Taken {
 /// (`storage_charge`), so that a small one fits wherever it would if its size were known.
 const FIRST_ROOM: u64 = 64 * 1024;
 
+/// The largest size that counts no more than `left`: `storage_charge` the other way round, which counts in steps of 64 KiB
+/// up to a MiB and in whole MiB after that. `tests/db/files/unsaid.rs` holds it to that.
+fn fits_in(left: u64) -> u64 {
+    const MIB: u64 = 1024 * 1024;
+    let step = if left < MIB { FIRST_ROOM } else { MIB };
+    left - left % step
+}
+
 impl Announced {
     /// How much room to take before the first byte.
     pub(super) fn first_room(self) -> u64 {
@@ -153,36 +161,43 @@ impl Incoming {
             return Ok(());
         }
         // Everybody who writes in the workspace waits for this, so a large file asks a few times and not with each piece.
-        // Where there is no room for twice as much, there may be for what has come.
         let twice = bytes.max(have.saturating_mul(2));
-        let grown = match retry(|| self.grow_once(beforehand, (bytes, twice))).await {
-            Err(DbError::Refused(Refusal::NO_ROOM)) => {
-                retry(|| self.grow_once(beforehand, (bytes, bytes))).await
-            }
-            other @ (Ok(_) | Err(_)) => other,
-        };
-        taken.store(grown?, Ordering::Relaxed);
+        let grown = retry(|| self.grow_once(beforehand, (bytes, twice))).await?;
+        taken.store(grown, Ordering::Relaxed);
         Ok(())
     }
 
-    /// Takes room for `wanted` bytes in all, or as many as one file may have, if that is enough for `bytes`. Returns for
-    /// how many.
+    /// Takes room for `wanted` bytes in all, or for as many as one file may have or as there is room for, if that is enough
+    /// for `bytes`. Returns for how many. So a file that is almost as large as the room that is left does not ask for each
+    /// of its last pieces.
     async fn grow_once(
         &self,
         beforehand: &Scope,
         (bytes, wanted): (u64, u64),
     ) -> Result<u64, DbError> {
         let mut tx = self.db.write_in(beforehand).await?;
-        let most: i64 = sqlx::query_scalar("SELECT max_file_bytes FROM instance_settings")
-            .fetch_one(tx.conn())
-            .await?;
+        // What this one has taken counts among what the workspace has, and is there for it.
+        let (most, left): (i64, i64) = sqlx::query_as(
+            "SELECT s.max_file_bytes,
+                    s.workspace_quota_bytes
+                      - coalesce((SELECT charged_bytes FROM workspace_storage WHERE workspace_id = $1), 0)
+                      + coalesce((SELECT charged_bytes FROM blobs WHERE workspace_id = $1 AND id = $2), 0)
+               FROM instance_settings s",
+        )
+        .bind(self.blob.workspace.0)
+        .bind(self.blob.id)
+        .fetch_one(tx.conn())
+        .await?;
         let most = most.unsigned_abs();
         if bytes > most {
             return Err(Refusal::FILE_TOO_LARGE.into());
         }
-        let size = wanted.min(most);
+        let left = u64::try_from(left).unwrap_or(0);
+        let size = wanted.min(most).min(fits_in(left));
+        if bytes > size {
+            return Err(Refusal::NO_ROOM.into());
+        }
         self.resize(&mut tx, size).await?;
-        check_room(&mut tx).await?;
         tx.commit().await?;
         Ok(size)
     }

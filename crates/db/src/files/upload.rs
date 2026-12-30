@@ -207,6 +207,25 @@ impl Db {
         }
     }
 
+    /// Writes down that the change which `page` was let in for has made this file, for a request that waited for another one
+    /// just like it, which has put the file there. So it is `already_done` if it comes again, like every other change.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::DONE_ALREADY`] if both are the same request. Otherwise fails if a query fails.
+    ///
+    /// [`Refusal::DONE_ALREADY`]: crate::Refusal::DONE_ALREADY
+    pub async fn made_as_well(&self, page: &PageAccess, file_id: FileId) -> Result<(), DbError> {
+        retry(|| self.made_as_well_once(page, file_id)).await
+    }
+
+    async fn made_as_well_once(&self, page: &PageAccess, file_id: FileId) -> Result<(), DbError> {
+        let mut tx = self.write_in(page.scope()).await?;
+        tx.tell_subject(page.page_id().0);
+        tx.tell_made(Made::File { file_id });
+        tx.commit().await
+    }
+
     /// The file that a request before this one has stored on the page as this step before the same change, if there was
     /// one: see [`Upload::before_the_change`].
     ///
