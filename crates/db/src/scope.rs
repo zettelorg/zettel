@@ -1,5 +1,7 @@
 //! Membership in one workspace.
 
+mod enter;
+
 use std::sync::Arc;
 
 use sqlx::PgConnection;
@@ -13,13 +15,16 @@ use crate::access::names_people;
 use crate::assistant::assistant_may_ask;
 use crate::audit::via_of;
 use crate::codec::decode;
-use crate::principal::{Arrival, Place, reach_of_token};
+use crate::principal::reach_of_token;
 use crate::signal::{Author, Means};
 use crate::tenancy::ActivityLine;
-use crate::{Authority, Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
+use crate::{Authority, DbError, NamedChange, Reach, Refusal};
 
-/// A member of a workspace. Its fields are private and only [`Db::enter`] and [`Db::let_in`] make one, so holding it
+/// A member of a workspace. Its fields are private and only [`Db::enter`] and [`Db::let_in`] (`enter.rs`) make one, so holding it
 /// proves the membership. Every function that touches a workspace's rows takes one.
+///
+/// [`Db::enter`]: crate::Db::enter
+/// [`Db::let_in`]: crate::Db::let_in
 #[derive(Debug, Clone)]
 pub struct Scope {
     workspace_id: WorkspaceId,
@@ -407,7 +412,7 @@ impl Scope {
     ///   Revoking a token and leaving the workspace are writes in the workspace themselves.
     ///
     /// Refuses as [`Refusal::SIGN_IN_FIRST`] what is not valid any more, as [`Refusal::NO_WORKSPACE`] someone
-    /// who has left, and the assistant as [`Db::enter`] does.
+    /// who has left, and the assistant as [`Db::enter`](crate::Db::enter) does.
     pub(crate) async fn hold(&self, conn: &mut PgConnection) -> Result<Self, DbError> {
         let role = match self.entered_with {
             EnteredWith::Session(id) => hold_session(conn, self.workspace_id, id).await?,
@@ -500,92 +505,4 @@ pub(crate) async fn hold_session(
 fn held_role(row: Option<Option<String>>) -> Result<Option<WorkspaceRole>, DbError> {
     let role = row.ok_or(Refusal::SIGN_IN_FIRST)?;
     role.as_deref().map(decode).transpose()
-}
-
-impl Db {
-    /// Lets a caller into a workspace.
-    ///
-    /// # Errors
-    ///
-    /// [`Refusal::NO_WORKSPACE`] if there is no such workspace, the caller is not a member, or the
-    /// caller is an API token for another one. For the assistant also [`Refusal::ASSISTANT_OFF`] and
-    /// [`Refusal::ASSISTANT_NOT_AGREED`]. Otherwise fails if the query fails.
-    pub async fn enter(
-        &self,
-        principal: &Principal,
-        workspace: WorkspaceId,
-    ) -> Result<Scope, DbError> {
-        let role: Option<String> = sqlx::query_scalar(
-            "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
-        )
-        .bind(workspace.0)
-        .bind(principal.user_id().0)
-        .fetch_optional(&self.pool)
-        .await?;
-        let place = Place::read(Some(workspace), role.as_deref())?;
-        self.admit(principal, place).await
-    }
-
-    /// The same for a caller of whom it is known already what they are in the workspace that they ask for. Gives them back
-    /// beside what they may do there.
-    ///
-    /// # Errors
-    ///
-    /// As [`Db::enter`].
-    pub async fn let_in(&self, arrival: Arrival) -> Result<(Principal, Scope), DbError> {
-        let scope = self.admit(arrival.caller(), arrival.place()).await?;
-        Ok((arrival.into_caller(), scope))
-    }
-
-    /// The one way into a workspace for a credential.
-    async fn admit(&self, principal: &Principal, place: Place) -> Result<Scope, DbError> {
-        let Place::MemberOf(workspace, role) = place else {
-            return Err(Refusal::NO_WORKSPACE.into());
-        };
-        let entered_with = match principal.credential() {
-            Credential::Session { id, .. } => EnteredWith::Session(*id),
-            Credential::Token { workspace_id, .. } if *workspace_id != workspace => {
-                return Err(Refusal::NO_WORKSPACE.into());
-            }
-            Credential::Token {
-                id,
-                scope,
-                space,
-                via,
-                ..
-            } => EnteredWith::Token {
-                id: *id,
-                scope: *scope,
-                space: *space,
-                via: *via,
-                activity: None,
-            },
-            Credential::Assistant { session } => {
-                assistant_may_ask(&self.pool, workspace, principal.user_id()).await?;
-                EnteredWith::Assistant(*session)
-            }
-        };
-        Ok(Scope {
-            workspace_id: workspace,
-            user_id: principal.user_id(),
-            role,
-            entered_with,
-            change: principal.change(),
-            public_links: self.public_links,
-            origin: Arc::clone(&self.origin),
-            publishing: PublicConsent::Ask,
-        })
-    }
-
-    /// The caller as they are in the workspace now. For what has been going on for a while, such as a download
-    /// or an export: whoever was let in an hour ago may have left since.
-    ///
-    /// # Errors
-    ///
-    /// [`Refusal::SIGN_IN_FIRST`] for a session or a token that is not valid any more, and
-    /// [`Refusal::NO_WORKSPACE`] for someone who has left. Otherwise fails if a query fails.
-    pub async fn enter_again(&self, scope: &Scope) -> Result<Scope, DbError> {
-        let mut conn = self.pool.acquire().await?;
-        scope.hold(&mut conn).await
-    }
 }

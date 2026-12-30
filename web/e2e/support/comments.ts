@@ -16,7 +16,7 @@ const said = (words: string) => [{ type: "text" as const, text: words, marks: []
 export async function startThread(page: Page, path: Where, words: string): Promise<string> {
   const { status, body } = await call(page, `POST ${THREADS}`, {
     path,
-    body: { target: { on: "page" }, text: said(words) },
+    body: { text: said(words) },
   });
   expect(status, JSON.stringify(body)).toBe(201);
   return read(body, "id");

@@ -1,4 +1,5 @@
-import type { DateRange, PageId, SearchFilter, SpaceId, TagId, UserId } from "@/api/types";
+import type { SearchFilter } from "@/api/search";
+import type { DateRange, PageId, SpaceId, TagId, UserId } from "@/api/types";
 
 import { rangeLabel } from "./dates";
 
@@ -57,14 +58,24 @@ export const chips = {
   }),
 } as const;
 
-/** `chosen` with `more`, each filter once, in the order they were chosen. */
+/** Of these there is one of each kind: a search has one span of days in which a page was edited, or made. */
+const isSpan = ({ filter }: Chip) => filter.filter === "edited" || filter.filter === "created";
+
+/**
+ * `chosen` with `more`, each filter once, in the order they were chosen. Days that are chosen after others take their
+ * place.
+ */
 export function withChips(chosen: readonly Chip[], more: readonly Chip[]): readonly Chip[] {
   const fresh = more.filter(
     (chip, at) =>
       !chosen.some(({ key }) => key === chip.key) &&
       more.findIndex(({ key }) => key === chip.key) === at,
   );
-  return fresh.length === 0 ? chosen : [...chosen, ...fresh];
+  if (fresh.length === 0) return chosen;
+  const all = [...chosen, ...fresh];
+  const isReplaced = (chip: Chip, at: number) =>
+    isSpan(chip) && all.slice(at + 1).some(({ filter }) => filter.filter === chip.filter.filter);
+  return all.filter((chip, at) => !isReplaced(chip, at));
 }
 
 /**

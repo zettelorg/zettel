@@ -26,6 +26,11 @@ operation: string,
  */
 subject: string | null, 
 /**
+ * How many pages it changed, if it was more than one: `subject` is `null` then. `null` for everything else, and for
+ * what was not made.
+ */
+page_count: number | null, 
+/**
  * Where a page was before it was moved; `null` for everything else, and for a place that is gone or
  * that the reader cannot see.
  */

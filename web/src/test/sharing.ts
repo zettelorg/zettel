@@ -1,5 +1,14 @@
 import { parseText } from "../api/boundary";
-import type { Group, Member, Page, PublicLink, Space, WorkspaceRole } from "../api/types";
+import type {
+  AccessChanged,
+  Group,
+  LevelSet,
+  Member,
+  Page,
+  PublicLink,
+  Space,
+  WorkspaceRole,
+} from "../api/types";
 import type { MockHandlers } from "./api-mock";
 import { daysFromNow, testId, testTime } from "./ids";
 import { whereIs } from "./pages";
@@ -119,3 +128,9 @@ export function aPublicLink(changes: Partial<PublicLink> = {}): PublicLink {
     ...changes,
   };
 }
+
+/** What the server answers to a change of access. What the app shows comes with the list that it asks for again. */
+export const accessChanged: AccessChanged = { readers: null };
+
+/** The same for a change to the line of one person or group. */
+export const levelSet: LevelSet = { now: null };

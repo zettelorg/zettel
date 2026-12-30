@@ -199,7 +199,7 @@ proptest! {
         let stored = StoredFile { id: FileId(Uuid::from_u128(7)), name, kind, size_bytes: 1 };
         let line = file_line(&stored);
         prop_assert!(!line.contains('\n'));
-        let Parsed { blocks, lost } = parse(&line, &Names::default()).unwrap();
+        let Parsed { blocks, lost, .. } = parse(&line, &Names::default()).unwrap();
         prop_assert_eq!(lost, Losses::new());
         let [Block { content, .. }] = blocks.as_slice() else {
             panic!("{line}: {blocks:?}");

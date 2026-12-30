@@ -325,8 +325,8 @@ export function treeActions(context: ActionContext): TreeActions {
     );
 
   const trashAll = async (pages: readonly PageId[]) => {
-    const parts = Array.from({ length: Math.ceil(pages.length / limits.trash_pages) }, (_, at) =>
-      pages.slice(at * limits.trash_pages, (at + 1) * limits.trash_pages),
+    const parts = Array.from({ length: Math.ceil(pages.length / limits.several_pages) }, (_, at) =>
+      pages.slice(at * limits.several_pages, (at + 1) * limits.several_pages),
     );
     const errors: unknown[] = [];
     try {

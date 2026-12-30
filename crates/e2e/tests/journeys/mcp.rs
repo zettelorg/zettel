@@ -39,7 +39,7 @@ async fn changes(way: Way) -> Result<()> {
     let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
     let tools = desk.assistant.tools().await?;
     for tool in [
-        "list_page_tree",
+        "get_page_tree",
         "get_page",
         "change_page",
         "set_page_access",
@@ -47,7 +47,7 @@ async fn changes(way: Way) -> Result<()> {
         assert!(tools.contains(&tool.to_owned()), "{tools:?}");
     }
 
-    let tree = desk.call("list_page_tree", json!({})).await?;
+    let tree = desk.call("get_page_tree", json!({})).await?;
     let Told::Done(tree) = tree else {
         anyhow::bail!("{tree:?}");
     };
@@ -77,11 +77,12 @@ async fn changes(way: Way) -> Result<()> {
     write_and_attach(&desk, budget).await?;
     undo(&desk, budget).await?;
     assert_eq!(title(&stage, budget).await?, "Budget");
+    comment_on_words(&desk, budget).await?;
 
     let share = json!({
         "page_id": stage.pages.restricted,
-        "grantee": { "kind": "user", "user_id": a.guest.id },
-        "change": { "change": "set", "level": "view" },
+        "email": a.guest.email,
+        "level": "view",
     });
     let guest = stage.member(&a.guest)?;
     let mut waiting = guest.listen().await?;
@@ -124,6 +125,42 @@ async fn undo(desk: &Desk, page: PageId) -> Result<()> {
     // The icon goes with what it was, and the title is the one that the page had first.
     was["title"] = json!("Budget");
     done(desk, "change_page", was).await?;
+    Ok(())
+}
+
+/// A comment about words that it only quotes, and an answer to that, each in one call.
+async fn comment_on_words(desk: &Desk, below: PageId) -> Result<()> {
+    let page = json!({ "parent_page_id": below, "title": "Sailing", "markdown": "We leave **next Tuesday**." });
+    let Told::Done(made) = desk.call("create_page", page).await? else {
+        anyhow::bail!("there is no page");
+    };
+    let page = &made["node"]["id"];
+    let asks =
+        json!({ "page_id": page, "quote": "leave next Tuesday", "markdown": "Is that *sure*?" });
+    let asked = desk.call("add_comment", asks).await?;
+    let Told::Done(asked) = asked else {
+        anyhow::bail!("{asked:?}");
+    };
+    let thread = &asked["thread_id"];
+    let answer = json!({ "page_id": page, "thread_id": thread, "markdown": "It is." });
+    let answered = desk.call("add_comment", answer).await?;
+    assert_eq!(answered.code(), "done", "{answered:?}");
+    let read = json!({ "page_id": page, "thread_id": thread });
+    let read = desk.call("get_thread", read).await?;
+    let Told::Done(read) = read else {
+        anyhow::bail!("{read:?}");
+    };
+    assert_eq!(read["thread"]["anchor"]["kind"], "text", "{read}");
+    let said = read["comments"].as_array().into_iter().flatten();
+    // Once each, and not as the pieces of its line as well.
+    let said: Vec<_> = said
+        .filter(|it| it["said"]["text"].is_null())
+        .map(|it| &it["said"]["markdown"])
+        .collect();
+    assert_eq!(said, ["Is that *sure*?", "It is."]);
+    let nowhere = json!({ "page_id": page, "quote": "arrive", "markdown": "?" });
+    let nowhere = desk.call("add_comment", nowhere).await?;
+    assert_eq!(nowhere.code(), "bad_request", "{nowhere:?}");
     Ok(())
 }
 
@@ -312,7 +349,7 @@ async fn a_server_can_do_without_assistants() -> Result<()> {
         let token = member.make_token("Claude", TokenScope::Read).await?;
         let secret = token.secret.expose();
         let desk = Desk::new(way, &stage.server.url(), secret).await?;
-        let still = desk.call("list_page_tree", json!({})).await?;
+        let still = desk.call("get_page_tree", json!({})).await?;
         assert_eq!(still.code(), "done", "{still:?}");
 
         let settings = stage.server.settings().clone().set("ZETTEL_MCP", "off");

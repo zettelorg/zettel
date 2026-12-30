@@ -2,7 +2,7 @@
 //! them in for whoever tries a route there.
 
 /// The operation, and the JSON that is sent to it.
-pub(super) const EXAMPLES: [(&str, &str); 10] = [
+pub(super) const EXAMPLES: [(&str, &str); 11] = [
     (
         "create_page",
         r###"{
@@ -22,12 +22,16 @@ pub(super) const EXAMPLES: [(&str, &str); 10] = [
     ),
     ("restore_page", "{}"),
     (
-        "trash_several_pages",
+        "trash_pages",
         r#"{ "page_ids": ["0192f3a4-5b6c-7d8e-9f00-112233445566"] }"#,
     ),
     (
         "search_pages",
         r#"{ "text": "leek soup", "sort": "edited_newest", "limit": 5 }"#,
+    ),
+    (
+        "set_page_access",
+        r#"{ "email": "bob@example.org", "level": "edit" }"#,
     ),
     ("create_tag", r#"{ "name": "Recipes" }"#),
     (
@@ -47,8 +51,9 @@ mod tests {
     use serde::de::DeserializeOwned;
     use utoipa::ToSchema;
     use zettel_api::{
-        ChangePage, FetchFile, MarkdownWrite, MovePage, NewPage, NewSpace, NewTag, PageDraft,
-        PageEdit, PageMove, PageRestore, SearchRequest, TrashPages, WriteMarkdown,
+        ChangePage, FetchFile, GrantWish, MarkdownWrite, MovePage, NewPage, NewSpace, NewTag,
+        PageDraft, PageEdit, PageMove, PageRestore, SearchRequest, SetAccess, TrashPages,
+        WriteMarkdown,
     };
     use zettel_ops::Body;
 
@@ -83,8 +88,9 @@ mod tests {
             "write_page" => read::<WriteMarkdown, MarkdownWrite>(id, json),
             "move_page" => read::<MovePage, PageMove>(id, json),
             "restore_page" => read::<MovePage, PageRestore>(id, json),
-            "trash_several_pages" => read::<TrashPages, TrashPages>(id, json),
+            "trash_pages" => read::<TrashPages, TrashPages>(id, json),
             "search_pages" => read::<SearchRequest, SearchRequest>(id, json),
+            "set_page_access" => read::<SetAccess, GrantWish>(id, json),
             "create_tag" => read::<NewTag, NewTag>(id, json),
             "create_space" => read::<NewSpace, NewSpace>(id, json),
             "fetch_file" => read::<FetchFile, FetchFile>(id, json),

@@ -162,7 +162,7 @@ describe("changing a tag", () => {
 
     api.mock({
       [`PATCH ${W}/tags/{tag_id}`]: ({ body }) => {
-        const next = { ...work, name: body.edit === "rename" ? body.name : work.name };
+        const next = { ...work, name: body.name ?? work.name };
         server.put(next);
         return next;
       },
@@ -174,10 +174,7 @@ describe("changing a tag", () => {
     await user.click(within(dialog).getByRole("button", { name: "Rename" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Job" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.calls(`PATCH ${W}/tags/{tag_id}`).at(-1)?.body).toEqual({
-      edit: "rename",
-      name: "Job",
-    });
+    expect(api.calls(`PATCH ${W}/tags/{tag_id}`).at(-1)?.body).toEqual({ name: "Job" });
   });
 
   it("says in the form that nobody knows whether the tag was renamed, when no answer came", async () => {
@@ -205,10 +202,7 @@ describe("changing a tag", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The colour of “Work” was not changed. This tag does not exist any more.",
     );
-    expect(api.calls(`PATCH ${W}/tags/{tag_id}`)[0]?.body).toEqual({
-      edit: "set_color",
-      color: "rose",
-    });
+    expect(api.calls(`PATCH ${W}/tags/{tag_id}`)[0]?.body).toEqual({ color: "rose" });
   });
 
   it("asks before deleting, with the number of pages, and leaves for the workspace after", async () => {

@@ -2,20 +2,32 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, ApiTokenId, Icon, NewSpace, Space, SpaceEdit, SpaceId,
-    SpaceKind, SpaceName, SpaceOrder, TokenScope,
+    AccessLevel, AccessListId, ApiErrorCode, ApiTokenId, Icon, IconOrNone, NewSpace, Space,
+    SpaceEdit, SpaceId, SpaceKind, SpaceName, SpaceOrder, TokenScope,
 };
 use zettel_db::{Committed, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
-use super::{new_space, person, remove, sees, set, touches};
+use super::{new_space, person, remove, reorder, sees, set, touches};
 use crate::support::{program, scope, token_scope, world};
 use crate::tenancy::{announced, code, log, tenant_rows};
 
 pub(super) fn rename(name: &str) -> Result<SpaceEdit> {
     let name = SpaceName::try_from(name.to_owned())?;
-    Ok(SpaceEdit::Rename { name })
+    Ok(SpaceEdit {
+        name: Some(name),
+        ..SpaceEdit::default()
+    })
+}
+
+/// `""` takes the icon away.
+fn icon(text: &str) -> Result<SpaceEdit> {
+    let icon = Some(IconOrNone::try_from(text.to_owned())?);
+    Ok(SpaceEdit {
+        icon,
+        ..SpaceEdit::default()
+    })
 }
 
 pub(super) fn names(spaces: &[Space]) -> Vec<&str> {
@@ -164,7 +176,7 @@ async fn a_space_for_invited_people_is_hidden_from_everybody_else() -> Result<()
         assert_eq!(db.spaces(&other).await?, []);
         let sharing = db.space_sharing(&other, made.id).await;
         assert_eq!(code(sharing), Some(ApiErrorCode::NotFound));
-        let edited = db.edit_space(&other, made.id, &SpaceEdit::ClearIcon).await;
+        let edited = db.edit_space(&other, made.id, &icon("")?).await;
         assert_eq!(code(edited), Some(ApiErrorCode::NotFound));
         let deleted = db.delete_space(&other, made.id).await;
         assert_eq!(code(deleted), Some(ApiErrorCode::NotFound));
@@ -201,21 +213,18 @@ async fn a_space_is_renamed_and_gets_an_icon_with_full_access_only() -> Result<(
     let (test_db, world, db) = world().await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
-    let icon = Icon::try_from("🏠".to_owned())?;
     let mut signals = db.signals();
     let renamed = db
         .edit_space(&owner, pages.team.id, &rename("Family")?)
         .await?;
     assert_eq!((renamed.name.as_str(), &renamed.icon), ("Family", &None));
-    let set = SpaceEdit::SetIcon { icon: icon.clone() };
-    let changed = db.edit_space(&owner, pages.team.id, &set).await?;
+    let house = icon("🏠")?;
+    let changed = db.edit_space(&owner, pages.team.id, &house).await?;
     assert_eq!(
         (changed.name.as_str(), &changed.icon),
-        ("Family", &Some(icon))
+        ("Family", &Some(Icon::try_from("🏠".to_owned())?))
     );
-    let cleared = db
-        .edit_space(&owner, pages.team.id, &SpaceEdit::ClearIcon)
-        .await?;
+    let cleared = db.edit_space(&owner, pages.team.id, &icon("")?).await?;
     assert_eq!(cleared, renamed);
     assert_eq!(db.spaces(&owner).await?[0], renamed);
     let told = Committed::Workspace {
@@ -228,14 +237,42 @@ async fn a_space_is_renamed_and_gets_an_icon_with_full_access_only() -> Result<(
     // The admin may edit pages there, and that is not enough.
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     let last = SpaceOrder::Last;
-    for edit in [
-        rename("Mine")?,
-        SpaceEdit::ClearIcon,
-        SpaceEdit::Reorder { order: last },
-    ] {
+    for edit in [rename("Mine")?, icon("")?, reorder(last)] {
         let refused = db.edit_space(&admin, pages.team.id, &edit).await;
         assert_eq!(code(refused), Some(ApiErrorCode::Forbidden));
     }
+    test_db.close().await
+}
+
+/// All that one request asks for, or nothing of it.
+#[tokio::test]
+async fn several_things_about_a_space_change_at_once() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let all = |order| {
+        anyhow::Ok(SpaceEdit {
+            order: Some(order),
+            icon: icon("🏠")?.icon,
+            ..rename("Family")?
+        })
+    };
+    let changed = db
+        .edit_space(&owner, pages.team.id, &all(SpaceOrder::Last)?)
+        .await?;
+    assert_eq!(changed.name.as_str(), "Family");
+    assert!(changed.icon.is_some());
+    let before = tenant_rows(&test_db, world.a.id).await?;
+    let nowhere = SpaceOrder::After {
+        space_id: SpaceId::generate(),
+    };
+    let edit = SpaceEdit {
+        name: rename("Work")?.name,
+        ..all(nowhere)?
+    };
+    let refused = db.edit_space(&owner, pages.team.id, &edit).await;
+    assert_eq!(code(refused), Some(ApiErrorCode::BadRequest));
+    assert_eq!(tenant_rows(&test_db, world.a.id).await?, before);
     test_db.close().await
 }
 
@@ -253,9 +290,7 @@ async fn a_private_space_stays_what_it_is() -> Result<()> {
             space_id: pages.team.id,
         },
     ] {
-        let moved = db
-            .edit_space(&member, space, &SpaceEdit::Reorder { order })
-            .await;
+        let moved = db.edit_space(&member, space, &reorder(order)).await;
         assert_eq!(code(moved), conflict);
     }
     assert_eq!(
@@ -277,10 +312,8 @@ async fn a_private_space_stays_what_it_is() -> Result<()> {
     let changed: Vec<_> = before.iter().zip(&now).filter(|(a, b)| a != b).collect();
     assert_eq!(changed.len(), 1, "only the page is gone: {changed:?}");
 
-    let icon = Icon::try_from("🔒".to_owned())?;
-    let edit = SpaceEdit::SetIcon { icon: icon.clone() };
-    let decorated = db.edit_space(&member, space, &edit).await?;
-    assert_eq!(decorated.icon, Some(icon));
+    let decorated = db.edit_space(&member, space, &icon("🔒")?).await?;
+    assert_eq!(decorated.icon, Some(Icon::try_from("🔒".to_owned())?));
     // Nobody else learns that it is private, or that it is there.
     for actor in [&world.a.owner, &world.a.admin] {
         let other = scope(&db, actor, world.a.id).await?;

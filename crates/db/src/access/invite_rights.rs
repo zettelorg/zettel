@@ -6,6 +6,7 @@ use zettel_api::{AccessLevel, PageId, UserId, WorkspaceId};
 
 use super::{as_person, readable_cte};
 use crate::DbError;
+use crate::codec::uuids;
 use crate::write::WorkspaceTx;
 
 /// Whether an invite to `page` that `creator` made is good now: their account is enabled, they have
@@ -50,9 +51,15 @@ pub(crate) async fn prune_page_invites(tx: &mut WorkspaceTx) -> Result<(), DbErr
     prune_invites_of(tx, creators).await
 }
 
-/// The same after a change that touches `page` and what is below it, and nothing else. It looks at whoever
+/// The same after a change that touches `pages` and what is below them, and nothing else. It looks at whoever
 /// invited somebody to one of these pages, because each of them takes a question of its own.
-pub(crate) async fn prune_invites_below(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
+pub(crate) async fn prune_invites_below(
+    tx: &mut WorkspaceTx,
+    pages: &[PageId],
+) -> Result<(), DbError> {
+    if pages.is_empty() {
+        return Ok(());
+    }
     // Up from the pages with invites, which are few, and not down through all that is below.
     let creators = sqlx::query_scalar(
         "WITH RECURSIVE up AS (
@@ -62,11 +69,11 @@ pub(crate) async fn prune_invites_below(tx: &mut WorkspaceTx, page: PageId) -> R
            UNION
            SELECT up.created_by, p.parent_id
              FROM up JOIN pages p ON p.workspace_id = $1 AND p.id = up.id
-            WHERE p.parent_id IS NOT NULL AND up.id <> $2
-         ) SELECT DISTINCT created_by FROM up WHERE id = $2",
+            WHERE p.parent_id IS NOT NULL AND up.id <> ALL($2)
+         ) SELECT DISTINCT created_by FROM up WHERE id = ANY($2)",
     )
     .bind(tx.scope().workspace_id().0)
-    .bind(page.0)
+    .bind(uuids(pages))
     .fetch_all(tx.conn())
     .await?;
     prune_invites_of(tx, creators).await

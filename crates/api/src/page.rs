@@ -4,9 +4,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::body::left_out;
+use crate::tags::some_tags_if_any;
 use crate::{
     Icon, ListEnd, MarkdownLoss, NewPlace, OldPlace, PageId, PageNode, PageTitle, PathStep, Person,
-    PlaceWas, ReadersChange, SaidPlace, SpaceId, Timestamp, WrongField,
+    PlaceWas, ReadersChange, SaidPlace, SpaceId, TagName, Timestamp, WrongField,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -82,6 +84,15 @@ pub struct NewPage {
     #[schema(nullable = false, max_length = 1_048_576)]
     #[ts(optional)]
     pub markdown: Option<String>,
+    /// The names of tags to put on it. A tag that is not there yet is made.
+    #[serde(
+        default,
+        deserialize_with = "some_tags_if_any",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub tags: Option<Vec<TagName>>,
 }
 
 /// A page to make, in the one place where it goes. See [`NewPage`], which is how a request says it.
@@ -91,6 +102,7 @@ pub struct PageDraft {
     pub title: PageTitle,
     pub icon: Option<Icon>,
     pub markdown: Option<String>,
+    pub tags: Vec<TagName>,
 }
 
 impl TryFrom<NewPage> for PageDraft {
@@ -106,6 +118,7 @@ impl TryFrom<NewPage> for PageDraft {
             position,
             icon,
             markdown,
+            tags,
         } = said;
         let place = SaidPlace {
             parent_page_id,
@@ -119,6 +132,7 @@ impl TryFrom<NewPage> for PageDraft {
             title,
             icon,
             markdown,
+            tags: tags.unwrap_or_default(),
         })
     }
 }
@@ -135,6 +149,7 @@ impl From<PageDraft> for NewPage {
             position: place.position,
             icon: draft.icon,
             markdown: draft.markdown,
+            tags: (!draft.tags.is_empty()).then_some(draft.tags),
         }
     }
 }
@@ -155,11 +170,16 @@ pub struct CreatedPage {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub lost: Option<Vec<MarkdownLoss>>,
+    /// The names of its tags. Only there if the page was made with some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub tags: Option<Vec<TagName>>,
 }
 
 impl CreatedPage {
     #[must_use]
-    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>) -> Self {
+    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>, tags: Vec<TagName>) -> Self {
         let Page {
             node,
             state,
@@ -176,6 +196,7 @@ impl CreatedPage {
             path,
             url,
             lost,
+            tags: (!tags.is_empty()).then_some(tags),
         }
     }
 }
@@ -231,15 +252,20 @@ impl MovedPage {
 
 /// What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,
 /// but for those with a restricted access list of their own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SubpageCopy {
+    #[default]
     None,
     All,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct DuplicatePage {
+    /// Left out, it is `none`.
+    #[serde(default, deserialize_with = "left_out")]
     pub subpages: SubpageCopy,
 }
 

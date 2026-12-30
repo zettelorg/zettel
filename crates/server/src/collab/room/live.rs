@@ -307,11 +307,21 @@ impl Live {
             }
             ToRoom::Words { range, reply } => {
                 let is_large = self.room.as_ref().is_some_and(|room| room.is_large());
-                let words = self.with_room(is_large, move |room| room.words_between(&range));
-                let (words, outputs) = words.await?;
-                // Whoever asked may have stopped waiting.
-                let _ = reply.send(words);
-                outputs.into_iter().try_for_each(|it| self.carry_out(it))
+                self.ask(is_large, move |room| room.words_between(&range), reply)
+                    .await
+            }
+            ToRoom::Quoted {
+                quote,
+                names,
+                reply,
+            } => {
+                // It reads all of the text, whatever its size.
+                self.ask(
+                    true,
+                    move |room| room.range_of(quote.as_str(), &names),
+                    reply,
+                )
+                .await
             }
             ToRoom::HowFar {
                 point,
@@ -329,6 +339,19 @@ impl Live {
                 Ok(())
             }
         }
+    }
+
+    /// Answers a question about the document, and does what else follows from asking.
+    async fn ask<T: Send + 'static>(
+        &mut self,
+        is_costly: bool,
+        question: impl FnOnce(&mut Room<OctoEngine>) -> (T, Vec<Output>) + Send + 'static,
+        reply: oneshot::Sender<T>,
+    ) -> Result<(), End> {
+        let (answer, outputs) = self.with_room(is_costly, question).await?;
+        // Whoever asked may have stopped waiting.
+        let _ = reply.send(answer);
+        outputs.into_iter().try_for_each(|it| self.carry_out(it))
     }
 
     /// A change by the server.

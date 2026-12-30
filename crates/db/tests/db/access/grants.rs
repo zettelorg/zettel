@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Grantee, GroupId, PageId, ParentRef, SharingMode, TokenScope,
-    UserId, WorkspaceRole,
+    AccessLevel, ApiErrorCode, GivenLevel, Grantee, GroupId, PageId, ParentRef, SharingMode,
+    TokenScope, UserId, WorkspaceRole,
 };
 use zettel_db::{Committed, Db, PageSet, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
@@ -119,21 +119,42 @@ async fn the_first_grant_gives_a_page_a_list_and_the_last_one_takes_it_away() ->
 }
 
 #[tokio::test]
-async fn taking_somebody_off_who_is_not_on_the_page_does_nothing() -> Result<()> {
+async fn taking_somebody_off_who_is_not_on_the_page_says_what_they_keep() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let before = access_rows(&test_db).await?;
-    let admin = person(&world.a.admin);
-    for (by, page) in [
-        (&owner, pages.root),
-        (&owner, pages.extended),
-        (&member, pages.restricted),
+    let (admin, guest) = (person(&world.a.admin), person(&world.a.guest));
+    let wider = Some(ApiErrorCode::InheritedAccessIsWider);
+    for (by, page, whom, expected) in [
+        // They can open it through the space, and still could.
+        (&owner, pages.root, admin, wider),
+        (&owner, pages.extended, admin, wider),
+        (&owner, pages.root, Grantee::Everyone, wider),
+        // They have nothing, so that is what they have.
+        (&owner, pages.root, guest, None),
+        (&member, pages.restricted, admin, None),
     ] {
-        db.set_page_grant(by, page, remove(admin)).await?;
+        let done = db.set_page_grant(by, page, remove(whom)).await;
+        assert_eq!(code(done), expected, "{whom:?} on {page:?}");
         assert_eq!(access_rows(&test_db).await?, before);
     }
+    // Whoever has a line there loses it, whatever they keep, and the answer says what that is.
+    let raised = set(admin, AccessLevel::Full);
+    db.set_page_grant(&owner, pages.root, raised).await?;
+    let lowered = db.set_page_grant(&owner, pages.root, remove(admin)).await?;
+    let now = lowered.now.context("nothing about it")?;
+    let [change] = &now.readers.less.people[..] else {
+        anyhow::bail!("{now:?}");
+    };
+    assert_eq!(
+        (now.level, change.after),
+        (GivenLevel::Edit, GivenLevel::Edit)
+    );
+    assert_eq!(access_rows(&test_db).await?, before);
+    let again = db.set_page_grant(&owner, pages.root, remove(admin)).await;
+    assert_eq!(code(again), wider);
     test_db.close().await
 }
 

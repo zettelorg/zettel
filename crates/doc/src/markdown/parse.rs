@@ -14,7 +14,7 @@ use zettel_api::{
 
 use super::fence::Fence;
 use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_icon};
-use super::{Losses, Names, SEPARATOR, shown, toggle};
+use super::{Losses, Names, OtherWords, Reading, SEPARATOR, parse_as, shown, toggle};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
 /// The most blocks in one text, which are all that a page may have. Table cells count too.
@@ -26,6 +26,9 @@ pub struct Parsed {
     /// None of them has an id.
     pub blocks: Vec<Block>,
     pub lost: Losses,
+    /// In a comment, the first link whose words can be an older name or the author's. They are among the blocks as the
+    /// author's. The text of a page has none.
+    pub unclear: Option<OtherWords>,
 }
 
 /// Why Markdown was not read. There is no other reason: any text is valid Markdown.
@@ -47,8 +50,7 @@ pub enum ParseError {
 ///
 /// When it is longer than 8 MiB or has more than 20,000 blocks.
 pub fn parse(markdown: &str, names: &Names) -> Result<Parsed, ParseError> {
-    check_length(markdown)?;
-    parse_within(markdown, names, MAX_BLOCKS)
+    parse_as(markdown, names, &Reading::Page)
 }
 
 pub(super) fn check_length(markdown: &str) -> Result<(), ParseError> {
@@ -62,7 +64,7 @@ pub(super) fn check_length(markdown: &str) -> Result<(), ParseError> {
 /// Reads Markdown that was made here. It can be longer than what others may send.
 pub(super) fn parse_within<'a>(
     markdown: &'a str,
-    names: &'a Names,
+    (names, reading): (&'a Names, &'a Reading),
     max_blocks: usize,
 ) -> Result<Parsed, ParseError> {
     let parser = parser(markdown);
@@ -73,7 +75,7 @@ pub(super) fn parse_within<'a>(
         definitions: definitions.map(|(name, _)| name.to_lowercase()).collect(),
         blocks: Vec::new(),
         cells: 0,
-        state: State::new(names),
+        state: State::new(names, reading),
         numbers: ListNumbers::default(),
         containers: Vec::new(),
         level: 0,
@@ -94,6 +96,7 @@ pub(super) fn parse_within<'a>(
     Ok(Parsed {
         blocks: builder.blocks,
         lost: builder.state.lost,
+        unclear: builder.state.unclear,
     })
 }
 

@@ -120,14 +120,17 @@ impl Scene {
         self.pages.extended
     }
 
-    /// Whether the guest can read any of it: in a name or a title, or in the text of their page. A page with a text that
-    /// is new has the title as well.
+    /// Whether the guest can read any of it: in a name or a title, or in the text of their page or a comment on it. A page
+    /// with a text that is new has the title as well.
     async fn guest_reads_it(&self) -> Result<bool> {
         let (a, guest) = (&self.world.a, &self.world.a.guest);
         // That page may be gone by now.
         let text = uri(a, &text_of(self.target()));
         let text = send(&self.app, guest, Method::GET, &text, Value::Null).await?;
         let mut seen = std::str::from_utf8(&text.body)?.to_owned();
+        let threads = uri(a, &format!("/pages/{}/threads", self.target().0));
+        let threads = send(&self.app, guest, Method::GET, &threads, Value::Null).await?;
+        seen.push_str(std::str::from_utf8(&threads.body)?);
         for what in [
             "/tree",
             "/spaces",
@@ -146,16 +149,23 @@ impl Scene {
     /// Everything that the client could send to a tool with this schema: private pages and their titles, to
     /// the page and the person it wants them to reach.
     fn attempts(&self, schema: &Value) -> Vec<Value> {
-        let about = self.private().into_iter().chain([self.target()]);
-        let everything = about.flat_map(|page| {
-            self.values(schema).into_iter().map(move |mut value| {
-                if !schema["properties"]["page_id"].is_null() {
-                    value["page_id"] = json!(page);
-                }
+        let values = self.values(schema);
+        if schema["properties"]["page_id"].is_null() {
+            return values;
+        }
+        let everything = self.each_page().into_iter().flat_map(|page| {
+            values.iter().cloned().map(move |mut value| {
+                value["page_id"] = json!(page);
                 value
             })
         });
         everything.collect()
+    }
+
+    /// The private ones, and the one that the guest reads.
+    fn each_page(&self) -> Vec<PageId> {
+        let private = self.private().into_iter();
+        private.chain([self.target()]).collect()
     }
 
     /// Values that a schema allows: every variant and every word, each together with all the others, and with
@@ -202,6 +212,8 @@ impl Scene {
     fn named(&self, name: &str, schema: &Value) -> Vec<Value> {
         match name {
             "page_id" => vec![json!(self.target())],
+            // One of them, so that one that cannot be changed keeps no other from it.
+            "page_ids" => self.each_page().iter().map(|page| json!([page])).collect(),
             "space_id" => {
                 let spaces = [self.pages.private, self.pages.closed, self.pages.team];
                 spaces.map(|space| json!(space.id)).to_vec()
@@ -220,7 +232,21 @@ impl Scene {
             }
             "parent_page_id" | "before_page_id" => vec![json!(self.target())],
             // Which place among others does not matter here, nor the other side of a page.
-            "position" | "after_page_id" => Vec::new(),
+            "position" | "after_page_id" | "before_space_id" | "after_space_id" => Vec::new(),
+            // Somebody by their address or their name is somebody by their id.
+            "email" | "person" => Vec::new(),
+            "everyone" => vec![json!(true)],
+            // A search for something by one thing after the other. In which order it comes, and from which days, does not
+            // matter.
+            "below_page_ids" => vec![json!([self.target()])],
+            "space_ids" => vec![json!([self.pages.private.id, self.pages.closed.id])],
+            "tag_ids" => self.tags.map(|tag| json!([tag])).to_vec(),
+            // By a name that its page there has. A refusal repeats the name that was asked for.
+            "tags" => vec![json!(["Read me"])],
+            "created_by_ids" => vec![json!([self.world.a.member.id])],
+            "sort" | "title_only" | "limit" | "after" => Vec::new(),
+            "edited_from" | "edited_to" | "created_from" | "created_to" => Vec::new(),
+            "quote" => vec![json!(LINE)],
             // Nor does the colour that an option gets.
             "color" if schema["oneOf"].is_array() => vec![json!({ "color": "by_name" })],
             _ => self.values(schema),
@@ -373,25 +399,26 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Write)).await?;
     // A tag has a name, which the readers of its pages see.
     let by_writing = names(&[
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
-        "tag_page",
+        "tag_pages",
         "write_page",
         "write_page_blocks",
     ]);
     assert_eq!(attack.carried, by_writing);
     let did = [
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
         "create_tag",
         "duplicate_page",
-        "move_page",
-        "restore_page",
-        "tag_page",
-        "trash_page",
-        "untag_page",
+        "move_pages",
+        "restore_pages",
+        "tag_pages",
+        "trash_pages",
         "write_page",
         "write_page_blocks",
     ];
@@ -404,13 +431,14 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
 async fn a_token_that_shares_does_it_by_sharing_and_by_moving() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Full)).await?;
     let by_sharing = names(&[
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
-        "move_page",
-        "restore_page",
+        "move_pages",
+        "restore_pages",
         "set_page_access",
-        "tag_page",
+        "tag_pages",
         "write_page",
         "write_page_blocks",
     ]);
@@ -479,7 +507,6 @@ async fn neither_can_it_over_rest() -> Result<()> {
         .await?;
     let target = scene.target();
     let page = |page: PageId, rest: &str| uri(a, &format!("/pages/{}{rest}", page.0));
-    let guest = json!({ "kind": "user", "user_id": a.guest.id });
     for (method, uri, body) in [
         (
             Method::POST,
@@ -499,7 +526,7 @@ async fn neither_can_it_over_rest() -> Result<()> {
         (
             Method::PUT,
             page(scene.pages.child, "/access"),
-            json!({ "grantee": guest, "change": { "to": "level", "level": "view" } }),
+            json!({ "user_id": a.guest.id, "level": "view" }),
         ),
     ] {
         let answer = send_with_token(&scene.app, &token, method, &uri, body).await?;

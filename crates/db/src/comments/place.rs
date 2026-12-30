@@ -26,7 +26,8 @@ use uuid::Uuid;
 use zettel_api::{AccessLevel, CommentBody, PageId, Thread, ThreadId, WorkspaceId};
 use zettel_collab::{BodyId, LogSeq, ThreadMark};
 
-use super::read::{Said, not_there, people_of, there, this_thread, thread_of, unplaced_thread};
+use super::read::{Said, names_of, not_there, there, this_thread, thread_of, unplaced_thread};
+use super::rows::named;
 use super::told::{Written, tell_people};
 use super::under_way::{Confirmed, UnderWay};
 use super::write::{add, room_for_thread, to_store, vanished};
@@ -115,7 +116,7 @@ impl Db {
         let said = Said::BothEndsUnplaced;
         let found = thread_of(tx.conn(), &reader, (page, thread), said).await?;
         let found = found.ok_or_else(vanished)?;
-        let names = people_of(tx.conn(), &reader, std::slice::from_ref(&found)).await?;
+        let names = names_of(&mut tx, &reader, &named(std::slice::from_ref(&found))).await?;
         let made = found.thread(&names)?;
         live.belongs_to(&tx)?;
         announce_changed(&mut tx, [(page, live.list().effective())]);

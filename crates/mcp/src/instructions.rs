@@ -20,9 +20,9 @@ pub(crate) fn instructions(tools: &Tools, caller: &Caller) -> String {
         }
     };
     let begin = if tools.find("search_pages").is_some() {
-        "`search_pages` or `list_page_tree`"
+        "`search_pages` or `get_page_tree`"
     } else {
-        "`list_page_tree`"
+        "`get_page_tree`"
     };
     let changes = match caller.scope {
         TokenScope::Read => "",

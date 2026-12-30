@@ -5,6 +5,8 @@ use std::borrow::Cow;
 use sqlx::postgres::{PgDatabaseError, PgSeverity};
 use zettel_api::ApiErrorCode;
 
+use crate::Named;
+
 /// A failed database operation. The underlying errors are opaque causes for
 /// the log; no variant's message contains text from Postgres.
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +35,9 @@ pub enum DbError {
     /// rights do not allow it.
     #[error("{}", .0.message)]
     Refused(Refusal),
+    /// The same about some of the things that the request names, and it says which.
+    #[error("{}", .named.says(*.refusal))]
+    RefusedNamed { refusal: Refusal, named: Named },
     /// Any other failure: a query error, a row that violates an invariant, or
     /// a violated constraint that [`Constraint`] does not list.
     #[error("database operation failed")]
@@ -278,7 +283,8 @@ impl DbError {
             Self::Unavailable(_)
             | Self::OutcomeUnknown(_)
             | Self::Constraint { .. }
-            | Self::Refused(_) => None,
+            | Self::Refused(_)
+            | Self::RefusedNamed { .. } => None,
         }
     }
 
@@ -305,6 +311,7 @@ impl DbError {
             Self::OutcomeUnknown(_)
             | Self::Constraint { .. }
             | Self::Refused(_)
+            | Self::RefusedNamed { .. }
             | Self::Internal(_) => None,
         }
     }

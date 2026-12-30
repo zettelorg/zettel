@@ -63,7 +63,11 @@ impl Steps {
     }
 
     /// Mostly somebody who may do it.
-    fn caller<'a>(&mut self, all: &'a [Caller], may: impl Fn(&Caller) -> bool) -> &'a Caller {
+    pub(super) fn caller<'a>(
+        &mut self,
+        all: &'a [Caller],
+        may: impl Fn(&Caller) -> bool,
+    ) -> &'a Caller {
         let able: Vec<_> = all.iter().filter(|caller| may(caller)).collect();
         if !self.chance.one_in(4)
             && let Some(caller) = self.chance.of(&able)
@@ -74,7 +78,11 @@ impl Steps {
     }
 
     /// Mostly one of this workspace.
-    fn page<'a>(&mut self, truth: &'a Truth, fits: impl Fn(&Page) -> bool) -> Option<&'a Page> {
+    pub(super) fn page<'a>(
+        &mut self,
+        truth: &'a Truth,
+        fits: impl Fn(&Page) -> bool,
+    ) -> Option<&'a Page> {
         let here = |page: &&Page| page.workspace == self.workspace && fits(page);
         let here: Vec<_> = truth.pages.iter().filter(here).collect();
         if self.chance.one_in(15) {
@@ -93,7 +101,7 @@ impl Steps {
     }
 
     /// Mostly one that `caller` knows of.
-    fn tag<'a>(&mut self, truth: &'a Truth, caller: &Caller) -> Option<&'a Tag> {
+    pub(super) fn tag<'a>(&mut self, truth: &'a Truth, caller: &Caller) -> Option<&'a Tag> {
         let known = |tag: &&Tag| !truth.hides(self.workspace, caller, tag.id);
         let known: Vec<_> = truth.tags.iter().filter(known).collect();
         if self.chance.one_in(3) || known.is_empty() {
@@ -139,11 +147,11 @@ impl Steps {
         let at = format!("/tags/{}", self.tag(truth, caller)?.id);
         let step = match what {
             8 => {
-                let body = json!({ "edit": "rename", "name": self.name("TAG") });
+                let body = json!({ "name": self.name("TAG") });
                 self.step("rename a tag", Method::PATCH, &at, body, Gain::Nobody)
             }
             9 => {
-                let body = json!({ "edit": "set_color", "color": color });
+                let body = json!({ "color": color });
                 self.step("colour a tag", Method::PATCH, &at, body, Gain::Nobody)
             }
             _ => {
@@ -221,7 +229,7 @@ impl Steps {
     }
 
     /// Where a page could go: what a body says about it, and the page or the space that it would be in then.
-    fn place(&mut self, truth: &Truth) -> Option<(Value, Uuid)> {
+    pub(super) fn place(&mut self, truth: &Truth) -> Option<(Value, Uuid)> {
         let position = self.chance.word(&["first", "last", "last", "last"]);
         match self.chance.below(6) {
             0 | 1 => {
@@ -243,7 +251,7 @@ impl Steps {
         }
     }
 
-    fn consent(&mut self) -> (&'static str, Gain) {
+    pub(super) fn consent(&mut self) -> (&'static str, Gain) {
         if self.chance.one_in(3) {
             ("ask", Gain::Nobody)
         } else {
@@ -356,18 +364,16 @@ impl Steps {
             .iter()
             .filter(|it| it.0 == self.workspace)
             .collect();
-        let grantee = match (self.chance.below(5), self.chance.of(&groups)) {
-            (0, _) => json!({ "kind": "everyone" }),
-            (1, Some(group)) => json!({ "kind": "group", "group_id": group.1 }),
-            _ => json!({ "kind": "user", "user_id": self.chance.of(callers)?.user }),
-        };
-        let change = if self.chance.one_in(3) {
-            json!({ "change": "remove" })
+        let level = if self.chance.one_in(3) {
+            "none"
         } else {
-            let level = self.chance.word(&["view", "comment", "edit", "full"]);
-            json!({ "change": "set", "level": level })
+            self.chance.word(&["view", "comment", "edit", "full"])
         };
-        Some(json!({ "grantee": grantee, "change": change }))
+        Some(match (self.chance.below(5), self.chance.of(&groups)) {
+            (0, _) => json!({ "everyone": true, "level": level }),
+            (1, Some(group)) => json!({ "group_id": group.1, "level": level }),
+            _ => json!({ "user_id": self.chance.of(callers)?.user, "level": level }),
+        })
     }
 
     /// Who a page or a space is shared with.
@@ -553,7 +559,7 @@ impl Steps {
 }
 
 /// What somebody may do with a page or a space.
-fn level_at(truth: &Truth, caller: &Caller, id: Uuid) -> i16 {
+pub(super) fn level_at(truth: &Truth, caller: &Caller, id: Uuid) -> i16 {
     let page = truth.page(id).map(|page| truth.on_page(caller, page));
     let space = truth.spaces.iter().find(|space| space.id == id);
     let space = space.map(|space| truth.on_space(caller, space));

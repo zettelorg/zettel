@@ -139,8 +139,12 @@ impl Reading<'_> {
         let refused = answer.status.is_client_error();
         let is_fine = answer.is_stub || !answer.status.is_server_error();
         ensure!(is_fine, "{answer:?}");
-        // What a refusal says is the same for everybody.
-        let known = if refused {
+        // What a refusal says is the same for everybody, but for a tag that is called by a name that none has: that one
+        // lists tags which the caller can see.
+        let calls_a_tag = answer
+            .error()
+            .is_ok_and(|it| it.field.as_deref() == Some("tags"));
+        let known = if refused && !calls_a_tag {
             Known::default()
         } else {
             // A search repeats the words that it was asked for.
@@ -331,33 +335,32 @@ impl Reading<'_> {
 
     /// For everything there is, by its name and by its id.
     fn searches(&self) -> Vec<(Option<Uuid>, Value)> {
-        let search = |text: &str, filters: Value| json!({ "text": text, "typing": "in_progress", "filters": filters, "sort": "best" });
+        let search = |text: &str, field: &str, named: Value| json!({ "text": text, "typing": "in_progress", field: named, "sort": "best" });
         let truth = self.truth;
         let words = ["", "SECRET", "secret", "SECRE", "SECRTE"].into_iter();
         let titles = truth.pages.iter().map(|page| page.title.as_str());
         let mut searches: Vec<_> = words
             .chain(titles)
-            .map(|text| (None, search(text, json!([]))))
+            .map(|text| (None, search(text, "tags", json!([]))))
             .collect();
         let people = truth.accounts.iter();
-        searches.extend(people.map(|user| {
-            let filter = json!([{ "filter": "created_by", "user_id": user }]);
-            (None, search("", filter))
-        }));
-        let mut about = |id: Uuid, kind: &str, field: &str| {
-            let filter = json!([{ "filter": kind, field: id }]);
-            searches.push((Some(id), search("", filter)));
+        searches.extend(people.map(|user| (None, search("", "created_by_ids", json!([user])))));
+        // Also of a workspace that the caller is not in.
+        let tags = truth.tags.iter();
+        searches.extend(tags.map(|tag| (None, search("", "tags", json!([tag.name])))));
+        let mut about = |id: Uuid, field: &str| {
+            searches.push((Some(id), search("", field, json!([id]))));
         };
         for page in &truth.pages {
-            about(page.id, "below", "page_id");
+            about(page.id, "below_page_ids");
         }
         for space in &truth.spaces {
-            about(space.id, "space", "space_id");
+            about(space.id, "space_ids");
         }
         for tag in &truth.tags {
-            about(tag.id, "tag", "tag_id");
+            about(tag.id, "tag_ids");
         }
-        about(Uuid::now_v7(), "below", "page_id");
+        about(Uuid::now_v7(), "below_page_ids");
         searches
     }
 

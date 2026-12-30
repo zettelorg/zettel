@@ -34,8 +34,8 @@ fn restrict(rig: &Rig) -> Change {
 fn everybody_may(rig: &Rig, level: &str) -> Change {
     let rest = format!("/spaces/{}/access", rig.pages.team.id.0);
     let change = json!({
-        "grantee": { "kind": "everyone" },
-        "change": { "change": "set", "level": level },
+        "everyone": true,
+        "level": level,
     });
     (Method::PUT, rest, change)
 }

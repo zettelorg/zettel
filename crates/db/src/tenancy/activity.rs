@@ -18,7 +18,7 @@ use crate::access::{as_reader, readable_cte};
 use crate::audit::{PAGE_ROWS, without_the_extra_row};
 use crate::codec::decode;
 use crate::tree::{part, texts};
-use crate::write::{WorkspaceTx, waits_for_nothing};
+use crate::write::{Subject, WorkspaceTx, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// `token_activity.outcome` of a change that was made. All others are the code of an error.
@@ -45,7 +45,7 @@ pub(crate) async fn mark_done(
 
 /// What is new comes before what the request named: the line about a copy is about the copy.
 const STORE_DONE: &str = "UPDATE token_activity
-    SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
+    SET outcome = $3, subject_id = coalesce($4, subject_id), page_count = $5 WHERE workspace_id = $1 AND id = $2";
 
 /// Not where it says `$4` already, which is [`DONE`]. That a change was made is stored with it, and stays whatever the
 /// answer was, or whatever became of another try of the same call: they share a line, and what is written after an answer
@@ -89,6 +89,7 @@ struct ActivityRow {
     via: String,
     operation: String,
     subject_id: Option<Uuid>,
+    page_count: Option<i32>,
     old_space: Option<Uuid>,
     old_parent: Option<Uuid>,
     old_title: Option<String>,
@@ -119,6 +120,7 @@ impl TryFrom<ActivityRow> for TokenActivity {
             via: decode(row.via.as_str())?,
             operation: row.operation,
             subject: row.subject_id.map(|id| id.to_string()),
+            page_count: row.page_count.map(count).transpose()?,
             moved_from: below.or(on_top),
             was: PageWas::of(PageSwap {
                 title: swap((row.old_title, row.new_title), decode)?,
@@ -341,8 +343,8 @@ impl Db {
         let rows = as_reader::<ActivityRow>(
             concat!(
                 readable_cte!(),
-                "SELECT a.id, a.at, a.token_id, a.token_name, a.via, a.operation, a.subject_id, a.outcome,
-                        a.attempts,
+                "SELECT a.id, a.at, a.token_id, a.token_name, a.via, a.operation, a.subject_id, a.page_count,
+                        a.outcome, a.attempts,
                         (SELECT l.space_id FROM access_lists l
                           WHERE a.was_parent_id IS NULL AND l.workspace_id = $1
                             AND l.space_id = a.was_space_id AND l.page_id IS NULL
@@ -450,16 +452,25 @@ async fn store_outcome(
 }
 
 /// Writes down that a change was made, in the transaction that makes it: so the line says so exactly if it is
-/// true, also if the program has left meanwhile and nobody hears of it. `made` is the id of something new.
-pub(crate) async fn note_done(tx: &mut WorkspaceTx, made: Option<Uuid>) -> Result<(), DbError> {
+/// true, also if the program has left meanwhile and nobody hears of it. `about` is what is new, or what the address of the
+/// change does not say.
+pub(crate) async fn note_done(tx: &mut WorkspaceTx, about: Option<Subject>) -> Result<(), DbError> {
     let Some(line) = tx.scope().activity() else {
         return Ok(());
     };
+    let (one, pages) = match about {
+        None => (None, None),
+        Some(Subject::One(id)) => (Some(id), None),
+        Some(Subject::Pages(count)) => (None, Some(count)),
+    };
+    let pages = pages.map(i32::try_from).transpose();
+    let pages = pages.map_err(|error| DbError::Internal(error.into()))?;
     sqlx::query(STORE_DONE)
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(DONE)
-        .bind(made)
+        .bind(one)
+        .bind(pages)
         .execute(tx.conn())
         .await?;
     Ok(())

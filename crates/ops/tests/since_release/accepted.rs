@@ -15,6 +15,26 @@ pub(crate) const ACCEPTED: &[(&[&str], &str)] = &[
         "What to do with a text is said in plain fields, and `expected` can be left out.",
     ),
     (
+        &["SetGrant"],
+        "Who is meant is said in plain fields, also by name or by email address, and `level: none` takes access away.",
+    ),
+    (
+        &["SpaceEdit", "TagEdit"],
+        "Several changes go in one request, in plain fields.",
+    ),
+    (
+        &["SearchRequest.filters"],
+        "What a search is limited to is in plain fields beside its words.",
+    ),
+    (
+        &["NewThread.target"],
+        "The words that a thread is about are said with `start` and `end`.",
+    ),
+    (
+        &["Comment"],
+        "Whoever changes a comment gets it in `comment`, beside what it said before.",
+    ),
+    (
         &["TokenReach(kind=workspace).mcp"],
         "What a token may do over MCP is its scope alone, so there is nothing to say about it any more.",
     ),

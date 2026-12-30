@@ -2,9 +2,9 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, ChangePage, GrantChange, Grantee, MovePage,
-    NewPlace, NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestrictKeep, RestrictPage,
-    SetGrant, Space, TrashPages, TrashPart, WorkspaceEvent,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, ChangePage, GrantChange, GrantWish, Grantee,
+    MovePage, NewPlace, NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestrictKeep,
+    RestrictPage, SetAccess, SetGrant, Space, TrashPages, TrashPart, WorkspaceEvent,
 };
 use zettel_e2e::{CallError, Member, Stage, refused, typed};
 
@@ -128,7 +128,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
         keep: RestrictKeep::OnlyMe,
     };
     let restrict = owner.call("restrict_page", &[&soup]).body(&restrict);
-    restrict.done().await?;
+    restrict.get::<zettel_api::AccessChanged>().await?;
     let heard: [&[_]; 3] = [&[], &[AccessChanged], &[AccessChanged]];
     let rest: &[&str] = &["Z cookbook"];
     family.expect("restricted", heard, [all, rest, &[]]).await?;
@@ -143,7 +143,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     }
 
     let open = owner.call("inherit_page_access", &[&soup]);
-    open.done().await?;
+    open.get::<zettel_api::AccessChanged>().await?;
     // For the member they are pages like any other in the space now.
     let heard: [&[_]; 3] = [&shared, &shared[..1], &[]];
     family
@@ -180,7 +180,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     let both = TrashPages {
         page_ids: vec![broth, soup],
     };
-    let both = owner.call("trash_several_pages", &[]).body(&both);
+    let both = owner.call("trash_pages", &[]).body(&both);
     both.done().await?;
     let heard = [&gone[..], &gone[..], &gone[..]];
     family.expect("trashed", heard, [rest, rest, &[]]).await?;
@@ -195,13 +195,13 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     }
 
     // The guest is taken off everything, so there is nothing left that would tell them anything.
-    let remove = SetGrant {
+    let remove = SetAccess::from(GrantWish::from(SetGrant {
         grantee: to_guest,
         change: GrantChange::Remove,
-    };
+    }));
     let notes = stage.pages.extended;
     let remove = owner.call("set_page_access", &[&notes]).body(&remove);
-    remove.done().await?;
+    remove.get::<zettel_api::LevelSet>().await?;
     assert_eq!(guest.tree().await?, []);
     let shared = [changed(&[notes]), AccessChanged];
     let gone = [removed(&[notes]), AccessChanged];

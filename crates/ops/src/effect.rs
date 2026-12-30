@@ -105,6 +105,16 @@ impl TokenNeed {
     }
 }
 
+words! {
+    /// What a route says of itself as a tool: `x-mcp`. Everything else follows from the route.
+    pub(crate) Wish {
+        /// It belongs in the short list.
+        Core = "core",
+        /// The tool of another route does this too. The route stays for the app and for programs.
+        Off = "off",
+    }
+}
+
 /// How an AI client reaches a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exposure {
@@ -115,25 +125,8 @@ pub enum Exposure {
     Off(Reason),
 }
 
-/// What a route says of itself as a tool: `x-mcp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Wish {
-    Core,
-    Off,
-}
-
-impl Wish {
-    pub(crate) fn read(word: &str) -> Option<Self> {
-        match word {
-            "core" => Some(Self::Core),
-            "off" => Some(Self::Off),
-            _ => None,
-        }
-    }
-}
-
 /// Why a route is no tool. Every reason but [`Reason::InAnother`] follows from the route itself, and that one is held
-/// by `zettel-tools`: it has the tool that asks such a route.
+/// by a test of `zettel-tools`: it has the list of the routes and of the tools that stand for them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
     /// Its handler is not written (`x-not-built`): nobody is offered what answers `internal`.
@@ -148,7 +141,8 @@ pub enum Reason {
     Bytes,
     /// Its answer goes on for as long as somebody listens. A tool answers once.
     Events,
-    /// `x-mcp: "off"`: the tool of another route asks this one as well, so that a model has one for both.
+    /// `x-mcp: "off"`: the tool of another route does what this one does, so that a model has one for both. It asks this
+    /// one as well, or the other route can do the same and more.
     InAnother,
 }
 

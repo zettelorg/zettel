@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{Page, PageId, PublicLinkEnding, TokenScope, TreePage, WorkspacePublicLinks};
+use zettel_api::{
+    Page, PageId, PageNode, PublicLinkEnding, TokenScope, TreePage, WorkspacePublicLinks,
+};
 
 use super::{Stage, links, page};
 use crate::mcp::{Assistant, Told};
@@ -78,23 +80,29 @@ async fn a_program_and_an_ai_client_are_told_that_a_page_is_public_like_their_pe
     }
 
     // The same in the list of all pages: the marks of the person, neither more nor fewer.
-    let marked = |tree: TreePage| -> BTreeSet<PageId> {
-        let marked = tree.pages.into_iter().filter(|page| page.is_public);
+    let marked = |pages: Vec<PageNode>| -> BTreeSet<PageId> {
+        let marked = pages.into_iter().filter(|page| page.is_public);
         marked.map(|page| page.id).collect()
     };
     let at = uri(a, "/tree");
     let person = send(&stage.app, &a.member, Method::GET, &at, Value::Null).await?;
-    let person = marked(person.json()?);
+    let all = person.json::<TreePage>()?.pages;
+    let ids: Vec<PageId> = all.iter().map(|page| page.id).collect();
+    let person = marked(all);
     assert!(person.contains(&public.open) && person.contains(&pages.restricted));
     let call = stage.app.call(Method::GET, &at);
     let program = call
         .header(header::AUTHORIZATION, format!("Bearer {member}"))
         .send()
         .await?;
-    assert_eq!(marked(program.json()?), person);
+    assert_eq!(marked(program.json::<TreePage>()?.pages), person);
     let tool = Assistant::new(&stage.app, member.as_str());
-    let tool = tool.call("list_page_tree", json!({})).await?.done()?;
-    assert_eq!(marked(serde_json::from_value(tool)?), person);
+    let mut told = tool
+        .call("list_pages", json!({ "ids": ids }))
+        .await?
+        .done()?;
+    let told = serde_json::from_value(told["items"].take())?;
+    assert_eq!(marked(told), person);
     stage.db.close().await
 }
 

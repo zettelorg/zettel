@@ -13,7 +13,7 @@ use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::codec::decode;
 use crate::files::{Incoming, NewFile, Purpose, Stored, put_on_pages};
 use crate::steps::{in_time, statement};
-use crate::tags::tag_new_pages;
+use crate::tags::put_tags;
 use crate::tree::{ImportedPlace, Landed, insert_imported};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError};
@@ -278,7 +278,7 @@ impl Db {
         let tags = pages
             .iter()
             .flat_map(|page| page.tags.iter().map(|tag| (page.text.page, *tag)));
-        tag_new_pages(&mut tx, &tags.collect::<Vec<_>>()).await?;
+        put_tags(&mut tx, &tags.collect::<Vec<_>>()).await?;
         mark_made(&mut tx, job, &pages, &landed).await?;
         tx.commit().await?;
         Ok(Progress::Stored)

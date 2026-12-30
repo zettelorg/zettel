@@ -291,6 +291,7 @@ async fn an_index_that_cannot_be_written_is_replaced() -> Result<()> {
             title: PageTitle::try_from("Marigold".to_owned())?,
             icon: None,
             markdown: None,
+            tags: Vec::new(),
         };
         stage.db().create_page(&owner, &new).await?;
         let found = vec!["Marigold".to_owned()];

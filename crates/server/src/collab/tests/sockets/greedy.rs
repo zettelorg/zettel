@@ -437,8 +437,8 @@ async fn nobody_changes_access_all_the_time() -> Result<()> {
         for number in 0.. {
             let level = ["view", "edit"][number % 2];
             let body = json!({
-                "grantee": { "kind": "user", "user_id": a.guest.id },
-                "change": { "change": "set", "level": level },
+                "user_id": a.guest.id,
+                "level": level,
             });
             if let Err(error) = rig.send(&a.owner, Method::PUT, &path, body).await {
                 assert!(error.to_string().contains("429"), "{error}");

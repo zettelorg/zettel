@@ -74,8 +74,8 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
     let change = json!({ "page_id": page, "title": edit["title"] });
     assistant.call("change_page", change).await?.done()?;
     assistant.call("list_spaces", json!({})).await?.done()?;
-    let elsewhere = json!({ "page_id": page, "space_id": closed });
-    let told = assistant.call("move_page", elsewhere).await?;
+    let elsewhere = json!({ "page_ids": [page], "space_id": closed });
+    let told = assistant.call("move_pages", elsewhere).await?;
     assert_eq!(told.code(), "not_found");
     let over = |method: Method, path: &str, body: Value| {
         let (app, token, uri) = (&scene.app, &token, uri(a, path));
@@ -115,7 +115,8 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
         [
             (mcp, "create_page", made.as_str(), done),
             (mcp, "change_page", page, done),
-            (mcp, "move_page", page, refused(ApiErrorCode::NotFound)),
+            // The address names no page, and nobody has looked further.
+            (mcp, "move_pages", None, refused(ApiErrorCode::NotFound)),
             (rest, "create_page", by_rest.as_str(), done),
             (rest, "change_page", page, done),
             (rest, "move_page", page, refused(ApiErrorCode::NotFound)),
@@ -155,10 +156,10 @@ async fn a_move_to_other_readers_takes_a_token_that_shares_and_is_listed() -> Re
     let scene = Scene::new().await?;
     let (a, owner) = (&scene.world.a, &scene.world.a.owner);
     let child = scene.pages.child;
-    let to_the_guest = json!({ "page_id": child, "parent_page_id": scene.pages.extended });
+    let to_the_guest = json!({ "page_ids": [child], "parent_page_id": scene.pages.extended });
     let writes = a.api_token(&scene.db, owner, TokenScope::Write).await?;
     let writes = Assistant::new(&scene.app, writes);
-    let told = writes.call("move_page", to_the_guest.clone()).await?;
+    let told = writes.call("move_pages", to_the_guest.clone()).await?;
     let Told::Refused(refused) = &told else {
         anyhow::bail!("it is moved: {told:?}");
     };
@@ -168,8 +169,8 @@ async fn a_move_to_other_readers_takes_a_token_that_shares_and_is_listed() -> Re
 
     let shares = a.api_token(&scene.db, owner, TokenScope::Full).await?;
     let shares = Assistant::new(&scene.app, shares);
-    let moved = shares.call("move_page", to_the_guest).await?.done()?;
-    let gained = moved["readers"]["gained"].as_array();
+    let moved = shares.call("move_pages", to_the_guest).await?.done()?;
+    let gained = moved["readers"][0]["change"]["gained"]["people"].as_array();
     assert!(gained.is_some_and(|it| !it.is_empty()), "{moved}");
 
     let lines = scene.settled(owner).await?;
@@ -179,8 +180,8 @@ async fn a_move_to_other_readers_takes_a_token_that_shares_and_is_listed() -> Re
         .map(|it| (it.operation.as_str(), it.outcome))
         .collect();
     let expected = [
-        ("move_page", self::refused(ApiErrorCode::Forbidden)),
-        ("move_page", ActivityOutcome::Done),
+        ("move_pages", self::refused(ApiErrorCode::Forbidden)),
+        ("move_pages", ActivityOutcome::Done),
     ];
     assert_eq!(lines, expected);
     scene.db.close().await
@@ -342,9 +343,9 @@ async fn what_cannot_be_written_down_does_not_happen() -> Result<()> {
     let full =
         "ALTER TABLE token_activity ADD CONSTRAINT full_disk CHECK (operation = '') NOT VALID";
     scene.db.run(full, &[]).await?;
-    let page = json!({ "page_id": scene.pages.child });
+    let page = json!({ "page_ids": [scene.pages.child] });
     let told = Assistant::new(&scene.app, &token)
-        .call("trash_page", page)
+        .call("trash_pages", page)
         .await?;
     assert_eq!(told.code(), "internal");
     let uri = uri(a, &format!("/pages/{}/trash", scene.pages.child.0));
@@ -366,7 +367,7 @@ const AT_REST: &str = "SELECT 'yes' WHERE NOT EXISTS (
                          SELECT 1 FROM pg_stat_activity
                           WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle')";
 
-/// Calls `trash_page` while every change in a workspace has to wait, leaves once it is waiting, and comes back
+/// Calls `trash_pages` while every change in a workspace has to wait, leaves once it is waiting, and comes back
 /// when whatever it has left behind in the database is over.
 async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Result<()> {
     let hold = "DO $$ BEGIN PERFORM 1 FROM workspaces FOR UPDATE; PERFORM wait_at_door(); END $$";
@@ -378,7 +379,7 @@ async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Re
     let leaves = async {
         scene.db.until_at_door(1).await?;
         tokio::select! {
-            told = assistant.call("trash_page", page) => anyhow::bail!("it did not wait: {told:?}"),
+            told = assistant.call("trash_pages", page) => anyhow::bail!("it did not wait: {told:?}"),
             waiting = scene.db.until_waiting(1) => waiting?,
         }
         // Dropped by now, as when a client closes its connection.
@@ -401,7 +402,7 @@ async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
     let (a, member) = (&scene.world.a, &scene.world.a.member);
     let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
     let assistant = Assistant::new(&scene.app, &token);
-    let page = json!({ "page_id": scene.pages.child });
+    let page = json!({ "page_ids": [scene.pages.child] });
     leave_half_way(&scene, &assistant, page).await?;
     let [line] = scene
         .activity(member)
@@ -411,7 +412,7 @@ async fn an_outcome_that_nobody_saw_stays_open() -> Result<()> {
         .context("not one line")?;
     assert_eq!(
         (line.operation.as_str(), line.outcome),
-        ("trash_page", ActivityOutcome::Unknown)
+        ("trash_pages", ActivityOutcome::Unknown)
     );
     scene.db.close().await
 }
@@ -425,14 +426,14 @@ async fn a_move_says_where_the_page_was_unless_that_is_hidden() -> Result<()> {
     let assistant = Assistant::new(&scene.app, &token);
     let (root, child, extended) = (scene.pages.root, scene.pages.child, scene.pages.extended);
     let team = scene.pages.team.id;
-    let below = |page: zettel_api::PageId| json!({ "page_id": child, "parent_page_id": page });
-    let to_the_top = json!({ "page_id": child, "space_id": team });
-    assistant.call("move_page", to_the_top).await?.done()?;
-    assistant.call("move_page", below(root)).await?.done()?;
-    let refused = assistant.call("move_page", below(child)).await?;
+    let below = |page: zettel_api::PageId| json!({ "page_ids": [child], "parent_page_id": page });
+    let to_the_top = json!({ "page_ids": [child], "space_id": team });
+    assistant.call("move_pages", to_the_top).await?.done()?;
+    assistant.call("move_pages", below(root)).await?.done()?;
+    let refused = assistant.call("move_pages", below(child)).await?;
     assert_eq!(refused.code(), "conflict");
-    let trash = json!({ "page_id": extended });
-    assistant.call("trash_page", trash).await?.done()?;
+    let trash = json!({ "page_ids": [extended] });
+    assistant.call("trash_pages", trash).await?.done()?;
 
     let from = async || {
         let entries = scene.settled(member).await?;
@@ -460,6 +461,54 @@ async fn a_move_says_where_the_page_was_unless_that_is_hidden() -> Result<()> {
     assert_eq!(from().await?, [None, None, was_on_top, None]);
     scene.db.run("DELETE FROM access_grants", &[]).await?;
     assert_eq!(from().await?, [None; 4]);
+    scene.db.close().await
+}
+
+/// The address of a change of several pages names none of them. If it is only one, the line is about that all the same, and
+/// says how many there were otherwise.
+#[tokio::test]
+async fn a_line_about_several_pages_names_the_page_if_it_is_one() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, member) = (&scene.world.a, &scene.world.a.member);
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
+    let assistant = Assistant::new(&scene.app, &token);
+    let (root, child, extended) = (scene.pages.root, scene.pages.child, scene.pages.extended);
+    let top = scene.pages.team.id;
+    for (tool, arguments) in [
+        (
+            "move_pages",
+            json!({ "page_ids": [child], "space_id": top }),
+        ),
+        (
+            "move_pages",
+            json!({ "page_ids": [child, extended], "space_id": top }),
+        ),
+        (
+            "tag_pages",
+            json!({ "page_ids": [child], "add": ["Garden"] }),
+        ),
+        ("trash_pages", json!({ "page_ids": [child, child] })),
+        ("restore_pages", json!({ "page_ids": [child] })),
+    ] {
+        assistant.call(tool, arguments).await?.done()?;
+    }
+    let lines = scene.settled(member).await?;
+    let lines: Vec<_> = (lines.iter().rev())
+        .map(|it| {
+            let about = (it.subject.clone(), it.page_count);
+            (it.operation.as_str(), about, it.moved_from)
+        })
+        .collect();
+    let one = (Some(child.0.to_string()), None);
+    let was = Some(ParentRef::Page { page_id: root });
+    let expected = [
+        ("move_pages", one.clone(), was),
+        ("move_pages", (None, Some(2)), None),
+        ("tag_pages", one.clone(), None),
+        ("trash_pages", one.clone(), None),
+        ("restore_pages", one, None),
+    ];
+    assert_eq!(lines, expected);
     scene.db.close().await
 }
 

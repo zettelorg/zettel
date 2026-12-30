@@ -29,20 +29,19 @@ async fn a_space_is_made_shared_and_deleted() -> Result<()> {
             .json()
     };
     assert_eq!(list(&app).await?, []);
-    let who = json!({ "kind": "user", "user_id": member.id });
-    let set = json!({ "grantee": who, "change": { "change": "set", "level": "view" } });
+    let set = json!({ "user_id": member.id, "level": "view" });
     let shared = send(&app, admin, Method::PUT, &access, set).await?;
-    assert_eq!(shared.status, StatusCode::NO_CONTENT);
+    assert_eq!(shared.status, StatusCode::OK);
     assert_eq!(list(&app).await?.len(), 1);
     let sharing = send(&app, member, Method::GET, &access, Value::Null).await?;
     assert_eq!(sharing.json::<SpaceSharing>()?.entries.len(), 2);
 
-    let remove = json!({ "grantee": who, "change": { "change": "remove" } });
+    let remove = json!({ "user_id": member.id, "level": "none" });
     send(&app, admin, Method::PUT, &access, remove).await?;
     assert_eq!(list(&app).await?, []);
     let hidden = send(&app, member, Method::GET, &access, Value::Null).await?;
     assert_eq!(hidden.refused_as()?, (404, ApiErrorCode::NotFound));
-    let last = json!({ "grantee": { "kind": "user", "user_id": admin.id }, "change": { "change": "remove" } });
+    let last = json!({ "user_id": admin.id, "level": "none" });
     let last = send(&app, admin, Method::PUT, &access, last).await?;
     assert_eq!(last.refused_as()?, (409, ApiErrorCode::LastFullAccess));
     let deleted = send(&app, admin, Method::DELETE, &one, Value::Null).await?;
@@ -57,8 +56,13 @@ async fn a_bad_name_or_icon_of_a_space_is_named() -> Result<()> {
     let pages = PageWorld::create(&db, &world.a).await?;
     let one = uri(&world.a, &format!("/spaces/{}", pages.team.id.0));
     for (field, edit) in [
-        ("name", json!({ "edit": "rename", "name": " " })),
-        ("icon", json!({ "edit": "set_icon", "icon": "x" })),
+        ("name", json!({ "name": " " })),
+        ("icon", json!({ "name": "Home", "icon": "x" })),
+        ("name", json!({})),
+        (
+            "position",
+            json!({ "position": "first", "before_space_id": pages.empty.id }),
+        ),
     ] {
         let refused = send(&app, &world.a.owner, Method::PATCH, &one, edit).await?;
         assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
@@ -87,25 +91,24 @@ async fn a_bad_name_or_icon_of_a_space_is_named() -> Result<()> {
 async fn a_hidden_space_cannot_be_told_from_none() -> Result<()> {
     let (db, world, app) = world().await?;
     let pages = PageWorld::create(&db, &world.a).await?;
-    let order = |to: &str, space_id: String| json!({ "edit": "reorder", "order": { "to": to, "space_id": space_id } });
     let nowhere = zettel_api::SpaceId::generate().0.to_string();
     let hidden = pages.closed.id.0.to_string();
     let team = uri(&world.a, &format!("/spaces/{}", pages.team.id.0));
-    let mut bodies = Vec::new();
-    for id in [&hidden, &nowhere] {
-        for to in ["before", "after"] {
-            let body = order(to, id.clone());
+    for side in ["before_space_id", "after_space_id"] {
+        let mut bodies = Vec::new();
+        for id in [&hidden, &nowhere] {
+            let body = json!({ side: id });
             let refused = send(&app, &world.a.owner, Method::PATCH, &team, body).await?;
             assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+            assert_eq!(refused.error()?.field.as_deref(), Some(side));
             bodies.push(refused.body);
         }
+        assert_eq!(bodies[0], bodies[1]);
     }
-    bodies.dedup();
-    assert_eq!(bodies.len(), 1, "{bodies:?}");
     for (method, rest, body) in [
         (Method::GET, "/access", Value::Null),
         (Method::DELETE, "", Value::Null),
-        (Method::PATCH, "", json!({ "edit": "clear_icon" })),
+        (Method::PATCH, "", json!({ "icon": "" })),
     ] {
         let mut answers = Vec::new();
         for id in [&hidden, &nowhere] {

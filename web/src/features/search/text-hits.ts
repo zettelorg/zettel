@@ -4,12 +4,12 @@ import { ApiError } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
 import { request } from "@/api/request";
+import { sayFilters, type SearchFilter } from "@/api/search";
 import type {
   IndexState,
   PageId,
   ReadAs,
   SearchCursor,
-  SearchFilter,
   SearchHit,
   SearchRequest,
   SearchSort,
@@ -58,7 +58,7 @@ function asRequest({ text, filters }: TextQuestion, after: SearchCursor | null):
     text: Array.from(text).slice(0, limits.search_text_chars).join(""),
     // The last word may be the beginning of one: somebody is typing.
     typing: "in_progress",
-    filters: filters.slice(0, limits.search_filters),
+    ...sayFilters(filters),
     sort: sortFor(text),
     ...(after !== null && { after }),
   };

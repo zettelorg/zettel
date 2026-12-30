@@ -1,6 +1,8 @@
 //! Finding a page for somebody, with what they may do with it. [`PageAccess`] is for reading; to change
 //! something, see `locked.rs`.
 
+use std::collections::BTreeMap;
+
 use anyhow::anyhow;
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, PgExecutor, Row as _};
@@ -8,7 +10,7 @@ use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, ApiErrorCode, PageId, ParentRef, Placement, SpaceId};
 
 use crate::access::{PageList, as_reader, lists_around, readable_cte};
-use crate::codec::decode;
+use crate::codec::{decode, uuids};
 use crate::scope::is_let_in;
 use crate::{Db, DbError, NamedChange, Refusal, Scope};
 
@@ -31,10 +33,11 @@ impl Refusal {
         Self::new(ApiErrorCode::Conflict, "this page is not in the trash");
 }
 
-/// The page `$5` as its reader finds it, if they do: what follows [`readable_cte`].
-macro_rules! found_page {
-    () => {
-        "SELECT p.space_id, p.parent_id, p.access_list_id, own.id AS own_list, own.inherits_from,
+/// The pages `$which` as their reader finds them, if they do: what follows [`readable_cte`].
+macro_rules! found_pages {
+    ($which:literal) => {
+        concat!(
+            "SELECT p.id, p.space_id, p.parent_id, p.access_list_id, own.id AS own_list, own.inherits_from,
                 p.trash_root_id, r.level, space_list.id IS NOT NULL AS space_is_readable,
                 above_list.id IS NOT NULL AS parent_is_readable
            FROM pages p JOIN readable r ON r.id = p.access_list_id
@@ -44,19 +47,27 @@ macro_rules! found_page {
            LEFT JOIN readable space_list ON space_list.id = dl.id
            LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
            LEFT JOIN readable above_list ON above_list.id = above.access_list_id
-          WHERE p.workspace_id = $1 AND p.id = $5"
+          WHERE p.workspace_id = $1 AND p.id = ",
+            $which
+        )
     };
 }
 
-/// A page as its reader finds it, if they do.
-const PAGE: &str = concat!(readable_cte!(among lists_around!("$5")), found_page!());
+/// The page `$5` as its reader finds it, if they do.
+const PAGE: &str = concat!(readable_cte!(among lists_around!("$5")), found_pages!("$5"));
+
+/// Each of the pages `$5` as its reader finds it, if they do.
+const PAGES: &str = concat!(
+    readable_cte!(among lists_around!("ANY($5)")),
+    found_pages!("ANY($5)")
+);
 
 /// The same, and with it whether what the reader came in with is good still, and their role now. It has one
 /// row whatever there is: the page is in it if they can read it. `$6` and `$7` are what they came in with.
 const PAGE_AGAIN: &str = concat!(
     readable_cte!(among lists_around!("$5")),
     ", found AS (",
-    found_page!(),
+    found_pages!("$5"),
     ") SELECT ",
     is_let_in!("$6", "$7"),
     " AS is_let_in, (SELECT role FROM me) AS role, found.*
@@ -85,6 +96,7 @@ impl FromRow<'_, PgRow> for AgainRow {
 
 #[derive(FromRow)]
 pub(super) struct PageRow {
+    id: Uuid,
     pub(super) space_id: Uuid,
     pub(super) parent_id: Option<Uuid>,
     access_list_id: Uuid,
@@ -162,7 +174,27 @@ pub(super) async fn locate(
     need: AccessLevel,
 ) -> Result<(PageRow, AccessLevel), DbError> {
     let found = as_reader::<PageRow>(PAGE, scope).bind(page.0);
-    let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_PAGE)?;
+    judged(scope, found.fetch_optional(conn).await?, need)
+}
+
+/// The rows of several pages, for [`judged`]. Those that the caller cannot see are not among them.
+pub(super) async fn locate_all(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    pages: &[PageId],
+) -> Result<BTreeMap<PageId, PageRow>, DbError> {
+    let found = as_reader::<PageRow>(PAGES, scope).bind(uuids(pages));
+    let rows = found.fetch_all(conn).await?.into_iter();
+    Ok(rows.map(|row| (PageId(row.id), row)).collect())
+}
+
+/// What `scope` found of a page, and their level on it, if that is `need` or more.
+pub(super) fn judged(
+    scope: &Scope,
+    found: Option<PageRow>,
+    need: AccessLevel,
+) -> Result<(PageRow, AccessLevel), DbError> {
+    let row = found.ok_or(Refusal::NO_PAGE)?;
     let level = at_least(scope, need, row.level)?;
     Ok((row, level))
 }

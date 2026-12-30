@@ -49,11 +49,11 @@ const hits = (node: unknown, from: number) =>
 /** Whether a search asks for the first part of its answer. */
 const isFirst = (sent: unknown) => typeof sent === "object" && sent !== null && !("after" in sent);
 
-/** Whether a search was sent with filters. */
+/** Whether a search was sent with a tag to narrow it. */
 function isFiltered(sent: unknown): boolean {
-  const filters: unknown =
-    typeof sent === "object" && sent !== null && "filters" in sent ? sent.filters : [];
-  return Array.isArray(filters) && filters.length > 0;
+  const tags: unknown =
+    typeof sent === "object" && sent !== null && "tag_ids" in sent ? sent.tag_ids : [];
+  return Array.isArray(tags) && tags.length > 0;
 }
 
 /** The first part of an answer of forty pages, or the second, which comes when the test lets it. */

@@ -381,6 +381,7 @@ async fn whose(
             DbError::OutcomeUnknown(_)
             | DbError::Constraint { .. }
             | DbError::Refused(_)
+            | DbError::RefusedNamed { .. }
             | DbError::Internal(_),
         ) => Whose::Nobodys,
     })

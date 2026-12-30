@@ -38,7 +38,7 @@ pub(crate) fn is_listed(tool: &Tool, shown: Shown) -> bool {
 }
 
 /// Usual enough to be in every list, but few conversations need them, and what they take is long.
-const USUAL_IN_SHORT: [&str; 2] = ["change_page", "move_page"];
+const USUAL_IN_SHORT: [&str; 2] = ["change_page", "move_pages"];
 
 /// Whether a list has everything about a tool. Those are for searching, reading, writing and making pages.
 fn is_whole(tool: &Tool) -> bool {

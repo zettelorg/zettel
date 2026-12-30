@@ -75,7 +75,6 @@ describe("the comments about a page", () => {
     );
     expect(screen.queryByText(/Sending…/)).not.toBeInTheDocument();
     expect(api.calls(`POST ${P}/threads`)[0]?.body).toEqual({
-      target: { on: "page" },
       text: [plain("Shall we meet?")],
     });
     // The field is closed, and the line that opens it has the focus again.

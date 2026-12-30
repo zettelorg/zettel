@@ -9,6 +9,7 @@ use zettel_ops::{Catalog, Effect, Exposure, Operation, OperationId, TokenNeed};
 
 use crate::api::Api;
 use crate::check::check;
+use crate::comments;
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::Failure;
 use crate::file;
@@ -43,6 +44,7 @@ pub struct Tool {
     input: Input,
     /// The field of its answer that has a list.
     list: Option<String>,
+    shows_comments: bool,
 }
 
 impl Tools {
@@ -106,6 +108,7 @@ impl Tool {
             route: route.clone(),
             needs,
             list: excerpt::list_in(route),
+            shows_comments: comments::are_in(route, catalog.schemas()),
             input,
         };
         tool.text = tool.described();
@@ -149,6 +152,12 @@ impl Tool {
     #[must_use]
     pub fn is_core(&self) -> bool {
         self.route.tool == Exposure::Core
+    }
+
+    /// Whether its answer can have comments in it, which a model gets as Markdown alone.
+    #[cfg(test)]
+    pub(crate) fn shows_comments(&self) -> bool {
+        self.shows_comments
     }
 
     /// Whether a token for one space may call it.
@@ -218,6 +227,10 @@ impl Tool {
         let answer = match self.route.id.as_str() {
             hits::SEARCH => answer.map(hits::shorten),
             _ => answer.map(page::with_path_in_words),
+        };
+        let answer = match self.shows_comments {
+            true => answer.map(comments::as_markdown),
+            false => answer,
         };
         match &self.list {
             Some(list) => excerpt::cut(answer?, list, from.as_ref()),

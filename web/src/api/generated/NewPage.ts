@@ -4,6 +4,7 @@ import type { ListEnd } from "./ListEnd";
 import type { PageId } from "./PageId";
 import type { PageTitle } from "./PageTitle";
 import type { SpaceId } from "./SpaceId";
+import type { TagName } from "./TagName";
 
 /**
  * A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with
@@ -34,4 +35,8 @@ position?: ListEnd, icon?: Icon,
  * The text of the page, as Markdown. Left out, the page is empty. Do not repeat the title in it: a first heading that
  * says the same is left out.
  */
-markdown?: string, };
+markdown?: string, 
+/**
+ * The names of tags to put on it. A tag that is not there yet is made.
+ */
+tags?: Array<TagName>, };

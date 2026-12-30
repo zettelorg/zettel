@@ -54,7 +54,7 @@ impl Desk {
 
     /// It had something to say about this, and now nobody answers it any more.
     pub(crate) async fn is_out(&self, why: &str) -> Result<()> {
-        let told = self.call("list_page_tree", json!({})).await?;
+        let told = self.call("get_page_tree", json!({})).await?;
         let Told::Nothing(said) = &told else {
             anyhow::bail!("it still gets {told:?}");
         };

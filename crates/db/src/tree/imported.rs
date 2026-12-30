@@ -99,7 +99,7 @@ pub(crate) async fn insert_import_root(
     let id = PageId::generate();
     let draft = Draft {
         id,
-        position: &position_in(tx, &place, PageOrder::Last, None).await?,
+        position: &position_in(tx, &place, PageOrder::Last).await?,
         title,
         icon: None,
     };

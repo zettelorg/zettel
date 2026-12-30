@@ -52,7 +52,7 @@ describe("what the server finds in the text of pages", () => {
     expect(within(group).getAllByRole("option")).toHaveLength(1);
     expect(options().map((text) => text.slice(0, 12))).toEqual(["Packing list", "Minutes of M"]);
     expect(highlighted()).toContain("Packing list");
-    expect(asked.at(-1)).toMatchObject({ text: "pack", typing: "in_progress", filters: [] });
+    expect(asked.at(-1)).toMatchObject({ text: "pack", typing: "in_progress", tag_ids: [] });
   });
 
   it("shows where a page is, what was found in it, and why it is listed", async () => {
@@ -199,7 +199,7 @@ describe("the filters under the box", () => {
     await waitFor(() =>
       expect(asked.at(-1)).toMatchObject({
         text: "leave",
-        filters: [{ filter: "tag", tag_id: recipes.id }],
+        tag_ids: [recipes.id],
       }),
     );
     // Everything listed is the server's now, under one heading.
@@ -275,7 +275,7 @@ describe("the filters under the box", () => {
     ).toBeVisible();
     expect(box).toHaveValue("tag:nothing soup");
     await waitFor(() =>
-      expect(asked.at(-1)).toMatchObject({ text: "tag:nothing soup", filters: [] }),
+      expect(asked.at(-1)).toMatchObject({ text: "tag:nothing soup", tag_ids: [] }),
     );
   });
 
@@ -286,7 +286,7 @@ describe("the filters under the box", () => {
       more: {
         [SEARCH]: ({ body }) => {
           asked.push(body);
-          return found(body.filters.length > 0 ? [aHit(leave)] : [aHit(minutes)]);
+          return found(body.tag_ids.length > 0 ? [aHit(leave)] : [aHit(minutes)]);
         },
         [`GET ${W}/tags`]: () =>
           new Promise<(typeof recipes)[]>((resolve) => {
@@ -308,17 +308,17 @@ describe("the filters under the box", () => {
     arrive([recipes]);
     // The page that the search with the filter finds, and not the one that the words alone would.
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(leave)));
-    expect(asked.map(({ text, filters: sent }) => [text, sent.length])).toEqual([["zebra", 1]]);
+    expect(asked.map(({ text, tag_ids }) => [text, tag_ids.length])).toEqual([["zebra", 1]]);
   });
 
   it("can be dropped where nothing is found with them", async () => {
-    const { user, asked } = await searching(({ filters: sent }) =>
-      found(sent.length > 0 ? [] : [aHit(leave)]),
+    const { user, asked } = await searching(({ title_only }) =>
+      found(title_only ? [] : [aHit(leave)]),
     );
     await user.keyboard("title:leave");
     expect(await screen.findByText("Nothing found with these filters.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Search without filters" }));
-    await waitFor(() => expect(asked.at(-1)).toMatchObject({ filters: [] }));
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ title_only: false }));
     expect(within(await inText()).getByRole("option")).toHaveTextContent("Annual leave");
   });
 

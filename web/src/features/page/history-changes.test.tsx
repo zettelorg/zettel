@@ -16,7 +16,7 @@ describe("naming a version", () => {
       more: history([], {
         [`GET ${V}`]: () => ({ versions: [today(1, { name })], next: null }),
         [`PUT ${V}/{version_id}/name`]: ({ body }) => {
-          ({ name } = body);
+          name = body.name === "" ? null : body.name;
           return null;
         },
       }),
@@ -39,7 +39,7 @@ describe("naming a version", () => {
     expect(within(dialog).getByText(/can be\s+gone within the hour/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Remove name" }));
     await waitFor(() =>
-      expect(served.api.calls(`PUT ${V}/{version_id}/name`).at(-1)?.body).toEqual({ name: null }),
+      expect(served.api.calls(`PUT ${V}/{version_id}/name`).at(-1)?.body).toEqual({ name: "" }),
     );
     expect(await choice(dialog, /Ana/)).not.toHaveAccessibleName(/Before the move/);
   });

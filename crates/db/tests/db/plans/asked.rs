@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AiQuestion, ChangeKey, CommentBody, GrantChange, Grantee,
-    ImportId, InviteToken, NewAiConversation, NewPlace, NewSpace, NewThread, NotificationState,
+    AccessChangeConsent, AccessLevel, AiQuestion, ChangeKey, CommentBody, GrantChange, GrantWish,
+    Grantee, ImportId, InviteToken, NewAiConversation, NewPlace, NewSpace, NotificationState,
     PageDraft, PageEdit, PageMove, PageOrder, PageTitle, PublicLinkSecret, RestrictKeep, SetGrant,
-    SpaceName, StartImport, SubpageCopy, ThreadState, ThreadTarget, UnlinkedChoice,
+    Sharee, SpaceName, StartImport, SubpageCopy, TagName, ThreadState, UnlinkedChoice,
 };
 use zettel_db::assistant::{AskedTurn, GoOn};
 use zettel_db::search::PageFilters;
@@ -87,6 +87,13 @@ pub(super) async fn reads(
             db.confirm(scope, &PageFilters::default(), &found),
         )
         .await?;
+    // What a search names its tags by. Some of them see no tag that is called so, and one of these is nowhere.
+    for name in ["Label 1", "label 2", "Lab\u{e9}l 3", "Label"] {
+        let names = [TagName::try_from(name.to_owned())?];
+        round
+            .ask((who, "tags by name"), db.tags_called(scope, &names))
+            .await?;
+    }
     let filters = PageFilters {
         below: vec![popular],
         tags: vec![filled.label(1)?],
@@ -219,12 +226,13 @@ pub(super) async fn visits(round: &mut Round, filled: &Filled) -> Result<()> {
     Ok(())
 }
 
-fn new_page(place: NewPlace) -> Result<PageDraft> {
+pub(super) fn new_page(place: NewPlace) -> Result<PageDraft> {
     Ok(PageDraft {
         place,
         title: PageTitle::try_from("Soup".to_owned())?,
         icon: None,
         markdown: None,
+        tags: Vec::new(),
     })
 }
 
@@ -272,12 +280,8 @@ pub(super) async fn changes(
         .ask((who, "a title"), db.edit_page(scope, made, &title))
         .await?;
     let text = CommentBody::try_from(words("Yes."))?;
-    let thread = NewThread {
-        target: ThreadTarget::Page,
-        text: text.clone(),
-    };
     let thread = round
-        .ask((who, "a thread"), db.create_thread(scope, popular, &thread))
+        .ask((who, "a thread"), db.create_thread(scope, popular, &text))
         .await?;
     let thread = (popular, thread.context("they may comment")?.id);
     let said = round
@@ -288,6 +292,12 @@ pub(super) async fn changes(
         .ask(
             (who, "another comment"),
             db.change_comment(scope, (thread.0, thread.1, said), &text),
+        )
+        .await?;
+    round
+        .ask(
+            (who, "what a comment says"),
+            db.comment_body(scope, (thread.0, thread.1, said)),
         )
         .await?;
     round
@@ -361,10 +371,42 @@ pub(super) async fn shares(round: &mut Round, filled: &Filled, scope: &Scope) ->
             db.set_page_grant(scope, page, wish(member, AccessLevel::Full)),
         )
         .await?;
+    let called = |who| GrantWish {
+        who,
+        change: GrantChange::Set {
+            level: AccessLevel::Edit,
+        },
+    };
+    let email = Sharee::Email(filled.world.a.guest.email.clone().try_into()?);
+    round
+        .ask(
+            (who, "a line by an address"),
+            db.set_page_grant(scope, page, called(email)),
+        )
+        .await?;
+    let nobody = Sharee::Person("Nobody of this name".to_owned().try_into()?);
+    round
+        .ask(
+            (who, "a line by a name"),
+            db.set_page_grant(scope, page, called(nobody)),
+        )
+        .await?;
+    round
+        .ask(
+            (who, "a line of a space"),
+            db.set_space_grant(scope, filled.pages.team.id, wish(member, AccessLevel::Edit)),
+        )
+        .await?;
     round
         .ask(
             (who, "a restriction"),
             db.restrict_page(scope, filled.sheet(8)?, RestrictKeep::OnlyMe),
+        )
+        .await?;
+    round
+        .ask(
+            (who, "no restriction any more"),
+            db.inherit_page_access(scope, filled.sheet(8)?),
         )
         .await?;
     let caller = principal(&db, &filled.world.a.owner).await?;

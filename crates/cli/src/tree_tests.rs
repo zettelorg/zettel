@@ -131,17 +131,20 @@ fn only_what_cannot_be_taken_back_asks_first() {
     }
 }
 
-/// These two, and no route that somebody adds without knowing of it.
+/// These, and no route that somebody adds without knowing of it.
 #[test]
 fn what_can_change_who_sees_a_page_asks_about_that() {
     let catalog = catalog();
     let asking = catalog.operations().iter();
     let asking = asking.filter(|it| asks(catalog.schemas(), it) == Asks::AboutReaders);
     let asking: Vec<_> = asking.map(|it| it.id.as_str()).collect();
-    assert_eq!(asking, ["move_page", "restore_page"]);
+    assert_eq!(
+        asking,
+        ["move_pages", "restore_pages", "move_page", "restore_page"]
+    );
     let mut tree = command(&catalog);
     let pages = tree.find_subcommand_mut("pages").unwrap();
-    for verb in ["move", "restore"] {
+    for verb in ["move", "move-several", "restore", "restore-several"] {
         let help = pages.find_subcommand_mut(verb).unwrap().render_long_help();
         let help = help.to_string();
         assert!(help.contains("Left out, you are asked"), "{help}");

@@ -16,6 +16,7 @@ import {
   nodes,
   openSwitcher,
   SEARCH,
+  searchFor,
   selected,
 } from "./support/search.ts";
 
@@ -236,16 +237,12 @@ test.describe("against the server's own search", () => {
    * Waits until a search finds something. The server reads a page a moment after it was changed, and
    * an open list keeps what it was told for a while.
    */
-  async function searchable(
-    page: Page,
-    text: string,
-    filters: { filter: "tag"; tag_id: string }[] = [],
-  ) {
+  async function searchable(page: Page, text: string, tag_ids: string[] = []) {
     const workspace_id = await workspaceId(page, "family");
     const found = async () => {
       const { body } = await call(page, `POST ${W}/search`, {
         path: { workspace_id },
-        body: { text, typing: "complete", filters, sort: "best" },
+        body: searchFor(text, tag_ids),
       });
       return JSON.stringify(body).includes('"hits":[{');
     };
@@ -353,7 +350,7 @@ test.describe("against the server's own search", () => {
 
     const results = group(page, "Results").getByRole("option");
     const chosen = group(page, "Filters").getByRole("button", { name: /^Remove filter/ });
-    await searchable(page, "plum", [{ filter: "tag", tag_id: read(tag, "id") }]);
+    await searchable(page, "plum", [read(tag, "id")]);
     await openSwitcher(page);
     await page.keyboard.type("tag:recipes ");
     await expect(results).toHaveText([/^Orchard/]);

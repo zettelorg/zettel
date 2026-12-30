@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::effect::{Effect, Exposure, Level, Reason, TokenNeed, Wish};
-use crate::operation::{Answer, Body, Method, Named, Operation, Parameter, Place};
+use crate::operation::{Answer, Body, Method, Named, Operation, Parameter, Place, Shape};
 use crate::problem::{Broken, Problem};
 use crate::schema::{SchemaRef, Schemas};
 
@@ -56,8 +56,9 @@ const VERBS: [&str; 44] = [
 ];
 
 /// Whoever sends one of these decides who can see or do what.
-const SHARING: [&str; 5] = [
+const SHARING: [&str; 6] = [
     "AccessLevel",
+    "GivenLevel",
     "Grantee",
     "GuestLevel",
     "InviteRole",
@@ -179,12 +180,25 @@ fn deletes(operation: &Operation) -> Option<Broken> {
     (deletes && operation.effect != Effect::Destroy).then_some(Broken::Deletes)
 }
 
+/// The answers to a change of who can open something: of a whole list, and of one line in it. What they say is read
+/// before the change is stored, and is left out for whoever has taken away their own access.
+const ACCESS_CHANGED: [&str; 2] = ["AccessChanged", "LevelSet"];
+
 /// Whoever takes away their own access gets no answer about the page any more, though the change was
-/// made. So these routes say only that it was.
+/// made. So these routes answer with one of [`ACCESS_CHANGED`], which can say only that it was.
 fn answers_after_share(operation: &Operation) -> Option<Broken> {
     let mut parts = operation.path.as_str().split('/');
     let changes = operation.effect != Effect::Read && parts.any(|part| part == "access");
-    (changes && operation.answer != Answer::Nothing).then_some(Broken::AnswersAfterShare)
+    let is_kept = match &operation.answer {
+        Answer::Nothing => true,
+        Answer::Json(Shape::One(schema)) => ACCESS_CHANGED.contains(&schema.name()),
+        Answer::Json(_)
+        | Answer::Events(_)
+        | Answer::Bytes(_)
+        | Answer::Socket
+        | Answer::Redirect => false,
+    };
+    (changes && !is_kept).then_some(Broken::AnswersAfterShare)
 }
 
 /// A token that only reads changes nothing. Whoever has full access shares and deletes for good, which a

@@ -86,6 +86,35 @@ fn a_position_never_outgrows_its_column() {
     assert!(matches!(found, Err(PositionError::TooLong(_))), "{found:?}");
 }
 
+/// At the ends they are as short as if they came one by one, and between two they stay short, which one after the other
+/// would not.
+#[test]
+fn several_positions_are_in_order_between_the_same_two() {
+    for (before, after, longest) in [
+        (None, None, 3),
+        (Some("a0"), None, 3),
+        (None, Some("a0"), 3),
+        (Some("a0"), Some("a1"), 4),
+        (Some("a0"), Some("a01"), 6),
+        (Some("a0"), Some("b00"), 4),
+        (Some("a0V"), Some("a3"), 5),
+    ] {
+        let (low, high) = (before.map(at), after.map(at));
+        for count in [0, 1, 2, 7, 100] {
+            let found = several_between(low.as_ref(), high.as_ref(), count).unwrap();
+            assert_eq!(found.len(), count);
+            let all: Vec<_> = low.iter().chain(&found).chain(&high).collect();
+            assert!(all.is_sorted_by(|a, b| a < b), "{all:?}");
+            let is_short = |it: &Position| it.as_str().len() <= longest;
+            assert!(found.iter().all(is_short), "{found:?}");
+        }
+        let one = several_between(low.as_ref(), high.as_ref(), 1).unwrap();
+        assert_eq!(one, [between(low.as_ref(), high.as_ref()).unwrap()]);
+    }
+    let refused = several_between(Some(&at("a1")), Some(&at("a0")), 2);
+    assert_eq!(refused, Err(PositionError::NotOrdered));
+}
+
 #[test]
 fn a_sequence_is_what_appending_gives() {
     let mut appended = Vec::new();

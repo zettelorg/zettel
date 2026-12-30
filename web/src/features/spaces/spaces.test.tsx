@@ -171,7 +171,6 @@ describe("a new space", () => {
     await waitFor(() => expect(api.calls(`POST ${W}/spaces`)).toHaveLength(1));
     expect(api.calls(`POST ${W}/spaces`)[0]?.body).toEqual({
       name: "Recipes",
-      icon: null,
       everyone: "edit",
     });
   });
@@ -212,7 +211,7 @@ describe("changing a space", () => {
     expect(await row("Studio")).toBeInTheDocument();
     expect(api.calls(`PATCH ${S}`)[0]).toMatchObject({
       path: { workspace_id, space_id: designSpace.id },
-      body: { edit: "rename", name: "Studio" },
+      body: { name: "Studio" },
     });
   });
 
@@ -227,7 +226,7 @@ describe("changing a space", () => {
     await user.type(within(form).getByLabelText("Icon"), "🏠");
     await user.click(within(form).getByRole("button", { name: "Save icon" }));
     await waitFor(() => expect(api.calls(`PATCH ${S}`)).toHaveLength(1));
-    expect(api.calls(`PATCH ${S}`)[0]?.body).toEqual({ edit: "set_icon", icon: "🏠" });
+    expect(api.calls(`PATCH ${S}`)[0]?.body).toEqual({ icon: "🏠" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await choose(user, "Design", "Change icon…");
@@ -236,7 +235,7 @@ describe("changing a space", () => {
     await user.clear(within(form).getByLabelText("Icon"));
     await user.click(within(form).getByRole("button", { name: "Save icon" }));
     await waitFor(() => expect(api.calls(`PATCH ${S}`)).toHaveLength(2));
-    expect(api.calls(`PATCH ${S}`)[1]?.body).toEqual({ edit: "clear_icon" });
+    expect(api.calls(`PATCH ${S}`)[1]?.body).toEqual({ icon: "" });
   });
 
   /** The spaces in the order of the table. */
@@ -260,7 +259,7 @@ describe("changing a space", () => {
     await waitFor(() => expect(names()).toEqual(["Design", "General", "Ops"]));
     expect(api.calls(`PATCH ${S}`)[0]).toMatchObject({
       path: { workspace_id, space_id: designSpace.id },
-      body: { edit: "reorder", order: { to: "before", space_id: general.id } },
+      body: { before_space_id: general.id },
     });
     answer.resolve();
   });
@@ -273,10 +272,7 @@ describe("changing a space", () => {
     renderApp(path);
     await choose(user, "General", "Move down");
     await waitFor(() => expect(api.calls(`PATCH ${S}`)).toHaveLength(1));
-    expect(api.calls(`PATCH ${S}`)[0]?.body).toEqual({
-      edit: "reorder",
-      order: { to: "after", space_id: designSpace.id },
-    });
+    expect(api.calls(`PATCH ${S}`)[0]?.body).toEqual({ after_space_id: designSpace.id });
   });
 
   it("puts a space back and says so when the server refuses the move", async () => {

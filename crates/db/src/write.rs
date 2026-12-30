@@ -87,6 +87,7 @@ pub(crate) use lasting::{Ready, waits_for_nothing};
 #[cfg(test)]
 pub(crate) use places::MOST_LEFT_BEHIND;
 pub(crate) use places::{Lane, Places};
+pub(crate) use told::Subject;
 use told::{Told, conclude};
 
 /// A write to accounts and sessions, outside any workspace.

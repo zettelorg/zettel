@@ -66,6 +66,21 @@ impl Reply {
         }
     }
 
+    /// The same with what `change` makes of each field, which it gets as a value: only for an answer that is small.
+    pub(crate) fn with_each(self, change: impl Fn(&mut Value)) -> Self {
+        let fields = self.fields.into_iter().map(|(name, json)| {
+            let changed = serde_json::from_slice::<Value>(&json).map(|mut value| {
+                change(&mut value);
+                Bytes::from(value.to_string())
+            });
+            // A field that cannot be read stays as it is.
+            (name, changed.unwrap_or(json))
+        });
+        Self {
+            fields: fields.collect(),
+        }
+    }
+
     pub(crate) fn remove(&mut self, name: &str) {
         self.fields.remove(name);
     }

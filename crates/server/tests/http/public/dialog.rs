@@ -252,8 +252,7 @@ async fn taking_a_link_over_leaves_what_was_decided_about_it_meanwhile() -> Resu
 
     // The member has full access to the page too, and has the dialog open: its row says "with the pages below".
     let access = uri(a, &format!("/pages/{}/access", root.0));
-    let full = json!({ "grantee": { "kind": "user", "user_id": a.member.id.0 },
-                       "change": { "change": "set", "level": "full" } });
+    let full = json!({ "user_id": a.member.id.0, "level": "full" });
     let granted = send(app, &a.owner, Method::PUT, &access, full).await?;
     assert!(granted.status.is_success(), "{granted:?}");
     let listed = send(app, &a.member, Method::GET, &all, Value::Null).await?;

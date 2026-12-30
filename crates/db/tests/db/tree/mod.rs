@@ -18,6 +18,8 @@ mod random;
 mod read;
 mod rows;
 mod search_version;
+mod several;
+mod several_elsewhere;
 mod steps;
 pub(crate) mod support;
 mod titles;

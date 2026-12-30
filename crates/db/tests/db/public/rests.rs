@@ -184,7 +184,9 @@ impl Stage {
                 db.restrict_page(owner, sheets, RestrictKeep::OnlyMe)
                     .await?;
             }
-            "shared like what is above" => db.inherit_page_access(owner, beds).await?,
+            "shared like what is above" => {
+                db.inherit_page_access(owner, beds).await?;
+            }
             "out of the group" => {
                 db.remove_group_member(owner, group, user_id).await?;
             }

@@ -30,7 +30,9 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
     }
     let title = book.next_title();
     let only = |page| json!({ "page_id": book.id(page) });
-    let on_page = |page, tag| json!({ "page_id": book.id(page), "tag_id": book.tag_id(tag) });
+    let these = |page| json!({ "page_ids": [book.id(page)] });
+    let on_page =
+        |page, how: &str, tag| json!({ "page_ids": [book.id(page)], how: [book.tag_name(tag)] });
     Some(match change {
         Change::Write { below } => (
             "create_page",
@@ -41,10 +43,10 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
             json!({ "page_id": book.id(page), "title": title }),
         ),
         Change::Move { page, below } => (
-            "move_page",
+            "move_pages",
             placed(
                 place(below),
-                json!({ "page_id": book.id(page), "position": "first" }),
+                json!({ "page_ids": [book.id(page)], "position": "first" }),
             ),
         ),
         Change::Restrict(page) => (
@@ -52,8 +54,8 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
             json!({ "page_id": book.id(page), "keep": "only_me" }),
         ),
         Change::Inherit(page) => ("inherit_page_access", only(page)),
-        Change::Trash(page) => ("trash_page", only(page)),
-        Change::Restore(page) => ("restore_page", only(page)),
+        Change::Trash(page) => ("trash_pages", these(page)),
+        Change::Restore(page) => ("restore_pages", these(page)),
         Change::Delete(page) => ("delete_page", only(page)),
         Change::Duplicate(page) => (
             "duplicate_page",
@@ -63,13 +65,15 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         Change::Tag(TagChange::Make) => ("create_tag", json!({ "name": title, "color": "blue" })),
         Change::Tag(TagChange::Rename(tag)) => (
             "change_tag",
-            json!({ "tag_id": book.tag_id(tag), "body": { "edit": "rename", "name": title } }),
+            json!({ "tag_id": book.tag_id(tag), "name": title }),
         ),
         Change::Tag(TagChange::Delete(tag)) => {
             ("delete_tag", json!({ "tag_id": book.tag_id(tag) }))
         }
-        Change::Tag(TagChange::Put { page, tag }) => ("tag_page", on_page(page, tag)),
-        Change::Tag(TagChange::TakeOff { page, tag }) => ("untag_page", on_page(page, tag)),
+        Change::Tag(TagChange::Put { page, tag }) => ("tag_pages", on_page(page, "add", tag)),
+        Change::Tag(TagChange::TakeOff { page, tag }) => {
+            ("tag_pages", on_page(page, "remove", tag))
+        }
         Change::Text(page) => {
             let line = line_of(&title);
             (

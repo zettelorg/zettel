@@ -4,6 +4,7 @@ import type { PageNode } from "./PageNode";
 import type { PageState } from "./PageState";
 import type { PathStep } from "./PathStep";
 import type { Person } from "./Person";
+import type { TagName } from "./TagName";
 import type { Timestamp } from "./Timestamp";
 
 /**
@@ -21,4 +22,8 @@ url: string,
 /**
  * What the `markdown` said and a page cannot hold. Only there if the page was made with some.
  */
-lost?: Array<MarkdownLoss>, };
+lost?: Array<MarkdownLoss>, 
+/**
+ * The names of its tags. Only there if the page was made with some.
+ */
+tags?: Array<TagName>, };

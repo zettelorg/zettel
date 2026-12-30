@@ -95,3 +95,16 @@ export async function holdAnswer(page: Page, hits: () => unknown[]): Promise<() 
   });
   return release;
 }
+
+/** A search for some words, as the app sends one that nobody has narrowed by anything but tags. */
+export const searchFor = (text: string, tag_ids: string[] = []) => ({
+  text,
+  typing: "complete" as const,
+  below_page_ids: [],
+  space_ids: [],
+  tag_ids,
+  tags: [],
+  created_by_ids: [],
+  title_only: false,
+  sort: "best" as const,
+});

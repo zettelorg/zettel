@@ -9,7 +9,7 @@ use crate::{Authority, Channel, DbError, Refusal, SecretHash};
 
 fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
     match result {
-        Err(DbError::Refused(refusal)) => Some(refusal),
+        Err(DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. }) => Some(refusal),
         Ok(_)
         | Err(
             DbError::Constraint { .. }

@@ -183,6 +183,11 @@ impl Book {
         self.tags[&tag].id.unwrap()
     }
 
+    /// What a tag is called that a [`Change`] names.
+    pub(super) fn tag_name(&self, tag: Key) -> &str {
+        &self.tags[&tag].name
+    }
+
     /// The title of whatever is written or renamed next.
     pub(super) fn next_title(&self) -> String {
         format!("{}-{}", self.name, self.next)

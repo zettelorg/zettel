@@ -45,7 +45,7 @@ async fn a_tag_is_made_changed_and_deleted() -> Result<()> {
         [WorkspaceSignal::TagsChanged(Vec::new())]
     );
     let color = BlockColor::Rose;
-    let edit = TagEdit::SetColor { color };
+    let edit = TagEdit::Recolor { color };
     let edited = db.edit_tag(member, soup.id, &edit);
     assert_eq!(edited.await?, Tag { color, ..renamed });
     assert_eq!(
@@ -171,7 +171,7 @@ async fn search_reads_nothing_again_for_a_new_name() -> Result<()> {
     let mut known = BTreeSet::new();
     touched(&stage, &mut known).await?;
     let color = BlockColor::Violet;
-    for edit in [rename("Other")?, TagEdit::SetColor { color }] {
+    for edit in [rename("Other")?, TagEdit::Recolor { color }] {
         db.edit_tag(&stage.member, tags.internal, &edit).await?;
     }
     assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());

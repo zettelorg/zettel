@@ -6,11 +6,16 @@
 //!
 //! The switch of the server makes no difference here: links that rest while it is off open the page once it is on again.
 
+use std::collections::BTreeSet;
+
+use uuid::Uuid;
 use zettel_api::{AccessLevel, ApiErrorCode, PageId, PublicReach};
 
 use super::shown::shows_page_cte;
+use crate::codec::uuids;
+use crate::one_of_several::all_or_none;
 use crate::write::WorkspaceTx;
-use crate::{DbError, Refusal};
+use crate::{DbError, Named, Refusal};
 
 impl Refusal {
     /// For a page that anybody could read after this, by the public link of a page above it.
@@ -34,24 +39,48 @@ pub(crate) enum Publicity {
     NotPublic,
 }
 
+/// The same about several pages, asked at once.
+#[derive(Debug, Default)]
+#[must_use = "`agree_to_publish_all` needs it after the change"]
+pub(crate) struct Publicities(BTreeSet<PageId>);
+
+impl Publicities {
+    /// For pages that no link can show, because they are in the trash.
+    pub(crate) fn none() -> Self {
+        Self::default()
+    }
+
+    fn of(&self, page: PageId) -> Publicity {
+        if self.0.contains(&page) {
+            Publicity::Public
+        } else {
+            Publicity::NotPublic
+        }
+    }
+}
+
 impl WorkspaceTx {
     /// Whether a public link shows this page together with what is below it now. One for the page alone does not count:
     /// the pages below it would become public.
     pub(crate) async fn publicity(&mut self, page: PageId) -> Result<Publicity, DbError> {
-        let is_public: bool = sqlx::query_scalar(concat!(
-            "WITH RECURSIVE ",
-            shows_page_cte!("$2"),
-            " SELECT EXISTS (SELECT 1 FROM public WHERE has_below)"
+        Ok(self.publicities(&[page]).await?.of(page))
+    }
+
+    /// The same for several pages.
+    pub(crate) async fn publicities(&mut self, pages: &[PageId]) -> Result<Publicities, DbError> {
+        // Most workspaces have no link, and then no page is asked about.
+        let public: Vec<Uuid> = sqlx::query_scalar(concat!(
+            "SELECT asked.id FROM unnest($2::uuid[]) AS asked (id)
+              WHERE CASE WHEN (SELECT EXISTS (SELECT 1 FROM public_links WHERE workspace_id = $1))
+                         THEN (WITH RECURSIVE ",
+            shows_page_cte!("asked.id"),
+            " SELECT EXISTS (SELECT 1 FROM public WHERE has_below)) ELSE FALSE END"
         ))
         .bind(self.scope().workspace_id().0)
-        .bind(page.0)
-        .fetch_one(self.conn())
+        .bind(uuids(pages))
+        .fetch_all(self.conn())
         .await?;
-        Ok(if is_public {
-            Publicity::Public
-        } else {
-            Publicity::NotPublic
-        })
+        Ok(Publicities(public.into_iter().map(PageId).collect()))
     }
 
     /// Refuses what was done to `page` if a public link shows it now and did not `before`, unless somebody with full
@@ -65,19 +94,40 @@ impl WorkspaceTx {
         before: Publicity,
         level: AccessLevel,
     ) -> Result<(), DbError> {
-        let now = self.publicity(page).await?;
-        if now != before {
-            self.tell_marks(&[(page, PublicReach::PageAndBelow)])
-                .await?;
-        }
-        if before == Publicity::Public || now == Publicity::NotPublic {
-            Ok(())
-        } else if level < AccessLevel::Full {
-            Err(Refusal::PUBLIC_TAKES_FULL.into())
-        } else if self.scope().agrees_to_publish() {
-            Ok(())
-        } else {
-            Err(Refusal::WOULD_BE_PUBLIC.into())
-        }
+        let before = Publicities(match before {
+            Publicity::Public => BTreeSet::from([page]),
+            Publicity::NotPublic => BTreeSet::new(),
+        });
+        let agreed = self.agree_to_publish_all(&before, &[(page, level)]).await;
+        agreed.map_err(DbError::about_the_only_one)
+    }
+
+    /// The same for several pages, each with what the caller may do with it. The refusal says which of them it is about.
+    pub(crate) async fn agree_to_publish_all(
+        &mut self,
+        before: &Publicities,
+        pages: &[(PageId, AccessLevel)],
+    ) -> Result<(), DbError> {
+        let ids: Vec<PageId> = pages.iter().map(|(page, _)| *page).collect();
+        let now = self.publicities(&ids).await?;
+        let is_new = |page: &PageId| before.of(*page) != now.of(*page);
+        let marks: Vec<_> = (ids.into_iter().filter(is_new))
+            .map(|page| (page, PublicReach::PageAndBelow))
+            .collect();
+        self.tell_marks(&marks).await?;
+        let agrees = self.scope().agrees_to_publish();
+        let each = pages.iter().map(|(page, level)| (*page, (*page, *level)));
+        all_or_none(each, Named::Pages, |(page, level)| {
+            if before.of(page) == Publicity::Public || now.of(page) == Publicity::NotPublic {
+                Ok(())
+            } else if level < AccessLevel::Full {
+                Err(Refusal::PUBLIC_TAKES_FULL.into())
+            } else if agrees {
+                Ok(())
+            } else {
+                Err(Refusal::WOULD_BE_PUBLIC.into())
+            }
+        })?;
+        Ok(())
     }
 }

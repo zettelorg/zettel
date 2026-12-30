@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    IndexProgress, IndexState, PageId, SearchIndexInfo, SearchRequest, SearchResponse, SearchSort,
-    TokenScope, Typing,
+    AccessChanged, IndexProgress, IndexState, PageId, SearchIndexInfo, SearchRequest,
+    SearchResponse, TokenScope, Typing,
 };
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, typed, until};
 use zettel_test_support::page_client::Address;
@@ -24,10 +24,7 @@ async fn search(who: &Member, text: &str) -> Result<SearchResponse> {
     let request = SearchRequest {
         text: typed(text)?,
         typing: Typing::InProgress,
-        filters: Vec::new(),
-        sort: SearchSort::Best,
-        after: None,
-        limit: None,
+        ..SearchRequest::default()
     };
     Ok(who.call("search_pages", &[]).body(&request).get().await?)
 }
@@ -94,7 +91,8 @@ async fn what_somebody_types_is_found_by_others_until_it_is_taken_away() -> Resu
 
     assert_eq!(finds(&guest, "quince").await?, []);
     let restrict = owner.call("restrict_page", &[&page]);
-    restrict.body(&json!({ "keep": "only_me" })).done().await?;
+    let only_me = json!({ "keep": "only_me" });
+    restrict.body(&only_me).get::<AccessChanged>().await?;
     let after = search(&admin, "quince").await?;
     assert_eq!(
         (after.hits.len(), after.next, after.read_as.len()),

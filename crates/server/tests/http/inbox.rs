@@ -34,7 +34,7 @@ async fn mention(
     for person in people {
         text.push(json!({ "type": "mention", "id": null, "user_id": person.id.0 }));
     }
-    let new = json!({ "target": { "on": "page" }, "text": text });
+    let new = json!({ "text": text });
     let threads = uri(workspace, &format!("/pages/{}/threads", page.0));
     let begun = send(app, by, Method::POST, &threads, new).await?;
     assert_eq!(begun.status, StatusCode::CREATED);

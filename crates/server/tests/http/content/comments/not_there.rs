@@ -13,7 +13,7 @@ use zettel_test_support::fixtures::Actor;
 use super::{END, START, Stage, about_all, between, line, marked};
 
 fn about_the_page() -> Value {
-    json!({ "target": { "on": "page" }, "text": line("About the page") })
+    json!({ "text": line("About the page") })
 }
 
 impl Stage {

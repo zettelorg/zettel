@@ -33,7 +33,7 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: no_query,
-            body: |_| json!({ "edit": "rename", "name": "Family" }),
+            body: |_| json!({ "name": "Family", "icon": "", "position": "last" }),
             caller: Caller::Owner,
             success: StatusCode::OK,
         },
@@ -72,9 +72,9 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: no_query,
-            body: |w| json!({ "grantee": { "kind": "user", "user_id": w.a.guest.id }, "change": { "change": "set", "level": "view" } }),
+            body: |w| json!({ "user_id": w.a.guest.id, "level": "view" }),
             caller: Caller::Owner,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/audience",
@@ -124,9 +124,9 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: no_query,
-            body: |w| json!({ "grantee": { "kind": "user", "user_id": w.a.guest.id }, "change": { "change": "set", "level": "view" } }),
+            body: |w| json!({ "user_id": w.a.guest.id, "level": "view" }),
             caller: Caller::Owner,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict",
@@ -139,7 +139,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |_| json!({ "keep": "only_me" }),
             caller: Caller::Owner,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit",
@@ -152,7 +152,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: |_| "?public=accept".to_owned(),
             body: no_body,
             caller: Caller::Owner,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites",
