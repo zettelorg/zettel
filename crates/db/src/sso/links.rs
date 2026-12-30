@@ -237,6 +237,7 @@ impl Db {
             Holder::Nobody if person.connect(tx.conn(), user, None).await? => {
                 join_all(tx.conn(), issuer, &row.subject).await?;
             }
+            Holder::Gone => return Err(Refusal::NOTHING_TO_CONFIRM.into()),
             Holder::Nobody | Holder::Unused(_) | Holder::Somebody => {
                 return Err(Refusal::CONNECTED_ALREADY.into());
             }
@@ -273,9 +274,11 @@ pub(super) async fn hold_on(
     if !connecting.still_holds(conn).await? {
         return Ok(SsoOutcome::Refused(SsoFailure::Expired));
     }
-    if person.holder(conn).await? == Holder::Somebody
-        || person.has_account(conn, connecting.user).await?
-    {
+    let holder = person.holder(conn).await?;
+    if holder == Holder::Gone {
+        return Ok(SsoOutcome::Refused(SsoFailure::AccountDisabled));
+    }
+    if holder == Holder::Somebody || person.has_account(conn, connecting.user).await? {
         return Ok(SsoOutcome::Refused(SsoFailure::AlreadyLinked));
     }
     sqlx::query(

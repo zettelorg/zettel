@@ -40,10 +40,16 @@ pub(super) enum Holder {
     /// An account that can give it up.
     Unused(UserId),
     Somebody,
+    /// Nobody may have it: the provider's list has the person as gone.
+    Gone,
 }
 
 impl ProviderPerson<'_> {
+    /// Whoever connects an account that exists asks this first, and acts on it.
     pub(super) async fn holder(&self, conn: &mut PgConnection) -> Result<Holder, DbError> {
+        if self.is_listed_as_gone(&mut *conn).await? {
+            return Ok(Holder::Gone);
+        }
         let row: Option<(Uuid, bool)> = sqlx::query_as(
             "SELECT u.id, i.made_by_list AND i.last_used_at IS NULL AND u.password_hash IS NULL
                       AND u.instance_role <> 'admin' AND u.disabled_at IS NULL

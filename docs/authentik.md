@@ -279,7 +279,8 @@ authentik can keep a list of its people and groups in Zettel, and send every cha
 
 - **People have their account before they first sign in,** with the workspaces and groups that your rules give, also without `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`. The account has no password:
   only authentik opens it.
-- **Whoever is deactivated is out with the same request,** in every session, with their password and their API tokens, also if Zettel cannot ask about them. Whoever leaves a group loses
+- **Whoever is on the list, has connected their account and is deactivated is out with the same request,** in every session, with their password and their API tokens, also if Zettel cannot
+  ask about them. An account that nobody has connected goes on: disable it under **Users**. Whoever leaves a group loses
   what it gave a moment later.
 - **Whoever may no longer open the application** is off the list with the next full synchronisation, and is suspended then. authentik makes one every four hours, and whenever
   you start one.
@@ -314,7 +315,8 @@ nobody. If the page says that the list fits nobody, the two names differ, and no
 
 **A large sweep waits for you.** If the list takes something from many people within an hour, the first of them lose it, and the page says who the others are. They keep what they have until
 you say there whether they have gone or it is a mistake. That is what a wrong filter in authentik looks like. Three people may be suspended in an hour, or a quarter of those who use an account by the
-list if that is more, and as many may lose something because they have left a group. The two are counted apart, and a group that no rule names does not count. What you see listed is what
+list if that is more, and as many may lose something because they have left a group. The two are counted apart, and a group does not count if no rule names it or another
+one gives them the same. What you see listed is what
 happens then, at most 200 people at a time. The answer is for all of them: if the page is wrong about some, put those right in authentik first.
 
 **What Zettel cannot know:**
@@ -322,7 +324,7 @@ happens then, at most 200 people at a time. The answer is for all of them: if th
 - **Whether somebody whom authentik sends no more has gone.** When authentik deletes somebody, it says so once. If Zettel is stopped at that moment, or a backup is put back afterwards,
   nobody says it again. The page lists everybody with an account whom authentik last sent more than a day before it last sent somebody, and since when. Nothing happens to them by itself. They
   may have gone, or authentik sends only what changes: that is so with some mappings of your own. Whoever has gone, disable under **Users**.
-- **Whether somebody has left a group before the list began,** or while they were off it. They keep what it gave until they sign in, until Zettel asks about them, or until you take it away.
+- **Whether somebody left a group before the list began,** or while they were off it. They keep what it gave until they sign in, until Zettel asks about them, or until you take it away.
 - **Why authentik takes somebody out of a group.** If it does not know a person here any more, because a deletion got lost, it takes them out of their groups with its next synchronisation. That
   counts as if they had left.
 
@@ -331,7 +333,7 @@ happens then, at most 200 people at a time. The answer is for all of them: if th
 - **What an admin of Zettel does by hand counts more than all of it.** An account that an admin disabled stays disabled. One that an admin enabled stays enabled, also if authentik deletes the
   person, until it has said once more that they are active, and then that they are not.
 - **Whoever has disconnected their account, or has used a reset link, gets no second one from the list.** The page lists them, and they connect it again as they did the first time.
-- **Somebody who is not active on the list stays out,** also if authentik lets them sign in, or answers that it knows them.
+- **Somebody who is not active on the list stays out,** also if authentik lets them sign in, or answers that it knows them. They cannot connect an account either.
 - **Somebody who is on no list is not gone.** Nothing happens to them because of it.
 - **For the groups, whatever authentik said last counts,** by the list, at a sign-in or in an answer. A group that authentik does not send at all takes nothing from anybody.
 

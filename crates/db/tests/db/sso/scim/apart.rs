@@ -180,3 +180,89 @@ async fn whoever_was_never_here_has_no_group_to_lose() -> Result<()> {
     assert!(server.stands().await?.is_empty());
     server.test.close().await
 }
+
+/// The rule for a group of a workspace is about another group of the provider now, and the places in it still say the one
+/// from before. If that other group is emptied, it takes the places of a few, and an admin decides about the rest.
+#[tokio::test]
+async fn a_place_is_kept_by_the_rule_of_now() -> Result<()> {
+    let mut server = Listed::new("everybody=a:member").await?;
+    server.friends_are(&["cooks"]).await?;
+    let people = everybody(&server).await?;
+    let all: Vec<_> = people.iter().collect();
+    server.group("everybody", &all).await?;
+    server.group("cooks", &all).await?;
+    let bakers = server.group("bakers", &all).await?;
+    server.follow().await?;
+    assert_eq!(server.friends().await?, 8);
+    server.friends_are(&["bakers"]).await?;
+    server
+        .members(&bakers, ScimMembers::Are(Vec::new()))
+        .await?;
+    server.follow().await?;
+    assert_eq!(server.access().await?.held_count, 5);
+    assert_eq!(server.friends().await?, 5);
+    server.test.close().await
+}
+
+/// The same workspace, role and group by two groups of the provider. Leaving one of them takes nothing, so it holds nobody
+/// and uses up nothing for whoever leaves the other one.
+#[tokio::test]
+async fn a_group_that_another_one_makes_up_for_takes_nothing() -> Result<()> {
+    let mut server =
+        Listed::new("cooks=a:member:follow bakers=a:admin:follow guests=b:guest:follow").await?;
+    server.friends_are(&["cooks", "bakers"]).await?;
+    let people = everybody(&server).await?;
+    let all: Vec<_> = people.iter().collect();
+    let cooks = server.group("cooks", &all).await?;
+    let bakers = server.group("bakers", &all).await?;
+    server.follow().await?;
+    server.members(&cooks, ScimMembers::Are(Vec::new())).await?;
+    server.follow().await?;
+    assert_eq!(server.access().await?.held_count, 0);
+    assert_eq!(
+        (server.stands().await?.len(), server.friends().await?),
+        (8, 8)
+    );
+    server
+        .members(&bakers, ScimMembers::Are(Vec::new()))
+        .await?;
+    server.follow().await?;
+    assert_eq!(server.access().await?.held_count, 5);
+    assert_eq!(
+        (server.stands().await?.len(), server.friends().await?),
+        (5, 5)
+    );
+
+    // The other way round it takes something: a member is less than an admin.
+    let server = Listed::new("cooks=a:member:follow bakers=a:admin:follow").await?;
+    let people = everybody(&server).await?;
+    let all: Vec<_> = people.iter().collect();
+    server.group("cooks", &all).await?;
+    let bakers = server.group("bakers", &all).await?;
+    server.follow().await?;
+    server
+        .members(&bakers, ScimMembers::Are(Vec::new()))
+        .await?;
+    assert_eq!(server.access().await?.held_count, 5);
+    server.test.close().await
+}
+
+/// Nobody has ever named the groups of these people, and their places say a group whose rule is gone. That they join another
+/// group is no word about these places.
+#[tokio::test]
+async fn whoever_was_never_named_keeps_the_place_by_the_rule_of_now() -> Result<()> {
+    let mut server = Listed::new("everybody=a:member").await?;
+    server.friends_are(&["cooks"]).await?;
+    let people = everybody(&server).await?;
+    let all: Vec<_> = people.iter().collect();
+    server.group("everybody", &all).await?;
+    server.group("cooks", &all).await?;
+    server.follow().await?;
+    server.friends_are(&["bakers"]).await?;
+    let never = "UPDATE identities SET provider_groups = NULL, follow_due_at = NULL";
+    server.test.run(never, &[]).await?;
+    server.group("others", &all).await?;
+    server.follow().await?;
+    assert_eq!(server.friends().await?, 8);
+    server.test.close().await
+}

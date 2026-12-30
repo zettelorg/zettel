@@ -34,10 +34,20 @@ function WithoutSecretKey({ provider }: { provider: ProviderName }) {
   );
 }
 
+/**
+ * Whether the provider sends a list of its people that fits accounts here. Whoever is on it and has connected their account
+ * is suspended by it at once, whether this server can ask about them or not.
+ */
+function useList(): boolean {
+  const access = useScim().data?.access ?? null;
+  return access !== null && access.known > 0;
+}
+
 const asks = (people: number) => (people === 1 ? "1 person" : `${people} people`);
 
 /** Whom nobody can ask about, which has two reasons: they have not signed in since, or nobody can. */
 function Others({ people, others, provider }: WithinMinutes & { provider: ProviderName }) {
+  const list = useList();
   if (others.length === 0) return null;
   return (
     <>
@@ -51,6 +61,8 @@ function Others({ people, others, provider }: WithinMinutes & { provider: Provid
       >
         They have to sign in through {provider} once. Until then their groups count as they were at
         their last sign-in, and deactivating them ends only the sessions that began at {provider}.
+        {list &&
+          ` That does not matter for whoever is on the list that ${provider} sends: with them it counts at once.`}
         {people === 0 && (
           <>
             {" "}
@@ -126,55 +138,35 @@ const stillRunning = {
     "It does not stop their API tokens, and an admin of this server can still sign in with a password and keeps the sessions that began with one.",
 } as const satisfies Record<PasswordSignIn, string>;
 
-/** For whom deactivating them at the provider ends nothing more than the sessions from there. */
-function NotEnough({ changes, provider }: { changes: WithinMinutes; provider: ProviderName }) {
-  const { others, trouble } = changes;
-  if (trouble !== null) {
-    return (
-      <Callout tone="warn" title={`Right now, deactivating them in ${provider} is not enough`}>
-        This server cannot ask {provider} at the moment. Until it can, only the sessions that began
-        there end. Disable their account here too: that ends all of it.
-      </Callout>
-    );
-  }
-  if (others.length === 0) return null;
-  return (
-    <Callout tone="warn" title={`For some, deactivating them in ${provider} is not enough`}>
-      This server cannot ask about whoever is listed under “Changes at {provider}”. Only their
-      sessions that began at {provider} end then. Disable their account here too: that ends all of
-      it.
-    </Callout>
-  );
-}
-
 interface LeavingProps {
   password: PasswordSignIn;
   provider: ProviderName;
   changes: ProviderChanges;
 }
 
-/** Whoever is on the provider's own list is out at once, whether this server can ask about them or not. */
-function OnTheList({ provider, unlisted }: { provider: ProviderName; unlisted: number }) {
-  return (
-    <p className="text-base text-pretty">
-      Whoever is on the list that {provider} sends has their account suspended as soon as it says
-      that they are not active, with every session, their password and their API tokens.
-      {unlisted > 0 && " “People from " + provider + "” says how many are not on it."}
-    </p>
-  );
+/** For whom deactivating them at the provider ends nothing more than the sessions from there. */
+function whoGoesOn(changes: ProviderChanges, list: boolean, provider: ProviderName): string | null {
+  const isAsked = changes.count === "within_minutes" && changes.trouble === null;
+  if (!isAsked) return list ? "whoever is not connected or not on the list" : null;
+  if (changes.others.length === 0) return "whoever is not connected";
+  return list
+    ? `whoever is not connected, or is listed under “Changes at ${provider}” and not on the list`
+    : `whoever is not connected, or is listed under “Changes at ${provider}”`;
 }
 
-/** What deactivating does not do, for whoever it is about: everybody, or only those whom no list has. */
-function MoreToDo({
-  password,
-  provider,
-  listed,
-}: Omit<LeavingProps, "changes"> & { listed: boolean }) {
-  const title = listed
-    ? `For whoever is not on the list, deactivating them in ${provider} is not enough`
-    : `Deactivating them in ${provider} is not enough`;
+/**
+ * Always there, whatever else this server hears: an account that nobody has connected is nobody's at the provider, and no
+ * list and no number on this page has it.
+ */
+function NotEnough({ password, provider, changes }: LeavingProps) {
+  const who = whoGoesOn(changes, useList(), provider);
+  const isInTrouble = changes.count === "within_minutes" && changes.trouble !== null;
+  const enough = `deactivating them in ${provider} is not enough`;
+  const whose = who === null ? enough : `for ${who}, ${enough}`;
+  const title = isInTrouble ? `Right now, ${whose}` : whose;
   return (
-    <Callout tone="warn" title={title}>
+    <Callout tone="warn" title={title.charAt(0).toUpperCase() + title.slice(1)}>
+      {isInTrouble && `This server cannot ask ${provider} at the moment. `}
       Deactivating someone in {provider} ends the sessions they began there, within seconds.{" "}
       {stillRunning[password]} Disable their account here too: that ends all of it.
     </Callout>
@@ -182,36 +174,40 @@ function MoreToDo({
 }
 
 /** Whether deactivating somebody at the provider is enough, or an admin has to do more here. */
-export function Leaving({ password, provider, changes }: LeavingProps) {
-  const access = useScim().data?.access ?? null;
-  const listed = access !== null && access.known > 0;
+export function Leaving(props: LeavingProps) {
+  const { provider, changes } = props;
+  const list = useList();
   return (
     <Section title="When somebody leaves">
       <div className="grid max-w-[64ch] gap-3">
-        {listed && <OnTheList provider={provider} unlisted={access.unlisted} />}
-        {changes.count === "within_minutes" ? (
+        {list && (
+          <p className="text-base text-pretty">
+            Whoever is on the list that {provider} sends and has connected their account has it
+            suspended as soon as it says that they are not active, with every session, their
+            password and their API tokens. Only when it says so about many at once, this page asks
+            you first.
+          </p>
+        )}
+        {changes.count === "within_minutes" && (
           <>
-            <NotEnough changes={changes} provider={provider} />
             <p className="text-base text-pretty">
-              Deactivate them in {provider}. The sessions that they began there end within seconds,
-              and all else within minutes: every other session, what they have open, their password
-              and their API tokens. Their account is disabled here, and enabled again when{" "}
-              {provider} lets them in once more. Only the last admin of this server keeps their
-              account, so that somebody can still get in. To end everything at once, disable the
-              account here.
+              Deactivate them in {provider}. If they have connected their account, the sessions that
+              they began there end within seconds, and all else within minutes: every other session,
+              what they have open, their password and their API tokens. Their account is disabled
+              here, and enabled again when {provider} lets them in once more. Only the last admin of
+              this server keeps their account, so that somebody can still get in. To end everything
+              at once, disable the account here.
             </p>
             <p className="text-base text-pretty">
-              Then look at the list under “Changes at {provider}”. Whoever is still on it was not
-              found to be gone, and keeps what they have until you disable their account here. That
-              can happen to somebody who has no session at {provider} any more, if nobody else had
-              signed in before them.
+              Then look at the list under “Changes at {provider}”
+              {list && ", if they are not on the one that the provider sends"}. Whoever is still on
+              it was not found to be gone by asking, and keeps what they have until you disable
+              their account here. That can happen to somebody who has no session at {provider} any
+              more, if nobody else had signed in before them.
             </p>
           </>
-        ) : (
-          (!listed || access.unlisted > 0) && (
-            <MoreToDo password={password} provider={provider} listed={listed} />
-          )
         )}
+        <NotEnough {...props} />
         <p className="text-sm">
           <Link to="/admin/users" className={textLink}>
             Disable an account under Users

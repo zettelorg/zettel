@@ -122,7 +122,12 @@ impl ProviderPerson<'_> {
     /// The same, and changes nothing.
     pub(super) async fn look(&self, conn: &mut PgConnection) -> Result<Known, DbError> {
         let Some(user) = self.connected(conn).await? else {
-            return Ok(Known::Unknown);
+            // Whoever has an account and is gone is suspended, or an admin decides about them. A new way in there is none.
+            return Ok(if self.is_listed_as_gone(conn).await? {
+                Known::Disabled
+            } else {
+                Known::Unknown
+            });
         };
         let is_enabled = lock_enabled(conn, user).await?;
         if self.connected(conn).await? != Some(user) {
@@ -154,13 +159,17 @@ impl ProviderPerson<'_> {
     }
 
     /// Connects the person to `user`, whose row is locked or new and has the name `account_name` if it is from the
-    /// provider. `false` if one of the two is connected already.
+    /// provider. `false` if one of the two is connected already, or the provider's list has the person as gone: the only
+    /// other way to a connection is [`super::given_up::take_over`], for somebody whom the list has an account for.
     pub(super) async fn connect(
         &self,
         conn: &mut PgConnection,
         user: UserId,
         account_name: Option<&DisplayName>,
     ) -> Result<bool, DbError> {
+        if self.is_listed_as_gone(&mut *conn).await? {
+            return Ok(false);
+        }
         let added = sqlx::query(
             "INSERT INTO identities (issuer, subject, user_id, email, name)
              VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
@@ -257,16 +266,17 @@ impl ProviderPerson<'_> {
         Ok(())
     }
 
-    /// Whether the list that the provider keeps here has them, and says that they are not active.
+    /// Whether the list that the provider keeps here has them, and says that they are not active. It stays so until the
+    /// caller is done: whoever changes the list waits, and then finds what the caller has connected.
     pub(super) async fn is_listed_as_gone(&self, conn: &mut PgConnection) -> Result<bool, DbError> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM scim_people
-                             WHERE issuer = $1 AND subject = $2 AND NOT is_active AND NOT is_overruled)",
+        let is_gone: Option<bool> = sqlx::query_scalar(
+            "SELECT NOT is_active AND NOT is_overruled FROM scim_people WHERE issuer = $1 AND subject = $2 FOR SHARE",
         )
         .bind(self.issuer)
         .bind(self.subject)
-        .fetch_one(conn)
-        .await?)
+        .fetch_optional(conn)
+        .await?;
+        Ok(is_gone == Some(true))
     }
 
     /// Writes down what the provider says at a sign-in, and logs a change of what its group gives.

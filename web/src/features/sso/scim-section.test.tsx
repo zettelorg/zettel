@@ -3,13 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { parseText } from "@/api/boundary";
-import type { ScimAccess } from "@/api/types";
+import type { ScimAccess, SsoOverview } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-import { nothingElse, overview, scim } from "./testing";
+import { nothingElse, overview, scim, settings, unlinked } from "./testing";
 
 const SCIM = "GET /api/admin/sso/scim";
 const SECRET = "POST /api/admin/sso/scim/secret";
@@ -42,11 +42,11 @@ function newSecret() {
 }
 const secret = newSecret();
 
-function open(first: ScimAccess | null) {
+function open(first: ScimAccess | null, sso: () => SsoOverview = overview) {
   let now = first;
   const api = mockApi({
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
-    "GET /api/admin/sso": () => overview(),
+    "GET /api/admin/sso": sso,
     ...nothingElse,
     [SCIM]: () => scim(now),
     [SECRET]: () => {
@@ -230,21 +230,46 @@ describe("what the provider sends by itself", () => {
     expect(await screen.findByText(/Could not load what the provider sends/)).toBeVisible();
   });
 
-  it("tells for whom deactivating is enough", async () => {
-    open(access({ unlisted: 2 }));
-    const leaving = await screen.findByRole("region", { name: "When somebody leaves" });
-    expect(await within(leaving).findByText(/suspended as soon as it says/)).toHaveTextContent(
-      /“People from authentik” says how many are not on it/,
-    );
-    expect(within(leaving).getByRole("note")).toHaveTextContent(
-      /^For whoever is not on the list, deactivating them in authentik is not enough/,
-    );
-  });
+  const onTheList =
+    /^Whoever is on the list that authentik sends and has connected their account has it suspended/;
 
-  it("has nothing more to do for anybody if the list has everybody", async () => {
-    open(access({ unlisted: 0 }));
+  // Ben has an account here with a password, and never connected it. He is in none of these numbers.
+  it.each([0, 2])(
+    "says for whom deactivating is enough and for whom not, with %i accounts not on the list",
+    async (unlisted) => {
+      open(access({ unlisted }));
+      const leaving = await screen.findByRole("region", { name: "When somebody leaves" });
+      expect(await within(leaving).findByText(onTheList)).toBeVisible();
+      expect(within(leaving).getByRole("note")).toHaveTextContent(
+        /^For whoever is not connected or not on the list, deactivating them in authentik is not enough.*does not stop their API tokens/,
+      );
+    },
+  );
+
+  // The list has made accounts that nobody has used. This server cannot ask about them, and need not.
+  it.each([
+    [null, /^For whoever is not connected, or is listed under “Changes at authentik” and not on/],
+    [
+      "it answered 503",
+      /^Right now, for whoever is not connected or not on the list, deactivating/,
+    ],
+  ])("says the same for a server that asks as well (trouble: %s)", async (trouble, expected) => {
+    const changes = {
+      count: "within_minutes",
+      people: 3,
+      heard_at: null,
+      trouble,
+      others: [unlinked(2, "Ben")],
+    } as const;
+    const asks = () =>
+      overview({ providers: [settings({ changes: { ...changes, others: [...changes.others] } })] });
+    open(access(), asks);
     const leaving = await screen.findByRole("region", { name: "When somebody leaves" });
-    expect(await within(leaving).findByText(/suspended as soon as it says/)).toBeVisible();
-    expect(leaving).not.toHaveTextContent(/not enough/);
+    expect(await within(leaving).findByText(onTheList)).toBeVisible();
+    expect(within(leaving).getAllByRole("note")).toHaveLength(1);
+    expect(within(leaving).getByRole("note")).toHaveTextContent(expected);
+    expect(await screen.findByRole("region", { name: "Changes at authentik" })).toHaveTextContent(
+      /That does not matter for whoever is on the list that authentik sends/,
+    );
   });
 });

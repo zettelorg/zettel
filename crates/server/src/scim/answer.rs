@@ -230,6 +230,14 @@ pub(super) async fn schemas(State(state): State<AppState>, _: Caller) -> Scim {
         one("externalId", "string", true),
         one("userName", "string", true),
         one("displayName", "string", false),
+        json!({
+            "name": "name", "type": "complex", "multiValued": false, "required": false, "mutability": "readWrite",
+            "returned": "default", "subAttributes": [
+                one("formatted", "string", false),
+                one("givenName", "string", false),
+                one("familyName", "string", false),
+            ],
+        }),
         one("active", "boolean", false),
         several(
             "emails",

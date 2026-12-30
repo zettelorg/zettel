@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use zettel_api::{GroupFill, SsoRuleEdit, SsoRulePlace};
 use zettel_db::DbError;
 
@@ -131,7 +131,11 @@ impl Run {
         if preview.place == SsoRulePlace::WillBeMade {
             told.insert("Root: joins as owner".to_owned());
         }
-        assert_eq!(happened(&before, &after), told, "{edit:?}");
+        let happened = happened(&before, &after);
+        ensure!(
+            happened == told,
+            "{edit:?}: {happened:?} happened, and {told:?} was shown"
+        );
         self.effects += told.len();
         self.changes += 1;
         Ok(())

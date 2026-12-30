@@ -21,10 +21,7 @@ pub(super) const NO_SUBJECT: Unusable = unusable(
     "invalidValue",
     "externalId has to be what the provider calls the person in its ID tokens (`sub`): 1 to 255 visible ASCII characters",
 );
-const NO_USER_NAME: Unusable = unusable(
-    "invalidValue",
-    "userName has at most 255 characters on one line",
-);
+const NOT_ACTIVE: Unusable = unusable("invalidValue", "active is true or false");
 const NO_ID: Unusable = unusable(
     "invalidValue",
     "the externalId of a group has at most 255 characters on one line",
@@ -93,7 +90,7 @@ pub(super) struct EmailIn {
 }
 
 /// A person as they are sent, or the parts of one that are to change.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct PersonIn {
     pub(super) externalid: Option<String>,
     pub(super) username: Option<String>,
@@ -101,6 +98,38 @@ pub(super) struct PersonIn {
     pub(super) name: Option<NameIn>,
     pub(super) emails: Option<Vec<EmailIn>>,
     pub(super) active: Option<Flag>,
+}
+
+/// `None` also for what cannot be read.
+fn readable<T: for<'de> Deserialize<'de>>(
+    fields: &mut Map<String, Value>,
+    name: &str,
+) -> Option<T> {
+    let value = fields.remove(name)?;
+    serde_json::from_value(value).ok()
+}
+
+impl PersonIn {
+    /// Each part for itself. **One that cannot be read never makes the others count for nothing:** somebody may be deactivated in
+    /// the same request, and the provider does not say it twice. Only whether they are active has to be readable, if it is
+    /// there.
+    pub(super) fn read(value: Value) -> Result<Self, Unusable> {
+        let Value::Object(mut fields) = small_letters(value) else {
+            return Err(NOT_ONE);
+        };
+        let active = fields.remove("active").filter(|active| !active.is_null());
+        let active = active.map(serde_json::from_value).transpose();
+        let emails: Option<Vec<Value>> = readable(&mut fields, "emails");
+        let one = |email: Value| serde_json::from_value(email).ok();
+        Ok(Self {
+            externalid: readable(&mut fields, "externalid"),
+            username: readable(&mut fields, "username"),
+            displayname: readable(&mut fields, "displayname"),
+            name: readable(&mut fields, "name"),
+            emails: emails.map(|all| all.into_iter().filter_map(one).collect()),
+            active: active.map_err(|_problem| NOT_ACTIVE)?,
+        })
+    }
 }
 
 /// What this server keeps of a person. A part that was not sent is `None`.
@@ -145,26 +174,21 @@ impl PersonIn {
         EmailAddress::try_from(address).ok()
     }
 
-    pub(super) fn parts(&self) -> Result<PersonParts, Unusable> {
-        let subject = says(self.externalid.as_deref()).map(str::to_owned);
+    /// What nobody can be called, by this provider or here, counts as not sent.
+    pub(super) fn parts(&self) -> PersonParts {
         let is_subject =
-            |text: &String| text.len() <= 255 && text.bytes().all(|b| b.is_ascii_graphic());
-        if subject.as_ref().is_some_and(|text| !is_subject(text)) {
-            return Err(NO_SUBJECT);
-        }
-        let user_name = says(self.username.as_deref());
-        if user_name
-            .is_some_and(|text| text.chars().count() > 255 || text.chars().any(char::is_control))
-        {
-            return Err(NO_USER_NAME);
-        }
-        Ok(PersonParts {
-            subject,
+            |text: &&str| text.len() <= 255 && text.bytes().all(|b| b.is_ascii_graphic());
+        let is_line =
+            |text: &&str| text.chars().count() <= 255 && !text.chars().any(char::is_control);
+        let subject = says(self.externalid.as_deref()).filter(is_subject);
+        let user_name = says(self.username.as_deref()).filter(is_line);
+        PersonParts {
+            subject: subject.map(str::to_owned),
             user_name: user_name.map(str::to_owned),
             name: self.called(),
             email: self.address(),
             is_active: self.active.map(Flag::is_on),
-        })
+        }
     }
 }
 
@@ -212,7 +236,7 @@ mod tests {
     use super::*;
 
     fn person(value: Value) -> PersonParts {
-        read::<PersonIn>(value).unwrap().parts().unwrap()
+        PersonIn::read(value).unwrap().parts()
     }
 
     /// As the default mapping of authentik 2026.11 makes it.
@@ -252,19 +276,44 @@ mod tests {
         );
     }
 
+    /// Whoever is deactivated is, whatever else is in the same request.
     #[test]
-    fn what_cannot_be_a_subject_or_a_resource_is_refused() {
-        for bad in ["a b", "é", &"x".repeat(256)] {
-            let sent = read::<PersonIn>(json!({ "externalId": bad })).unwrap();
-            assert_eq!(sent.parts(), Err(NO_SUBJECT), "{bad}");
+    fn a_part_that_cannot_be_read_takes_no_other_with_it() {
+        for other in [
+            json!({ "emails": 1 }),
+            json!({ "emails": ["x", { "value": 2 }] }),
+            json!({ "name": "Ana" }),
+            json!({ "displayName": ["Ana"], "userName": 7 }),
+            json!({ "userName": "x".repeat(256) }),
+            json!({ "externalId": "a b" }),
+            json!({ "externalId": "é" }),
+            json!({ "externalId": "x".repeat(256) }),
+            json!({ "externalId": {}, "title": null }),
+        ] {
+            let mut sent = other.clone();
+            sent["active"] = json!(false);
+            let it = person(sent);
+            assert_eq!(it.is_active, Some(false), "{other}");
+            assert_eq!(
+                (it.subject, it.user_name, it.email),
+                (None, None, None),
+                "{other}"
+            );
         }
+        let two = json!([{ "value": 3 }, { "value": "b@example.org" }]);
+        let it = person(json!({ "emails": two }));
+        assert_eq!(it.email.unwrap().as_str(), "b@example.org");
+    }
+
+    #[test]
+    fn what_is_no_resource_is_refused() {
         for bad in [
             json!([]),
             json!("x"),
             json!({ "active": "perhaps" }),
-            json!({ "emails": 1 }),
+            json!({ "active": 0 }),
         ] {
-            assert!(read::<PersonIn>(bad.clone()).is_err(), "{bad}");
+            assert!(PersonIn::read(bad.clone()).is_err(), "{bad}");
         }
         let long = read::<GroupIn>(json!({ "displayName": "é".repeat(501) })).unwrap();
         assert_eq!(long.called(), Err(NO_NAME));

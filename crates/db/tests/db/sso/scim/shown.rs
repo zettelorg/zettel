@@ -89,14 +89,15 @@ async fn what_is_held_goes_as_it_was_shown() -> Result<()> {
                     let decision = server.db.decide_about_held(&server.root, ISSUER, yes);
                     let done = decision.await;
                     if shown.held.is_empty() || !is_admin(&server).await? {
-                        assert!(done.is_err());
+                        assert!(done.is_err(), "seed {seed}, step {step}");
                         continue;
                     }
                     done.with_context(|| format!("seed {seed}, step {step}: {shown:?}"))?;
                     for person in &shown.held {
                         let name = person.display_name.as_str();
                         for group in &person.groups {
-                            assert!(before.remove(&format!("{name} {group}")));
+                            let had = before.remove(&format!("{name} {group}"));
+                            assert!(had, "{name} {group}, seed {seed}, step {step}");
                         }
                         let goes: &[&str] = match person.account {
                             ScimHeldAccount::Stays => &[],

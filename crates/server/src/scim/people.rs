@@ -8,7 +8,7 @@ use uuid::Uuid;
 use zettel_db::sso::{ScimPersonChange, ScimWanted};
 
 use super::answer::{self, Scim, ScimError};
-use super::resource::{NO_SUBJECT, PersonIn, PersonParts, read};
+use super::resource::{NO_SUBJECT, PersonIn, PersonParts};
 use super::{Caller, Id, Part, Sent, follow, patch};
 use crate::AppState;
 
@@ -56,7 +56,7 @@ pub(super) async fn add(
     caller: Caller,
     Sent(body): Sent,
 ) -> Result<Response, ScimError> {
-    let sent = read::<PersonIn>(body)?.parts()?;
+    let sent = PersonIn::read(body)?.parts();
     if sent.subject.is_none() {
         return Err(NO_SUBJECT.into());
     }
@@ -79,7 +79,7 @@ pub(super) async fn put(
     Id(id): Id,
     Sent(body): Sent,
 ) -> Result<Scim, ScimError> {
-    let sent = read::<PersonIn>(body)?.parts()?;
+    let sent = PersonIn::read(body)?.parts();
     change(&state, &caller, id, sent.into()).await
 }
 
@@ -89,7 +89,7 @@ pub(super) async fn patch(
     Id(id): Id,
     Sent(body): Sent,
 ) -> Result<Scim, ScimError> {
-    let sent = patch::of_person(body)?.parts()?;
+    let sent = patch::of_person(body)?.parts();
     change(&state, &caller, id, sent.into()).await
 }
 

@@ -42,7 +42,7 @@ describe("when a change at the provider counts", () => {
     expect(await region("When somebody leaves")).toHaveTextContent(/authentik is not enough/);
   });
 
-  it("is within minutes for a server that asks again, and then deactivating somebody is enough", async () => {
+  it("is within minutes for a server that asks again, for whoever has connected their account", async () => {
     open(() =>
       overview({
         providers: [
@@ -75,7 +75,10 @@ describe("when a change at the provider counts", () => {
     expect(leaving).toHaveTextContent(/their password and their API tokens/);
     expect(leaving).toHaveTextContent(/Only the last admin of this server keeps their account/);
     expect(leaving).toHaveTextContent(/Then look at the list under “Changes at authentik”/);
-    expect(leaving).not.toHaveTextContent(/not enough/);
+    // Whoever has only a password here is nobody's at the provider, and no list on this page has them.
+    expect(within(leaving).getByRole("note")).toHaveTextContent(
+      /^For whoever is not connected, deactivating them in authentik is not enough/,
+    );
 
     const list = await rules();
     expect(list).toHaveTextContent(/looked at when somebody signs in, and every few minutes/);
@@ -115,7 +118,6 @@ describe("when a change at the provider counts", () => {
     });
     const leaving = await region("When somebody leaves");
     expect(leaving).toHaveTextContent(/no session at authentik any more, if nobody else had/);
-    expect(within(leaving).queryByRole("note")).not.toBeInTheDocument();
   });
 
   it("lists whom nobody can ask about, and says where to look if that is everybody", async () => {
@@ -154,7 +156,9 @@ describe("when a change at the provider counts", () => {
     expect(section).toHaveTextContent(/They have to sign in through authentik once/);
     expect(section).not.toHaveTextContent(/grant type/);
     const leaving = within(await region("When somebody leaves")).getByRole("note");
-    expect(leaving).toHaveTextContent(/whoever is listed under “Changes at authentik”/);
+    expect(leaving).toHaveTextContent(
+      /^For whoever is not connected, or is listed under “Changes at authentik”, deactivating/,
+    );
     expect(leaving).toHaveTextContent(/Disable their account here too/);
   });
 });

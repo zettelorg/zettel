@@ -14,7 +14,7 @@ mod twice;
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
-use zettel_api::{GroupRule, OldScimSecret, ScimAccess, ScimSecret};
+use zettel_api::{GroupFill, GroupRule, OldScimSecret, ScimAccess, ScimSecret};
 use zettel_db::sso::{
     GroupRules, ScimCaller, ScimGroup, ScimGroupChange, ScimMembers, ScimPerson, ScimPersonChange,
     ScimWanted,
@@ -34,6 +34,7 @@ struct Listed {
     caller: ScimCaller,
     /// Of the settings.
     rules: Vec<GroupRule>,
+    fills: Vec<GroupFill>,
 }
 
 fn secret(n: u8) -> SecretHash<ScimSecret> {
@@ -70,6 +71,7 @@ impl Listed {
         Ok(Self {
             caller: db.admit_scim(secret(1), ISSUER).await?,
             rules: group_rules(rules)?,
+            fills: Vec::new(),
             test,
             world,
             db,
@@ -124,12 +126,39 @@ impl Listed {
         Ok(())
     }
 
+    /// The server starts with these rules for the group `Friends` of the workspace `a`, and has looked at nobody yet.
+    async fn friends_are(&mut self, groups: &[&str]) -> Result<()> {
+        let fill = |group: &&str| {
+            anyhow::Ok(GroupFill {
+                group: (*group).to_owned(),
+                workspace: "a".to_owned().try_into()?,
+                fills: "Friends".to_owned().try_into()?,
+            })
+        };
+        self.fills = groups.iter().map(fill).collect::<Result<_>>()?;
+        let provider = zettel_db::sso::Provider {
+            issuer: ISSUER,
+            admin_group: None,
+            fills: &self.fills,
+            is_asked_again: false,
+        };
+        let policy = zettel_api::PasswordSignIn::Everyone;
+        self.db.settle_sso(Some(provider), policy).await?;
+        Ok(())
+    }
+
+    /// How many people a rule has put into that group.
+    async fn friends(&self) -> Result<usize> {
+        let sql = "SELECT 'x' FROM group_members WHERE provider_group IS NOT NULL";
+        Ok(self.test.texts(sql, &[]).await?.len())
+    }
+
     /// Looks at the rules for whoever that is due for, as the server does all the time.
     async fn follow(&self) -> Result<usize> {
         let settings = GroupRules {
             issuer: ISSUER,
             workspaces: &self.rules,
-            groups: &[],
+            groups: &self.fills,
         };
         let mut count = 0;
         loop {

@@ -17,7 +17,8 @@
 //!    statement of its own, so that it sees a token that a session made while the reset waited,
 //! 5. `sso_attempts`, `sso_pending_links`, `sso_refresh_tokens` and `identities`. All of them belong to an account, and
 //!    whoever changes one that others can see holds that account's lock. `sso_app_sign_ins` comes before
-//!    `users`, because it can be about somebody who has no account yet (`sso/app.rs`). The change of a rule has the
+//!    `users`, because it can be about somebody who has no account yet (`sso/app.rs`), and so does the person's row on
+//!    the provider's list (`scim_people`). The change of a rule has the
 //!    tokens of everybody without their accounts, as the last thing before its commit (`sso/rules/edit.rs`),
 //! 6. the row of a connection in `ai_connections`. The admin of the server who changes or deletes it has
 //!    it `FOR UPDATE` (`assistant::told::lock`), after `instance_settings`. An admin of a workspace who

@@ -1,6 +1,6 @@
 //! Somebody has an account here under another address, has not connected it, and gets a second one from the list.
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::PasswordSignIn;
 use zettel_test_support::fixtures::PASSWORD;
@@ -10,7 +10,7 @@ use super::{Listed, setup};
 
 const SECOND: &str = "SELECT id::text FROM users WHERE display_name = 'ana Example'";
 
-fn with_password() -> Value {
+pub(super) fn with_password() -> Value {
     json!({ "purpose": "password_link", "email": "ana@example.org", "password": PASSWORD })
 }
 
@@ -31,7 +31,7 @@ impl Listed {
         let used = json!({ "token": token, "password": "battery staple" });
         let mut hers = Browser::default();
         let answer = hers.post(&self.rig.app, "/api/auth/password-reset", used);
-        assert!(answer.await?.status.is_success());
+        ensure!(answer.await?.status.is_success());
         Ok(())
     }
 
@@ -42,7 +42,7 @@ impl Listed {
         let answer = self
             .root
             .patch(&self.rig.app, &path, json!({ "change": "disable" }));
-        assert!(answer.await?.status.is_success());
+        ensure!(answer.await?.status.is_success());
         Ok(())
     }
 }

@@ -109,9 +109,6 @@ pub(super) async fn account_of(
     match person.find(conn).await? {
         Known::As(user) | Known::Back(user) => Ok(Ok(user)),
         Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
-        Known::Unknown if person.is_listed_as_gone(conn).await? => {
-            Ok(Err(SsoFailure::AccountDisabled))
-        }
         Known::Unknown => match admit {
             Admit::Known => Ok(Err(why_unknown(conn, person).await?)),
             Admit::Anyone => create_account(conn, person, Some(BY_PROVIDER), Told::AtASignIn).await,

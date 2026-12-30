@@ -90,10 +90,8 @@ async fn a_second_synchronisation_changes_nothing() -> Result<()> {
             let Ok(mut values) = serde_json::from_str::<Value>(values) else {
                 return row;
             };
-            for when in ["sent_at", "checked_at"] {
-                if let Some(values) = values.as_object_mut() {
-                    values.remove(when);
-                }
+            if let Some(values) = values.as_object_mut() {
+                values.remove("sent_at");
             }
             format!("{table} {values}")
         });

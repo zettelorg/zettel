@@ -159,15 +159,31 @@ impl HeldRow {
     }
 }
 
-/// What somebody has because of the group `$name` of the provider: `i` is their connection.
+/// Whether somebody would lose something if they were not in the group `$name` of the provider any more: `i` is their
+/// connection. Not if another of their groups gives the same. A place in a group of a workspace says only which rule gave
+/// it, and any rule that fills the group keeps it. So the rules are asked, and not the place.
 macro_rules! has_by {
     ($name:literal) => {
         concat!(
-            "(EXISTS (SELECT 1 FROM membership_rules r WHERE r.user_id = i.user_id AND r.follows AND r.provider_group = ",
+            "(EXISTS (SELECT 1 FROM membership_rules r
+                       WHERE r.user_id = i.user_id AND r.follows AND r.provider_group = ",
             $name,
-            ") OR EXISTS (SELECT 1 FROM group_members m WHERE m.user_id = i.user_id AND m.provider_group = ",
+            " AND NOT EXISTS (
+                 SELECT 1 FROM membership_rules o
+                  WHERE o.workspace_id = r.workspace_id AND o.user_id = r.user_id AND o.provider_group <> r.provider_group
+                    AND (NOT o.follows OR o.provider_group = '*' OR o.provider_group = ANY(i.provider_groups))
+                    AND array_position('{guest,member,admin}', o.role) >= array_position('{guest,member,admin}', r.role)))
+              OR EXISTS (SELECT 1 FROM group_members m
+                           JOIN groups g ON g.workspace_id = m.workspace_id AND g.id = m.group_id
+                           JOIN workspaces w ON w.id = m.workspace_id
+                           JOIN sso_group_rules f ON f.workspace_slug = w.slug AND f.group_name = g.name
+                          WHERE m.user_id = i.user_id AND m.provider_group IS NOT NULL AND f.provider_group = ",
             $name,
-            "))"
+            " AND NOT EXISTS (
+                 SELECT 1 FROM sso_group_rules o
+                  WHERE o.workspace_slug = f.workspace_slug AND o.group_name = f.group_name
+                    AND o.provider_group <> f.provider_group
+                    AND (o.provider_group = '*' OR o.provider_group = ANY(i.provider_groups)))))"
         )
     };
 }

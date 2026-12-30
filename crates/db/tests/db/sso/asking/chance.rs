@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use zettel_api::{PasswordSignIn, UserChange};
 use zettel_db::sso::{Admit, Asking, SealedRefreshToken};
 
@@ -363,7 +363,7 @@ impl World {
             let is_gone = self.provider.lost_all.contains(name.as_str())
                 && !self.trusted.contains(name.as_str());
             let nobody_can_tell = self.provider.has_it_both_ways(name);
-            assert!(
+            ensure!(
                 is_gone || nobody_can_tell,
                 "{name} was let go, and was not deactivated"
             );
@@ -453,7 +453,7 @@ impl World {
         }
         for name in std::mem::take(&mut self.expected) {
             let is_out = self.suspended.contains(name);
-            assert!(is_out, "{name} was deactivated, and stays in");
+            ensure!(is_out, "{name} was deactivated, and stays in");
             self.known += 1;
         }
         let quiet = self.chance.below(40) * MINUTE;
@@ -481,7 +481,7 @@ impl World {
             self.round().await?;
         }
         let is_out = self.suspended.contains(name);
-        assert!(is_out, "{name} has gone, and stays in");
+        ensure!(is_out, "{name} has gone, and stays in");
         self.found += 1;
         Ok(())
     }

@@ -95,17 +95,19 @@ impl Days {
             self.ana_left = true;
             return Ok(());
         }
-        let second = "SELECT CASE WHEN u.disabled_at IS NOT NULL THEN 'out' WHEN i.last_used_at IS NOT NULL THEN 'used' ELSE 'unused' END
-                        FROM identities i JOIN users u ON u.id = i.user_id WHERE i.subject = $1";
+        let second = "SELECT CASE WHEN last_used_at IS NOT NULL THEN 'used' ELSE 'unused' END FROM identities WHERE subject = $1";
         let second = self.it.rig.db.texts(second, &[&ana.who.subject]).await?;
         let second = second.into_iter().flatten().next();
         let answer = self.it.rig.go(&mut browser, link(), &ana.who).await?;
-        if let Some("out" | "used") = second.as_deref() {
+        let gone =
+            "SELECT 'x' FROM scim_people WHERE subject = $1 AND NOT is_active AND NOT is_overruled";
+        if self.is_true(gone, &[&ana.who.subject]).await? {
+            // The provider has not said yet that she is there again.
+            ensure!(landed(&answer)?.contains("account_disabled"), "{answer:?}");
+            return Ok(());
+        }
+        if second.as_deref() == Some("used") {
             ensure!(landed(&answer)?.contains("already_linked"), "{answer:?}");
-            if second.as_deref() == Some("out") {
-                // The list has her as gone. Nobody takes that account over.
-                return Ok(());
-            }
             self.seen.insert("helped");
             self.it.frees_the_connection().await?;
             self.it.rig.go(&mut browser, link(), &ana.who).await?;

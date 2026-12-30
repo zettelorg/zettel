@@ -43,6 +43,12 @@ async fn begin_to_know(
            CROSS JOIN LATERAL (SELECT ARRAY(SELECT provider_group FROM membership_rules WHERE user_id = c.user_id AND provider_group <> '*'
                                             UNION SELECT provider_group FROM group_members
                                                    WHERE user_id = c.user_id AND provider_group <> '*'
+                                            UNION SELECT f.provider_group FROM group_members m
+                                                    JOIN groups g ON g.workspace_id = m.workspace_id AND g.id = m.group_id
+                                                    JOIN workspaces w ON w.id = m.workspace_id
+                                                    JOIN sso_group_rules f ON f.workspace_slug = w.slug AND f.group_name = g.name
+                                                   WHERE m.user_id = c.user_id AND m.provider_group IS NOT NULL
+                                                     AND f.provider_group <> '*'
                                              ORDER BY 1) AS groups) b
           WHERE p.issuer = $1 AND p.id = ANY($2) AND i.issuer = p.issuer AND i.subject = p.subject
             AND i.provider_groups IS NULL",

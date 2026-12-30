@@ -41,16 +41,30 @@ pub(super) struct Path {
     pub(super) part: Option<String>,
 }
 
+/// The long form of an attribute has the name of its schema before it. One of another schema is another attribute, however it
+/// is called: it keeps its long name, and is nothing that is known here.
+fn short(text: &str) -> &str {
+    let schemas = [
+        "urn:ietf:params:scim:schemas:core:2.0:User:",
+        "urn:ietf:params:scim:schemas:core:2.0:Group:",
+    ];
+    let is_one = |schema: &&str| {
+        let before = text.get(..schema.len());
+        before.is_some_and(|before| before.eq_ignore_ascii_case(schema))
+    };
+    let schema = schemas.into_iter().find(is_one).map_or(0, |it| it.len());
+    text.get(schema..).unwrap_or(text)
+}
+
 impl Path {
     /// `None` if it is none.
     pub(super) fn read(text: &str) -> Option<Self> {
-        // The long form of an attribute has the name of its schema before it.
-        let text = text.trim();
-        let text = text.rsplit_once(":User:").map_or(text, |(_, short)| short);
-        let text = text.rsplit_once(":Group:").map_or(text, |(_, short)| short);
+        let text = short(text.trim());
         let lower = |text: &str| {
-            let is_word =
-                !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '$');
+            let is_word = !text.is_empty()
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '$' | '-' | '_'));
             is_word.then(|| text.to_ascii_lowercase())
         };
         if let Some((attribute, rest)) = text.split_once('[') {
@@ -139,6 +153,12 @@ mod tests {
         );
         let long = "urn:ietf:params:scim:schemas:core:2.0:User:userName";
         assert_eq!(Path::read(long), path("username", None, None));
+        assert_eq!(
+            Path::read("cost_center-2"),
+            path("cost_center-2", None, None)
+        );
+        // It is not the `active` that is kept here.
+        assert_eq!(Path::read("urn:example:2.0:User:active"), None);
         for other in [
             "",
             "a b",

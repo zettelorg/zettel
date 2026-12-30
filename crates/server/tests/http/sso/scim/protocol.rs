@@ -100,7 +100,8 @@ async fn one_is_found_by_name_and_a_list_comes_in_pieces() -> Result<()> {
     it.close().await
 }
 
-/// Two ways in which other providers say that somebody is gone.
+/// Two ways in which other providers say that somebody is gone. What else is in the request may be something that nobody can
+/// read, also when all of the person is sent.
 #[tokio::test]
 async fn somebody_is_changed_in_parts() -> Result<()> {
     let it = Listed::new().await?;
@@ -128,6 +129,18 @@ async fn somebody_is_changed_in_parts() -> Result<()> {
     );
     let named = "SELECT id::text FROM users WHERE display_name = 'Ana Baker'";
     assert_eq!(it.rig.count(named).await?, 1);
+    let odd = json!({ "op": "add", "path": "urn:example:2.0:User:cost_center", "value": 1 });
+    let gone = json!({ "op": "replace", "path": "active", "value": false });
+    let odd = json!({ "Operations": [odd, gone] });
+    let whole = json!({ "externalId": "a b", "userName": "a\u{0}", "emails": 1, "name": "x", "active": false });
+    for (method, sent) in [(Method::PATCH, odd), (Method::PUT, whole)] {
+        let answer = it.ask(method, &path, Some(sent)).await?;
+        assert_eq!(answer.status.as_u16(), 200, "{answer:?}");
+        assert_eq!(it.rig.count(suspended).await?, 1);
+        let back = json!({ "externalId": "s1", "active": true });
+        it.ask(Method::PUT, &path, Some(back)).await?;
+        assert_eq!(it.rig.count(suspended).await?, 0);
+    }
     // She is who she is.
     let sent = json!({ "externalId": "s2", "userName": "ana.b" });
     let answer = it.ask(Method::PUT, &path, Some(sent)).await?;
@@ -163,12 +176,6 @@ async fn what_is_wrong_is_refused_and_changes_nothing() -> Result<()> {
             Some(json!({ "externalId": "a b" })),
             400,
         ),
-        (
-            Method::POST,
-            "/Users",
-            Some(json!({ "externalId": "s1", "userName": "a\u{0}" })),
-            400,
-        ),
         (Method::POST, "/Users", Some(long), 413),
         (
             Method::POST,
@@ -176,7 +183,7 @@ async fn what_is_wrong_is_refused_and_changes_nothing() -> Result<()> {
             Some(json!({ "externalId": "g1" })),
             400,
         ),
-        (Method::PATCH, nobody, patch(json!({ "op": "remove" })), 400),
+        (Method::PATCH, nobody, patch(json!({ "op": "move" })), 400),
         (
             Method::PATCH,
             nobody,
@@ -273,6 +280,17 @@ async fn the_server_says_what_it_can_do() -> Result<()> {
     let schemas = ask("/Schemas").await?;
     let first = &schemas["Resources"][0];
     assert_eq!(first["id"], "urn:ietf:params:scim:schemas:core:2.0:User");
-    assert_eq!(first["attributes"][0]["name"], "externalId");
+    let names = first["attributes"].as_array().context("no attributes")?;
+    let names: Vec<_> = names.iter().filter_map(|it| it["name"].as_str()).collect();
+    // All that a person can have here: see `the_provider_reads_what_it_has_written_and_no_more`.
+    let kept = [
+        "externalId",
+        "userName",
+        "displayName",
+        "name",
+        "active",
+        "emails",
+    ];
+    assert_eq!(names, kept);
     it.close().await
 }

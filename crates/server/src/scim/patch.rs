@@ -1,11 +1,13 @@
 //! `PATCH`: what is to change of a person or a group (RFC 7644, 3.5.2). What a provider sends besides what this server
-//! keeps is read over, as with the attributes of a whole resource.
+//! keeps is read over, as with the attributes of a whole resource, and so is a path that nobody here can read: whoever is
+//! deactivated in the same request has to be out. Only what is about the attributes `active` and `members` and cannot be
+//! understood is refused, because the provider has to hear that it did not happen.
 
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::filter::Path;
-use super::resource::{EmailIn, GroupIn, MemberIn, PersonIn, Unusable, read, unusable};
+use super::resource::{EmailIn, GroupIn, MemberIn, NameIn, PersonIn, Unusable, read, unusable};
 
 /// As many as [`super::answer::config`] says.
 pub(super) const MOST: usize = 1000;
@@ -37,7 +39,7 @@ enum Verb {
     Remove,
 }
 
-fn operations(body: Value) -> Result<Vec<(Verb, Option<Path>, Value)>, Unusable> {
+fn operations(body: Value) -> Result<Vec<(Verb, Option<String>, Value)>, Unusable> {
     let request: Request = read(body).map_err(|_problem| NOT_ONE)?;
     if request.operations.len() > MOST {
         return Err(TOO_MANY);
@@ -49,12 +51,20 @@ fn operations(body: Value) -> Result<Vec<(Verb, Option<Path>, Value)>, Unusable>
             "remove" => Verb::Remove,
             _ => return Err(NOT_ONE),
         };
-        let path = path
-            .map(|path| Path::read(&path).ok_or(NO_PATH))
-            .transpose()?;
         Ok((verb, path, value))
     };
     request.operations.into_iter().map(read).collect()
+}
+
+/// `None` for a path to something that is not kept here. `important` is the attribute that must not be read over.
+fn known(path: &str, important: &str) -> Result<Option<Path>, Unusable> {
+    let read = Path::read(path);
+    // Its name, up to what chooses one of several or leads to a part.
+    let name = path.trim().split(['[', '.', ' ']).next();
+    if read.is_none() && name.is_some_and(|name| name.eq_ignore_ascii_case(important)) {
+        return Err(NO_PATH);
+    }
+    Ok(read)
 }
 
 /// One attribute as if it had come in a whole resource. `None` for a path that leads to nothing that is kept.
@@ -76,64 +86,49 @@ fn as_resource(path: &Path, value: Value) -> Option<Value> {
     }
 }
 
-/// Some providers write `name.givenName` where only the name of an attribute can be.
-fn unfolded(value: Value) -> Value {
-    let Value::Object(fields) = value else {
-        return value;
-    };
-    let mut all = Map::new();
-    for (name, value) in fields {
-        let Some((attribute, part)) = name.split_once('.') else {
-            all.insert(name, value);
-            continue;
-        };
-        let inner = all.entry(attribute).or_insert_with(|| json!({}));
-        if let Value::Object(inner) = inner {
-            inner.insert(part.to_owned(), value);
-        }
-    }
-    Value::Object(all)
-}
-
 /// Later operations win.
 pub(super) fn of_person(body: Value) -> Result<PersonIn, Unusable> {
     let mut changed = PersonIn::default();
     for (verb, path, value) in operations(body)? {
         // Nothing that is kept here can be taken away: a person without an address is one whose address does not change.
         if verb == Verb::Remove {
-            path.ok_or(NO_TARGET)?;
             continue;
         }
-        let part = match &path {
-            Some(path) => as_resource(path, value),
-            None => Some(unfolded(value)),
+        let parts = match (path, value) {
+            (Some(path), value) => vec![(path, value)],
+            // Several attributes at once. Some providers write `name.givenName` here, or the long name of one.
+            (None, Value::Object(fields)) => fields.into_iter().collect(),
+            (None, _) => return Err(NO_VALUE),
         };
-        let Some(part) = part else { continue };
-        let PersonIn {
-            externalid,
-            username,
-            displayname,
-            name,
-            emails,
-            active,
-        } = read(part).map_err(|_problem| NO_VALUE)?;
-        changed.externalid = externalid.or(changed.externalid);
-        changed.username = username.or(changed.username);
-        changed.displayname = displayname.or(changed.displayname);
-        changed.name = match (name, changed.name) {
-            (Some(new), Some(old)) => Some(super::resource::NameIn {
+        for (path, value) in parts {
+            let path = known(&path, "active")?;
+            let part = path.and_then(|path| as_resource(&path, value));
+            if let Some(part) = part {
+                changed = with(changed, PersonIn::read(part)?);
+            }
+        }
+    }
+    Ok(changed)
+}
+
+/// What is said now, and what was said before it about everything else.
+fn with(before: PersonIn, now: PersonIn) -> PersonIn {
+    let emails = now.emails.filter(|all: &Vec<EmailIn>| !all.is_empty());
+    PersonIn {
+        externalid: now.externalid.or(before.externalid),
+        username: now.username.or(before.username),
+        displayname: now.displayname.or(before.displayname),
+        name: match (now.name, before.name) {
+            (Some(new), Some(old)) => Some(NameIn {
                 formatted: new.formatted.or(old.formatted),
                 givenname: new.givenname.or(old.givenname),
                 familyname: new.familyname.or(old.familyname),
             }),
             (new, old) => new.or(old),
-        };
-        changed.emails = emails
-            .filter(|all: &Vec<EmailIn>| !all.is_empty())
-            .or(changed.emails);
-        changed.active = active.or(changed.active);
+        },
+        emails: emails.or(before.emails),
+        active: now.active.or(before.active),
     }
-    Ok(changed)
 }
 
 /// One step for the members of a group, in the order in which they were sent.
@@ -182,6 +177,13 @@ fn step(verb: Verb, path: &Path, value: Value) -> Result<Members, Unusable> {
 pub(super) fn of_group(body: Value) -> Result<GroupChange, Unusable> {
     let mut changed = GroupChange::default();
     for (verb, path, value) in operations(body)? {
+        let path = match path {
+            Some(path) => match known(&path, "members")? {
+                Some(path) => Some(path),
+                None => continue,
+            },
+            None => None,
+        };
         let part = match path {
             Some(path) if path.attribute == "members" => {
                 changed.members.push(step(verb, &path, value)?);
@@ -273,15 +275,71 @@ mod tests {
             { "op": "remove", "path": "displayName" },
         ])))
         .unwrap()
-        .parts()
-        .unwrap();
+        .parts();
         assert_eq!(changed.is_active, Some(false));
         assert_eq!(changed.name.unwrap().as_str(), "Ana Baker");
         assert_eq!(changed.email.unwrap().as_str(), "ana@example.org");
         let changed = of_person(patch(
             json!([{ "op": "replace", "value": { "active": true } }]),
         ));
-        assert_eq!(changed.unwrap().parts().unwrap().is_active, Some(true));
+        assert_eq!(changed.unwrap().parts().is_active, Some(true));
+    }
+
+    /// Whatever else a provider sends about somebody in the same request, and whoever wrote its mapping.
+    #[test]
+    fn somebody_is_deactivated_whatever_else_is_in_the_request() {
+        let gone = json!({ "op": "replace", "path": "active", "value": false });
+        for other in [
+            json!({ "op": "add", "path": "cost_center", "value": "12" }),
+            json!({ "op": "add", "path": "urn:example:2.0:User:badge-no", "value": 7 }),
+            json!({ "op": "add", "path": "urn:example:2.0:User:active", "value": true }),
+            json!({ "op": "replace", "path": "addresses[type eq \"work\" and primary eq true].region", "value": "x" }),
+            json!({ "op": "replace", "path": "a.b.c", "value": "x" }),
+            json!({ "op": "replace", "path": "activeSince.at.all", "value": "x" }),
+            json!({ "op": "replace", "path": "a b", "value": true }),
+            json!({ "op": "replace", "path": "", "value": true }),
+            json!({ "op": "remove", "path": "emails[type eq" }),
+            json!({ "op": "remove" }),
+            json!({ "op": "replace", "path": "emails", "value": 1 }),
+            json!({ "op": "replace", "path": "name", "value": "Ana" }),
+            json!({ "op": "replace", "path": "name.givenName", "value": ["Ana"] }),
+            json!({ "op": "replace", "path": "displayName", "value": null }),
+            json!({ "op": "replace", "value": { "emails": 1, "name.x.y": 2, "a b": 3, "userName": {} } }),
+        ] {
+            for all in [json!([gone, other]), json!([other, gone])] {
+                let changed = of_person(patch(all)).unwrap().parts();
+                assert_eq!(changed.is_active, Some(false), "{other}");
+            }
+        }
+        let all =
+            json!({ "emails": 1, "urn:ietf:params:scim:schemas:core:2.0:User:active": "False" });
+        let changed = of_person(patch(json!([{ "op": "replace", "value": all }])));
+        assert_eq!(changed.unwrap().parts().is_active, Some(false));
+    }
+
+    /// The same for a group. What is about its members and cannot be understood is refused, or nobody would ever know.
+    #[test]
+    fn members_go_whatever_else_is_in_the_request() {
+        let gone = json!({ "op": "remove", "path": "members[value eq \"1\"]" });
+        for other in [
+            "cost_center",
+            "urn:example:2.0:Group:x-y",
+            "a b",
+            "a.b.c",
+            "",
+        ] {
+            let other = json!({ "op": "add", "path": other, "value": 1 });
+            let changed = of_group(patch(json!([other, gone]))).unwrap();
+            assert_eq!(changed.members, [Members::Remove(vec!["1".to_owned()])]);
+        }
+        for path in ["members[", "Members[value sw \"1\"]", "members.a.b"] {
+            let other = json!({ "op": "remove", "path": path });
+            assert_eq!(
+                of_group(patch(json!([other, gone]))),
+                Err(NO_PATH),
+                "{path}"
+            );
+        }
     }
 
     #[test]
@@ -290,14 +348,20 @@ mod tests {
             patch(json!([{ "op": op, "path": path, "value": value }]))
         };
         for (body, why) in [
-            (json!({}), NOT_ONE),
-            (op("move", "active", json!(true)), NOT_ONE),
-            (op("replace", "a b", json!(true)), NO_PATH),
-            (patch(json!([{ "op": "remove" }])), NO_TARGET),
-            (op("replace", "active", json!("perhaps")), NO_VALUE),
+            (json!({}), "invalidSyntax"),
+            (op("move", "active", json!(true)), "invalidSyntax"),
+            (op("replace", "active[x", json!(true)), "invalidPath"),
+            (
+                patch(json!([{ "op": "replace", "value": 1 }])),
+                "invalidValue",
+            ),
+            (op("replace", "active", json!("perhaps")), "invalidValue"),
+            (op("replace", "active.x", json!(false)), "invalidValue"),
         ] {
-            assert_eq!(of_person(body.clone()), Err(why), "{body}");
+            let refused = of_person(body.clone()).map_err(|why| why.kind);
+            assert_eq!(refused, Err(why), "{body}");
         }
+        assert_eq!(of_group(patch(json!([{ "op": "remove" }]))), Err(NO_TARGET));
         assert_eq!(
             of_group(op("replace", "members[value eq \"1\"]", json!([]))),
             Err(NO_PATH)
