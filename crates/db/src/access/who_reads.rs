@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessChanged, AccessLevel, AccessListId, ChangedLevel, ChangedPeople, GivenLevel,
-    LevelsChange, PageId, Person, ReadersChange, ReadersOfPages, UserId,
+    AccessLevel, AccessListId, ChangedLevel, ChangedPeople, GivenLevel, LevelsChange, PageId,
+    Person, ReadersChange, ReadersOfPages, UserId,
 };
 
 use super::{PageList, chain_cte, people_cte};
@@ -114,26 +114,24 @@ impl WhoReads {
         })
     }
 
-    /// What the caller has done to who can do what, now that `after` can. Whoever has taken away their own access is
-    /// told only that it is done: they could not read the list any more. Anybody else sees everybody in it who is named
-    /// here.
+    /// What the caller has done to who can do what, now that `after` can. Nothing for whoever has taken away their own
+    /// access, who is told only that it is done: they could not read the list any more. Anybody else sees everybody in it
+    /// who is named here.
     pub(super) async fn changed_to(
         &self,
         after: &Self,
         tx: &mut WorkspaceTx,
-    ) -> Result<AccessChanged, DbError> {
+    ) -> Result<Option<LevelsChange>, DbError> {
         if !after.0.contains_key(&tx.scope().user_id().0) {
-            return Ok(AccessChanged { readers: None });
+            return Ok(None);
         }
         let names = Names::new(tx, self.changed_by(after)).await?;
-        Ok(AccessChanged {
-            readers: Some(LevelsChange {
-                before: self.count()?,
-                after: after.count()?,
-                more: self.those(after, &names, |before, after| after > before),
-                less: self.those(after, &names, |before, after| after < before),
-            }),
-        })
+        Ok(Some(LevelsChange {
+            before: self.count()?,
+            after: after.count()?,
+            more: self.those(after, &names, |before, after| after > before),
+            less: self.those(after, &names, |before, after| after < before),
+        }))
     }
 }
 

@@ -81,7 +81,8 @@ pub(crate) async fn write_page(
             under,
             expected,
         } => {
-            let Parsed { blocks, lost } = parsed(&state, &scope, markdown, Reading::Page).await?;
+            let Parsed { blocks, lost, .. } =
+                parsed(&state, &scope, markdown, Reading::Page).await?;
             let expected = expected_of(&page, expected);
             let version = page.version(page.add(blocks, under, expected).await?);
             Ok(Json(WrittenMarkdown {

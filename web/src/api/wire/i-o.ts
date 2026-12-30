@@ -111,4 +111,6 @@ export type { OtherPages } from "../generated/OtherPages";
 export type { NewSsoRule } from "../generated/NewSsoRule";
 export type { NewScimSecret } from "../generated/NewScimSecret";
 export type { OldScimSecret } from "../generated/OldScimSecret";
+export type { LevelNow } from "../generated/LevelNow";
 export type { LevelsChange } from "../generated/LevelsChange";
+export type { LevelSet } from "../generated/LevelSet";

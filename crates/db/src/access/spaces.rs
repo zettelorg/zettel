@@ -4,14 +4,14 @@ use anyhow::anyhow;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessChanged, AccessLevel, AccessListId, ApiErrorCode, GrantWish, Grantee, Icon, IconOrNone,
-    Made, NewSpace, Position, Space, SpaceAssistant, SpaceEdit, SpaceId, SpaceKind, SpaceName,
-    UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, GrantWish, Grantee, Icon, IconOrNone, LevelSet, Made,
+    NewSpace, Position, Space, SpaceAssistant, SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId,
+    WorkspaceId, WorkspaceRole,
 };
 
-use super::grants::{change_grant, commit_access, grant, granted};
+use super::grants::{change_grant, commit_grant, grant, granted};
 use super::space_order::{in_order_of_spaces, last_position, reorder};
-use super::{WhoReads, account, as_reader, readable_cte, readers_of};
+use super::{WhoReads, account, as_reader, readable_cte};
 use crate::assistant::is_open;
 use crate::codec::{decode, space_kind};
 use crate::tenancy::{TokensOf, end_tokens};
@@ -329,8 +329,8 @@ impl Db {
         tx.commit().await
     }
 
-    /// Gives somebody access to a team space, changes their level, or takes it away. The answer says who can do more or
-    /// less there then.
+    /// Gives somebody access to a team space, changes their level, or takes it away. The answer says what they
+    /// can do there then, in whatever way, and who can do more or less.
     ///
     /// # Errors
     ///
@@ -343,7 +343,7 @@ impl Db {
         scope: &Scope,
         space: SpaceId,
         wish: impl Into<GrantWish>,
-    ) -> Result<AccessChanged, DbError> {
+    ) -> Result<LevelSet, DbError> {
         let wish = wish.into();
         retry(|| self.set_space_grant_once(scope, space, &wish)).await
     }
@@ -353,7 +353,7 @@ impl Db {
         scope: &Scope,
         space: SpaceId,
         wish: &GrantWish,
-    ) -> Result<AccessChanged, DbError> {
+    ) -> Result<LevelSet, DbError> {
         let mut tx = self.write_in(scope).await?;
         let space = tx.space(space, AccessLevel::Full).await?;
         team_only(&space)?;
@@ -365,8 +365,7 @@ impl Db {
             space: space.space_id(),
         };
         tx.audit(&entry).await?;
-        let readers = readers_of(&mut tx, wish.grantee).await?;
-        commit_access(tx, list, (before, readers)).await
+        commit_grant(tx, list, (before, wish.grantee)).await
     }
 }
 

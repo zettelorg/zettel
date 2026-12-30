@@ -121,9 +121,9 @@ fn what_is_alone_in_a_comment_comes_back_as_it_was() {
 }
 
 /// Somebody reads a comment, a page and a person in it get other names, and then the comment comes back with one word
-/// changed.
+/// changed. Nobody can tell the older names from words of its author, so they are asked.
 #[test]
-fn what_a_comment_names_already_is_no_text_under_an_older_name() {
+fn an_older_name_of_what_a_comment_names_already_is_refused_with_the_one_of_today() {
     let (page_id, user_id) = (PageId::generate(), UserId::generate());
     let mention = Inline::Mention { id: None, user_id };
     let line = |last: &str| {
@@ -143,21 +143,31 @@ fn what_a_comment_names_already_is_no_text_under_an_older_name() {
         pages: [(page_id, "Budget".to_owned().try_into().unwrap())].into(),
         people: [(user_id, "Anna Bell".to_owned().try_into().unwrap())].into(),
     };
-    assert_eq!(again(&changed, &now, &before).unwrap(), line("Tomorrow"));
-    // Also where the name of today is the beginning of the older one. Only what is marked as the author's own is more.
-    let shorter = Names {
-        people: [(user_id, "Ana".to_owned().try_into().unwrap())].into(),
-        ..Names::default()
-    };
-    for (markdown, more) in [
-        ("[@Ana Bell](zettel:user/ID)", None),
-        ("[@Ana's<!-- -->](zettel:user/ID)", Some(text("'s"))),
+    let refused = again(&changed, &now, &before).unwrap_err().to_string();
+    let (person, page) = (user_id.0, page_id.0);
+    for part in [
+        "`[@Ana]`".to_owned(),
+        format!("`[@Anna Bell](zettel:user/{person})`"),
+        "`[@Ana<!-- -->]`".to_owned(),
     ] {
-        let markdown = markdown.replace("ID", &user_id.0.to_string());
-        let said = again(&markdown, &shorter, &before).unwrap();
-        let expected: Vec<Inline> = [mention.clone()].into_iter().chain(more).collect();
-        assert_eq!(said, expected, "{markdown}");
+        assert!(refused.contains(&part), "{part} is not in {refused}");
     }
+    // With the names of today, or none, it is the comment that it was.
+    for (ana, plan) in [("@Anna Bell", "Budget"), ("Anna Bell", "Budget"), ("", "")] {
+        let corrected = changed.replace("[@Ana]", &format!("[{ana}]"));
+        let corrected = corrected.replace("[Plan \\*B\\*]", &format!("[{plan}]"));
+        assert_eq!(
+            again(&corrected, &now, &before).unwrap(),
+            line("Tomorrow"),
+            "{corrected}"
+        );
+    }
+    let only_the_page = changed.replace("[@Ana]", "[@Anna Bell]");
+    let refused = again(&only_the_page, &now, &before).unwrap_err();
+    let refused = refused.to_string();
+    assert!(refused.contains("`[Plan *B*]`"), "{refused}");
+    let today = format!("`[Budget](zettel:page/{page})`");
+    assert!(refused.contains(&today), "{refused}");
     // In a comment that does not name them yet, the same words are those of its author.
     let words = |line: &[Inline]| {
         let texts = line.iter().filter_map(|piece| match piece {
@@ -168,6 +178,63 @@ fn what_a_comment_names_already_is_no_text_under_an_older_name() {
     };
     let new = words(&read(&changed, &now).unwrap());
     assert!(new.contains("@Ana") && new.contains("Plan *B*"), "{new}");
+}
+
+/// Beside a link that shows the name comes another one to the same, or the name gets more words. Nothing of that is
+/// dropped.
+#[test]
+fn new_words_on_what_a_comment_names_already_are_kept_or_refused() {
+    let (page_id, user_id) = (PageId::generate(), UserId::generate());
+    let names = names(page_id, user_id);
+    let mention = Inline::Mention { id: None, user_id };
+    let before = [mention.clone(), text(" "), Inline::PageLink { page_id }];
+    let with_ids = |markdown: &str| {
+        let markdown = markdown.replace("PAGE", &page_id.0.to_string());
+        markdown.replace("ANA", &user_id.0.to_string())
+    };
+    let own = |text: &str| Inline::Text {
+        text: text.to_owned(),
+        marks: vec![Mark::Link {
+            href: LinkHref::page(page_id),
+        }],
+    };
+    let title = || Inline::PageLink { page_id };
+    for (markdown, words, expected) in [
+        (
+            "See [Plan \\*B\\*](zettel:page/PAGE), above all [the March table](zettel:page/PAGE)",
+            "the March table",
+            vec![
+                text("See "),
+                title(),
+                text(", above all "),
+                own("the March table"),
+            ],
+        ),
+        (
+            "[@Ana, please check the sums](zettel:user/ANA)",
+            "@Ana, please check the sums",
+            vec![mention.clone(), text(", please check the sums")],
+        ),
+        // The name of today is only the beginning of it.
+        (
+            "[@Ana Bell](zettel:user/ANA)",
+            "@Ana Bell",
+            vec![mention.clone(), text(" Bell")],
+        ),
+    ] {
+        let markdown = with_ids(markdown);
+        let refused = again(&markdown, &names, &before).unwrap_err().to_string();
+        assert!(refused.contains(&format!("`[{words}]`")), "{refused}");
+        // By the way out that it says.
+        let marked = markdown.replace(&format!("[{words}]"), &format!("[{words}<!-- -->]"));
+        assert_ne!(marked, markdown);
+        assert_eq!(again(&marked, &names, &before).unwrap(), expected);
+        // In a comment that does not name them yet, there is no older name.
+        assert_eq!(read(&markdown, &names).unwrap(), expected);
+    }
+    let long = with_ids(&format!("[{}](zettel:page/PAGE)", "é".repeat(5_000)));
+    let refused = again(&long, &names, &before).unwrap_err().to_string();
+    assert!(refused.chars().count() < 600, "{refused}");
 }
 
 /// A comment can have both: the title of a page, and a link to the same page with words of its author.

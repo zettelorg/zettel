@@ -34,8 +34,9 @@ pub(super) async fn body_of(
     }
 }
 
-/// The same for a comment that is there and says something else from now on. The pages and people that it names already
-/// stay that, whatever the Markdown calls them: its writer has read it, and they may have other names since.
+/// The same for a comment that is there and says something else from now on. Its writer has read it, and the pages and
+/// people in it may have other names since: a link to one of them has to say the name of today, or that its words are the
+/// author's.
 pub(super) async fn new_body_of(
     state: &AppState,
     scope: &Scope,
@@ -72,7 +73,7 @@ async fn read(
 ///
 /// Say it in `markdown`: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` mentions
 /// somebody, who is told if they can open the page. The answer does not say if they cannot: `get_page_access` says who
-/// can. With `quote` it is about these words of the page, for example
+/// can. A mention and the title of a page hold no bold, italic or code, which is left out there. With `quote` it is about these words of the page, for example
 /// `{"quote": "next Tuesday", "markdown": "The 14th?"}`: copy them as `read_page` has them, from one paragraph, list item
 /// or cell, and enough of them that they are there only once. Code takes no comment. With `thread_id` it answers in that
 /// thread. With neither it is about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.

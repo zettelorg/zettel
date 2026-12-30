@@ -14,7 +14,7 @@ use zettel_api::{
 
 use super::fence::Fence;
 use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_icon};
-use super::{Losses, Names, Reading, SEPARATOR, parse_as, shown, toggle};
+use super::{Losses, Names, OtherWords, Reading, SEPARATOR, parse_as, shown, toggle};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
 /// The most blocks in one text, which are all that a page may have. Table cells count too.
@@ -26,6 +26,9 @@ pub struct Parsed {
     /// None of them has an id.
     pub blocks: Vec<Block>,
     pub lost: Losses,
+    /// In a comment, the first link whose words can be an older name or the author's. They are among the blocks as the
+    /// author's. The text of a page has none.
+    pub unclear: Option<OtherWords>,
 }
 
 /// Why Markdown was not read. There is no other reason: any text is valid Markdown.
@@ -93,6 +96,7 @@ pub(super) fn parse_within<'a>(
     Ok(Parsed {
         blocks: builder.blocks,
         lost: builder.state.lost,
+        unclear: builder.state.unclear,
     })
 }
 

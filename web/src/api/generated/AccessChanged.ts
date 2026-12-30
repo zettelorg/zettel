@@ -2,7 +2,8 @@
 import type { LevelsChange } from "./LevelsChange";
 
 /**
- * The access is changed. That is certain, whatever else this says.
+ * The page or the space has another access list. That is certain, and what people can do because of it is in `readers`:
+ * it can be the same as before.
  */
 export type AccessChanged = { 
 /**

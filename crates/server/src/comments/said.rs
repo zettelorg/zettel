@@ -59,8 +59,9 @@ pub(crate) async fn answer_thread(
 
 /// Changes what a comment says, for whoever wrote it.
 ///
-/// Say the whole comment anew, in `markdown` or as `text`. A page or a person that it names already stays linked by the
-/// name of today, whatever stands in the brackets; for words of your own there, end them with `<!-- -->`. Whoever is
+/// Say the whole comment anew, in `markdown` or as `text`. In a link to a page or a person that it names already, write
+/// the name of today, or end words of your own with `<!-- -->`: anything else is refused as `bad_request`, because it can be
+/// an older name. A mention and the title of a page hold no bold, italic or code, which is left out there. Whoever is
 /// mentioned now and was not before is told if they can open the page. The answer has what it said before (`was`), and
 /// that sent back undoes the change. The same words again change nothing. `forbidden`: somebody else wrote it, whatever
 /// the caller may do with the page. `page_trashed`: the page is in the trash.

@@ -134,7 +134,7 @@ pub enum Broken {
     #[error("it takes the type {0}, so its effect is `share`")]
     Shares(String),
     #[error(
-        "changes who has access, so it answers with `AccessChanged` or a 204: the caller may have lost theirs"
+        "changes who has access, so it answers with `AccessChanged`, `LevelSet` or a 204: the caller may have lost theirs"
     )]
     AnswersAfterShare,
     #[error("`x-level: full` on a change needs `x-token: full`, `admin` or `none`")]

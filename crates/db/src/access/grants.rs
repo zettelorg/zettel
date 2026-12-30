@@ -5,7 +5,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
     AccessChanged, AccessLevel, AccessListId, ApiErrorCode, GrantChange, GrantWish, Grantee,
-    GroupId, PageId, SetGrant, SharingMode, UserId, WorkspaceId, WorkspaceRole,
+    GroupId, LevelNow, LevelSet, LevelsChange, PageId, SetGrant, SharingMode, UserId, WorkspaceId,
+    WorkspaceRole,
 };
 
 use super::orphans::require_held;
@@ -316,7 +317,8 @@ async fn level_on(
 
 impl Db {
     /// Shares a page with somebody, changes their level, or stops sharing it with them. It counts for the
-    /// pages below that do not stand alone. The answer says who can do more or less with this page then.
+    /// pages below that do not stand alone. The answer says what they can do with this page then, in whatever way, and who
+    /// can do more or less.
     ///
     /// # Errors
     ///
@@ -331,7 +333,7 @@ impl Db {
         scope: &Scope,
         page: PageId,
         wish: impl Into<GrantWish>,
-    ) -> Result<AccessChanged, DbError> {
+    ) -> Result<LevelSet, DbError> {
         let wish = wish.into();
         retry(|| self.set_page_grant_once(scope, page, &wish)).await
     }
@@ -341,7 +343,7 @@ impl Db {
         scope: &Scope,
         page: PageId,
         wish: &GrantWish,
-    ) -> Result<AccessChanged, DbError> {
+    ) -> Result<LevelSet, DbError> {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
         let wish = granted(&mut tx, wish).await?;
@@ -352,27 +354,52 @@ impl Db {
             GrantChange::Remove => unshare(&mut tx, &mut page, wish.grantee).await?,
         }
         let list = page.list().effective();
-        let readers = readers_of(&mut tx, wish.grantee).await?;
-        commit_access(tx, list, (before, readers)).await
+        commit_grant(tx, list, (before, wish.grantee)).await
     }
 }
 
-/// The last step of every change to who can open something. `list` is the one that decides there now, and `before` who
-/// could open it when the change began.
-///
-/// Refuses if nobody has full access any more. Otherwise ends the invites that rested on access that is
-/// gone, announces whom the change touches (`readers`), and commits. What it answers with is read before that: nobody
-/// can look afterwards who has taken away their own access.
+/// The last step of a change to who can open something. `list` is the one that decides there now, and `before` who could
+/// open it when the change began. It touches `readers`.
 pub(super) async fn commit_access(
     mut tx: WorkspaceTx,
     list: AccessListId,
     (before, readers): (WhoReads, Readers),
 ) -> Result<AccessChanged, DbError> {
-    require_held(&mut tx, list).await?;
-    prune_page_invites(&mut tx).await?;
-    tx.access_changed(readers);
-    let now = WhoReads::on(&mut tx, list).await?;
-    let changed = before.changed_to(&now, &mut tx).await?;
+    let readers = settle(&mut tx, list, (before, readers)).await?;
     tx.commit().await?;
-    Ok(changed)
+    Ok(AccessChanged { readers })
+}
+
+/// The same for a change to the line of one person, one group or everyone, whom `about` names. A line is not all that
+/// gives them access, so the answer says what they can do now.
+pub(super) async fn commit_grant(
+    mut tx: WorkspaceTx,
+    list: AccessListId,
+    (before, about): (WhoReads, Grantee),
+) -> Result<LevelSet, DbError> {
+    let readers = readers_of(&mut tx, about).await?;
+    let now = match settle(&mut tx, list, (before, readers)).await? {
+        Some(readers) => Some(LevelNow {
+            level: level_on(&mut tx, list, about).await?.into(),
+            readers,
+        }),
+        None => None,
+    };
+    tx.commit().await?;
+    Ok(LevelSet { now })
+}
+
+/// Refuses if nobody has full access any more. Otherwise ends the invites that rested on access that is gone, and
+/// announces whom the change touches (`readers`). What is answered is read here, before the commit: nobody can look
+/// afterwards who has taken away their own access. For them there is nothing.
+async fn settle(
+    tx: &mut WorkspaceTx,
+    list: AccessListId,
+    (before, readers): (WhoReads, Readers),
+) -> Result<Option<LevelsChange>, DbError> {
+    require_held(tx, list).await?;
+    prune_page_invites(tx).await?;
+    tx.access_changed(readers);
+    let now = WhoReads::on(tx, list).await?;
+    before.changed_to(&now, tx).await
 }

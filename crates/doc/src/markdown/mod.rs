@@ -76,7 +76,7 @@ pub use exchange::{Exchange, Exchanged, Occurs};
 pub use files::{Filled, NoSuchFile, WithFiles, file_block, file_line, fill, uploaded};
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
-pub use reading::{NamedThere, Reading, parse_as};
+pub use reading::{NamedThere, OtherWords, Reading, parse_as};
 pub use remark::{RemarkError, remark, render_remark};
 pub use render::{RenderError, Rendered, render, render_at};
 pub use rewrite::{Rewrite, RewriteError, Rewritten, count_places, rewrite};

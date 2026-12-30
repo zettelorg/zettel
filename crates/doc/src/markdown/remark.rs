@@ -4,9 +4,11 @@ use zettel_api::{BlockContent, Inline, MarkdownLoss};
 
 use super::names::Book;
 use super::spans::{Place, line};
-use super::{Losses, Names, Parsed, Places};
+use super::{Losses, Names, OtherWords, Parsed, Places};
 
-/// Why Markdown is not what a comment can say. Nothing of it is left out without a word.
+/// Why Markdown is not what a comment can say. No text of it is left out without a word, and nothing else either but for
+/// one thing: the title of a page and a mention hold no marks, so bold or italic around one is gone, and the routes that
+/// take a comment say so.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RemarkError {
     /// Something that only a page has.
@@ -18,6 +20,9 @@ pub enum RemarkError {
     /// Something in the text that would be gone.
     #[error("a comment cannot keep {what}: leave that out")]
     Lost { what: &'static str },
+    /// Something that would be gone if it were taken for the other of two things.
+    #[error(transparent)]
+    Unclear(#[from] OtherWords),
 }
 
 /// The line of a comment as Markdown, which [`remark`] reads as the same line. A comment has no colour and no comment on
@@ -37,10 +42,13 @@ pub fn render_remark(text: &[Inline], names: &Names) -> String {
 ///
 /// # Errors
 ///
-/// For anything but paragraphs of text, and for what the text of a page could not keep either.
+/// For anything but paragraphs of text, for what the text of a page could not keep either, and for [`OtherWords`].
 pub fn remark(parsed: Parsed) -> Result<Vec<Inline>, RemarkError> {
     if let Some(lost) = parsed.lost.iter().next() {
         return Err(RemarkError::Lost { what: words(*lost) });
+    }
+    if let Some(words) = parsed.unclear {
+        return Err(words.into());
     }
     let mut text = Vec::new();
     for (number, block) in parsed.blocks.into_iter().enumerate() {

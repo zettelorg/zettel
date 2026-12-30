@@ -9,7 +9,7 @@ import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 
 import { ShareButton } from "./ShareButton";
-import { accessChanged } from "@/test/sharing";
+import { levelSet } from "@/test/sharing";
 import {
   anEntry,
   aPage,
@@ -62,7 +62,7 @@ describe("a change that is more than it looks like", () => {
           mode: "restricted",
           entries: restricted.entries.filter(({ name }) => name !== "Ben"),
         });
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user, dialog } = await open();
@@ -106,7 +106,7 @@ describe("a change that is more than it looks like", () => {
                 ),
               },
         );
-        return accessChanged;
+        return levelSet;
       },
     });
     const { user, dialog } = await open();
@@ -135,7 +135,7 @@ describe("a change that is more than it looks like", () => {
       ],
     });
     const { api } = serveSharing(withEveryone("edit"), {
-      [`PUT ${P}/access`]: () => accessChanged,
+      [`PUT ${P}/access`]: () => levelSet,
     });
     const { user } = await open();
     await choose(user, "Everyone in Family", "Full access");
@@ -156,7 +156,7 @@ describe("a change that is more than it looks like", () => {
 
   it("removes at once somebody the server says is out without their line", async () => {
     // Ben is in Design, which is on the list. The browser draws no conclusion from that.
-    const { api } = serveSharing(restricted, { [`PUT ${P}/access`]: () => accessChanged });
+    const { api } = serveSharing(restricted, { [`PUT ${P}/access`]: () => levelSet });
     const { user } = await open();
     await choose(user, "Ben", "Remove from this page");
     await waitFor(() => expect(api.calls(`PUT ${P}/access`)).toHaveLength(1));
@@ -177,7 +177,7 @@ describe("a change that is more than it looks like", () => {
   });
 
   it("asks before the reader lowers the line that gives them their own full access", async () => {
-    const { api } = serveSharing(throughGroup(null), { [`PUT ${P}/access`]: () => accessChanged });
+    const { api } = serveSharing(throughGroup(null), { [`PUT ${P}/access`]: () => levelSet });
     const { user } = await open();
     await choose(user, "Design", "Can comment");
     const confirm = await screen.findByRole("alertdialog", {
@@ -212,7 +212,7 @@ describe("a change that is more than it looks like", () => {
 
   it("does not ask when the server says the reader keeps full access without the line", async () => {
     const { api } = serveSharing(throughGroup("full"), {
-      [`PUT ${P}/access`]: () => accessChanged,
+      [`PUT ${P}/access`]: () => levelSet,
     });
     const { user } = await open();
     await choose(user, "Design", "Can view");

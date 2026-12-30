@@ -5,8 +5,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    AccessChanged, ApiErrorCode, CopyableLink, CreatedInvite, Invite, OrphanedAccess, PageSharing,
-    SharingMode, TokenScope, WorkspaceRole, WorkspaceSummary,
+    ApiErrorCode, CopyableLink, CreatedInvite, GivenLevel, Invite, LevelNow, LevelSet,
+    OrphanedAccess, PageSharing, SharingMode, TokenScope, WorkspaceRole, WorkspaceSummary,
 };
 use zettel_test_support::fixtures::PageWorld;
 
@@ -37,8 +37,9 @@ async fn a_page_is_shared_restricted_and_opened_again() -> Result<()> {
     let set = |level: &str| json!({ "user_id": world.a.guest.id, "level": level });
     let shared = send(&app, owner, Method::PUT, &access, set("comment")).await?;
     assert_eq!(shared.status, StatusCode::OK);
-    let readers = shared.json::<AccessChanged>()?.readers;
-    let readers = readers.context("nothing about the readers")?;
+    let now = shared.json::<LevelSet>()?.now;
+    let LevelNow { level, readers } = now.context("nothing about it")?;
+    assert_eq!(level, GivenLevel::Comment);
     assert_eq!(
         (readers.more.people.len(), readers.less.people.len()),
         (1, 0)
@@ -126,8 +127,9 @@ async fn whom_a_page_is_shared_with_is_said_once_and_clearly() -> Result<()> {
     let shared = set(json!({ "email": guest.email.to_uppercase(), "level": "view" })).await?;
     assert_eq!(shared.status, StatusCode::OK);
     let removed = set(json!({ "user_id": guest.id, "level": "none" })).await?;
-    let readers = removed.json::<AccessChanged>()?.readers;
-    assert_eq!(readers.context("no readers")?.less.people.len(), 1);
+    let now = removed.json::<LevelSet>()?.now.context("nothing")?;
+    assert_eq!(now.level, GivenLevel::None);
+    assert_eq!(now.readers.less.people.len(), 1);
     db.close().await
 }
 

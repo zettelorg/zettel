@@ -34,7 +34,7 @@ pub(crate) fn assert_both_ways(blocks: &[Block], markdown: &str) {
 /// The blocks of Markdown that loses nothing.
 #[track_caller]
 pub(crate) fn read(markdown: &str) -> Vec<Block> {
-    let Parsed { blocks, lost } = parse(markdown).unwrap();
+    let Parsed { blocks, lost, .. } = parse(markdown).unwrap();
     assert_eq!(lost, Losses::new());
     blocks
 }

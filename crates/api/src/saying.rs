@@ -299,7 +299,7 @@ pub struct AddedComment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ChangedComment {
     pub comment: Comment,
-    /// What it said before. Send its `markdown` to undo the change, or its `text`, which is exactly what it was.
+    /// What it said before. Send its `markdown` to undo the change.
     pub was: CommentSaid,
 }
 

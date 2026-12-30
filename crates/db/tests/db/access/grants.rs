@@ -144,11 +144,14 @@ async fn taking_somebody_off_who_is_not_on_the_page_says_what_they_keep() -> Res
     let raised = set(admin, AccessLevel::Full);
     db.set_page_grant(&owner, pages.root, raised).await?;
     let lowered = db.set_page_grant(&owner, pages.root, remove(admin)).await?;
-    let readers = lowered.readers.context("nothing about the readers")?;
-    let [change] = &readers.less.people[..] else {
-        anyhow::bail!("{readers:?}");
+    let now = lowered.now.context("nothing about it")?;
+    let [change] = &now.readers.less.people[..] else {
+        anyhow::bail!("{now:?}");
     };
-    assert_eq!(change.after, GivenLevel::Edit);
+    assert_eq!(
+        (now.level, change.after),
+        (GivenLevel::Edit, GivenLevel::Edit)
+    );
     assert_eq!(access_rows(&test_db).await?, before);
     let again = db.set_page_grant(&owner, pages.root, remove(admin)).await;
     assert_eq!(code(again), wider);

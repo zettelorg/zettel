@@ -80,13 +80,27 @@ async fn a_comment_in_markdown_is_told_and_read_as_markdown() -> Result<()> {
         made.comment.said
     );
 
-    // The page and the guest get other names after it was read. They stay what the comment names.
+    // The page and the guest get other names after it was read. The older ones could be words of its author.
     let page_now = "UPDATE pages SET title = 'Costs' WHERE id = $1::uuid";
     let guest_now = "UPDATE users SET display_name = 'Augusta' WHERE id = $1::uuid";
     for (sql, id) in [(page_now, pages.child.0), (guest_now, a.guest.id.0)] {
         assert_eq!(db.run(sql, &[&id.to_string()]).await?, 1);
     }
-    let later = json!({ "markdown": read.replace("Thanks", "Soon") });
+    let soon = read.replace("Thanks", "Soon");
+    let older = json!({ "markdown": soon });
+    let older = send(&app, &a.member, Method::PUT, &one, older).await?;
+    assert_eq!(older.status, StatusCode::BAD_REQUEST);
+    let older = older.error()?;
+    assert_eq!(older.field.as_deref(), Some("markdown"));
+    let today = format!("[@Augusta](zettel:user/{})", a.guest.id.0);
+    assert!(older.message.contains(&today), "{older:?}");
+    let named = soon.replace(&format!("[@{guest}]"), "[@Augusta]");
+    let words =
+        json!({ "markdown": format!("{named}, not [the old one](zettel:page/{})", pages.child.0) });
+    let words = send(&app, &a.member, Method::PUT, &one, words).await?;
+    assert_eq!(words.status, StatusCode::BAD_REQUEST);
+    assert!(words.error()?.message.contains("`[Budget]`"));
+    let later = json!({ "markdown": named.replace("[Budget]", "[Costs]") });
     let later = send(&app, &a.member, Method::PUT, &one, later).await?;
     let later: ChangedComment = later.json()?;
     let says = markdown(&later.comment.said)?;
