@@ -121,7 +121,10 @@ async fn a_piece_has_to_be_there_exactly_once() -> Result<()> {
     let stage = Stage::new().await?;
     let page = stage.pages.child;
     let read = stage.markdown(page).await?;
-    for (old, words) in [("line", "occurs 2 times"), ("third", "occurs 0 times")] {
+    for (old, words) in [
+        ("line", "occurs 2 times"),
+        ("third", "is nowhere in the page"),
+    ] {
         let answer = stage.write(page, exchange(old, "x", &read)).await?;
         refused(&answer, ApiErrorCode::BadRequest, words)?;
         assert_eq!(answer.error()?.field.as_deref(), Some("pieces"));
@@ -223,7 +226,7 @@ async fn a_title_that_has_changed_does_not_become_somebodys_words() -> Result<()
     // The old name is not there to be found.
     let again = stage.markdown(page).await?;
     let answer = stage.write(page, exchange("Budget", "x", &again)).await?;
-    refused(&answer, ApiErrorCode::BadRequest, "occurs 0 times")?;
+    refused(&answer, ApiErrorCode::BadRequest, "is nowhere in the page")?;
     ensure!(again.markdown.contains("Look at [Money]"), "{again:?}");
     let written = stage
         .write(page, exchange("Look at", "See", &again))

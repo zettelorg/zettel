@@ -24,6 +24,10 @@ mod markdown_hostile;
 #[cfg(test)]
 mod markdown_loss;
 #[cfg(test)]
+mod markdown_pieces;
+#[cfg(test)]
+mod markdown_pieces_properties;
+#[cfg(test)]
 mod markdown_properties;
 #[cfg(test)]
 mod markdown_rewrite;
@@ -59,5 +63,7 @@ mod text;
 mod tidy;
 #[cfg(test)]
 mod weight;
+#[cfg(test)]
+mod words;
 #[cfg(test)]
 mod write;

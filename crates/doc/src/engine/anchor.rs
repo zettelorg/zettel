@@ -1,6 +1,6 @@
 //! Places in text that stay put while others edit: Yjs relative positions.
 
-use super::lib0::{Reader, WireError};
+use super::lib0::{Reader, WireError, write_buffer, write_uint};
 use super::update::ROOT;
 
 /// A Yjs relative position, as `Y.encodeRelativePosition` writes it and as y-tiptap makes one for
@@ -63,6 +63,31 @@ impl Anchor {
         };
         reader.finish()?;
         Ok(Self { target, side })
+    }
+
+    /// The bytes that [`decode`](Self::decode) reads, as `Y.encodeRelativePosition` writes them.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let numbers = |out: &mut Vec<u8>, numbers: [u64; 3]| {
+            for number in numbers {
+                write_uint(out, number);
+            }
+        };
+        match self.target {
+            AnchorTarget::Item { client, clock } => numbers(&mut out, [0, client, clock]),
+            AnchorTarget::Root => {
+                write_uint(&mut out, 1);
+                write_buffer(&mut out, ROOT.as_bytes());
+            }
+            AnchorTarget::Type { client, clock } => numbers(&mut out, [2, client, clock]),
+        }
+        // 0 and -1 in lib0's `writeVarInt`.
+        out.push(match self.side {
+            Side::Ahead => 0x00,
+            Side::Behind => 0x41,
+        });
+        out
     }
 }
 

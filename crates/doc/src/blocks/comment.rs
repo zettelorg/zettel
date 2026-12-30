@@ -1,8 +1,8 @@
 //! The mark that a comment thread has on the words it is about.
 
-use zettel_api::{ThreadId, WIRE_LIMITS};
+use zettel_api::{DocAnchor, TextError, ThreadId, ThreadTarget, WIRE_LIMITS};
 
-use crate::engine::{Mark, RangeLimit};
+use crate::engine::{Anchor, Mark, RangeLimit, TextRange};
 use crate::schema::{MarkKind, attribute};
 
 /// The most text that one comment may be about, and the most comments about the same letter. The editor does
@@ -25,6 +25,26 @@ pub fn comment_mark(thread: ThreadId) -> Mark {
         MarkKind::Comment.name(),
         &[(attribute::THREAD_ID, Some(&id))],
     )
+}
+
+/// The words between two places as whoever starts a thread about them names them.
+///
+/// # Errors
+///
+/// It does not happen: the bytes of an anchor are far fewer than a [`DocAnchor`] can have.
+pub fn thread_target(range: &TextRange) -> Result<ThreadTarget, TextError> {
+    let place = |anchor: &Anchor| {
+        let digits = anchor
+            .encode()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        DocAnchor::try_from(digits)
+    };
+    Ok(ThreadTarget::Text {
+        start: place(&range.start)?,
+        end: place(&range.end)?,
+    })
 }
 
 /// The id of a thread as its mark holds it.

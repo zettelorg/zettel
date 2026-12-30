@@ -101,7 +101,7 @@ pub use anchor::{Anchor, RangeLimit, TextRange};
 pub use awareness::{Awareness, AwarenessEntry, AwarenessUpdate};
 pub use client::ClientId;
 pub use config::{Config, MarkHolders, TextHolders};
-pub use edit::{Beside, Edit, NodePath};
+pub use edit::{Beside, Edit, NodePath, TextPlace};
 pub use error::{
     ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,
 };
@@ -236,6 +236,20 @@ pub trait DocEngine: Sized + Send {
     ///
     /// An [`EditRefusal`] as [`Edit::AddMark`] has it for such a range and `most`, whatever marks are there.
     fn text_to_mark(&self, range: &TextRange, most: RangeLimit) -> Result<Vec<String>, EditError>;
+
+    /// The range between two places of the tree with the revision `at`, held by its letters: from before the first
+    /// one, which stands behind the start, to after the last one, which stands in front of the end. So what others
+    /// type right beside it is not in it, as with a range that somebody selects in an editor.
+    ///
+    /// # Errors
+    ///
+    /// [`EditRefusal::Outdated`] if the document has changed since, [`EditRefusal::EmptyRange`] for a start or an
+    /// end with no letter of its text on that side, and other refusals for places that are none.
+    fn range_between(
+        &self,
+        at: Revision,
+        places: &Range<TextPlace>,
+    ) -> Result<TextRange, EditError>;
 
     /// Makes one change and returns the update to store and broadcast, or `None` when the document
     /// already was as asked.

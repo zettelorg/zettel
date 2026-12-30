@@ -248,7 +248,8 @@ pub(super) fn plan<'e>(
     }
 }
 
-fn line(root: &XMLFragment, path: &NodePath) -> Result<Line, EditRefusal> {
+/// The text at this place of the tree.
+pub(super) fn line(root: &XMLFragment, path: &NodePath) -> Result<Line, EditRefusal> {
     let (index, parent) = path.0.split_last().ok_or(EditRefusal::NoSuchText)?;
     Line::new(Parent::find(root, parent)?.texts(*index)?)
 }

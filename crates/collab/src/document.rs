@@ -10,6 +10,8 @@ use zettel_doc::engine::{
     AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
     LoadError, Remains, Stored, TextRange, Tree, WireError, written,
 };
+use zettel_doc::markdown::Names;
+use zettel_doc::words::{QuoteError, quoted};
 
 use crate::note::Note;
 use crate::put_back::{self, Placed, Withdrawal};
@@ -147,6 +149,19 @@ impl<E: DocEngine> Document<E> {
     /// The text that the mark of a comment thread between two places would lie on.
     pub(crate) fn words_between(&self, range: &TextRange) -> Result<Vec<String>, EditError> {
         self.engine.text_to_mark(range, COMMENT_RANGE)
+    }
+
+    /// The range whose text says `quote`, as the page is now.
+    pub(crate) fn range_of(
+        &self,
+        quote: &str,
+        names: &Names,
+    ) -> Result<Result<TextRange, QuoteError>, EditError> {
+        let tree = self.engine.tree()?;
+        match quoted(&tree, names, quote) {
+            Ok(places) => self.engine.range_between(tree.revision(), &places).map(Ok),
+            Err(error) => Ok(Err(error)),
+        }
     }
 
     /// Makes several edits, one after the other.

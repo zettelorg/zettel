@@ -24,6 +24,11 @@ impl Line {
         Ok(Self { texts, content })
     }
 
+    /// In UTF-16 units.
+    pub(super) fn len(&self) -> usize {
+        self.content.encode_utf16().count()
+    }
+
     /// The parts of the texts that are in `range`, none of them empty.
     pub(super) fn part(&self, range: &Range<usize>) -> Result<Vec<TextPart>, EditRefusal> {
         self.check(range)?;
@@ -46,7 +51,7 @@ impl Line {
     }
 
     fn check(&self, range: &Range<usize>) -> Result<(), EditRefusal> {
-        let len = self.content.encode_utf16().count();
+        let len = self.len();
         if range.start > range.end || range.end > len {
             return Err(EditRefusal::TextOutOfRange { len });
         }
