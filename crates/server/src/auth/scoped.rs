@@ -159,7 +159,9 @@ async fn enter<G: Gate>(
 }
 
 /// Writes down that a program is not let in, and returns why. A change that it has made before, with the same
-/// request, is none that it was refused: that one may have taken away what it would need now.
+/// request, is none that it was refused: that one may have taken away what it would need now. If nobody can look whether
+/// there is one, that is the answer, because whoever sends a change again takes a refusal for the news that it was never
+/// made.
 async fn not_let_in(
     caller: &Principal,
     scope: &Scope,
@@ -182,8 +184,10 @@ async fn not_let_in(
         | AppError::Within { .. }
         | AppError::Internal(_) => return error,
     };
-    if let Ok(Some(_)) = state.db().done_already(caller).await {
-        return Refusal::DONE_ALREADY.into();
+    match state.db().done_already(caller).await {
+        Ok(Some(_)) => return Refusal::DONE_ALREADY.into(),
+        Ok(None) => {}
+        Err(failed) => return failed.into(),
     }
     activity::refused(scope, parts, state, code).await;
     error
