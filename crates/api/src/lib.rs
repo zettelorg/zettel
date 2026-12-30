@@ -153,8 +153,8 @@ pub use blocks::{
     TableCell, TableRow, TextExchange, TextKind, TodoState,
 };
 pub use body::{
-    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,
-    WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
+    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, PartNumber,
+    RecoverBody, Subpage, Subpages, WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
@@ -210,9 +210,9 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovedPage, NewPage,
-    Page, PageDraft, PageEdit, PageState, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError,
-    TrashPages, TrashPart, TrashedPage,
+    CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, LiveOrTrashed,
+    MovedPage, NewPage, Page, PageDraft, PageEdit, PageState, RestorePlace, SubpageCopy,
+    TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
 pub use page_tree::{
     PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,

@@ -1,12 +1,12 @@
 //! Pages that are made with a text.
 
 use anyhow::Context as _;
-use zettel_api::{Block, CreatedPage, PageDraft};
+use zettel_api::{Block, CreatedPage, Page, PageDraft};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
 use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{KnownThreads, read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
-use zettel_doc::markdown::Parsed;
+use zettel_doc::markdown::{Losses, Parsed};
 use zettel_doc::schema::engine_config;
 
 use super::markdown::parsed;
@@ -25,8 +25,8 @@ pub(crate) async fn create(
 ) -> Result<CreatedPage, AppError> {
     let db = state.db();
     let Some(markdown) = new.markdown.as_mut().map(std::mem::take) else {
-        let page = db.create_page(scope, &new).await?;
-        return Ok(CreatedPage::new(page, None));
+        let made = db.create_page(scope, &new).await?;
+        return Ok(created(made, None));
     };
     db.may_create_in(scope, new.place).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
@@ -50,7 +50,12 @@ pub(crate) async fn create(
     if made.as_ref().is_err_and(is_certain) {
         state.collab().give_back(scope.user_id(), first.bytes());
     }
-    Ok(CreatedPage::new(made?, Some(lost.into_iter().collect())))
+    Ok(created(made?, Some(lost)))
+}
+
+/// The answer, from what was read before the page was stored for good.
+fn created(page: Page, lost: Option<Losses>) -> CreatedPage {
+    CreatedPage::new(page, lost.map(|lost| lost.into_iter().collect()))
 }
 
 /// Whether nothing was stored for sure.

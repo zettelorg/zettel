@@ -249,7 +249,7 @@ async fn a_path_does_not_name_what_its_reader_cannot_open() -> Result<()> {
         let found: FoundPage = shown.pop().context("not found")?;
         let confirmed = stage.db.confirm(who, &anywhere, &[page]).await?;
         let depth = confirmed.first().context("not found")?.depth();
-        anyhow::Ok((found.path, depth))
+        anyhow::Ok((found.way.path, depth))
     };
     let (member, guest) = (&stage.member, &stage.guest);
     let whole = vec![space("General")?, page("Plan")?, page("Budget")?];

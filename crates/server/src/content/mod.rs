@@ -9,6 +9,7 @@ mod markdown;
 mod marking;
 mod memory;
 mod names;
+mod reading;
 mod recovery;
 mod refused;
 mod restoring;
@@ -40,7 +41,7 @@ pub(crate) fn is_whole_page(id: &str) -> bool {
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(blocks::get_page_blocks, blocks::write_page_blocks))
-        .routes(routes!(markdown::read_page, markdown::write_page))
+        .routes(routes!(reading::read_page, markdown::write_page))
         .routes(routes!(recovery::get_page_recovery))
         .routes(routes!(recovery::recover_page))
         .routes(routes!(backlinks::list_page_backlinks))

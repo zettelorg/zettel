@@ -16,8 +16,8 @@ use zettel_db::body::{PageHistory, VersionText};
 use zettel_doc::blocks::compare;
 use zettel_doc::markdown::Rendered;
 
-use super::markdown::rendered;
 use super::memory::{Claim, Size, Work, claim, whose};
+use super::reading::rendered;
 use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};

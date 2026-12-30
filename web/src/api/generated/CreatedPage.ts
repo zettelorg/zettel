@@ -2,6 +2,7 @@
 import type { MarkdownLoss } from "./MarkdownLoss";
 import type { PageNode } from "./PageNode";
 import type { PageState } from "./PageState";
+import type { PathStep } from "./PathStep";
 import type { Person } from "./Person";
 import type { Timestamp } from "./Timestamp";
 
@@ -9,6 +10,14 @@ import type { Timestamp } from "./Timestamp";
  * A page that was made just now.
  */
 export type CreatedPage = { node: PageNode, state: PageState, created_by: Person | null, created_at: Timestamp, 
+/**
+ * From the space down, without the page itself.
+ */
+path: Array<PathStep>, 
+/**
+ * Where a browser opens the page.
+ */
+url: string, 
 /**
  * What the `markdown` said and a page cannot hold. Only there if the page was made with some.
  */

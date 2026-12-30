@@ -148,6 +148,8 @@ impl Sheet {
                 state: PageState::Live,
                 created_by: Some(person(9, "Ana")),
                 created_at: at(),
+                path: Vec::new(),
+                url: String::new(),
             },
             tags: self.tags.clone(),
             files: self.files.iter().map(file).collect(),

@@ -55,6 +55,8 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
             state: PageState::Live,
             created_by: None,
             created_at: now,
+            path: Vec::new(),
+            url: String::new(),
         },
         tags: Vec::new(),
         files: Vec::new(),
