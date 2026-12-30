@@ -18,6 +18,7 @@ async fn a_page_that_is_not_made_costs_nothing() -> Result<()> {
         title: title.clone(),
         icon: None,
         markdown: Some("many words ".repeat(MIB / 11 - 1)),
+        tags: Vec::new(),
     };
     // One MiB of text is stored three times: as a document, as blocks and for the search. This leaves room for one.
     state.collab().spend(scope.user_id(), 252 * MIB).unwrap();

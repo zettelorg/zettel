@@ -4117,6 +4117,13 @@
           "state": {
             "$ref": "#/components/schemas/PageState"
           },
+          "tags": {
+            "description": "The names of its tags. Only there if the page was made with some.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "type": "array"
+          },
           "url": {
             "description": "Where a browser opens the page.",
             "type": "string"
@@ -7991,6 +7998,47 @@
         },
         "type": "object"
       },
+      "MovePages": {
+        "additionalProperties": false,
+        "description": "Where several pages go together, also out of the trash. The place is said as in [`MovePage`]: with `parent_page_id` or\n`space_id`, or with `before_page_id` or `after_page_id`. They stand there in the order in which they are named.",
+        "properties": {
+          "access_change": {
+            "$ref": "#/components/schemas/AccessChangeConsent",
+            "description": "`ask` refuses another place where other people can see one of the pages. Left out, it is `accept`."
+          },
+          "after_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put them directly after, in whatever that one is in."
+          },
+          "before_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put them directly before, in whatever that one is in."
+          },
+          "page_ids": {
+            "description": "1 to 100. One that is below another one of them goes along with that and stays in it.",
+            "items": {
+              "$ref": "#/components/schemas/PageId"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put them in."
+          },
+          "position": {
+            "$ref": "#/components/schemas/ListEnd",
+            "description": "Where in the page or the space. Left out, it is `last`."
+          },
+          "space_id": {
+            "$ref": "#/components/schemas/SpaceId",
+            "description": "The space to put them in, at the top."
+          }
+        },
+        "required": [
+          "page_ids"
+        ],
+        "type": "object"
+      },
       "MovedPage": {
         "description": "A page in the place where it was just put.",
         "properties": {
@@ -8039,6 +8087,46 @@
           "created_at",
           "path",
           "url"
+        ],
+        "type": "object"
+      },
+      "MovedPages": {
+        "description": "Several pages in the place where they were just put.",
+        "properties": {
+          "now": {
+            "description": "Those that were put somewhere, and where they are now. After a move that is one place.",
+            "items": {
+              "$ref": "#/components/schemas/PagesNow"
+            },
+            "type": "array"
+          },
+          "readers": {
+            "description": "Who reads them now and who did before, once for all pages where that is the same. Only the pages are there that take\ntheir access from another place now. It says nothing about pages below that have lists of their own.",
+            "items": {
+              "$ref": "#/components/schemas/ReadersOfPages"
+            },
+            "type": "array"
+          },
+          "was": {
+            "description": "Where they were before, once for all that stood together. To undo it, send each of these to `move_pages` as it is, in\nany order. A page that was in something that you cannot see is in none of them, and there are none for pages\nthat came out of the trash to where they had been.",
+            "items": {
+              "$ref": "#/components/schemas/PagesWere"
+            },
+            "type": "array"
+          },
+          "went_along": {
+            "description": "Those that are below another one that was named. They went along with that and are still in it.",
+            "items": {
+              "$ref": "#/components/schemas/PageId"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "now",
+          "went_along",
+          "readers",
+          "was"
         ],
         "type": "object"
       },
@@ -8310,6 +8398,13 @@
           "space_id": {
             "$ref": "#/components/schemas/SpaceId",
             "description": "The space to put it in, at the top."
+          },
+          "tags": {
+            "description": "The names of tags to put on it. A tag that is not there yet is made.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "type": "array"
           },
           "title": {
             "$ref": "#/components/schemas/PageTitle"
@@ -10109,6 +10204,81 @@
         },
         "type": "object"
       },
+      "PagesNow": {
+        "description": "Where pages are after a change, once for all that are in the same page or at the top of the same space.",
+        "properties": {
+          "detached": {
+            "description": "Whether they are in a page that you cannot open.",
+            "type": "boolean"
+          },
+          "pages": {
+            "description": "In the order in which they were named. After a move they stand in this order.",
+            "items": {
+              "$ref": "#/components/schemas/PlacedPage"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that they are in. `null` at the top of a space, and where you cannot open that page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that they are in. `null` where you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "detached",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "PagesWere": {
+        "description": "Pages that stood one behind the other in the same place before a change. These fields are what `move_pages` takes: sent\nto it as they are, they put the pages back there, in the order that they had.",
+        "properties": {
+          "after_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page that they stood after, of those that you can see and that did not go too."
+          },
+          "page_ids": {
+            "description": "In the order in which they stood.",
+            "items": {
+              "$ref": "#/components/schemas/PageId"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page that they were in."
+          },
+          "position": {
+            "$ref": "#/components/schemas/ListEnd",
+            "description": "`first`, if they stood after none."
+          },
+          "space_id": {
+            "$ref": "#/components/schemas/SpaceId",
+            "description": "The space, if they were at the top of that."
+          }
+        },
+        "required": [
+          "page_ids"
+        ],
+        "type": "object"
+      },
       "ParentRef": {
         "description": "What a page is put in: the top of a space, or another page.",
         "oneOf": [
@@ -10560,6 +10730,22 @@
             "description": "The space that it was in, at the top."
           }
         },
+        "type": "object"
+      },
+      "PlacedPage": {
+        "description": "One of the pages of a change.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
         "type": "object"
       },
       "Placement": {
@@ -12608,6 +12794,25 @@
           "after",
           "gained",
           "lost"
+        ],
+        "type": "object"
+      },
+      "ReadersOfPages": {
+        "description": "Pages that are read by the same people before a change, and by the same people after it.",
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/ReadersChange"
+          },
+          "page_ids": {
+            "items": {
+              "$ref": "#/components/schemas/PageId"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_ids",
+          "change"
         ],
         "type": "object"
       },
@@ -16050,6 +16255,79 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "TagPages": {
+        "additionalProperties": false,
+        "description": "Tags to put on pages and to take off them, by name.",
+        "properties": {
+          "add": {
+            "description": "The names of tags that all of the pages have then. A tag that is not there yet is made.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "type": "array"
+          },
+          "page_ids": {
+            "description": "1 to 100.",
+            "items": {
+              "$ref": "#/components/schemas/PageId"
+            },
+            "type": "array"
+          },
+          "remove": {
+            "description": "The names of tags that none of the pages has then.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page_ids"
+        ],
+        "type": "object"
+      },
+      "TaggedPages": {
+        "description": "Pages with the tags that they have now, in the order in which they were named.",
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/TagsOfPage"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
+      },
+      "TagsOfPage": {
+        "description": "The tags of a page after a change.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "tags": {
+            "description": "The names of all its tags now.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "type": "array"
+          },
+          "was": {
+            "description": "The names of all that it had before. Only there if they are others now.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "tags"
+        ],
+        "type": "object"
       },
       "Takeover": {
         "additionalProperties": false,
@@ -26307,7 +26585,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. Leave the title out of the `markdown`: the page shows it above its\ntext, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. `tags` are names: `list_tags` says which there are. A name that differs from one of those only in case\nor accents is that one, and any other makes a new tag, but not for a guest and not for a token for one space: they are\ntold which name is unknown (`not_found`). The page, its text and its tags are stored together, or nothing is, and\n`lost` names what of the text a page cannot hold. Leave the title out of the `markdown`: the page shows it above its\ntext, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
         "operationId": "create_page",
         "parameters": [
           {
@@ -26389,6 +26667,283 @@
         "x-in-space": true,
         "x-level": "edit",
         "x-mcp": "core",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/move": {
+      "post": {
+        "description": "`parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside,\nas for `move_page`. They stand there in the order of `page_ids`. A page that is named twice counts once, where it is\nnamed first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it\nbeside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can\nsee a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has\ngone (`readers`). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says\nwhere the pages were: to undo the move, call this again with each of its entries, as it is.\n\nAn error about some of the pages has the field `page_ids` and names all of these in `message`: `not_found` for those that\nare not there or that you cannot see, `page_trashed` for those in the trash, `conflict` if they would go into one of them\nor below it, `would_be_public` if a public link would show them, which only a person can agree to. One about the place has\nthe field that says it, such as `parent_page_id`. `too_many_pages`: more pages would go to another space, or get other\nreaders, than one move takes along.",
+        "operationId": "move_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read them afterwards, because a public link of a page above shows them. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovePages"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovedPages"
+                }
+              }
+            },
+            "description": "The pages in their new place"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Moves pages, and everything below them, to another place: 1 to 100 of them, or none if one cannot go.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-mcp": "core",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/restore": {
+      "post": {
+        "description": "Each goes back to where it was if nothing else is said. With `parent_page_id`, `space_id`, `before_page_id` or\n`after_page_id` they go to that place, in the order of `page_ids` and by the rules of `move_pages`,\n`access_would_change` included. A page that is named twice counts once. One that is below another one of them stays in\nthat: it comes back with it (`went_along`), or goes back into it if it was put in the trash by itself. It takes `edit`\non each page.\n\nAn error about some of the pages has the field `page_ids` and names all of these in `message`: `not_found` for those that\nare not there or that you cannot see, `conflict` for those that are not in the trash, `parent_trashed` for those that were\nin a page which stays in the trash: name that one too, or say another place. `would_be_public`: a public link would show\nthem, and only a person can agree to that. One about the place has the field that says it. `too_many_pages`: more pages\nwould go to another space, or get other readers, than one move takes along.",
+        "operationId": "restore_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read them afterwards, because a public link of a page above shows them. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovePages"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovedPages"
+                }
+              }
+            },
+            "description": "The restored pages"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes pages out of the trash, each with what went there together with it: 1 to 100 of them, or none if one cannot come.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/tags": {
+      "post": {
+        "description": "`add` are the names of tags that all of the pages have afterwards, `remove` those that none of them has. A name that\ndiffers from that of a tag only in case or accents is that tag. Any other name in `add` makes a new tag, but not for a\nguest and not for a token for one space: they can use the tags that they see, and are told which name is unknown\n(`not_found`). A name in `remove` that is no tag changes nothing. A page that is named twice counts once, and what is\nbelow a page is not changed with it. It takes `edit` on each page. The answer has the tags of every page now, and `was`\nwhere they were others.\n\nAn error about some of the pages names all of these in `message`, and one about a tag names that: `not_found` for pages\nthat are not there or that you cannot see, `page_trashed` for those in the trash, `bad_request` for a tag in both lists,\n`conflict` for pages that would have more than 100 tags. `conflict` also if the workspace would have more than 5,000.",
+        "operationId": "tag_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagPages"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaggedPages"
+                }
+              }
+            },
+            "description": "The pages with their tags"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Puts tags on pages and takes others off them, by name: on 1 to 100 pages, or on none if one cannot be changed.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
         "x-token": "write"
       }
     },
@@ -29006,7 +29561,6 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
-        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -31142,7 +31696,6 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
-        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -34319,8 +34872,8 @@
         "x-token": "read"
       },
       "post": {
-        "description": "One that is below another one of them goes along with that, and comes back with it. If one of them cannot\ngo, none does, with the answer that `trash_page` gives for that one. `page_trashed`: one is there already.",
-        "operationId": "trash_several_pages",
+        "description": "Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts\nonce. One that is below another one of them goes along with that, and comes back with it. It takes `edit` on each page.\nAn error about some of the pages names all of these in `message`: `not_found` for those that are not there or that you\ncannot see, `page_trashed` for those that are in the trash already.",
+        "operationId": "trash_pages",
         "parameters": [
           {
             "in": "path",
@@ -34385,7 +34938,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Puts several pages and everything below them in the trash, all of them or none.",
+        "summary": "Puts pages and everything below them in the trash: 1 to 100 of them, or none if one cannot go.",
         "tags": [
           "pages"
         ],
@@ -34393,6 +34946,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },

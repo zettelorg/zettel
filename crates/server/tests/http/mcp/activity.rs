@@ -463,6 +463,50 @@ async fn a_move_says_where_the_page_was_unless_that_is_hidden() -> Result<()> {
     scene.db.close().await
 }
 
+/// The address of a change of several pages names none of them. If it is only one, the line is about that all the same.
+#[tokio::test]
+async fn a_line_about_several_pages_names_the_page_if_it_is_one() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, member) = (&scene.world.a, &scene.world.a.member);
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
+    let assistant = Assistant::new(&scene.app, &token);
+    let (root, child, extended) = (scene.pages.root, scene.pages.child, scene.pages.extended);
+    let top = scene.pages.team.id;
+    for (tool, arguments) in [
+        (
+            "move_pages",
+            json!({ "page_ids": [child], "space_id": top }),
+        ),
+        (
+            "move_pages",
+            json!({ "page_ids": [child, extended], "space_id": top }),
+        ),
+        (
+            "tag_pages",
+            json!({ "page_ids": [child], "add": ["Garden"] }),
+        ),
+        ("trash_pages", json!({ "page_ids": [child, child] })),
+        ("restore_pages", json!({ "page_ids": [child] })),
+    ] {
+        assistant.call(tool, arguments).await?.done()?;
+    }
+    let lines = scene.settled(member).await?;
+    let lines: Vec<_> = (lines.iter().rev())
+        .map(|it| (it.operation.as_str(), it.subject.clone(), it.moved_from))
+        .collect();
+    let one = Some(child.0.to_string());
+    let was = Some(ParentRef::Page { page_id: root });
+    let expected = [
+        ("move_pages", one.clone(), was),
+        ("move_pages", None, None),
+        ("tag_pages", one.clone(), None),
+        ("trash_pages", one.clone(), None),
+        ("restore_pages", one, None),
+    ];
+    assert_eq!(lines, expected);
+    scene.db.close().await
+}
+
 /// The newest hundred, and then the rest.
 #[tokio::test]
 async fn the_list_comes_in_parts() -> Result<()> {

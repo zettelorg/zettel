@@ -8,8 +8,8 @@
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, BlockColor, Made, NewTag, PageId, Position, Tag,
-    TagEdit, TagId, TagName, WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, BlockColor, MOST_TAGS_ON_A_PAGE, Made, NewTag, PageId,
+    Position, Tag, TagEdit, TagId, TagName, WorkspaceRole,
 };
 
 use super::read::{TagRow, knows, lists_with_tag};
@@ -24,10 +24,8 @@ const MOST_TAGS: i64 = 5_000;
 
 const TOO_MANY: Refusal = Refusal::new(ApiErrorCode::Conflict, "a workspace has at most 5000 tags");
 
-/// How many tags a page may have. An import leaves out what is over.
-pub const MOST_TAGS_ON_A_PAGE: u32 = 100;
-
-const TOO_MANY_ON_A_PAGE: Refusal =
+/// For a page that would have more than [`MOST_TAGS_ON_A_PAGE`].
+pub(super) const TOO_MANY_ON_A_PAGE: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "a page has at most 100 tags");
 
 /// The property that holds the tags. A workspace gets it with its first tag. Nobody else makes it meanwhile,
@@ -159,9 +157,9 @@ pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<
     Ok(tags.into_iter().map(TagId).collect())
 }
 
-/// Puts tags on pages that were made in this transaction and have none. A tag that somebody has deleted
-/// meanwhile is left out. How many a page may have is for the caller to see to.
-pub(crate) async fn tag_new_pages(
+/// Puts tags on pages that do not have them. A tag that somebody has deleted meanwhile is left out. How many a page may
+/// have is for the caller to see to, and to tell search of a page that was there before: it reads a new one in any case.
+pub(crate) async fn put_tags(
     tx: &mut WorkspaceTx,
     tags: &[(PageId, TagId)],
 ) -> Result<(), DbError> {
@@ -170,7 +168,6 @@ pub(crate) async fn tag_new_pages(
     }
     let (pages, tags): (Vec<Uuid>, Vec<Uuid>) =
         tags.iter().map(|(page, tag)| (page.0, tag.0)).unzip();
-    // Search reads a new page in any case, so nobody has to tell it.
     sqlx::query(
         "INSERT INTO property_values (workspace_id, page_id, property_id, slot, option_id)
          SELECT $1, new.page_id, o.property_id, o.id, o.id
@@ -339,16 +336,17 @@ impl Db {
         if is_on(&mut tx, page, tag).await? {
             return Ok(());
         }
-        let on_the_page: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM property_values
+        let has_room: bool = sqlx::query_scalar(
+            "SELECT count(*) < $4 FROM property_values
               WHERE workspace_id = $1 AND page_id = $2 AND property_id = $3",
         )
         .bind(scope.workspace_id().0)
         .bind(page.0)
         .bind(property)
+        .bind(i64::try_from(MOST_TAGS_ON_A_PAGE).unwrap_or(i64::MAX))
         .fetch_one(tx.conn())
         .await?;
-        if on_the_page >= i64::from(MOST_TAGS_ON_A_PAGE) {
+        if !has_room {
             return Err(TOO_MANY_ON_A_PAGE.into());
         }
         sqlx::query(

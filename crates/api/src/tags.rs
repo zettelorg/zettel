@@ -5,8 +5,24 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::lists::{a_few_if_any, up_to};
 use crate::newtypes::wire_name;
 use crate::{BlockColor, TagId};
+
+/// How many tags a page may have, and so how many one request names. An import leaves out what is over.
+pub const MOST_TAGS_ON_A_PAGE: usize = 100;
+
+/// Reads names of tags that may be left out. There are none then.
+pub(crate) fn some_tags<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<TagName>, D::Error> {
+    up_to(json, MOST_TAGS_ON_A_PAGE, "tags")
+}
+
+/// The same for a field that a client of ours need not say.
+pub(crate) fn some_tags_if_any<'de, D: Deserializer<'de>>(
+    json: D,
+) -> Result<Option<Vec<TagName>>, D::Error> {
+    a_few_if_any(json, 0..=MOST_TAGS_ON_A_PAGE, "tags")
+}
 
 wire_name! {
     /// What a tag is called: a single line. White space around it is removed. Two tags of a workspace may

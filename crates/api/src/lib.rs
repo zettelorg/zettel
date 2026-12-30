@@ -100,6 +100,7 @@ mod rows;
 mod scim;
 mod search;
 mod secret;
+mod several;
 mod sharing;
 mod signs;
 mod space;
@@ -263,6 +264,10 @@ pub use search::{
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
+pub use several::{
+    MovePages, MovedPages, PagesMove, PagesNow, PagesRestore, PagesTagging, PagesWere, PlacedPage,
+    ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages,
+};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
     NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
@@ -281,7 +286,7 @@ pub use sso_rules::{
     ChangeSsoRules, NewSsoRule, ProviderGroup, SsoRule, SsoRuleEdit, SsoRuleEffect, SsoRuleOutcome,
     SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule,
 };
-pub use tags::{NewTag, Tag, TagEdit, TagName};
+pub use tags::{MOST_TAGS_ON_A_PAGE, NewTag, Tag, TagEdit, TagName};
 pub use text::{
     DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, OtherName, PageTitle,
     PasswordInput, Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE,
@@ -293,7 +298,7 @@ pub use token::{
     ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
     TokenScope,
 };
-pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage};
+pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use value::{
     CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
@@ -393,6 +398,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     page_edit::export(&config)?;
     page_tree::export(&config)?;
     place::export(&config)?;
+    several::export(&config)?;
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;

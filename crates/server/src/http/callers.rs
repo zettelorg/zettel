@@ -312,6 +312,7 @@ async fn turn(
                 DbError::OutcomeUnknown(_)
                 | DbError::Constraint { .. }
                 | DbError::Refused(_)
+                | DbError::RefusedNamed { .. }
                 | DbError::Internal(_),
             ) => return Ok(Admitted::Unknown),
         }

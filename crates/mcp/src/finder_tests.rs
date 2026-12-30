@@ -124,7 +124,7 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
     );
     // What a list has is called by its name, in the usual list as in the one of all.
     let how = "by its own name, which is in your list";
-    for name in ["read_page", "trash_page"] {
+    for name in ["read_page", "trash_pages"] {
         assert_eq!(entry(name, &admin).await["call"], how, "{name}");
     }
     let query = ("find_tools", json!({ "query": "duplicate_page read_page" }));

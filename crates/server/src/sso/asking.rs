@@ -336,6 +336,7 @@ impl Unstored {
                 Err(
                     error @ (DbError::Constraint { .. }
                     | DbError::Refused(_)
+                    | DbError::RefusedNamed { .. }
                     | DbError::Internal(_)),
                 ) => {
                     tracing::error!(?error, "what the sign-in provider said was not stored");

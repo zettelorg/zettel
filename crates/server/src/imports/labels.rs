@@ -2,9 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use zettel_api::{ImportWarning, StartImport, TagCandidate, TagId, TagName};
+use zettel_api::{ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName};
 use zettel_db::imports::ChosenTag;
-use zettel_db::tags::MOST_TAGS_ON_A_PAGE;
 use zettel_import::Note;
 
 use super::tally::{Tally, count};
@@ -30,10 +29,6 @@ fn labels(note: &Note) -> (Vec<TagName>, usize) {
     (labels, others)
 }
 
-fn most_on_a_page() -> usize {
-    usize::try_from(MOST_TAGS_ON_A_PAGE).unwrap_or(usize::MAX)
-}
-
 /// How many notes have each label.
 #[derive(Debug, Default)]
 pub(super) struct Labels {
@@ -46,7 +41,7 @@ impl Labels {
     /// Warns if a note has more than a page can have.
     pub(super) fn check(note: &Note, tally: &mut Tally) {
         let (labels, _) = labels(note);
-        let too_many = labels.len().saturating_sub(most_on_a_page());
+        let too_many = labels.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
         tally.add(ImportWarning::TagsLeftOut, too_many);
     }
 
@@ -96,9 +91,9 @@ impl Tags {
         let (labels, _) = labels(note);
         let tags = labels.iter().filter_map(|label| self.0.get(&key(label)));
         let mut tags: Vec<TagId> = tags.copied().filter(|tag| seen.insert(*tag)).collect();
-        let too_many = tags.len().saturating_sub(most_on_a_page());
+        let too_many = tags.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
         tally.add(ImportWarning::TagsLeftOut, too_many);
-        tags.truncate(most_on_a_page());
+        tags.truncate(MOST_TAGS_ON_A_PAGE);
         tags
     }
 }

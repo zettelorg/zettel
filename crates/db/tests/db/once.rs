@@ -63,6 +63,7 @@ impl Stage {
             title: title.map_err(|error| DbError::Internal(error.into()))?,
             icon: None,
             markdown: None,
+            tags: Vec::new(),
         };
         let page = self.db.create_page(scope, &page).await?;
         Ok(Made::Page {

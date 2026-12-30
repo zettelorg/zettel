@@ -219,12 +219,13 @@ pub(super) async fn visits(round: &mut Round, filled: &Filled) -> Result<()> {
     Ok(())
 }
 
-fn new_page(place: NewPlace) -> Result<PageDraft> {
+pub(super) fn new_page(place: NewPlace) -> Result<PageDraft> {
     Ok(PageDraft {
         place,
         title: PageTitle::try_from("Soup".to_owned())?,
         icon: None,
         markdown: None,
+        tags: Vec::new(),
     })
 }
 

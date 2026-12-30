@@ -26,7 +26,7 @@ pub use address::{
     AddressKeeping, InspectedAddresses, KeptAddress, LinkPlace, NewAddress, SealedAddress,
     StoredAddress,
 };
-pub(crate) use consent::Publicity;
+pub(crate) use consent::{Publicities, Publicity};
 pub(crate) use ends::{end_dead_links, end_links_of, may_end_links};
 pub use manage::LinksOfPage;
 pub(crate) use opened::Opened;

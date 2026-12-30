@@ -1,12 +1,13 @@
 //! Pages that are made with a text.
 
 use anyhow::Context as _;
-use zettel_api::{Block, CreatedPage, Page, PageDraft};
+use zettel_api::{Block, CreatedPage, PageDraft};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
+use zettel_db::tree::MadePage;
 use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{KnownThreads, read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
-use zettel_doc::markdown::{Losses, Parsed};
+use zettel_doc::markdown::Parsed;
 use zettel_doc::schema::engine_config;
 use zettel_doc::words::without_title;
 
@@ -26,8 +27,8 @@ pub(crate) async fn create(
 ) -> Result<CreatedPage, AppError> {
     let db = state.db();
     let Some(markdown) = new.markdown.as_mut().map(std::mem::take) else {
-        let made = db.create_page(scope, &new).await?;
-        return Ok(created(made, None));
+        let MadePage { page, tags } = db.create_page_with(scope, &new, None).await?;
+        return Ok(CreatedPage::new(page, None, tags));
     };
     db.may_create_in(scope, new.place).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
@@ -48,17 +49,16 @@ pub(crate) async fn create(
     let first = first.await??;
     let spent = state.collab().spend(scope.user_id(), first.bytes());
     spent.map_err(|wait| AppError::RateLimited { wait })?;
-    let made = db.create_page_with(scope, &new, (writer, &first)).await;
+    let made = db
+        .create_page_with(scope, &new, Some((writer, &first)))
+        .await;
     // A page that was not made costs nothing.
     if made.as_ref().is_err_and(is_certain) {
         state.collab().give_back(scope.user_id(), first.bytes());
     }
-    Ok(created(made?, Some(lost)))
-}
-
-/// The answer, from what was read before the page was stored for good.
-fn created(page: Page, lost: Option<Losses>) -> CreatedPage {
-    CreatedPage::new(page, lost.map(|lost| lost.into_iter().collect()))
+    let MadePage { page, tags } = made?;
+    let lost = lost.into_iter().collect();
+    Ok(CreatedPage::new(page, Some(lost), tags))
 }
 
 /// Whether nothing was stored for sure.
@@ -68,6 +68,7 @@ fn is_certain(error: &DbError) -> bool {
         DbError::Unavailable(_)
         | DbError::Constraint { .. }
         | DbError::Refused(_)
+        | DbError::RefusedNamed { .. }
         | DbError::Internal(_) => true,
     }
 }

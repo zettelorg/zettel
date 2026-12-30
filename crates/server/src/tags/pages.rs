@@ -4,13 +4,15 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{AccessLevel, PageId, PageList, Tag, TagId, WorkspaceId};
+use zettel_api::{
+    AccessLevel, PageId, PageList, PagesTagging, Tag, TagId, TagPages, TaggedPages, WorkspaceId,
+};
 
 use super::TagPath;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{After, PathParams, Query};
+use crate::http::{After, Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
@@ -150,4 +152,46 @@ pub(crate) async fn untag_page(
 ) -> Result<StatusCode, AppError> {
     state.db().untag_page(&scope, page_id, tag_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Puts tags on pages and takes others off them, by name: on 1 to 100 pages, or on none if one cannot be changed.
+///
+/// `add` are the names of tags that all of the pages have afterwards, `remove` those that none of them has. A name that
+/// differs from that of a tag only in case or accents is that tag. Any other name in `add` makes a new tag, but not for a
+/// guest and not for a token for one space: they can use the tags that they see, and are told which name is unknown
+/// (`not_found`). A name in `remove` that is no tag changes nothing. A page that is named twice counts once, and what is
+/// below a page is not changed with it. It takes `edit` on each page. The answer has the tags of every page now, and `was`
+/// where they were others.
+///
+/// An error about some of the pages names all of these in `message`, and one about a tag names that: `not_found` for pages
+/// that are not there or that you cannot see, `page_trashed` for those in the trash, `bad_request` for a tag in both lists,
+/// `conflict` for pages that would have more than 100 tags. `conflict` also if the workspace would have more than 5,000.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/tags",
+    tag = "tags",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+    ),
+    request_body = TagPages,
+    responses(
+        (status = 200, description = "The pages with their tags", body = TaggedPages),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn tag_pages(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Body(change): Body<TagPages>,
+) -> Result<Json<TaggedPages>, AppError> {
+    let change = PagesTagging::try_from(change)?;
+    Ok(Json(state.db().tag_pages(&scope, &change).await?))
 }

@@ -50,7 +50,7 @@ export type Moved =
 
 export function movedOf(entry: TokenActivity, around: Around): Moved {
   const made = entry.outcome.kind === "done";
-  if (deedOf(entry.operation).undo !== "move_back" || !made) return { was: "no_move" };
+  if (deedOf(entry).undo !== "move_back" || !made) return { was: "no_move" };
   const from = entry.moved_from;
   if (from === null) return { was: "somewhere_unknown" };
   const place = placeOf(from, around);
@@ -98,7 +98,7 @@ const advice: Record<Exclude<Undo, "move_back" | "put_back">, (now: Now) => stri
 
 /** How a change can be put back, as far as that goes, or `null` when there is nothing to say. */
 export function undoHint(entry: TokenActivity, around: Around): string | null {
-  const { undo } = deedOf(entry.operation);
+  const { undo } = deedOf(entry);
   if (entry.outcome.kind !== "done" || undo === null) return null;
   if (undo === "put_back") return aboutRename(renamedOf(entry, around));
   if (undo !== "move_back") return advice[undo](nowOf(around.nameOf(entry.subject)));

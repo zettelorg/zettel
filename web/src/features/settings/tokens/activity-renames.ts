@@ -77,7 +77,7 @@ function namesOf({ other_names, expected_other_names }: PageWas, node: PageNode)
 }
 
 export function renamedOf(entry: TokenActivity, around: Around): Renamed {
-  if (deedOf(entry.operation).undo !== "put_back" || entry.outcome.kind !== "done") {
+  if (deedOf(entry).undo !== "put_back" || entry.outcome.kind !== "done") {
     return { was: "no_rename" };
   }
   const named = around.nameOf(entry.subject);

@@ -123,8 +123,16 @@ assistant can add to the page and change pieces of its text. To replace all of a
 `expected` out, and the text before is kept as a version. The API and `ztl` give the whole page unless they are asked for a
 part. `state` says whether the page is in the trash. Whatever else answers with a page gives its path and its address too.
 
-**A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
-together or not at all. A first heading that says the same as the title is left out, since the page shows its title already.
+**A new page can have its text and its tags from the start**: `create_page` takes them as `markdown` and `tags`, and stores
+the page with both or not at all. A first heading that says the same as the title is left out, since the page shows its
+title already.
+
+**Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do it
+to all of these pages or to none. If some cannot be changed, the answer names all of these and says why, and the rest can go
+without them. What `move_pages` says in `was` is how to undo it: each entry is a call of the same tool. A page that is below
+another one in the list goes along with that and stays in it. Tags go by their names: a name that differs from one that
+is there only in case or accents is that one, and any other makes a new tag. A guest, and a token for one space, can use
+only the tags that they see.
 
 **`write_page` writes in three ways**: `append` adds text at the end of the page, or under a `heading` that it names;
 `exchange` puts other text in the place of single pieces, each of them once or, with `all`, wherever it is; and `replace`
@@ -156,8 +164,8 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 
 - `run_read_tool` only reads, so you can allow it for good without allowing anything else.
 - `run_tool` runs every tool that the token may use, also those that share or delete for good.
-- `move_page` and `restore_page` also put a page where other people can read it. That takes a token with the scope
-  `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
+- `move_pages` and `restore_pages`, and the same for one page, also put a page where other people can read it. That takes a
+  token with the scope `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
   moved then. Where a public link would show the page, only you can agree to that, in Zettel.
 
 A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
@@ -188,7 +196,8 @@ or was not allowed to read, is not in the list. The API has it as
 | Made a page                    | put it in the trash                                                  |
 | Copied a page                  | put the copy in the trash: the list names the copy, not the original |
 | Put a page in the trash        | restore it, as long as nobody has deleted it for good                |
-| Put several pages in the trash | restore them there: the list says that it was done, and not which    |
+| Put several pages in the trash | restore them there: the list says how many, and not which            |
+| Moved or tagged several pages  | the assistant was told how each was before: the list says how many   |
 | Moved a page                   | the list says where it was; not which page it stood after            |
 | Changed a title or an icon     | put it back: the list has what the page was called and its icon      |
 | Wrote on a page                | restore the version before it, in the history of the page            |

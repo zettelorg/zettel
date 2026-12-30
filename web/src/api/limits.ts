@@ -42,7 +42,7 @@ export const limits = {
   row_changes: 100,
   public_links_per_page: 20,
   public_link_name_chars: 100,
-  trash_pages: 100,
+  several_pages: 100,
   assistant_answer_chars: 200_000,
   assistant_part_turns: 20,
   assistant_part_chars: 200_000,

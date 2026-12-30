@@ -180,7 +180,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     let both = TrashPages {
         page_ids: vec![broth, soup],
     };
-    let both = owner.call("trash_several_pages", &[]).body(&both);
+    let both = owner.call("trash_pages", &[]).body(&both);
     both.done().await?;
     let heard = [&gone[..], &gone[..], &gone[..]];
     family.expect("trashed", heard, [rest, rest, &[]]).await?;

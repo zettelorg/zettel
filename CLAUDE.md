@@ -296,6 +296,11 @@ membership. Take locks in this order: the workspace, then `users`.
 can be sent back as it is: `tree/edit.rs` for a title, an icon and other names, `tree/was.rs` for a place. For a program it is also
 in its line of `token_activity` (`note_old_page`, `note_old_place`), which shows it only to whoever can open the page still. A text
 that is replaced is a version of the page, and the answer names it (`undo_version_id`).
+**A change of several things says which ones it refuses**: `all_or_none` (`crates/db/src/one_of_several.rs`) names all pages that
+are refused for the same reason, `DbError::about` a tag or the place, and the answer has the field that it is in. The change of
+one page is the same code with one page in it, and its caller takes the name off with `about_the_only_one`. Every other writer
+waits meanwhile, so whatever is asked about the pages is one statement for all of them. Which of several pages go along with
+another one is asked in one place, `Nesting` in `crates/db/src/tree/several.rs`, and where they were in `tree/was.rs`.
 
 **A change happens once** (`crates/db/src/once`). Whoever sends one names it with the header `Change-Key`, and the
 transaction stores that name before anything else, so a request that arrives twice changes nothing the second time and is
