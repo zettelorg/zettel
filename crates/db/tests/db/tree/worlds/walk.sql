@@ -61,16 +61,16 @@ BEGIN
 END $$;
 
 -- Whether a public link shows this page to the people of the workspace: one on it, or one on a page above it that
--- shows what is below. Nothing gets past a page that is restricted, and nothing is shown in the trash.
+-- shows what is below. Nothing gets past a page that is restricted or in the trash.
 CREATE FUNCTION is_public_page(page UUID) RETURNS BOOLEAN LANGUAGE plpgsql STABLE AS $$
 DECLARE
     here pages;
 BEGIN
     SELECT * INTO here FROM pages p WHERE p.id = page;
-    IF here.trashed_at IS NOT NULL THEN
-        RETURN FALSE;
-    END IF;
     LOOP
+        IF here.trashed_at IS NOT NULL THEN
+            RETURN FALSE;
+        END IF;
         IF EXISTS (SELECT 1 FROM public_links l WHERE l.page_id = here.id AND (l.ends_at IS NULL OR l.ends_at > now())
                       AND (here.id = page OR l.shows = 'page_and_below')) THEN
             RETURN TRUE;

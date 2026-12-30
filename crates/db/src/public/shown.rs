@@ -104,6 +104,9 @@ pub(super) use shown_cte;
 /// A page is there once, however many links it has: `has_below` is whether one of those that show `$page` shows
 /// what is below their page.
 ///
+/// It goes up through live pages only: nothing is public by a page in the trash. Nothing live is below one of those, but
+/// no constraint says so, and all rules about what is public have to agree on it.
+///
 /// It says nothing about who asks, and names pages that they may not open. `$page` may be a column of the statement
 /// around it, such as `p.id`: nothing in here is called `p`.
 macro_rules! shows_page_cte {
@@ -116,7 +119,7 @@ macro_rules! shows_page_cte {
             "
                UNION ALL
                SELECT up.id, up.parent_id, above.distance + 1 FROM above
-                 JOIN pages up ON up.workspace_id = $1 AND up.id = above.parent_id
+                 JOIN pages up ON up.workspace_id = $1 AND up.id = above.parent_id AND up.trashed_at IS NULL
                 WHERE NOT EXISTS (SELECT 1 FROM access_lists l
                                    WHERE l.workspace_id = $1 AND l.page_id = above.id AND l.inherits_from IS NULL)
              ), public AS (

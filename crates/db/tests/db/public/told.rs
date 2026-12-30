@@ -161,6 +161,34 @@ async fn everybody_is_told_of_exactly_the_pages_that_they_see_marked_otherwise()
     stage.close().await
 }
 
+/// No change leaves a live page below one in the trash. If one were there, every rule would say that it is not public.
+#[tokio::test]
+async fn nothing_is_public_by_a_page_in_the_trash() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
+    publish(db, owner, pages.root).await?;
+    let extended = PageIds::try_from(vec![pages.extended])?;
+    let is_public = async || -> Result<bool> {
+        let [page] = db
+            .pages_by_id(owner, &extended)
+            .await?
+            .try_into()
+            .ok()
+            .context("not one")?;
+        // This compares what the page says with what the tree says of it.
+        assert_eq!(marked(db, owner).await?.contains(&page.id), page.is_public);
+        Ok(page.is_public)
+    };
+    assert!(is_public().await?);
+    let trash = "UPDATE pages SET trashed_at = now(), trash_root_id = id WHERE id = $1::uuid";
+    stage
+        .test_db
+        .run(trash, &[&pages.root.0.to_string()])
+        .await?;
+    assert!(!is_public().await?);
+    stage.close().await
+}
+
 #[tokio::test]
 async fn a_page_that_comes_below_a_public_one_or_leaves_takes_what_is_below_it_along() -> Result<()>
 {
