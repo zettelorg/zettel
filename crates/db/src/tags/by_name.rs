@@ -250,9 +250,16 @@ impl NamesOfTags {
         Ok(tags)
     }
 
-    /// The tags to take off a page. A name that means none is on no page, so there is nothing to do about it.
+    /// The tags to take off a page, each once. If a name means several, no page has any of them afterwards. One that means
+    /// none is on no page, so there is nothing to do about it.
     pub(super) fn to_take(&self, names: &[TagName]) -> Vec<NamedTag> {
-        self.known.sort_out(names).0
+        let mut tags: Vec<NamedTag> = Vec::new();
+        for tag in names.iter().flat_map(|name| self.known.meant_by(name)) {
+            if !tags.contains(tag) {
+                tags.push(tag.clone());
+            }
+        }
+        tags
     }
 }
 
@@ -336,6 +343,24 @@ mod tests {
         assert_eq!(several("Cafè"), ["Cafe", "Café"]);
         assert_eq!(several("CAFÉ"), ["Café"]);
         assert_eq!(known.with_part(&name("Caf")), ["Cafe", "Café"].map(name));
+    }
+
+    /// Whoever takes a tag off by a name that can mean two is promised that none is left. To put on, one is enough.
+    #[test]
+    fn all_that_a_name_means_are_taken_off_and_one_is_put_on() {
+        let known = known(&["Cafe", "Café", "Soup"]);
+        let names = NamesOfTags { known };
+        let taken = |said: &[&str]| {
+            let said: Vec<_> = said.iter().map(|text| name(text)).collect();
+            let tags = names.to_take(&said);
+            tags.iter()
+                .map(|tag| tag.name.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(taken(&["Cafè", "cafe", "Nowhere"]), ["Cafe", "Café"]);
+        assert_eq!(taken(&["Café"]), ["Café"]);
+        let (put, new) = names.known.sort_out(&[name("Cafè")]);
+        assert_eq!((put.len(), new.len()), (1, 0));
     }
 
     #[test]

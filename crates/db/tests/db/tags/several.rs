@@ -4,11 +4,11 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, Grantee, MOST_TAGS_ON_A_PAGE, NewPlace, PageDraft, PageId, PagesTagging,
-    TagPages, TaggedPages,
+    ApiErrorCode, BlockColor, Grantee, MOST_TAGS_ON_A_PAGE, NewPlace, PageDraft, PageId,
+    PagesTagging, TagPages, TaggedPages,
 };
 use zettel_db::{DbError, Named, Refusal, Scope, WorkspaceSignal};
-use zettel_test_support::fixtures::Tree;
+use zettel_test_support::fixtures::{Tags, Tree};
 
 use super::{name, tagged, touched};
 use crate::support::refused_as;
@@ -86,6 +86,34 @@ async fn names_are_put_on_all_pages_and_taken_off_all() -> Result<()> {
     let tagged = db.tag_pages(member, &again).await?;
     assert_eq!(told(&tagged), [(now.clone(), None), (now, None)]);
     assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
+    stage.close().await
+}
+
+/// None of the pages has a tag afterwards that the name can mean, and only then: with its own accents it means one.
+#[tokio::test]
+async fn a_name_that_means_two_tags_takes_off_both() -> Result<()> {
+    let (stage, _) = tagged().await?;
+    let (db, member, page) = (&stage.db, &stage.member, stage.pages.root);
+    let made = Tags::new(&stage.test_db, &stage.world.a).await?;
+    for text in ["Cafe", "Café"] {
+        made.tag(text, BlockColor::Blue, &[page]).await?;
+    }
+    let tagged = db
+        .tag_pages(member, &change(&[page], &[], &["café"])?)
+        .await?;
+    let had = vec!["Cafe", "Café"];
+    assert_eq!(told(&tagged), [(vec!["Cafe"], Some(had.clone()))]);
+    db.tag_pages(member, &change(&[page], &["Café"], &[])?)
+        .await?;
+    let tagged = db
+        .tag_pages(member, &change(&[page], &[], &["cafè"])?)
+        .await?;
+    assert_eq!(told(&tagged), [(vec![], Some(had))]);
+    // To put on, one is enough.
+    let tagged = db
+        .tag_pages(member, &change(&[page], &["cafè"], &[])?)
+        .await?;
+    assert_eq!(tagged.pages[0].tags.len(), 1);
     stage.close().await
 }
 
