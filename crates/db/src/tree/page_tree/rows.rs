@@ -53,7 +53,7 @@ macro_rules! pages_below {
         )
     };
 }
-pub(super) use pages_below;
+pub(in crate::tree) use pages_below;
 
 /// A query for pages as lines of the tree. `$chosen` gives `(at, place, id, title, icon)` for the pages, and what
 /// `$more` names as columns of `c`; they come by `at` and then by `place`. `$5` is the most that is counted, and its
@@ -229,12 +229,12 @@ pub(super) struct LineIn {
     pub(super) page: PageLine,
 }
 
-pub(super) fn count(stored: i32) -> Result<SubpageCount, DbError> {
+pub(in crate::tree) fn count(stored: i32) -> Result<SubpageCount, DbError> {
     decode(decode::<_, u16>(stored)?)
 }
 
 /// The most that is counted, for `$5`.
-pub(super) fn most_counted() -> i32 {
+pub(in crate::tree) fn most_counted() -> i32 {
     SubpageCount::MAX.get().into()
 }
 

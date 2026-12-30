@@ -3,10 +3,13 @@
 use anyhow::{Context as _, Result, ensure};
 use axum::http::Method;
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, MarkdownBody, PageId, PathStep, TokenScope};
+use zettel_api::{
+    ApiErrorCode, LiveOrTrashed, MarkdownBody, MarkdownVersion, Page, PageId, PathStep, TokenScope,
+};
 use zettel_test_support::fixtures::{TagWorld, Tree};
 
 use super::support::{Stage, append, exchange, refused, replace};
+use crate::support::Answer;
 
 fn names(path: &[PathStep]) -> Vec<&str> {
     let names = path.iter().map(|step| match step {
@@ -18,14 +21,26 @@ fn names(path: &[PathStep]) -> Vec<&str> {
 }
 
 async fn part(stage: &Stage, page: PageId, part: u16) -> Result<MarkdownBody> {
-    let rest = format!("/markdown?part={part}");
-    let read = stage.ask(
-        stage.member(),
-        Method::GET,
-        (page, rest.as_str()),
-        Value::Null,
-    );
-    read.await?.json()
+    asked(stage, page, &format!("part={part}")).await?.json()
+}
+
+async fn asked(stage: &Stage, page: PageId, query: &str) -> Result<Answer> {
+    let rest = format!("/markdown?{query}");
+    let at = (page, rest.as_str());
+    stage
+        .ask(stage.member(), Method::GET, at, Value::Null)
+        .await
+}
+
+/// The same for whoever has read the part before this one.
+async fn next_part(
+    stage: &Stage,
+    page: PageId,
+    part: u16,
+    before: MarkdownVersion,
+) -> Result<Answer> {
+    let before = String::from(before);
+    asked(stage, page, &format!("part={part}&expected={before}")).await
 }
 
 #[tokio::test]
@@ -51,8 +66,14 @@ async fn a_page_comes_with_what_the_next_step_needs() -> Result<()> {
     );
     ensure!(read.url.ends_with(&address), "{}", read.url);
     assert_eq!((read.part.get(), read.parts.get()), (1, 1));
-    // One in the trash says where it was.
+    assert_eq!(read.state, LiveOrTrashed::Live);
+    // Whatever answers with a page says the same.
+    let page = stage.ask(stage.member(), Method::GET, (pages.child, ""), Value::Null);
+    let page: Page = page.await?.json()?;
+    assert_eq!((page.path, page.url), (read.path, read.url));
+    // One in the trash says so, and where it was.
     let old = stage.markdown(pages.trashed).await?;
+    assert_eq!(old.state, LiveOrTrashed::Trashed);
     assert_eq!(
         (names(&old.path), old.subpages.count.get()),
         (vec!["General"], 0)
@@ -87,8 +108,12 @@ async fn the_parts_of_a_long_page_are_all_of_it() -> Result<()> {
     let parts = first.parts.get();
     ensure!(parts > 2, "{parts} parts");
     let mut text = String::new();
+    let mut before = whole.version;
     for number in 1..=parts {
-        let read = part(&stage, page, number).await?;
+        // Also for whoever has read the whole text before.
+        let read = next_part(&stage, page, number, before).await?;
+        let read: MarkdownBody = read.json()?;
+        before = read.version;
         assert_eq!((read.part.get(), read.parts.get()), (number, parts));
         assert_eq!(read.version, first.version);
         assert_eq!(read.version.body(), whole.version.body());
@@ -99,18 +124,64 @@ async fn the_parts_of_a_long_page_are_all_of_it() -> Result<()> {
     }
     assert_eq!(text, whole.markdown);
     for wrong in [format!("{}", parts + 1), "0".to_owned(), "x".to_owned()] {
-        let rest = format!("/markdown?part={wrong}");
-        let read = stage.ask(
-            stage.member(),
-            Method::GET,
-            (page, rest.as_str()),
-            Value::Null,
-        );
-        refused(&read.await?, ApiErrorCode::BadRequest, "part")?;
+        let read = asked(&stage, page, &format!("part={wrong}")).await?;
+        refused(&read, ApiErrorCode::BadRequest, "part")?;
     }
     // A short page is there as a whole, whoever asks.
     let short = part(&stage, stage.pages.child, 1).await?;
     assert_eq!(short, stage.markdown(stage.pages.child).await?);
+    stage.close().await
+}
+
+/// Every part was read, and no version says so. The text can still be replaced by whoever says that it may be whatever it
+/// is, and is kept.
+#[tokio::test]
+async fn whoever_has_read_every_part_can_replace_the_page() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = long(&stage).await?;
+    let first = part(&stage, page, 1).await?;
+    let mut last = first.version;
+    for number in 2..=first.parts.get() {
+        let read: MarkdownBody = next_part(&stage, page, number, last).await?.json()?;
+        last = read.version;
+    }
+    let refusal = stage.write(page, replace("Short\n", json!(last))).await?;
+    refused(&refusal, ApiErrorCode::BodyChanged, "leave `expected` out")?;
+    let before = stage.blocks(page).await?;
+    let written = stage.write(page, replace("Short\n", Value::Null)).await?;
+    written.json::<Value>()?;
+    assert_eq!(stage.markdown(page).await?.markdown, "Short\n");
+    let kept = stage.kept(page, before.version).await?;
+    assert_eq!(kept, Some(before.blocks));
+    stage.close().await
+}
+
+/// What stands at the cut would be missing or there twice, and nobody would know.
+#[tokio::test]
+async fn whoever_goes_on_reading_hears_that_the_page_has_changed() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = long(&stage).await?;
+    let first = part(&stage, page, 1).await?;
+    stage
+        .write(page, append("One more"))
+        .await?
+        .json::<Value>()?;
+    let next = next_part(&stage, page, 2, first.version).await?;
+    refused(&next, ApiErrorCode::BodyChanged, "begin again with part 1")?;
+    // Whoever does not ask goes on, and so does whoever begins again.
+    let now = part(&stage, page, 2).await?;
+    assert_ne!(now.version, first.version);
+    let next = next_part(&stage, page, 2, now.version).await?;
+    assert_eq!(next.json::<MarkdownBody>()?, now);
+    // It is short now, so that part is not there: that it has changed is what matters.
+    let all = stage.write(page, replace("Short\n", Value::Null)).await?;
+    all.json::<Value>()?;
+    let gone = next_part(&stage, page, 2, now.version).await?;
+    refused(&gone, ApiErrorCode::BodyChanged, "begin again with part 1")?;
+    // Nor does the version of another page do.
+    let other = stage.markdown(stage.pages.child).await?;
+    let other = next_part(&stage, page, 1, other.version).await?;
+    refused(&other, ApiErrorCode::BodyChanged, "begin again with part 1")?;
     stage.close().await
 }
 
@@ -125,7 +196,7 @@ async fn whoever_has_read_a_part_changes_pieces_and_replaces_nothing() -> Result
     refused(
         &all.await?,
         ApiErrorCode::BodyChanged,
-        "only a part of the page",
+        "does not stand for all of the text",
     )?;
     assert_eq!(stage.markdown(page).await?, before);
 
@@ -137,7 +208,7 @@ async fn whoever_has_read_a_part_changes_pieces_and_replaces_nothing() -> Result
     refused(
         &all.await?,
         ApiErrorCode::BodyChanged,
-        "only a part of the page",
+        "does not stand for all of the text",
     )?;
     // The parts from before and those from now do not belong together.
     let now = part(&stage, page, 1).await?;
@@ -159,6 +230,8 @@ async fn another_name_in_the_text_is_another_version_of_its_parts() -> Result<()
     let after = part(&stage, page, 1).await?;
     assert_eq!(after.version.body(), before.version.body());
     assert_ne!(after.version, before.version);
+    let next = next_part(&stage, page, 2, before.version).await?;
+    refused(&next, ApiErrorCode::BodyChanged, "begin again with part 1")?;
     stage.close().await
 }
 

@@ -229,7 +229,7 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
 
     let plan = db.plan_copy(scope, trip, SubpageCopy::All).await?;
     let text = text_of(&server, &plan).await?;
-    let added = db.create_page(scope, &new).await?.page.node.id;
+    let added = db.create_page(scope, &new).await?.node.id;
     let before = server.test_db.texts(count, &[]).await?;
     let writer = Some(server.writer());
     assert!(

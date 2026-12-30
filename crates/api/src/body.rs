@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::blocks::small_number;
 use crate::{
-    Block, BodyPoint, Icon, MarkdownLoss, PageId, PageNode, PageTitle, PathStep, SubpageCount,
-    TagName, TextExchange, Timestamp,
+    Block, BodyPoint, Icon, LiveOrTrashed, MarkdownLoss, PageId, PageNode, PageTitle, PathStep,
+    SubpageCount, TagName, TextExchange, Timestamp,
 };
 
 /// Reads a value that may be left out, for a type that has a default. Many programs send whatever they leave out as
@@ -137,6 +137,16 @@ impl MarkdownVersion {
         Self::part(body, [0; 8])
     }
 
+    /// Whether both are of the same text, with the same names in it, however much of it was read.
+    #[must_use]
+    pub fn is_of_the_text_of(self, other: Self) -> bool {
+        let without_the_bit = |Self(mut bytes): Self| {
+            bytes[Self::BYTES - 1] &= !Self::WHOLE;
+            bytes
+        };
+        without_the_bit(self) == without_the_bit(other)
+    }
+
     /// The version of the page.
     #[must_use]
     pub fn body(self) -> PageVersion {
@@ -172,9 +182,9 @@ pub struct Subpage {
 /// The pages directly below one, as far as its reader can open them. For a database those are its rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Subpages {
-    /// How many there are.
+    /// How many there are. 1000 stands for that many or more.
     pub count: SubpageCount,
-    /// The first 50 of them, in the order that people see.
+    /// The first 50 of them, in the order that people see. The tree (`get_page_tree`) has the others.
     pub pages: Vec<Subpage>,
 }
 
@@ -189,6 +199,8 @@ pub struct MarkdownBody {
     pub id: PageId,
     pub title: PageTitle,
     pub icon: Option<Icon>,
+    /// One in the trash can be read, and has to be restored before it can be changed.
+    pub state: LiveOrTrashed,
     /// From the space down, without the page itself.
     pub path: Vec<PathStep>,
     /// Where a browser opens the page.
@@ -197,8 +209,8 @@ pub struct MarkdownBody {
     pub tags: Vec<TagName>,
     pub edited_at: Timestamp,
     pub subpages: Subpages,
-    /// Two parts belong together if they have the same version. That of one part among several does for `exchange` and
-    /// not for `replace`.
+    /// Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among
+    /// several does for `exchange` and not for `replace`.
     pub version: MarkdownVersion,
     pub markdown: String,
     /// Which part of the text `markdown` is.
@@ -347,9 +359,11 @@ mod tests {
             assert!(whole.is_whole() && whole.knows(names), "{last}");
             assert!(!part.is_whole() && !part.knows(names), "{last}");
             assert_eq!((whole.body(), part.body()), (body, body));
+            assert!(whole.is_of_the_text_of(part) && part.is_of_the_text_of(whole));
             // Another name is another version for whoever reads the parts as well.
             let other = MarkdownVersion::part(body, [9, 2, 3, 4, 5, 6, 7, last]);
             assert_ne!(part, other);
+            assert!(!whole.is_of_the_text_of(other) && !other.is_of_the_text_of(part));
         }
         let unread = MarkdownVersion::unread(body);
         assert!(!unread.is_whole() && !unread.knows([0; 8]));

@@ -16,11 +16,19 @@ pub(super) const BODY_CHANGED: Refusal = Refusal::new(
     "the page is not the version that was read any more: read it again",
 );
 
-/// For somebody who would replace what they have not read.
+/// For somebody who would replace a text with a version that says nothing of how much of it they know: they were given a
+/// part of it, or changed something without having read the rest, or a name in it is another one by now.
 pub(super) const NOT_ALL_READ: Refusal = Refusal::new(
     ApiErrorCode::BodyChanged,
-    "whoever has this version was given only a part of the page, or added to it unread, so it does not do for \
-     `replace`: change pieces of the text with `exchange`, or read the whole page first",
+    "this version does not stand for all of the text as it is now: change pieces with `exchange`, or leave `expected` \
+     out: the text before is kept as a version",
+);
+
+/// For somebody who reads a page in parts.
+pub(super) const CHANGED_BETWEEN_PARTS: Refusal = Refusal::new(
+    ApiErrorCode::BodyChanged,
+    "the page is not the version of the part that was read before any more, so this part does not go on from there: begin \
+     again with part 1, or leave `expected` out if it matters little what is missing or twice between the two",
 );
 
 pub(super) const TOO_LARGE: Refusal = Refusal::new(

@@ -6,12 +6,10 @@ use zettel_api::{
 
 use super::Container;
 use super::announce::announce_new;
-use super::facts::about;
 use super::locked::finds_container;
 use super::order::position_in;
 use super::place::parent_at;
 use super::read::read_page;
-use super::way::Way;
 use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::edited_by_caller;
@@ -25,13 +23,6 @@ pub(super) struct Draft<'a> {
     pub(super) position: &'a Position,
     pub(super) title: &'a PageTitle,
     pub(super) icon: Option<&'a Icon>,
-}
-
-/// A page that was made just now, as whoever made it sees it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MadePage {
-    pub page: Page,
-    pub way: Way,
 }
 
 /// Stores a page in `place`, with the access list that applies there. Announces nothing, because the page
@@ -69,7 +60,7 @@ impl Db {
     /// # Errors
     ///
     /// As for `WorkspaceTx::place`, where the caller needs `edit`. Otherwise fails if a query fails, or if there is a text: see [`Db::create_page_with`].
-    pub async fn create_page(&self, scope: &Scope, new: &PageDraft) -> Result<MadePage, DbError> {
+    pub async fn create_page(&self, scope: &Scope, new: &PageDraft) -> Result<Page, DbError> {
         retry(|| self.create_page_once(scope, new, None)).await
     }
 
@@ -100,7 +91,7 @@ impl Db {
         scope: &Scope,
         new: &PageDraft,
         (writer, body): (&Writer, &FirstBody),
-    ) -> Result<MadePage, DbError> {
+    ) -> Result<Page, DbError> {
         retry(|| self.create_page_once(scope, new, Some((writer, body)))).await
     }
 
@@ -109,7 +100,7 @@ impl Db {
         scope: &Scope,
         new: &PageDraft,
         text: Option<(&Writer, &FirstBody)>,
-    ) -> Result<MadePage, DbError> {
+    ) -> Result<Page, DbError> {
         if new.markdown.is_some() != text.is_some() {
             let error = anyhow::anyhow!("a new page would not have the text that was sent for it");
             return Err(DbError::Internal(error));
@@ -130,8 +121,7 @@ impl Db {
         announce_new(&mut tx, [(id, list)]);
         tx.tell_made(Made::Page { page_id: id });
         let page = read_page(tx.conn(), scope, id).await?;
-        let way = about(tx.conn(), scope, id).await?.way;
         tx.commit().await?;
-        Ok(MadePage { page, way })
+        Ok(page)
     }
 }

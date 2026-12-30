@@ -213,8 +213,7 @@ impl Tool {
         };
         let answer = match self.route.id.as_str() {
             hits::SEARCH => answer.map(hits::shorten),
-            page::READ | page::CREATE => answer.map(page::with_path_in_words),
-            _ => answer,
+            _ => answer.map(page::with_path_in_words),
         };
         match &self.list {
             Some(list) => excerpt::cut(answer?, list, from.as_ref()),

@@ -63,8 +63,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `Db::page_tree` (`tree/page_tree/`) gives a few levels in the order that people see, for programs: it asks for one level after the other, so that it costs
   what it shows and not what there is. A list is in an answer as a whole or not at all, and only one that is longer than any answer is cut: whoever asks again
   for what has something below it and shows nothing gets everything once, in few calls, which `crates/db/tests/db/tree/crawl.rs` counts.
-  Where a page is, is a `Way` (`tree/way.rs`): the names from the space down, with whatever its reader cannot open as one hidden step, and what its address is
-  made of. `PageAddresses` (`crates/server/src/pages/address.rs`) alone writes that address, without the host for the assistant.
+  Where a page is, is a `Way` (`tree/way.rs`): the names from the space down, with whatever its reader cannot open as one hidden step, and its address, which
+  `WayRow::leads_to` alone writes, without the host for the assistant (`Scope::origin`). Whatever answers with one page (`read_page`, `page_facts`) reads it in the same statement.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are

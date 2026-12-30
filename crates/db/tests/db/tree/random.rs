@@ -124,7 +124,7 @@ impl Run<'_> {
                 let made = answer(self.db.create_page(scope, &asked).await)?;
                 let node = next.create(who, place);
                 if let Some((node, made)) = self.settle("create", next, node, made)? {
-                    self.model.pages.insert(made.page.node.id, node);
+                    self.model.pages.insert(made.node.id, node);
                 }
             }
             Step::Move {

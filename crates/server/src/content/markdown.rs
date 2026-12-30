@@ -28,8 +28,8 @@ use crate::{ApiError, AppState, Lane};
 ///
 /// It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its
 /// colours and comments. People who have the page open see it at once, and what they type meanwhile stays.
-/// `body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is of a part of the page and
-/// all of it would be replaced. `bad_request`
+/// `body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does
+/// not stand for all of the text. `bad_request`
 /// also for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.
 /// `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
 /// or the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.

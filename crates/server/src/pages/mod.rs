@@ -1,6 +1,5 @@
 //! The pages of a workspace, as a tree.
 
-mod address;
 mod change;
 mod page_tree;
 mod read;
@@ -10,8 +9,6 @@ use serde::Deserialize;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::PageId;
-
-pub(crate) use address::PageAddresses;
 
 use crate::AppState;
 

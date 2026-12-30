@@ -81,6 +81,7 @@ import type { LinkPreviewList } from "./LinkPreviewList";
 import type { LinkPreviewUse } from "./LinkPreviewUse";
 import type { LoginRequest } from "./LoginRequest";
 import type { MarkdownBody } from "./MarkdownBody";
+import type { MarkdownVersion } from "./MarkdownVersion";
 import type { Me } from "./Me";
 import type { Member } from "./Member";
 import type { MovePage } from "./MovePage";
@@ -307,7 +308,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; file_id: FileId }; query: { disposition: FileDisposition | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Invite[] };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { after: LinkPreviewId | null }; body: null; response: LinkPreviewList };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { part: PartNumber | null }; body: null; response: MarkdownBody };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { part: PartNumber | null; expected: MarkdownVersion | null }; body: null; response: MarkdownBody };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/properties": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PageProperty[] };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/public-links": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PagePublicLinks };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/recovery": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: LastGoodBody };

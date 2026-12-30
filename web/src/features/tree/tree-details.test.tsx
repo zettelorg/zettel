@@ -1,12 +1,12 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { CreatedPage } from "@/api/types";
+import type { Page } from "@/api/types";
 import { testId } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
 import { holdClock, passes, settle } from "@/test/rest";
 
-import { aNode, asMade } from "./testing";
+import { aNode } from "./testing";
 import { aPage, mine, openTree, P, row, rowNames, showRows, W } from "./view-testing";
 
 const page = (n: number) => testId("PageId", n);
@@ -43,7 +43,7 @@ describe("a page that is being made", () => {
   it("is made once by a double click on “New page”", async () => {
     const { user, api } = await openTree({
       pages,
-      more: { [`POST ${P}`]: () => asMade(aPage(aNode(9, { title: "", space_id: mine.id }))) },
+      more: { [`POST ${P}`]: () => aPage(aNode(9, { title: "", space_id: mine.id })) },
     });
     await user.dblClick(screen.getByRole("button", { name: "New page" }));
     await waitFor(() => expect(rowNames()).toContain("Untitled"));
@@ -53,7 +53,7 @@ describe("a page that is being made", () => {
   it("is made once by a double click on the button of a row", async () => {
     const { user, api } = await openTree({
       pages,
-      more: { [`POST ${P}`]: () => asMade(aPage(aNode(9, { title: "" }))) },
+      more: { [`POST ${P}`]: () => aPage(aNode(9, { title: "" })) },
     });
     await user.hover(row("Recipes"));
     await user.dblClick(screen.getByRole("button", { name: "New page in Recipes" }));
@@ -63,7 +63,7 @@ describe("a page that is being made", () => {
   });
 
   it("shows once while its answer is awaited, also when the socket tells of it first", async () => {
-    const reply = held<CreatedPage>();
+    const reply = held<Page>();
     const made = aNode(9, { title: "", space_id: mine.id });
     const { user, say, api, tree } = await openTree({
       pages,
@@ -77,13 +77,13 @@ describe("a page that is being made", () => {
     await settle();
     expect(rowNames().filter((name) => name === "Untitled")).toHaveLength(1);
 
-    reply.release(asMade(aPage(made)));
+    reply.release(aPage(made));
     await waitFor(() => expect(row("Untitled")).not.toHaveAttribute("aria-busy"));
     expect(rowNames().filter((name) => name === "Untitled")).toHaveLength(1);
   });
 
   it("cannot be renamed, and has no menu, before the server has made it", async () => {
-    const reply = held<CreatedPage>();
+    const reply = held<Page>();
     const { user, api } = await openTree({ pages, more: { [`POST ${P}`]: () => reply.promise } });
     await user.click(screen.getByRole("button", { name: "New page" }));
     const placeholder = row("Untitled");

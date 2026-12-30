@@ -174,7 +174,7 @@ async fn a_new_page_and_a_copy_need_no_yes() -> Result<()> {
         icon: None,
         markdown: None,
     };
-    let new = db.create_page(&member, &new).await?.page;
+    let new = db.create_page(&member, &new).await?;
     assert!(new.node.is_public);
     let copy = copy_pages(&db, &member, pages.child, SubpageCopy::All).await?;
     assert!(is_shown(&db, &link, copy.page.node.id).await?);

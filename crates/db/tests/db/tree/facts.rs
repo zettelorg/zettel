@@ -1,11 +1,12 @@
 //! What whoever reads the text of a page is told about it beside that.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, NewPlace, Page, PageId, PathStep, Subpage, Subpages};
+use zettel_api::{AccessLevel, LiveOrTrashed, NewPlace, Page, PageId, PathStep, Subpage, Subpages};
 use zettel_db::{PageFacts, Refusal, Scope};
-use zettel_test_support::fixtures::{TagWorld, Tree};
+use zettel_test_support::fixtures::{AssistantWorld, TagWorld, Tree};
 
 use super::support::{Stage, below, new, refusal};
+use crate::support::{scope, session_hash};
 
 fn name(step: &PathStep) -> &str {
     match step {
@@ -38,22 +39,23 @@ async fn a_page_says_where_it_is_and_what_is_below_it_as_far_as_its_reader_may_k
     let (p, member, guest) = (&stage.pages, &stage.member, &stage.guest);
 
     let budget = facts(&stage, member, p.child).await?;
-    let (page, about) = (stage.read(member, p.child).await, budget.about);
+    let page = stage.read(member, p.child).await;
     let page: Page = page.context("the member reads it")?;
     assert_eq!(
-        (&about.title, &about.icon),
+        (&budget.title, &budget.icon),
         (&page.node.title, &page.node.icon)
     );
-    assert_eq!(about.edited_at, page.node.updated_at);
-    assert_eq!(names(&about.way.path), ["General", "Plan"]);
-    let slug = "SELECT slug FROM workspaces WHERE id = $1::uuid";
-    let workspace = stage.world.a.id.0.to_string();
-    let slug = stage.test_db.texts(slug, &[&workspace]).await?;
-    assert_eq!(slug, [Some(about.way.workspace.as_str().to_owned())]);
+    assert_eq!(budget.edited_at, page.node.updated_at);
+    assert_eq!(budget.state, LiveOrTrashed::Live);
+    assert_eq!(names(&budget.way.path), ["General", "Plan"]);
+    // This handle does not know where its server is.
+    let address = format!("/w/{}/p/{}", stage.world.a.slug, p.child.0.simple());
+    assert_eq!(budget.way.url, address);
     let tags: Vec<_> = budget.tags.iter().map(|tag| tag.as_str()).collect();
     assert_eq!(tags, ["internal", "Read me"]);
     assert_eq!(titles(&budget.subpages), ["Salaries"]);
     assert_eq!(budget.subpages.count.get(), 1);
+    let told = budget;
 
     // The owner cannot open `Salaries`, and nothing says that there is something below `Budget`.
     let budget = facts(&stage, &stage.owner, p.child).await?;
@@ -63,13 +65,19 @@ async fn a_page_says_where_it_is_and_what_is_below_it_as_far_as_its_reader_may_k
     );
     // What is above the one page that the guest has is hidden, however much that is.
     let notes = facts(&stage, guest, p.extended).await?;
-    assert_eq!(names(&notes.about.way.path), ["?"]);
+    assert_eq!(names(&notes.way.path), ["?"]);
+    // Whatever answers with a page says the same of where it is.
+    for (who, page, facts) in [(guest, p.extended, &notes), (member, p.child, &told)] {
+        let read = stage.read(who, page).await.context("it is theirs")?;
+        assert_eq!((&read.path, &read.url), (&facts.way.path, &facts.way.url));
+    }
     let refused = stage.db.page_access(guest, p.child, AccessLevel::View);
     assert_eq!(refusal(refused.await), Some(Refusal::NO_PAGE));
 
     // One in the trash can be read as well. What went there with it is not counted.
     let old = facts(&stage, member, p.trashed).await?;
-    assert_eq!(names(&old.about.way.path), ["General"]);
+    assert_eq!(names(&old.way.path), ["General"]);
+    assert_eq!(old.state, LiveOrTrashed::Trashed);
     assert_eq!(old.subpages.count.get(), 0);
     stage.close().await
 }
@@ -117,8 +125,31 @@ async fn a_new_page_says_where_it_is() -> Result<()> {
     let stage = Stage::new().await?;
     let new = new(NewPlace::last_in(below(stage.pages.extended)), "New")?;
     let made = stage.db.create_page(&stage.member, &new).await?;
-    assert_eq!(names(&made.way.path), ["General", "Plan", "Notes for Gus"]);
-    let read = facts(&stage, &stage.member, made.page.node.id).await?;
-    assert_eq!(read.about.way, made.way);
+    assert_eq!(names(&made.path), ["General", "Plan", "Notes for Gus"]);
+    let read = facts(&stage, &stage.member, made.node.id).await?;
+    assert_eq!((read.way.path, read.way.url), (made.path, made.url));
+    stage.close().await
+}
+
+/// What a page is told of goes to a provider of language models if the assistant asks.
+#[tokio::test]
+async fn an_address_begins_with_the_server_but_for_the_assistant() -> Result<()> {
+    let stage = Stage::new().await?;
+    let origin = "https://notes.example.org";
+    let db = stage.db.clone().with_origin(origin);
+    let a = &stage.world.a;
+    // The owner has agreed to be shown by it.
+    AssistantWorld::create(&stage.test_db, a).await?;
+    AssistantWorld::open(&stage.test_db, stage.pages.team.id).await?;
+    let person = scope(&db, &a.owner, a.id).await?;
+    let assistant = db.assistant_by_session(&session_hash(&a.owner)?).await?;
+    let assistant = db.enter(&assistant.context("not signed in")?, a.id).await?;
+    let path = format!("/w/{}/p/{}", a.slug, stage.pages.child.0.simple());
+    for (who, url) in [(&person, format!("{origin}{path}")), (&assistant, path)] {
+        let page = db.page_access(who, stage.pages.child, AccessLevel::View);
+        let page = page.await?;
+        assert_eq!(db.page_facts(&page).await?.way.url, url);
+        assert_eq!(db.page(&page).await?.url, url);
+    }
     stage.close().await
 }

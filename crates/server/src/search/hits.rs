@@ -12,7 +12,6 @@ use zettel_text::{Block, Segment, Snippet, TitleWord, title_words};
 use super::look::{How, Row};
 use super::marks::Marks;
 use crate::app_error::AppError;
-use crate::pages::PageAddresses;
 use crate::{AppState, Lane};
 
 /// Of how many results the whole text is read if what was found in it stands far down. The others go without a
@@ -44,16 +43,11 @@ impl Page {
             .is_some()
     }
 
-    pub(super) fn into_hit(
-        self,
-        snippet: Option<Snippet>,
-        typed: &str,
-        addresses: &PageAddresses,
-    ) -> SearchHit {
+    pub(super) fn into_hit(self, snippet: Option<Snippet>, typed: &str) -> SearchHit {
         let Self { row, found } = self;
         let FoundPage {
             node,
-            way: Way { path, workspace },
+            way: Way { path, url },
             text: _,
         } = found;
         // It may have been renamed since it was found.
@@ -90,7 +84,7 @@ impl Page {
             } else {
                 SearchCoverage::Whole
             },
-            url: addresses.of(&workspace, node.id),
+            url,
             page: node,
         }
     }

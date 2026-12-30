@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, bail, ensure};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, MarkdownBody, PathStep, Subpages};
+use zettel_api::{self as api, ApiErrorCode, LiveOrTrashed, MarkdownBody, PathStep, Subpages};
 use zettel_ops::Operation;
 
 use super::people::Caller;
@@ -37,6 +37,18 @@ fn name(step: &PathStep) -> Option<&str> {
     }
 }
 
+/// Fails if `path` is not all that the reader may know of where the page is.
+fn is_there(
+    (truth, _, caller): (&Truth, Uuid, &Caller),
+    page: &Page,
+    path: &[PathStep],
+) -> Result<()> {
+    let path: Vec<_> = path.iter().map(name).collect();
+    let expected = way(truth, caller, page);
+    ensure!(path == expected, "it is in {path:?} and not {expected:?}");
+    Ok(())
+}
+
 /// Fails if `answer`, that of reading `page`, lacks something or has too much of it.
 pub(super) fn all_there(
     reader @ (truth, _, caller): (&Truth, Uuid, &Caller),
@@ -45,18 +57,27 @@ pub(super) fn all_there(
     answer: &Answer,
 ) -> Result<()> {
     let page = truth.page(page).filter(|page| is_theirs(reader, page));
-    let Some(page) = page.filter(|_| operation.id.as_str() == "read_page") else {
+    let Some(page) = page else {
         return Ok(());
     };
+    match operation.id.as_str() {
+        "read_page" => {}
+        // Every answer that is a page has its path from the same statement.
+        "get_page" => return is_there(reader, page, &answer.json::<api::Page>()?.path),
+        _ => return Ok(()),
+    }
     if !answer.status.is_success() {
         let code = answer.error()?.code;
         ensure!(code == ApiErrorCode::PageDamaged, "{answer:?}");
         return Ok(());
     }
     let read: MarkdownBody = answer.json()?;
-    let path: Vec<_> = read.path.iter().map(name).collect();
-    let expected = way(truth, caller, page);
-    ensure!(path == expected, "it is in {path:?} and not {expected:?}");
+    is_there(reader, page, &read.path)?;
+    let is_trashed = match read.state {
+        LiveOrTrashed::Live => false,
+        LiveOrTrashed::Trashed => true,
+    };
+    ensure!(is_trashed == page.trash_root.is_some(), "{:?}", read.state);
 
     let tags: BTreeSet<_> = read.tags.iter().map(|tag| tag.as_str()).collect();
     let expected = truth.tags.iter().filter(|tag| tag.pages.contains(&page.id));

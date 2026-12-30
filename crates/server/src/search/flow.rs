@@ -35,7 +35,6 @@ use super::look::{Look, Results, Stop, days_since, look};
 use super::own::OwnChanges;
 use super::wanted::Wanted;
 use crate::app_error::AppError;
-use crate::pages::PageAddresses;
 use crate::{AppState, Lane};
 
 /// How often to begin again with another index, or because all that was found is gone.
@@ -247,7 +246,6 @@ async fn show(
         page_id: last.row.page,
     };
     let next = has_more.then(|| SearchCursor::from(next));
-    let addresses = PageAddresses::told_to(scope, state);
     let wanted = Arc::clone(wanted);
     let cpu = &state.search().shared.cpu;
     let mut cut = cpu
@@ -261,7 +259,7 @@ async fn show(
     pages = cut_pages;
     let read_as = hits::read_as(&pages, &wanted.text);
     let hits = pages.into_iter().zip(snippets);
-    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text, &addresses));
+    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text));
     Ok(Some((hits.collect(), read_as, next)))
 }
 

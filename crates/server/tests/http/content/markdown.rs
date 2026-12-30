@@ -225,7 +225,7 @@ async fn a_title_that_has_changed_does_not_become_somebodys_words() -> Result<()
     refused(
         &answer,
         ApiErrorCode::BodyChanged,
-        "only a part of the page",
+        "does not stand for all of the text",
     )?;
     // The old name is not there to be found.
     let again = stage.markdown(page).await?;

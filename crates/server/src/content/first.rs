@@ -1,9 +1,9 @@
 //! Pages that are made with a text.
 
 use anyhow::Context as _;
-use zettel_api::{Block, CreatedPage, PageDraft};
+use zettel_api::{Block, CreatedPage, Page, PageDraft};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
-use zettel_db::{DbError, MadePage, Scope};
+use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{KnownThreads, read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
 use zettel_doc::markdown::{Losses, Parsed};
@@ -14,7 +14,6 @@ use super::memory::{Size, Work, check_page, claim, most_of_page, whose};
 use super::refused::cannot_write;
 use super::writing::check_replacement;
 use crate::app_error::AppError;
-use crate::pages::PageAddresses;
 use crate::{AppState, Lane};
 
 /// Makes a page, and stores its text in the same transaction. The text is read before that begins, because everybody
@@ -27,7 +26,7 @@ pub(crate) async fn create(
     let db = state.db();
     let Some(markdown) = new.markdown.as_mut().map(std::mem::take) else {
         let made = db.create_page(scope, &new).await?;
-        return Ok(created((state, scope), made, None));
+        return Ok(created(made, None));
     };
     db.may_create_in(scope, new.place).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
@@ -51,19 +50,12 @@ pub(crate) async fn create(
     if made.as_ref().is_err_and(is_certain) {
         state.collab().give_back(scope.user_id(), first.bytes());
     }
-    Ok(created((state, scope), made?, Some(lost)))
+    Ok(created(made?, Some(lost)))
 }
 
 /// The answer, from what was read before the page was stored for good.
-fn created(
-    (state, scope): (&AppState, &Scope),
-    made: MadePage,
-    lost: Option<Losses>,
-) -> CreatedPage {
-    let MadePage { page, way } = made;
-    let url = PageAddresses::told_to(scope, state).of(&way.workspace, page.node.id);
-    let lost = lost.map(|lost| lost.into_iter().collect());
-    CreatedPage::new(page, (way.path, url), lost)
+fn created(page: Page, lost: Option<Losses>) -> CreatedPage {
+    CreatedPage::new(page, lost.map(|lost| lost.into_iter().collect()))
 }
 
 /// Whether nothing was stored for sure.

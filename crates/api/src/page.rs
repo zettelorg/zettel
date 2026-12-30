@@ -25,6 +25,14 @@ pub enum PageState {
     },
 }
 
+/// Whether a page is in the trash, for whoever reads its text. [`PageState`] says since when, and by whom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveOrTrashed {
+    Live,
+    Trashed,
+}
+
 /// A page without its content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Page {
@@ -33,6 +41,10 @@ pub struct Page {
     /// `null` once that account is deleted.
     pub created_by: Option<Person>,
     pub created_at: Timestamp,
+    /// From the space down, without the page itself.
+    pub path: Vec<PathStep>,
+    /// Where a browser opens the page.
+    pub url: String,
 }
 
 /// A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with
@@ -151,16 +163,14 @@ pub struct CreatedPage {
 
 impl CreatedPage {
     #[must_use]
-    pub fn new(
-        page: Page,
-        (path, url): (Vec<PathStep>, String),
-        lost: Option<Vec<MarkdownLoss>>,
-    ) -> Self {
+    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>) -> Self {
         let Page {
             node,
             state,
             created_by,
             created_at,
+            path,
+            url,
         } = page;
         Self {
             node,
@@ -181,6 +191,10 @@ pub struct MovedPage {
     pub state: PageState,
     pub created_by: Option<Person>,
     pub created_at: Timestamp,
+    /// From the space down, without the page itself.
+    pub path: Vec<PathStep>,
+    /// Where a browser opens the page.
+    pub url: String,
     /// Who reads the page now and who did before. Only there if the page takes its access from another place now. It
     /// says nothing about pages below that have lists of their own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -197,12 +211,16 @@ impl MovedPage {
             state,
             created_by,
             created_at,
+            path,
+            url,
         } = page;
         Self {
             node,
             state,
             created_by,
             created_at,
+            path,
+            url,
             readers,
         }
     }

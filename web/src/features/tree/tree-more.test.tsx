@@ -9,7 +9,7 @@ import { testId } from "@/test/ids";
 import { aWorkspace } from "@/test/people";
 import { addressOf } from "@/test/workspace";
 
-import { aChild, aDetached, aNode, asMade } from "./testing";
+import { aChild, aDetached, aNode } from "./testing";
 import { aPage, engineering, mine, openApp, openTree, P, row, rowNames, W } from "./view-testing";
 
 // The desktop app is around the page when a test says so: only `lib/desktop.ts` knows how it is asked.
@@ -156,7 +156,7 @@ describe("the menu of a page", () => {
     const made = aNode(9, { title: "" });
     const { user, api } = await openTree({
       pages: family,
-      more: { [`POST ${P}`]: () => asMade(aPage(made)) },
+      more: { [`POST ${P}`]: () => aPage(made) },
     });
     fireEvent.contextMenu(row("Engineering"));
     await user.click(await screen.findByRole("menuitem", { name: "New page" }));

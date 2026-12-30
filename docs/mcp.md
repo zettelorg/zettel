@@ -117,9 +117,11 @@ title, where it is, a piece of its text, when it was edited and its address. `re
 **`read_page` says what the next step needs**, beside the text: the title, the icon, the path from the space down, the
 address, the tags, when the page was edited, and the first 50 pages below it with how many there are. A page of more than
 about 40,000 characters comes in parts, which are cut between blocks: `parts` says how many there are, and `part` asks for
-one. An assistant that has read a part can add to the page and change pieces of its text, but not replace all of it. If the
-page changes while it reads, `version` is another one in the next part, and it has to begin again. The API and `ztl`
-give the whole page unless they are asked for a part.
+one. With `expected`, the `version` of the part before, the answer to the next one is `body_changed` if somebody has changed
+the page meanwhile, because a paragraph could be missing between the two, or be there twice. With the version of a part, an
+assistant can add to the page and change pieces of its text. To replace all of a page that it has read in parts, it leaves
+`expected` out, and the text before is kept as a version. The API and `ztl` give the whole page unless they are asked for a
+part. `state` says whether the page is in the trash. Whatever else answers with a page gives its path and its address too.
 
 **A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
 together or not at all.

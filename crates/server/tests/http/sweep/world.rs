@@ -4,10 +4,11 @@ use std::collections::BTreeSet;
 use std::ops::Deref;
 
 use anyhow::{Result, ensure};
-use axum::http::header;
+use axum::http::{Method, header};
+use serde_json::Value;
 use zettel_api::{
-    AiConversationId, ApiTokenSecret, CommentId, NotificationId, NotificationKind, PageId,
-    ThreadId, VersionId,
+    AiConversationId, ApiTokenSecret, CommentId, MarkdownBody, MarkdownVersion, NotificationId,
+    NotificationKind, PageId, PageVersion, ThreadId, VersionId,
 };
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
@@ -18,9 +19,10 @@ use zettel_test_support::fixtures::{
 
 use crate::public::keep_address;
 use crate::support::{App, Call};
+use crate::tenancy::{send, uri};
 
 /// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
-/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags`, `databases`, `imports`,
+/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `read`, `tags`, `databases`, `imports`,
 /// `comments` and `talk`.
 #[derive(Debug, Clone)]
 pub(super) struct World {
@@ -34,6 +36,9 @@ pub(super) struct World {
     /// An older version of `child`.
     pub(super) version: VersionId,
     version_of_b: VersionId,
+    /// Of the text of `extended`, for whoever reads it in parts.
+    pub(super) read: MarkdownVersion,
+    read_of_b: MarkdownVersion,
     /// On `pages`.
     pub(super) tags: TagWorld,
     tags_of_b: TagWorld,
@@ -208,6 +213,8 @@ impl World {
         let comments_of_b = CommentWorld::create(db, &people.b, &pages_of_b).await?;
         let talk = Talk::create(db, &people.a, &pages, &people.both).await?;
         let talk_of_b = Talk::create(db, &people.b, &pages_of_b, &people.both).await?;
+        // Until the pages have their text.
+        let nothing = PageVersion::from([0; PageVersion::BYTES]);
         let (in_a, in_b) = ((&people.a, &people.both), (&people.b, &people.both));
         let mut world = Self {
             conversation: AssistantWorld::talk(db, &people.a, member, pages.child).await?,
@@ -219,6 +226,8 @@ impl World {
             bodies_of_b: BodyWorld::create(db, &people.b, &pages_of_b).await?,
             version: older_version(db, &people.a, &pages).await?,
             version_of_b: older_version(db, &people.b, &pages_of_b).await?,
+            read: MarkdownVersion::unread(nothing),
+            read_of_b: MarkdownVersion::unread(nothing),
             tags: TagWorld::create(db, &people.a, &pages).await?,
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
             databases: DatabaseWorld::create(db, &people.a, &pages).await?,
@@ -272,8 +281,18 @@ impl World {
         )
         .await?;
         world.keep_an_address(db).await?;
+        world.read = version_read(db, &world.people.a, world.pages.extended).await?;
+        world.read_of_b = version_read(db, &world.people.b, world.pages_of_b.extended).await?;
         Ok(world)
     }
+}
+
+/// What comes with the text of a page that its reader is given.
+async fn version_read(db: &TestDb, workspace: &Fixture, page: PageId) -> Result<MarkdownVersion> {
+    let text = uri(workspace, &format!("/pages/{}/markdown", page.0));
+    let reader = &workspace.member;
+    let read = send(&App::new(db), reader, Method::GET, &text, Value::Null).await?;
+    Ok(read.json::<MarkdownBody>()?.version)
 }
 
 async fn imports(db: &TestDb, workspace: &Fixture, pages: &PageWorld) -> Result<ImportWorld> {
@@ -405,6 +424,8 @@ pub(super) fn swapped(world: &World) -> World {
         bodies_of_b: world.bodies.clone(),
         version: world.version_of_b,
         version_of_b: world.version,
+        read: world.read_of_b,
+        read_of_b: world.read,
         tags: world.tags_of_b,
         tags_of_b: world.tags,
         databases: world.databases_of_b,

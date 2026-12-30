@@ -69,9 +69,7 @@ pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceS
 pub use steps::in_time;
 pub use stub::NotBuilt;
 pub use tenancy::{ActivityLine, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
-pub use tree::{
-    MadePage, PageAbout, PageAccess, PageFacts, PageIds, PagePlace, TreeFrom, WantedTree, Way,
-};
+pub use tree::{PageAccess, PageFacts, PageIds, PagePlace, TreeFrom, WantedTree, Way};
 pub use write::WRITE_LIMIT;
 
 use std::sync::Arc;
@@ -123,6 +121,8 @@ pub struct Db {
     opened: Opened,
     /// Whether they open anything on this server, whatever the workspaces say.
     public_links: PublicLinksSwitch,
+    /// Where browsers find this server, such as `https://notes.example.org`.
+    origin: Arc<str>,
     /// Whether this server can show the address of a public link again.
     addresses: AddressKeeping,
     /// Whether anybody is shown what was found behind a link.
@@ -162,6 +162,8 @@ impl Db {
             last_used: LastUsed::default(),
             opened: Opened::default(),
             public_links: PublicLinksSwitch::On,
+            // The addresses of pages are paths for a handle that nobody has told of its server.
+            origin: Arc::default(),
             // Nothing is shown again by a handle that nobody has told of a secret key.
             addresses: AddressKeeping::ShownOnce,
             stored_previews: StoredPreviews::Shown,
@@ -178,6 +180,16 @@ impl Db {
     pub fn with_public_links(self, public_links: PublicLinksSwitch) -> Self {
         Self {
             public_links,
+            ..self
+        }
+    }
+
+    /// The same handle for a server that browsers find at `origin`: a scheme, a host and a port. The addresses of pages
+    /// begin with it.
+    #[must_use]
+    pub fn with_origin(self, origin: &str) -> Self {
+        Self {
+            origin: origin.into(),
             ..self
         }
     }

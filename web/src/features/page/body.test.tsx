@@ -5,7 +5,6 @@ import type { Page } from "@/api/types";
 import { keys } from "@/api/keys";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
-import { asMade } from "@/test/pages";
 import { signedIn } from "@/test/people";
 import { holdClock, passes } from "@/test/rest";
 import { aPage } from "@/test/sharing";
@@ -37,7 +36,7 @@ describe("the pages inside a page", () => {
       [`POST ${W}/pages`]: async () => {
         await answer.promise;
         served.change(made);
-        return asMade(made);
+        return made;
       },
     });
     const { user } = await open(addressOf(budget.node), served);

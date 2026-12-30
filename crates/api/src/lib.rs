@@ -204,9 +204,9 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovedPage, NewPage,
-    Page, PageDraft, PageEdit, PageState, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError,
-    TrashPages, TrashPart, TrashedPage,
+    CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, LiveOrTrashed,
+    MovedPage, NewPage, Page, PageDraft, PageEdit, PageState, RestorePlace, SubpageCopy,
+    TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
 pub use page_tree::{
     PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,

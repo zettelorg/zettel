@@ -64,7 +64,7 @@ impl Stage {
             icon: None,
             markdown: None,
         };
-        let page = self.db.create_page(scope, &page).await?.page;
+        let page = self.db.create_page(scope, &page).await?;
         Ok(Made::Page {
             page_id: page.node.id,
         })

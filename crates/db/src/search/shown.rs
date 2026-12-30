@@ -38,9 +38,10 @@ impl Row {
     /// The result as `scope` sees it.
     fn seen_by(self, scope: &Scope) -> Result<FoundPage, DbError> {
         let row = self;
+        let node = row.node.seen_by(scope)?;
         Ok(FoundPage {
-            way: row.way.try_into()?,
-            node: row.node.seen_by(scope)?,
+            way: row.way.leads_to(node.id, scope)?,
+            node,
             text: SearchText::from_stored(row.text),
         })
     }

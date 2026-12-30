@@ -9,7 +9,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { aBlock, aPageVersion } from "@/test/history";
 import { testId, testSlug } from "@/test/ids";
-import { aNode, asMade, aSpace } from "@/test/pages";
+import { aNode, aSpace } from "@/test/pages";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { aPage } from "@/test/workspace";
@@ -92,7 +92,7 @@ export function serve(workspaces: WorkspaceSummary[] = [family], more: MockHandl
     [SPACES]: ({ path }) => listed.get(path.workspace_id) ?? [],
     [PAGES]: ({ body }) => {
       made += 1;
-      return asMade(aPage(aNode(made, { title: body.title })));
+      return aPage(aNode(made, { title: body.title }));
     },
     [BODY]: () => ({ version: aPageVersion("0") }),
     [READ]: untouched,

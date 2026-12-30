@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hasTabs } from "@/lib/desktop";
-import { aNode, asMade } from "@/test/pages";
+import { aNode } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
 import { addressOf, openApp, P, W } from "@/test/workspace";
 
@@ -257,7 +257,7 @@ describe("actions in the switcher", () => {
 
   it("makes a page for words after a >, and never for Enter among titles", async () => {
     const { user, api, router } = await openSwitcher({
-      more: { [`POST ${P}`]: () => asMade(pageOf(aNode(9, { title: "" }))) },
+      more: { [`POST ${P}`]: () => ({ ...pageOf(aNode(9, { title: "" })) }) },
     });
     // Among titles the action is listed, and Enter leaves it alone: also for the name of its place.
     for (const words of ["new page", "private", "add"]) {

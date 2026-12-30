@@ -6,32 +6,35 @@ use serde::Deserialize;
 use zettel_api::{
     AccessLevel, Block, MarkdownBody, MarkdownVersion, PageId, PageVersion, PartNumber, WorkspaceId,
 };
-use zettel_db::{PageAbout, PageAccess, PageFacts, Scope, Way};
+use zettel_db::{PageAccess, PageFacts, Scope, Way};
 use zettel_doc::markdown::{Losses, Rendered, render};
 
 use super::markdown::no_markdown;
 use super::memory::Claim;
 use super::names::NameBook;
+use super::refused::CHANGED_BETWEEN_PARTS;
 use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{PathParams, Query};
-use crate::pages::{PageAddresses, PagePath};
+use crate::pages::PagePath;
 use crate::{ApiError, AppState, Lane};
 
 /// What can be asked for in the address.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Wanted {
     part: Option<PartNumber>,
+    /// The version that came with the part before.
+    expected: Option<MarkdownVersion>,
 }
 
 /// Reads a page as Markdown, with its title, where it is, its tags and the first 50 pages below it.
 ///
 /// Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller
 /// can see. `loses` names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut
-/// between blocks. The `version` of one of them does for `exchange`, not for `replace`. If it is another one than in the
-/// part before, the page has changed since: begin again with the first. `page_damaged`: the content cannot be
+/// between blocks. The `version` of one of them does for `exchange`, not for `replace`. Send it as `expected` with the next
+/// one: `body_changed` says then that the page has changed since, and that the parts do not fit together. `page_damaged`: the content cannot be
 /// read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
 #[utoipa::path(
     get,
@@ -48,6 +51,7 @@ pub(crate) struct Wanted {
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("part" = Option<PartNumber>, Query, description = "One part of the text, of about 40,000 characters; 1 is the first"),
+        ("expected" = Option<MarkdownVersion>, Query, description = "The `version` that came with the part before. If the page has another one by now, nothing is read"),
     ),
     responses(
         (status = 200, description = "The page and its content", body = MarkdownBody),
@@ -59,23 +63,21 @@ pub(crate) async fn read_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Wanted { part }): Query<Wanted>,
+    Query(wanted): Query<Wanted>,
 ) -> Result<Json<MarkdownBody>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
     let page = page.await?;
     let facts = async { Ok::<_, AppError>(state.db().page_facts(&page).await?) };
-    let (text, facts) = tokio::try_join!(read_text(&state, &page, part), facts)?;
+    let (text, facts) = tokio::try_join!(read_text(&state, &page, wanted), facts)?;
     let PageFacts {
-        about,
+        title,
+        icon,
+        state,
+        edited_at,
+        way: Way { path, url },
         tags,
         subpages,
     } = facts;
-    let PageAbout {
-        title,
-        icon,
-        edited_at,
-        way: Way { path, workspace },
-    } = about;
     let Text {
         version,
         lost,
@@ -85,8 +87,9 @@ pub(crate) async fn read_page(
         id: page_id,
         title,
         icon,
+        state,
         path,
-        url: PageAddresses::told_to(&scope, &state).of(&workspace, page_id),
+        url,
         tags,
         edited_at,
         subpages,
@@ -165,23 +168,28 @@ fn no_such_part(parts: PartNumber) -> AppError {
 async fn read_text(
     state: &AppState,
     page: &PageAccess,
-    part: Option<PartNumber>,
+    Wanted { part, expected }: Wanted,
 ) -> Result<Text, AppError> {
     let (Content { at, blocks }, claim) = stored::read(state, page).await?;
+    let body = PageVersion::of(page.page_id(), at);
     let made = made_of(state, page.scope(), (blocks, claim), move |rendered| {
+        let names = rendered.names.to_bytes();
+        let now = MarkdownVersion::part(body, names);
+        // First, because there may be fewer parts by now.
+        if expected.is_some_and(|before| !before.is_of_the_text_of(now)) {
+            return Err(CHANGED_BETWEEN_PARTS.into());
+        }
         let piece = match part {
             None => Piece::whole(rendered.markdown),
             Some(part) => Piece::of(&rendered, part)?,
         };
-        Ok::<_, AppError>((piece, rendered.lost, rendered.names))
+        Ok(Text {
+            version: piece.version(body, names),
+            lost: rendered.lost,
+            piece,
+        })
     });
-    let (piece, lost, names) = made.await??;
-    let body = PageVersion::of(page.page_id(), at);
-    Ok(Text {
-        version: piece.version(body, names.to_bytes()),
-        lost,
-        piece,
-    })
+    made.await?
 }
 
 /// Blocks as Markdown, with the names that the caller may know today.

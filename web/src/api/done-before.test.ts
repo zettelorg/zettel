@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testSlug, testTime } from "@/test/ids";
-import { aMarkdownBody, aNode, asMade } from "@/test/pages";
+import { aNode } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
 import { aPage } from "@/test/workspace";
@@ -29,11 +29,9 @@ describe("a change that the server has made before", () => {
     const api = mockApi({
       [`POST ${W}/pages`]: () => apiFailure("already_done", { made: { kind: "page", page_id } }),
       [`GET ${W}/pages/{page_id}`]: () => page,
-      [`GET ${W}/pages/{page_id}/markdown`]: () => aMarkdownBody(page.node),
     });
     const path = { workspace_id };
-    // Where it is as well, which is said with its text.
-    expect(await request(`POST ${W}/pages`, { path, body: newPage })).toEqual(asMade(page));
+    expect(await request(`POST ${W}/pages`, { path, body: newPage })).toEqual(page);
     expect(api.calls(`GET ${W}/pages/{page_id}`)[0]?.path).toEqual({ workspace_id, page_id });
     // The change itself is not sent again.
     expect(api.calls(`POST ${W}/pages`)).toHaveLength(1);

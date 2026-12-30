@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listenForSwitcherKey } from "@/lib/quick-open";
-import { aNode, asMade } from "@/test/pages";
+import { aNode } from "@/test/pages";
 import { addressOf, engineering as engineeringSpace, mine, openApp, P, W } from "@/test/workspace";
 
 import { openTitles } from "./open-titles";
@@ -28,7 +28,7 @@ beforeEach(() => {
 describe("a page that is not there yet", () => {
   it("is made from the last entry, called what was typed, and never by Enter alone", async () => {
     const { user, api } = await openSwitcher({
-      more: { [`POST ${P}`]: ({ body }) => asMade(pageOf(aNode(9, { title: body.title }))) },
+      more: { [`POST ${P}`]: ({ body }) => pageOf(aNode(9, { title: body.title })) },
     });
     await user.keyboard("pack");
     const entry = await screen.findByRole("option", { name: "New page “pack” in Private" });
@@ -58,7 +58,7 @@ describe("a page that is not there yet", () => {
   it("is offered inside the page that is open first, and the row says where", async () => {
     const { user, api } = await openSwitcher({
       at: addressOf(packing),
-      more: { [`POST ${P}`]: ({ body }) => asMade(pageOf(aNode(9, { title: body.title }))) },
+      more: { [`POST ${P}`]: ({ body }) => pageOf(aNode(9, { title: body.title })) },
     });
     await user.keyboard("socks");
     const here = await screen.findByRole("option", { name: "New page “socks” in “Packing list”" });

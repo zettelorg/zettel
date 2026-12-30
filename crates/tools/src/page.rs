@@ -6,19 +6,18 @@ use zettel_api::{PartNumber, PathStep};
 use crate::JsonObject;
 use crate::reply::Reply;
 
-/// The tools whose answer is one page with its path.
+/// The tool that gives the text of a page.
 pub(crate) const READ: &str = "read_page";
-pub(crate) const CREATE: &str = "create_page";
 
 /// The argument of [`READ`] that asks for one part.
 const PART: &str = "part";
 
-/// The field that says where a page is.
+/// The field that says where a page is, in every answer that is about one page.
 const PATH: &str = "path";
 
 /// Said beside what the route says about itself.
-pub(crate) const ABOUT: &str =
-    "Here you get part 1 if you leave out `part`. If `parts` is more than 1, ask for the others.";
+pub(crate) const ABOUT: &str = "Here you get part 1 if you leave out `part`. If `parts` is more than 1, ask for the others. `get_page_tree` has the \
+     subpages after the first 50; a `count` of 1000 stands for that many or more.";
 
 /// What stands for something that is left out, or that the caller cannot open.
 pub(crate) const MORE: &str = "…";
@@ -41,8 +40,8 @@ pub(crate) fn path_in_words(path: Vec<PathStep>) -> Vec<String> {
     words.collect()
 }
 
-/// The answer of a tool with its path as a search has it. An answer without one stays as it is: a change that was made
-/// before says less.
+/// The answer of a tool with the path of its page as a search has it. An answer without one stays as it is: it is about no
+/// page, or about a change that was made before, which says less.
 pub(crate) fn with_path_in_words(mut answer: Reply) -> Reply {
     let Some(path) = answer.get(PATH) else {
         return answer;

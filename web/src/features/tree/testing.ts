@@ -4,16 +4,7 @@ import { testId } from "@/test/ids";
 import type { TreeSource } from "./load";
 import type { TreeParent } from "./model";
 
-export {
-  aChild,
-  aDetached,
-  aNode,
-  aPart,
-  asMade,
-  aSpace,
-  manyNodes,
-  testPosition,
-} from "@/test/pages";
+export { aChild, aDetached, aNode, aPart, aSpace, manyNodes, testPosition } from "@/test/pages";
 
 export const inSpace = (n: number): TreeParent => ({ in: "space", space_id: testId("SpaceId", n) });
 export const inPage = (n: number): TreeParent => ({ in: "page", page_id: testId("PageId", n) });

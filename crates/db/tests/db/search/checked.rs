@@ -268,7 +268,7 @@ async fn a_path_does_not_name_what_its_reader_cannot_open() -> Result<()> {
     assert_eq!(path(member, p.restricted).await?, (none, 0));
 
     let deep = new(NewPlace::last_in(below(p.restricted)), "Deep")?;
-    let deep = db.create_page(member, &deep).await?.page.node.id;
+    let deep = db.create_page(member, &deep).await?.node.id;
     let mixed = vec![space("General")?, PathStep::Hidden, page("Salaries")?];
     assert_eq!(path(member, deep).await?, (mixed, 1));
     library.stage.close().await

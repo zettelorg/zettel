@@ -7,10 +7,10 @@ import type { SubpageCount } from "./SubpageCount";
  */
 export type Subpages = { 
 /**
- * How many there are.
+ * How many there are. 1000 stands for that many or more.
  */
 count: SubpageCount, 
 /**
- * The first 50 of them, in the order that people see.
+ * The first 50 of them, in the order that people see. The tree (`get_page_tree`) has the others.
  */
 pages: Array<Subpage>, };
