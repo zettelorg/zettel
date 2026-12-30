@@ -73,7 +73,9 @@ somebody was just writing on opens again when the second machine is back. They c
 others do not take over alone, because nobody could say whether they have everything. It needs CloudNativePG 1.28 or newer.
 
 **With fewer than three machines**, or if one copy and your backups are enough, change the file before you apply it: set `instances: 1`, and
-take out `affinity` and `postgresql`.
+take out `affinity` and `synchronous`.
+
+Its memory is that of a small server. If you give it more, raise `shared_buffers` with it: [what makes Postgres faster](configuration.md#what-makes-postgres-faster).
 
 It writes the address with the password into a Secret, `zettel-db-app`, under the key `uri`. The chart looks there by itself.
 

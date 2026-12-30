@@ -334,10 +334,24 @@ Error: DATABASE_URL is not a Postgres URL. If the password has a /, ? or # in it
   `poolMode: session`. With `transaction` it does not start.
 - **A network that you trust.** Zettel speaks to Postgres without encryption, so an address that insists on TLS does not work.
 - **Up to 29 connections.** Postgres allows 100 unless somebody has changed that. While it waits for its copies on other machines, up to 20 more
-  stay open there, until those machines are back.
+  stay open there, until those machines are back. Five stay open while nobody asks for anything.
 - **One server.** A second one on the same database waits for half a minute, and stops.
 - **If Postgres copies itself to other machines,** Zettel calls something saved once Postgres does. With `synchronous_standby_names` that is when the other machines have it too, and while they
   are away nothing is called saved. People can still read then, and what they type waits in their browser. Without it, what people were told is saved can be lost with the first machine.
+
+### What makes Postgres faster
+
+Zettel says by itself how Postgres is to plan what it is asked (`jit`, `random_page_cost` and `plan_cache_mode`, for its own connections), so there is
+nothing to set for that. The rest is up to you:
+
+- **Keep it close.** Zettel asks one thing after the other, a few for a page that somebody opens and a dozen for a change, and most answers take
+  Postgres less than half a millisecond. From another data centre, the way there and back is all that people wait for.
+- **`shared_buffers`:** Postgres takes 128 MB unless it is told otherwise. [Its manual](https://www.postgresql.org/docs/18/runtime-config-resource.html#GUC-SHARED-BUFFERS)
+  advises a quarter of the memory, on a machine with 1 GB or more that is for Postgres alone.
+- **`wal_compression = lz4`:** the log that Postgres writes before anything counts as saved gets smaller. It was 40 % less for 2,500 pages that were changed right
+  after a checkpoint. That is less to write to the disk, and less to send to the copies on other machines.
+
+Leave `fsync` and `full_page_writes` on, whatever a guide says. They cost time, and without them a machine that loses its power can lose the whole database.
 
 ### What it says when Postgres is the reason
 
