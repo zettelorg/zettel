@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/ui";
 
 import type { BrowserTrip } from "./browser-trip";
+import { stopInBrowser } from "./leave";
 
 export interface GoOnInBrowserProps {
   trip: Extract<BrowserTrip, { state: "waiting" }>;
@@ -12,12 +13,21 @@ export interface GoOnInBrowserProps {
  * In the desktop app, while the person signs in in the browser of the system. This page hears
  * nothing of how that goes: the app takes its window on when it is done, or to the sign-in page,
  * which says what happened.
+ *
+ * Nobody waits any more once this is gone, whether it was "Cancel", a dialog that was closed or
+ * another screen: the app would otherwise take the window away from what the person does by then.
  */
 export function GoOnInBrowser({ trip: { name, openAgain, stop } }: GoOnInBrowserProps) {
   const group = useRef<HTMLDivElement>(null);
-  // The button that had focus is gone.
+  const leaving = useRef<number | undefined>(undefined);
   useEffect(() => {
+    // Not for a screen that is only drawn a second time, as React does with each while it is developed.
+    window.clearTimeout(leaving.current);
+    // The button that had focus is gone.
     group.current?.focus();
+    return () => {
+      leaving.current = window.setTimeout(stopInBrowser);
+    };
   }, []);
   return (
     <div

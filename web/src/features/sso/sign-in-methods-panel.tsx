@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { Disconnect, PasswordState, ProviderLink } from "@/api/types";
 import { Section } from "@/features/settings";
@@ -124,6 +124,12 @@ function LinkedRow({ provider: { provider, name }, link, password }: LinkedRowPr
 function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink }) {
   const sso = useStartSso();
   const { inBrowser } = sso;
+  const connect = useRef<HTMLButtonElement>(null);
+  const stopped = inBrowser.state === "stopped";
+  // "Cancel" is gone, and this button is what there is in its place.
+  useEffect(() => {
+    if (stopped) connect.current?.focus();
+  }, [stopped]);
   if (inBrowser.state === "waiting") {
     return (
       <li className="py-3">
@@ -137,6 +143,7 @@ function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink 
       detail="Not connected. Connect it to sign in here without your password."
       action={
         <Button
+          ref={connect}
           aria-label={`Connect ${name}`}
           loading={sso.busyWith === provider}
           onClick={() => sso.start({ provider, name, purpose: { purpose: "link" }, how: "assign" })}
@@ -148,7 +155,7 @@ function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink 
       <FormError className="basis-full">
         {sso.refusal === "reauthenticate" ? proofFirst("Connect") : sso.failure}
       </FormError>
-      {inBrowser.state === "stopped" && (
+      {stopped && (
         <div className="basis-full">
           <FailureNotice words={failureWords("cancelled")} provider={name} />
         </div>

@@ -127,7 +127,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   **Signing in at a provider** is in the browser of the system (`src/main/sign-in/`): the page of the server goes to `/app-sign-in`, which
   the app stops and reads (`request.ts`), `trips.ts` listens for one answer on 127.0.0.1 (`listener.ts`, the only file that may listen), opens the browser for
   the press, and exchanges the code from the session of that server (`claim.ts`). An older server never sends its page there, and an older app shows the page, which signs in in the
-  window: neither asks the other what it can do. The app and the web app agree on that address and on what is in it by `tooling/routes.test.ts`.
+  window: neither asks the other what it can do. That nobody waits any more the page says by asking for a window at `/app-sign-in/stop`, as soon as the screen that waits is gone: a navigation would ask about unsaved work first. The app and the web app agree on that address and on what is in it by `tooling/routes.test.ts`.
   **The bridge is `ZettelDesktop` in `src/shared/bridge.ts`: four members, and never a fifth.** `web/` may use it and
   must work without it: `web/src/lib/desktop.ts` declares it once more, and `tooling/bridge.test.ts` compares the two. A
   page that is done closes its window (`window.close()`), and the app takes that window as gone. What is packaged, and with which switches, is in `scripts/packaging.ts` and `scripts/fuses.ts`. Who signs the app

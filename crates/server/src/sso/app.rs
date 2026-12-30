@@ -163,12 +163,24 @@ pub(crate) async fn claim_app_session(
     Body(claim): Body<ClaimAppSession>,
 ) -> (Option<SetCookie>, Json<AppSignInEnd>) {
     let Some(provider) = state.sso() else {
-        return (None, refused(SsoFailure::Expired));
+        // The server was started without one while the code was on its way.
+        return (
+            None,
+            refused(nothing_for(&state, &SecretHash::of(&claim.code)).await),
+        );
     };
     let finish = Finish::new(&state, provider, replaced.as_ref(), &client);
     match finish.let_in(&claim, principal.as_ref()).await {
         Ok((cookie, end)) => (Some(cookie), Json(end)),
         Err(why) => (None, refused(why)),
+    }
+}
+
+/// Why whoever brings this code gets nothing for it, before anybody asks what it was for. It is used up by that.
+async fn nothing_for(state: &AppState, code: &SecretHash<AppSignInCode>) -> SsoFailure {
+    match state.db().forget_code(code).await {
+        Ok(()) => SsoFailure::Expired,
+        Err(error) => server_trouble(error),
     }
 }
 
@@ -285,7 +297,9 @@ impl Finish<'_> {
                 Ok((cookie, AppSignInEnd::SignedIn))
             }
             AppSignInPurpose::Link => {
-                let principal = principal.ok_or(SsoFailure::Expired)?;
+                let Some(principal) = principal else {
+                    return Err(nothing_for(self.state, &code).await);
+                };
                 let cookie = cookie::of_question(self.state).ok_or(SsoFailure::ServerTrouble)?;
                 let secret = PendingSecret::from_bytes(&random);
                 let gets = AppGets::Question {

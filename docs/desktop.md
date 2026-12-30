@@ -247,7 +247,7 @@ password manager and a sign-in that you already have at the provider work, on ev
 app. It also means that you type nothing for the provider into a window that shows no address.
 
 1. The app says "Go on in your browser". "Open the browser again" is for a tab that you have closed, and "Cancel" goes
-   back to the ways to sign in.
+   back to the ways to sign in. Going to another page of Zettel, or closing the dialog that asked, is a "Cancel" as well.
 2. You sign in at the provider, in the browser.
 3. A page of your Zettel server asks: "Sign in to the Zettel app on this computer as ana@example.org?" It always asks,
    also when the provider knew you already. **Say yes only if you have just pressed the button in the app.** Whatever

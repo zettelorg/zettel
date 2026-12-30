@@ -247,7 +247,8 @@ describe("an address of the server that is for the app", () => {
     "is never shown when the page goes there from the server, and says what it wants (%s)",
     (journey) => {
       expect(asked(start, journey)).toBe("sign_in, then home");
-      expect(asked(stop, journey)).toBe("no_sign_in, then home");
+      // This one is said by asking for a window (below), and is no place to go to.
+      expect(asked(stop, journey)).toBe("nothing, then home");
       // It says something, and nothing that the app understands.
       expect(asked("https://notes.example.org/app-sign-in?purpose=x", journey)).toBe(
         "nothing, then home",
@@ -260,6 +261,13 @@ describe("an address of the server that is for the app", () => {
     const step = showsServer(journey) ? "nothing" : "stay";
     expect(asked(start, journey, "frame")).toBe(`${step}, then ${then}`);
     expect(asked(stop, journey, "frame")).toBe(`${step}, then ${then}`);
+  });
+
+  it("ends a sign-in when a new window is asked for there, and begins none", () => {
+    expect(said(asksForWindow(stop, SERVER))).toBe("no_sign_in");
+    expect(said(asksForWindow(start, SERVER))).toBe("nothing");
+    const elsewhere = "https://example.com/app-sign-in/stop";
+    expect(said(asksForWindow(elsewhere, SERVER))).toBe(`outside ${elsewhere}`);
   });
 
   it.each([

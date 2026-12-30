@@ -159,7 +159,8 @@ async fn nobody_can_ask_how_an_attempt_stands() -> Result<()> {
     let mut sender = app.window.clone();
     let answer = sender.get(&rig.app, QUESTION).await?;
     assert_eq!(answer.status, StatusCode::NOT_FOUND);
-    let challenge = "ab".repeat(32);
+    let start = app.start();
+    let challenge = start["app"]["challenge"].as_str().context("no challenge")?;
     let known = format!("{QUESTION}?state={}&challenge={challenge}", app.state);
     assert_eq!(rig.app.get(&known).await?.status, StatusCode::NOT_FOUND);
 

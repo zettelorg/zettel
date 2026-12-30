@@ -111,8 +111,8 @@ async fn no_secret_is_stored_as_it_is() -> Result<()> {
     server.test.close().await
 }
 
-/// The question waits until ten minutes after the first step, which is as long as the app waits. A person who
-/// takes long at the provider has less of them for the answer.
+/// The question waits until ten minutes after the first step. The app waits a minute longer, for the code of a yes
+/// at the very end. A person who takes long at the provider has less of the ten for the answer.
 #[tokio::test]
 async fn the_whole_way_takes_ten_minutes_at_most() -> Result<()> {
     let server = Server::new().await?;
@@ -216,4 +216,46 @@ async fn a_logout_waits_for_an_app_that_is_just_let_in() -> Result<()> {
         server.test.close().await?;
     }
     Ok(())
+}
+
+/// One about another session, from another provider, or written before this login leaves the question alone, and
+/// the code as well.
+#[tokio::test]
+async fn a_logout_forgets_only_what_it_is_about() -> Result<()> {
+    let server = Server::new().await?;
+    let cy = Claims::of("Cy")?;
+    let subject = cy.subject.as_str();
+    let now = SystemTime::now();
+    let earlier = now - Duration::from_secs(100);
+    let of_another = ProviderLogout::SessionOf {
+        subject,
+        sid: "sid-9",
+    };
+    for (issuer, ended, issued_at, expected) in [
+        ("other", ProviderLogout::Session("sid-1"), now, 0),
+        (ISSUER, ProviderLogout::Session("sid-9"), now, 0),
+        (ISSUER, of_another, now, 0),
+        (ISSUER, ProviderLogout::AllOf("nobody"), now, 0),
+        (ISSUER, ProviderLogout::Session("sid-1"), earlier, 0),
+        (ISSUER, ProviderLogout::Session("sid-1"), now, 1),
+        (ISSUER, ProviderLogout::AllOf(subject), now, 1),
+    ] {
+        for is_answered in [false, true] {
+            if is_answered {
+                says_yes(&server, &cy, Admit::Anyone).await?;
+            } else {
+                let held = hold(&server, &cy, Admit::Anyone, SystemTime::now()).await?;
+                assert_eq!(held, Ok(()));
+            }
+            let count = server
+                .db
+                .end_provider_sessions(issuer, ended, issued_at)
+                .await?;
+            assert_eq!(count, expected, "{issuer} {ended:?}");
+            let left = server.count(WAITING).await?;
+            assert_eq!(left, usize::from(expected == 0), "{issuer} {ended:?}");
+            server.test.run("DELETE FROM sso_app_sign_ins", &[]).await?;
+        }
+    }
+    server.test.close().await
 }

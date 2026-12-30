@@ -72,11 +72,14 @@ export interface LastUserWarningProps {
  * `SignedOutNotice`. While the provider still knows the person before, its button acts as them.
  * On a shared computer that is how one person joins by another's invite, or opens another's
  * notes, without anybody typing a password. It shows until somebody signs in here again.
+ *
+ * Not for joining in the desktop app. That stays in the window of the app, which has forgotten the
+ * cookies of the provider with the sign-out, and the browser of the computer has no part in it.
  */
 export function LastUserWarning({ providers, verb, cost = "" }: LastUserWarningProps) {
   // Read when the buttons are first drawn: a sign-out in another tab reloads this one anyway.
   const [signedOut] = useState(signedOutHere);
-  if (!signedOut) return null;
+  if (!signedOut || (verb === "Join" && desktopApp() !== null)) return null;
   return providers.map((provider) => {
     const page = signOutPage(provider);
     const { key, name } = provider;

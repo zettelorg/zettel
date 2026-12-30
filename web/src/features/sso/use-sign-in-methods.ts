@@ -91,6 +91,13 @@ export function useStartSso() {
   // what a mutation is given stays in the cache of requests, where other code can read it.
   const cargo = useRef<Omit<Departure, "provider" | "name"> | null>(null);
   const browser = useBrowserTrip();
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const { mutate, reset } = useMutation({
     mutationFn: async ({ provider, name, attempt }: Asked): Promise<Outcome> => {
@@ -99,7 +106,8 @@ export function useStartSso() {
       if (sent === null) return "stayed";
       const input = { path: { provider }, body: sent.purpose };
       const { url } = await request("POST /api/auth/sso/{provider}/start", input);
-      if (wanted.current !== attempt) return "stayed";
+      // Whoever has left the screen does not leave the app as well, or have a browser opened.
+      if (wanted.current !== attempt || !shown.current) return "stayed";
       if (browser.takes(sent)) {
         browser.go({ provider, name }, sent.purpose);
         return "in_browser";
@@ -165,6 +173,7 @@ export function useStartSso() {
         browser.go({ provider, name }, rest.purpose);
         return;
       }
+      browser.forget();
       cargo.current = rest;
       setTrip({ state: "asking", provider });
       mutate({ provider, name, attempt: (wanted.current += 1) });

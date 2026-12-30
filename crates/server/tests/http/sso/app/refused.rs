@@ -7,6 +7,7 @@ use zettel_oidc_mock::Persona;
 
 use super::super::rig::{Browser, CALLBACK, CONNECT, Rig, START};
 use super::{QUESTION, SESSION, SESSIONS, TheApp, WAITING};
+use crate::support::App;
 
 #[tokio::test]
 async fn a_code_works_once() -> Result<()> {
@@ -221,14 +222,44 @@ async fn whoever_was_shut_out_since_the_yes_is_not_let_in() -> Result<()> {
 async fn connecting_needs_a_recent_session_in_the_app() -> Result<()> {
     let rig = Rig::new().await?;
     let app = TheApp::of(&rig.ana, AppSignInPurpose::Link, 1);
+    let as_it_is = "SELECT 1";
     let old = "UPDATE sessions SET created_at = now() - interval '16 minutes'";
-    for window in [&mut Browser::default(), &mut app.window.clone()] {
+    let ended = "DELETE FROM sessions";
+    for (then, window) in [
+        (as_it_is, &mut Browser::default()),
+        (old, &mut app.window.clone()),
+        (ended, &mut app.window.clone()),
+    ] {
         let code = rig.to_code(&app, &rig.who).await?;
-        rig.db.run(old, &[]).await?;
+        rig.db.run(then, &[]).await?;
         rig.gets_nothing(window, app.brings(&code)).await?;
+        assert_eq!(rig.count(WAITING).await?, 0, "{then}: the code is used up");
         let answer = window.get(&rig.app, CONNECT).await?;
         assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound));
     }
+    rig.db.close().await
+}
+
+/// The server was started again with another provider, or with none, while a code was on its way.
+#[tokio::test]
+async fn a_code_of_a_provider_that_is_gone_is_used_up_too() -> Result<()> {
+    let rig = Rig::new().await?;
+    rig.connect(&rig.ana, &rig.who).await?;
+    let app = TheApp::new(AppSignInPurpose::SignIn, 1);
+    let mut browser = Browser::default();
+    let code = rig.to_code(&app, &rig.who).await?;
+    rig.db
+        .run("UPDATE sso_app_sign_ins SET issuer = 'another'", &[])
+        .await?;
+    rig.gets_nothing(&mut browser, app.brings(&code)).await?;
+    assert_eq!(rig.count(WAITING).await?, 0);
+
+    let code = rig.to_code(&app, &rig.who).await?;
+    let without = App::new(&rig.db);
+    let answer = browser.post(&without, SESSION, app.brings(&code)).await?;
+    let end: serde_json::Value = answer.json()?;
+    assert_eq!(end, json!({ "end": "refused", "why": "expired" }));
+    assert_eq!(rig.count(WAITING).await?, 0);
     rig.db.close().await
 }
 

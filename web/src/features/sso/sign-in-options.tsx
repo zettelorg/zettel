@@ -250,9 +250,10 @@ export function SignInOptions({
   );
 
   // The button that had focus is gone. What takes its place says what the choice is now.
+  const stopped = sso.inBrowser.state === "stopped";
   useEffect(() => {
-    if (stayed) group.current?.focus();
-  }, [stayed]);
+    if (stayed || stopped) group.current?.focus();
+  }, [stayed, stopped]);
 
   if (automatic.going !== null) {
     const stay = () => {

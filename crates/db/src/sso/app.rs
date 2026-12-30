@@ -30,7 +30,8 @@ use crate::once::{By, Unnamed};
 use crate::write::{WriteTx, retry};
 use crate::{Db, DbError, Refusal, SecretHash, SessionPrincipal, SetupState};
 
-/// How long the whole way through the browser may take, from its first step to the answer. The app waits as long.
+/// How long the whole way through the browser may take, from its first step to the answer. The app waits a minute
+/// longer, which is how long the code lasts after a yes (`PATIENCE_MS` in `desktop/src/main/sign-in/trips.ts`).
 const ALL_OF_IT: Duration = Duration::from_secs(10 * 60);
 
 /// An attempt that has come back from the provider, for the app.
@@ -147,6 +148,7 @@ pub enum AppClaimed {
 #[derive(sqlx::FromRow)]
 struct AnswerRow {
     in_time: bool,
+    issuer: String,
     purpose: String,
     challenge: Vec<u8>,
     subject: String,
@@ -325,7 +327,8 @@ impl Db {
         };
         let is_its_own = claim.verifier.matches(&row.challenge);
         let is_for_this = row.purpose == claim.purpose.as_str() && gets.fits(claim.purpose);
-        if !(row.in_time && is_its_own && is_for_this) {
+        let is_from_here = row.issuer == claim.issuer;
+        if !(row.in_time && is_from_here && is_its_own && is_for_this) {
             tx.commit().await?;
             return Ok(AppClaimed::Nothing);
         }
@@ -340,7 +343,12 @@ impl Db {
         Ok(AppClaimed::By(who, outcome))
     }
 
-    async fn forget_code(&self, code: &SecretHash<AppSignInCode>) -> Result<(), DbError> {
+    /// Uses a code up that is worth nothing to whoever brings it, whatever it was for.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn forget_code(&self, code: &SecretHash<AppSignInCode>) -> Result<(), DbError> {
         sqlx::query("DELETE FROM sso_app_sign_ins WHERE code_sha256 = $1")
             .bind(code.as_bytes())
             .execute(&self.pool)
@@ -384,12 +392,11 @@ async fn take_answer(
     claim: &AppClaim<'_>,
 ) -> Result<Option<AnswerRow>, DbError> {
     Ok(sqlx::query_as(
-        "DELETE FROM sso_app_sign_ins WHERE code_sha256 = $1 AND issuer = $2
-         RETURNING expires_at > now() AS in_time, purpose, challenge, subject, sid, email, display_name, name,
+        "DELETE FROM sso_app_sign_ins WHERE code_sha256 = $1
+         RETURNING expires_at > now() AS in_time, issuer, purpose, challenge, subject, sid, email, display_name, name,
                    groups, auth_time",
     )
     .bind(claim.code.as_bytes())
-    .bind(claim.issuer)
     .fetch_optional(conn)
     .await?)
 }

@@ -137,6 +137,30 @@ test("somebody whose provider takes only a passkey connects it, signs in with it
   await expect(page.getByRole("button", { name: `Connect ${name}` })).toBeVisible();
 });
 
+test("whoever goes to another screen of the app is not taken away from it by a sign-in that they left", async () => {
+  const app = await world.start(await dataWith([origin]));
+  const page = await windowAt(app, `${origin}/`);
+  await page.getByLabel("Email address").fill(ana.email);
+  await page.getByLabel("Password", { exact: true }).fill(ana.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/w\/family$/);
+  await page.goto(`${origin}/account/security`);
+  const address = new URL(await pressForBrowser(app, `Connect ${name}`));
+  const waits = `http://127.0.0.1:${address.searchParams.get("port") ?? ""}/`;
+  /** Without the state of the sign-in this is no answer to it: whoever listens says that there is nothing. */
+  const asks = (): Promise<number | string> =>
+    fetch(waits).then(
+      ({ status }) => status,
+      () => "nobody",
+    );
+  expect(await asks()).toBe(404);
+
+  // A link of the web app, which shows the other screen without loading a page.
+  await pressOn(page, 'a[href="/account/profile"]');
+  await expect.poll(() => page.evaluate(() => location.pathname)).toBe("/account/profile");
+  await expect.poll(asks).toBe("nobody");
+});
+
 test("whoever the server does not let in hears why on the sign-in page of the app", async () => {
   const app = await world.start(await dataWith([origin]));
   const page = await windowAt(app, `${origin}/`);

@@ -99,11 +99,9 @@ function outside(target: string): Step {
   return link === null ? NOTHING : { kind: "outside", link };
 }
 
-/** What becomes of an address of the server that is for the app: its own page asks for something with it. */
+/** What becomes of an address of the server that is for the app: its own page asks for a sign-in with it. */
 function forTheApp(target: string, server: ServerAddress, by: Asker): Step {
-  if (by === "frame") return NOTHING;
-  if (isStop(target, server)) return { kind: "no_sign_in" };
-  const request = SignInRequest.read(target, server);
+  const request = by === "frame" ? null : SignInRequest.read(target, server);
   return request === null ? NOTHING : { kind: "sign_in", request };
 }
 
@@ -178,8 +176,13 @@ export function sentOn(target: string, server: ServerAddress, journey: Journey):
  * the system's browser. One of the server is for nobody: the shell cannot tell which frame asked, and a
  * page that the shell loaded for a frame would be asked for as by the person, with the cookies of the
  * session.
+ *
+ * The one word for the app that comes this way is that nobody waits for the system's browser. A page that
+ * holds something unsaved can say it like this without going anywhere. A frame can say it as well: it ends a
+ * sign-in with that, which the person begins again, and gets nothing.
  */
 export function asksForWindow(target: string, server: ServerAddress): Step {
+  if (isStop(target, server)) return { kind: "no_sign_in" };
   return server.holds(target) ? NOTHING : outside(target);
 }
 

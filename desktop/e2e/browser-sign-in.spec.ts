@@ -8,6 +8,8 @@ import { createHash } from "node:crypto";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
 import {
+  answerWith,
+  asked,
   closeWindows,
   dataWith,
   follow,
@@ -56,6 +58,18 @@ async function brings(address: URL, told: Record<string, string>): Promise<strin
   } catch {
     return "nobody";
   }
+}
+
+/** The page says that nobody waits, as `stopInBrowser` of the web app does. It needs no press for that. */
+const stopWaiting = (page: Page): Promise<void> =>
+  page.evaluate((stop) => {
+    window.open(stop);
+  }, STOP);
+
+/** Waits until nobody listens there, without an answer that the app would take, and then brings one. */
+async function nobodyWaits(address: URL): Promise<void> {
+  await expect.poll(() => brings(address, { state: "" })).toBe("nobody");
+  expect(await brings(address, { code: CODE })).toBe("nobody");
 }
 
 const claims = (server: StandIn): StandIn["asked"] =>
@@ -120,10 +134,9 @@ test("after a cancel nobody waits, and an answer that comes then gets no session
   const { server, app, page } = await started();
   await follow(page, START);
   const address = await inBrowser(app);
-  // The page says so by going there, which needs no press and which the app stops as well.
-  await goTo(page, STOP);
-  await expect.poll(() => begun(app)).toContain(`${server.origin}${STOP}`);
-  expect(await brings(address, { code: CODE })).toBe("nobody");
+  await stopWaiting(page);
+  await nobodyWaits(address);
+  expect(app.windows()).toHaveLength(1);
   expect(claims(server)).toEqual([]);
   expect(page.url()).toBe(`${server.origin}/`);
   expect(server.asked.some(({ cookie }) => cookie?.includes(SIGNED_IN))).toBe(false);
@@ -134,6 +147,21 @@ test("after a cancel nobody waits, and an answer that comes then gets no session
   for (const name of ["challenge", "state"]) {
     expect(parameter(again, name)).not.toBe(parameter(address, name));
   }
+});
+
+test("a page with something unsaved can say that nobody waits, and nobody is asked about it", async () => {
+  const { server, app, page } = await started();
+  await page.goto(`${server.origin}/unsaved`);
+  await answerWith(app, "leave");
+  await follow(page, START);
+  const address = await inBrowser(app);
+  // To begin is a navigation like any other to such a page: the browser asks it, and the app the person.
+  const before = await asked(app);
+  await stopWaiting(page);
+  await nobodyWaits(address);
+  expect(claims(server)).toEqual([]);
+  expect(await asked(app)).toEqual(before);
+  expect(page.url()).toBe(`${server.origin}/unsaved`);
 });
 
 test("the browser opens once more for a press, for the same sign-in", async () => {
@@ -184,13 +212,13 @@ test("a window that shows another page, or is gone, waits for nobody", async () 
   const first = await inBrowser(app);
   await goTo(page, `${server.origin}/w/elsewhere`);
   await expect(page.getByRole("heading")).toHaveText("Stand-in /w/elsewhere");
-  await expect.poll(() => brings(first, { code: CODE })).toBe("nobody");
+  await nobodyWaits(first);
 
   await follow(page, START);
   const second = await inBrowser(app, 2);
   await app.evaluate(({ BrowserWindow }) => {
     for (const window of BrowserWindow.getAllWindows()) window.destroy();
   });
-  await expect.poll(() => brings(second, { code: CODE })).toBe("nobody");
+  await nobodyWaits(second);
   expect(claims(server)).toEqual([]);
 });

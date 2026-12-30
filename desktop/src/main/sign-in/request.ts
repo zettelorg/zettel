@@ -13,7 +13,7 @@ import type { ServerAddress } from "../server.ts";
 
 /** The address that a page goes to, and the page that the browser is given: the same one, with more on it. */
 export const START = "/app-sign-in";
-/** The address that a page goes to when the person does not want to wait for the browser any more. */
+/** The address that a page asks a new window for when nobody waits for the browser any more. */
 export const STOP = "/app-sign-in/stop";
 
 /** What the person is wanted at the provider for, as the server has it (`AppSignInPurpose`). */

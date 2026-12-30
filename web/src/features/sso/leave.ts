@@ -51,7 +51,14 @@ export function goOnInBrowser({ provider, purpose, next }: InBrowser): void {
   window.location.assign(`${START}?${search.toString()}`);
 }
 
-/** Tells the desktop app that nobody waits for the browser any more. This page stays, too. */
+/**
+ * Tells the desktop app that nobody waits for the browser any more. Only an app that knows this
+ * address is ever told, and it opens no window for it.
+ *
+ * It is asked for as a new window, because a page that is about to go there is asked first whether
+ * it holds something unsaved. The app would hear nothing from whoever then says "Stay", and would
+ * wait on. And a page that the app is loading just now is not called off by this.
+ */
 export function stopInBrowser(): void {
-  window.location.assign(STOP);
+  window.open(STOP);
 }

@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { AppSignInPurpose, ProviderName, StartSso } from "@/api/types";
 import { desktopApp } from "@/lib/desktop";
 
-import { goOnInBrowser, stopInBrowser, type InBrowser } from "./leave";
+import { goOnInBrowser, type InBrowser } from "./leave";
 
 /**
  * What the desktop app takes to the browser of the system, where passkeys and password managers
@@ -57,14 +57,14 @@ export function useBrowserTrip() {
           state: "waiting",
           name: trip.name,
           openAgain: () => goOnInBrowser(trip.to),
-          stop: () => {
-            stopInBrowser();
-            setTrip({ state: "stopped" });
-          },
+          // The app is told when the screen that waits is gone (`GoOnInBrowser`).
+          stop: () => setTrip({ state: "stopped" }),
         }
       : { state: trip.state };
   return {
     trip: shown,
+    /** Something new begins: that an earlier one was stopped is no news any more. */
+    forget: () => setTrip({ state: "none" }),
     /** Whether this trip goes on in the browser, once the server has been asked. */
     takes: (departing: Departing): boolean => purposeOf(departing) !== null,
     /** The same, for one that the server need not be asked about. */

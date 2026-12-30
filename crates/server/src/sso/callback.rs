@@ -72,11 +72,23 @@ pub(crate) async fn finish_sso_sign_in(
         ..Finish::new(&state, begun.provider, replaced.as_ref(), &client)
     };
     let landing = tokio::time::timeout(TIME_LIMIT, begun.finish(&finish, &query)).await;
-    let landing = landing.unwrap_or_else(|_elapsed| {
-        tracing::error!("a sign-in through the provider took too long and was given up");
-        Landing::failed_at_login(SsoFailure::ServerTrouble)
-    });
+    // Whom the attempt was for is not known, or it would have ended a moment before (`in_time`).
+    let landing = landing.unwrap_or_else(|_elapsed| Landing::failed_at_login(gave_up()));
     landing.into_response(&state, Some(&begun.cookie))
+}
+
+fn gave_up() -> SsoFailure {
+    tracing::error!("a sign-in through the provider took too long and was given up");
+    SsoFailure::ServerTrouble
+}
+
+/// What comes of an attempt that was taken, or that it took too long: whoever waits for it hears that too.
+async fn in_time(
+    began: Instant,
+    finishing: impl Future<Output = Result<Landing, SsoFailure>>,
+) -> Result<Landing, SsoFailure> {
+    let landing = tokio::time::timeout_at((began + TIME_LIMIT).into(), finishing).await;
+    landing.unwrap_or_else(|_elapsed| Err(gave_up()))
 }
 
 /// The parameters, each only if it is there once. A second one could have been added by somebody who
@@ -145,7 +157,9 @@ impl<'a> Begun<'a> {
             Ok(code) => {
                 let answer = self.secret.answer(self.state);
                 let issuer = query.issuer.as_deref();
-                finish.with(attempt, answer, code, issuer).await
+                // On the heap: it is large, and two limits are around it.
+                let finishing = Box::pin(finish.with(attempt, answer, code, issuer));
+                in_time(finish.began, finishing).await
             }
             Err(why) => Err(why),
         };
@@ -228,6 +242,15 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The handler has the same limit around all of it, and knows nobody to tell. This one has to come first.
+    #[tokio::test(start_paused = true)]
+    async fn what_takes_too_long_is_an_answer_for_whoever_waits() {
+        let finishing = in_time(Instant::now(), std::future::pending());
+        let answer = tokio::time::timeout(TIME_LIMIT, finishing).await;
+        let why = answer.map(|landing| landing.err());
+        assert_eq!(why, Ok(Some(SsoFailure::ServerTrouble)));
+    }
 
     #[test]
     fn a_parameter_counts_only_once() {

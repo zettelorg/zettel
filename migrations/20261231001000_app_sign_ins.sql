@@ -37,7 +37,7 @@ CREATE TABLE sso_app_sign_ins (
     email TEXT,
     display_name TEXT,
     name TEXT,
-    groups TEXT[], -- NULL: it said nothing about groups that can be read
+    groups TEXT[] NOT NULL, -- empty also if it said nothing about groups that can be read
     auth_time TIMESTAMPTZ, -- as in `sso_sessions`
     -- Whom the question names.
     who TEXT,
