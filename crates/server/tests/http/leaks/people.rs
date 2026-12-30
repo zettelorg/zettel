@@ -1,12 +1,16 @@
 //! Everybody who asks: at a browser, and with a program.
 
+use std::mem::replace;
+
 use anyhow::{Context as _, Result};
 use axum::http::{Method, header};
 use serde_json::Value;
+use tokio::runtime::Handle;
+use tokio::task::spawn_blocking;
 use uuid::Uuid;
 use zettel_api::{SpaceId, TokenScope, WorkspaceRole};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, World};
+use zettel_test_support::{TestDb, until};
 
 use super::truth::{EDIT, FULL, VIEW};
 use crate::support::{Answer, App, Call};
@@ -134,6 +138,30 @@ impl Stage {
     pub(super) async fn open_rooms(&mut self) -> Result<()> {
         self.app = App::with_rooms(&self.db).await?;
         Ok(())
+    }
+
+    /// Everything that the server still had to do for pages is done, and nothing does more by itself until
+    /// [`Stage::open_rooms`]: it keeps versions of pages, and takes some of them away again, whenever it gets to it.
+    pub(super) async fn close_rooms(&mut self) -> Result<()> {
+        self.stop().await;
+        // The next one finds what the one before has left undone.
+        self.open_rooms().await?;
+        // On a thread of its own, for the reason that `App::with_rooms` has.
+        let (db, runtime) = (self.app.state()?.db().clone(), Handle::current());
+        let waited = spawn_blocking(move || {
+            runtime.block_on(until("no page is behind", async || {
+                Ok(db.bodies_behind(None, 1).await?.is_empty())
+            }))
+        });
+        waited.await??;
+        self.stop().await;
+        Ok(())
+    }
+
+    /// Leaves a server without rooms. The other one has to be gone for the next: until then the database is its own.
+    async fn stop(&mut self) {
+        let without = App::new(&self.db);
+        replace(&mut self.app, without).stop().await;
     }
 
     /// Everybody at a browser. Programs follow with [`Stage::add_programs`], once there are spaces.
