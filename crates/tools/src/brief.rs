@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn an_id_is_not_described_by_what_it_is_called() {
-        let id = json!({ "type": "string", "format": "uuid", "description": "A page." });
+        let id = json!({ "type": "string", "format": ID_FORMAT, "description": "A page." });
         let mut schema = json!({ "properties": { "page_id": id, "after": id } });
         shorten(&mut schema);
         let bare = json!({ "type": "string" });
