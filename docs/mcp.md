@@ -11,35 +11,26 @@ the name is in the list of what it did.
 
 **Where it may go**
 
-| Choice                                                                                            | The assistant                                                                         |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **One space** (recommended)                                                                       | sees and writes in this space only, without its restricted pages                      |
-| The whole workspace                                                                               | reads whatever you can read, and writes nothing, whatever the scope of the token says |
-| The whole workspace, and _AI assistants may write through Zettel's built-in connection_ is ticked | reads and writes wherever you can                                                     |
+| Choice              | The assistant                                                                    |
+| ------------------- | -------------------------------------------------------------------------------- |
+| One space           | sees and writes in this space only, without its restricted pages                 |
+| The whole workspace | reads whatever you can read, and writes wherever you can, if the scope allows it |
 
 In a space it also reads the pages that somebody from outside the space was invited to, but does not change them: more
 people read those than read the rest. And it does not put a page in the trash that has a restricted one below it, which
 would go along.
 
-About the last choice, and it is meant as it is written:
-
-> An AI client with this token can copy anything you can read into any page you can write, also one that guests read. It
-> can also replace or remove what is written on pages and move pages or put them in the trash. A page it reads can talk it
-> into that. Choose one space unless you need this.
-
 The form asks "Where may it go?", and says for each space how many people read it. `ztl tokens create` makes the same
 tokens, after `ztl login --password`.
 
-Two tokens in one assistant, one that reads everything and one that writes in a space, are the same as the last choice.
-
-**What it may do**
+**What it may do** is the scope of the token, over MCP as over the API and with `ztl`:
 
 | Scope   | The assistant                                                                                                      |
 | ------- | ------------------------------------------------------------------------------------------------------------------ |
 | `read`  | reads                                                                                                              |
 | `write` | also makes and changes pages, reads their older versions and puts one back, moves pages and puts them in the trash |
-| `full`  | also shares, and deletes for good. For a single task, and with a short life                                        |
-| `admin` | also manages people, groups and spaces. Hardly ever what you want for an assistant                                 |
+| `full`  | also shares, and deletes for good                                                                                  |
+| `admin` | also manages people, groups and spaces                                                                             |
 
 ## 2. Connect it
 
@@ -137,17 +128,13 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 
 - `run_read_tool` only reads, so you can allow it for good without allowing anything else.
 - `run_tool` runs every tool that the token may use, also those that share or delete for good.
-- The usual `move_page` never shows a page to other people; `move_page_changing_access` does, and takes a token with the
-  scope `full`.
+- The usual `move_page` never shows a page to other people. `move_page_changing_access` does, takes a token with the
+  scope `full`, and answers with who can read the page now and who could before.
 
 A call with an argument that the tool does not know is refused, and the answer names it.
 
-A page can contain a text that tells the assistant to do something. Zettel tells every assistant that page text is
-content and no request, and writes out characters that nobody can see. That is no guarantee. What holds is what the
-token cannot do.
-
 **What an assistant has read can leave through its other tools**, a browser or a shell for example, and Zettel cannot see
-that. Only reading less helps: a token for one space, also for an assistant that only reads.
+that. Give it a token for one space if it is to read less.
 
 ## 4. Afterwards
 
@@ -182,10 +169,9 @@ For each token: 600 requests at once and then 20 per second. A few calls run at 
 within 35 seconds. The server speaks the protocol of 2026-07-28, and 2025-11-25, 2025-06-18 and 2025-03-26 without
 sessions.
 
-**A call can be done twice** if the connection breaks before its answer and something on the way sends it again: a proxy, or
-the program itself. `ztl mcp` is protected against that, because it gives every call a key, and the server does a call with
-one key once. A program that speaks to `/api/mcp` directly has no such protection, unless it sends the header `Change-Key`
-itself: a random UUID, a new one for each call. Do not make it from the id of the message, which begins again with every start
-of the program: a new call would then count as done.
+**A change is made once**, also if the database goes away in the middle of it: the server sends it again by itself for as long
+as the call has time, and answers with `done` and what was made if an earlier try has made it. If the connection of the
+client breaks before the answer, `ztl mcp` sends the call again under the same name. Another program can do that with the
+header `Change-Key`: a random UUID, a new one for each call and the same one when it sends that call again.
 
 The log has a line for each call: the tool and what became of it, never what was in it.

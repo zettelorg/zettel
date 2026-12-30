@@ -63,17 +63,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
-  that, and the call inside the process. It gets the whole router and the catalog, and knows neither the server nor
+  that, and the call inside the process. One call makes a change, at once: the scope and the reach of the token say what it may
+  do, and nobody is asked. A change goes out under a `Change-Key`, and is sent again until it is settled (`repeat.rs`). It gets the whole router and the catalog, and knows neither the server nor
   the database, nor how a model gets to know of the tools.
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
   can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
-  in no list, and are found and run, but for those that share, delete for good or take a token above `write`. Which list has a tool under its own name is one function, `is_listed`, and a tool that
-  runs others runs what the list of its caller lacks, and nothing that it has (`docs/mcp.md` says what no list has, and a test compares). Whatever shares, deletes for good or
-  changes something with a token above `write` asks a person each time: it carries the mark in the list, or `run_tool` does
-  where the usual list leaves it out (`FOUND_WITH_FULL_ACCESS`). The tests there go over the routes as they are and as they
-  will be once every one is built.
+  in no list, and are found and run. Which list has a tool under its own name is one function, `is_listed` (`docs/mcp.md` says
+  what no list has, and a test compares). `run_tool` runs every tool, and `run_read_tool` only what reads. The tests there go
+  over the routes as they are and as they will be once every one is built.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
@@ -337,12 +336,9 @@ one transaction that commits: a second one would be told that it is done.
    The 403 for other sites, the 413, and `Change-Key` with its 409 are added to the document by `describe_layers`.
    An upload sends a `Change-Key` too. Its body is not read for that, only its length, so put whatever else tells two
    uploads apart, such as the name, into the query. Open the transaction of the change after the last byte has arrived: it
-   takes the key, and a second upload that is `already_done` drops its bytes. One that comes before it, to take room or to
-   ask somebody, is opened with `scope.beforehand()`, or it would say "done" for what is lost.
-6. If it takes a token, it is an MCP tool as well. `sweep/tools.rs` tries it with every wrong token. A person
-   approves what a tool changes by one line, so the function in `zettel-db` that writes says what it does with one
-   of the `tell_…` in `crates/db/src/approval`, before `WorkspaceTx::commit`, which fails without that for an AI
-   client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
+   takes the key, and a second upload that is `already_done` drops its bytes. One that comes before it, to take room,
+   is opened with `scope.beforehand()`, or it would say "done" for what is lost.
+6. If it takes a token, it is an MCP tool as well. `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
    The server's own assistant (`Channel::Assistant`) asks for a person, with their session, and never about a space that is
    closed to it. Only the routes on its list answer it (`crates/server/src/http/assistant.rs`, and `tests/http/sweep/assistant.txt`,
