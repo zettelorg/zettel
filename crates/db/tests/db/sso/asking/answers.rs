@@ -6,7 +6,8 @@ use zettel_db::sso::{Admit, ConfirmedBy, Heard, KnownGroups, NewPurpose, Provide
 use zettel_test_support::fixtures::ISSUER;
 
 use super::{Says, Watched, known, token};
-use crate::sso::support::{Claims, GROUP, Server, pending, user};
+use crate::identity::sessions::verified;
+use crate::sso::support::{Claims, GROUP, Server, pending, rules, secret, session, user};
 
 fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|&name| name.to_owned()).collect()
@@ -112,28 +113,45 @@ async fn a_sign_in_without_a_token_keeps_the_one_from_before() -> Result<()> {
 }
 
 /// Whoever connects an account that has a password never signed in through the provider yet, and is asked about from
-/// then on.
+/// then on: with the session that they have, and with the one that they get for their password.
 #[tokio::test]
 async fn connecting_an_account_keeps_the_token() -> Result<()> {
-    let server = Server::new().await?;
-    let ana = server.principal(&server.ana).await?;
-    let connecting = server.connecting(NewPurpose::Link(&ana)).await?;
-    let mut claims = server.claims()?;
-    claims.refresh = Some(token(5));
-    user(server.hold(&connecting, &claims).await?)?;
     let tokens = "SELECT encode(sealed, 'hex') FROM sso_refresh_tokens";
-    assert_eq!(server.count(tokens).await?, 0, "she has not said yes");
-    let question = server.question().await?;
-    let by = ConfirmedBy::Session(&ana);
-    server
-        .db
-        .confirm_connection(&pending(1), ISSUER, question, by)
-        .await?;
-    assert_eq!(
-        server.test.texts(tokens, &[]).await?,
-        [Some("05".repeat(40))]
-    );
-    server.test.close().await
+    for by_password in [false, true] {
+        let server = Server::new().await?;
+        let ana = server.principal(&server.ana).await?;
+        let password = verified(server.test.pool(), &server.ana).await?;
+        let purpose = if by_password {
+            NewPurpose::PasswordLink(server.ana.id, &password)
+        } else {
+            NewPurpose::Link(&ana)
+        };
+        let connecting = server.connecting(purpose).await?;
+        let mut claims = server.claims()?;
+        claims.refresh = Some(token(5));
+        user(server.hold(&connecting, &claims).await?)?;
+        assert_eq!(server.count(tokens).await?, 0, "she has not said yes");
+        let question = server.question().await?;
+        let (rules, new) = (rules(), secret(1));
+        let by = if by_password {
+            ConfirmedBy::Password {
+                rules: &rules,
+                session: session(&new),
+            }
+        } else {
+            ConfirmedBy::Session(&ana)
+        };
+        server
+            .db
+            .confirm_connection(&pending(1), ISSUER, question, by)
+            .await?;
+        assert_eq!(
+            server.test.texts(tokens, &[]).await?,
+            [Some("05".repeat(40))]
+        );
+        server.test.close().await?;
+    }
+    Ok(())
 }
 
 /// A provider that is not asked any more, and another one, have no use for what is there.

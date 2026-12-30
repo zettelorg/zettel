@@ -241,7 +241,6 @@ impl Db {
         if !person.connect(tx.conn(), user, None).await? {
             return Err(Refusal::CONNECTED_ALREADY.into());
         }
-        keep_token(tx.conn(), &person).await?;
         InstanceAudit::SsoConnected { user }
             .record(tx.conn(), Actor::Account(user))
             .await?;
@@ -345,7 +344,8 @@ async fn start_session_of(
     by: ConfirmedBy<'_>,
 ) -> Result<(), DbError> {
     match by {
-        ConfirmedBy::Session(_) => Ok(()),
+        // They go on with the session that they have.
+        ConfirmedBy::Session(_) => keep_token(tx.conn(), person).await,
         ConfirmedBy::Password { rules, session } => {
             let session = SsoSession {
                 logged_in_at: Some(auth_time.into()),

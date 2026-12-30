@@ -94,7 +94,6 @@ impl Db {
         person
             .update(tx.conn(), user, rules.admin_group.as_deref())
             .await?;
-        keep_token(tx.conn(), person).await?;
         begin_session(tx.conn(), person, user, rules, session).await?;
         tx.commit().await?;
         Ok(SsoOutcome::Done(user))
@@ -180,8 +179,9 @@ async fn create_account(
     Ok(Ok(user))
 }
 
-/// Starts a session that belongs to the provider's. The caller has locked the account, and ended the
-/// session that this one replaces.
+/// Starts a session that belongs to the provider's, and keeps what the provider can be asked with about the person
+/// from then on. Every way in goes through here, so nobody gets in whom nobody asks about. The caller has locked the
+/// account, and ended the session that this one replaces.
 pub(super) async fn begin_session(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
@@ -189,6 +189,7 @@ pub(super) async fn begin_session(
     rules: &SsoRules,
     session: SsoSession<'_>,
 ) -> Result<(), DbError> {
+    keep_token(&mut *conn, person).await?;
     let id = insert_session(&mut *conn, user, session.new).await?;
     sqlx::query("UPDATE sessions SET expires_at = now() + $2 WHERE id = $1")
         .bind(id.0)
