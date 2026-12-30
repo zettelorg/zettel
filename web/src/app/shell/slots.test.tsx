@@ -117,7 +117,9 @@ describe("what a screen draws in the shell", () => {
       expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(/pages made/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "Notes" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Notes" })).not.toBeInTheDocument(),
+    );
   });
 
   it("is nothing outside the shell", async () => {

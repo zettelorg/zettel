@@ -3,11 +3,12 @@ import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { Thread, ThreadState } from "@/api/types";
-import { Button, EmptyState, IconButton, Skeleton, Tab, TabList, TabPanel, Tabs } from "@/ui";
+import { EmptyState, IconButton, Skeleton, Tab, TabList, TabPanel, Tabs } from "@/ui";
 
 import { useDesk } from "./desk";
 import { LoadFailure } from "./entry";
 import { ThreadList } from "./list";
+import { More } from "./more";
 import { threadsQuery } from "./queries";
 import { useReader, type Who } from "./reader";
 import { emptyWords } from "./words";
@@ -72,16 +73,7 @@ function Listed({ state, who, frozen }: ListedProps) {
       {detached.length + others.length === 0 && (
         <EmptyState title={title} description={who.writes ? canWrite : canRead} />
       )}
-      {asked.hasNextPage && (
-        <Button
-          variant="ghost"
-          size="sm"
-          loading={asked.isFetchingNextPage}
-          onClick={() => void asked.fetchNextPage()}
-        >
-          Load more
-        </Button>
-      )}
+      <More asked={asked}>Load more</More>
       {!who.writes && !frozen && detached.length + others.length > 0 && (
         <p className="cm-note">You can read comments here.</p>
       )}

@@ -9,6 +9,8 @@ import { Button, IconButton, MenuItem, Skeleton } from "@/ui";
 
 import { CommentRow } from "./comment";
 import { type Act, type Place, useDesk } from "./desk";
+import { LoadFailure } from "./entry";
+import { More } from "./more";
 import { threadQuery } from "./queries";
 import { type Reader, useReader } from "./reader";
 import { aboutWords, threadName } from "./words";
@@ -145,7 +147,14 @@ function Folded({ thread, reader, frozen, onWhole }: FoldedProps) {
         </button>
       )}
       {thread.last !== null && (
-        <CommentRow thread={thread.id} comment={thread.last} reader={reader} frozen={frozen} />
+        // By its comment: a question or a field that is open here is about this one, and goes with it.
+        <CommentRow
+          key={thread.last.id}
+          thread={thread.id}
+          comment={thread.last}
+          reader={reader}
+          frozen={frozen}
+        />
       )}
     </>
   );
@@ -162,13 +171,12 @@ function Whole({ thread, reader: listed, frozen }: PartProps) {
   const reader = useReader(listed, named);
   if (asked.data === undefined) {
     // Until it has answered, or if it cannot: what the list knows of the thread.
+    const again = () => void asked.refetch();
     return (
-      <Folded
-        thread={thread}
-        reader={listed}
-        frozen={frozen}
-        onWhole={() => void asked.refetch()}
-      />
+      <>
+        <Folded thread={thread} reader={listed} frozen={frozen} onWhole={again} />
+        {asked.isError && <LoadFailure onAgain={again} isAsking={asked.isFetching} />}
+      </>
     );
   }
   const comments = asked.data.pages.flatMap((part) => part.comments);
@@ -185,16 +193,7 @@ function Whole({ thread, reader: listed, frozen }: PartProps) {
             frozen={frozen}
           />
         ))}
-      {asked.hasNextPage && (
-        <Button
-          variant="ghost"
-          size="sm"
-          loading={asked.isFetchingNextPage}
-          onClick={() => void asked.fetchNextPage()}
-        >
-          Show more
-        </Button>
-      )}
+      <More asked={asked}>Show more</More>
     </>
   );
 }
@@ -234,7 +233,8 @@ function Foot({ thread, reader, frozen, answering, onAnswering }: FootProps) {
 
 export interface ThreadCardProps extends PartProps {
   opened: Opened;
-  onOpened: (opened: Opened) => void;
+  /** What of that is another way now. */
+  onOpened: (how: Partial<Opened>) => void;
 }
 
 /**
@@ -263,6 +263,7 @@ export function ThreadCard({ thread, reader, frozen, opened, onOpened }: ThreadC
         </p>
       )}
       <CommentRow
+        key={thread.first.id}
         thread={thread.id}
         comment={thread.first}
         reader={reader}
@@ -277,7 +278,7 @@ export function ThreadCard({ thread, reader, frozen, opened, onOpened }: ThreadC
           thread={thread}
           reader={reader}
           frozen={frozen}
-          onWhole={() => onOpened({ ...opened, whole: true })}
+          onWhole={() => onOpened({ whole: true })}
         />
       )}
       <Foot
@@ -285,12 +286,14 @@ export function ThreadCard({ thread, reader, frozen, opened, onOpened }: ThreadC
         reader={reader}
         frozen={frozen}
         answering={opened.answering}
-        onAnswering={(answering) => onOpened({ ...opened, answering })}
+        onAnswering={(answering) => onOpened({ answering })}
       />
       {head.dialog}
     </article>
   );
 }
+
+const ELSEWHERE = "This thread is no longer in this list";
 
 /** What became of a thread that left its list while it was open here. `null` while nobody knows. */
 function goneWords(
@@ -299,11 +302,11 @@ function goneWords(
   list: ThreadState,
 ): string | null {
   if (isError) {
-    return errorCode(error) === "not_found"
-      ? "This thread was deleted"
-      : "This thread is no longer in this list";
+    return errorCode(error) === "not_found" ? "This thread was deleted" : ELSEWHERE;
   }
-  if (now === undefined || now === list) return null;
+  if (now === undefined) return null;
+  // Its state is the same: it went to another group, or to a part that was not read yet.
+  if (now === list) return ELSEWHERE;
   return now === "resolved" ? "This thread was resolved" : "This thread was reopened";
 }
 

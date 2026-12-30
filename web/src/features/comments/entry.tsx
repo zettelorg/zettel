@@ -10,7 +10,7 @@ import { type CommentFieldProps, loadCommentField } from "@/editor";
 import { atLeastLevel } from "@/features/sharing";
 import { fetched } from "@/lib/fetched-code";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { Button, Icon, IconButton, VisuallyHidden } from "@/ui";
+import { Button, cx, Icon, VisuallyHidden } from "@/ui";
 
 import { threadsQuery, type Where } from "./queries";
 import { countWords } from "./words";
@@ -53,6 +53,13 @@ interface OpenerProps extends CommentsButtonProps {
 }
 
 /**
+ * What the button is called where it does not show its word, and the size that it has with nothing
+ * but its picture, which is that of an `IconButton`.
+ */
+const bare = (count: ReturnType<typeof countWords>) =>
+  count === null ? { name: "Comments", size: "w-control px-0!" } : { name: count.said, size: "" };
+
+/**
  * The button that shows all comments of a page, with the number of its open threads if there
  * are any: "Comments, 3 open" for a screen reader, or "Comments 3 open" where it shows its word.
  */
@@ -60,19 +67,18 @@ function Opener({ page, open, onOpenChange, withWord }: OpenerProps) {
   const asked = useInfiniteQuery(threadsQuery(useWhere(page), "open"));
   const known = asked.data?.pages.reduce((sum, part) => sum + part.threads.length, 0) ?? 0;
   const count = countWords(known, asked.hasNextPage);
+  // With its word the button is named by what it shows.
+  const named = withWord ? null : bare(count);
   const ways = { onPointerEnter: prepare, onFocus: prepare, onClick: () => onOpenChange(!open) };
-  if (count === null && !withWord) {
-    return <IconButton icon={MessageSquare} label="Comments" pressed={open} {...ways} />;
-  }
+  // One button whatever it shows: another one in its place would lose the focus.
   return (
     <Button
       variant="ghost"
-      // With its word the button is named by what it shows, and what it does not show.
-      aria-label={withWord ? undefined : count?.said}
+      aria-label={named?.name}
       aria-pressed={open}
       iconStart={<Icon icon={MessageSquare} />}
       // The fill of a button that is pressed, as an `IconButton` has it.
-      className="aria-pressed:bg-selected aria-pressed:text-selected-ink"
+      className={cx("aria-pressed:bg-selected aria-pressed:text-selected-ink", named?.size)}
       {...ways}
     >
       {withWord && "Comments"}
@@ -190,7 +196,7 @@ function UnderTitle(props: PageCommentsProps) {
       </Suspense>
     );
   }
-  if (asked.isError) {
+  if (asked.isError && asked.data === undefined) {
     return (
       <section aria-label="Comments on this page" className="cm-onpage">
         <LoadFailure onAgain={() => void asked.refetch()} isAsking={asked.isFetching} />

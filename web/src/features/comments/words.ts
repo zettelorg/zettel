@@ -58,7 +58,7 @@ export function countWords(
 export const emptyWords: Record<ThreadState, { title: string; canWrite: string; canRead: string }> =
   {
     open: {
-      title: "No comments yet.",
+      title: "No open comments.",
       canWrite: "Add one under the title of the page.",
       canRead: "You can read comments here.",
     },

@@ -106,7 +106,7 @@ export function comments(): void {
 
     const side = await openPanel(page);
     await thread(side, ANSWERED).getByRole("button", { name: "Resolve" }).click();
-    await expect(side.getByText("No comments yet.")).toBeVisible();
+    await expect(side.getByText("No open comments.")).toBeVisible();
     await expect(thread(onPage(page), ANSWERED)).toHaveCount(0);
     await expect(count(page, "Comments")).toBeVisible();
     // For Bob it is gone from under the title, and from the number.

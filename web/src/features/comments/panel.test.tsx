@@ -97,7 +97,7 @@ describe("the panel with all comments of a page", () => {
     const one = await within(side).findByRole("article", { name: BY_BEN });
     await user.click(within(one).getByRole("button", { name: "Resolve" }));
     expect(await screen.findByText("Thread resolved")).toBeInTheDocument();
-    expect(await within(side).findByText("No comments yet.")).toBeInTheDocument();
+    expect(await within(side).findByText("No open comments.")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Comments" })).toBeInTheDocument();
 
     await user.click(within(side).getByRole("tab", { name: "Resolved" }));
@@ -120,7 +120,7 @@ describe("the panel with all comments of a page", () => {
   it("says what there is to do while it has no thread", async () => {
     const { user } = await openPlan(threadServer());
     const side = await openPanel(user, "Comments");
-    expect(await within(side).findByText("No comments yet.")).toBeInTheDocument();
+    expect(await within(side).findByText("No open comments.")).toBeInTheDocument();
     expect(within(side).getByText("Add one under the title of the page.")).toBeInTheDocument();
     await user.click(within(side).getByRole("tab", { name: "Resolved" }));
     expect(await within(side).findByText("Nothing is resolved yet.")).toBeInTheDocument();
@@ -129,7 +129,7 @@ describe("the panel with all comments of a page", () => {
   it("tells somebody who may only read that they can read here", async () => {
     const { user } = await openPlan(threadServer(), { pages: [planFor("view")] });
     const side = await openPanel(user, "Comments");
-    expect(await within(side).findByText("No comments yet.")).toBeInTheDocument();
+    expect(await within(side).findByText("No open comments.")).toBeInTheDocument();
     expect(within(side).getByText("You can read comments here.")).toBeInTheDocument();
   });
 

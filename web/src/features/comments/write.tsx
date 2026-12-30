@@ -101,7 +101,8 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
   return (
     <button
       ref={(button) => {
-        if (button !== null && returning.current) button.focus();
+        // Whoever went on to something else meanwhile keeps the focus there.
+        if (returning.current && document.activeElement === document.body) button?.focus();
         returning.current = false;
       }}
       type="button"

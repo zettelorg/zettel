@@ -10,22 +10,19 @@ import { threadQuery, threadsQuery, type Threads, type WholeThread, type Where }
  * what they say then stands: this only bridges the moment until they do.
  */
 
-/** Every thread of a list, changed or taken out (`null`). */
+/** Every thread of a list, changed. */
 function eachThread(
   client: QueryClient,
   where: Where,
   state: ThreadState,
-  change: (thread: Thread) => Thread | null,
+  change: (thread: Thread) => Thread,
 ): void {
   client.setQueryData<Threads>(threadsQuery(where, state).queryKey, (list) =>
     list === undefined
       ? list
       : {
           ...list,
-          pages: list.pages.map((part) => ({
-            ...part,
-            threads: part.threads.flatMap((thread) => change(thread) ?? []),
-          })),
+          pages: list.pages.map((part) => ({ ...part, threads: part.threads.map(change) })),
         },
   );
 }

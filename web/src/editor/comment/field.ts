@@ -11,7 +11,7 @@ import { BaseKeys } from "../schema/baseKeys";
 import { setLink } from "../ui/format/marks";
 import type { PageDirectory } from "../ui/pages/directory";
 import { PageLinks } from "../ui/pages/pageViews";
-import { addressBefore, TypedLinks } from "../ui/text/typedLinks";
+import { addressBefore, NOT_TEXT, TypedLinks } from "../ui/text/typedLinks";
 import { keepDraft, keptDraft } from "./draft";
 import { contentOf, lettersIn, lineOf, saysSomething } from "./line";
 import { suggestions } from "./menu";
@@ -107,10 +107,18 @@ function startOf(editor: Editor, { place, initial }: FieldOptions): Node {
 const entersALine = (): boolean =>
   typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
-/** An address that was typed last is a link, as the space behind it would have made it one. */
+/**
+ * An address that was typed last is a link, as the space behind it would have made it one. The
+ * caret may stand inside it: it is read up to the end of its word.
+ */
 function linkLastAddress(editor: Editor): void {
   const { state, view } = editor;
-  const typed = state.selection.empty ? addressBefore(state, state.selection.from) : null;
+  const { empty, $from } = state.selection;
+  if (!empty) return;
+  const { parent, parentOffset, pos } = $from;
+  const after = parent.textBetween(parentOffset, parent.content.size, NOT_TEXT, NOT_TEXT);
+  const rest = /^[^\s\ufffc]*/u.exec(after)?.[0] ?? "";
+  const typed = addressBefore(state, pos + rest.length);
   if (typed !== null) setLink(typed.range, typed.href)(state, (tr) => view.dispatch(tr));
 }
 

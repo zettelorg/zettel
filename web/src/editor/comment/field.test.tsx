@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { limits } from "@/api/limits";
 import type { Inline } from "@/api/types";
+import { runErasers } from "@/lib/erasers";
 import { writeStored } from "@/lib/storage";
 import { testId } from "@/test/ids";
 
@@ -126,6 +127,22 @@ describe("what is kept of a comment", () => {
     expect(hasCommentDraft(PLACE)).toBe(false);
   });
 
+  it("is there again in a browser that keeps nothing, until the person signs out", async () => {
+    const keepsNothing = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const field = open();
+    typeText(field, "Not yet");
+    field.view.unmount();
+    expect(hasCommentDraft(PLACE)).toBe(true);
+    const again = open();
+    expect(again.text).toHaveTextContent("Not yet");
+    again.view.unmount();
+    await runErasers();
+    expect(hasCommentDraft(PLACE)).toBe(false);
+    keepsNothing.mockRestore();
+  });
+
   it("is not read when the editor did not write it: the field begins with the comment instead", () => {
     writeStored(
       `comment-draft:${PLACE}`,
@@ -192,6 +209,22 @@ describe("links", () => {
       plain(" and "),
       link("https://www.example.org", "www.example.org"),
     ]);
+  });
+
+  it("makes one of the whole address when the caret stands inside it", () => {
+    const field = open();
+    typeText(field, "example.org/plan");
+    act(() => {
+      field.editor.commands.setTextSelection(field.editor.state.selection.from - 2);
+    });
+    const whole: Inline = {
+      type: "text",
+      text: "example.org/plan",
+      marks: [{ type: "link", href: "https://example.org/plan" }],
+    };
+    expect(sent(field)).toEqual([whole]);
+    // What is kept, in case the server refuses it, has the same link.
+    expect(sent(field)).toEqual([whole]);
   });
 
   it("offers the pages of the workspace behind [[, and puts a link to the chosen one", async () => {

@@ -74,7 +74,7 @@ const resolvedBy = (person: Person): ThreadStatus => ({
  * A server that keeps the threads of the page as the real one does: a list answers with the first
  * and the last comment of each thread, a thread goes with its last comment, a resolved thread
  * takes no answer, and whoever is signed in is Ana. A test can hold back its answers to what is
- * written, have it refuse that, or have it fail to list the threads.
+ * written, have it refuse that, or have it fail to give the threads.
  */
 export function threadServer(kept: readonly Kept[] = [], people: readonly Person[] = [ana, ben]) {
   const store: Store = {
@@ -88,7 +88,12 @@ export function threadServer(kept: readonly Kept[] = [], people: readonly Person
   };
   const { all } = store;
   return {
-    handlers: { ...reads(store), ...sends(store), ...changes(store) },
+    handlers: {
+      ...reads(store),
+      ...sends(store),
+      ...threadChanges(store),
+      ...commentChanges(store),
+    },
     /** The threads as the server has them now. */
     kept: () => [...all.values()],
     /** What is written from now on is answered when this settles. */
@@ -99,7 +104,7 @@ export function threadServer(kept: readonly Kept[] = [], people: readonly Person
     refuse: (code: ApiErrorCode) => {
       store.refusal = code;
     },
-    /** Whether the threads can be listed. */
+    /** Whether the threads can be read. */
     down: (down: boolean) => {
       store.isDown = down;
     },
@@ -171,6 +176,7 @@ const reads = (store: Store): MockHandlers => ({
     return { threads: part.map(shown), next, named: store.named };
   },
   [`GET ${T}`]: ({ path, query }) => {
+    if (store.isDown) return apiFailure("internal");
     const thread = store.all.get(path.thread_id);
     if (thread === undefined) return apiFailure("not_found");
     const { part, next } = partOf(thread.comments, query["after"], store.part);
@@ -178,54 +184,67 @@ const reads = (store: Store): MockHandlers => ({
   },
 });
 
+/** What the server answers to a change, unless it is held back or refused. */
+async function unlessRefused<Answer>(store: Store, change: () => Answer) {
+  await store.held;
+  return store.refusal === null ? change() : apiFailure(store.refusal);
+}
+
 const sends = (store: Store): MockHandlers => ({
-  [`POST ${P}/threads`]: async ({ body }) => {
-    await store.held;
-    if (store.refusal !== null) return apiFailure(store.refusal);
-    const thread = aThread(store.made + 1, [written(store, body.text)]);
-    store.all.set(thread.id, thread);
-    return shown(thread);
-  },
-  [`POST ${T}/comments`]: async ({ path, body }) => {
-    await store.held;
-    if (store.refusal !== null) return apiFailure(store.refusal);
-    const thread = store.all.get(path.thread_id);
-    if (thread === undefined) return apiFailure("not_found");
-    if (thread.status.state === "resolved") return apiFailure("conflict");
-    const comment = written(store, body.text);
-    thread.comments.push(comment);
-    return comment;
-  },
+  [`POST ${P}/threads`]: ({ body }) =>
+    unlessRefused(store, () => {
+      const thread = aThread(store.made + 1, [written(store, body.text)]);
+      store.all.set(thread.id, thread);
+      return shown(thread);
+    }),
+  [`POST ${T}/comments`]: ({ path, body }) =>
+    unlessRefused(store, () => {
+      const thread = store.all.get(path.thread_id);
+      if (thread === undefined) return apiFailure("not_found");
+      if (thread.status.state === "resolved") return apiFailure("conflict");
+      const comment = written(store, body.text);
+      thread.comments.push(comment);
+      return comment;
+    }),
 });
 
-const changes = ({ all }: Store): MockHandlers => ({
-  [`PUT ${T}/state`]: ({ path, body }) => {
-    const thread = all.get(path.thread_id);
-    if (thread === undefined) return apiFailure("not_found");
-    thread.status = body.state === "resolved" ? resolvedBy(ana) : { state: "open" };
-    return shown(thread);
-  },
-  [`DELETE ${T}`]: ({ path }) => (all.delete(path.thread_id) ? null : apiFailure("not_found")),
-  [`PUT ${T}/comments/{comment_id}`]: ({ path, body }) => {
-    const thread = all.get(path.thread_id);
-    const at = thread?.comments.findIndex(({ id }) => id === path.comment_id) ?? -1;
-    const was = thread?.comments[at];
-    if (thread === undefined || was === undefined) return apiFailure("not_found");
-    const now: Comment = {
-      ...was,
-      said: { kind: "text", text: body.text },
-      edited_at: testTime("2026-12-03T09:00:00Z"),
-    };
-    thread.comments[at] = now;
-    return now;
-  },
-  [`DELETE ${T}/comments/{comment_id}`]: ({ path }) => {
-    const thread = all.get(path.thread_id);
-    if (thread === undefined) return apiFailure("not_found");
-    thread.comments = thread.comments.filter(({ id }) => id !== path.comment_id);
-    if (thread.comments.length === 0) all.delete(thread.id);
-    return null;
-  },
+const threadChanges = (store: Store): MockHandlers => ({
+  [`PUT ${T}/state`]: ({ path, body }) =>
+    unlessRefused(store, () => {
+      const thread = store.all.get(path.thread_id);
+      if (thread === undefined) return apiFailure("not_found");
+      thread.status = body.state === "resolved" ? resolvedBy(ana) : { state: "open" };
+      return shown(thread);
+    }),
+  [`DELETE ${T}`]: ({ path }) =>
+    unlessRefused(store, () => {
+      return store.all.delete(path.thread_id) ? null : apiFailure("not_found");
+    }),
+});
+
+const commentChanges = (store: Store): MockHandlers => ({
+  [`PUT ${T}/comments/{comment_id}`]: ({ path, body }) =>
+    unlessRefused(store, () => {
+      const thread = store.all.get(path.thread_id);
+      const at = thread?.comments.findIndex(({ id }) => id === path.comment_id) ?? -1;
+      const was = thread?.comments[at];
+      if (thread === undefined || was === undefined) return apiFailure("not_found");
+      const now: Comment = {
+        ...was,
+        said: { kind: "text", text: body.text },
+        edited_at: testTime("2026-12-03T09:00:00Z"),
+      };
+      thread.comments[at] = now;
+      return now;
+    }),
+  [`DELETE ${T}/comments/{comment_id}`]: ({ path }) =>
+    unlessRefused(store, () => {
+      const thread = store.all.get(path.thread_id);
+      if (thread === undefined) return apiFailure("not_found");
+      thread.comments = thread.comments.filter(({ id }) => id !== path.comment_id);
+      if (thread.comments.length === 0) store.all.delete(thread.id);
+      return null;
+    }),
 });
 
 export type ThreadServer = ReturnType<typeof threadServer>;

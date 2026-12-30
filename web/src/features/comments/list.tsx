@@ -41,8 +41,9 @@ function merged(was: readonly Row[], now: readonly Thread[], open: (id: ThreadId
 
 const STEPS: Readonly<Record<string, number>> = { ArrowDown: 1, ArrowUp: -1 };
 
-/** Where the arrow keys and Enter belong to what is typed or chosen, and not to the list. */
-const TAKES_KEYS = "input, textarea, select, [contenteditable='true'], [role='menu']";
+/** Where the arrow keys and Enter belong to what is typed or chosen, and not to the list: a menu opens with them. */
+const TAKES_KEYS =
+  "input, textarea, select, [contenteditable='true'], [role='menu'], [aria-haspopup='menu']";
 
 /**
  * Up and Down move between the threads of a list, from anywhere in it but a field, and Enter on a
@@ -131,8 +132,9 @@ export function ThreadList({ label, heading, list, threads, reader, frozen }: Th
     const rows = merged(shown.rows, threads, (id) => isOpened(opened.get(id)));
     setShown({ of: threads, rows });
   }
-  const open = (thread: ThreadId, how: Opened) => {
-    setOpened((now) => new Map(now).set(thread, how));
+  // What it does not say stays as it is by then: an answer may arrive long after it was sent.
+  const open = (thread: ThreadId, how: Partial<Opened>) => {
+    setOpened((now) => new Map(now).set(thread, { ...(now.get(thread) ?? CLOSED), ...how }));
   };
   useLetGo(
     shown.rows.some(({ gone }) => gone),

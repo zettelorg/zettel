@@ -1,5 +1,5 @@
 import { Ellipsis } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Comment, CommentAuthor, Inline, ThreadId } from "@/api/types";
 import type { BlockSources } from "@/features/blocks";
@@ -96,10 +96,27 @@ function Acts({ thread, comment, more, may, onEdit }: ActsProps) {
   );
 }
 
+/**
+ * The focus was in the field that has gone. It goes on to the button of the comment's menu, from
+ * which the field was opened, unless the person is somewhere else by then.
+ */
+function useFocusBack(editing: boolean) {
+  const acts = useRef<HTMLDivElement>(null);
+  const was = useRef(editing);
+  useEffect(() => {
+    if (was.current && !editing && document.activeElement === document.body) {
+      acts.current?.querySelector<HTMLElement>("[aria-haspopup='menu']")?.focus();
+    }
+    was.current = editing;
+  }, [editing]);
+  return acts;
+}
+
 /** One comment: who wrote it and when, what it says, and what its reader may do with it. */
 export function CommentRow({ thread, comment, reader, frozen, lead, more }: CommentRowProps) {
   const desk = useDesk();
   const [editing, setEditing] = useState(false);
+  const acts = useFocusBack(editing);
   const place: Place = { at: "comment", thread, comment: comment.id };
   const sending = desk.sending(place);
   const may = mayOf(comment, reader, frozen);
@@ -136,7 +153,7 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
           </p>
         )}
       </div>
-      <div className="cm-acts">
+      <div ref={acts} className="cm-acts">
         {lead}
         <Acts
           thread={thread}
