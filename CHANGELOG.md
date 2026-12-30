@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.2.2](https://github.com/zettelorg/zettel/compare/0.2.1...0.2.2) (2026-12-30)
+
+
+### Features
+
+* a thread of comments can stand on words of a page ([#61](https://github.com/zettelorg/zettel/issues/61)) ([1fb1678](https://github.com/zettelorg/zettel/commit/1fb1678563de588d7d58d028d7b26b303d8df4f0))
+* changes at the sign-in provider count within minutes, rules in the browser, and the provider's own list (SCIM) ([#77](https://github.com/zettelorg/zettel/issues/77)) ([f9cd634](https://github.com/zettelorg/zettel/commit/f9cd634d8e0178b29cd579477580c139967107d5))
+* the desktop app signs in through the system's browser, so that passkeys work ([#76](https://github.com/zettelorg/zettel/issues/76)) ([440136d](https://github.com/zettelorg/zettel/commit/440136d5b3ff95a92f91251a9c5f22cdb4d03042))
+* the ground for properties and databases ([#40](https://github.com/zettelorg/zettel/issues/40)) ([905e68b](https://github.com/zettelorg/zettel/commit/905e68be74c640ddfff389a5e0c7ec73a56626c6))
+* **ui:** comments on a page, with a panel, answers, resolve and reopen ([#62](https://github.com/zettelorg/zettel/issues/62)) ([928d136](https://github.com/zettelorg/zettel/commit/928d1368044c71efb769162bb3868f203434e0ce))
+
+
+### Bug Fixes
+
+* what somebody types stays in its paragraph when others or a program change the page ([#74](https://github.com/zettelorg/zettel/issues/74)) ([3a97b1f](https://github.com/zettelorg/zettel/commit/3a97b1f87520bdcf96916ec35f084d148e477ac0))
+
+
+### Tests
+
+* wait for a count, a door or the event itself in 38 more places ([#57](https://github.com/zettelorg/zettel/issues/57)) ([c7d64b9](https://github.com/zettelorg/zettel/commit/c7d64b99e09535cad66e4ddb75b71857b40de556))
+
 ## [0.2.1](https://github.com/zettelorg/zettel/compare/0.2.0...0.2.1) (2026-12-29)
 
 
