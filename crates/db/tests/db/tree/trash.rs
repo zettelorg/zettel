@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
     AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, NewPlace, PageId, PageMove,
-    PageRestore, PageState, ParentRef, Placement, RestorePlace, TrashPages, TrashedPage,
+    PageRestore, PageState, ParentRef, Placement, RestorePlace, SeveralPages, TrashedPage,
 };
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -68,9 +68,8 @@ async fn everything_below_goes_along_and_its_readers_are_told() -> Result<()> {
     stage.close().await
 }
 
-fn together(page_ids: &[PageId]) -> TrashPages {
-    let page_ids = page_ids.to_vec();
-    TrashPages { page_ids }
+fn together(page_ids: &[PageId]) -> Result<SeveralPages> {
+    Ok(SeveralPages::try_from(page_ids.to_vec())?)
 }
 
 /// One below another one goes along with it, and comes back with it. One that is named twice is one.
@@ -79,7 +78,7 @@ async fn several_go_together_and_those_below_them_go_along() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, pages, member) = (&stage.db, &stage.pages, &stage.member);
     let mut signals = db.signals();
-    let several = together(&[pages.child, pages.diary, pages.root, pages.diary]);
+    let several = together(&[pages.child, pages.diary, pages.root, pages.diary])?;
     db.trash_pages(member, &several).await?;
     // Every reader hears of it once.
     let told = announced(&mut signals)?;
@@ -114,9 +113,7 @@ async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
     let leaf = stage
         .create(&program, NewPlace::last_in(below(pages.child)), "Leaf")
         .await?;
-    let together = TrashPages {
-        page_ids: vec![leaf.node.id, pages.child],
-    };
+    let together = together(&[leaf.node.id, pages.child])?;
     let refusal =
         refusal(db.trash_pages(&program, &together).await).context("they were trashed")?;
     assert_eq!(refusal.code, ApiErrorCode::Forbidden);
@@ -131,23 +128,23 @@ async fn several_go_only_if_each_of_them_may() -> Result<()> {
     let (db, pages) = (&stage.db, &stage.pages);
     let unknown = PageId::generate();
     let several = |other| together(&[pages.child, other]);
-    let refused = db.trash_pages(&stage.member, &several(unknown)).await;
+    let refused = db.trash_pages(&stage.member, &several(unknown)?).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::NotFound));
     // Nobody learns that a page is there which they cannot open.
     let ask = |page| together(&[page]);
-    let hidden = refusal(db.trash_pages(&stage.guest, &ask(pages.root)).await);
-    let missing = refusal(db.trash_pages(&stage.guest, &ask(unknown)).await);
+    let hidden = refusal(db.trash_pages(&stage.guest, &ask(pages.root)?).await);
+    let missing = refusal(db.trash_pages(&stage.guest, &ask(unknown)?).await);
     assert!(hidden.is_some());
     assert_eq!(hidden, missing);
     assert!(is_live(&stage, pages.child).await?);
     // The guest reads the one, and may not change it.
     let refused = db
-        .trash_pages(&stage.guest, &together(&[pages.extended]))
+        .trash_pages(&stage.guest, &together(&[pages.extended])?)
         .await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
 
     db.trash_page(&stage.member, pages.diary).await?;
-    let refused = db.trash_pages(&stage.member, &several(pages.diary)).await;
+    let refused = db.trash_pages(&stage.member, &several(pages.diary)?).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::PageTrashed));
     assert!(is_live(&stage, pages.child).await?);
     stage.close().await

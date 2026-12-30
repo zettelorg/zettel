@@ -79,7 +79,7 @@ notifications set-state <NOTIFICATION> --state <unread|read>
 pages audience <PAGE>
 pages blocks <PAGE>
 pages change <PAGE> --edit <set_title|set_icon|clear_icon|set_other_names> [--expected <EXPECTED>...] [--icon <ICON>] [--names <NAMES>...] [--title <TITLE>]
-pages create [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--icon <ICON>] [--markdown <MARKDOWN>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>] --title <TITLE>
+pages create [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--icon <ICON>] [--markdown <MARKDOWN>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>] [--tags <TAGS>...] --title <TITLE>
 pages delete <PAGE>
 pages duplicate <PAGE> --subpages <none|all>
 pages get <PAGE>
@@ -89,11 +89,13 @@ pages list-recent
 pages list-trashed [--after <AFTER>]
 pages list-tree [--after <ID>]
 pages move <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
+pages move-several [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] --page-ids <ID>... [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
 pages read <PAGE>
 pages record-visit <PAGE>
 pages recover <PAGE> (--from <FROM> | --no-from)
 pages recovery <PAGE>
 pages restore <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
+pages restore-several [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] --page-ids <ID>... [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
 pages search [--after <AFTER>] [--filters <JSON>...] [--limit <LIMIT>] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] --text <TEXT> [--typing <in_progress|complete>]
 pages trash <PAGE>
 pages trash-several --page-ids <ID>...
@@ -142,6 +144,7 @@ tags list [--name <NAME>]
 tags list-on-page <PAGE>
 tags list-tagged-pages <TAG> [--after <ID>]
 tags tag-page <PAGE> <TAG>
+tags tag-pages [--add <ADD>...] --page-ids <ID>... [--remove <REMOVE>...]
 tags untag-page <PAGE> <TAG>
 tokens create --lifetime <week|month|quarter|year> --name <NAME> --reach.kind <space|workspace> [--reach.mcp <refused|allowed>] [--reach.space-id <SPACE>] --scope <read|write|full|admin>
 tokens get

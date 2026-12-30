@@ -130,6 +130,7 @@ impl Db {
             error @ (DbError::Unavailable(_)
             | DbError::Constraint { .. }
             | DbError::Refused(_)
+            | DbError::RefusedOne { .. }
             | DbError::Internal(_)) => error,
         })?;
         Ok(Some(kept))

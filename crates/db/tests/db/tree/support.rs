@@ -102,6 +102,7 @@ pub(crate) fn new(place: NewPlace, title: &str) -> Result<PageDraft, DbError> {
         title: title.map_err(|error| DbError::Internal(error.into()))?,
         icon: None,
         markdown: None,
+        tags: Vec::new(),
     })
 }
 
@@ -109,9 +110,10 @@ pub(crate) fn below(page_id: PageId) -> ParentRef {
     ParentRef::Page { page_id }
 }
 
-/// All that a client is told, to see whether two refusals can be told apart.
+/// All that a client is told, to see whether two refusals can be told apart. Of several pages it is also told which one it
+/// is about, by the id that it has sent.
 pub(crate) fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
-    if let Err(DbError::Refused(refusal)) = result {
+    if let Err(DbError::Refused(refusal) | DbError::RefusedOne { refusal, .. }) = result {
         Some(refusal)
     } else {
         None

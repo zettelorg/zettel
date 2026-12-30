@@ -22,5 +22,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(manage::change_tag, manage::delete_tag))
         .routes(routes!(pages::list_tagged_pages))
         .routes(routes!(pages::list_tags_on_page))
+        .routes(routes!(pages::tag_pages))
         .routes(routes!(pages::tag_page, pages::untag_page))
 }

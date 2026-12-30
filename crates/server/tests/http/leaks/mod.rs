@@ -24,6 +24,7 @@ mod rows;
 mod said;
 mod steps;
 mod texts;
+mod together;
 mod truth;
 mod visitors;
 
@@ -272,11 +273,13 @@ fn stage_is_varied(changes: &Changes) -> Result<()> {
     for what in [
         "create",
         "move",
+        "move two",
         "share",
         "restrict",
         "trash",
         "come in",
         "tag",
+        "tag two",
         "untag",
         "publish",
         "delete a tag",

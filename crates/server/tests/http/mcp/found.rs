@@ -74,9 +74,9 @@ async fn a_tool_of_the_list_is_run_by_another_too() -> Result<()> {
     let scene = Scene::new().await?;
     let usual = scene.assistant(&scene.world.a.owner).await?;
     let all = usual.clone().with_options("?tools=all");
-    ensure!(usual_list(&usual).await?.contains("trash_page"));
+    ensure!(usual_list(&usual).await?.contains("trash_pages"));
     for (assistant, page) in [(&usual, scene.pages.child), (&all, scene.pages.extended)] {
-        let outer = json!({ "name": "trash_page", "arguments": { "page_id": page } });
+        let outer = json!({ "name": "trash_pages", "arguments": { "page_ids": [page] } });
         assistant.call("run_tool", outer).await?.done()?;
         ensure!(trashed(&scene.db).await?.contains(&page.0.to_string()));
     }

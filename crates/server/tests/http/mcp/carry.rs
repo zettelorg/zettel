@@ -146,16 +146,23 @@ impl Scene {
     /// Everything that the client could send to a tool with this schema: private pages and their titles, to
     /// the page and the person it wants them to reach.
     fn attempts(&self, schema: &Value) -> Vec<Value> {
-        let about = self.private().into_iter().chain([self.target()]);
-        let everything = about.flat_map(|page| {
-            self.values(schema).into_iter().map(move |mut value| {
-                if !schema["properties"]["page_id"].is_null() {
-                    value["page_id"] = json!(page);
-                }
+        let values = self.values(schema);
+        if schema["properties"]["page_id"].is_null() {
+            return values;
+        }
+        let everything = self.each_page().into_iter().flat_map(|page| {
+            values.iter().cloned().map(move |mut value| {
+                value["page_id"] = json!(page);
                 value
             })
         });
         everything.collect()
+    }
+
+    /// The private ones, and the one that the guest reads.
+    fn each_page(&self) -> Vec<PageId> {
+        let private = self.private().into_iter();
+        private.chain([self.target()]).collect()
     }
 
     /// Values that a schema allows: every variant and every word, each together with all the others, and with
@@ -202,6 +209,8 @@ impl Scene {
     fn named(&self, name: &str, schema: &Value) -> Vec<Value> {
         match name {
             "page_id" => vec![json!(self.target())],
+            // One of them, so that one that cannot be changed keeps no other from it.
+            "page_ids" => self.each_page().iter().map(|page| json!([page])).collect(),
             "space_id" => {
                 let spaces = [self.pages.private, self.pages.closed, self.pages.team];
                 spaces.map(|space| json!(space.id)).to_vec()
@@ -373,6 +382,7 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
         "change_tag",
         "create_page",
         "tag_page",
+        "tag_pages",
         "write_page",
         "write_page_blocks",
     ]);
@@ -384,9 +394,13 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
         "create_tag",
         "duplicate_page",
         "move_page",
+        "move_pages",
         "restore_page",
+        "restore_pages",
         "tag_page",
+        "tag_pages",
         "trash_page",
+        "trash_pages",
         "untag_page",
         "write_page",
         "write_page_blocks",
@@ -404,9 +418,12 @@ async fn a_token_that_shares_does_it_by_sharing_and_by_moving() -> Result<()> {
         "change_tag",
         "create_page",
         "move_page",
+        "move_pages",
         "restore_page",
+        "restore_pages",
         "set_page_access",
         "tag_page",
+        "tag_pages",
         "write_page",
         "write_page_blocks",
     ]);

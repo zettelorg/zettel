@@ -25,7 +25,12 @@ fn what_shares_or_deletes_takes_a_token_that_may() {
 #[test]
 fn a_change_of_who_reads_a_page_is_an_argument_like_any_other() {
     let tools = tools();
-    for name in ["move_page", "restore_page"] {
+    for (name, needed) in [
+        ("move_page", "page_id"),
+        ("restore_page", "page_id"),
+        ("move_pages", "page_ids"),
+        ("restore_pages", "page_ids"),
+    ] {
         let tool = tools.find(name).unwrap();
         assert_eq!(
             (tool.effect(), tool.needs()),
@@ -37,7 +42,7 @@ fn a_change_of_who_reads_a_page_is_an_argument_like_any_other() {
             json!(["ask", "accept"])
         );
         // Nobody has to say it.
-        assert_eq!(schema["required"], json!(["page_id"]), "{name}");
+        assert_eq!(schema["required"], json!([needed]), "{name}");
     }
 }
 

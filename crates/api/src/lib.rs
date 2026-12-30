@@ -99,6 +99,7 @@ mod rows;
 mod scim;
 mod search;
 mod secret;
+mod several;
 mod sharing;
 mod signs;
 mod space;
@@ -206,7 +207,7 @@ pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
     CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovedPage, NewPage,
     Page, PageDraft, PageEdit, PageState, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError,
-    TrashPages, TrashPart, TrashedPage,
+    TrashPart, TrashedPage,
 };
 pub use page_tree::{
     PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,
@@ -253,6 +254,10 @@ pub use search::{
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
+pub use several::{
+    MovePages, MovedPages, OldPlace, PagesMove, PagesRestore, PagesTagging, PlacedPage,
+    ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages,
+};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
     NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
@@ -271,7 +276,7 @@ pub use sso_rules::{
     ChangeSsoRules, NewSsoRule, ProviderGroup, SsoRule, SsoRuleEdit, SsoRuleEffect, SsoRuleOutcome,
     SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule,
 };
-pub use tags::{NewTag, Tag, TagEdit, TagName};
+pub use tags::{MOST_TAGS_ON_A_PAGE, NewTag, Tag, TagEdit, TagName};
 pub use text::{
     DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, OtherName, PageTitle,
     PasswordInput, Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE,
@@ -376,6 +381,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     page::export(&config)?;
     page_tree::export(&config)?;
     place::export(&config)?;
+    several::export(&config)?;
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;

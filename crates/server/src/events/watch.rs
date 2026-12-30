@@ -241,7 +241,7 @@ async fn check_in(db: Db, listener: Listener) -> Result<Access, Goodbye> {
 /// The one refusal here is that the caller is not in the workspace.
 fn failed(error: DbError) -> Goodbye {
     match error {
-        DbError::Refused(_) => Goodbye::Removed,
+        DbError::Refused(_) | DbError::RefusedOne { .. } => Goodbye::Removed,
         DbError::Constraint { .. }
         | DbError::Unavailable(_)
         | DbError::OutcomeUnknown(_)

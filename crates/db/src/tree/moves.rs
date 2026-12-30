@@ -1,19 +1,22 @@
 //! Putting a page somewhere else, with everything below it.
 //!
-//! [`relocate`] is the only code that changes what a page is in. Moving calls it, and so does restoring to
+//! [`relocate_all`] is the only code that changes what a page is in. Moving calls it, and so does restoring to
 //! another place, so nobody gets around its rules by a trip through the trash.
 
+use std::collections::BTreeSet;
+
+use uuid::Uuid;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovedPage, PageId, PageMove,
-    Position, ReadersChange,
+    Position, ReadersChange, ReadersOfPages,
 };
 
 use super::announce::announce_relisted;
-use super::order::position_in;
+use super::order::{Order, position_in};
 use super::read::read_page;
 use super::relabel::{Goes, Relisted, relist};
 use super::{Container, LivePage};
-use crate::access::{PageList, WhoReads, list_in, prune_invites_below};
+use crate::access::{PageList, ReadBefore, list_in, prune_invites_below};
 use crate::public::Publicity;
 use crate::tenancy::note_old_place;
 use crate::write::{WorkspaceTx, retry};
@@ -48,7 +51,7 @@ impl Refusal {
     /// For a page with more than [`MOST`] below it.
     pub(crate) const TOO_MANY_TO_MOVE: Self = Self::new(
         ApiErrorCode::TooManyPages,
-        "this is more than 50,000 pages: move the pages below it first, one by one",
+        "this is more than 50,000 pages: move the pages below first, one by one",
     );
 }
 
@@ -85,60 +88,159 @@ fn access_effect(list: PageList, destination: AccessListId) -> AccessEffect {
     }
 }
 
-/// Puts `page` in another place, or in another order in the place where it is. It decides everything
-/// first: the caller has read `page` as somebody who may edit it, and here they need `edit` on the
-/// place as well. If the move changes who can read the page they need `full` on it, and to agree. So they do, with
-/// another yes, if a public link shows the page there and did not `before`.
-///
-/// Every page below goes with it, also those that are in the trash or hidden from the caller.
-///
-/// If the page takes its access from another place then, the answer says who reads it now and who did before.
-pub(super) async fn relocate(
-    tx: &mut WorkspaceTx,
-    mut page: LivePage,
-    to: &PageMove,
-    before: Publicity,
-) -> Result<Option<ReadersChange>, DbError> {
-    page.belongs_to(tx)?;
-    let (place, order) = tx.place(to.place, AccessLevel::Edit).await?;
-    refuse_a_circle(tx, &page, &place).await?;
-    let effect = access_effect(page.list(), list_in(tx, &place).await?);
-    match (effect, page.level(), to.access_change) {
+/// Whether the caller may move `page` to where `effect` says, and has agreed to it.
+fn agrees(
+    scope: &Scope,
+    page: &LivePage,
+    effect: AccessEffect,
+    consent: AccessChangeConsent,
+) -> Result<(), Refusal> {
+    match (effect, page.level(), consent) {
         (AccessEffect::None, _, _)
-        | (AccessEffect::Changes { .. }, AccessLevel::Full, AccessChangeConsent::Accept) => {}
+        | (AccessEffect::Changes { .. }, AccessLevel::Full, AccessChangeConsent::Accept) => Ok(()),
         (AccessEffect::Changes { .. }, AccessLevel::Full, AccessChangeConsent::Ask) => {
-            return Err(Refusal::ACCESS_WOULD_CHANGE.into());
+            Err(Refusal::ACCESS_WOULD_CHANGE)
         }
         (
             AccessEffect::Changes { .. },
             AccessLevel::View | AccessLevel::Comment | AccessLevel::Edit,
             _,
         ) => {
-            let is_by_the_token = tx.scope().authority().ceiling() < AccessLevel::Full;
-            return Err(if is_by_the_token {
-                Refusal::ACCESS_CHANGE_TAKES_SCOPE.into()
+            let is_by_the_token = scope.authority().ceiling() < AccessLevel::Full;
+            Err(if is_by_the_token {
+                Refusal::ACCESS_CHANGE_TAKES_SCOPE
             } else {
-                Refusal::ACCESS_CHANGE_TAKES_FULL.into()
-            });
+                Refusal::ACCESS_CHANGE_TAKES_FULL
+            })
         }
     }
-    let goes = if page.space_id() == place.space_id() {
-        Goes::Nowhere
-    } else {
-        Goes::ToAnotherSpace
-    };
-    if (effect, goes) != (AccessEffect::None, Goes::Nowhere) {
-        refuse_too_many(tx, &page).await?;
-    }
-    let position = position_in(tx, &place, order, Some(&page)).await?;
+}
 
-    let readers = match effect {
-        AccessEffect::None => None,
-        AccessEffect::Changes { .. } => Some(WhoReads::now(tx, page.page_id()).await?),
+/// A page of which everything is decided: it goes.
+struct Going {
+    page: LivePage,
+    /// Whether a public link showed it.
+    before: Publicity,
+    effect: AccessEffect,
+    goes: Goes,
+}
+
+impl Going {
+    /// Whether the pages below it have to follow it to another space, or to other readers.
+    fn takes_others_along(&self) -> bool {
+        (self.effect, self.goes) != (AccessEffect::None, Goes::Nowhere)
+    }
+}
+
+/// Puts `page` in another place: see [`relocate_all`], which does the same for several.
+///
+/// If the page takes its access from another place then, the answer says who reads it now and who did before.
+pub(super) async fn relocate(
+    tx: &mut WorkspaceTx,
+    page: LivePage,
+    to: &PageMove,
+    before: Publicity,
+) -> Result<Option<ReadersChange>, DbError> {
+    let readers = relocate_all(tx, vec![(page, before)], to).await;
+    let readers = readers.map_err(DbError::about_the_only_one)?;
+    Ok(readers.into_iter().next().map(|it| it.change))
+}
+
+/// Puts `pages` in another place, or in another order in the place where they are: one behind the other, in this
+/// order. None of them is below another one. It decides everything
+/// first: the caller has read each page as somebody who may edit it, and here they need `edit` on the
+/// place as well. If the move changes who can read a page they need `full` on it, and to agree. So they do, with
+/// another yes, if a public link shows a page there and did not before: each page comes with whether one did.
+///
+/// Every page below goes with them, also those that are in the trash or hidden from the caller.
+///
+/// The answer says who reads those pages now, and who did before, that take their access from another place then.
+pub(super) async fn relocate_all(
+    tx: &mut WorkspaceTx,
+    pages: Vec<(LivePage, Publicity)>,
+    to: &PageMove,
+) -> Result<Vec<ReadersOfPages>, DbError> {
+    for (page, _) in &pages {
+        page.belongs_to(tx)?;
+    }
+    let (place, mut order) = tx.place(to.place, AccessLevel::Edit).await?;
+    refuse_a_circle(tx, &pages, &place).await?;
+    let mut going = decided(tx, pages, &place, to.access_change).await?;
+    refuse_too_many(tx, &going).await?;
+
+    let (mut read_before, mut moved) = (ReadBefore::default(), Vec::new());
+    for one in &mut going {
+        let position = position_in(tx, &place, order, Some(&one.page)).await?;
+        if let AccessEffect::Changes { .. } = one.effect {
+            let (page, list) = (one.page.page_id(), one.page.list());
+            read_before.note(tx, page, list).await?;
+        }
+        moved.extend(put(tx, one, &place, &position).await?);
+        // The next one stands behind it.
+        order = Order::After(one.page.page_id());
+    }
+    announce_relisted(tx, moved);
+    let mut told = BTreeSet::new();
+    for one in &going {
+        if let AccessEffect::Changes { from, to } = one.effect
+            && told.insert(from)
+        {
+            // Also lists further down may have other readers now, though no page there has another list.
+            // They are among the readers of these two: who is on such a list itself still is.
+            let readers = Readers::Of(vec![from, to]);
+            tx.signal(WorkspaceSignal::AccessChanged(readers));
+        }
+    }
+    for one in &going {
+        let page = one.page.page_id();
+        if let AccessEffect::Changes { .. } = one.effect {
+            prune_invites_below(tx, page).await?;
+        }
+        let agreed = tx.agree_to_publish(page, one.before, one.page.level());
+        agreed.await.map_err(|error| error.about_page(page))?;
+    }
+    read_before.until_now(tx).await
+}
+
+/// What the move does to each of `pages`, if the caller may do that and agrees to it.
+async fn decided(
+    tx: &mut WorkspaceTx,
+    pages: Vec<(LivePage, Publicity)>,
+    place: &Container,
+    consent: AccessChangeConsent,
+) -> Result<Vec<Going>, DbError> {
+    let list = list_in(tx, place).await?;
+    let decide = |(page, before): (LivePage, Publicity)| {
+        let effect = access_effect(page.list(), list);
+        agrees(tx.scope(), &page, effect, consent)
+            .map_err(|refusal| DbError::from(refusal).about_page(page.page_id()))?;
+        let goes = if page.space_id() == place.space_id() {
+            Goes::Nowhere
+        } else {
+            Goes::ToAnotherSpace
+        };
+        Ok(Going {
+            page,
+            before,
+            effect,
+            goes,
+        })
     };
-    store(tx, &mut page, &place, &position).await?;
+    pages.into_iter().map(decide).collect()
+}
+
+/// Stores the place of one page, and what that does to the lists of it and of the pages below. Returns the pages to read
+/// again.
+async fn put(
+    tx: &mut WorkspaceTx,
+    one: &mut Going,
+    place: &Container,
+    position: &Position,
+) -> Result<Vec<Relisted>, DbError> {
+    let page = &mut one.page;
+    store(tx, page, place, position).await?;
     let mode = page.list().mode();
-    let mut moved = relist(tx, &mut page, mode, goes).await?;
+    let mut moved = relist(tx, page, mode, one.goes).await?;
     if moved.iter().all(|other| other.id != page.page_id()) {
         // It keeps its list, and is somewhere else all the same.
         let list = page.list().effective();
@@ -148,61 +250,51 @@ pub(super) async fn relocate(
             after: list,
         });
     }
-    announce_relisted(tx, moved);
-    if let AccessEffect::Changes { from, to } = effect {
-        // Also lists further down may have other readers now, though no page there has another list.
-        // They are among the readers of these two: who is on such a list itself still is.
-        let readers = Readers::Of(vec![from, to]);
-        tx.signal(WorkspaceSignal::AccessChanged(readers));
-        prune_invites_below(tx, page.page_id()).await?;
-    }
-    tx.agree_to_publish(page.page_id(), before, page.level())
-        .await?;
-    match readers {
-        None => Ok(None),
-        Some(readers) => {
-            let now = WhoReads::now(tx, page.page_id()).await?;
-            readers.until(&now, tx).await.map(Some)
-        }
-    }
+    Ok(moved)
 }
 
-/// Refuses a place that is the page itself or below it, which would cut the pages off from their space.
+/// Refuses a place that is one of the pages itself or below it, which would cut the pages off from their space.
 async fn refuse_a_circle(
     tx: &mut WorkspaceTx,
-    page: &LivePage,
+    pages: &[(LivePage, Publicity)],
     place: &Container,
 ) -> Result<(), DbError> {
-    let is_below: bool = sqlx::query_scalar(
+    let pages: Vec<Uuid> = pages.iter().map(|(page, _)| page.page_id().0).collect();
+    let above: Option<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE up AS (
            SELECT q.id, q.parent_id FROM pages q WHERE q.workspace_id = $1 AND q.id = $3
            UNION ALL
            SELECT q.id, q.parent_id
              FROM up JOIN pages q ON q.workspace_id = $1 AND q.id = up.parent_id
-         ) SELECT EXISTS (SELECT 1 FROM up WHERE id = $2)",
+         ) SELECT id FROM up WHERE id = ANY($2) LIMIT 1",
     )
     .bind(tx.scope().workspace_id().0)
-    .bind(page.page_id().0)
+    .bind(pages)
     .bind(place.parent_id().map(|parent| parent.0))
-    .fetch_one(tx.conn())
+    .fetch_optional(tx.conn())
     .await?;
-    if is_below {
-        return Err(Refusal::BELOW_ITSELF.into());
+    match above {
+        None => Ok(()),
+        Some(page) => Err(DbError::from(Refusal::BELOW_ITSELF).about_page(PageId(page))),
     }
-    Ok(())
 }
 
 /// Refuses to take more pages along than can be done in the time that others are made to wait.
-async fn refuse_too_many(tx: &mut WorkspaceTx, page: &LivePage) -> Result<(), DbError> {
+async fn refuse_too_many(tx: &mut WorkspaceTx, going: &[Going]) -> Result<(), DbError> {
+    let tops = going.iter().filter(|one| one.takes_others_along());
+    let tops: Vec<Uuid> = tops.map(|one| one.page.page_id().0).collect();
+    if tops.is_empty() {
+        return Ok(());
+    }
     let is_too_many: bool = sqlx::query_scalar(
         "WITH RECURSIVE sub AS (
-           SELECT $2::uuid AS id
+           SELECT unnest($2::uuid[]) AS id
            UNION ALL
            SELECT c.id FROM sub s JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
          ) SELECT count(*) > $3 FROM (SELECT 1 FROM sub LIMIT $3 + 1) AS counted",
     )
     .bind(tx.scope().workspace_id().0)
-    .bind(page.page_id().0)
+    .bind(tops)
     .bind(MOST)
     .fetch_one(tx.conn())
     .await?;

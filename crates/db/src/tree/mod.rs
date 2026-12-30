@@ -21,10 +21,12 @@ pub mod position;
 mod purge;
 mod read;
 mod relabel;
+mod several;
 mod trash;
 
 pub(crate) use announce::announce_changed;
 pub use copies::{CopiedFile, CopiedText, CopyPlan, CopySource};
+pub use create::MadePage;
 pub(crate) use imported::{ImportedPlace, Landed, insert_import_root, insert_imported};
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};

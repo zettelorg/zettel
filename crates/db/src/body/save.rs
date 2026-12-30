@@ -131,6 +131,7 @@ impl Db {
                 DbError::Unavailable(_)
                 | DbError::Constraint { .. }
                 | DbError::Refused(_)
+                | DbError::RefusedOne { .. }
                 | DbError::Internal(_) => SaveError::Failed(error),
             })?;
             // Before the room hears of it, and with it whoever waits for their edit: they may search next.

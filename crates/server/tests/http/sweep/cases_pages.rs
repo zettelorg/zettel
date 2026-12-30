@@ -144,6 +144,29 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/move",
+            path: in_workspace,
+            query: |_| "?public=accept".to_owned(),
+            body: |w| {
+                json!({
+                    "page_ids": [w.pages.extended, w.pages.child],
+                    "space_id": w.pages.team.id,
+                    "position": "first",
+                    "access_change": "ask",
+                })
+            },
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/restore",
+            path: in_workspace,
+            query: |_| "?public=accept".to_owned(),
+            body: |w| json!({ "page_ids": [w.pages.trashed] }),
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "GET /api/workspaces/{workspace_id}/trash",
             path: in_workspace,
             // After a moment in the year 2100.
@@ -182,6 +205,22 @@ pub(super) fn consenting() -> Vec<Case> {
             },
             query: |_| "?public=accept".to_owned(),
             body: |w| json!({ "space_id": w.pages.closed.id }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/move",
+            path: in_workspace,
+            query: |_| "?public=accept".to_owned(),
+            body: |w| json!({ "page_ids": [w.pages.child], "space_id": w.pages.closed.id }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/restore",
+            path: in_workspace,
+            query: |_| "?public=accept".to_owned(),
+            body: |w| json!({ "page_ids": [w.pages.trashed], "space_id": w.pages.closed.id }),
             caller: Caller::Owner,
             success: StatusCode::OK,
         },

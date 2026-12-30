@@ -6,17 +6,16 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MovedPage, PageId, PageRestore, RestorePlace, TrashCursor,
-    TrashPages, TrashPart, TrashedPage,
+    AccessLevel, ApiErrorCode, MovedPage, PageId, PageRestore, RestorePlace, SeveralPages,
+    TrashCursor, TrashPart, TrashedPage,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
-use super::moves::relocate;
 use super::read::read_page;
+use super::several::{Tops, bring_back};
 use super::{LivePage, PageInTrash, part};
 use crate::access::{account, as_reader, named, readable_cte, readable_level};
 use crate::codec::decode;
-use crate::public::Publicity;
 use crate::tenancy::{person, read_all};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
@@ -96,40 +95,15 @@ impl TryFrom<TrashRow> for TrashedPage {
     }
 }
 
-/// Pages to put in the trash together, of which none is below another one: that one goes along with it, and
-/// comes back with it.
-#[derive(Debug)]
-pub(crate) struct Tops(Vec<LivePage>);
-
 impl Tops {
-    /// Those of `pages` that are not below another one of them.
-    pub(crate) async fn of(tx: &mut WorkspaceTx, pages: Vec<LivePage>) -> Result<Self, DbError> {
-        let ids: Vec<Uuid> = pages.iter().map(|page| page.page_id().0).collect();
-        let below: Vec<Uuid> = sqlx::query_scalar(
-            "WITH RECURSIVE up AS (
-               SELECT p.id AS page, p.parent_id FROM pages p WHERE p.workspace_id = $1 AND p.id = ANY($2)
-               UNION ALL
-               SELECT up.page, p.parent_id FROM up
-                 JOIN pages p ON p.workspace_id = $1 AND p.id = up.parent_id
-             )
-             SELECT DISTINCT page FROM up WHERE parent_id = ANY($2)",
-        )
-        .bind(tx.scope().workspace_id().0)
-        .bind(ids)
-        .fetch_all(tx.conn())
-        .await?;
-        let is_top = |page: &LivePage| !below.contains(&page.page_id().0);
-        Ok(Self(pages.into_iter().filter(is_top).collect()))
-    }
-
     /// Puts them in the trash, each with every live page below it, also those that the caller cannot see.
     /// Pages below that are in the trash already stay what they are: somebody put them there before.
     pub(crate) async fn trash(self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
-        for page in &self.0 {
+        for page in &self.pages {
             page.belongs_to(tx)?;
         }
         let scope = tx.scope().clone();
-        let roots: Vec<Uuid> = self.0.iter().map(|page| page.page_id().0).collect();
+        let roots: Vec<Uuid> = self.pages.iter().map(|page| page.page_id().0).collect();
         let trashed: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "WITH RECURSIVE sub AS (
                SELECT root AS id, root FROM unnest($2::uuid[]) AS root
@@ -151,13 +125,21 @@ impl Tops {
     }
 }
 
+/// A page that has just left the trash.
+#[derive(Debug)]
+pub(crate) struct Restored {
+    pub(crate) page: LivePage,
+    /// It and everything that came back with it, also what the caller cannot see.
+    pub(super) all: BTreeSet<PageId>,
+}
+
 impl PageInTrash {
     /// Takes the page out of the trash where it is, with what went there together with it. No access list
     /// changes, so the caller's level still holds.
     ///
     /// What the page is in may be in the trash itself. The caller has made sure that it is not, or moves
     /// the page away before the commit.
-    pub(crate) async fn restore(self, tx: &mut WorkspaceTx) -> Result<LivePage, DbError> {
+    pub(crate) async fn restore(self, tx: &mut WorkspaceTx) -> Result<Restored, DbError> {
         self.belongs_to(tx)?;
         // `IS NOT DISTINCT FROM` keeps Postgres from the index on `trash_root_id`. With statistics from
         // before the page went to the trash it expects next to nothing there, and would read everything
@@ -179,20 +161,22 @@ impl PageInTrash {
         .bind(self.root().0)
         .fetch_all(tx.conn())
         .await?;
+        let all = restored.iter().map(|(page, _)| PageId(*page)).collect();
         announce_new(tx, with_lists(restored));
-        Ok(LivePage {
+        let page = LivePage {
             read_in: self.read_in,
             page_id: self.page_id,
             space_id: self.space_id,
             parent_id: self.parent_id,
             list: self.list,
             level: self.level,
-        })
+        };
+        Ok(Restored { page, all })
     }
 
     /// Whether the page can go back to where it was: what it was in is not in the trash. For a page that
     /// went there together with the one above it, it always is.
-    async fn can_go_back(&self, tx: &mut WorkspaceTx) -> Result<bool, DbError> {
+    pub(super) async fn can_go_back(&self, tx: &mut WorkspaceTx) -> Result<bool, DbError> {
         let Some(parent) = self.parent_id() else {
             return Ok(true);
         };
@@ -259,31 +243,30 @@ impl Db {
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. `forbidden` for a program that is confined
     /// to a space and cannot see all of these pages. Otherwise fails if a query fails.
     pub async fn trash_page(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
-        let page = [page];
-        retry(|| self.trash_once(scope, &page)).await
+        let trashed = self.trash_pages(scope, &page.into()).await;
+        trashed.map_err(DbError::about_the_only_one)
     }
 
     /// Puts several pages and everything below them in the trash: all of them, or none.
     ///
     /// # Errors
     ///
-    /// As for [`Db::trash_page`], for whichever of them it is.
-    pub async fn trash_pages(&self, scope: &Scope, pages: &TrashPages) -> Result<(), DbError> {
-        retry(|| self.trash_once(scope, &pages.page_ids)).await
+    /// As for [`Db::trash_page`], about the first of them where it is so.
+    pub async fn trash_pages(&self, scope: &Scope, pages: &SeveralPages) -> Result<(), DbError> {
+        retry(|| self.trash_once(scope, pages)).await
     }
 
-    async fn trash_once(&self, scope: &Scope, pages: &[PageId]) -> Result<(), DbError> {
+    async fn trash_once(&self, scope: &Scope, pages: &SeveralPages) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
-        let mut live = Vec::new();
-        // Whoever names a page twice means it once.
-        for page in pages.iter().copied().collect::<BTreeSet<_>>() {
-            live.push(tx.live_page(page, AccessLevel::Edit).await?);
-        }
+        let live = tx.live_pages(pages.as_slice(), AccessLevel::Edit).await?;
         let tops = Tops::of(&mut tx, live).await?;
-        for page in &tops.0 {
-            only_what_it_can_see(&mut tx, page.page_id()).await?;
+        for page in &tops.pages {
+            let page = page.page_id();
+            let can_see = only_what_it_can_see(&mut tx, page).await;
+            can_see.map_err(|error| error.about_page(page))?;
         }
         tops.trash(&mut tx).await?;
+        tx.tell_the_only(pages);
         tx.commit().await
     }
 
@@ -313,25 +296,11 @@ impl Db {
         to: &PageRestore,
     ) -> Result<MovedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
-        let trashed = tx.page_in_trash(page, AccessLevel::Edit).await?;
-        let readers = match *to {
-            PageRestore::Original => {
-                if !trashed.can_go_back(&mut tx).await? {
-                    return Err(Refusal::PARENT_TRASHED.into());
-                }
-                trashed.restore(&mut tx).await?;
-                // A link was made while it was in the trash, or ended there. Whoever may take it out may say this.
-                let before = Publicity::NotPublic;
-                tx.agree_to_publish(page, before, AccessLevel::Full).await?;
-                None
-            }
-            PageRestore::Into(to) => {
-                let live = trashed.restore(&mut tx).await?;
-                relocate(&mut tx, live, &to, Publicity::NotPublic).await?
-            }
-        };
+        let back = bring_back(&mut tx, &[page], to).await;
+        let back = back.map_err(DbError::about_the_only_one)?;
         let restored = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        Ok(MovedPage::new(restored, readers))
+        let readers = back.readers.into_iter().next();
+        Ok(MovedPage::new(restored, readers.map(|it| it.change)))
     }
 }

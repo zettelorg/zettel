@@ -222,6 +222,10 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
+  // Several pages are moved, brought back and tagged at once by programs alone.
+  "POST /api/workspaces/{workspace_id}/pages/move": never,
+  "POST /api/workspaces/{workspace_id}/pages/restore": never,
+  "POST /api/workspaces/{workspace_id}/pages/tags": never,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": async (done) => {

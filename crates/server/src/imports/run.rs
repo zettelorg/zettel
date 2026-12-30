@@ -290,7 +290,9 @@ impl Worker {
             Halt::Problem(problem) => problem,
             // The clean-up has taken the files, because it took so long to store them.
             Halt::Database(DbError::Refused(Refusal::UPLOAD_ENDED)) => return Next::Wait,
-            Halt::Database(DbError::Refused(refusal)) => refused(refusal),
+            Halt::Database(DbError::Refused(refusal) | DbError::RefusedOne { refusal, .. }) => {
+                refused(refusal)
+            }
             Halt::Database(error @ (DbError::Unavailable(_) | DbError::OutcomeUnknown(_))) => {
                 tracing::warn!(import = %id, ?error, "an import waits for the database");
                 return Next::Wait;

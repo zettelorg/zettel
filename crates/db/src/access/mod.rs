@@ -40,4 +40,4 @@ pub(crate) use readers::readers_of;
 pub(crate) use space_order::in_order_of_spaces;
 pub(crate) use spaces::space_of;
 pub use visits::{Standing, Visit};
-pub(crate) use who_reads::WhoReads;
+pub(crate) use who_reads::ReadBefore;

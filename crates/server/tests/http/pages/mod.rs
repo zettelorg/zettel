@@ -1,6 +1,8 @@
 //! The tree, single pages and the trash, as a client sees them. What each may do is tested with the
 //! database, in `crates/db/tests/db/tree`.
 
+mod several;
+
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};

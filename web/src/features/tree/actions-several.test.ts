@@ -123,7 +123,7 @@ describe("several pages that go to the trash together", () => {
   });
 
   it("go in as many requests as the server needs for them", async () => {
-    const count = limits.trash_pages + 1;
+    const count = limits.several_pages + 1;
     await start(count);
     const api = mockApi({ [`POST ${W}/trash`]: () => null });
     const all = Array.from({ length: count }, (_, at) => page(at + 1));

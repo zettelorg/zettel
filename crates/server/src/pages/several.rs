@@ -1,0 +1,144 @@
+//! One change to several pages: all of them, or none.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use zettel_api::{
+    MovePages, MovedPages, PagesMove, PagesRestore, PublicConsent, SeveralPages, TrashPages,
+    WorkspaceId,
+};
+
+use crate::app_error::AppError;
+use crate::auth::{AnyMember, PageScoped};
+use crate::error::Refusals;
+use crate::http::{Body, Publishing, Query};
+use crate::{ApiError, AppState};
+
+/// Moves pages, and everything below them, to another place: 1 to 100 of them, or none if one cannot go.
+///
+/// `parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside,
+/// as for `move_page`. They stand there in the order of `page_ids`. A page that is named twice counts once, where it is
+/// named first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it
+/// beside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can
+/// see a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has
+/// gone (`readers`). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says
+/// where each page was: send that to put it back.
+///
+/// An error about one of the pages names it in `message`: `not_found` for one that is not there or that you cannot see,
+/// `page_trashed` for one in the trash, `conflict` if they would go into it or below it, `would_be_public` if a public link
+/// would show it, which only a person can agree to. `too_many_pages`: more pages would go to another space, or get other
+/// readers, than one move takes along.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/move",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("public" = Option<PublicConsent>, Query, description = "`accept` if anybody may read them afterwards, because a public link of a page above shows them. Without that it is refused then. It is ignored from a program"),
+    ),
+    request_body = MovePages,
+    responses(
+        (status = 200, description = "The pages in their new place", body = MovedPages),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn move_pages(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Query(Publishing { public }): Query<Publishing>,
+    Body(to): Body<MovePages>,
+) -> Result<Json<MovedPages>, AppError> {
+    let scope = scope.publishing(public);
+    let to = PagesMove::try_from(to)?;
+    Ok(Json(state.db().move_pages(&scope, &to).await?))
+}
+
+/// Puts pages and everything below them in the trash: 1 to 100 of them, or none if one cannot go.
+///
+/// Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts
+/// once. One that is below another one of them goes along with that, and comes back with it. It takes `edit` on each page.
+/// An error about one of the pages names it in `message`: `not_found` for one that is not there or that you cannot see,
+/// `page_trashed` for one that is in the trash already.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/trash",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
+    ),
+    params(("workspace_id" = WorkspaceId, Path)),
+    request_body = TrashPages,
+    responses(
+        (status = 204, description = "The pages are in the trash"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn trash_pages(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Body(pages): Body<TrashPages>,
+) -> Result<StatusCode, AppError> {
+    let pages = SeveralPages::try_from(pages)?;
+    state.db().trash_pages(&scope, &pages).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes pages out of the trash, each with what went there together with it: 1 to 100 of them, or none if one cannot come.
+///
+/// Each goes back to where it was if nothing else is said. With `parent_page_id`, `space_id`, `before_page_id` or
+/// `after_page_id` they go to that place, in the order of `page_ids` and by the rules of `move_pages`,
+/// `access_would_change` included. A page that is named twice counts once. One that is below another one of them stays in
+/// that: it comes back with it (`went_along`), or goes back into it if it was put in the trash by itself. It takes `edit`
+/// on each page.
+///
+/// An error about one of the pages names it in `message`: `not_found` for one that is not there or that you cannot see,
+/// `conflict` for one that is not in the trash, `parent_trashed` for one that was in a page which is in the trash still:
+/// name that one too, or say another place. `would_be_public`: a public link would show it, and only a person can agree to
+/// that. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/restore",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("public" = Option<PublicConsent>, Query, description = "`accept` if anybody may read them afterwards, because a public link of a page above shows them. Without that it is refused then. It is ignored from a program"),
+    ),
+    request_body = MovePages,
+    responses(
+        (status = 200, description = "The restored pages", body = MovedPages),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn restore_pages(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Query(Publishing { public }): Query<Publishing>,
+    Body(to): Body<MovePages>,
+) -> Result<Json<MovedPages>, AppError> {
+    let scope = scope.publishing(public);
+    let to = PagesRestore::try_from(to)?;
+    Ok(Json(state.db().restore_pages(&scope, &to).await?))
+}

@@ -44,7 +44,10 @@ impl Careful {
         let is_about_them = match &error {
             DbError::Internal(cause) => !cause.is::<Fenced>(),
             DbError::Constraint { .. } => true,
-            DbError::Unavailable(_) | DbError::OutcomeUnknown(_) | DbError::Refused(_) => false,
+            DbError::Unavailable(_)
+            | DbError::OutcomeUnknown(_)
+            | DbError::Refused(_)
+            | DbError::RefusedOne { .. } => false,
         };
         if !is_about_them || self.care == Care::WithoutContent {
             return Err(error.into());

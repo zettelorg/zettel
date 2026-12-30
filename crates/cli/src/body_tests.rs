@@ -49,6 +49,14 @@ fn flags_make_the_body_that_the_route_takes() {
         ),
         ("pages restore ID", json!({})),
         (
+            "pages move-several --page-ids ID --page-ids ID --parent-page-id ID",
+            json!({ "page_ids": [ID, ID], "parent_page_id": ID }),
+        ),
+        (
+            "tags tag-pages --page-ids ID --add Garden --add Soup+pot",
+            json!({ "page_ids": [ID], "add": ["Garden", "Soup pot"] }),
+        ),
+        (
             "pages restore ID --after-page-id ID",
             json!({ "after_page_id": ID }),
         ),

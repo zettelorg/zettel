@@ -27,6 +27,7 @@ mod public;
 mod search;
 mod sent_again;
 mod settings;
+mod several;
 mod slow_network;
 mod sso;
 mod sso_app;

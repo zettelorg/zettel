@@ -9,7 +9,7 @@ use zettel_test_support::fixtures::PageWorld;
 use super::create::{Draft, insert};
 use super::moves::relocate;
 use super::order::position_in;
-use super::trash::Tops;
+use super::several::Tops;
 use super::{edit, position};
 use crate::DbError;
 use crate::public::Publicity;

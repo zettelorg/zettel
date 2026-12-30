@@ -88,7 +88,8 @@ impl AppError {
                 DbError::Unavailable(_)
                 | DbError::OutcomeUnknown(_)
                 | DbError::Constraint { .. }
-                | DbError::Refused(_),
+                | DbError::Refused(_)
+                | DbError::RefusedOne { .. },
             )
             | Self::BadRequest { .. }
             | Self::RateLimited { .. }
@@ -246,6 +247,10 @@ impl From<AppError> for ApiError {
             }
             AppError::Database(DbError::Refused(refusal)) => {
                 Self::new(refusal.code, refusal.message)
+            }
+            AppError::Database(DbError::RefusedOne { refusal, named }) => {
+                let message = format!("{named}: {}", refusal.message);
+                Self::new(refusal.code, message).about(named.field().to_owned())
             }
             AppError::Database(DbError::Internal(cause)) | AppError::Internal(cause) => {
                 tracing::error!(error = ?cause, "request failed");

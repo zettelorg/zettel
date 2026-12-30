@@ -172,7 +172,7 @@ pub(super) async fn store_files(
 /// Whoever cancels an import drops the bytes that are on their way.
 fn ended_by_others(error: DbError) -> Halt {
     match error {
-        DbError::Refused(_) => Halt::Again,
+        DbError::Refused(_) | DbError::RefusedOne { .. } => Halt::Again,
         other @ (DbError::Unavailable(_)
         | DbError::OutcomeUnknown(_)
         | DbError::Constraint { .. }

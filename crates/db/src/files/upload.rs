@@ -95,6 +95,7 @@ impl Db {
             other @ (DbError::Unavailable(_)
             | DbError::Constraint { .. }
             | DbError::Refused(_)
+            | DbError::RefusedOne { .. }
             | DbError::Internal(_)) => other,
         })?;
         Ok(Upload {

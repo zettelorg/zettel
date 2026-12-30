@@ -7,11 +7,12 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::lists::{a_few, a_few_if_any};
+use crate::lists::a_few_if_any;
 use crate::newtypes::branded;
+use crate::tags::some_tags_if_any;
 use crate::{
     AccessLevel, Icon, ListEnd, MarkdownLoss, NewPlace, OtherName, PageId, PageNode, PageTitle,
-    Person, ReadersChange, SaidPlace, SpaceId, Timestamp, WrongField,
+    Person, ReadersChange, SaidPlace, SpaceId, TagName, Timestamp, WrongField,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -74,6 +75,15 @@ pub struct NewPage {
     #[schema(nullable = false, max_length = 1_048_576)]
     #[ts(optional)]
     pub markdown: Option<String>,
+    /// The names of tags to put on it. A tag that is not there yet is made.
+    #[serde(
+        default,
+        deserialize_with = "some_tags_if_any",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub tags: Option<Vec<TagName>>,
 }
 
 /// A page to make, in the one place where it goes. See [`NewPage`], which is how a request says it.
@@ -83,6 +93,7 @@ pub struct PageDraft {
     pub title: PageTitle,
     pub icon: Option<Icon>,
     pub markdown: Option<String>,
+    pub tags: Vec<TagName>,
 }
 
 impl TryFrom<NewPage> for PageDraft {
@@ -98,6 +109,7 @@ impl TryFrom<NewPage> for PageDraft {
             position,
             icon,
             markdown,
+            tags,
         } = said;
         let place = SaidPlace {
             parent_page_id,
@@ -111,6 +123,7 @@ impl TryFrom<NewPage> for PageDraft {
             title,
             icon,
             markdown,
+            tags: tags.unwrap_or_default(),
         })
     }
 }
@@ -127,6 +140,7 @@ impl From<PageDraft> for NewPage {
             position: place.position,
             icon: draft.icon,
             markdown: draft.markdown,
+            tags: (!draft.tags.is_empty()).then_some(draft.tags),
         }
     }
 }
@@ -143,11 +157,16 @@ pub struct CreatedPage {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub lost: Option<Vec<MarkdownLoss>>,
+    /// The names of its tags. Only there if the page was made with some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub tags: Option<Vec<TagName>>,
 }
 
 impl CreatedPage {
     #[must_use]
-    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>) -> Self {
+    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>, tags: Vec<TagName>) -> Self {
         let Page {
             node,
             state,
@@ -160,6 +179,7 @@ impl CreatedPage {
             created_by,
             created_at,
             lost,
+            tags: (!tags.is_empty()).then_some(tags),
         }
     }
 }
@@ -420,23 +440,6 @@ impl TryFrom<String> for TrashCursor {
     }
 }
 
-/// Pages to put in the trash together: all of them, or none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TrashPages {
-    /// 1 to 100. One that is below another one of them goes along with that, and comes back with it.
-    #[serde(deserialize_with = "some_pages")]
-    pub page_ids: Vec<PageId>,
-}
-
-impl TrashPages {
-    /// How many pages one request names.
-    pub const MAX_PAGES: usize = 100;
-}
-
-fn some_pages<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<PageId>, D::Error> {
-    a_few(json, 1..=TrashPages::MAX_PAGES, "pages at a time")
-}
-
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     NewPage::export_all(config)?;
     CreatedPage::export_all(config)?;
@@ -444,8 +447,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     MovedPage::export_all(config)?;
     DuplicatePage::export_all(config)?;
     DuplicatedPage::export_all(config)?;
-    TrashPart::export_all(config)?;
-    TrashPages::export_all(config)
+    TrashPart::export_all(config)
 }
 
 #[cfg(test)]
@@ -550,17 +552,6 @@ mod tests {
             "1_2",
         ] {
             assert!(place(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn one_to_a_hundred_pages_go_to_the_trash_together() {
-        let read = |count| {
-            let page_ids = vec![PageId::generate(); count];
-            serde_json::from_value::<TrashPages>(json!({ "page_ids": page_ids }))
-        };
-        for (count, is_fine) in [(0, false), (1, true), (100, true), (101, false)] {
-            assert_eq!(read(count).is_ok(), is_fine, "{count}");
         }
     }
 }
