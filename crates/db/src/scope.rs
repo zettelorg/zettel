@@ -262,10 +262,29 @@ impl Scope {
     }
 
     /// The same caller, for a transaction that is not the change that they ask for but comes before it: it
-    /// takes room, or asks somebody. It must not store the name of the change, which may still fail.
+    /// takes room, for example. The change may still fail, so this must neither store its name nor say in the line
+    /// about it that it was done.
     #[must_use]
     pub(crate) fn beforehand(&self) -> Self {
+        let entered_with = match self.entered_with {
+            EnteredWith::Token {
+                id,
+                scope,
+                space,
+                via,
+                activity: _,
+            } => EnteredWith::Token {
+                id,
+                scope,
+                space,
+                via,
+                activity: None,
+            },
+            other
+            @ (EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_)) => other,
+        };
         Self {
+            entered_with,
             change: None,
             ..self.clone()
         }

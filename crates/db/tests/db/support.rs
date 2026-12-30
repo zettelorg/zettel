@@ -156,6 +156,29 @@ pub(crate) async fn token_scope(
     program(db, fixture, secret).await
 }
 
+/// A program of `actor` that writes, and that has begun this operation: there is one line about it, and no other.
+pub(crate) async fn begun(
+    test_db: &TestDb,
+    db: &Db,
+    (fixture, actor): (&Fixture, &Actor),
+    operation: &str,
+) -> Result<Scope> {
+    let program = token_scope(test_db, db, fixture, actor, TokenScope::Write).await?;
+    test_db.run("DELETE FROM token_activity", &[]).await?;
+    let program = db.begin_activity(program, operation, None, zettel_db::Intent::ToChange);
+    Ok(program.await?)
+}
+
+/// What the one line says about what became of the operation of [`begun`].
+pub(crate) async fn became(test_db: &TestDb) -> Result<String> {
+    let line = "SELECT coalesce(outcome, 'open') FROM token_activity";
+    let lines = test_db.texts(line, &[]).await?;
+    let [Some(line)] = lines.as_slice() else {
+        anyhow::bail!("not one line: {lines:?}");
+    };
+    Ok(line.clone())
+}
+
 /// Copies pages as the server does, but for what is on them: nothing may be.
 pub(crate) async fn copy_pages(
     db: &Db,

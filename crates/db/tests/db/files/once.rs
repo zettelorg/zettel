@@ -8,7 +8,7 @@ use zettel_test_support::fixtures::Actor;
 
 use super::support::{Stage, content};
 use crate::approver::Always;
-use crate::support::{principal, refused_as};
+use crate::support::{became, begun, principal, refused_as};
 
 const ONCE: Option<ApiErrorCode> = Some(ApiErrorCode::AlreadyDone);
 
@@ -89,5 +89,20 @@ async fn an_approval_uses_no_key_up() -> Result<()> {
     stage.db.agree_to_text(&page, TextChange::Append).await?;
     approver.asked().pop().context("nobody was asked")?;
     assert_eq!(stage.db.done_already(&caller).await?, None);
+    stage.close().await
+}
+
+/// Somebody may send nothing more after that, so the line about the upload says nothing yet.
+#[tokio::test]
+async fn taking_room_for_a_file_is_not_said_to_be_the_upload() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (page, a) = (stage.pages.child, &stage.world.a);
+    let of = (a, &a.member);
+    let program = begun(&stage.test_db, &stage.db, of, "upload_file").await?;
+    let broken = stage.begin(&program, page, 1000).await?;
+    assert_eq!(became(&stage.test_db).await?, "open");
+    drop(broken);
+    stage.send(&program, page, &content(1000)).await?;
+    assert_eq!(became(&stage.test_db).await?, "done");
     stage.close().await
 }
