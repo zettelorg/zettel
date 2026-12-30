@@ -136,17 +136,16 @@ async fn enter<G: Gate>(
     let asked = asked.ok().map(|Path(route)| route.workspace_id);
     let arrival = arrival(parts, state, asked).await?;
     let arrival = arrival.ok_or(Refusal::SIGN_IN_FIRST)?;
-    let caller = arrival.caller();
     // The routes of the assistant are a list, and it holds here as well as in front of every route.
-    if let Credential::Assistant { .. } = caller.credential() {
+    if let Credential::Assistant { .. } = arrival.caller().credential() {
         http::on_its_list(&parts.method, &parts.extensions)?;
     }
-    let scope = state.db().let_in(&arrival).await?;
+    let (caller, scope) = state.db().let_in(arrival).await?;
     if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space) {
-        return Err(not_let_in(caller, &scope, parts, state, refusal.into()).await);
+        return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }
-    if let Err(error) = count_sharing(caller, parts, state) {
-        return Err(not_let_in(caller, &scope, parts, state, error).await);
+    if let Err(error) = count_sharing(&caller, parts, state) {
+        return Err(not_let_in(&caller, &scope, parts, state, error).await);
     }
     activity::begin(scope, parts, state).await
 }

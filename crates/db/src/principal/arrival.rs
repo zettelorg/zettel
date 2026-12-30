@@ -11,8 +11,25 @@ use crate::codec::decode;
 use crate::last_used::{NOTE_USE_AFTER, Used};
 use crate::{Db, DbError, NamedChange, SecretHash, SessionSecret};
 
-/// A caller, and what they are where they want to go, both of one moment. It lets nobody in: [`Db::let_in`] does.
-#[derive(Debug, Clone)]
+/// A caller, and what they are where they want to go, both of one moment. It lets nobody in: [`Db::let_in`] does, and takes
+/// it away. So it is good once, for the request that was just sent: whoever goes on for a while enters again
+/// ([`Db::enter`]), because they may have left since.
+///
+/// ```
+/// # use zettel_db::{Arrival, Db};
+/// async fn once(db: &Db, arrival: Arrival) {
+///     let _ = db.let_in(arrival).await;
+/// }
+/// ```
+///
+/// ```compile_fail,E0599
+/// # use zettel_db::{Arrival, Db};
+/// async fn twice(db: &Db, arrival: Arrival) {
+///     let _ = db.let_in(arrival.clone()).await;
+///     let _ = db.let_in(arrival).await;
+/// }
+/// ```
+#[derive(Debug)]
 pub struct Arrival {
     caller: Principal,
     place: Place,
@@ -42,6 +59,7 @@ impl Arrival {
         &self.caller
     }
 
+    /// For whoever goes nowhere.
     #[must_use]
     pub fn into_caller(self) -> Principal {
         self.caller

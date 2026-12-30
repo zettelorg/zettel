@@ -101,14 +101,18 @@ async fn whoever_arrives_is_let_in_like_whoever_enters() -> Result<()> {
                 .await?
                 .context("the same")?;
             assert_eq!(format!("{:?}", arrival.caller()), format!("{caller:?}"));
-            let let_in = db.let_in(&arrival).await;
+            let let_in = db.let_in(arrival).await;
+            let let_in = let_in.map(|(who, scope)| {
+                assert_eq!(format!("{who:?}"), format!("{caller:?}"));
+                scope
+            });
             inside += usize::from(let_in.is_ok());
             let entered = db.enter(&caller, workspace).await;
             assert_eq!(told(let_in)?, told(entered)?);
         }
         // Whoever asks for no workspace gets into none.
         let nowhere = shown.arrives(&db, None).await?.context("the same")?;
-        let refused = refused_as(db.let_in(&nowhere).await);
+        let refused = refused_as(db.let_in(nowhere).await);
         assert_eq!(refused, Some(ApiErrorCode::NotFound));
     }
     assert!(inside > 14, "{inside} prove little");
@@ -128,7 +132,7 @@ async fn whatever_has_ended_is_over_for_the_next_request() -> Result<()> {
             .arrives(&db, asked)
             .await?
             .context("they are somebody")?;
-        db.let_in(&arrival).await?;
+        db.let_in(arrival).await?;
     }
     // Somebody who is no member any more is still somebody, and their token is gone with their place.
     let leave = "DELETE FROM memberships WHERE user_id = $1";
@@ -137,7 +141,7 @@ async fn whatever_has_ended_is_over_for_the_next_request() -> Result<()> {
         .arrives(&db, asked)
         .await?
         .context("still signed in")?;
-    let refused = refused_as(db.let_in(&arrival).await);
+    let refused = refused_as(db.let_in(arrival).await);
     assert_eq!(refused, Some(ApiErrorCode::NotFound));
     assert!(program.arrives(&db, asked).await?.is_none());
 

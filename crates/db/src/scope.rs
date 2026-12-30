@@ -526,14 +526,15 @@ impl Db {
         self.admit(principal, place).await
     }
 
-    /// The same for a caller of whom it is known already what they are in the workspace that they ask for. It is for the
-    /// request that they have just sent, and not for later: whoever goes on for a while enters again.
+    /// The same for a caller of whom it is known already what they are in the workspace that they ask for. Gives them back
+    /// beside what they may do there.
     ///
     /// # Errors
     ///
     /// As [`Db::enter`].
-    pub async fn let_in(&self, arrival: &Arrival) -> Result<Scope, DbError> {
-        self.admit(arrival.caller(), arrival.place()).await
+    pub async fn let_in(&self, arrival: Arrival) -> Result<(Principal, Scope), DbError> {
+        let scope = self.admit(arrival.caller(), arrival.place()).await?;
+        Ok((arrival.into_caller(), scope))
     }
 
     /// The one way into a workspace for a credential.
