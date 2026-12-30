@@ -7,7 +7,7 @@ use zettel_api::{
     WorkspaceEvent,
 };
 use zettel_e2e::{Assistant, Commit, Member, Settings, Speaks, Stage, Told, Wire, shell, until};
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, until_equal};
 
 use crate::desk::{ALL, BOTH, Desk, Way};
 
@@ -294,17 +294,34 @@ async fn a_server_can_do_without_assistants() -> Result<()> {
     Ok(())
 }
 
+/// A server that reaches Postgres by way of the wire.
+async fn stage_on_a_wire() -> Result<(Stage, Wire)> {
+    let db = TestDb::new().await?;
+    let postgres = Wire::to(db.server()).await?;
+    let settings = Settings::new(&db.url_through(postgres.address()))?;
+    Ok((Stage::with(db, &settings).await?, postgres))
+}
+
+/// Waits until the owner of a token is told of exactly these calls, the newest first. Each is one line, however often the
+/// server had to send its change, and says that it was made.
+async fn expect_done(member: &Member, token: ApiTokenId, calls: &[&str]) -> Result<()> {
+    let line = |call: &&str| ((*call).to_owned(), ActivityOutcome::Done, 1);
+    let expected: Vec<_> = calls.iter().map(line).collect();
+    until_equal("each call is one line", &expected, async || {
+        tried(member, token).await
+    })
+    .await
+}
+
 /// Whoever is told that nobody knows does it again, and then it is there twice. So the server finds out by itself:
 /// it sends the change again under the same name, which is made now or was made before.
 #[tokio::test]
 async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Result<()> {
-    let db = TestDb::new().await?;
-    let postgres = Wire::to(db.server()).await?;
-    let settings = Settings::new(&db.url_through(postgres.address()))?;
-    let stage = Stage::with(db, &settings).await?;
+    let (stage, postgres) = stage_on_a_wire().await?;
     let member = stage.member(&stage.world.a.member)?;
     let token = member.make_token("Claude", TokenScope::Write).await?;
     let top = stage.pages.team.top();
+    let mut calls = Vec::new();
     for (number, way) in ALL.into_iter().enumerate() {
         let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
         for commit in [Commit::Lost, Commit::Unanswered] {
@@ -321,7 +338,58 @@ async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Resul
             let made = id.and_then(Value::as_str).map(str::to_owned);
             assert!(made.is_some(), "{way:?}: {told}");
             assert_eq!(pages, [made], "{way:?}: {told}");
+
+            // Text goes another way: through the room of its page, which stores it with what others type.
+            let line = format!("A line that was {commit:?} by {number}");
+            postgres.set(commit.of(&line));
+            let body = json!({ "mode": "append", "markdown": line });
+            let write = json!({ "page_id": id, "body": body });
+            let told = desk.call("write_page", write).await?;
+            assert_eq!(told.code(), "done", "{way:?}: {commit:?}: {told:?}");
+            postgres.has_failed().await?;
+            let read = desk.call("read_page", json!({ "page_id": id })).await?;
+            let Told::Done(read) = read else {
+                anyhow::bail!("{read:?}");
+            };
+            assert_eq!(read["markdown"], format!("{line}\n"), "{way:?}: {told:?}");
+            calls.extend(["create_page", "write_page"]);
         }
     }
+    calls.reverse();
+    expect_done(&member, token.token.id, &calls).await?;
+    stage.end().await
+}
+
+/// The database stores a page and then stays away for longer than a call may take. Whatever the later tries came to, the
+/// model hears that nobody knows, and not that nothing was made: it would make a second one.
+#[tokio::test]
+async fn a_change_that_may_be_stored_is_never_told_as_not_made() -> Result<()> {
+    let (stage, mut postgres) = stage_on_a_wire().await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let token = member.make_token("Claude", TokenScope::Write).await?;
+    let way = Way::Directly(Speaks::Newest);
+    let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
+    let new = "Stored and not told";
+    postgres.set(Commit::Unanswered.of(new));
+    let page = json!({ "parent": stage.pages.team.top(), "title": new });
+    let goes_away = async {
+        postgres.has_failed().await?;
+        // Every connection goes through this test, so the next try gets nowhere until this has happened.
+        postgres.cut().await;
+        anyhow::Ok(())
+    };
+    let (told, gone) = tokio::join!(desk.call("create_page", page), goes_away);
+    gone?;
+    assert_eq!(told?.code(), "outcome_unknown");
+
+    postgres.mend().await?;
+    let pages = "SELECT id::text FROM pages WHERE title = $1";
+    assert_eq!(stage.db.texts(pages, &[new]).await?.len(), 1);
+    // Its owner is told what became of it, as soon as the server has the database again.
+    until("the server has the database again", async || {
+        Ok(member.titles().await.is_ok())
+    })
+    .await?;
+    expect_done(&member, token.token.id, &["create_page"]).await?;
     stage.end().await
 }
