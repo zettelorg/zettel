@@ -61,6 +61,21 @@ describe("a page that a program moved", () => {
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  // A program moves one page with the same tool as twenty.
+  it("offers the same when the program could have moved several and moved one", async () => {
+    await open({ entries: [move({ operation: "move_pages" })] });
+    const row = await line(/^Backup script moved the page “Stews”/);
+    expect(within(row).getByRole("button", { name: "Move back “Stews”" })).toBeVisible();
+  });
+
+  it("says that there were several, and offers nothing, when it moved more than one", async () => {
+    await open({
+      entries: [move({ operation: "move_pages", subject: null, moved_from: null })],
+    });
+    const row = await line(/^Backup script moved pages/);
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+  });
+
   // A newer line can push this one under a pointer that was about to press something else.
   it("does not move anything with the second click of a double click", async () => {
     const { api } = await open({ entries: [move()] });

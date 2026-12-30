@@ -111,10 +111,12 @@ export const deeds: Record<string, Deed> = {
     "not_kept",
   ),
   move_page: moved,
+  move_pages: deed("moved pages", "move pages"),
   move_page_changing_access: movedToReaders,
   trash_page: deed("put {page} in the trash", "put {page} in the trash", "restore_it"),
-  trash_several_pages: deed("put several pages in the trash", "put several pages in the trash"),
+  trash_pages: deed("put pages in the trash", "put pages in the trash"),
   restore_page: restored,
+  restore_pages: deed("took pages out of the trash", "take pages out of the trash"),
   restore_page_changing_access: restoredToReaders,
   delete_page: deed("deleted {page} for good", "delete {page} for good", "from_backup"),
   set_page_access: deed("changed who can open {page}", "change who can open {page}", "by_hand"),
@@ -137,6 +139,7 @@ export const deeds: Record<string, Deed> = {
   upload_file: deed("put a file on {page}", "put a file on {page}"),
   copy_files: deed("copied files to {page}", "copy files to {page}"),
   tag_page: deed("put a tag on a page", "put a tag on a page"),
+  tag_pages: deed("changed the tags of pages", "change the tags of pages"),
   untag_page: deed("took a tag off a page", "take a tag off a page"),
   create_tag: deed("made a tag", "make a tag"),
   change_tag: deed("renamed a tag, or changed its colour", "rename a tag, or change its colour"),
@@ -188,10 +191,34 @@ export const deeds: Record<string, Deed> = {
 export const CHANGING_ACCESS = "_changing_access";
 
 /**
- * What an operation did. One that this build does not know yet, because the server is newer, is
- * told by its name, which is made of plain words.
+ * The same for one page, where there is an operation for several. Of one that was not made nobody
+ * has written down which pages it was about.
  */
-export function deedOf(operation: string): Deed {
+const forOne: Record<string, Deed | undefined> = {
+  move_pages: deeds["move_page"],
+  restore_pages: deeds["restore_page"],
+  trash_pages: deeds["trash_page"],
+};
+
+/** What was called otherwise in an older version of the server: its lines are kept for 90 days. */
+const before: Record<string, Deed | undefined> = {
+  trash_several_pages: deeds["trash_pages"],
+};
+
+/**
+ * What an operation did, and to which page: the line about a change of several pages names one if
+ * there was no other. An operation that this build does not know yet, because the server is newer,
+ * is told by its name, which is made of plain words.
+ */
+export function deedOf({
+  operation,
+  subject,
+}: {
+  operation: string;
+  subject: string | null;
+}): Deed {
+  const alone = subject === null ? undefined : forOne[operation];
+  if (alone !== undefined) return alone;
   const name = `“${operation.replaceAll("_", " ")}”`;
-  return deeds[operation] ?? deed(`used ${name}`, `use ${name}`);
+  return deeds[operation] ?? before[operation] ?? deed(`used ${name}`, `use ${name}`);
 }
