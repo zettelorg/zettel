@@ -196,6 +196,9 @@ impl Scene {
             "group_id" => vec![json!(self.world.a.group)],
             "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
+            // The text of a page. This server keeps no rooms and so writes none, and a tool tries for a while before it
+            // says so.
+            "markdown" | "pieces" | "blocks" => Vec::new(),
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
             "to" if schema["oneOf"].is_array() => vec![json!({ "to": "last" })],

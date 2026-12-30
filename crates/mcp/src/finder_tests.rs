@@ -212,14 +212,13 @@ async fn a_tool_that_a_list_lacks_is_told_whole_only_to_whoever_may_run_it() {
     assert!(told > 40, "{told}");
 }
 
-/// What `with` answers about running `tool` for this caller: `None` if the call has got to the route, or as far as the
-/// tool itself, which may want other arguments than these.
+/// The code with which `with` refuses to run `tool` for this caller. `None` if it runs it: then the tool itself refuses
+/// an argument that no tool has.
 async fn refusal(with: &str, tool: &str, tools: &Tools, caller: &Caller) -> Option<String> {
-    let id = "00000000-0000-7000-8000-000000000001";
-    let arguments = json!({ "name": tool, "arguments": { "page_id": id } });
+    let arguments = json!({ "name": tool, "arguments": { "nonsense": 1 } });
     let answer = run(tools, (with, arguments), caller, &FakeApi::default()).await;
-    let failure = answer.err()?;
-    (failure.field() == Some("name")).then(|| failure.code().to_owned())
+    let failure = answer.unwrap_err();
+    (failure.field() != Some("nonsense")).then(|| failure.code().to_owned())
 }
 
 /// Whoever allows the tool that only reads has allowed nothing that changes anything. The other one runs every tool,
