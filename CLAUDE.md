@@ -61,7 +61,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
   is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.
   `Db::page_tree` (`tree/page_tree/`) gives a few levels in the order that people see, for programs: it asks for one level after the other, so that it costs
-  what it shows and not what there is.
+  what it shows and not what there is. A list is in an answer as a whole or not at all, and only one that is longer than any answer is cut: whoever asks again
+  for what has something below it and shows nothing gets everything once, in few calls, which `crates/db/tests/db/tree/crawl.rs` counts.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
