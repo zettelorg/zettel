@@ -76,6 +76,10 @@ describe("what the provider sends by itself", () => {
     expect(within(await section()).getByLabelText("Address")).toHaveValue(
       "https://notes.example.org/api/scim/v2",
     );
+    // What an admin decides with the next press.
+    const note = within(await section()).getByRole("note");
+    expect(note).toHaveTextContent(/^Everybody whom authentik sends gets an account/);
+    expect(note).toHaveTextContent(/Without an invite, and also if/);
     await user.click(await button("Turn on"));
     const dialog = await screen.findByRole("dialog", { name: "Copy the secret for the provider" });
     expect(within(dialog).getByLabelText("Secret")).toHaveValue(secret);

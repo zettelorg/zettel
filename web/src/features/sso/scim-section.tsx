@@ -169,6 +169,10 @@ function Off({ settings, provider, onMade }: SettingsProps) {
         group. Then people have their account and their workspaces here before they first sign in,
         and whoever is deactivated is out at once. It is off.
       </p>
+      <Callout tone="warn" title={`Everybody whom ${provider} sends gets an account`}>
+        Without an invite, and also if this server gives accounts only to people who have one.
+        Choose at {provider} whom it sends: those who may open this application, and nobody else.
+      </Callout>
       <p>
         Turning it on makes a secret for {provider}. Whoever has it can make accounts here, suspend
         them, and say who is in the groups that rules name. docs/authentik.md says what to enter
