@@ -18,6 +18,8 @@ mod generate;
 #[cfg(test)]
 mod history;
 #[cfg(test)]
+mod in_their_place;
+#[cfg(test)]
 mod markdown;
 #[cfg(test)]
 mod markdown_hostile;

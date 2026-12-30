@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import type { BlockId } from "@/api/types";
 
 import { readId } from "../schema/ids";
+import { type Beside, nowhere, type Torn } from "./beside";
 import { elementIn } from "./blocks";
 import { type Context, contextAt } from "./context";
 import {
@@ -54,6 +55,9 @@ export interface LostRun extends LostText {
   above: () => Y.XmlElement | null;
   /** Whose clocks the pieces have. `null` when the text is from another document. */
   writer: number | null;
+  /** The letters that its deleter saw around it. */
+  beside: Beside;
+  torn: Torn;
 }
 
 const parentOf = (type: Placed): Y.Item["parent"] => type._item?.parent ?? null;
@@ -80,11 +84,13 @@ export function liveBlockBefore(
 }
 
 /** What is known of it before its place is. */
-type Loose = Omit<LostText, "blockId" | "indent">;
+type Loose = Omit<LostText, "blockId" | "indent"> & Partial<Pick<LostRun, "beside" | "torn">>;
 
 export function lostFrom(container: Y.XmlElement, fragment: Y.XmlFragment, text: Loose): LostRun {
   const indent = lastAttribute(container, "indent");
   return {
+    beside: nowhere,
+    torn: { letters: 0, isAll: false },
     ...text,
     blockId: readId(lastAttribute(container, "id")),
     indent: typeof indent === "number" ? indent : 0,
@@ -114,13 +120,17 @@ export interface Loss {
   explicit: DeleteSet;
   /** Whether what the client with this id wrote is to be rescued here. */
   isOurs: (client: number) => boolean;
+  /** Whether this letter is alive, and stays behind where all around it has gone. It counts as lost. */
+  isStranded?: (id: Y.ID) => boolean;
 }
 
 /** `seen`: whoever deleted the block knew it. `gone`: it has nothing to do with this change. */
 type Fate = "seen" | "lost" | "gone";
 
-function fateOf({ transaction, explicit, isOurs }: Loss, item: Y.Item, id: Y.ID): Fate {
+function fateOf(loss: Loss, item: Y.Item, id: Y.ID): Fate {
+  const { transaction, explicit, isOurs } = loss;
   if (!item.deleted) {
+    if (loss.isStranded?.(id) === true) return "lost";
     // What this same change inserted is the copy of something that is counted already.
     return id.clock < (transaction.beforeState.get(id.client) ?? 0) ? "seen" : "gone";
   }
@@ -129,20 +139,29 @@ function fateOf({ transaction, explicit, isOurs }: Loss, item: Y.Item, id: Y.ID)
   return isOurs(id.client) ? "lost" : "gone";
 }
 
+/** So many letters on each side say where a text belongs. */
+export const BESIDE = 32;
+
 /** Collects the lost content of one block in runs, each at the offset its deleter would give it. */
 class Runs {
   private readonly runs: (Omit<Loose, "context"> & { offset: number })[] = [];
-  /** What the deleter saw. */
+  /** What the deleter saw, and by whom and when it was written. */
   private readonly seen: string[] = [];
+  private readonly seenIds: Y.ID[] = [];
+  /** Where in that something stays. */
+  private readonly kept: number[] = [];
   /** The run that is open. A run has one author, and ends at what the deleter saw. */
   private open: (typeof this.runs)[number] | null = null;
   /** What its author had deleted at this place, before a run was open. */
   private erased: [number, number][] = [];
 
-  add(fate: Fate, { client, clock }: Y.ID, piece: InlinePiece): void {
+  /** `isThere`: whether the deleter has left it there. */
+  add(fate: Fate, { client, clock }: Y.ID, piece: InlinePiece, isThere: boolean): void {
     if (fate === "gone") return;
     if (fate === "seen") {
       this.seen.push(piece.type === "text" ? piece.text : nodeUnit(piece.name, piece.attributes));
+      if (isThere) this.kept.push(this.seenIds.length);
+      this.seenIds.push(Y.createID(client, clock));
       this.open = null;
       this.erased = [];
       return;
@@ -161,6 +180,17 @@ class Runs {
     return this.runs.map(({ offset, ...run }) => ({
       ...run,
       context: contextAt(this.seen, offset),
+      beside: {
+        before: this.seenIds.slice(Math.max(offset - BESIDE, 0), offset).toReversed(),
+        after: this.seenIds.slice(offset, offset + BESIDE),
+      },
+      torn: {
+        letters:
+          (this.kept.find((at) => at >= offset) ?? this.seen.length) -
+          (this.kept.findLast((at) => at < offset) ?? -1) -
+          1,
+        isAll: this.kept.length === 0,
+      },
     }));
   }
 
@@ -198,7 +228,7 @@ function readText(loss: Loss, text: Y.XmlText, runs: Runs): void {
       const fate = fateOf(loss, item, id);
       const wasErased = fate === "gone" && item.deleted && loss.isOurs(id.client);
       if (wasErased) runs.skip(id, 1);
-      else runs.add(fate, id, { type: "text", text: unit, marks });
+      else runs.add(fate, id, { type: "text", text: unit, marks }, !item.deleted);
     }
   }
 }
@@ -211,7 +241,7 @@ function readContainer(loss: Loss, container: Y.XmlElement): Loose[] {
     const node = inlineNodeIn(child);
     if (!node) continue;
     const piece = { type: "node" as const, name: node.nodeName, attributes: lastAttributes(node) };
-    runs.add(fateOf(loss, child, child.id), child.id, piece);
+    runs.add(fateOf(loss, child, child.id), child.id, piece, !child.deleted);
   }
   return runs.finish();
 }
@@ -229,7 +259,9 @@ export function collectLostContent(loss: Loss): LostRun[] {
     const container = containerOf(struct);
     if (container) containers.add(container);
   });
-  return [...containers].flatMap((container) =>
-    readContainer(loss, container).map((run) => lostFrom(container, fragment, run)),
-  );
+  return [...containers].flatMap((container) => lostIn(loss, container, fragment));
 }
+
+/** What is lost of one block or cell. */
+export const lostIn = (loss: Loss, container: Y.XmlElement, fragment: Y.XmlFragment): LostRun[] =>
+  readContainer(loss, container).map((run) => lostFrom(container, fragment, run));

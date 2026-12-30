@@ -9,7 +9,8 @@ use super::Losses;
 use super::spans::expressible;
 use super::table::{Layout, MAX_FILLERS, has_header_row};
 use crate::blocks::{
-    Gap, Line, Pair, Unit, between, canonical_marks, common_sequence, difference, lines_mut,
+    Gap, Line, Pair, RowTraits, Unit, best_pairs, between, canonical_marks, common_sequence,
+    difference, lines_mut,
 };
 
 /// What is kept while blocks are changed, and what is not.
@@ -460,8 +461,11 @@ fn merge_cells(
     merged
 }
 
-/// Which row is which: the same ones, and between those one after the other.
+/// Which row is which: the same ones, and between those the ones that are most alike.
 fn pair_rows(old: &[TableRow], layout: &Layout, new: &[TableRow]) -> Vec<Pair> {
+    /// The most combinations that are looked at in one place.
+    const MAX_COMBINATIONS: usize = 10_000;
+
     let old_text = |(row, columns): (&TableRow, &Vec<Option<usize>>)| -> Vec<Vec<Inline>> {
         let cell = |index: &Option<usize>| index.and_then(|index| row.cells.get(index));
         let cells = columns.iter().map(cell);
@@ -476,7 +480,21 @@ fn pair_rows(old: &[TableRow], layout: &Layout, new: &[TableRow]) -> Vec<Pair> {
 
     let mut pairs = common_sequence(&old, &new);
     for (have, want) in between(&pairs, old.len(), new.len()) {
-        pairs.extend(have.zip(want).map(|(have, want)| Pair { have, want }));
+        if have.len().saturating_mul(want.len()) > MAX_COMBINATIONS {
+            pairs.extend(have.zip(want).map(|(have, want)| Pair { have, want }));
+            continue;
+        }
+        let traits = |rows: &[Vec<Vec<Inline>>]| -> Vec<RowTraits> {
+            let of_row = |row: &Vec<Vec<Inline>>| RowTraits::of(row.iter().map(Vec::as_slice));
+            rows.iter().map(of_row).collect()
+        };
+        let (a, b) = (traits(&old[have.clone()]), traits(&new[want.clone()]));
+        let value = |x: usize, y: usize| a[x].alike(&b[y]).map(|alike| 1 + alike);
+        let found = best_pairs(a.len(), b.len(), value).into_iter();
+        pairs.extend(found.map(|pair| Pair {
+            have: have.start + pair.have,
+            want: want.start + pair.want,
+        }));
     }
     pairs
 }

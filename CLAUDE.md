@@ -387,6 +387,11 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", a paste or a drop, makes it
   with `asCopy` (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
+- **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
+  it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
+  `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). On the server a paragraph becomes another one only if
+  they say the same (`crates/doc/src/blocks/likeness.rs`, for blocks and for rows). The mix `sentences` of the editor's fuzz tests, and
+  `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

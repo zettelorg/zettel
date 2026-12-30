@@ -1,4 +1,4 @@
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 import { deletedItems, isAddedBy, isAlive, isContent } from "./changes";
 import type { DeleteSet } from "./lostContent";
@@ -107,6 +107,26 @@ export class Lineage {
     // What is dead stays dead, so nobody has to look at it again.
     if (dead.size > 0) this.forget(root, dead);
     return alive;
+  }
+
+  /** Where this letter is on the page: itself first, and then its copies. */
+  placesOf(id: Y.ID): Y.ID[] {
+    const letter = { client: id.client, clock: id.clock, len: 1 };
+    const { doc } = this.body;
+    if (!doc || Y.getState(doc.store, id.client) <= id.clock) return [];
+    const isThere = (one: Span) =>
+      [...itemsIn(doc.store, one)].some(({ struct }) => isAlive(struct));
+    const places = [...this.rootsOf(letter)].flatMap(({ root }) => {
+      const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
+      const own = copies.flatMap((copy) => (common(copy.root, root) ? [ofRoot(copy, root)] : []));
+      return [letter, root, ...own];
+    });
+    const known = new SpanSet([]);
+    return places.flatMap((one) => {
+      if (known.has(one) || !isThere(one)) return [];
+      known.add(one);
+      return [Y.createID(one.client, one.clock)];
+    });
   }
 
   /** The parts of these spans of which the page has nothing, not even a copy. */

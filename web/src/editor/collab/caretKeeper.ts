@@ -2,15 +2,18 @@ import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 import { readCaret } from "../flat/nativeCaret";
-import { charactersOf } from "./characters";
+import { charactersOf, sizeOf } from "./characters";
 import { type Context, contextAt, findPlace } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
 import { originalId } from "../schema/ids";
+import { type Beside, besideAt, leastOf, nowhere, type Torn } from "./beside";
 import { blockId } from "./blocks";
+import { isAlive } from "./changes";
+import { BESIDE } from "./lostContent";
 import { holdersOf } from "./textSlots";
 import { UndoCaret } from "./undoCaret";
 
@@ -45,34 +48,40 @@ interface End {
   index: number;
   original: string | null;
   context: Context;
+  /** The letters around it, wherever they go. */
+  beside: Beside;
 }
 
 function endAt(holders: readonly Holder[], pos: number): End | null {
   const index = holders.findLastIndex(({ start }) => start <= pos);
   const holder = holders[index];
   if (!holder || pos > holder.start + holder.node.content.size) return null;
-  const context = contextAt(units(holder.element), pos - holder.start);
-  return { holder, index, original: originalOf(holder.element), context };
+  const { element, start } = holder;
+  const context = contextAt(units(element), pos - start);
+  const beside = besideAt(element, pos - start, BESIDE);
+  return { holder, index, original: originalOf(element), context, beside };
 }
 
-/** The units next to a place that make up a character, or are a whole inline node. */
-function neighbours({ before, after }: Context): [string | undefined, string | undefined] {
-  return [charactersOf(before).at(-1), charactersOf(after)[0]];
+/** Whether the end is still next to a letter that it was next to. */
+function isInPlace({ beside }: End, now: End | null): boolean {
+  const [sides, others] = [beside, now?.beside ?? nowhere];
+  const isSame = (one: Y.ID | undefined, other: Y.ID | undefined) =>
+    one !== undefined && other !== undefined && Y.compareIDs(one, other);
+  const isAlone = sides.before.length === 0 && sides.after.length === 0;
+  if (isAlone) return now?.context.offset === 0;
+  return isSame(sides.before[0], others.before[0]) || isSame(sides.after[0], others.after[0]);
 }
 
-/**
- * Whether the end is in the same text as before, next to a character it was next to. A space or a line
- * break alone tells nothing, as there are many.
- */
-function isInPlace(end: End, now: End | null): boolean {
-  if (now?.holder.element !== end.holder.element) return false;
-  const [left, right] = neighbours(end.context);
-  const [nowLeft, nowRight] = neighbours(now.context);
-  if (left === undefined && right === undefined) return now.context.offset === 0;
-  if (left === nowLeft && right === nowRight) return true;
-  const tells = (unit: string | undefined, now: string | undefined) =>
-    unit !== undefined && unit === now && !/^\s$/.test(unit);
-  return tells(left, nowLeft) || tells(right, nowRight);
+/** The place, or the end of the character that it is in the middle of now, as when somebody has added an accent. */
+function wholeEnd(holders: readonly Holder[], pos: number): number {
+  const holder = holders.findLast(({ start }) => start <= pos);
+  if (!holder) return pos;
+  let end = holder.start;
+  for (const character of charactersOf(units(holder.element))) {
+    if (end >= pos) return end;
+    end += sizeOf([character]);
+  }
+  return Math.max(end, pos);
 }
 
 /** So much more has to agree in a block that has nothing to do with the end. */
@@ -85,41 +94,95 @@ interface Candidate {
   pos: number;
   agreement: number;
   score: number;
+  /** Whether it is the block of the end itself, or the live copy of it. */
+  isOwn: boolean;
 }
 
 /** How much speaks for a block being the one that the end belongs in. `null` when nothing does. */
-function candidateIn(end: End, { element, start }: Holder, isCopy: boolean): Candidate | null {
+function candidateIn(
+  end: End,
+  { element, start }: Holder,
+  isCopy: boolean,
+  least: number,
+): Candidate | null {
   const content = units(element);
   // Only in its own block can a page link have become the text that stands for it in code.
   const { at, agreement } = isCopy
     ? placeIn(element, end.context)
     : findPlace(content, end.context);
   const pos = start + at;
-  if (isCopy) return { pos, agreement, score: agreement + (agreement > 0 ? ENOUGH : 0) };
-  if (agreement === 0) return null;
+  if (isCopy)
+    return { pos, agreement, score: agreement + (agreement > 0 ? ENOUGH : 0), isOwn: true };
   // A new block with nothing else in it was split off, or was made for what was typed last.
-  return { pos, agreement, score: agreement + (agreement === content.length ? OWN : 0) };
+  const isAll = agreement > 0 && agreement === content.length;
+  // A full stop is at the end of every line.
+  return isAll || agreement >= least
+    ? { pos, agreement, score: agreement + (isAll ? OWN : 0), isOwn: false }
+    : null;
 }
 
-/**
- * Where the end belongs after a change: in its block or the live copy of it, or in another block that
- * has the text around it now, as after a split or a join. Else at the end of the block above.
- */
-function follow(end: End, before: readonly Holder[], after: readonly Holder[]): number | null {
+/** How much of what was around the end is gone from there. */
+function tornFrom({ beside, holder }: End): Torn {
+  const { doc } = holder.element;
+  const isThere = (id: Y.ID) => doc !== null && isAlive(Y.getItem(doc.store, id));
+  const [before, after] = [beside.before, beside.after].map((ids) => {
+    const left = ids.findIndex(isThere);
+    return { gone: left === -1 ? ids.length : left, isAll: left === -1 };
+  });
+  return {
+    letters: (before?.gone ?? 0) + (after?.gone ?? 0),
+    isAll: before?.isAll === true && after?.isAll === true,
+  };
+}
+
+/** The places by what the text says: in the block of the end, or the live copy of it, or in others. Best first. */
+function matching(
+  end: End,
+  before: readonly Holder[],
+  after: readonly Holder[],
+  least: number,
+): Candidate[] {
   const known = new Set(before.map(({ node }) => node));
   const candidates = after.flatMap((holder) => {
     const isCopy = end.original !== null && originalOf(holder.element) === end.original;
-    const candidate = isCopy || !known.has(holder.node) ? candidateIn(end, holder, isCopy) : null;
+    const candidate =
+      isCopy || !known.has(holder.node) ? candidateIn(end, holder, isCopy, least) : null;
     return candidate ? [candidate] : [];
   });
-  const [best] = candidates.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);
+  return candidates.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);
+}
+
+/**
+ * Where the end belongs after a change: beside the letters that it was beside, which can be in another block now, as
+ * after a split or a join. If those next to it are gone, then where the text says, as whoever has moved it can have
+ * written it in another way. Else beside what is left near it, or at the end of the block above.
+ */
+function follow(
+  end: End,
+  before: readonly Holder[],
+  after: readonly Holder[],
+  find: MergeGuard["find"],
+): number | null {
+  const found = find(end.beside, end.original);
+  const holder = after.find(({ element }) => element === found?.home);
+  const left = found && holder ? holder.start + found.at : null;
+  if (left !== null && found?.distance === 0) return left;
+  const torn = tornFrom(end);
+  // With nothing left of its line, any place that says something of it is better than another line.
+  const least = torn.isAll ? 1 : leastOf(torn, end.context);
+  const isSure = ({ agreement, isOwn }: Candidate) => agreement >= (isOwn ? 1 : least);
+  const best = matching(end, before, after, least).find((one) => left === null || isSure(one));
   if (best) return best.pos;
+  if (holder && left !== null) {
+    // At the end of a line whose last word is another one now.
+    return end.beside.after.length === 0 ? holder.start + holder.node.content.size : left;
+  }
   const above = after[Math.min(end.index, after.length) - 1] ?? after[0];
   return above ? above.start + above.node.content.size : null;
 }
 
 /** Remembers the selection, and gives back what puts it where its text went. */
-function keep(view: EditorView, body: Y.XmlFragment): () => void {
+function keep(view: EditorView, body: Y.XmlFragment, find: MergeGuard["find"]): () => void {
   const { selection, doc } = view.state;
   if (!(selection instanceof TextSelection)) return () => undefined;
   const before = holdersIn(doc, body);
@@ -132,7 +195,9 @@ function keep(view: EditorView, body: Y.XmlFragment): () => void {
       (pos, index) => {
         const end = ends[index];
         // The binding follows a place in text that is still there, and does that best.
-        return !end || isInPlace(end, endAt(after, pos)) ? pos : follow(end, before, after);
+        if (!end) return pos;
+        const place = isInPlace(end, endAt(after, pos)) ? pos : follow(end, before, after, find);
+        return place && wholeEnd(after, place);
       },
     );
     if (anchor === null || head === null) return;
@@ -160,9 +225,9 @@ export const CaretKeeper = Extension.create<{
           const stops = [
             guard.aroundChanges(() => {
               readCaret(view);
-              return keep(view, body);
+              return keep(view, body, guard.find);
             }),
-            new UndoCaret(view, () => keep(view, body)).start(),
+            new UndoCaret(view, () => keep(view, body, guard.find)).start(),
           ];
           return { destroy: () => stops.forEach((stop) => stop()) };
         },

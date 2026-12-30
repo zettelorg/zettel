@@ -62,6 +62,7 @@ mod compare;
 mod copy;
 mod difference;
 mod extent;
+mod likeness;
 mod line;
 mod lines;
 mod links;
@@ -82,6 +83,7 @@ mod weight;
 mod write;
 
 pub(crate) use difference::{Gap, Unit, difference};
+pub(crate) use likeness::{RowTraits, Traits};
 pub(crate) use line::{Line, canonical_marks, clean, single_line};
 pub(crate) use lines::lines;
 

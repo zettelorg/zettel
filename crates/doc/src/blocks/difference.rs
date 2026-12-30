@@ -60,6 +60,26 @@ pub(crate) fn difference(have: &[Unit], want: &[Unit]) -> Vec<Gap> {
     gaps
 }
 
+/// The differences, with those as one that have less between them than each of them changes. When a sentence is
+/// written anew, an "and the" that is still in it says nothing: whoever types beside that would find their text in the
+/// middle of the new sentence.
+pub(super) fn without_islands(gaps: Vec<Gap>) -> Vec<Gap> {
+    let size = |gap: &Gap| gap.have.len().max(gap.want.len());
+    let is_island = |a: &Gap, b: &Gap| b.have.start - a.have.end <= size(a).min(size(b));
+    let mut kept: Vec<Gap> = Vec::with_capacity(gaps.len());
+    for mut gap in gaps {
+        // One that has grown can take the one before it, too.
+        while let Some(last) = kept.pop_if(|last| is_island(last, &gap)) {
+            gap = Gap {
+                have: last.have.start..gap.have.end,
+                want: last.want.start..gap.want.end,
+            };
+        }
+        kept.push(gap);
+    }
+    kept
+}
+
 /// How much is the same at the beginning, and of the rest at the end.
 fn same_ends(have: &[Unit], want: &[Unit]) -> (usize, usize) {
     let is_same = |(a, b): &(&Unit, &Unit)| a == b;
@@ -89,7 +109,7 @@ fn words(text: &[Unit]) -> Vec<Range<usize>> {
 }
 
 /// Not in scripts that are written without spaces, where a whole sentence would be one word.
-fn is_letter(c: char) -> bool {
+pub(super) fn is_letter(c: char) -> bool {
     const FIRST_WITHOUT_SPACES: char = '\u{2e80}';
     c.is_alphanumeric() && c < FIRST_WITHOUT_SPACES
 }
@@ -166,13 +186,44 @@ mod tests {
         assert_eq!(difference(&units_of("one two three"), &want), [gap]);
     }
 
+    #[test]
+    fn little_that_is_the_same_between_two_large_differences_is_changed_too() {
+        let changed = |have: &str, want: &str| {
+            let (have, want) = (units_of(have), units_of(want));
+            let gaps = without_islands(difference(&have, &want)).into_iter();
+            gaps.map(|gap| gap.have.len()).collect::<Vec<_>>()
+        };
+        // "the" is in both by chance.
+        assert_eq!(changed("Bring the bottles", "Forget the glasses"), [15]);
+        // Two words of a sentence that stays.
+        assert_eq!(
+            changed(
+                "Ana met Bob in the park on Monday",
+                "Eva met Bob in the park on Friday"
+            ),
+            [2, 3]
+        );
+        // The last two become one, and that is larger than what is in front of it.
+        let gap = |have, want| Gap { have, want };
+        let gaps = vec![gap(0..6, 0..6), gap(10..13, 10..13), gap(15..18, 15..18)];
+        assert_eq!(without_islands(gaps), [gap(0..18, 0..18)]);
+    }
+
     proptest! {
         #[test]
-        fn putting_the_differences_in_gives_the_wanted_text(have in "[ab ,.é漢]{0,40}", want in "[ab ,.é漢]{0,40}") {
+        fn putting_the_differences_in_gives_the_wanted_text(
+            have in "[ab ,.é漢]{0,40}",
+            want in "[ab ,.é漢]{0,40}",
+            has_islands in any::<bool>(),
+        ) {
+            let gaps = |a: &[Unit], b: &[Unit]| match has_islands {
+                true => difference(a, b),
+                false => without_islands(difference(a, b)),
+            };
             let (a, b) = (units_of(&have), units_of(&want));
             let mut made = Vec::new();
             let mut end = 0;
-            for gap in difference(&a, &b) {
+            for gap in gaps(&a, &b) {
                 prop_assert!(gap.have.start >= end);
                 prop_assert!(!gap.have.is_empty() || !gap.want.is_empty());
                 made.extend_from_slice(&a[end..gap.have.start]);
