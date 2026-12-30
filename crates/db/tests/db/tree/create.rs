@@ -19,7 +19,7 @@ async fn a_new_page_is_where_and_what_was_asked_for() -> Result<()> {
         markdown: None,
         ..new(below(root), PageOrder::Last, "  Fish ")?
     };
-    let page = stage.db.create_page(&stage.member, &asked).await?;
+    let page = stage.db.create_page(&stage.member, &asked).await?.page;
     let node = &page.node;
     assert_eq!((node.title.as_str(), &node.icon), ("Fish", &icon));
     assert_eq!(
@@ -249,7 +249,13 @@ async fn pages_that_are_made_at_once_are_all_there_in_some_order() -> Result<()>
     let made = makers.join_all().await;
     let mut positions = Vec::new();
     for page in made {
-        positions.push(page?.node.position.context("the owner sees the space")?);
+        positions.push(
+            page?
+                .page
+                .node
+                .position
+                .context("the owner sees the space")?,
+        );
     }
     positions.sort();
     positions.dedup();

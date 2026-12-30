@@ -5,7 +5,7 @@ import { SURE_MS } from "@/api/named-once";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { aPageVersion } from "@/test/history";
 import { testId } from "@/test/ids";
-import { aNode, aSpace } from "@/test/pages";
+import { aMarkdownBody, aNode, asMade, aSpace } from "@/test/pages";
 import { aPage } from "@/test/workspace";
 
 import {
@@ -195,6 +195,7 @@ describe("a note whose page was made without anybody hearing of it", () => {
     api.mock({
       [PAGES]: () => apiFailure("already_done", { made: { kind: "page", page_id: first } }),
       [PAGE]: () => aPage(aNode(FIRST, { title: "Call Ben" })),
+      [`${PAGE}/markdown`]: () => aMarkdownBody(aNode(FIRST, { title: "Call Ben" })),
       ...more,
     });
     return { api, user, note };
@@ -232,7 +233,7 @@ describe("a note whose page was made without anybody hearing of it", () => {
     expect(note).toHaveValue("Call Ben\nAt nine");
 
     // Now she knows, and means another one: the server is asked under a new name.
-    api.mock({ [PAGES]: () => aPage(aNode(FIRST + 1, { title: "Call Ben" })) });
+    api.mock({ [PAGES]: () => asMade(aPage(aNode(FIRST + 1, { title: "Call Ben" }))) });
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
     await user.click(saveButton());
     expect(await saved()).toHaveTextContent("Saved “Call Ben”.");

@@ -59,7 +59,7 @@ async fn change(
                 markdown: None,
             };
             let made = db.create_page(owner, &new).await;
-            made.map(|page| pages.push(page.node.id))
+            made.map(|made| pages.push(made.page.node.id))
         }
         2 => {
             let edit = PageEdit::SetTitle {

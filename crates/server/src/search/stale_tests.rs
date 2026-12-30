@@ -209,7 +209,7 @@ async fn whoever_comes_to_a_list_later_learns_nothing_of_what_was_there_before()
         icon: None,
         markdown: None,
     };
-    let secret = stage.db().create_page(&owner, &below).await?.node.id;
+    let secret = stage.db().create_page(&owner, &below).await?.page.node.id;
     stage.settle().await?;
     let stopped = stage.stopped().await?;
     stage

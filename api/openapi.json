@@ -3954,14 +3954,27 @@
           "node": {
             "$ref": "#/components/schemas/PageNode"
           },
+          "path": {
+            "description": "From the space down, without the page itself.",
+            "items": {
+              "$ref": "#/components/schemas/PathStep"
+            },
+            "type": "array"
+          },
           "state": {
             "$ref": "#/components/schemas/PageState"
+          },
+          "url": {
+            "description": "Where a browser opens the page.",
+            "type": "string"
           }
         },
         "required": [
           "node",
           "state",
-          "created_at"
+          "created_at",
+          "path",
+          "url"
         ],
         "type": "object"
       },
@@ -7473,10 +7486,26 @@
         ]
       },
       "MarkdownBody": {
-        "description": "The content of a page as Markdown.",
+        "description": "A page with its content as Markdown, and what it takes to go on from there.",
         "properties": {
+          "edited_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
           "loses": {
-            "description": "What this page has and Markdown cannot say. It stays on every block that is not changed.",
+            "description": "What this page has and Markdown cannot say, in all of its parts. It stays on every block that is not changed.",
             "items": {
               "$ref": "#/components/schemas/MarkdownLoss"
             },
@@ -7485,13 +7514,55 @@
           "markdown": {
             "type": "string"
           },
+          "part": {
+            "$ref": "#/components/schemas/PartNumber",
+            "description": "Which part of the text `markdown` is."
+          },
+          "parts": {
+            "$ref": "#/components/schemas/PartNumber",
+            "description": "How many parts the text has. 1 if `markdown` is all of it, as for whoever asked for no part."
+          },
+          "path": {
+            "description": "From the space down, without the page itself.",
+            "items": {
+              "$ref": "#/components/schemas/PathStep"
+            },
+            "type": "array"
+          },
+          "subpages": {
+            "$ref": "#/components/schemas/Subpages"
+          },
+          "tags": {
+            "description": "What its tags are called.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "url": {
+            "description": "Where a browser opens the page.",
+            "type": "string"
+          },
           "version": {
-            "$ref": "#/components/schemas/MarkdownVersion"
+            "$ref": "#/components/schemas/MarkdownVersion",
+            "description": "Two parts belong together if they have the same version. That of one part among several does for `exchange` and\nnot for `replace`."
           }
         },
         "required": [
+          "id",
+          "title",
+          "path",
+          "url",
+          "tags",
+          "edited_at",
+          "subpages",
           "version",
           "markdown",
+          "part",
+          "parts",
           "loses"
         ],
         "type": "object"
@@ -7518,7 +7589,7 @@
         "type": "string"
       },
       "MarkdownVersion": {
-        "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
+        "description": "Which Markdown of a page somebody has read: the version of the page, which titles of pages\nand names of people stood in it, and whether that was all of it. The names belong to the text too: written\nback after such a title has changed, the old one would be taken for words of the author.",
         "maxLength": 64,
         "minLength": 64,
         "pattern": "^[0-9a-f]{64}$",
@@ -9820,6 +9891,13 @@
             "type": "object"
           }
         ]
+      },
+      "PartNumber": {
+        "description": "Which part of a long text it is, or how many parts there are.",
+        "format": "int32",
+        "maximum": 9999,
+        "minimum": 1,
+        "type": "integer"
       },
       "PartStart": {
         "description": "Where a part begins.",
@@ -15248,6 +15326,22 @@
         ],
         "type": "object"
       },
+      "Subpage": {
+        "description": "A page directly below another one.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
       "SubpageCopy": {
         "description": "What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,\nbut for those with a restricted access list of their own.",
         "enum": [
@@ -15262,6 +15356,27 @@
         "maximum": 1000,
         "minimum": 0,
         "type": "integer"
+      },
+      "Subpages": {
+        "description": "The pages directly below one, as far as its reader can open them. For a database those are its rows.",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/SubpageCount",
+            "description": "How many there are."
+          },
+          "pages": {
+            "description": "The first 50 of them, in the order that people see.",
+            "items": {
+              "$ref": "#/components/schemas/Subpage"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "pages"
+        ],
+        "type": "object"
       },
       "TableCell": {
         "properties": {
@@ -28024,7 +28139,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": {
       "get": {
-        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller\ncan see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be\nread; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
+        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller\ncan see. `loses` names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut\nbetween blocks. The `version` of one of them does for `exchange`, not for `replace`. If it is another one than in the\npart before, the page has changed since: begin again with the first. `page_damaged`: the content cannot be\nread; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
         "operationId": "read_page",
         "parameters": [
           {
@@ -28042,6 +28157,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "One part of the text, of about 40,000 characters; 1 is the first",
+            "in": "query",
+            "name": "part",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PartNumber"
+            }
           }
         ],
         "responses": {
@@ -28053,7 +28177,7 @@
                 }
               }
             },
-            "description": "The content"
+            "description": "The page and its content"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -28083,7 +28207,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Reads the content of a page as Markdown.",
+        "summary": "Reads a page as Markdown, with its title, where it is, its tags and the first 50 pages below it.",
         "tags": [
           "pages"
         ],
@@ -28094,7 +28218,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its\ncolours and comments. People who have the page open see it at once, and what they type meanwhile stays.\n`body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`\nalso for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
+        "description": "It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its\ncolours and comments. People who have the page open see it at once, and what they type meanwhile stays.\n`body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is of a part of the page and\nall of it would be replaced. `bad_request`\nalso for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
         "operationId": "write_page",
         "parameters": [
           {

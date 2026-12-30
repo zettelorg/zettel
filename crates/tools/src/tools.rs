@@ -15,6 +15,7 @@ use crate::failure::{Failure, ToolProblem};
 use crate::file;
 use crate::hits;
 use crate::input::{Call, Fault, Input};
+use crate::page;
 use crate::reply::Reply;
 use crate::tool_call::{Standing, ToolCall};
 use crate::tree;
@@ -217,8 +218,15 @@ impl Tool {
         };
         let about_file = self.input.takes_a_file().then(file::about);
         let about_hits = (id.as_str() == hits::SEARCH).then(|| hits::ABOUT.to_owned());
+        let about_page = (id.as_str() == page::READ).then(|| page::ABOUT.to_owned());
         let about_tree = (id.as_str() == tree::TREE).then(|| tree::ABOUT.to_owned());
-        let ours = [about_consent, about_file, about_hits, about_tree];
+        let ours = [
+            about_consent,
+            about_file,
+            about_hits,
+            about_page,
+            about_tree,
+        ];
         let ours = ours.iter().map(Option::as_ref);
         let details = match self.consent {
             Consent::Withheld => Some(details),
@@ -274,6 +282,9 @@ impl Tool {
             let by = ToolCall::new(self.name(), standing);
             return Ok(tree::read(self, arguments, (api, &by)).await?.into());
         }
+        if self.route.id.as_str() == page::READ {
+            page::ask_for_a_part(&mut arguments);
+        }
         let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
         let call = self.call(arguments, api.caller.workspace_id.0)?;
         let by = ToolCall::new(self.name(), standing);
@@ -283,10 +294,10 @@ impl Tool {
                 api.change(&call, &by).await
             }
         };
-        let answer = if self.route.id.as_str() == hits::SEARCH {
-            answer.map(hits::shorten)
-        } else {
-            answer
+        let answer = match self.route.id.as_str() {
+            hits::SEARCH => answer.map(hits::shorten),
+            page::READ | page::CREATE => answer.map(page::with_path_in_words),
+            _ => answer,
         };
         match &self.list {
             Some(list) => excerpt::cut(answer?, list, from.as_ref()),

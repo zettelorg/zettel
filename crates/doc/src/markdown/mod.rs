@@ -55,6 +55,7 @@ mod merge;
 mod names;
 mod pairs;
 mod parse;
+mod parts;
 mod render;
 mod rewrite;
 mod shown;

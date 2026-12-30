@@ -1,7 +1,15 @@
 import { databases } from "./done-before-databases";
 import { asked, link, never, nothing, secret, type Again, type Change } from "./done-before-kinds";
 import { ApiError, DoneBefore } from "./errors";
-import { comment, linkPreview, linksOf, linkWithAddress, thread, type Ask } from "./found-again";
+import {
+  comment,
+  linkPreview,
+  linksOf,
+  linkWithAddress,
+  madePage,
+  thread,
+  type Ask,
+} from "./found-again";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
@@ -220,8 +228,11 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/invites": secret,
   "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
-  "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
-    page(ask, input.path.workspace_id, idOf.page(made)),
+  "POST /api/workspaces/{workspace_id}/pages": async ({ ask, input, made }) => {
+    const page_id = idOf.page(made);
+    if (page_id === undefined) return undefined;
+    return madePage(ask, { workspace_id: input.path.workspace_id, page_id });
+  },
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": async (done) => {

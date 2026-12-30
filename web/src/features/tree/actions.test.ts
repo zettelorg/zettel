@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Page, PageNode, ParentRef } from "@/api/types";
+import type { CreatedPage, Page, PageNode, ParentRef } from "@/api/types";
 import { AnswerLost } from "@/api/outcome";
 import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
@@ -9,7 +9,7 @@ import { testId, testTime } from "@/test/ids";
 
 import { treeActions, type MoveQuestion, type TreeActions } from "./actions";
 import { TreeStore } from "./store";
-import { aChild, aNode, aPart, inPage, inSpace, manualSource, settled } from "./testing";
+import { aChild, aNode, aPart, asMade, inPage, inSpace, manualSource, settled } from "./testing";
 
 const workspace = testId("WorkspaceId", 1);
 const page = (n: number) => testId("PageId", n);
@@ -68,7 +68,7 @@ beforeEach(async () => {
 
 describe("create", () => {
   it("shows the page at once, sends it, and opens the page the server made", async () => {
-    const answer = held<Page>();
+    const answer = held<CreatedPage>();
     const api = mockApi({ [`POST ${P}`]: () => answer.promise });
     const made = actions.create.mutateAsync({ parent: below(1), order: { to: "first" } });
     await settled();
@@ -84,8 +84,8 @@ describe("create", () => {
     expect(opened).not.toHaveBeenCalled();
 
     const node = aChild(9, 1, { title: "", position: aChild(0, 1).position });
-    answer.release(aPage(node));
-    await expect(made).resolves.toEqual(aPage(node));
+    answer.release(asMade(aPage(node)));
+    await expect(made).resolves.toEqual(asMade(aPage(node)));
     expect(
       store
         .view()

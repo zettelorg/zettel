@@ -7,7 +7,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { aPageVersion } from "@/test/history";
 import { testId } from "@/test/ids";
-import { aNode } from "@/test/pages";
+import { aNode, asMade } from "@/test/pages";
 import { aPerson } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { passwordOnly } from "@/test/sign-in";
@@ -105,7 +105,7 @@ describe("the quick note", () => {
     const api = serve([family], {
       [PAGES]: async ({ body }) => {
         await page.promise;
-        return aPage(aNode(FIRST, { title: body.title }));
+        return asMade(aPage(aNode(FIRST, { title: body.title })));
       },
       [BODY]: async () => {
         await text.promise;
@@ -139,7 +139,7 @@ describe("the quick note", () => {
     const api = serve([family], {
       [PAGES]: async ({ body }) => {
         await page.promise;
-        return aPage(aNode(FIRST, { title: body.title }));
+        return asMade(aPage(aNode(FIRST, { title: body.title })));
       },
     });
     const { user, note } = await open();
@@ -231,7 +231,7 @@ describe("a note that the server did not take", () => {
     expect(api.calls(BODY)).toEqual([]);
 
     // The next try is a new page: nothing was made.
-    api.mock({ [PAGES]: ({ body }) => aPage(aNode(FIRST, { title: body.title })) });
+    api.mock({ [PAGES]: ({ body }) => asMade(aPage(aNode(FIRST, { title: body.title }))) });
     later();
     await user.click(saveButton());
     expect(await saved()).toHaveTextContent("Saved “Call the plumber”.");

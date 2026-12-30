@@ -69,7 +69,9 @@ pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceS
 pub use steps::in_time;
 pub use stub::NotBuilt;
 pub use tenancy::{ActivityLine, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
-pub use tree::{PageAccess, PageIds, PagePlace, TreeFrom, WantedTree};
+pub use tree::{
+    MadePage, PageAbout, PageAccess, PageFacts, PageIds, PagePlace, TreeFrom, WantedTree, Way,
+};
 pub use write::WRITE_LIMIT;
 
 use std::sync::Arc;

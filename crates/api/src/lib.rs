@@ -142,8 +142,8 @@ pub use blocks::{
     TableCell, TableRow, TextExchange, TextKind, TodoState,
 };
 pub use body::{
-    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,
-    WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
+    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, PartNumber,
+    RecoverBody, Subpage, Subpages, WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{

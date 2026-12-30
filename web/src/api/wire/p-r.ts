@@ -17,6 +17,7 @@ export type { PageSharing } from "../generated/PageSharing";
 export type { PageState } from "../generated/PageState";
 export type { PageTitle } from "../generated/PageTitle";
 export type { ParentRef } from "../generated/ParentRef";
+export type { PartNumber } from "../generated/PartNumber";
 export type { PasswordInput } from "../generated/PasswordInput";
 export type { PasswordResetDone } from "../generated/PasswordResetDone";
 export type { PasswordSignIn } from "../generated/PasswordSignIn";

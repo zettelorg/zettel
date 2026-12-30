@@ -125,7 +125,7 @@ async fn whoever_only_adds_something_has_not_read_the_page() -> Result<()> {
     let all = stage
         .write(page, replace("Mine alone", version.clone()))
         .await?;
-    refused(&all, ApiErrorCode::BodyChanged, "read it again")?;
+    refused(&all, ApiErrorCode::BodyChanged, "only a part of the page")?;
     let body = json!({ "mode": "append", "blocks": lines(&["Mine as well"]) });
     let added = stage.write_blocks(page, body).await?;
     let all = json!({ "mode": "replace", "blocks": [], "expected": version_of(&added)? });

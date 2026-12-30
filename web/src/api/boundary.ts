@@ -30,6 +30,7 @@ import type {
   NotificationId,
   InviteToken,
   Made,
+  MarkdownVersion,
   PageId,
   PageNode,
   PageServerMessage,
@@ -136,6 +137,7 @@ interface WireTexts {
   BlockId: BlockId;
   Day: Day;
   InviteToken: InviteToken;
+  MarkdownVersion: MarkdownVersion;
   PageVersion: PageVersion;
   Position: Position;
   PublicLinkSecret: PublicLinkSecret;
@@ -165,7 +167,8 @@ const shapes = {
   // The form alone: whether the month has that day is for whoever read it from somebody's typing.
   Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
-  // The server makes every one. Here it is only what a test's server answers with.
+  // The server makes every one of these two. Here they are only what a test's server answers with.
+  MarkdownVersion: /^[0-9a-f]{64}$/,
   PageVersion: /^[0-9a-f]{48}$/,
   Position: /^[0-9A-Za-z]{2,200}$/,
   PublicLinkSecret: token,

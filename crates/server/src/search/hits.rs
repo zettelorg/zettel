@@ -4,14 +4,15 @@ use zettel_api::{
     Edge, Emphasis, ReadAs, SearchCertainty, SearchCoverage, SearchHit, SearchRank, SearchReason,
     SearchSnippet, TextPart,
 };
-use zettel_db::Scope;
 use zettel_db::search::FoundPage;
+use zettel_db::{Scope, Way};
 use zettel_doc::blocks::SearchText;
 use zettel_text::{Block, Segment, Snippet, TitleWord, title_words};
 
 use super::look::{How, Row};
 use super::marks::Marks;
 use crate::app_error::AppError;
+use crate::pages::PageAddresses;
 use crate::{AppState, Lane};
 
 /// Of how many results the whole text is read if what was found in it stands far down. The others go without a
@@ -43,13 +44,17 @@ impl Page {
             .is_some()
     }
 
-    pub(super) fn into_hit(self, snippet: Option<Snippet>, typed: &str, url: &str) -> SearchHit {
+    pub(super) fn into_hit(
+        self,
+        snippet: Option<Snippet>,
+        typed: &str,
+        addresses: &PageAddresses,
+    ) -> SearchHit {
         let Self { row, found } = self;
         let FoundPage {
             node,
-            path,
+            way: Way { path, workspace },
             text: _,
-            workspace,
         } = found;
         // It may have been renamed since it was found.
         let name = row
@@ -85,7 +90,7 @@ impl Page {
             } else {
                 SearchCoverage::Whole
             },
-            url: format!("{url}/w/{}/p/{}", workspace.as_str(), node.id.0.simple()),
+            url: addresses.of(&workspace, node.id),
             page: node,
         }
     }

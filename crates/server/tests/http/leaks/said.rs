@@ -143,6 +143,13 @@ pub(super) fn tokens(threads: &[Thread], truth: &Truth, caller: &Caller) -> Know
     }
 }
 
+/// Whether `caller` can open a page by the address of `workspace`.
+pub(super) fn is_theirs((truth, workspace, caller): (&Truth, Uuid, &Caller), page: &Page) -> bool {
+    page.workspace == workspace
+        && caller.only_with.is_none_or(|only| only == workspace)
+        && truth.on_page(caller, page) >= VIEW
+}
+
 /// Whether this is the list of the threads of a page.
 pub(super) fn lists(operation: &Operation) -> bool {
     operation.id.as_str() == "list_threads"
@@ -158,17 +165,12 @@ pub(super) fn states() -> impl Iterator<Item = String> {
 /// and a thread has all of its comments.
 pub(super) fn all_there(
     threads: &[Thread],
-    (truth, workspace, caller): (&Truth, Uuid, &Caller),
+    reader @ (truth, _, caller): (&Truth, Uuid, &Caller),
     page: Uuid,
     (operation, uri): (&Operation, &str),
     answer: &Answer,
 ) -> Result<()> {
-    let is_theirs = |page: &Page| {
-        page.workspace == workspace
-            && caller.only_with.is_none_or(|only| only == workspace)
-            && truth.on_page(caller, page) >= VIEW
-    };
-    if !truth.page(page).is_some_and(is_theirs) {
+    if !truth.page(page).is_some_and(|page| is_theirs(reader, page)) {
         return Ok(());
     }
     let is_said = lists(operation) || operation.id.as_str() == "get_thread";

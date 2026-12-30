@@ -12,6 +12,7 @@
 mod grown;
 mod lists;
 mod rows;
+mod subpages;
 
 use std::collections::HashSet;
 
@@ -20,6 +21,7 @@ use zettel_api::{ApiErrorCode, PageId, PageTree, SpaceId, TreeCursor, TreeDepth,
 use self::grown::{Grown, NextLevel};
 use self::lists::List;
 use self::rows::{In, Look};
+pub(super) use self::subpages::subpages;
 use super::PageIds;
 use crate::{Db, DbError, Refusal, Scope};
 

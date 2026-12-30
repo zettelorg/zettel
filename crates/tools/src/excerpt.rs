@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use uuid::Uuid;
+use zettel_api::MarkdownBody;
 use zettel_ops::{Answer, Effect, Operation, Shape};
 
 use crate::failure::{Failure, ToolProblem};
@@ -13,8 +14,8 @@ use crate::hits;
 use crate::reply::Reply;
 use crate::tree;
 
-/// The most characters of a list in one answer.
-pub(crate) const MOST: usize = 40_000;
+/// The most characters of a list in one answer: as many as a part of a page has.
+pub(crate) const MOST: usize = MarkdownBody::PART_CHARS;
 
 /// The argument that asks for the rest.
 pub(crate) const CONTINUE: &str = "continue";

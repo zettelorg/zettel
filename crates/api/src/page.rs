@@ -11,7 +11,7 @@ use crate::lists::a_few;
 use crate::newtypes::branded;
 use crate::{
     AccessLevel, Icon, MarkdownLoss, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef,
-    Person, ReadersChange, Timestamp,
+    PathStep, Person, ReadersChange, Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -57,6 +57,10 @@ pub struct CreatedPage {
     pub state: PageState,
     pub created_by: Option<Person>,
     pub created_at: Timestamp,
+    /// From the space down, without the page itself.
+    pub path: Vec<PathStep>,
+    /// Where a browser opens the page.
+    pub url: String,
     /// What the `markdown` said and a page cannot hold. Only there if the page was made with some.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -66,7 +70,11 @@ pub struct CreatedPage {
 
 impl CreatedPage {
     #[must_use]
-    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>) -> Self {
+    pub fn new(
+        page: Page,
+        (path, url): (Vec<PathStep>, String),
+        lost: Option<Vec<MarkdownLoss>>,
+    ) -> Self {
         let Page {
             node,
             state,
@@ -78,6 +86,8 @@ impl CreatedPage {
             state,
             created_by,
             created_at,
+            path,
+            url,
             lost,
         }
     }

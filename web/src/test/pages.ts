@@ -1,5 +1,13 @@
 import { parseText, timestamp } from "@/api/boundary";
-import type { PageNode, Position, Space, TreePage } from "@/api/types";
+import type {
+  CreatedPage,
+  MarkdownBody,
+  Page,
+  PageNode,
+  Position,
+  Space,
+  TreePage,
+} from "@/api/types";
 
 import { testId, testTime } from "./ids";
 
@@ -31,6 +39,35 @@ export function aNode(n: number, changes: Partial<PageNode> = {}): PageNode {
     edited_by: null,
     is_public: false,
     ...changes,
+  };
+}
+
+const whereIs = ({ id }: PageNode): Pick<CreatedPage, "path" | "url"> => ({
+  path: [{ step: "space", name: "Space 1" }],
+  url: `https://notes.example.org/w/family/p/${id.replaceAll("-", "")}`,
+});
+
+/** What the server answers to whoever has just made this page: that, and where it is. */
+export const asMade = (page: Page): CreatedPage => ({ ...page, ...whereIs(page.node) });
+
+/** A page without text as it is read. */
+export function aMarkdownBody(node: PageNode): MarkdownBody {
+  const version = parseText("MarkdownVersion", "1".repeat(64));
+  if (version === null) throw new Error("no version of a page");
+  const { id, title, icon, updated_at } = node;
+  return {
+    ...whereIs(node),
+    id,
+    title,
+    icon,
+    tags: [],
+    edited_at: updated_at,
+    subpages: { count: 0, pages: [] },
+    version,
+    markdown: "",
+    part: 1,
+    parts: 1,
+    loses: [],
   };
 }
 

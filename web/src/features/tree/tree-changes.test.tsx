@@ -6,7 +6,7 @@ import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { settle } from "@/test/rest";
 
-import { aChild, aNode } from "./testing";
+import { aChild, aNode, asMade } from "./testing";
 import { addressOf, aPage, engineering, mine, openTree, P, row, rowNames } from "./view-testing";
 
 const page = (n: number) => testId("PageId", n);
@@ -250,7 +250,7 @@ describe("changing pages from the tree", () => {
     const made = aNode(9, { title: "", ...inPrivate });
     const { user, api, router } = await openTree({
       pages: family,
-      more: { [`POST ${P}`]: () => aPage(made) },
+      more: { [`POST ${P}`]: () => asMade(aPage(made)) },
     });
     await user.click(screen.getByRole("button", { name: "New page" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(made)));
@@ -289,7 +289,7 @@ describe("changing pages from the tree", () => {
     const made = aChild(9, 4, { title: "" });
     const { user, api } = await openTree({
       pages: family,
-      more: { [`POST ${P}`]: () => aPage(made) },
+      more: { [`POST ${P}`]: () => asMade(aPage(made)) },
     });
     await user.hover(row("Notes"));
     await user.click(within(row("Notes")).getByRole("button", { name: "New page in Notes" }));

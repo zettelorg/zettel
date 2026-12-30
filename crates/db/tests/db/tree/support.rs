@@ -73,7 +73,8 @@ impl Stage {
         order: PageOrder,
         title: &str,
     ) -> Result<Page, DbError> {
-        self.db.create_page(who, &new(parent, order, title)?).await
+        let new = new(parent, order, title)?;
+        Ok(self.db.create_page(who, &new).await?.page)
     }
 
     /// The titles of all pages in `place`, in order, whether or not they are in the trash.

@@ -16,6 +16,13 @@ pub(super) const BODY_CHANGED: Refusal = Refusal::new(
     "the page is not the version that was read any more: read it again",
 );
 
+/// For somebody who would replace what they have not read.
+pub(super) const NOT_ALL_READ: Refusal = Refusal::new(
+    ApiErrorCode::BodyChanged,
+    "whoever has this version was given only a part of the page, or added to it unread, so it does not do for \
+     `replace`: change pieces of the text with `exchange`, or read the whole page first",
+);
+
 pub(super) const TOO_LARGE: Refusal = Refusal::new(
     ApiErrorCode::PayloadTooLarge,
     "the page would get too large",

@@ -23,7 +23,7 @@ async fn make(db: &Db, who: &Scope, stage: &Stage, title: &str) -> Result<PageId
         icon: None,
         markdown: None,
     };
-    Ok(db.create_page(who, &new).await?.node.id)
+    Ok(db.create_page(who, &new).await?.page.node.id)
 }
 
 /// Without waiting for the index in between, as a program does that looks for what it has just made.

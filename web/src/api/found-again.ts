@@ -4,6 +4,7 @@ import type {
   ApiRoutes,
   Comment,
   CommentId,
+  CreatedPage,
   LinkPreview,
   LinkPreviewId,
   LinkPreviewList,
@@ -30,6 +31,22 @@ export type Ask = <Route extends RouteKey>(
 interface OnPage {
   workspace_id: WorkspaceId;
   page_id: PageId;
+}
+
+/**
+ * A page that was made, with where it is now: that is said with its text, of which the first part is
+ * enough. What the text lost on its way is not known any more.
+ */
+export async function madePage(ask: Ask, onPage: OnPage): Promise<CreatedPage> {
+  const path = { workspace_id: onPage.workspace_id, page_id: onPage.page_id };
+  const [page, read] = await Promise.all([
+    ask("GET /api/workspaces/{workspace_id}/pages/{page_id}", { path }),
+    ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown", {
+      path,
+      query: { part: 1 },
+    }),
+  ]);
+  return { ...page, path: read.path, url: read.url };
 }
 
 /** The public links of a page, which are few enough to come at once. */
