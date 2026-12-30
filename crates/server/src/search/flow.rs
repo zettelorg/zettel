@@ -246,11 +246,6 @@ async fn show(
         page_id: last.row.page,
     };
     let next = has_more.then(|| SearchCursor::from(next));
-    // Who is told of nobody is not told where the server is either: a path leads to the page as well.
-    let here = scope
-        .names_people()
-        .then(|| state.config().public_url.link(""));
-    let url = here.unwrap_or_default();
     let wanted = Arc::clone(wanted);
     let cpu = &state.search().shared.cpu;
     let mut cut = cpu
@@ -264,7 +259,7 @@ async fn show(
     pages = cut_pages;
     let read_as = hits::read_as(&pages, &wanted.text);
     let hits = pages.into_iter().zip(snippets);
-    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text, &url));
+    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text));
     Ok(Some((hits.collect(), read_as, next)))
 }
 

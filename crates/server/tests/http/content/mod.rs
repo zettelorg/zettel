@@ -8,6 +8,7 @@ mod copies;
 mod editors;
 mod history;
 mod markdown;
+mod parts;
 mod reading;
 mod recovery;
 mod support;

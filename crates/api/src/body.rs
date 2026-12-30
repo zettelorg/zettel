@@ -5,7 +5,11 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, TextExchange, Timestamp};
+use crate::blocks::small_number;
+use crate::{
+    Block, BodyPoint, Icon, LiveOrTrashed, MarkdownLoss, PageId, PageNode, PageTitle, PathStep,
+    SubpageCount, TagName, TextExchange, Timestamp,
+};
 
 /// Reads a value that may be left out, for a type that has a default. Many programs send whatever they leave out as
 /// `null`, so that says the same as nothing. An `Option` reads it so by itself.
@@ -92,9 +96,9 @@ pub struct WrittenBody {
 }
 
 crate::newtypes::wire_bytes! {
-    /// Which Markdown of a page somebody has read: the version of the page, and which titles of pages
-    /// and names of people stood in it. Those belong to the text too: written back after such a title has
-    /// changed, the old one would be taken for words of the author.
+    /// Which Markdown of a page somebody has read: the version of the page, which titles of pages
+    /// and names of people stood in it, and whether that was all of it. The names belong to the text too: written
+    /// back after such a title has changed, the old one would be taken for words of the author.
     MarkdownVersion {
         bytes: 32,
         digits: 64,
@@ -104,20 +108,43 @@ crate::newtypes::wire_bytes! {
 }
 
 impl MarkdownVersion {
-    /// `names` is the fingerprint of the names in the text.
+    /// In the last byte: whoever has this version was given the whole text.
+    const WHOLE: u8 = 1;
+
+    /// For somebody who was given the whole text. `names` is the fingerprint of the names in it.
     #[must_use]
     pub fn new(body: PageVersion, names: [u8; 8]) -> Self {
-        let mut bytes = [0; Self::BYTES];
-        bytes[..PageVersion::BYTES].copy_from_slice(body.as_bytes());
-        bytes[PageVersion::BYTES..].copy_from_slice(&names);
+        let Self(mut bytes) = Self::part(body, names);
+        bytes[Self::BYTES - 1] |= Self::WHOLE;
         Self(bytes)
     }
 
-    /// For somebody who does not know all that is on the page. Pieces of it can be exchanged, since whoever
-    /// names a piece has read it, but no names are those of this version, so it is never replaced as a whole.
+    /// For somebody who was given a part of the text. All parts of one text have the same version, and those of
+    /// another one, also if only a name in it is another, have another. Pieces of the text can be exchanged with it,
+    /// since whoever names a piece has read it, and the page is never replaced as a whole.
+    #[must_use]
+    pub fn part(body: PageVersion, names: [u8; 8]) -> Self {
+        let mut bytes = [0; Self::BYTES];
+        bytes[..PageVersion::BYTES].copy_from_slice(body.as_bytes());
+        bytes[PageVersion::BYTES..].copy_from_slice(&names);
+        bytes[Self::BYTES - 1] &= !Self::WHOLE;
+        Self(bytes)
+    }
+
+    /// The same for somebody who was given nothing of it, and may not know what else is on the page.
     #[must_use]
     pub fn unread(body: PageVersion) -> Self {
-        Self::new(body, [0; 8])
+        Self::part(body, [0; 8])
+    }
+
+    /// Whether both are of the same text, with the same names in it, however much of it was read.
+    #[must_use]
+    pub fn is_of_the_text_of(self, other: Self) -> bool {
+        let without_the_bit = |Self(mut bytes): Self| {
+            bytes[Self::BYTES - 1] &= !Self::WHOLE;
+            bytes
+        };
+        without_the_bit(self) == without_the_bit(other)
     }
 
     /// The version of the page.
@@ -127,21 +154,76 @@ impl MarkdownVersion {
         body.into()
     }
 
-    /// The fingerprint of the names.
+    /// Whether it is of the whole text.
     #[must_use]
-    pub fn names(self) -> [u8; 8] {
-        let [.., a, b, c, d, e, f, g, h] = self.0;
-        [a, b, c, d, e, f, g, h]
+    pub fn is_whole(self) -> bool {
+        self.0[Self::BYTES - 1] & Self::WHOLE == Self::WHOLE
+    }
+
+    /// Whether whoever has it was given the whole text with just these names in it.
+    #[must_use]
+    pub fn knows(self, names: [u8; 8]) -> bool {
+        self == Self::new(self.body(), names)
     }
 }
 
-/// The content of a page as Markdown.
+small_number! {
+    /// Which part of a long text it is, or how many parts there are.
+    PartNumber(u16, "u16"), "the number of a part", 1..=9999
+}
+
+/// A page directly below another one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct Subpage {
+    pub id: PageId,
+    pub title: PageTitle,
+}
+
+/// The pages directly below one, as far as its reader can open them. For a database those are its rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct Subpages {
+    /// How many there are. 1000 stands for that many or more.
+    pub count: SubpageCount,
+    /// The first 50 of them, in the order that people see. The tree (`get_page_tree`) has the others.
+    pub pages: Vec<Subpage>,
+}
+
+impl Subpages {
+    /// How many are named.
+    pub const MAX_SHOWN: u16 = 50;
+}
+
+/// A page with its content as Markdown, and what it takes to go on from there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct MarkdownBody {
+    pub id: PageId,
+    pub title: PageTitle,
+    pub icon: Option<Icon>,
+    /// One in the trash can be read, and has to be restored before it can be changed.
+    pub state: LiveOrTrashed,
+    /// From the space down, without the page itself.
+    pub path: Vec<PathStep>,
+    /// Where a browser opens the page.
+    pub url: String,
+    /// What its tags are called.
+    pub tags: Vec<TagName>,
+    pub edited_at: Timestamp,
+    pub subpages: Subpages,
+    /// Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among
+    /// several does for `exchange` and not for `replace`.
     pub version: MarkdownVersion,
     pub markdown: String,
-    /// What this page has and Markdown cannot say. It stays on every block that is not changed.
+    /// Which part of the text `markdown` is.
+    pub part: PartNumber,
+    /// How many parts the text has. 1 if `markdown` is all of it, as for whoever asked for no part.
+    pub parts: PartNumber,
+    /// What this page has and Markdown cannot say, in all of its parts. It stays on every block that is not changed.
     pub loses: Vec<MarkdownLoss>,
+}
+
+impl MarkdownBody {
+    /// The most characters of one part: about as much as a client puts before its model at once.
+    pub const PART_CHARS: usize = 40_000;
 }
 
 /// What to do with the content of a page, in Markdown.
@@ -253,7 +335,8 @@ mod tests {
         let page = PageId(Uuid::from_u128(9));
         let point = BodyPoint::new(1, 42, Uuid::from_u128(7));
         assert_eq!(version().body().on(page), point);
-        assert_eq!(version().names(), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(version().knows([1, 2, 3, 4, 5, 6, 7, 8]));
+        assert!(!version().knows([2, 2, 3, 4, 5, 6, 7, 8]));
         let text = String::from(version());
         assert_eq!(text.len(), 64);
         assert!(text.starts_with(&String::from(version().body())), "{text}");
@@ -261,6 +344,29 @@ mod tests {
         for bad in [&text[..48], &text.to_uppercase(), &format!("{text}00")] {
             assert!(MarkdownVersion::try_from(bad.to_owned()).is_err(), "{bad}");
         }
+    }
+
+    /// Whatever the last bit of the names is.
+    #[test]
+    fn a_version_says_whether_all_of_the_text_was_read() {
+        let body = version().body();
+        for last in 0..=u8::MAX {
+            let names = [1, 2, 3, 4, 5, 6, 7, last];
+            let (whole, part) = (
+                MarkdownVersion::new(body, names),
+                MarkdownVersion::part(body, names),
+            );
+            assert!(whole.is_whole() && whole.knows(names), "{last}");
+            assert!(!part.is_whole() && !part.knows(names), "{last}");
+            assert_eq!((whole.body(), part.body()), (body, body));
+            assert!(whole.is_of_the_text_of(part) && part.is_of_the_text_of(whole));
+            // Another name is another version for whoever reads the parts as well.
+            let other = MarkdownVersion::part(body, [9, 2, 3, 4, 5, 6, 7, last]);
+            assert_ne!(part, other);
+            assert!(!whole.is_of_the_text_of(other) && !other.is_of_the_text_of(part));
+        }
+        let unread = MarkdownVersion::unread(body);
+        assert!(!unread.is_whole() && !unread.knows([0; 8]));
     }
 
     #[test]

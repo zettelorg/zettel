@@ -3,7 +3,7 @@ import { expect } from "vitest";
 
 import type { PageNode, RecentPage } from "@/api/types";
 import { daysFromNow, testId } from "@/test/ids";
-import { aChild, aDetached, aNode } from "@/test/pages";
+import { aChild, aDetached, aNode, whereIs } from "@/test/pages";
 import { openApp, W, type Opening } from "@/test/workspace";
 
 /** What the tests of the switcher on screen share: a few pages, and the switcher opened. */
@@ -50,5 +50,6 @@ export function pageOf(node: PageNode) {
     state: { state: "live" } as const,
     created_by: null,
     created_at: node.updated_at,
+    ...whereIs(node),
   };
 }

@@ -9,6 +9,7 @@ use zettel_api::{
 };
 
 use super::locate::placement;
+use super::way::{Way, WayRow, way};
 use super::{PageAccess, PageIds, part};
 use crate::access::{account, as_reader, named, readable_cte, readable_level};
 use crate::codec::decode;
@@ -185,9 +186,11 @@ struct FullRow {
     trashed_at: Option<OffsetDateTime>,
     trashed_by: Option<Uuid>,
     trasher_name: Option<String>,
+    #[sqlx(flatten)]
+    way: WayRow,
 }
 
-/// `page` as somebody sees it now, live or in the trash.
+/// `page` as somebody sees it now, live or in the trash, and where it is, all in one statement.
 pub(super) async fn read_page(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
@@ -199,11 +202,13 @@ pub(super) async fn read_page(
             account!("p.created_by"),
             " AS created_by, creator.display_name AS creator_name, p.trashed_at, ",
             account!("p.trashed_by"),
-            " AS trashed_by, trasher.display_name AS trasher_name"
+            " AS trashed_by, trasher.display_name AS trasher_name, ",
+            way!(columns)
         ),
         concat!(
             named!("creator", "p.created_by"),
-            named!("trasher", "p.trashed_by")
+            named!("trasher", "p.trashed_by"),
+            way!(joins)
         ),
         "id = $5"
     );
@@ -216,11 +221,14 @@ pub(super) async fn read_page(
             by: person(row.trashed_by, row.trasher_name)?,
         },
     };
+    let Way { path, url } = row.way.leads_to(page, scope)?;
     Ok(Page {
         node: row.node.seen_by(scope)?,
         state,
         created_by: person(row.created_by, row.creator_name)?,
         created_at: row.created_at.into(),
+        path,
+        url,
     })
 }
 

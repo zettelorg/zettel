@@ -222,7 +222,11 @@ async fn a_title_that_has_changed_does_not_become_somebodys_words() -> Result<()
         .await?;
     let version = version_of(&written)?;
     let answer = stage.write(page, replace("All of it", version)).await?;
-    refused(&answer, ApiErrorCode::BodyChanged, "read it again")?;
+    refused(
+        &answer,
+        ApiErrorCode::BodyChanged,
+        "does not stand for all of the text",
+    )?;
     // The old name is not there to be found.
     let again = stage.markdown(page).await?;
     let answer = stage.write(page, exchange("Budget", "x", &again)).await?;

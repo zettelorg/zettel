@@ -146,7 +146,8 @@ async fn both_eras_get_the_same_tools_and_answers() {
 }
 
 /// A client may compare two answers, or keep them, and a model reads them as they are. So every byte is what it
-/// would be if `rmcp` had written the answer itself, with the fields of every object by their names.
+/// would be if `rmcp` had written the answer itself, with the fields of every object by their names. Only the longest field
+/// of the answer itself comes last: see `Reply::written`.
 #[tokio::test]
 async fn an_answer_is_written_as_it_always_was() {
     let list =

@@ -3,10 +3,9 @@
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use zettel_api::{
-    Edge, PageId, PathStep, SearchCertainty, SearchHit, SearchSnippet, TextPart, Timestamp,
-};
+use zettel_api::{Edge, PageId, SearchCertainty, SearchHit, SearchSnippet, TextPart, Timestamp};
 
+use crate::page::{MORE, path_in_words};
 use crate::reply::Reply;
 
 /// The tool whose answer this is.
@@ -17,10 +16,7 @@ const HITS: &str = "hits";
 
 /// Said beside what the route says about itself.
 pub(crate) const ABOUT: &str =
-    "The answer says of each page what it takes to choose one. `get_page` has the rest.";
-
-/// What stands for something that is left out, or that the caller cannot open.
-const MORE: &str = "…";
+    "The answer says of each page what it takes to choose one. `read_page` has the rest.";
 
 #[derive(Debug, Serialize)]
 struct ShortHit {
@@ -42,16 +38,11 @@ struct ShortHit {
 
 impl From<SearchHit> for ShortHit {
     fn from(hit: SearchHit) -> Self {
-        let path = hit.path.into_iter().map(|step| match step {
-            PathStep::Space { name } => name.into(),
-            PathStep::Page { title } => title.into(),
-            PathStep::Hidden => MORE.to_owned(),
-        });
         Self {
             id: hit.page.id,
             title: hit.page.title.into(),
             found_as: hit.name.as_deref().map(plain),
-            path: path.collect(),
+            path: path_in_words(hit.path),
             snippet: hit.snippet.as_ref().map(piece),
             edited_at: hit.page.updated_at,
             certainty: match hit.certainty {

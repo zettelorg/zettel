@@ -36,6 +36,17 @@ macro_rules! seen_tags {
 }
 pub(crate) use seen_tags;
 
+/// What makes a value `v` of a page a tag, after a `FROM` with `property_values v`: joins that give the tag as `o`. By
+/// name they come in the order of `lower(o.name), o.id`.
+macro_rules! with_tag {
+    () => {
+        " JOIN property_options o
+            ON o.workspace_id = $1 AND o.property_id = v.property_id AND o.id = v.option_id
+          JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags' "
+    };
+}
+pub(crate) use with_tag;
+
 #[derive(FromRow)]
 pub(super) struct TagRow {
     id: Uuid,
@@ -142,11 +153,9 @@ impl Db {
         let sql = concat!(
             readable_cte!(),
             "SELECT o.id, o.name, o.color FROM pages p
-               JOIN property_values v ON v.workspace_id = $1 AND v.page_id = p.id
-               JOIN property_options o
-                 ON o.workspace_id = $1 AND o.property_id = v.property_id AND o.id = v.option_id
-               JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags'
-              WHERE p.workspace_id = $1 AND p.id = $5
+               JOIN property_values v ON v.workspace_id = $1 AND v.page_id = p.id",
+            with_tag!(),
+            "WHERE p.workspace_id = $1 AND p.id = $5
                 AND p.access_list_id IN (SELECT id FROM readable)
               ORDER BY lower(o.name), o.id"
         );
