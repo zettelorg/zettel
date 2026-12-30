@@ -12,7 +12,7 @@ use axum::response::{IntoResponse as _, Response};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use zettel_api::{TokenScope, WorkspaceId};
+use zettel_api::{TokenActivityId, TokenScope, WorkspaceId};
 use zettel_ops::Catalog;
 
 use crate::api::Api;
@@ -91,8 +91,8 @@ pub(crate) struct Got {
     pub(crate) route: String,
     pub(crate) headers: HeaderMap,
     pub(crate) address: Option<SocketAddr>,
-    /// The tool that made it.
-    pub(crate) by: Option<String>,
+    /// The tool that made it, and its line in the list of what programs changed.
+    pub(crate) by: Option<(String, TokenActivityId)>,
     /// `null` for none.
     pub(crate) body: Value,
 }
@@ -146,7 +146,7 @@ impl FakeApi {
             by: parts
                 .extensions
                 .get::<ToolCall>()
-                .map(|by| by.tool().to_owned()),
+                .map(|by| (by.tool().to_owned(), by.line())),
             body: serde_json::from_slice(&body).unwrap_or_default(),
         });
         let first = self.first.lock().unwrap().pop_front();

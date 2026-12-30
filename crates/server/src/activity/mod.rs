@@ -61,8 +61,10 @@ pub(crate) async fn begin(
     } else {
         let subject = subject(parts, state).await;
         let name = name_of(operation, parts);
+        let call = parts.extensions.get::<ToolCall>();
+        let line = call.map_or_else(TokenActivityId::generate, ToolCall::line);
         let db = state.db();
-        db.begin_activity(scope, name, subject).await?
+        db.begin_activity(scope, line, name, subject).await?
     };
     if let Some(Noted(noted)) = parts.extensions.get() {
         // Nobody else fills it. If somebody did, theirs would be the same.
@@ -130,7 +132,8 @@ pub(crate) async fn follow(
         state.read_counts().add(scope, operation);
     }
     match (scope.activity(), outcome) {
-        // The same request a second time, which changed nothing. The first one has its line.
+        // The same request a second time, which changed nothing. The one that made the change has its line, and that is
+        // this one if both are tries of one call.
         (Some(line), Some(Err(ApiErrorCode::AlreadyDone))) => state.db().forget_activity(line),
         (Some(line), Some(outcome)) => state.db().end_activity(line, outcome),
         (Some(_), None) | (None, _) => {}

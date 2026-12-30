@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, TokenScope};
+use zettel_api::{ApiErrorCode, NewTag, TokenActivityId, TokenScope};
 use zettel_db::NewReads;
 use zettel_test_support::{Seen, until_seen};
 
@@ -11,25 +11,88 @@ use crate::support::{refused_as, scope, token_scope, world};
 const LINES: &str = "SELECT via || ' ' || operation || ' ' || coalesce(outcome, 'open')
                        FROM token_activity ORDER BY id";
 
+/// The line of something that nobody has tried before.
+fn new_line() -> TokenActivityId {
+    TokenActivityId::generate()
+}
+
 #[tokio::test]
 async fn a_token_that_has_ended_begins_nothing() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let a = &world.a;
     let program = token_scope(&test_db, &db, a, &a.member, TokenScope::Write).await?;
     let begun = db
-        .begin_activity(program.clone(), "create_page", None)
+        .begin_activity(program.clone(), new_line(), "create_page", None)
         .await?;
     assert!(begun.activity().is_some());
     test_db.run("DELETE FROM api_tokens", &[]).await?;
-    let late = db.begin_activity(program, "trash_page", None).await;
+    let late = db
+        .begin_activity(program, new_line(), "trash_page", None)
+        .await;
     assert_eq!(refused_as(late), Some(ApiErrorCode::Unauthenticated));
 
     let person = scope(&db, &a.member, a.id).await?;
-    let person = db.begin_activity(person, "create_page", None).await?;
+    let person = db
+        .begin_activity(person, new_line(), "create_page", None)
+        .await?;
     assert!(person.activity().is_none(), "nobody's program");
     // The line about what it began is still there, though the token is not.
     let lines = test_db.texts(LINES, &[]).await?;
     assert_eq!(lines, [Some("rest create_page open".to_owned())]);
+    test_db.close().await
+}
+
+/// What is written after the answers comes in no order. So it must not matter that a try which failed is noted after the
+/// one that made the change, or that the last one hears that it was made before.
+#[tokio::test]
+async fn the_tries_of_one_call_are_one_line_which_says_that_it_was_made() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = &world.a;
+    let program = token_scope(&test_db, &db, a, &a.member, TokenScope::Write).await?;
+    let try_it = async |line, operation: &'static str| {
+        let begun = db.begin_activity(program.clone(), line, operation, None);
+        let begun = begun.await?;
+        let line = begun.activity().context("no line")?;
+        anyhow::Ok((begun, line))
+    };
+    let lines = async |handle: zettel_db::Db| {
+        // It has written all that it writes after an answer when it is closed.
+        handle.close().await;
+        test_db.texts(LINES, &[]).await
+    };
+    let another = async || zettel_db::connect_to_change(&test_db.url()).await;
+
+    let tag = new_line();
+    let (_, first) = try_it(tag, "create_tag").await?;
+    let (second, same) = try_it(tag, "create_tag").await?;
+    assert_eq!(first, same);
+    let after = another().await?;
+    after.end_activity(first, Err(ApiErrorCode::Unavailable));
+    let unavailable = "rest create_tag unavailable".to_owned();
+    assert_eq!(lines(after).await?, [Some(unavailable)]);
+    let name = "Soup".to_owned().try_into()?;
+    let soup = NewTag { name, color: None };
+    db.create_tag(&second, &soup).await?;
+    let done = Some("rest create_tag done".to_owned());
+    let after = another().await?;
+    after.end_activity(first, Err(ApiErrorCode::Unavailable));
+    after.forget_activity(same);
+    assert_eq!(lines(after).await?, [done.clone()]);
+
+    // Another call, which hears that this one has made it, was nothing.
+    let (_, other) = try_it(new_line(), "create_tag").await?;
+    let after = another().await?;
+    after.end_activity(other, Err(ApiErrorCode::Unavailable));
+    after.close().await;
+    let after = another().await?;
+    after.forget_activity(other);
+    assert_eq!(lines(after).await?, [done]);
+
+    // Nobody goes on with the line of a token that has ended.
+    test_db.run("DELETE FROM api_tokens", &[]).await?;
+    let late = db.begin_activity(program.clone(), tag, "create_tag", None);
+    let late = refused_as(late.await);
+    assert_eq!(late, Some(ApiErrorCode::Unauthenticated));
     test_db.close().await
 }
 
@@ -97,7 +160,7 @@ async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
         .await?;
     db.count_refusal(&program, "change_page", Some(soup), forbidden);
     let begun = db
-        .begin_activity(program.clone(), "change_page", Some(soup))
+        .begin_activity(program.clone(), new_line(), "change_page", Some(soup))
         .await?;
     db.end_activity(begun.activity().context("no line")?, Err(forbidden));
     counted(5, 9).await?;

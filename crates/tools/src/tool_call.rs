@@ -3,11 +3,14 @@
 
 use std::sync::Arc;
 
+use zettel_api::TokenActivityId;
+
 /// Goes along with every request of a tool, in its extensions.
 #[derive(Debug, Clone)]
 pub struct ToolCall {
     tool: Arc<str>,
     standing: Standing,
+    line: TokenActivityId,
 }
 
 /// What can become of a call, as far as that is known before its route is asked.
@@ -25,6 +28,7 @@ impl ToolCall {
         Self {
             tool: tool.into(),
             standing,
+            line: TokenActivityId::generate(),
         }
     }
 
@@ -35,6 +39,13 @@ impl ToolCall {
     #[must_use]
     pub fn is_in_vain(&self) -> bool {
         self.standing == Standing::InVain
+    }
+
+    /// The line about this call in the list of what programs changed. A call is one thing that its program did, however
+    /// often the request for it has to be sent.
+    #[must_use]
+    pub fn line(&self) -> TokenActivityId {
+        self.line
     }
 
     /// The tool that was called. Two of them can be the same route.

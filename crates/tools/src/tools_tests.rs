@@ -90,7 +90,8 @@ async fn a_change_takes_one_call() {
         assert_eq!(done.unwrap(), json!({ "done": true }));
         let got = fake.got();
         assert_eq!(got.len(), 1, "{name}: {got:?}");
-        assert_eq!(got[0].by.as_deref(), Some(name));
+        let tool = got[0].by.as_ref().map(|(tool, _)| tool.as_str());
+        assert_eq!(tool, Some(name));
     }
 }
 

@@ -54,12 +54,15 @@ async fn a_change_is_sent_again_until_it_is_settled() {
         assert_eq!(told.unwrap(), done);
         assert_eq!(got.len(), tries);
         assert_eq!(keys(&got).len(), 1, "{got:?}");
-        assert!(got.iter().all(|it| it.route == got[0].route));
+        // One line in the list of what programs changed is for all of them.
+        let is_same = |it: &Got| it.route == got[0].route && it.by == got[0].by;
+        assert!(got.iter().all(is_same), "{got:?}");
     }
     // Two calls are two changes.
     let mut both = change(vec![]).await.1;
     both.extend(change(vec![]).await.1);
     assert_eq!(keys(&both).len(), 2);
+    assert_ne!(both[0].by, both[1].by);
 }
 
 /// What the first request was answered is gone, and the change is there.

@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{
     ApiErrorCode, ApiTokenSecret, DuplicatedPage, GroupEffect, GroupRule, InviteRole, PageId,
-    SubpageCopy, TokenScope, UserId, WorkspaceId, WorkspaceSlug,
+    SubpageCopy, TokenActivityId, TokenScope, UserId, WorkspaceId, WorkspaceSlug,
 };
 use zettel_db::sso::GroupRules;
 use zettel_db::tree::CopiedText;
@@ -165,7 +165,7 @@ pub(crate) async fn begun(
 ) -> Result<Scope> {
     let program = token_scope(test_db, db, fixture, actor, TokenScope::Write).await?;
     test_db.run("DELETE FROM token_activity", &[]).await?;
-    let program = db.begin_activity(program, operation, None);
+    let program = db.begin_activity(program, TokenActivityId::generate(), operation, None);
     Ok(program.await?)
 }
 

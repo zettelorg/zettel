@@ -43,8 +43,14 @@ pub(crate) async fn mark_done(
 }
 
 /// What is new comes before what the request named: the line about a copy is about the copy.
-const STORE_OUTCOME: &str = "UPDATE token_activity
+const STORE_DONE: &str = "UPDATE token_activity
     SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
+
+/// Not where it says `$4` already, which is [`DONE`]. That a change was made is stored with it, and stays whatever the
+/// answer was, or whatever became of another try of the same call: they share a line, and what is written after an answer
+/// comes in no order.
+const STORE_OUTCOME: &str = "UPDATE token_activity
+    SET outcome = $3 WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4";
 
 /// One line for all refusals of a token, a way in, an operation and a reason within an hour. It names what
 /// they were about only as long as that was always the same thing.
@@ -159,6 +165,9 @@ impl Db {
     /// Writes down that a program is about to do `operation` to `subject`, and gives back its scope with
     /// that line. Somebody at a browser gets none.
     ///
+    /// `line` is new for each thing that a program does, and the same one for each try of it: the second try goes on
+    /// with the line of the first.
+    ///
     /// # Errors
     ///
     /// `unauthenticated` if the token has ended meanwhile. Otherwise fails if the line cannot be written.
@@ -166,6 +175,7 @@ impl Db {
     pub async fn begin_activity(
         &self,
         scope: Scope,
+        line: TokenActivityId,
         operation: &str,
         subject: Option<Uuid>,
     ) -> Result<Scope, DbError> {
@@ -174,13 +184,17 @@ impl Db {
         };
         let line = ActivityLine {
             workspace: scope.workspace_id(),
-            id: TokenActivityId::generate(),
+            id: line,
         };
-        let written = sqlx::query(
-            "INSERT INTO token_activity
-                (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id)
-             SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6 FROM api_tokens t
-              WHERE t.workspace_id = $1 AND t.id = $2",
+        let is_theirs: bool = sqlx::query_scalar(
+            "WITH token AS (
+               SELECT workspace_id, id, user_id, name FROM api_tokens WHERE workspace_id = $1 AND id = $2
+             ), line AS (
+               INSERT INTO token_activity
+                   (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id)
+               SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6 FROM token t
+               ON CONFLICT (workspace_id, id) DO NOTHING
+             ) SELECT EXISTS (SELECT 1 FROM token)",
         )
         .bind(line.workspace.0)
         .bind(token.0)
@@ -188,16 +202,16 @@ impl Db {
         .bind(via)
         .bind(operation)
         .bind(subject)
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await?;
-        if written.rows_affected() == 0 {
+        if !is_theirs {
             return Err(Refusal::SIGN_IN_FIRST.into());
         }
         Ok(scope.with_activity(line))
     }
 
     /// Writes down what became of it, and returns at once. If it cannot be written, the line stays open. A
-    /// change that was made has said so itself: see `note_done`.
+    /// change that was made has said so itself, and that stays: see `note_done`.
     pub fn end_activity(&self, line: ActivityLine, outcome: Result<(), ApiErrorCode>) {
         let word = match outcome {
             Ok(()) => DONE,
@@ -242,15 +256,20 @@ impl Db {
         });
     }
 
-    /// Takes a line back, for a change that was made before and has its line, and returns at once.
+    /// Takes a line back, for a change that was made before, and returns at once. If this is the line of that change,
+    /// which says so, it stays.
     pub fn forget_activity(&self, line: ActivityLine) {
         let pool = self.pool.clone();
         self.write_later(async move {
-            sqlx::query("DELETE FROM token_activity WHERE workspace_id = $1 AND id = $2")
-                .bind(line.workspace.0)
-                .bind(line.id.0)
-                .execute(&pool)
-                .await?;
+            sqlx::query(
+                "DELETE FROM token_activity
+                  WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $3",
+            )
+            .bind(line.workspace.0)
+            .bind(line.id.0)
+            .bind(DONE)
+            .execute(&pool)
+            .await?;
             Ok(())
         });
     }
@@ -375,7 +394,7 @@ async fn store_outcome(
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(word)
-        .bind(None::<Uuid>)
+        .bind(DONE)
         .execute(&pool)
         .await?;
     Ok(())
@@ -387,7 +406,7 @@ pub(crate) async fn note_done(tx: &mut WorkspaceTx, made: Option<Uuid>) -> Resul
     let Some(line) = tx.scope().activity() else {
         return Ok(());
     };
-    sqlx::query(STORE_OUTCOME)
+    sqlx::query(STORE_DONE)
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(DONE)
