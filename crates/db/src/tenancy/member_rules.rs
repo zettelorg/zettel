@@ -49,9 +49,7 @@ pub(super) fn role_change(
     if from != Owner && to != Owner {
         return Ok(Permit::Ordinary);
     }
-    if authority != Authority::Session {
-        return Err(Refusal::TOKEN_TOO_WEAK);
-    }
+    authority.is_a_person()?;
     let appoints = from != Owner;
     match (actor == Owner, others) {
         (true, OtherOwners::None) if to != Owner => Err(LAST_OWNER),
@@ -96,7 +94,7 @@ mod tests {
             Ok(Permit::Ordinary) => 'y',
             Ok(Permit::Recovery) => 'R',
             Err(LAST_OWNER) => 'L',
-            Err(Refusal::TOKEN_TOO_WEAK) => 't',
+            Err(Refusal::TAKES_A_PERSON) => 't',
             Err(_) => '-',
         };
         let line = |actor: WorkspaceRole, from: WorkspaceRole| {

@@ -85,10 +85,7 @@ impl WordsBy {
             Self::Places => "start",
             Self::Quote => "quote",
         };
-        AppError::BadRequest {
-            message: message.into(),
-            field: Some(field.to_owned()),
-        }
+        AppError::bad_request(field, message)
     }
 }
 
@@ -163,10 +160,7 @@ pub(super) fn cannot_write() -> AppError {
 
 /// A block that can only be read. Which one it is, the message says.
 pub(super) fn unwritable(error: &WriteError) -> AppError {
-    AppError::BadRequest {
-        message: error.to_string(),
-        field: Some("blocks".to_owned()),
-    }
+    AppError::bad_request("blocks", error.to_string())
 }
 
 pub(super) fn refused(why: EditRefused, reached: Reached) -> AppError {
@@ -303,7 +297,7 @@ mod tests {
     /// The part of the request that an error is about.
     fn about(error: &AppError) -> Option<String> {
         if let AppError::BadRequest { field, .. } = error {
-            field.clone()
+            Some(field.clone())
         } else {
             None
         }

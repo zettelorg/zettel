@@ -16,7 +16,8 @@ pub struct ApiErrorBody {
     pub code: ApiErrorCode,
     pub message: String,
     /// The part of the request the error is about, when it is about one: the name of a field, or a
-    /// path such as `account.email`.
+    /// path such as `account.email`. With `bad_request` there is always one: also a name in the path or the query, a
+    /// header, or `body` for all of it.
     pub field: Option<String>,
     /// With `already_done`: what the change made, if it made something and you can still see it. With any other code: what
     /// is there although the request failed, such as a file that is stored and that its page could not show.

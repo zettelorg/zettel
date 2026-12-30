@@ -126,7 +126,7 @@ impl Run<'_> {
         others.retain(|other| Some(other.id) != moving.as_ref().map(LivePage::page_id));
         let order = asked(order, &others, &self.all);
 
-        let by_all = place(&others, order, Refusal::NOT_A_SIBLING);
+        let by_all = place(&others, order, not_there(order.into()));
         let found = match &moving {
             None => position_in(&mut tx, &container, order).await,
             Some(page) => {

@@ -133,6 +133,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # Says which field of a request body was refused.
 serde_path_to_error = "0.1.20"
+# The query of an address, as axum reads it, but with the name that is wrong.
+serde_urlencoded = "0.7.1"
 # How alike two names are, for "did you mean". clap brings the same one.
 strsim = "0.11.1"
 anyhow = "1.0.105"

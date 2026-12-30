@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{Method, header};
 use serde_json::Value;
+use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_doc::media::MediaType;
 use zettel_ops::{
     Answer as Documented, Body, Catalog, Media, Operation, Place, SchemaRef, Shape, Written,
@@ -53,6 +54,15 @@ pub(crate) fn exchange(
         let status = got.status.as_u16();
         let is_known = operation.refusals.contains(&status);
         ensure!(is_known, "the document does not know the refusal {status}");
+        if let Ok(ApiErrorBody {
+            code: ApiErrorCode::BadRequest,
+            message,
+            field,
+            ..
+        }) = got.error()
+        {
+            ensure!(field.is_some(), "nobody is told what to change: {message}");
+        }
         return Ok(());
     }
     request(operation, query, body)?;

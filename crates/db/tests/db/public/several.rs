@@ -223,7 +223,7 @@ async fn no_program_makes_changes_or_ends_a_link_or_gets_its_address() -> Result
     let mut programs = Vec::new();
     for reach in [TokenScope::Full, TokenScope::Admin] {
         let program = token_scope(&stage.test_db, db, a, &a.member, reach).await?;
-        programs.push((program, Refusal::TOKEN_TOO_WEAK));
+        programs.push((program, Refusal::TAKES_A_PERSON));
     }
     let used = AssistantWorld::create(&stage.test_db, a).await?;
     used.agree(&stage.test_db, a, &a.member).await?;

@@ -36,7 +36,7 @@ fn file() -> UploadedFile {
 }
 
 fn gone() -> AppError {
-    AppError::bad_request("it is gone").about("url")
+    AppError::bad_request("url", "it is gone")
 }
 
 /// The places of a test, and the names of the fetches that have begun there.

@@ -109,7 +109,7 @@
       },
       "AccessListId": {
         "description": "An access list.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "AccessSource": {
@@ -761,7 +761,7 @@
       },
       "AiConnectionId": {
         "description": "A connection to a provider of language models.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "AiConnectionInput": {
@@ -1074,7 +1074,7 @@
       },
       "AiConversationId": {
         "description": "A conversation of one person with the assistant.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "AiConversationTitle": {
@@ -2040,7 +2040,7 @@
       },
       "AiTurnId": {
         "description": "One question to the assistant, with its answer.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "AiTurnStanding": {
@@ -2227,7 +2227,7 @@
             "$ref": "#/components/schemas/ApiErrorCode"
           },
           "field": {
-            "description": "The part of the request the error is about, when it is about one: the name of a field, or a\npath such as `account.email`.",
+            "description": "The part of the request the error is about, when it is about one: the name of a field, or a\npath such as `account.email`. With `bad_request` there is always one: also a name in the path or the query, a\nheader, or `body` for all of it.",
             "type": [
               "string",
               "null"
@@ -2392,7 +2392,7 @@
       },
       "ApiTokenId": {
         "description": "An API token (not its secret).",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "ApiTokenSecret": {
@@ -2523,7 +2523,7 @@
       },
       "AppSignInId": {
         "description": "A question whether to let the desktop app in (not its secret).",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "AppSignInPurpose": {
@@ -2755,7 +2755,7 @@
       },
       "AuditEntryId": {
         "description": "One line of an audit log.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "AuditPage": {
@@ -3503,7 +3503,7 @@
       },
       "ChangeKey": {
         "description": "Tells one change from all others of its account: a new random UUID for each, and the same one when the\nsame request is sent again.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "ChangePage": {
@@ -4030,7 +4030,7 @@
       },
       "CommentId": {
         "description": "One comment of a thread. Later ones have greater ids.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "CommentInput": {
@@ -4129,7 +4129,7 @@
       },
       "ConnectionId": {
         "description": "A question before an account is connected (not its secret).",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "ConnectionKind": {
@@ -5028,7 +5028,7 @@
       },
       "FileId": {
         "description": "A file on a page.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "FileKind": {
@@ -5330,7 +5330,7 @@
       },
       "GroupId": {
         "description": "A group of members.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "GroupInput": {
@@ -5608,7 +5608,7 @@
       },
       "ImportId": {
         "description": "An import of pages from another program.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "ImportItem": {
@@ -6617,7 +6617,7 @@
       },
       "InviteId": {
         "description": "An invite (not its secret).",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "InviteLabel": {
@@ -7147,7 +7147,7 @@
       },
       "LinkPreviewId": {
         "description": "The preview of a link on a page.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "LinkPreviewLine": {
@@ -9194,7 +9194,7 @@
       },
       "NotificationId": {
         "description": "Something that one person was told in a workspace. Later ones have greater ids.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "NotificationList": {
@@ -9609,7 +9609,7 @@
       },
       "OptionId": {
         "description": "One of the values that a select can have. A tag is one: an option of the tags of a workspace.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "OptionName": {
@@ -9908,7 +9908,7 @@
       },
       "PageId": {
         "description": "A page.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "PageKind": {
@@ -11171,7 +11171,7 @@
       },
       "PropertyId": {
         "description": "Something that pages can have a value of.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "PropertyKind": {
@@ -12420,7 +12420,7 @@
       },
       "PublicLinkId": {
         "description": "A public link (not its secret).",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "PublicLinkName": {
@@ -14709,7 +14709,7 @@
       },
       "SessionId": {
         "description": "A signed-in browser.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "SessionInfo": {
@@ -15166,7 +15166,7 @@
       },
       "SpaceId": {
         "description": "A space.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "SpaceKind": {
@@ -15459,7 +15459,7 @@
       },
       "SsoRuleId": {
         "description": "A rule about a group of the sign-in provider that was set in the browser.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "SsoRuleOutcome": {
@@ -16170,7 +16170,7 @@
       },
       "TagId": {
         "description": "A tag.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "TagName": {
@@ -16561,7 +16561,7 @@
       },
       "ThreadId": {
         "description": "A comment thread. The words that it is about carry it as a mark.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "ThreadList": {
@@ -16829,7 +16829,7 @@
       },
       "TokenActivityId": {
         "description": "An entry in the list of what programs changed.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "TokenActivityPage": {
@@ -17153,7 +17153,7 @@
       },
       "TreeItemId": {
         "description": "What an item of the tree has as its `id`: that of a page, or of a space if the item is one.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "TreeItemKind": {
@@ -17383,7 +17383,7 @@
       },
       "UserId": {
         "description": "An account.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "ValueEdit": {
@@ -17735,7 +17735,7 @@
       },
       "VersionId": {
         "description": "An older version of a page.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "VersionList": {
@@ -17902,7 +17902,7 @@
       },
       "ViewId": {
         "description": "A view of a database.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "ViewLayout": {
@@ -18069,7 +18069,7 @@
       },
       "ViewVersion": {
         "description": "What a view was when somebody read it: another one after each change of its setup.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "WarningCount": {
@@ -18358,7 +18358,7 @@
       },
       "WorkspaceId": {
         "description": "A workspace.",
-        "format": "uuid",
+        "format": "id",
         "type": "string"
       },
       "WorkspaceName": {

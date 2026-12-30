@@ -7,6 +7,7 @@ use axum::body::Bytes;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
+use zettel_api::IdText;
 use zettel_ops::{
     Body, Kind, Method, Named, Operation, Parameter as Described, Place, SchemaRef, Schemas,
 };
@@ -103,7 +104,7 @@ impl Input {
         let mut arguments = Arguments::default();
         let mut parameters = Vec::new();
         // Only a person can agree that anybody may read a page, so nobody else has to hear of the question.
-        let ours = |it: &&Described| it.name != WORKSPACE && !for_a_person(it);
+        let ours = |it: &&Described| it.name != WORKSPACE && !for_a_person(it) && !it.is_deprecated;
         for parameter in operation.parameters.iter().filter(ours) {
             let read = Parameter::read(parameter, schemas)?;
             // A file with an address has a name without being given one.
@@ -147,11 +148,12 @@ impl Input {
         let fields = schemas.fields(body);
         let mut written = schemas.written_out(body);
         for field in fields.iter().flat_map(|fields| &fields.all) {
-            let is_typing = field.of.as_ref().is_some_and(|of| of.name() == TYPING);
-            if is_typing || field.is_deprecated {
+            if field.of.as_ref().is_some_and(|of| of.name() == TYPING) {
                 leave_out(&field.name, &mut written.schema);
             }
         }
+        leave_out_deprecated(&mut written.schema);
+        written.defs.values_mut().for_each(leave_out_deprecated);
         // Whether `serde_json` keeps the order of fields depends on what else is built with it, and then a field
         // that is taken out leaves its place to the last one. The list of what is required follows that order.
         written.schema.sort_all_objects();
@@ -295,6 +297,18 @@ fn leave_out(field: &str, schema: &mut Value) {
     }
 }
 
+/// Takes out every field that is only still taken from older programs, at any depth.
+fn leave_out_deprecated(schema: &mut Value) {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.retain(|_, field| field["deprecated"] != true);
+    }
+    match schema {
+        Value::Object(inner) => inner.values_mut().for_each(leave_out_deprecated),
+        Value::Array(inner) => inner.iter_mut().for_each(leave_out_deprecated),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
 /// The schema of a tool while it is put together.
 #[derive(Default)]
 struct Arguments {
@@ -425,9 +439,10 @@ fn is_plain(kind: &Kind) -> bool {
 /// there.
 fn one(kind: &Kind, value: &Value) -> Option<String> {
     match kind {
-        Kind::Id(_) => Uuid::parse_str(value.as_str()?)
-            .ok()
-            .map(|id| id.to_string()),
+        Kind::Id(of) => {
+            let id = IdText::of(of.name()).read(value.as_str()?);
+            id.map(|id| id.to_string())
+        }
         Kind::Words(words) => {
             let word = value.as_str()?;
             words.iter().any(|it| it == word).then(|| word.to_owned())
@@ -441,7 +456,10 @@ fn one(kind: &Kind, value: &Value) -> Option<String> {
 
 fn wanted(kind: &Kind) -> String {
     match kind {
-        Kind::Id(_) => "an id, a UUID".to_owned(),
+        Kind::Id(of) => match IdText::of(of.name()) {
+            IdText::Id => "an id, a UUID".to_owned(),
+            IdText::IdOrAddress => "the id of a page, a UUID, or its address".to_owned(),
+        },
         Kind::Words(words) => format!("one of {}", words.join(", ")),
         Kind::Integer => "a whole number".to_owned(),
         Kind::Boolean => "true or false".to_owned(),

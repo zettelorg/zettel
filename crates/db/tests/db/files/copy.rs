@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use zettel_api::{AccessLevel, CopiedFile, FileId, PageId, TokenScope};
-use zettel_db::{DbError, Refusal, Scope};
+use zettel_db::{Authority, DbError, Refusal, Scope};
 
 use super::support::{Stage, content, read};
 use crate::support::{program, refusal, token_scope};
@@ -177,7 +177,8 @@ async fn a_program_that_may_not_share_copies_where_everybody_can_read_the_source
         if allowed {
             elsewhere?;
         } else {
-            assert_eq!(refusal(elsewhere)?, Refusal::TOKEN_TOO_WEAK);
+            let too_small = Authority::Token(scope).reaches(TokenScope::Full);
+            assert_eq!(Err(refusal(elsewhere)?), too_small);
         }
     }
     stage.close().await

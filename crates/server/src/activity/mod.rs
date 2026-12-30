@@ -16,7 +16,9 @@ use axum::response::Response;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
+use zettel_api::{
+    ApiErrorCode, IdText, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId,
+};
 use zettel_db::Scope;
 use zettel_ops::{Effect, Operation};
 use zettel_tools::ToolCall;
@@ -106,7 +108,8 @@ async fn subject(parts: &mut Parts, state: &AppState) -> Option<Uuid> {
     let ids = params
         .iter()
         .filter(|(name, _)| name.ends_with("_id") && *name != "workspace_id");
-    Uuid::parse_str(ids.last()?.1).ok()
+    // As the handler reads it: `PathParams`.
+    IdText::Id.read(ids.last()?.1)
 }
 
 /// Notes what became of it. A request that is given up half way never gets here, and then nobody knows.

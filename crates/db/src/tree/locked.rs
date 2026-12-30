@@ -42,7 +42,7 @@ async fn find_space(
 ) -> Result<(SpaceRow, AccessLevel), DbError> {
     let found = as_reader::<SpaceRow>(SPACE, scope).bind(space.0);
     let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_SPACE)?;
-    let level = at_least(need, row.level)?;
+    let level = at_least(scope, need, row.level)?;
     Ok((row, level))
 }
 
@@ -369,7 +369,7 @@ impl WorkspaceTx {
         let read_in = self.id();
         let each = pages.iter().map(|page| (*page, *page));
         all_or_none(each, Named::Unfit, |page| {
-            read(read_in, page, judged(found.remove(&page), need)?)
+            read(read_in, page, judged(&scope, found.remove(&page), need)?)
         })
     }
 

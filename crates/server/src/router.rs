@@ -8,6 +8,8 @@ use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use zettel_api::ApiErrorCode;
 
+use crate::app_error::AppError;
+use crate::http::NoWorkspace;
 use crate::openapi::{
     close_requests, describe, describe_layers, describe_single_lines, describe_what_is_not_built,
 };
@@ -21,7 +23,7 @@ use crate::{
 pub fn router(state: AppState) -> Router {
     let (api, document) = documented();
     let app = api
-        .merge(docs::routes(document))
+        .merge(docs::routes(document, state.config()))
         // For what a block shows, which is neither a route of the API nor a file of the UI.
         .merge(sandbox::routes())
         // For a program of the sign-in provider, with a secret that opens nothing else.
@@ -31,10 +33,12 @@ pub fn router(state: AppState) -> Router {
         .fallback(no_route)
         .with_state(state.clone());
     let app = http::layers(app, state.clone());
-    match state.config().mcp {
+    let app = match state.config().mcp {
         Mcp::On => mcp::around(app, &state),
         Mcp::Off => app,
-    }
+    };
+    // Outermost, so only what comes from outside is written out.
+    http::without_workspace(app, state)
 }
 
 /// Every route of the API, and the document that describes them. Both come from
@@ -79,8 +83,12 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
 /// Everything outside the API is the single-page app (or a hint that it was not
 /// embedded). An unknown API path is a typed `unknown_route`, so a typo in a
 /// client's URL is not answered with HTML. So is what programs look up about a
-/// server under `/.well-known/`, where a page would look like an answer.
+/// server under `/.well-known/`, where a page would look like an answer. An address without its workspace gets here if
+/// nobody could say which one is meant, and is told why.
 async fn no_route(request: Request) -> Response {
+    if let Some(why) = request.extensions().get::<NoWorkspace>() {
+        return AppError::from(*why).into_response();
+    }
     let uri = request.uri();
     let path = uri.path();
     if http::is_api(path) || path == "/.well-known" || path.starts_with("/.well-known/") {

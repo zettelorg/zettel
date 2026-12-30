@@ -16,6 +16,9 @@ use crate::problem::{Broken, Problem};
 
 const PREFIX: &str = "#/components/schemas/";
 
+/// The format of every id. Whoever sends one may write it in more ways than the format `uuid` allows.
+const ID: &str = "id";
+
 /// The formats that a type may have. A misspelt `secret` would show what it should hide.
 const FORMATS: [&str; 27] = [
     "block-id",
@@ -28,6 +31,7 @@ const FORMATS: [&str; 27] = [
     "emoji",
     "file-name",
     "host-name",
+    ID,
     "int32",
     "link-address",
     "password",
@@ -43,7 +47,6 @@ const FORMATS: [&str; 27] = [
     "text-anchor",
     "trash-cursor",
     "tree-cursor",
-    "uuid",
     "web-address",
 ];
 
@@ -212,7 +215,7 @@ fn faults(schema: &mut Value, depth: Depth) -> Vec<Broken> {
         if !FORMATS.contains(&format) {
             found.push(Broken::Format(format.to_owned()));
         }
-        if format == "uuid" && depth != Depth::Top {
+        if matches!(format, ID | "uuid") && depth != Depth::Top {
             found.push(Broken::InlineId);
         }
     }

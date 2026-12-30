@@ -19,6 +19,9 @@ use crate::error::PublicRefusals;
 use crate::http::PathParams;
 use crate::{ApiError, AppState};
 
+/// The one field of what a provider sends.
+const LOGOUT_TOKEN: &str = "logout_token";
+
 /// What the standard makes a provider send ("OpenID Connect Back-Channel Logout"). It is not one of
 /// the API's own types, and the UI never sends it.
 #[derive(Deserialize, ToSchema)]
@@ -60,7 +63,7 @@ pub(crate) async fn end_provider_sessions(
 ) -> Result<StatusCode, AppError> {
     let provider = provider(&state, &key)?;
     let Form(LogoutForm { logout_token }) =
-        form.map_err(|rejection| AppError::bad_request(rejection.body_text()))?;
+        form.map_err(|rejection| AppError::bad_request(LOGOUT_TOKEN, rejection.body_text()))?;
     let Logout {
         ended, issued_at, ..
     } = verified(provider, &logout_token).await?;
@@ -84,7 +87,7 @@ async fn verified(provider: &SsoProviderState, token: &str) -> Result<Logout, Ap
                 "the token cannot be checked now, send it again",
             ),
             Error::Refused(_) | Error::Invalid(_) => {
-                AppError::bad_request("the logout token is not valid")
+                AppError::bad_request(LOGOUT_TOKEN, "the logout token is not valid")
             }
         }
     })?;

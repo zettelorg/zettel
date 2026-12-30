@@ -12,8 +12,7 @@ use crate::codec::decode;
 use crate::principal::stored_reach;
 use crate::write::{WorkspaceTx, retry};
 use crate::{
-    Authority, Credential, Db, DbError, Principal, Refusal, Scope, SecretHash, WorkspaceAudit,
-    WorkspaceSignal,
+    Credential, Db, DbError, Principal, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal,
 };
 
 impl Refusal {
@@ -21,7 +20,8 @@ impl Refusal {
     pub const WRONG_REACH: Self = Self::new(
         ApiErrorCode::BadRequest,
         "this scope does not go with this reach",
-    );
+    )
+    .in_field("reach");
 }
 
 /// The columns of a [`TokenRow`].
@@ -185,9 +185,7 @@ impl Db {
         tx.require(role_for(new.scope))?;
         // A password reset looks for tokens once, after it has waited for sessions. One that another
         // token made meanwhile would survive it.
-        if tx.scope().authority() != Authority::Session {
-            return Err(Refusal::TOKEN_TOO_WEAK.into());
-        }
+        tx.scope().authority().is_a_person()?;
         if !new.reach.fits(new.scope) {
             return Err(Refusal::WRONG_REACH.into());
         }

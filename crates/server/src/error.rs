@@ -49,7 +49,7 @@ impl ApiError {
 
     /// 409: the change was made by a request before this one, and made this.
     pub(crate) fn already_done(made: Option<Made>) -> Self {
-        let Refusal { code, message } = Refusal::DONE_ALREADY;
+        let Refusal { code, message, .. } = Refusal::DONE_ALREADY;
         Self {
             made,
             ..Self::new(code, message)

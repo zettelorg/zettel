@@ -18,41 +18,7 @@ use crate::codec::decode;
 use crate::principal::reach_of_token;
 use crate::signal::{Author, Means};
 use crate::tenancy::ActivityLine;
-use crate::{DbError, NamedChange, Reach, Refusal};
-
-/// How far the credential of a request goes, whatever the person behind it may do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Authority {
-    /// A person at a browser, who may do all they may do.
-    Session,
-    /// A program, with the scope of its API token.
-    Token(TokenScope),
-    /// The assistant of the server, which looks something up for the person who asked it. It reads, and
-    /// nothing else: `Scope::may_write` says so to whatever would write.
-    Assistant,
-}
-
-impl Authority {
-    /// The highest level that it allows on any page.
-    pub(crate) fn ceiling(self) -> AccessLevel {
-        match self {
-            Self::Token(TokenScope::Read) | Self::Assistant => AccessLevel::View,
-            Self::Token(TokenScope::Write) => AccessLevel::Edit,
-            Self::Session | Self::Token(TokenScope::Full | TokenScope::Admin) => AccessLevel::Full,
-        }
-    }
-
-    /// What a credential is told that does not go as far as its person does.
-    #[must_use]
-    pub fn too_weak(self) -> Refusal {
-        match self {
-            // A person at a browser is held back by their role alone.
-            Self::Session => Refusal::ROLE_TOO_LOW,
-            Self::Token(_) => Refusal::TOKEN_TOO_WEAK,
-            Self::Assistant => Refusal::ASSISTANT_ONLY_READS,
-        }
-    }
-}
+use crate::{Authority, DbError, NamedChange, Reach, Refusal};
 
 /// A member of a workspace. Its fields are private and only [`Db::enter`] and [`Db::let_in`] (`enter.rs`) make one, so holding it
 /// proves the membership. Every function that touches a workspace's rows takes one.
@@ -361,49 +327,42 @@ impl Scope {
     ///
     /// # Errors
     ///
-    /// [`Refusal::ROLE_TOO_LOW`], or what [`Authority::too_weak`] says.
+    /// [`Refusal::ROLE_TOO_LOW`], or what [`Authority::reaches`] and [`Authority::is_a_person`] say.
     pub fn require(&self, role: WorkspaceRole) -> Result<(), Refusal> {
         if self.role < role {
-            Err(Refusal::ROLE_TOO_LOW)
-        } else if self.acting_role() < role {
-            Err(self.authority().too_weak())
-        } else {
-            Ok(())
+            return Err(Refusal::ROLE_TOO_LOW);
+        }
+        if self.acting_role() >= role {
+            return Ok(());
+        }
+        // Nothing holds a member back below their role, whatever they came in with.
+        match role {
+            WorkspaceRole::Guest | WorkspaceRole::Member | WorkspaceRole::Admin => {
+                self.authority().reaches(TokenScope::Admin)
+            }
+            WorkspaceRole::Owner => self.authority().is_a_person(),
         }
     }
 
     /// Whether a person at a browser asks. Public links are for nobody else: no program makes a page public,
     /// and none is handed the address of one.
     pub(crate) fn require_person(&self) -> Result<(), Refusal> {
-        match self.authority() {
-            Authority::Session => Ok(()),
-            Authority::Token(_) | Authority::Assistant => Err(self.authority().too_weak()),
-        }
+        self.authority().is_a_person()
     }
 
     /// Whether the credential may change anything. `write_in` asks this itself; a write that needs no
     /// lock has to. The assistant never may: whatever it would change, a person does at a browser.
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {
-        match self.authority() {
-            Authority::Token(TokenScope::Read) | Authority::Assistant => {
-                Err(self.authority().too_weak())
-            }
-            Authority::Session
-            | Authority::Token(TokenScope::Write | TokenScope::Full | TokenScope::Admin) => Ok(()),
-        }
+        self.authority().reaches(TokenScope::Write)
     }
 
     /// Whether the credential goes as far as sharing something.
     ///
     /// # Errors
     ///
-    /// What [`Authority::too_weak`] says.
+    /// What [`Authority::reaches`] says.
     pub fn may_share(&self) -> Result<(), Refusal> {
-        if self.ceiling() == AccessLevel::Full {
-            Ok(())
-        } else {
-            Err(self.authority().too_weak())
-        }
+        self.authority().reaches(TokenScope::Full)
     }
 
     /// Someone who becomes a member right now, at a browser, or in whose name an invite is accepted. Only

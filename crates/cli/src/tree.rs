@@ -96,7 +96,10 @@ fn group(name: &str) -> Command {
 fn generated(catalog: &Catalog, lists: &Lists, operation: &Operation) -> Command {
     let schemas = catalog.schemas();
     let mut command = Command::new(operation.verb.clone())
-        .about(operation.summary.clone())
+        .about(match old(operation) {
+            Some(old) => format!("{old} {}", operation.summary),
+            None => operation.summary.clone(),
+        })
         .long_about(about(operation))
         .override_usage(format!("ztl {}", usage(schemas, operation)))
         .args(arguments(schemas, lists, operation));
@@ -128,9 +131,16 @@ fn generated(catalog: &Catalog, lists: &Lists, operation: &Operation) -> Command
     command
 }
 
+/// What is said first about a command that goes some day.
+fn old(operation: &Operation) -> Option<&'static str> {
+    let old = "Deprecated: it still works, and a later version does not have it.";
+    operation.is_deprecated.then_some(old)
+}
+
 fn about(operation: &Operation) -> String {
     let route = format!("{} {}", operation.method, operation.path);
-    let parts = [operation.summary.as_str(), &operation.details, &route];
+    let old = old(operation).unwrap_or_default();
+    let parts = [old, &operation.summary, &operation.details, &route];
     let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
     parts.join("\n\n")
 }

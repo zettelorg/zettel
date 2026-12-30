@@ -50,12 +50,28 @@ pub enum DbError {
 pub struct Refusal {
     pub code: ApiErrorCode,
     pub message: &'static str,
+    /// The part of the request that has to change, in its own words. Every refusal with the code `bad_request` has one: the
+    /// tests of the server hold every answer to that.
+    pub field: Option<&'static str>,
 }
 
 impl Refusal {
     #[must_use]
     pub const fn new(code: ApiErrorCode, message: &'static str) -> Self {
-        Self { code, message }
+        Self {
+            code,
+            message,
+            field: None,
+        }
+    }
+
+    /// The same about one part of the request.
+    #[must_use]
+    pub const fn in_field(self, field: &'static str) -> Self {
+        Self {
+            field: Some(field),
+            ..self
+        }
     }
 }
 

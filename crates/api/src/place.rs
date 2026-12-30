@@ -29,6 +29,17 @@ pub enum Side {
     After,
 }
 
+impl Side {
+    /// What a request says that page with.
+    #[must_use]
+    pub const fn field(self) -> &'static str {
+        match self {
+            Self::Before => "before_page_id",
+            Self::After => "after_page_id",
+        }
+    }
+}
+
 /// The one place where a page goes. The database takes this and nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewPlace {

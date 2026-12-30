@@ -5,7 +5,7 @@ use zettel_api::{AccessLevel, ApiTokenSecret, PageId, ParentRef, SpaceId, TokenS
 use zettel_test_support::fixtures::PageWorld;
 
 use crate::write::tests::world;
-use crate::{Channel, DbError, Refusal, SecretHash};
+use crate::{Authority, Channel, DbError, Refusal, SecretHash};
 
 fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
     match result {
@@ -60,10 +60,12 @@ async fn a_confined_token_puts_pages_where_only_readers_of_the_space_are() -> Re
         let refused = tx.container(elsewhere, edit).await;
         assert_eq!(refusal(refused), Some(why), "{elsewhere:?}");
     }
-    // It can still read there, and nobody has full access through it, whatever the person has.
+    // It can still read there, and nobody has full access through it, whatever the person has: they are told that it is the
+    // token.
     tx.live_page(pages.extended, AccessLevel::View).await?;
     let full = tx.live_page(pages.root, AccessLevel::Full).await;
-    assert_eq!(refusal(full), Some(Refusal::LEVEL_TOO_LOW));
+    let too_small = Authority::Token(TokenScope::Write).reaches(TokenScope::Full);
+    assert_eq!(refusal(full), too_small.err());
     drop(tx);
     test_db.close().await
 }

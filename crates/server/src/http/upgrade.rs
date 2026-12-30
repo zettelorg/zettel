@@ -8,7 +8,6 @@ use futures_util::StreamExt as _;
 use tokio::io::AsyncWriteExt as _;
 use tokio::time::sleep;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
-use zettel_api::ApiErrorCode;
 
 use super::handshake::Socket;
 use crate::ApiError;
@@ -16,7 +15,8 @@ use crate::ApiError;
 /// For a request without what a WebSocket is opened with.
 pub(crate) fn upgrade_required() -> Response {
     let message = "this address has to be opened as a WebSocket";
-    let mut response = ApiError::new(ApiErrorCode::BadRequest, message).into_response();
+    let error = ApiError::bad_request(message).about(header::UPGRADE.as_str().to_owned());
+    let mut response = error.into_response();
     *response.status_mut() = StatusCode::UPGRADE_REQUIRED;
     let protocol = HeaderValue::from_static("websocket");
     response.headers_mut().insert(header::UPGRADE, protocol);

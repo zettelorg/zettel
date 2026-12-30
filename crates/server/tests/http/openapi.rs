@@ -1,6 +1,6 @@
 //! The OpenAPI document and the page that shows it.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use axum::http::{StatusCode, header};
 use zettel_api::ApiErrorCode;
 use zettel_server::ApiError;
@@ -11,9 +11,35 @@ use crate::support::App;
 #[tokio::test]
 async fn the_document_is_served_and_matches_codegen() -> Result<()> {
     let db = TestDb::new().await?;
-    let served: serde_json::Value = App::new(&db).get("/api/openapi.json").await?.json()?;
-    let generated: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
-    assert_eq!(served, generated);
+    let mut served: serde_json::Value = App::new(&db).get("/api/openapi.json").await?.json()?;
+    let mut generated: serde_json::Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    // What the page adds for whoever reads it (`src/docs.rs`), and leaves out.
+    for (path, item) in served["paths"].as_object_mut().context("no paths")? {
+        for (method, operation) in item.as_object_mut().context("no routes")? {
+            let help = operation
+                .as_object_mut()
+                .and_then(|it| it.remove("security"));
+            assert!(
+                help.is_some(),
+                "{method} {path} says nobody who may call it"
+            );
+            let json = operation.pointer_mut("/requestBody/content/application~1json");
+            json.and_then(|json| json.as_object_mut()?.remove("example"));
+        }
+    }
+    for item in generated["paths"]
+        .as_object_mut()
+        .context("no paths")?
+        .values_mut()
+    {
+        let routes = item.as_object_mut().context("no routes")?;
+        routes.retain(|_, operation| operation["x-not-built"] != true);
+    }
+    let paths = generated["paths"].as_object_mut().context("no paths")?;
+    paths.retain(|_, item| item.as_object().is_some_and(|routes| !routes.is_empty()));
+    assert_eq!(served["paths"], generated["paths"]);
+    let schemas = "/components/schemas";
+    assert_eq!(served.pointer(schemas), generated.pointer(schemas));
     for path in ["/api/health", "/api/info", "/api/session"] {
         assert!(served["paths"][path]["get"].is_object(), "{path}");
     }

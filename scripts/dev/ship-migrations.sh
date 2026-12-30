@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Keeps what an upgrade from the version of today starts from, for crates/e2e/tests/journeys/upgrade.rs.
 #
-#   bash scripts/dev/ship-migrations.sh release   once a release is out: its migrations never change again
+#   bash scripts/dev/ship-migrations.sh release   once a release is out: its migrations never change again, and what
+#                                                 programs use of its API does not go without a reason
 #   bash scripts/dev/ship-migrations.sh data      only a new crates/e2e/shipped/<version>.sql
 #
 # `release` fails if a migration was edited that is on the list already. It writes the checksum of every
 # migration to crates/e2e/shipped/migrations.sha384, and the data of a small server with their schema. Needs
 # Docker on this machine.
+#
+# It also keeps the document of the API as the tag of the release has it, crates/e2e/shipped/openapi.json, which
+# crates/ops/tests/since_release compares with the one of today.
 #
 # The data file has the name of the newest migration, and one that has shipped is never written again: after a
 # release without a new migration there is nothing to do, and the script says so.
@@ -21,6 +25,13 @@ case "${1:-}" in
     exit 2
     ;;
 esac
+
+if [[ "$1" == release ]]; then
+  version=$(sed -n 's/.*"\.": *"\([^"]*\)".*/\1/p' .release-please-manifest.json)
+  git show "${version:?}:api/openapi.json" >"${shipped}/openapi.json.new"
+  mv "${shipped}/openapi.json.new" "${shipped}/openapi.json"
+  echo "${shipped}/openapi.json is that of ${version}: empty the list in crates/ops/tests/since_release/accepted.rs"
+fi
 
 newest=$(basename "$(printf '%s\n' migrations/*.sql | tail -n 1)")
 data="${shipped}/${newest%%_*}.sql"

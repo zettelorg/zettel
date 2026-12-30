@@ -26,7 +26,7 @@ describe("parseId", () => {
     expect(parseId("WorkspaceId", id.toUpperCase())).toBe(id);
   });
 
-  // The same cases as `an_id_has_exactly_one_form` in `crates/api/src/newtypes.rs`.
+  // The server reads some of these all the same: see `crates/api/src/id_text.rs`.
   it.each([
     undefined,
     "",

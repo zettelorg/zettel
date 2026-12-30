@@ -3,11 +3,8 @@
 //! Each takes one line per type and always derives serde, utoipa and ts-rs together, so no such type can leave one of them, or its validation, out.
 //! Text with rules of its own is in `text.rs`.
 
-use serde::de::{Deserialize as _, Deserializer, Error as _};
 use ts_rs::TS;
 use unicode_normalization::UnicodeNormalization as _;
-use uuid::Uuid;
-use uuid::fmt::Hyphenated;
 
 /// Why a string is not a valid `wire_name!` type; `what` names the type for the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -88,17 +85,6 @@ pub(crate) fn parse_name(what: &'static str, max: usize, raw: &str) -> Result<St
     Ok(name)
 }
 
-/// Reads an id: a UUID with hyphens, in either case. The `uuid` crate alone would also take the
-/// forms without hyphens, in braces and with a `urn:uuid:` prefix, which the UI's `parseId` refuses.
-pub(crate) fn hyphenated_uuid<'de, D: Deserializer<'de>>(json: D) -> Result<Uuid, D::Error> {
-    let id = String::deserialize(json)?;
-    // The only form of this length.
-    if id.len() != Hyphenated::LENGTH {
-        return Err(D::Error::custom("an id must be a hyphenated UUID"));
-    }
-    Uuid::try_parse(&id).map_err(D::Error::custom)
-}
-
 /// Ties a type to the branded string that ts-rs renders for it. Implemented only by `branded!`.
 pub trait Branded {
     type Brand: TS;
@@ -126,7 +112,7 @@ macro_rules! branded {
     };
 }
 
-/// Declares an id: a UUID in a string on the wire, checked when it is deserialized.
+/// Declares an id: a UUID in a string on the wire, read by the one rule for all of them (`id_text.rs`).
 ///
 /// ```ignore
 /// wire_id! {
@@ -142,14 +128,18 @@ macro_rules! wire_id {
         $(#[$meta])*
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
-            serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS,
+            serde::Serialize, utoipa::ToSchema, ts_rs::TS,
         )]
         #[serde(transparent)]
-        #[schema(value_type = String, format = "uuid")]
+        #[schema(value_type = String, format = "id")]
         #[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
-        pub struct $name(
-            #[serde(deserialize_with = "crate::newtypes::hyphenated_uuid")] pub uuid::Uuid,
-        );
+        pub struct $name(pub uuid::Uuid);
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(json: D) -> Result<Self, D::Error> {
+                crate::id_text::read(stringify!($name), json).map(Self)
+            }
+        }
 
         impl $name {
             /// A fresh id: a UUIDv7, so ids sort by the time they were made.
@@ -394,10 +384,6 @@ mod tests {
         SpaceName::try_from(raw.to_owned()).map(String::from)
     }
 
-    fn id(raw: &str) -> serde_json::Result<PageId> {
-        serde_json::from_value(raw.into())
-    }
-
     #[test]
     fn an_id_is_branded_with_its_own_name() {
         assert_eq!(
@@ -413,35 +399,7 @@ mod tests {
         assert_eq!(serde_json::to_string(&id).unwrap(), json);
         let schema = serde_json::to_value(PageId::schema()).unwrap();
         assert_eq!(schema["type"], "string", "{schema}");
-        assert_eq!(schema["format"], "uuid", "{schema}");
-    }
-
-    #[test]
-    fn an_id_that_is_not_a_uuid_is_refused() {
-        for bad in ["", "42", "../../etc", "é90b2f0-7c3a-7e4b-9a51-0242ac120002"] {
-            assert!(id(bad).is_err(), "{bad}");
-        }
-        assert!(serde_json::from_str::<PageId>("42").is_err());
-    }
-
-    /// The same cases as `parseId` in `web/src/api/boundary.test.ts`.
-    #[test]
-    fn an_id_has_exactly_one_form() {
-        let good = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
-        let parsed = id(good).unwrap();
-        assert_eq!(id(&good.to_uppercase()).unwrap(), parsed);
-        assert_eq!(
-            serde_json::to_string(&parsed).unwrap(),
-            format!("\"{good}\"")
-        );
-        for bad in [
-            good.replace('-', ""),
-            format!("{{{good}}}"),
-            format!("urn:uuid:{good}"),
-            format!(" {good}"),
-        ] {
-            assert!(id(&bad).is_err(), "{bad}");
-        }
+        assert_eq!(schema["format"], "id", "{schema}");
     }
 
     #[test]

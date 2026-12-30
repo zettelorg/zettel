@@ -9,9 +9,9 @@ use zettel_api::{
 };
 
 use super::{PageList, chain_cte, people_cte};
-use crate::DbError;
 use crate::codec::{decode, uuids};
 use crate::write::WorkspaceTx;
+use crate::{DbError, Refusal};
 
 /// Everybody who can read something at one moment of a transaction, with what they may do: see `people_cte!`. Whoever
 /// has the address of a public link is none of them.
@@ -206,7 +206,7 @@ impl Names {
     async fn new(tx: &mut WorkspaceTx, people: BTreeSet<Uuid>) -> Result<Self, DbError> {
         // Only the assistant is told no names, and it changes nothing.
         if !tx.scope().names_people() {
-            return Err(tx.scope().authority().too_weak().into());
+            return Err(Refusal::ASSISTANT_ONLY_READS.into());
         }
         if people.is_empty() {
             return Ok(Self(Vec::new()));

@@ -63,10 +63,10 @@ async fn a_conversation_is_there_for_its_person_and_for_nobody_else() -> Result<
     let program = token_scope(&t.test_db, db, a, &a.member, TokenScope::Admin).await?;
     assert_eq!(
         told(db, &program, t.conversation).await?,
-        [Refusal::TOKEN_TOO_WEAK; 4]
+        [Refusal::TAKES_A_PERSON; 4]
     );
     let listed = db.ai_conversations(&program).await;
-    assert_eq!(refusal(listed)?, Refusal::TOKEN_TOO_WEAK);
+    assert_eq!(refusal(listed)?, Refusal::TAKES_A_PERSON);
     // Nor the assistant itself, which reads pages for its person.
     let found = db.assistant_by_session(&session_hash(&a.member)?).await?;
     let assistant = db.enter(&found.context("not signed in")?, a.id).await?;

@@ -306,7 +306,8 @@ fn whatever_is_in_a_list_has_an_id() {
                 .as_array()
                 .is_some_and(|all| all.contains(&json!(id)))
         };
-        let has_one = item["format"] == "uuid" || excerpt::IDS.into_iter().any(named);
+        let has_one =
+            item["format"] == zettel_api::ID_FORMAT || excerpt::IDS.into_iter().any(named);
         assert!(has_one, "{}: {item}", tool.name());
     }
     assert!(count > 8, "{count}");

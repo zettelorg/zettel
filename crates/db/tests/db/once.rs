@@ -506,9 +506,13 @@ async fn a_change_by_a_link_belongs_to_the_account_it_is_for() -> Result<()> {
     let link = SecretHash::of(&ResetToken::try_from(stage.world.reset_token.clone())?);
     let password = PasswordHash::of(&NewPassword::try_from("correct horse".to_owned())?);
     assert_eq!(db.done_already_by_somebody(named).await?, None);
+    assert_eq!(db.done_already_with_key(key).await?, None);
     db.reset_password(&link, &password, Some(named)).await?;
     let done = Some(DoneAlready { made: None });
     assert_eq!(db.done_already_by_somebody(named).await?, done);
+    assert_eq!(db.done_already_with_key(key).await?, done);
+    let another = ChangeKey::generate();
+    assert_eq!(db.done_already_with_key(another).await?, None);
     for other in [
         change(key, "another"),
         change(ChangeKey::generate(), "a new password"),

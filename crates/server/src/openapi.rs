@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use axum::http;
 use serde_json::{Map, Value};
 use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
-use utoipa::openapi::path::{self, Parameter, ParameterBuilder, ParameterIn};
+use utoipa::openapi::path::{self, Parameter, ParameterBuilder, ParameterIn, PathItem};
 use utoipa::openapi::schema::{AdditionalProperties, ArrayItems, SchemaType, Type};
 use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Required, Schema, SchemaFormat};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
@@ -209,21 +209,30 @@ fn close(schema: &mut RefOr<Schema>, open: &mut Vec<String>) {
     }
 }
 
+/// The place of every method that a route of this API can have.
+pub(crate) fn operations_of(item: &mut PathItem) -> [&mut Option<path::Operation>; 5] {
+    [
+        &mut item.get,
+        &mut item.put,
+        &mut item.post,
+        &mut item.patch,
+        &mut item.delete,
+    ]
+}
+
+/// Whether its handler is written.
+pub(crate) fn is_built(operation: &path::Operation) -> bool {
+    let mark = operation.extensions.as_ref();
+    mark.and_then(|all| all.get(NOT_BUILT)) != Some(&Value::Bool(true))
+}
+
 /// Says in words what the mark of a route that is not built says to programs: whoever reads the document at
 /// `/api/docs` sees the description of a route, and no extension. From the mark alone, so no route writes the
 /// sentence, and it is gone when the mark is.
 pub(crate) fn describe_what_is_not_built(document: &mut Document) {
     for item in document.paths.paths.values_mut() {
-        let operations = [
-            &mut item.get,
-            &mut item.put,
-            &mut item.post,
-            &mut item.patch,
-            &mut item.delete,
-        ];
-        for operation in operations.into_iter().flatten() {
-            let mark = operation.extensions.as_ref();
-            if mark.and_then(|all| all.get(NOT_BUILT)) != Some(&Value::Bool(true)) {
+        for operation in operations_of(item).into_iter().flatten() {
+            if is_built(operation) {
                 continue;
             }
             let written = operation.description.take().unwrap_or_default();

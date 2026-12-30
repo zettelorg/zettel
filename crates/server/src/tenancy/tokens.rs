@@ -97,10 +97,7 @@ pub(crate) async fn create_token(
     Body(new): Body<NewApiToken>,
 ) -> Result<(StatusCode, Json<CreatedApiToken>), AppError> {
     if !new.reach.fits(new.scope) {
-        return Err(AppError::BadRequest {
-            message: Refusal::WRONG_REACH.message.to_owned(),
-            field: Some("reach".to_owned()),
-        });
+        return Err(Refusal::WRONG_REACH.into());
     }
     let secret = ApiTokenSecret::from_bytes(&random_bytes()?);
     let token = state.db().create_api_token(&scope, &new, &secret).await?;

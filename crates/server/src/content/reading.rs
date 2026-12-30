@@ -156,13 +156,10 @@ fn number_of(parts: usize) -> anyhow::Result<PartNumber> {
 
 fn no_such_part(parts: PartNumber) -> AppError {
     let parts = parts.get();
-    AppError::BadRequest {
-        message: format!(
-            "the last part of this page is {parts}. If there were more before, the page has changed: begin again \
-             with part 1"
-        ),
-        field: Some("part".to_owned()),
-    }
+    let message = format!(
+        "the last part of this page is {parts}. If there were more before, the page has changed: begin again with part 1"
+    );
+    AppError::bad_request("part", message)
 }
 
 async fn read_text(

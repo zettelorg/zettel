@@ -41,7 +41,8 @@ impl Refusal {
     pub const NO_SUCH_FAVORITE: Self = Self::new(
         ApiErrorCode::BadRequest,
         "`before` and `after` must name another favourite",
-    );
+    )
+    .in_field("order");
 }
 
 #[derive(sqlx::FromRow)]
@@ -214,7 +215,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Refusal::TOKEN_TOO_WEAK`] and [`Refusal::NO_PAGE`]. Otherwise fails if the query fails.
+    /// `forbidden` for a program that may only read, and [`Refusal::NO_PAGE`]. Otherwise fails if the query fails.
     pub async fn record_visit(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         scope.may_write()?;
         retry(|| self.record_visit_once(scope, page)).await

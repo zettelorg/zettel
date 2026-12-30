@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 use uuid::Uuid;
-use zettel_api::{PageTree, SubpageCount, TreeItem, TreeItemKind, TreeLimit};
+use zettel_api::{IdText, PageTree, SubpageCount, TreeItem, TreeItemKind, TreeLimit};
 
 use crate::JsonObject;
 use crate::api::Api;
@@ -66,7 +66,7 @@ fn named(arguments: &JsonObject) -> Vec<Uuid> {
     }
     let ids = arguments.get(PAGES).and_then(Value::as_array);
     let ids = ids.into_iter().flatten().filter_map(Value::as_str);
-    ids.filter_map(|id| Uuid::parse_str(id).ok()).collect()
+    ids.filter_map(|id| IdText::IdOrAddress.read(id)).collect()
 }
 
 /// The most items that these arguments ask for. The route has let them in, so they have a limit that is one, or none.

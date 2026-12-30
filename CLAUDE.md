@@ -12,7 +12,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 ## Layout
 
 - `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs), one
-  module per area.
+  module per area. How an id may be written is one function (`id_text.rs`), which the server, the tools and `ztl` ask: with hyphens or without, and a
+  page also by its address in the app.
 - `crates/text` (`zettel-text`): the text analyzer (words, folding, stemming, queries, snippets). Its
   output is stored: bump `ANALYZER_VERSION` with any change to that output.
 - `crates/find` (`zettel-find`): matching and ranking titles. The browser runs the same code:
@@ -236,8 +237,11 @@ mise, run `mise x -- lefthook install` once.
   also becomes a `Change` of `Writer` (`journeys/writing/`), so that it is written while the server is
   killed. A new setting, in the environment or in `instance_settings`, needs its section in
   `docs/configuration.md`, with its default, a wrong value and the words of the server about it: tests compare all of that.
-- Once a release is out, `scripts/dev/ship-migrations.sh release` keeps the checksums of its migrations and
-  data to upgrade from (`crates/e2e/shipped/`).
+- Once a release is out, `scripts/dev/ship-migrations.sh release` keeps the checksums of its migrations, data to upgrade from and its
+  document of the API (`crates/e2e/shipped/`).
+- `crates/ops/tests/since_release` compares that document with the one of today: what a program of that release would miss needs its line, with the
+  reason, in `accepted.rs` there. What can stay a while is `deprecated` instead, a route, a parameter or a field: no tool has it, and the help of `ztl`
+  says it of a route and a parameter.
 - In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
   packages and features is the same as locally, and is written down in that script and in
   `scripts/ci/nextest-archive.sh`: change both together.
@@ -336,6 +340,8 @@ no refusal tells anybody of it.
 1. Types in `crates/api`, then the handler with `#[utoipa::path]`, and one `routes!(…)` line in the
    `routes()` of its folder, with all methods of a path in one `routes!`. Path and method are read from
    the attribute; clippy bans `OpenApiRouter::route`.
+   **Without the workspace** a program can send every address below one (`/api/pages/…`): `http/short.rs` writes it out before any route is looked for,
+   by the first word after `/api/`, so no route outside of a workspace may begin with a word that one inside begins with (a test holds it).
 2. `extensions(("x-audience" = json!("full_member")), ("x-token" = json!("read")))` says who may call:
    `public`, `session`, `instance_admin`, `workspace_maker` (whom `ZETTEL_NEW_WORKSPACES` lets make one),
    `member` (guests included), `full_member`, `workspace_admin`, `workspace_owner`; and the least token scope,
@@ -355,6 +361,9 @@ no refusal tells anybody of it.
    `Body` last. Use these instead of axum's own, whose errors are not typed.
 4. `responses(…)`: the success, `Refusals` (or `PublicRefusals`), and each status of its own as
    `(status = 409, response = ApiError)`.
+   **A 400 always names the part of the request that has to change**: `AppError::bad_request(field, message)`, and `.in_field(…)` for a `Refusal` of the
+   database. Every request of a test is held to that. A token that does not go far enough is told so by `Authority::reaches`, with the scope that would do.
+   What `/api/docs` shows is that document with a guide, the ways to sign in and examples (`crates/server/src/docs.rs`), without what is not built.
    A route that takes a file has a body of `application/octet-stream`, which is what lifts the limits on
    time and size for it, and counts the bytes itself. One that takes more JSON than 1 MiB has a layer with its
    limit in `routes()`.

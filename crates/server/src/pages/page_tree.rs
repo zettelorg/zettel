@@ -6,7 +6,7 @@ use serde::Deserialize;
 use zettel_api::{
     PageId, PageTree, SpaceId, TreeCursor, TreeDepth, TreeLimit, TreePlace, WorkspaceId,
 };
-use zettel_db::{DbError, PageIds, Refusal, TreeFrom, WantedTree};
+use zettel_db::{PageIds, TreeFrom, WantedTree};
 
 use super::read::comma_separated_if_any;
 use crate::AppState;
@@ -24,13 +24,6 @@ pub(crate) struct Asked {
     depth: Option<TreeDepth>,
     limit: Option<TreeLimit>,
     after: Option<TreeCursor>,
-}
-
-fn wrong(field: &'static str, message: &str) -> AppError {
-    AppError::BadRequest {
-        message: message.to_owned(),
-        field: Some(field.to_owned()),
-    }
 }
 
 /// Whether a list that is asked for from `start` can go on at `place`. Some send again what they have sent before, and some
@@ -60,7 +53,7 @@ impl TryFrom<Asked> for WantedTree {
             (Some(pages), None) => TreeFrom::Pages(pages),
             (Some(_), Some(_)) => {
                 let message = "leave out `space_id`: `page_ids` already says where";
-                return Err(wrong("space_id", message));
+                return Err(AppError::bad_request("space_id", message));
             }
         };
         let from = match asked.after {
@@ -69,7 +62,7 @@ impl TryFrom<Asked> for WantedTree {
             Some(_) => {
                 let message =
                     "`after` goes on with another list: send it without `page_ids` and `space_id`";
-                return Err(wrong("after", message));
+                return Err(AppError::bad_request("after", message));
             }
         };
         Ok(Self {
@@ -121,12 +114,7 @@ pub(crate) async fn get_page_tree(
     Query(asked): Query<Asked>,
 ) -> Result<Json<PageTree>, AppError> {
     let wanted = asked.try_into()?;
-    match state.db().page_tree(&scope, &wanted).await {
-        Err(DbError::Refused(refusal @ Refusal::NO_SUCH_LIST)) => {
-            Err(wrong("after", refusal.message))
-        }
-        tree => Ok(Json(tree?)),
-    }
+    Ok(Json(state.db().page_tree(&scope, &wanted).await?))
 }
 
 #[cfg(test)]

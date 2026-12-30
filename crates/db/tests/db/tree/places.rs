@@ -39,6 +39,23 @@ async fn a_move_that_takes_full_access_says_so() -> Result<()> {
     stage.close().await
 }
 
+/// The owner of a token can have less access than their token would allow. Nobody knows that here, so nobody is told that
+/// another token is all that they need.
+#[tokio::test]
+async fn a_program_hears_that_its_owner_needs_the_access_as_well() -> Result<()> {
+    let stage = Stage::new().await?;
+    let a = &stage.world.a;
+    let secret = a.api_token(&stage.test_db, &a.owner, TokenScope::Write);
+    let program = program(&stage.db, a, secret.await?).await?;
+    let shared = stage.db.inherit_page_access(&program, stage.pages.child);
+    let refused = refusal(shared.await).context("it is shared")?;
+    assert_eq!(refused.code, ApiErrorCode::Forbidden);
+    for words in ["the scope `full`", "Your own access"] {
+        assert!(refused.message.contains(words), "{}", refused.message);
+    }
+    stage.close().await
+}
+
 /// The place beside a page is found under the lock: where that page is when the other one gets there.
 #[tokio::test]
 async fn a_page_goes_beside_another_one_into_another_space() -> Result<()> {

@@ -388,7 +388,7 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
         );
         assert_eq!(
             program.require(WorkspaceRole::Owner),
-            Err(Refusal::TOKEN_TOO_WEAK),
+            Err(Refusal::TAKES_A_PERSON),
             "what only owners do takes a person"
         );
         let renamed = db.rename_workspace(&program, &name).await;

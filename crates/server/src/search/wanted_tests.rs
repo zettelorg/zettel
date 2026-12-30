@@ -52,7 +52,7 @@ fn a_range_has_its_first_and_its_last_day() {
     let backwards = json!({ "created_from": "2026-01-02", "created_to": "2026-01-01" });
     let refused = read(backwards).unwrap_err();
     assert!(
-        matches!(&refused, AppError::BadRequest { field: Some(field), .. } if field == "created_from"),
+        matches!(&refused, AppError::BadRequest { field, .. } if field == "created_from"),
         "{refused:?}"
     );
 }

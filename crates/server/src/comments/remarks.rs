@@ -60,10 +60,7 @@ async fn read(
     markdown: CommentMarkdown,
     named: NamedThere,
 ) -> Result<CommentBody, AppError> {
-    let wrong = |message: String| AppError::BadRequest {
-        message,
-        field: Some("markdown".to_owned()),
-    };
+    let wrong = |message: String| AppError::bad_request("markdown", message);
     let parsed = parsed(state, scope, markdown.into(), Reading::Remark(named)).await?;
     let line = remark(parsed).map_err(|error| wrong(error.to_string()))?;
     CommentBody::try_from(line).map_err(|error| wrong(error.to_string()))

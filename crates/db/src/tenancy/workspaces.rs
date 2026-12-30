@@ -56,7 +56,8 @@ pub(super) async fn end_workspace(
             .await?;
     if slug != confirm.as_str() {
         let wrong = "`confirm` is not the address of this workspace";
-        return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
+        let wrong = Refusal::new(ApiErrorCode::BadRequest, wrong);
+        return Err(wrong.in_field("confirm").into());
     }
     let pages = decode(count_pages(conn, workspace).await?)?;
     sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")

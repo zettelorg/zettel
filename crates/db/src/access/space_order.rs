@@ -33,6 +33,16 @@ const NO_NEIGHBOUR: Refusal = Refusal::new(
     "`before_space_id` or `after_space_id` does not name another team space that you can open",
 );
 
+/// The same about what the request names it with.
+const fn no_neighbour(order: SpaceOrder) -> Refusal {
+    match order {
+        // These name none.
+        SpaceOrder::First | SpaceOrder::Last => NO_NEIGHBOUR.in_field("position"),
+        SpaceOrder::Before { .. } => NO_NEIGHBOUR.in_field("before_space_id"),
+        SpaceOrder::After { .. } => NO_NEIGHBOUR.in_field("after_space_id"),
+    }
+}
+
 /// Every team space of the workspace in its order, hidden ones included. Nothing of them goes in an
 /// answer.
 async fn team_spaces(tx: &mut WorkspaceTx) -> Result<Vec<Other<SpaceId>>, DbError> {
@@ -73,7 +83,7 @@ pub(super) async fn reorder(
     let Place {
         position,
         renumbered,
-    } = place(&others, order, NO_NEIGHBOUR)?;
+    } = place(&others, order, no_neighbour(order))?;
     let mut changed = renumbered;
     changed.push((space.space_id(), position));
     if changed.len() > 1 {

@@ -193,9 +193,7 @@ async fn not_let_in(
 /// credential may do, and by where it may go.
 fn pass<G: Gate>(scope: &Scope, method: &Method, one_space: OneSpace) -> Result<(), Refusal> {
     scope.require(G::MIN_ROLE)?;
-    if !goes_far_enough(scope.authority(), G::TOKENS, method) {
-        return Err(scope.authority().too_weak());
-    }
+    goes_far_enough(scope.authority(), G::TOKENS, method)?;
     match (one_space, held_back(scope.reach())) {
         (OneSpace::IsNotEnough, Some(refusal)) => Err(refusal),
         (OneSpace::IsEnough, Some(_)) | (OneSpace::IsEnough | OneSpace::IsNotEnough, None) => {
@@ -226,20 +224,14 @@ fn count_sharing(caller: &Principal, parts: &Parts, state: &AppState) -> Result<
 }
 
 /// Whether a credential passes `rule`. A session always does, and the assistant where a token does that
-/// only reads.
-fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> bool {
-    let scope = match authority {
-        Authority::Session => return true,
-        Authority::Token(scope) => scope,
-        Authority::Assistant => TokenScope::Read,
-    };
-    let needed = match rule {
+/// only reads. Whoever does not is told which scope would.
+fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> Result<(), Refusal> {
+    authority.reaches(match rule {
         TokenRule::Read => TokenScope::Read,
         TokenRule::ByMethod if matches!(*method, Method::GET | Method::HEAD) => TokenScope::Read,
         TokenRule::ByMethod => TokenScope::Write,
         TokenRule::Full => TokenScope::Full,
         TokenRule::Admin => TokenScope::Admin,
-        TokenRule::Never => return false,
-    };
-    scope >= needed
+        TokenRule::Never => return authority.is_a_person(),
+    })
 }

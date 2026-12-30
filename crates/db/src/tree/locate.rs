@@ -174,7 +174,7 @@ pub(super) async fn locate(
     need: AccessLevel,
 ) -> Result<(PageRow, AccessLevel), DbError> {
     let found = as_reader::<PageRow>(PAGE, scope).bind(page.0);
-    judged(found.fetch_optional(conn).await?, need)
+    judged(scope, found.fetch_optional(conn).await?, need)
 }
 
 /// The rows of several pages, for [`judged`]. Those that the caller cannot see are not among them.
@@ -188,19 +188,28 @@ pub(super) async fn locate_all(
     Ok(rows.map(|row| (PageId(row.id), row)).collect())
 }
 
-/// What was found of a page, and the caller's level on it, if that is `need` or more.
+/// What `scope` found of a page, and their level on it, if that is `need` or more.
 pub(super) fn judged(
+    scope: &Scope,
     found: Option<PageRow>,
     need: AccessLevel,
 ) -> Result<(PageRow, AccessLevel), DbError> {
     let row = found.ok_or(Refusal::NO_PAGE)?;
-    let level = at_least(need, row.level)?;
+    let level = at_least(scope, need, row.level)?;
     Ok((row, level))
 }
 
-pub(super) fn at_least(need: AccessLevel, stored: i16) -> Result<AccessLevel, DbError> {
+/// The level that a reader has, if it is `need` or more. Whoever is held back by their token is told so: sharing the page
+/// with them would not help. The level that is `stored` was cut to what the token allows, so it does not say whether
+/// another token would.
+pub(super) fn at_least(
+    scope: &Scope,
+    need: AccessLevel,
+    stored: i16,
+) -> Result<AccessLevel, DbError> {
     let level: AccessLevel = decode(stored)?;
     if level < need {
+        scope.authority().reaches_there(need)?;
         return Err(Refusal::LEVEL_TOO_LOW.into());
     }
     Ok(level)

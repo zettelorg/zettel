@@ -14,7 +14,7 @@ impl Db {
     /// # Errors
     ///
     /// As for [`Db::page_access`], where the caller needs `edit`; [`Refusal::PAGE_TRASHED`]; and
-    /// [`Refusal::TOKEN_TOO_WEAK`] for a program that may only read.
+    /// `forbidden` for a program that may only read.
     pub async fn text_to_change(&self, scope: &Scope, page: PageId) -> Result<PageAccess, DbError> {
         self.page_to_write(scope, page, AccessLevel::Edit).await
     }

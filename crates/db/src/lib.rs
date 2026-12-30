@@ -9,6 +9,7 @@
 pub mod access;
 pub mod assistant;
 mod audit;
+mod authority;
 pub mod body;
 mod cleanup;
 mod clock;
@@ -53,6 +54,7 @@ mod write;
 
 pub use access::{PageList, ReadableLists, Standing, Visit};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
+pub use authority::Authority;
 pub use clock::Clock;
 pub use connect::{PLANNER, connect_to_change, connect_to_inspect};
 pub use error::{Constraint, DbError, Refusal};
@@ -65,7 +67,7 @@ pub use principal::{
     Arrival, Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,
 };
 pub use removal::Removed;
-pub use scope::{Authority, CameWith, Scope};
+pub use scope::{CameWith, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
 pub use steps::in_time;

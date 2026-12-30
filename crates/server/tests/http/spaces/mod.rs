@@ -94,17 +94,17 @@ async fn a_hidden_space_cannot_be_told_from_none() -> Result<()> {
     let nowhere = zettel_api::SpaceId::generate().0.to_string();
     let hidden = pages.closed.id.0.to_string();
     let team = uri(&world.a, &format!("/spaces/{}", pages.team.id.0));
-    let mut bodies = Vec::new();
-    for id in [&hidden, &nowhere] {
-        for side in ["before_space_id", "after_space_id"] {
+    for side in ["before_space_id", "after_space_id"] {
+        let mut bodies = Vec::new();
+        for id in [&hidden, &nowhere] {
             let body = json!({ side: id });
             let refused = send(&app, &world.a.owner, Method::PATCH, &team, body).await?;
             assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+            assert_eq!(refused.error()?.field.as_deref(), Some(side));
             bodies.push(refused.body);
         }
+        assert_eq!(bodies[0], bodies[1]);
     }
-    bodies.dedup();
-    assert_eq!(bodies.len(), 1, "{bodies:?}");
     for (method, rest, body) in [
         (Method::GET, "/access", Value::Null),
         (Method::DELETE, "", Value::Null),

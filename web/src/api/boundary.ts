@@ -110,7 +110,8 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 /**
  * Reads an id from text the user controls, such as a URL parameter: `parseId("PageId", params.id)`.
- * `null` when it is not a UUID with hyphens, in either case: the one form the server reads. An id
+ * `null` when it is not a UUID with hyphens, in either case: the one form that the server writes. It
+ * reads more of them (`crates/api/src/id_text.rs`), and an address of the app has only this one. An id
  * in a response is branded already and needs no parsing.
  *
  * The result is lower case, as the server writes ids, so it equals the same id from a response.

@@ -2,9 +2,9 @@
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{Made, UserId, WorkspaceId};
+use zettel_api::{ChangeKey, Made, UserId, WorkspaceId};
 
-use super::NamedChange;
+use super::{NamedChange, hash_of};
 use crate::access::{as_reader, goes_everywhere};
 use crate::comments::{TO_READ_COMMENTS, readable_comments, readable_threads};
 use crate::tags::seen_tags;
@@ -100,6 +100,25 @@ impl Db {
         .bind(request.as_slice())
         .fetch_one(&self.pool)
         .await?;
+        Ok(is_done.then_some(DoneAlready { made: None }))
+    }
+
+    /// The same for a sender who is not known and whose request does not say all that tells it from another one, such as
+    /// its workspace. The key alone has to do: nobody but them has it, and they have it for one change.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::done_already`].
+    pub async fn done_already_with_key(
+        &self,
+        key: ChangeKey,
+    ) -> Result<Option<DoneAlready>, DbError> {
+        self.places.is_key_over(key)?;
+        let is_done: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM done_changes WHERE key_sha256 = $1)")
+                .bind(hash_of(key).as_slice())
+                .fetch_one(&self.pool)
+                .await?;
         Ok(is_done.then_some(DoneAlready { made: None }))
     }
 

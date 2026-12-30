@@ -30,6 +30,17 @@ pub enum BadOption {
     Twice,
 }
 
+impl BadOption {
+    /// The name in the query that it is about.
+    #[must_use]
+    pub fn option(&self) -> &str {
+        match self {
+            Self::Name(name) => name,
+            Self::Tools(_) | Self::Twice => "tools",
+        }
+    }
+}
+
 impl Options {
     /// Reads what comes after the `?`.
     ///
