@@ -59,7 +59,7 @@ pub use inspect::{Table, Totals, Walk, is_unreadable};
 pub use once::{DoneAlready, NameOfChange, NamedChange};
 pub use password::{NotAHash, PasswordHash, VerifiedPassword};
 pub use principal::{
-    Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,
+    Arrival, Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,
 };
 pub use removal::Removed;
 pub use scope::{Authority, Scope};

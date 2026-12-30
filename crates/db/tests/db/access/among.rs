@@ -45,6 +45,8 @@ async fn compare(
         let access = db.page_access(scope, *page, AccessLevel::View).await.ok();
         let level = access.as_ref().map(|access| access.level());
         assert_eq!(level, lists.level(*list), "{who:?}");
+        let alone = db.page_for(scope, *page).await.ok();
+        assert_eq!(alone.as_ref().map(|alone| &alone.node), node, "{who:?}");
         // How many read it is told to whoever reads it, and what its space is called to whoever opens that.
         let audience = db.page_audience(scope, *page).await.ok();
         let space = audience.map(|audience| audience.space.is_some());

@@ -404,6 +404,15 @@ impl Db {
     pub async fn page(&self, access: &PageAccess) -> Result<Page, DbError> {
         read_page(&self.pool, access.scope(), access.page_id()).await
     }
+
+    /// The same for whoever asks for nothing but the page: whether they can see it is asked with it.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_PAGE`] if there is no such page or the caller cannot see it. Otherwise fails if the query fails.
+    pub async fn page_for(&self, scope: &Scope, page: PageId) -> Result<Page, DbError> {
+        read_page(&self.pool, scope, page).await
+    }
 }
 
 #[cfg(test)]

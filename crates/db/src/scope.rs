@@ -11,7 +11,7 @@ use crate::access::names_people;
 use crate::assistant::assistant_may_ask;
 use crate::audit::via_of;
 use crate::codec::decode;
-use crate::principal::reach_of_token;
+use crate::principal::{Arrival, Place, reach_of_token};
 use crate::signal::{Author, Means};
 use crate::tenancy::ActivityLine;
 use crate::{Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
@@ -50,7 +50,7 @@ impl Authority {
     }
 }
 
-/// A member of a workspace. Its fields are private and only [`Db::enter`] makes one, so holding it
+/// A member of a workspace. Its fields are private and only [`Db::enter`] and [`Db::let_in`] make one, so holding it
 /// proves the membership. Every function that touches a workspace's rows takes one.
 #[derive(Debug, Clone)]
 pub struct Scope {
@@ -118,7 +118,7 @@ enum EnteredWith {
         /// What is written down about the change it is making.
         activity: Option<ActivityLine>,
     },
-    /// The assistant, which looks something up for the person of this session. Only [`Db::enter`] makes this,
+    /// The assistant, which looks something up for the person of this session. Only `Db::admit` makes this,
     /// after it has asked whether the assistant may work for them here.
     Assistant(SessionId),
     /// Nothing: it is good in this very transaction, for which an invite is the reason. Such a scope opens no
@@ -499,6 +499,32 @@ impl Db {
         principal: &Principal,
         workspace: WorkspaceId,
     ) -> Result<Scope, DbError> {
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
+        )
+        .bind(workspace.0)
+        .bind(principal.user_id().0)
+        .fetch_optional(&self.pool)
+        .await?;
+        let place = Place::read(Some(workspace), role.as_deref())?;
+        self.admit(principal, place).await
+    }
+
+    /// The same for a caller of whom it is known already what they are in the workspace that they ask for. It is for the
+    /// request that they have just sent, and not for later: whoever goes on for a while enters again.
+    ///
+    /// # Errors
+    ///
+    /// As [`Db::enter`].
+    pub async fn let_in(&self, arrival: &Arrival) -> Result<Scope, DbError> {
+        self.admit(arrival.caller(), arrival.place()).await
+    }
+
+    /// The one way into a workspace for a credential.
+    async fn admit(&self, principal: &Principal, place: Place) -> Result<Scope, DbError> {
+        let Place::MemberOf(workspace, role) = place else {
+            return Err(Refusal::NO_WORKSPACE.into());
+        };
         let entered_with = match principal.credential() {
             Credential::Session { id, .. } => EnteredWith::Session(*id),
             Credential::Token { workspace_id, .. } if *workspace_id != workspace => {
@@ -517,26 +543,15 @@ impl Db {
                 via: *via,
                 activity: None,
             },
-            Credential::Assistant { session } => EnteredWith::Assistant(*session),
-        };
-        let role: Option<String> = sqlx::query_scalar(
-            "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
-        )
-        .bind(workspace.0)
-        .bind(principal.user_id().0)
-        .fetch_optional(&self.pool)
-        .await?;
-        let role = role.ok_or(Refusal::NO_WORKSPACE)?;
-        match entered_with {
-            EnteredWith::Assistant(_) => {
+            Credential::Assistant { session } => {
                 assistant_may_ask(&self.pool, workspace, principal.user_id()).await?;
+                EnteredWith::Assistant(*session)
             }
-            EnteredWith::Session(_) | EnteredWith::Token { .. } | EnteredWith::Joining => {}
-        }
+        };
         Ok(Scope {
             workspace_id: workspace,
             user_id: principal.user_id(),
-            role: decode(role.as_str())?,
+            role,
             entered_with,
             change: principal.change(),
             public_links: self.public_links,
