@@ -33,6 +33,8 @@ describe("errorBehaviour", () => {
       would_be_public: "inline",
       page_trashed: "toast",
       title_changed: "inline",
+      value_changed: "inline",
+      too_many_pages: "toast",
       parent_trashed: "inline",
       page_damaged: "page",
       body_changed: "inline",

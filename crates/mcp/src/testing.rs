@@ -8,15 +8,38 @@ use axum::response::{IntoResponse as _, Response};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use zettel_api::{TokenScope, WorkspaceId};
-use zettel_ops::Catalog;
+use zettel_ops::{Catalog, NOT_BUILT, NOT_BUILT_YET};
 use zettel_tools::{Api, Approval, Caller, Failure, Tools};
 
 use crate::finder::Finder;
+use crate::options::Shown;
 
 /// The document as it is committed, which `check:gen` holds to the routes.
 pub(crate) fn catalog_of_the_api() -> Catalog {
     let document = include_str!("../../../api/openapi.json");
     Catalog::read(&serde_json::from_str(document).unwrap()).unwrap()
+}
+
+/// The same once every route is built. The tools that are yet to come keep the rules and fit the lists before
+/// anybody writes them: what this crate does about a tool is tried with both.
+pub(crate) fn catalog_once_all_is_built() -> Catalog {
+    let document = include_str!("../../../api/openapi.json");
+    let mut document: Value = serde_json::from_str(document).unwrap();
+    let paths = document["paths"].as_object_mut().unwrap();
+    let routes = paths.values_mut().filter_map(Value::as_object_mut);
+    for route in routes.flat_map(|methods| methods.values_mut()) {
+        let Some(route) = route.as_object_mut() else {
+            continue;
+        };
+        if route.remove(NOT_BUILT).is_none() {
+            continue;
+        }
+        // The sentence that the server writes from the mark goes with it, as it will.
+        let said = route["description"].as_str().unwrap();
+        let written = said.strip_prefix(NOT_BUILT_YET).unwrap().trim_start();
+        route["description"] = written.into();
+    }
+    Catalog::read(&serde_json::from_value(document).unwrap()).unwrap()
 }
 
 /// A token for the whole workspace.
@@ -55,7 +78,7 @@ pub(crate) struct FakeApi {
 }
 
 impl FakeApi {
-    fn router(&self) -> Router {
+    pub(crate) fn router(&self) -> Router {
         let fake = self.clone();
         Router::new().fallback(move |request: Request| async move { fake.answer(&request) })
     }
@@ -77,8 +100,20 @@ impl FakeApi {
     }
 }
 
-/// Runs one of the tools that reach the others, and gives back what it answers.
+/// Runs one of the tools that reach the others for a caller with the usual list, and gives back what it
+/// answers.
 pub(crate) async fn run(
+    tools: &Tools,
+    call: (&str, Value),
+    caller: &Caller,
+    fake: &FakeApi,
+) -> Result<Value, Failure> {
+    run_with(Shown::Core, tools, call, caller, fake).await
+}
+
+/// The same for a caller with this list.
+pub(crate) async fn run_with(
+    shown: Shown,
     tools: &Tools,
     (name, arguments): (&str, Value),
     caller: &Caller,
@@ -95,7 +130,7 @@ pub(crate) async fn run(
         panic!("arguments are an object");
     };
     let finder = Finder::named(name).unwrap();
-    let answer = finder.run(arguments, tools, &api).await?;
+    let answer = finder.run(arguments, (tools, shown), &api).await?;
     let written: Vec<_> = answer.written().collect();
     Ok(serde_json::from_slice(&written.concat()).unwrap())
 }

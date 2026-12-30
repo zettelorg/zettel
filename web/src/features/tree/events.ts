@@ -47,6 +47,9 @@ export function forgetPages(client: QueryClient, workspace: WorkspaceId, ids: re
     client.removeQueries({ queryKey: keys.access(workspace, id) });
     client.removeQueries({ queryKey: keys.pageInvites(workspace, id) });
     client.removeQueries({ queryKey: keys.pageTags(workspace, id) });
+    client.removeQueries({ queryKey: keys.pageProperties(workspace, id) });
+    // If it was a database: its columns, its views and its rows.
+    client.removeQueries({ queryKey: keys.database(workspace, id) });
   }
   const without = <Entry extends { page_id: PageId }>(list: Entry[] | undefined) =>
     list?.filter(({ page_id }) => !gone.has(page_id));
@@ -66,6 +69,9 @@ function handlers(
 ): EventHandlers {
   const outdated = (queryKey: readonly unknown[], exact = false) =>
     void client.invalidateQueries({ queryKey, exact });
+  // A page that changed, came or went may be a row, with another title or in another database
+  // than before. The tree does not hold the rows, so every database that is shown asks for its own.
+  const rowsOutdated = () => outdated(keys.databases(workspace));
   // What is kept next to the tree is asked for whether or not a screen shows it: the switcher
   // reads it without asking. Whoever shows one of them shows a failure too.
   const askFavorites = () => void client.query(favoritesQuery(workspace)).catch(unseen);
@@ -115,16 +121,19 @@ function handlers(
         outdated(keys.pageTags(workspace, id));
       }
       outdated(keys.tagged(workspace));
+      rowsOutdated();
       inboxOutdated();
     },
     pages_removed: ({ page_ids }) => {
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
       outdated(keys.tagged(workspace));
+      rowsOutdated();
       inboxOutdated();
     },
     tree_changed: () => {
       store.changedMuch();
+      rowsOutdated();
       inboxOutdated();
     },
     // What the reader may open has changed, and maybe their role with it. The tree, the spaces
@@ -133,8 +142,9 @@ function handlers(
     access_changed: () => {
       store.changedMuch(askSession());
       // A guest knows the tags of the pages they can read, so theirs come and go with those pages,
-      // and no `tags_changed` says so.
+      // and no `tags_changed` says so. The same holds for the properties that those pages have.
       outdated(keys.tags(workspace));
+      outdated(keys.properties(workspace));
       inboxOutdated();
     },
     spaces_changed: () => {
@@ -159,6 +169,17 @@ function handlers(
     inbox_changed: inboxOutdated,
     tags_changed: () => {
       outdated(keys.tags(workspace));
+    },
+    // What these pages have of their properties is another thing now. A row may stand in another
+    // place of its database with that, so the rows of the databases are asked for again as well.
+    values_changed: ({ page_ids }) => {
+      for (const id of page_ids) outdated(keys.pageProperties(workspace, id));
+      rowsOutdated();
+    },
+    // A property, an option, a column or a view is another one, or more values changed than an
+    // event names: everything about properties is asked for again.
+    properties_changed: () => {
+      outdated(keys.properties(workspace));
     },
     closed: (why) => {
       // Who is signed in is asked again, and the owner is told at once: it opens the sign-in
@@ -194,6 +215,8 @@ function alsoTelling(own: EventHandlers, heard: (event: WorkspaceEvent) => void)
     favorites_changed: then(own.favorites_changed),
     inbox_changed: then(own.inbox_changed),
     tags_changed: then(own.tags_changed),
+    values_changed: then(own.values_changed),
+    properties_changed: then(own.properties_changed),
     closed: (why) => own.closed(why),
   };
 }

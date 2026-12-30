@@ -51,6 +51,13 @@ impl Shared {
                 tokio::time::sleep(Duration::from_secs(seconds)).await;
                 None
             }
+            Trouble::Held => {
+                // An error would only mean that there is no door: nobody closes the semaphore.
+                if let Ok(through) = self.door.acquire().await {
+                    through.forget();
+                }
+                None
+            }
         }
     }
 }

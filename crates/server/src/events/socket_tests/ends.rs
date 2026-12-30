@@ -142,14 +142,16 @@ async fn whoever_is_signed_out_does_not_wait_for_the_database() -> Result<()> {
     let mut client = rig.ready(member).await?;
     let busy = rig.busy().await?;
     rig.announce(vec![ACCESS_CHANGED]);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // It waits for its turn to ask.
+    rig.heard().await?;
     rig.announce_all(ended(member));
     client.ends_with(4401).await?;
     drop(busy);
     rig.close().await
 }
 
-/// Nobody announces that a session has expired.
+/// Nobody announces that a session has expired. So a socket looks at its session from time to time, and stays
+/// when it is good.
 #[tokio::test]
 async fn an_expired_session_is_noticed() -> Result<()> {
     let rig = Rig::with_pace(Pace {
@@ -158,7 +160,13 @@ async fn an_expired_session_is_noticed() -> Result<()> {
     })
     .await?;
     let mut client = rig.ready(&rig.world.a.member).await?;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let looks = async {
+        rig.until_locks("sessions", "false", 1).await?;
+        rig.release().await
+    };
+    rig.while_locked("sessions", looks).await?;
+    rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
+    client.hears(WorkspaceEvent::WorkspaceChanged).await?;
     let expire = "UPDATE sessions SET expires_at = now() WHERE id = $1::uuid";
     rig.change(expire, &[rig.world.a.member.session.0]).await?;
     client.ends_with(4401).await?;
@@ -232,16 +240,20 @@ async fn a_client_that_answers_no_ping_is_gone() -> Result<()> {
     .await?;
     let mut asleep = rig.ready(&rig.world.a.member).await?;
     let mut awake = rig.ready(&rig.world.a.owner).await?;
-    // Reading is what answers the pings, and only one of them does it.
-    let (quiet, lost) = tokio::join!(
-        tokio::time::timeout(Duration::from_secs(2), awake.next()),
-        async {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            asleep.next().await
-        }
-    );
-    assert!(quiet.is_err(), "{quiet:?}");
-    assert_eq!(lost?, Heard::Lost);
+    // Reading is what answers the pings, and only one of them does it, until the server has one socket left. Only
+    // then is the other one read, and all that it is told is that the connection is gone. That takes the second
+    // which the server gives it, and the one that answers goes on answering meanwhile.
+    let lost = async {
+        zettel_test_support::until("the one that says nothing is given up", async || {
+            Ok(rig.sockets() == 1)
+        })
+        .await?;
+        asleep.next().await
+    };
+    tokio::select! {
+        heard = awake.next() => anyhow::bail!("the one that answers was told {heard:?}"),
+        lost = lost => assert_eq!(lost?, Heard::Lost),
+    }
     rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
     awake.hears(WorkspaceEvent::WorkspaceChanged).await?;
     rig.close().await

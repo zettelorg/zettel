@@ -81,6 +81,8 @@ impl Exit {
             | ApiErrorCode::ParentTrashed
             | ApiErrorCode::PageDamaged
             | ApiErrorCode::BodyChanged
+            | ApiErrorCode::ValueChanged
+            | ApiErrorCode::TooManyPages
             | ApiErrorCode::ImportRunning
             // Nothing is wrong with the file: the workspace is full.
             | ApiErrorCode::QuotaExceeded => Self::Clash,

@@ -6,6 +6,7 @@ import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 import { buildOf } from "./scripts/build-id.ts";
+import { type BuiltFile, loadedWith } from "./scripts/loaded-with.ts";
 
 /**
  * `vite build` writes `dist/`, which `zettel-server` embeds with rust-embed when
@@ -43,22 +44,82 @@ const inFirstToo = [
   "/@base-ui/react/internals/reason-parts.mjs",
 ];
 
-/** The ones that no module of the build was. A library that renames a file leaves one here. */
-const notInFirst = new Set(inFirstToo);
+/**
+ * What somebody reads blocks with where nothing is written: a visitor with a public link, an older
+ * version of a page, a comment. With it are the two small things that only the first two of those
+ * use besides. Left to itself the bundler puts together what the same screens load, so a third
+ * reader of blocks cuts those two off into files of their own, which a visitor then fetches one by
+ * one, and the next reader cuts again. Named here, they are one file whoever reads. Nothing that
+ * these import comes with them, and the parts of a block that are fetched when one is shown stay
+ * files of their own.
+ *
+ * Whoever else imports one of these loads all of them: a screen that every page shows asks for
+ * its lists without `infiniteQueryOptions` (`features/comments/queries.ts`).
+ */
+const readersShare = [
+  "/src/features/blocks/address.ts",
+  "/src/features/blocks/block.tsx",
+  "/src/features/blocks/blocks.css",
+  "/src/features/blocks/blocks.tsx",
+  "/src/features/blocks/drawn.tsx",
+  "/src/features/blocks/folds.tsx",
+  "/src/features/blocks/inline.tsx",
+  "/src/features/blocks/leaves.tsx",
+  "/src/features/blocks/link-leaves.tsx",
+  "/src/features/blocks/looks.ts",
+  "/src/features/blocks/parts.css",
+  "/src/features/blocks/scroll-stop.tsx",
+  "/src/features/blocks/shown.tsx",
+  "/src/features/blocks/waiting.tsx",
+  "/lucide-react/dist/esm/icons/chevron-left.mjs",
+  "/@tanstack/react-query/build/modern/infiniteQueryOptions.js",
+];
 
-function isInFirst(id: string): boolean {
-  const named = inFirstToo.find((file) => id.endsWith(file));
-  if (named !== undefined) notInFirst.delete(named);
-  return named !== undefined || id.endsWith("/src/main.tsx");
+/** The ones that no module of the build was. A file that is renamed, here or in a library, leaves one. */
+const nobodys = new Set([...inFirstToo, ...readersShare]);
+
+/** Whether a module is one of `files`, which are then known to be somebody's. */
+function isOneOf(files: readonly string[], id: string): boolean {
+  const named = files.find((file) => id.endsWith(file));
+  if (named !== undefined) nobodys.delete(named);
+  return named !== undefined;
 }
 
-/** Stops a build in which a name of `inFirstToo` is nobody's any more. */
-const firstFile: Plugin = {
-  name: "zettel:first-file",
+const isInFirst = (id: string): boolean => isOneOf(inFirstToo, id) || id.endsWith("/src/main.tsx");
+
+/**
+ * A visitor with a public link has no account and writes nothing. The page that starts with
+ * `VISITOR` loads no code of comments on top of what every first screen loads (`EVERYBODY`).
+ */
+const EVERYBODY = "/index.html";
+const VISITOR = "/src/features/visitor/app.tsx";
+const notForVisitors = ["/src/features/comments/", "/src/editor/comment/"];
+
+/**
+ * Stops a build in which a name of `inFirstToo` or of `readersShare` is nobody's any more, and one
+ * in which a visitor would load a file with something of `notForVisitors` in it.
+ */
+const namedFiles: Plugin = {
+  name: "zettel:named-files",
   apply: "build",
-  generateBundle() {
-    if (notInFirst.size === 0) return;
-    this.error(`vite.config.ts: no module of the build is ${[...notInFirst].join(" or ")}`);
+  generateBundle(_options, bundle) {
+    if (nobodys.size > 0) {
+      this.error(`vite.config.ts: no module of the build is ${[...nobodys].join(" or ")}`);
+    }
+    const files = new Map(
+      Object.values(bundle).flatMap((file): [string, BuiltFile][] => {
+        if (file.type !== "chunk") return [];
+        const { fileName, modules, imports, facadeModuleId: starts } = file;
+        return [[fileName, { modules: Object.keys(modules), imports, starts }]];
+      }),
+    );
+    const first = new Set(loadedWith(files, EVERYBODY));
+    const theirs = loadedWith(files, VISITOR).filter(
+      (id) => !first.has(id) && notForVisitors.some((part) => id.includes(part)),
+    );
+    if (theirs.length > 0) {
+      this.error(`vite.config.ts: a visitor with a public link would load ${theirs.join(", ")}`);
+    }
   },
 };
 
@@ -76,7 +137,7 @@ const plainEnvironment: Plugin = {
 export default defineConfig({
   base: "/",
   define: { __ZETTEL_BUILD__: JSON.stringify(buildOf()) },
-  plugins: [react(), tailwindcss(), firstFile, plainEnvironment],
+  plugins: [react(), tailwindcss(), namedFiles, plainEnvironment],
   resolve: {
     alias: {
       // The same alias as `paths` in tsconfig.app.json.
@@ -110,10 +171,22 @@ export default defineConfig({
     // No `data:` URLs: the server's Content-Security-Policy refuses them for fonts.
     assetsInlineLimit: 0,
     rolldownOptions: {
-      // The entry and all that it imports are one file, `inFirstToo` with them. Left to itself the bundler cuts them into
-      // as many as there are sets of screens that share a part of them, and cuts anew with every
-      // screen that is added: each cut is another request, and bytes that compress worse apart.
-      output: { codeSplitting: { groups: [{ name: "first", test: isInFirst }] } },
+      // The entry and all that it imports are one file, `inFirstToo` with them. Left to itself the
+      // bundler cuts them into as many as there are sets of screens that share a part of them, and
+      // cuts anew with every screen that is added: each cut is another request, and bytes that
+      // compress worse apart. `readersShare` are one file for the same reason, and only they.
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "first", test: isInFirst },
+            {
+              name: "blocks",
+              test: (id) => isOneOf(readersShare, id),
+              includeDependenciesRecursively: false,
+            },
+          ],
+        },
+      },
     },
   },
   test: {

@@ -1618,7 +1618,7 @@ Gets a page without its content, also when it is in the trash.
 === get_page_access
 Tells who has access to a page, and why.
 
-A page or a space above it that the caller cannot open is not named.
+That is who may see it or change it. A page or a space above it that the caller cannot open is not named.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -2066,7 +2066,7 @@ seconds.
 }
 
 === list_page_tree
-Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash.
+Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.
 
 They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 
@@ -2366,7 +2366,7 @@ It takes `edit` on the page and on where it goes. A move that changes who can se
 takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
 nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
 `would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
-parent is in the trash.
+parent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
 
 It never agrees to a change of who can see the page: that takes `move_page_changing_access` and a token that may share.
 
@@ -2775,6 +2775,7 @@ Takes a page out of the trash, with the pages that went there together with it.
 `original`: back to where it was. `parent_trashed`: that is not possible, choose a place.
 `into`: to the end of another page or space, by the rules of a move, `access_would_change`
 included. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
+`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
 
 It never agrees to a change of who can see the page: that takes `restore_page_changing_access` and a token that may share.
 
@@ -3040,7 +3041,7 @@ Gives a page an access list that stands alone, so that access to what is above i
 }
 
 === run_read_tool
-Runs a tool from `find_tools` that only reads. It refuses all others.
+Runs a tool from `find_tools` that only reads and is not in your list. It refuses all others.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {
@@ -3063,9 +3064,9 @@ Runs a tool from `find_tools` that only reads. It refuses all others.
 }
 
 === run_tool
-Runs a tool from `find_tools` that adds or changes something.
+Runs a tool from `find_tools` that adds or changes something and is not in your list.
 
-`call_by_name`: what shares, deletes for good or changes a name that others see runs only under its own name.
+`call_by_name`: the tool is in your list, and runs only under its own name.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}
 {

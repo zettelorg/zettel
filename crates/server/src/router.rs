@@ -8,11 +8,13 @@ use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use zettel_api::ApiErrorCode;
 
-use crate::openapi::{describe, describe_layers, describe_single_lines};
+use crate::openapi::{
+    describe, describe_layers, describe_single_lines, describe_what_is_not_built,
+};
 use crate::{
-    ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content, docs,
-    events, exports, files, http, identity, imports, inbox, mcp, meta, pages, personal, previews,
-    public, sandbox, search, sharing, spa, spaces, sso, tags, tenancy,
+    ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content, databases,
+    docs, events, exports, files, http, identity, imports, inbox, mcp, meta, pages, personal,
+    previews, properties, public, sandbox, search, sharing, spa, spaces, sso, tags, tenancy,
 };
 
 /// Builds the full application router.
@@ -52,6 +54,8 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(files::routes())
         .merge(exports::routes())
         .merge(tags::routes())
+        .merge(properties::routes())
+        .merge(databases::routes())
         .merge(comments::routes())
         .merge(inbox::routes())
         .merge(imports::routes())
@@ -64,6 +68,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .split_for_parts();
     describe_layers(&mut document);
     describe_single_lines(&mut document);
+    describe_what_is_not_built(&mut document);
     (routes, document)
 }
 

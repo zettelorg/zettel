@@ -3,7 +3,7 @@
  * need of both.
  */
 export { PagesLayout, WorkspacePages } from "./PagesLayout";
-export { useTree } from "./tree";
+export { useInTree, useTree } from "./tree";
 export type { TreeState } from "./store";
 export { buildTree, type Tree, type TreeParent } from "./model";
 // `treeActions` is the name other screens were promised. It is a hook: call it as one.

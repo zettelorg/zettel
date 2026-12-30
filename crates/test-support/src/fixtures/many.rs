@@ -26,11 +26,13 @@ const ON_EACH: [&str; 6] = [
 ];
 
 /// From now on no page can be deleted once there are only 60, in all workspaces together. So the removal of
-/// many of them ends in the middle, always at the same place.
+/// many of them ends in the middle, always at the same place, and is counted there.
 const STOP: &str = "
+    CREATE SEQUENCE removals_stopped;
     CREATE FUNCTION stop_removing() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
         IF (SELECT count(*) FROM pages) <= 60 THEN
+            PERFORM nextval('removals_stopped');
             RAISE 'the test stops here';
         END IF;
         RETURN NULL;
@@ -48,7 +50,18 @@ impl Tree<'_> {
         Ok(())
     }
 
-    /// Takes [`Tree::stop_removing`] back.
+    /// How often a removal has ended there since [`Tree::stop_removing`]. A sequence counts them, which keeps its number
+    /// when the removal is taken back.
+    ///
+    /// # Errors
+    ///
+    /// Fails if that was never called.
+    pub async fn stopped(&self) -> anyhow::Result<i64> {
+        let count = "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM removals_stopped";
+        Ok(sqlx::query_scalar(count).fetch_one(self.pool).await?)
+    }
+
+    /// Takes [`Tree::stop_removing`] back. What was counted stays.
     ///
     /// # Errors
     ///

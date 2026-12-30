@@ -72,8 +72,43 @@ pub enum WorkspaceSignal {
     /// know all tags is told only if they can read one of them. The pages are in `Pages` only if somebody puts
     /// a tag on them or takes it off, not if the tag is deleted: there may be a hundred thousand.
     TagsChanged(Vec<AccessListId>),
+    /// What these pages have of their properties changed, and nothing else about them. They are on this list,
+    /// which a value never changes. Browsers hear of it apart from `Pages`, so that a ticked box makes nobody
+    /// fetch the node of its page.
+    Values {
+        list: AccessListId,
+        page_ids: Vec<PageId>,
+    },
+    /// A property or one of its options was made, changed or deleted, or a column or a view of a database.
+    /// Holds the lists of whatever shows it: the pages that have a value of it and, for what belongs to a
+    /// database, the database. Of a view, which only the database shows, that one list alone.
+    PropertiesChanged {
+        known: KnownTo,
+        lists: Vec<AccessListId>,
+    },
     /// Its owner revoked it.
     TokenEnded(ApiTokenId),
+}
+
+/// Who knows of a property without reading a page that shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnownTo {
+    /// It is one of the workspace: every member who is no guest knows what it is called.
+    Members,
+    /// It belongs to a database: nobody but whoever reads one of the lists.
+    Readers,
+}
+
+impl KnownTo {
+    /// Whether somebody knows of it who reads no page that shows it. `is_member` says that they are a member
+    /// and no guest, and no program that is held to one space.
+    #[must_use]
+    pub fn includes(self, is_member: bool) -> bool {
+        match self {
+            Self::Members => is_member,
+            Self::Readers => false,
+        }
+    }
 }
 
 /// Whoever may be able to open more or less than before.

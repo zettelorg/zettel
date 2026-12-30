@@ -12,6 +12,7 @@ mod positions;
 mod purge;
 mod random;
 mod read;
+mod rows;
 mod search_version;
 mod steps;
 pub(crate) mod support;

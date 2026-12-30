@@ -442,10 +442,10 @@ async fn it_says_at_its_start_what_the_token_may_do() {
         })
         .await
         .unwrap();
-        // It has the answer when that of a later request is there, or soon after.
+        // It has the answer when that of a later request is there, or soon after, and says so beside its answers.
         talk.say(&call(1, "x")).await;
         talk.hear().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        talk.hear_beside().await.unwrap();
         let ran = talk.leave().await;
         assert_eq!(ran.out, "");
         let want = format!(

@@ -4,7 +4,8 @@ use sqlx::types::time::OffsetDateTime;
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{
-    Page, PageId, PageList, PageNode, PageState, PublicLinksSwitch, SpaceId, TagId, TreePage,
+    Page, PageId, PageKind, PageList, PageNode, PageState, PublicLinksSwitch, SpaceId, TagId,
+    TreePage,
 };
 
 use super::locate::placement;
@@ -58,6 +59,8 @@ macro_rules! nodes {
                       AS parent_is_readable,
                     CASE WHEN CASE WHEN p.parent_id IS NULL THEN top.id ELSE above.access_list_id END
                               IN (SELECT id FROM readable) THEN p.position END AS position,
+                    EXISTS (SELECT 1 FROM databases d WHERE d.workspace_id = $1 AND d.page_id = p.id)
+                      AS is_database,
                     p.title, p.other_names, p.icon, p.updated_at, ",
             $crate::access::account!("p.edited_by"),
             " AS edited_by,
@@ -89,6 +92,7 @@ pub(crate) struct NodeRow {
     space_id: Option<Uuid>,
     parent_id: Option<Uuid>,
     parent_is_readable: bool,
+    is_database: bool,
     position: Option<String>,
     title: String,
     other_names: Vec<String>,
@@ -111,6 +115,11 @@ impl NodeRow {
         let how = How::read(row.edited_via, row.edited_token)?;
         Ok(PageNode {
             id: PageId(row.id),
+            kind: if row.is_database {
+                PageKind::Database
+            } else {
+                PageKind::Page
+            },
             space_id: row.space_id.map(SpaceId),
             placement: placement(row.parent_id, row.parent_is_readable),
             position: row.position.map(decode).transpose()?,
@@ -251,7 +260,10 @@ pub(crate) async fn linking_part(
 }
 
 impl Db {
-    /// The live pages the caller can see, by id: the first 5,000, or those that follow `after`.
+    /// The live pages the caller can see, by id: the first 5,000, or those that follow `after`. The rows of a
+    /// database that the caller can open are not among them: there may be a hundred thousand, and
+    /// [`Db::pages_by_id`] gives one that is asked for. A row of a database that the caller cannot open is
+    /// here like any page below something hidden, so that leaving it out tells nothing of what is above it.
     ///
     /// # Errors
     ///
@@ -264,8 +276,42 @@ impl Db {
         let sql = nodes!(
             "",
             "",
+            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5)
+               AND NOT EXISTS (
+                     SELECT 1 FROM databases d
+                       JOIN pages above ON above.workspace_id = $1 AND above.id = d.page_id
+                      WHERE d.workspace_id = $1 AND d.page_id = pages.parent_id
+                        AND (above.access_list_id IN (SELECT id FROM readable)) IS TRUE)
+             ORDER BY id LIMIT $6"
+        );
+        self.part_of_pages(sql, scope, after).await
+    }
+
+    /// Every live page the caller can see, the rows of databases too, by id: the first 5,000, or those that
+    /// follow `after`. For whatever takes all of them, such as an export.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn every_page(
+        &self,
+        scope: &Scope,
+        after: Option<PageId>,
+    ) -> Result<TreePage, DbError> {
+        let sql = nodes!(
+            "",
+            "",
             "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5) ORDER BY id LIMIT $6"
         );
+        self.part_of_pages(sql, scope, after).await
+    }
+
+    async fn part_of_pages(
+        &self,
+        sql: &'static str,
+        scope: &Scope,
+        after: Option<PageId>,
+    ) -> Result<TreePage, DbError> {
         let rows = as_reader::<NodeRow>(sql, scope)
             .bind(after.map(|page| page.0))
             .bind(part::limit(PART));

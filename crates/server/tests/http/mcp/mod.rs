@@ -4,6 +4,7 @@
 mod activity;
 mod carry;
 mod endpoint;
+mod found;
 mod lines;
 mod once;
 mod one_call;
@@ -21,6 +22,20 @@ use zettel_test_support::fixtures::{Actor, Fixture};
 use crate::support::{Answer, App, Call};
 
 const VERSION: &str = "2026-07-28";
+
+/// The tools that find and run others. They are no routes.
+const OF_THE_ENDPOINT: [&str; 3] = ["find_tools", "run_read_tool", "run_tool"];
+
+/// What `Assistant::tools` says of a tool that the usual list does not have.
+const FOUND: &str = "notInTheUsualList";
+
+/// The tool that runs `definition` for a client with the usual list, which is the only way that such a client
+/// has to a tool that its list lacks. A tool of the list is called under its own name.
+pub(crate) fn runner_of(definition: &Value) -> Option<&'static str> {
+    let is_found = definition[FOUND] == true;
+    let reads = definition["annotations"]["readOnlyHint"] == true;
+    is_found.then_some(if reads { "run_read_tool" } else { "run_tool" })
+}
 
 /// An AI client with a token.
 #[derive(Debug, Clone)]
@@ -91,30 +106,79 @@ impl Assistant {
 
     /// The same as a model does it that has read nothing before: with the line that the first answer says is
     /// right.
-    pub(crate) async fn insist(&self, tool: &str, mut arguments: Value) -> Result<Told> {
-        let first = self.call(tool, arguments.clone()).await?;
+    pub(crate) async fn insist(&self, tool: &str, arguments: Value) -> Result<Told> {
+        self.insist_through(None, tool, arguments).await
+    }
+
+    /// A call of a tool as a client reaches it: under its own name, or through the tool that runs it.
+    pub(crate) async fn call_through(
+        &self,
+        runner: Option<&str>,
+        tool: &str,
+        arguments: Value,
+    ) -> Result<Told> {
+        match runner {
+            None => self.call(tool, arguments).await,
+            Some(runner) => {
+                let outer = json!({ "name": tool, "arguments": arguments });
+                self.call(runner, outer).await
+            }
+        }
+    }
+
+    /// The same as [`Assistant::insist`] for a tool as a client reaches it.
+    pub(crate) async fn insist_through(
+        &self,
+        runner: Option<&str>,
+        tool: &str,
+        mut arguments: Value,
+    ) -> Result<Told> {
+        let call = async |arguments: Value| self.call_through(runner, tool, arguments).await;
+        let first = call(arguments.clone()).await?;
         match &first {
             Told::Refused(error)
                 if ["destination_needed", "destination_changed"].contains(&first.code()) =>
             {
                 let argument = error["field"].as_str().context("no field")?;
                 arguments[argument] = error[argument].clone();
-                self.call(tool, arguments).await
+                call(arguments).await
             }
             Told::Done(_) | Told::Refused(_) => Ok(first),
         }
     }
 
-    /// The definitions of all tools that this token is offered. The list has many of them in short, so this asks for
-    /// the arguments as a model does.
-    pub(crate) async fn tools(&self) -> Result<Vec<Value>> {
-        let all = self.clone().with_options("?tools=all");
-        let answer = all.send(message("tools/list", json!({}))).await?;
+    /// What `tools/list` answers at the address with these options.
+    async fn list(&self, options: &'static str) -> Result<Vec<Value>> {
+        let there = self.clone().with_options(options);
+        let answer = there.send(message("tools/list", json!({}))).await?;
         let mut result: Value = answer.json()?;
         let tools = result["result"]["tools"].as_array_mut();
-        let mut tools = std::mem::take(tools.context("no list")?);
+        Ok(std::mem::take(tools.context("no list")?))
+    }
+
+    /// The definitions of all tools that this token is offered. The list has many of them in short, and some are in
+    /// no list, so this asks for them and for their arguments as a model does. Each says whether the usual list
+    /// has it.
+    pub(crate) async fn tools(&self) -> Result<Vec<Value>> {
+        let usual = self.list("").await?;
+        let mut tools = self.list("?tools=all").await?;
         // Those of the endpoint itself are no routes.
-        tools.retain(|tool| tool["name"] != "find_tools");
+        tools.retain(|tool| !OF_THE_ENDPOINT.iter().any(|name| tool["name"] == *name));
+        // Whoever finds nothing is told the names of all that the token may use.
+        let Told::Done(told) = self.call("find_tools", json!({ "query": "" })).await? else {
+            anyhow::bail!("nothing was told");
+        };
+        let named = told["names"].as_object().context("no names")?;
+        let named = named.values().filter_map(Value::as_array).flatten();
+        let unlisted: Vec<Value> = named
+            .filter(|name| !tools.iter().any(|tool| tool["name"] == **name))
+            .map(|name| json!({ "name": name }))
+            .collect();
+        tools.extend(unlisted);
+        for tool in &mut tools {
+            let is_usual = usual.iter().any(|usual| usual["name"] == tool["name"]);
+            tool[FOUND] = (!is_usual).into();
+        }
         for some in tools.chunks_mut(5) {
             let names: Vec<_> = some.iter().filter_map(|it| it["name"].as_str()).collect();
             let query = json!({ "query": names.join(" ") });
@@ -127,6 +191,10 @@ impl Assistant {
             for (tool, known) in some.iter_mut().zip(told) {
                 ensure!(tool["name"] == known["name"], "{tool} is not {known}");
                 tool["inputSchema"] = known["input_schema"].clone();
+                // One that no list has: the hint is made of this.
+                if tool["annotations"].is_null() {
+                    tool["annotations"] = json!({ "readOnlyHint": known["effect"] == "read" });
+                }
             }
         }
         Ok(tools)

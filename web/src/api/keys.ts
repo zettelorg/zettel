@@ -46,6 +46,12 @@ export const keys = {
   versions: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "versions"] as const,
   versionChanges: (w: WorkspaceId, p: PageId, v: VersionId, compared: CompareWith) =>
     ["w", w, "page", p, "versions", v, compared] as const,
+  /**
+   * Below the page: its comments. A comment is told as a change to its page and by nothing else,
+   * and whoever asks for the page again asks for these with it. Each list of threads and each
+   * thread that is read whole begins with this.
+   */
+  threads: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "threads"] as const,
   /** Below the page: what the server knows of where its links lead. */
   linkPreviews: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "link-previews"] as const,
   access: (w: WorkspaceId, p: PageId) => ["w", w, "access", p] as const,
@@ -63,6 +69,19 @@ export const keys = {
   tagged: (w: WorkspaceId) => ["w", w, "tags", "pages"] as const,
   taggedPages: (w: WorkspaceId, t: TagId) => ["w", w, "tags", "pages", t] as const,
   pageTags: (w: WorkspaceId, p: PageId) => ["w", w, "tags", "on-page", p] as const,
+  /**
+   * Everything about properties starts with this: those of the workspace, what each page has of them,
+   * and the databases with their rows.
+   */
+  properties: (w: WorkspaceId) => ["w", w, "properties"] as const,
+  /** What the pages have of them, for when the properties themselves are others. */
+  valued: (w: WorkspaceId) => ["w", w, "properties", "on-page"] as const,
+  pageProperties: (w: WorkspaceId, p: PageId) => ["w", w, "properties", "on-page", p] as const,
+  /** The columns and the views of every database, and below each its rows. */
+  databases: (w: WorkspaceId) => ["w", w, "properties", "databases"] as const,
+  database: (w: WorkspaceId, p: PageId) => ["w", w, "properties", "databases", p] as const,
+  /** The rows of a database, however they are asked for. */
+  rows: (w: WorkspaceId, p: PageId) => ["w", w, "properties", "databases", p, "rows"] as const,
   /** And these with that one. */
   imports: (w: WorkspaceId) => ["w", w, "imports"] as const,
   import: (w: WorkspaceId, i: ImportId) => ["w", w, "imports", i] as const,

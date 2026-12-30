@@ -1,4 +1,5 @@
 import { behaviourOf } from "@/api/errors";
+import type { PageId, PageNode } from "@/api/types";
 
 import type { Ticket } from "./sync";
 
@@ -22,6 +23,24 @@ export interface Loading {
 export function isWorthAnotherTry(error: unknown): boolean {
   const behaviour = behaviourOf(error);
   return behaviour !== "sign_in" && behaviour !== "page";
+}
+
+/**
+ * The pages of a reading of the whole tree, by id. A page that something newer was heard of while
+ * the parts were read (`stale`) stays as it is `known` now, or stays away.
+ */
+export function readOver(
+  known: ReadonlyMap<PageId, PageNode>,
+  pages: readonly PageNode[],
+  stale: Iterable<PageId>,
+): Map<PageId, PageNode> {
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  for (const id of stale) {
+    const now = known.get(id);
+    if (now === undefined) byId.delete(id);
+    else byId.set(id, now);
+  }
+  return byId;
 }
 
 /** Done when every one of `promises` is. */

@@ -139,6 +139,32 @@ impl CommentId {
         Some(Self(Uuid::from_u128(next | (fresh.as_u128() & !TIME))))
     }
 }
+wire_id! {
+    /// Something that pages can have a value of.
+    PropertyId
+}
+
+wire_id! {
+    /// One of the values that a select can have. A tag is one: an option of the tags of a workspace.
+    OptionId
+}
+
+/// Every tag is an option. The other way round, only the database knows whether an option is a tag.
+impl From<TagId> for OptionId {
+    fn from(tag: TagId) -> Self {
+        Self(tag.0)
+    }
+}
+
+wire_id! {
+    /// A view of a database.
+    ViewId
+}
+
+wire_id! {
+    /// What a view was when somebody read it: another one after each change of its setup.
+    ViewVersion
+}
 
 wire_id! {
     /// Something that one person was told in a workspace. Later ones have greater ids.
@@ -170,6 +196,10 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     CommentId::export_all(config)?;
     NotificationId::export_all(config)?;
     TokenActivityId::export_all(config)?;
+    PropertyId::export_all(config)?;
+    OptionId::export_all(config)?;
+    ViewId::export_all(config)?;
+    ViewVersion::export_all(config)?;
     VersionId::export_all(config)
 }
 

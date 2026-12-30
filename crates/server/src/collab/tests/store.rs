@@ -21,6 +21,7 @@ use zettel_db::body::{
 };
 use zettel_db::{DbError, Scope};
 use zettel_doc::engine::ClientId;
+use zettel_test_support::passes;
 
 use super::page::Page;
 use crate::collab::{BodyStore, Stored};
@@ -29,7 +30,7 @@ use crate::collab::{BodyStore, Stored};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::collab) enum Fate {
     Stored,
-    /// The same, after a while.
+    /// The same, after so much time on the clock of the test, which the test has stopped.
     Slow(Duration),
     /// The same, when [`FakeStore::let_go`] is called.
     Held,
@@ -78,21 +79,68 @@ pub(in crate::collab) struct FakeStore {
     loses_restarts: Arc<AtomicBool>,
     /// Whether what takes the place of a log is not stored.
     keeps_logs: Arc<AtomicBool>,
-    /// How long a part of the log is on its way after it was read.
-    log_lag: Arc<Mutex<Duration>>,
-    /// Reading waits while this is held back.
-    reads: Arc<watch::Sender<bool>>,
+    reads: Passage,
+    logs: Passage,
     takes: Arc<Mutex<Duration>>,
     /// Whether saves that are held may go on.
     goes_on: Arc<watch::Sender<bool>>,
-    /// How many read something at the moment.
-    readers: Arc<AtomicUsize>,
 }
 
-/// Somebody reads, until this is dropped.
-struct Reading<'a>(&'a AtomicUsize);
+/// Where in the store a test can hold back whoever comes, and count them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::collab) enum At {
+    /// Before anything is read. Who is counted here reads at the moment, and has a connection for it.
+    Reads,
+    /// After a part of the log was read, before it arrives. Who is counted here has it on its way.
+    Logs,
+}
 
-impl Drop for Reading<'_> {
+/// Whether those who come get through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::collab) enum Door {
+    Open,
+    Shut,
+}
+
+/// One such place. Clones share it.
+#[derive(Clone)]
+struct Passage {
+    door: Arc<watch::Sender<Door>>,
+    there: Arc<AtomicUsize>,
+}
+
+impl Passage {
+    fn new() -> Self {
+        Self {
+            door: Arc::new(watch::Sender::new(Door::Open)),
+            there: Arc::default(),
+        }
+    }
+
+    /// Waits while the door is shut. The caller is counted from now until it drops what it gets.
+    async fn pass(&self) -> Counted<'_> {
+        let counted = Counted::among(&self.there);
+        // An error would mean that the store is gone.
+        let _ = self
+            .door
+            .subscribe()
+            .wait_for(|door| *door == Door::Open)
+            .await;
+        counted
+    }
+}
+
+/// Counts one more, until this is dropped.
+struct Counted<'a>(&'a AtomicUsize);
+
+impl<'a> Counted<'a> {
+    fn among(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for Counted<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
@@ -119,11 +167,10 @@ impl FakeStore {
             is_away: Arc::new(watch::Sender::new(false)),
             loses_restarts: Arc::default(),
             keeps_logs: Arc::default(),
-            log_lag: Arc::default(),
-            reads: Arc::new(watch::Sender::new(true)),
+            reads: Passage::new(),
+            logs: Passage::new(),
             takes: Arc::default(),
             goes_on: Arc::new(watch::Sender::new(false)),
-            readers: Arc::default(),
         }
     }
 
@@ -157,15 +204,24 @@ impl FakeStore {
         self.keeps_logs.store(true, Ordering::Relaxed);
     }
 
-    pub(in crate::collab) fn delay_log(&self, lag: Duration) {
-        *self.log_lag.lock().unwrap() = lag;
+    fn passage(&self, at: At) -> &Passage {
+        match at {
+            At::Reads => &self.reads,
+            At::Logs => &self.logs,
+        }
     }
 
-    pub(in crate::collab) fn hold_reads(&self, is_held: bool) {
-        self.reads.send_replace(!is_held);
+    /// Whoever comes there from now on waits while the door is shut, and so does whoever waits there already.
+    pub(in crate::collab) fn door(&self, at: At, door: Door) {
+        self.passage(at).door.send_replace(door);
     }
 
-    /// Everything but saving takes so long from now on.
+    /// How many are there at the moment, held or not.
+    pub(in crate::collab) fn there(&self, at: At) -> usize {
+        self.passage(at).there.load(Ordering::Relaxed)
+    }
+
+    /// Everything but saving takes so long from now on, on the clock of the test, which the test has stopped.
     pub(in crate::collab) fn slow_down(&self, takes: Duration) {
         *self.takes.lock().unwrap() = takes;
     }
@@ -173,11 +229,6 @@ impl FakeStore {
     /// Everything that was held is stored now.
     pub(in crate::collab) fn let_go(&self) {
         self.goes_on.send_replace(true);
-    }
-
-    /// How many connections reading takes at the moment.
-    pub(in crate::collab) fn readers(&self) -> usize {
-        self.readers.load(Ordering::Relaxed)
     }
 
     pub(in crate::collab) fn calls(&self) -> Vec<Call> {
@@ -215,13 +266,10 @@ impl FakeStore {
         body: BodyRef,
         look: impl FnOnce(&mut Page) -> T,
     ) -> Result<T, DbError> {
-        self.readers.fetch_add(1, Ordering::Relaxed);
-        let _reading = Reading(&self.readers);
-        // An error would mean that the store is gone.
-        let _ = self.reads.subscribe().wait_for(|may| *may).await;
+        let _reading = self.reads.pass().await;
         let takes = *self.takes.lock().unwrap();
         if !takes.is_zero() {
-            tokio::time::sleep(takes).await;
+            passes(takes).await;
         }
         self.reachable()?;
         Ok(self.page(body.page_id(), look))
@@ -253,7 +301,7 @@ impl FakeStore {
         match fate {
             Fate::Stored => Ok(self.store(&batches)),
             Fate::Slow(time) => {
-                tokio::time::sleep(time).await;
+                passes(time).await;
                 Ok(self.store(&batches))
             }
             Fate::Hangs => std::future::pending().await,
@@ -379,8 +427,7 @@ impl BodyStore for FakeStore {
         };
         Box::pin(async move {
             let found = self.read(body, look).await;
-            let lag = *self.log_lag.lock().unwrap();
-            tokio::time::sleep(lag).await;
+            let _on_its_way = self.logs.pass().await;
             found
         })
     }

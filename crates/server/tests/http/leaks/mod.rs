@@ -9,14 +9,17 @@ mod archives;
 mod assistants;
 mod chance;
 mod complete;
+mod databases;
 mod inbox;
 mod known;
 mod links;
 mod may;
 mod people;
+mod properties;
 mod random;
 mod reads;
 mod removed;
+mod rows;
 mod said;
 mod steps;
 mod texts;
@@ -27,10 +30,11 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, PublicReach};
+use zettel_api::{AccessLevel, ApiErrorCode, Grantee, PublicReach};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, PublicLinks, PublicWorld, TagWorld,
+    AssistantWorld, BodyWorld, DatabaseWorld, Fixture, ImportWorld, PageWorld, PublicLinks,
+    PublicWorld, TagWorld, Tree,
 };
 
 use self::people::Stage;
@@ -40,8 +44,9 @@ use self::truth::{EDIT, Truth};
 use crate::support::App;
 use crate::tenancy::{send, uri, world as two_workspaces};
 
-/// Gives every page, older version, space, file, tag, archive, imported note and person a name that is a mark.
-const NAMES: [&str; 12] = [
+/// Gives every page, older version, space, file, tag, property, option, view, archive, imported note and person
+/// a name that is a mark, and every text that a page has as a value.
+const NAMES: [&str; 15] = [
     "UPDATE users u SET display_name = 'PERSON-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM users) n WHERE n.id = u.id",
     "UPDATE pages p SET title = 'SECRET-' || n.number || '.', other_names = ARRAY['SECRET-' || n.number || '.']
@@ -63,8 +68,21 @@ const NAMES: [&str; 12] = [
             'example.org' FROM pages",
     "UPDATE link_previews p SET title = 'LINK-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM link_previews) n WHERE n.id = p.id",
-    "UPDATE property_options o SET name = 'TAG-' || n.number || '.'
-       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM property_options) n WHERE n.id = o.id",
+    // A tag is an option of the property of its workspace that has the role `tags`.
+    "UPDATE property_options o
+        SET name = CASE WHEN n.role = 'tags' THEN 'TAG-' ELSE 'OPTION-' END || n.number || '.'
+       FROM (SELECT o.id, t.role, row_number() OVER (ORDER BY o.id) AS number FROM property_options o
+               JOIN properties t ON t.workspace_id = o.workspace_id AND t.id = o.property_id) n
+      WHERE n.id = o.id",
+    "UPDATE properties p SET name = 'PROP-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM properties) n WHERE n.id = p.id",
+    "UPDATE database_views v SET name = 'VIEW-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM database_views) n WHERE n.id = v.id",
+    // A text, or the address of a link.
+    "UPDATE property_values v
+        SET text_value = CASE type WHEN 'url' THEN 'https://example.org/' ELSE '' END || 'CELL-' || n.number || '.'
+       FROM (SELECT ctid, row_number() OVER (ORDER BY page_id, property_id) AS number FROM property_values
+              WHERE text_value IS NOT NULL) n WHERE n.ctid = v.ctid",
     "UPDATE imports i SET file_name = 'ZIP-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM imports) n WHERE n.id = i.id",
     "UPDATE import_items i SET title = 'NOTE-' || n.number || '.'
@@ -127,6 +145,15 @@ async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     let pages = PageWorld::create(db, workspace).await?;
     BodyWorld::create(db, workspace, &pages).await?;
     TagWorld::create(db, workspace, &pages).await?;
+    let made = DatabaseWorld::create(db, workspace, &pages).await?;
+    // The guest gets one row of a database that they cannot open. It stays in their tree, where a page is that
+    // was shared with them alone: without such a reader nothing here would ask for that.
+    let guest = Grantee::User {
+        user_id: workspace.guest.id,
+    };
+    let tree = Tree::new(db, workspace);
+    tree.grant(made.payroll_list, guest, AccessLevel::View)
+        .await?;
     AssistantWorld::create(db, workspace).await?;
     PublicWorld::create(db, workspace, &pages).await?;
     let links = PublicLinks::new(db, workspace);
@@ -153,6 +180,8 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
     links::keep_addresses(&stage).await?;
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
+    truth.properties.is_marked()?;
+    truth.databases.has_a_row_alone(&truth, &stage.callers)?;
     let mut tally = Tally::default();
     let workspace = [stage.world.a.id.0, stage.world.b.id.0][workspace];
     everything(&stage, workspace, &truth, &mut tally).await?;
@@ -169,12 +198,12 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
 }
 
 // Two tests, because one takes a while.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     nobody_is_told(0).await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nor_does_one_when_it_is_asked_in_another_workspace() -> Result<()> {
     nobody_is_told(1).await
 }
