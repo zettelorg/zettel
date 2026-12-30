@@ -202,10 +202,7 @@ describe("changing a tag", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The colour of “Work” was not changed. This tag does not exist any more.",
     );
-    expect(api.calls(`PATCH ${W}/tags/{tag_id}`)[0]?.body).toEqual({
-      edit: "set_color",
-      color: "rose",
-    });
+    expect(api.calls(`PATCH ${W}/tags/{tag_id}`)[0]?.body).toEqual({ color: "rose" });
   });
 
   it("asks before deleting, with the number of pages, and leaves for the workspace after", async () => {

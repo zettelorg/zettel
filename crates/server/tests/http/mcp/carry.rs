@@ -228,6 +228,8 @@ impl Scene {
             "below_page_ids" => vec![json!([self.target()])],
             "space_ids" => vec![json!([self.pages.private.id, self.pages.closed.id])],
             "tag_ids" => self.tags.map(|tag| json!([tag])).to_vec(),
+            // By a name that its page there has. A refusal repeats the name that was asked for.
+            "tags" => vec![json!(["Read me"])],
             "created_by_ids" => vec![json!([self.world.a.member.id])],
             "sort" | "title_only" | "limit" | "after" => Vec::new(),
             "edited_from" | "edited_to" | "created_from" | "created_to" => Vec::new(),
