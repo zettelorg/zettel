@@ -240,7 +240,10 @@ async fn level_on(
     let workspace = tx.scope().workspace_id();
     let level: Option<i16> = match who {
         Grantee::User { user_id } => {
-            let sql = concat!(readable_cte!(), "SELECT level FROM readable WHERE id = $5");
+            let sql = concat!(
+                readable_cte!(among "SELECT $5::uuid"),
+                "SELECT level FROM readable WHERE id = $5"
+            );
             let found: Option<(i16,)> = as_person(sql, workspace, user_id, AccessLevel::Full)
                 .bind(list.0)
                 .fetch_optional(tx.conn())

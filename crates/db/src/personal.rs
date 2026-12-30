@@ -6,7 +6,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Favorite, PageId, PageOrder, Position, RecentPage};
 
-use crate::access::{as_reader, readable_cte};
+use crate::access::{as_reader, list_of, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::tree::{Other, Place, place};
@@ -223,7 +223,7 @@ impl Db {
     async fn record_visit_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         let visited: Option<(bool,)> = as_reader(
             concat!(
-                readable_cte!(),
+                readable_cte!(among list_of!("$5")),
                 ", visit AS (
                    INSERT INTO page_visits AS v (workspace_id, user_id, page_id, visited_at, score)
                    SELECT $1, $2, p.id, now(), 1 FROM pages p JOIN readable r ON r.id = p.access_list_id

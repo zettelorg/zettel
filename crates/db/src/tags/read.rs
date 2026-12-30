@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zettel_api::{PageId, PageList, SearchText, Tag, TagId, WorkspaceId};
 use zettel_text::FoldedName;
 
-use crate::access::{as_reader, readable_cte};
+use crate::access::{as_reader, list_of, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::tree::tagged_part;
@@ -148,7 +148,7 @@ impl Db {
     pub async fn tags_on_page(&self, page: &PageAccess) -> Result<Vec<Tag>, DbError> {
         // Whoever has lost the page since does not see what is on it.
         let sql = concat!(
-            readable_cte!(),
+            readable_cte!(among list_of!("$5")),
             "SELECT o.id, o.name, o.color FROM pages p
                JOIN property_values v ON v.workspace_id = $1 AND v.page_id = p.id
                JOIN property_options o

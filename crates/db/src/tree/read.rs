@@ -10,7 +10,7 @@ use zettel_api::{
 
 use super::locate::placement;
 use super::{PageAccess, PageIds, part};
-use crate::access::{account, as_reader, named, readable_cte, readable_level};
+use crate::access::{account, as_reader, lists_around, named, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tenancy::person;
@@ -40,10 +40,12 @@ const SHORT_PART: u16 = 100;
 /// public once (`public_pages_cte!`), and looks each page up there. The tree of 5,000 pages with one public link took
 /// 110 ms the first way, and takes 15 ms this way.
 ///
-/// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
+/// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages. `one` is for a single
+/// page: it asks about no lists but those around it.
 macro_rules! nodes {
     (many $which:literal) => {
         nodes!(
+            read(readable_cte!()),
             public(
                 concat!(", ", $crate::public::public_pages_cte!("chosen")),
                 "p.id IN (SELECT id FROM public_pages)"
@@ -53,22 +55,47 @@ macro_rules! nodes {
             $which
         )
     };
+    (one $page:literal, $columns:expr, $joins:expr) => {
+        nodes!(
+            read(readable_cte!(among lists_around!($page))),
+            public("", $crate::public::is_public!("p.id")),
+            $columns,
+            $joins,
+            chosen(
+                "SELECT * FROM pages
+              WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND id = ",
+                $page
+            )
+        )
+    };
     ($columns:expr, $joins:expr, $which:literal) => {
-        nodes!(public("", $crate::public::is_public!("p.id")), $columns, $joins, $which)
+        nodes!(
+            read(readable_cte!()),
+            public("", $crate::public::is_public!("p.id")),
+            $columns,
+            $joins,
+            $which
+        )
     };
     ($columns:expr, $joins:expr, chosen $chosen:tt) => {
-        nodes!(public("", $crate::public::is_public!("p.id")), $columns, $joins, chosen $chosen)
+        nodes!(
+            read(readable_cte!()),
+            public("", $crate::public::is_public!("p.id")),
+            $columns,
+            $joins,
+            chosen $chosen
+        )
     };
-    (public $public:tt, $columns:expr, $joins:expr, $which:literal) => {
-        nodes!(public $public, $columns, $joins, chosen (
+    (read $read:tt, public $public:tt, $columns:expr, $joins:expr, $which:literal) => {
+        nodes!(read $read, public $public, $columns, $joins, chosen (
             "SELECT * FROM pages
               WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
             $which
         ))
     };
-    (public ($found_once:expr, $is_public:expr), $columns:expr, $joins:expr, chosen ($($chosen:tt)+)) => {
+    (read ($readable:expr), public ($found_once:expr, $is_public:expr), $columns:expr, $joins:expr, chosen ($($chosen:tt)+)) => {
         concat!(
-            readable_cte!(),
+            $readable,
             ", chosen AS MATERIALIZED (",
             $($chosen)+,
             ")",
@@ -194,6 +221,7 @@ pub(super) async fn read_page(
     page: PageId,
 ) -> Result<Page, DbError> {
     let sql = nodes!(
+        one "$5",
         concat!(
             ", p.created_at, ",
             account!("p.created_by"),
@@ -204,8 +232,7 @@ pub(super) async fn read_page(
         concat!(
             named!("creator", "p.created_by"),
             named!("trasher", "p.trashed_by")
-        ),
-        "id = $5"
+        )
     );
     let found = as_reader::<FullRow>(sql, scope).bind(page.0);
     let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_PAGE)?;

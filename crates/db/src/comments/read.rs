@@ -12,7 +12,7 @@ use zettel_api::{
 use zettel_doc::markdown::Names;
 
 use super::rows::{Kept, Row, gather, named, shown};
-use crate::access::{as_reader, readable_cte, readable_level};
+use crate::access::{as_reader, list_of, readable_cte, readable_level};
 use crate::body::names_of_people;
 use crate::codec::decode;
 use crate::tree::{LivePage, PageAccess};
@@ -229,7 +229,7 @@ macro_rules! threads_of {
 macro_rules! threads_from {
     ($from:expr, $anchor:literal, $which:literal, $listed:literal, $said:literal) => {
         concat!(
-            readable_cte!(),
+            readable_cte!(among list_of!("$5")),
             ", part AS (
                SELECT t.id, t.page_id, ",
             $anchor,

@@ -9,6 +9,7 @@ use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, SpaceId, TokenScope, UserId,
+    WorkspaceRole,
 };
 use zettel_db::{Db, PagePlace, Principal, Reach, Refusal, Standing, Visit};
 use zettel_test_support::TestDb;
@@ -56,13 +57,13 @@ pub(super) struct List {
 pub(super) struct Forest {
     pub(super) lists: HashMap<AccessListId, List>,
     /// The default list of each space.
-    spaces: Vec<TestSpace>,
+    pub(super) spaces: Vec<TestSpace>,
     pub(super) people: Vec<UserId>,
     pub(super) pages: Vec<(PageId, AccessListId)>,
     pub(super) members: HashMap<GroupId, Vec<UserId>>,
-    pub(super) guest: UserId,
+    guests: Vec<UserId>,
     /// The spaces that the assistant may read.
-    open: Vec<SpaceId>,
+    pub(super) open: Vec<SpaceId>,
 }
 
 impl Forest {
@@ -106,7 +107,7 @@ impl Forest {
             people: people.iter().map(|actor| actor.id).collect(),
             pages: Vec::new(),
             members,
-            guest: guest.id,
+            guests: vec![guest.id],
             open: Vec::new(),
         };
         let mut places = Vec::new();
@@ -155,9 +156,26 @@ impl Forest {
         Ok(forest)
     }
 
+    pub(super) fn is_guest(&self, person: UserId) -> bool {
+        self.guests.contains(&person)
+    }
+
     /// From list to list, looking at every grant.
     fn level(&self, person: UserId, list: AccessListId) -> Option<AccessLevel> {
-        let is_guest = person == self.guest;
+        let is_guest = self.is_guest(person);
+        let best = self.granted(person, list);
+        best.map(|level| {
+            if is_guest {
+                level.min(AccessLevel::Edit)
+            } else {
+                level
+            }
+        })
+    }
+
+    /// The highest level in the grants for this person, whatever they may have at most.
+    pub(super) fn granted(&self, person: UserId, list: AccessListId) -> Option<AccessLevel> {
+        let is_guest = self.is_guest(person);
         let mut best = None;
         let mut next = Some(list);
         while let Some(list) = next.and_then(|id| self.lists.get(&id)) {
@@ -173,13 +191,27 @@ impl Forest {
             }
             next = list.above;
         }
-        best.map(|level| {
-            if is_guest {
-                level.min(AccessLevel::Edit)
-            } else {
-                level
-            }
-        })
+        best
+    }
+
+    /// One more guest, who is given full access on every third list from `first` on: more than a guest ever has.
+    pub(super) async fn generous_to(
+        &mut self,
+        db: &TestDb,
+        workspace: &Fixture,
+        (name, first): (&str, usize),
+    ) -> Result<Actor> {
+        let guest = workspace.person(db, name, WorkspaceRole::Guest).await?;
+        let grantee = Grantee::User { user_id: guest.id };
+        let tree = Tree::new(db, workspace);
+        for (_, list) in self.pages.iter().skip(first).step_by(3) {
+            tree.grant(*list, grantee, AccessLevel::Full).await?;
+            let known = self.lists.get_mut(list).context("a list of a page")?;
+            known.grants.insert(grantee, AccessLevel::Full);
+        }
+        self.people.push(guest.id);
+        self.guests.push(guest.id);
+        Ok(guest)
     }
 
     /// Who can read the pages of `written` and not those of a list in `read`, if anybody.

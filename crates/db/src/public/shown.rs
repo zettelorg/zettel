@@ -22,10 +22,17 @@ pub(crate) use not_over;
 /// enabled, the page is not in the trash, and the link has not come to its date. What they can do is worked out by
 /// `readable_cte!`, like for everybody. What a visitor reads begins with it, and a link that is not among these is
 /// taken away (`ends.rs`).
+///
+/// It asks about the lists of the pages of their links alone, which are in `readable` then. `$of_these` says of a link `l`
+/// whether it is asked about, and is `TRUE` for all that `$2` keeps.
 macro_rules! good_links_cte {
-    () => {
+    ($of_these:literal) => {
         concat!(
-            $crate::access::readable_cte!(),
+            $crate::access::readable_cte!(among concat!(
+                "SELECT p.access_list_id FROM public_links l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id
+                  WHERE l.workspace_id = $1 AND l.kept_by = $2 AND ",
+                $of_these
+            )),
             ", good AS (
                SELECT l.id, l.page_id, l.shows, l.secret_sha256, p.access_list_id
                  FROM public_links l
@@ -33,6 +40,8 @@ macro_rules! good_links_cte {
                  JOIN users u ON u.id = l.kept_by AND u.disabled_at IS NULL
                  JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id AND p.trashed_at IS NULL
                 WHERE l.workspace_id = $1 AND l.kept_by = $2 AND ",
+            $of_these,
+            " AND ",
             $crate::access::has_level!("p.access_list_id", "40"),
             " AND ",
             $crate::public::not_over!("l"),
@@ -55,10 +64,10 @@ pub(super) use good_links_cte;
 macro_rules! visited_cte {
     () => {
         concat!(
-            $crate::public::shown::good_links_cte!(),
+            $crate::public::shown::good_links_cte!("l.id = $5"),
             ", link AS MATERIALIZED (
                SELECT page_id, access_list_id, shows = 'page_and_below' AS has_below FROM good
-                WHERE id = $5 AND secret_sha256 = $6
+                WHERE secret_sha256 = $6
              ), lists AS (
                SELECT access_list_id AS id FROM link
                UNION

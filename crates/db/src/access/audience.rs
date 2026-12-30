@@ -3,7 +3,7 @@
 use uuid::Uuid;
 use zettel_api::{Audience, PageId, PublicLinksSwitch, SpaceId};
 
-use super::{as_reader, chain_cte, readable_cte};
+use super::{as_reader, chain_cte, lists_around, readable_cte};
 use crate::codec::decode;
 use crate::public::shows_page_cte;
 use crate::{Db, DbError, Refusal, Scope};
@@ -40,12 +40,13 @@ macro_rules! people_cte {
 }
 pub(crate) use people_cte;
 
-/// Counts whoever is on the list of `$place`, or on one that it adds to: see `people_cte`. `$place` finds the `list` and the `space_id` of what the caller can read, or nothing.
+/// Counts whoever is on the list of `$place`, or on one that it adds to: see `people_cte`. `$lists` finds the lists that
+/// decide what the caller may know of it, for `readable_cte!`. `$place` finds the `list` and the `space_id` of what the caller can read, or nothing.
 /// `$is_public` says whether a public link shows it, as `, shown AS (…)`.
 macro_rules! audience_of {
-    ($place:literal, $is_public:expr) => {
+    ($lists:expr, $place:literal, $is_public:expr) => {
         concat!(
-            readable_cte!(),
+            readable_cte!(among $lists),
             ", place AS (",
             $place,
             "), ",
@@ -91,6 +92,7 @@ impl Db {
     /// query fails.
     pub async fn page_audience(&self, scope: &Scope, page: PageId) -> Result<Audience, DbError> {
         let sql = audience_of!(
+            lists_around!("$5"),
             "SELECT p.access_list_id AS list, p.space_id FROM pages p
                JOIN readable r ON r.id = p.access_list_id
               WHERE p.workspace_id = $1 AND p.id = $5",
@@ -115,6 +117,7 @@ impl Db {
     /// the query fails.
     pub async fn space_audience(&self, scope: &Scope, space: SpaceId) -> Result<Audience, DbError> {
         let sql = audience_of!(
+            "SELECT id FROM access_lists WHERE workspace_id = $1 AND space_id = $5 AND page_id IS NULL",
             "SELECT l.id AS list, l.space_id FROM access_lists l JOIN readable r ON r.id = l.id
               WHERE l.workspace_id = $1 AND l.space_id = $5 AND l.page_id IS NULL",
             ", shown AS (SELECT FALSE AS is_public)"
