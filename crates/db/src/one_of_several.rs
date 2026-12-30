@@ -143,7 +143,9 @@ impl Named {
                     let (name, id) = (person.display_name.as_str(), person.user_id.0);
                     format!("{name} <{}> (`user_id` {id})", email.as_str())
                 });
-                format!(". Say who is meant with `email` or `user_id`: {candidates}")
+                format!(
+                    ". If one of these is meant, say so with `email` or `user_id`: {candidates}"
+                )
             }
             Self::Pages(_)
             | Self::Mixed(Mixed {
@@ -323,6 +325,27 @@ mod tests {
         assert_eq!(about(1), one);
         assert!(about(10).ends_with("\"Tag 9\""));
         assert!(about(11).ends_with("\"Tag 9\", and more"));
+    }
+
+    /// Whoever has only a part of a name in theirs is listed too, and nobody need be meant.
+    #[test]
+    fn people_who_can_be_meant_are_no_choice_that_has_to_be_made() {
+        let name = |text: &str| DisplayName::try_from(text.to_owned()).unwrap();
+        let person = Person {
+            user_id: zettel_api::UserId::generate(),
+            display_name: name("Annabelle"),
+        };
+        let id = person.user_id.0;
+        let email = EmailAddress::try_from("belle@example.com".to_owned()).unwrap();
+        let named = Named::Person {
+            name: name("Anna"),
+            candidates: vec![Candidate { person, email }],
+        };
+        let said = Refusal::NOBODY_CALLED_THIS.about(named).to_string();
+        let words = format!(
+            ". If one of these is meant, say so with `email` or `user_id`: Annabelle <belle@example.com> (`user_id` {id})"
+        );
+        assert!(said.ends_with(&words), "{said}");
     }
 
     /// Ten old ids among a hundred take one more request, and not ten, whatever is wrong with each.
