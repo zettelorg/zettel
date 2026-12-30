@@ -1,6 +1,6 @@
 //! The document of the API, callers, and an API that only writes down what it is asked.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
@@ -96,16 +96,31 @@ pub(crate) struct Got {
     pub(crate) body: Value,
 }
 
+/// What becomes of a request before the API does what it always does.
+#[derive(Debug, Clone)]
+pub(crate) enum First {
+    Answers(u16, Value),
+    /// It has no answer for as long as anybody waits.
+    Hangs,
+}
+
 /// Answers what it was told to, and `204` to everything else.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FakeApi {
     answers: HashMap<String, (u16, Value)>,
+    /// What comes first, one for each request, whatever it asks.
+    first: Arc<Mutex<VecDeque<First>>>,
     got: Arc<Mutex<Vec<Got>>>,
 }
 
 impl FakeApi {
     pub(crate) fn answers(mut self, route: impl Into<String>, status: u16, body: Value) -> Self {
         self.answers.insert(route.into(), (status, body));
+        self
+    }
+
+    pub(crate) fn first(self, first: impl IntoIterator<Item = First>) -> Self {
+        self.first.lock().unwrap().extend(first);
         self
     }
 
@@ -131,16 +146,25 @@ impl FakeApi {
                 .map(|by| by.tool().to_owned()),
             body: serde_json::from_slice(&body).unwrap_or_default(),
         });
-        match self.answers.get(&route) {
+        let first = self.first.lock().unwrap().pop_front();
+        let answer = match &first {
+            Some(First::Answers(status, body)) => Some((*status, body)),
+            Some(First::Hangs) => std::future::pending().await,
+            None => self
+                .answers
+                .get(&route)
+                .map(|(status, body)| (*status, body)),
+        };
+        match answer {
             None => StatusCode::NO_CONTENT.into_response(),
             // Something that is no JSON.
             Some((status, Value::Null)) => {
-                (StatusCode::from_u16(*status).unwrap(), "<html>").into_response()
+                (StatusCode::from_u16(status).unwrap(), "<html>").into_response()
             }
             Some((status, body)) => {
                 let headers = [("retry-after", "7")];
                 (
-                    StatusCode::from_u16(*status).unwrap(),
+                    StatusCode::from_u16(status).unwrap(),
                     headers,
                     Json(body.clone()),
                 )

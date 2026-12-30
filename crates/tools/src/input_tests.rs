@@ -187,7 +187,7 @@ fn body(name: &str, arguments: Value) -> Value {
     };
     let call = tools.find(name).unwrap().call(arguments, Uuid::nil());
     match call.unwrap().body {
-        Sent::Json(body) => body.into(),
+        Sent::Json(body) => serde_json::from_slice(&body).unwrap(),
         other @ (Sent::Nothing | Sent::File(_)) => panic!("{other:?}"),
     }
 }

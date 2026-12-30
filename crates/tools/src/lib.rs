@@ -11,6 +11,8 @@
 //! What it adds is for the case that the caller is a model:
 //!
 //! - agreeing that other people can read a page is a tool of its own (`consent.rs`),
+//! - a change that the server could not make for a moment, or cannot say of whether it was made, is sent again and
+//!   made once (`repeat.rs`),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
 //! - characters that show nothing are shown (`text.rs`),
 //! - a file is written as base64, and a search says less about each page (`file.rs`, `hits.rs`).
@@ -30,6 +32,7 @@ mod failure;
 mod file;
 mod hits;
 mod input;
+mod repeat;
 mod reply;
 #[cfg(test)]
 mod testing;
@@ -43,6 +46,7 @@ pub use caller::Caller;
 pub use failure::{Failure, ToolProblem};
 pub use file::MOST_CHARS_OF_A_FILE;
 pub use input::Fault;
+pub use repeat::MOST_TIME;
 pub use reply::Reply;
 pub use text::capped;
 pub use tool_call::ToolCall;

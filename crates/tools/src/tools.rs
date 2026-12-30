@@ -271,7 +271,12 @@ impl Tool {
         let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
         let call = self.call(arguments, api.caller.workspace_id.0)?;
         let by = ToolCall::new(self.name(), standing);
-        let answer = api.send(call, by).await;
+        let answer = match self.effect {
+            Effect::Read => api.read(&call, &by).await,
+            Effect::Add | Effect::Change | Effect::Share | Effect::Destroy => {
+                api.change(&call, &by).await
+            }
+        };
         let answer = if self.route.id.as_str() == hits::SEARCH {
             answer.map(hits::shorten)
         } else {

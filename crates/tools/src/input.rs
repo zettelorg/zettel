@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
@@ -71,12 +72,13 @@ enum Shape {
     File,
 }
 
-/// What a request brings.
+/// What a request brings. It can be sent more than once, and is there once.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Sent {
     Nothing,
-    Json(Map<String, Value>),
-    File(Vec<u8>),
+    /// Written as JSON.
+    Json(Bytes),
+    File(Bytes),
 }
 
 /// A request to the API, without who sends it.
@@ -218,7 +220,10 @@ impl Input {
     fn body(&self, mut arguments: JsonObject, consent: Consent) -> Result<Sent, Failure> {
         let mut body = match self.body {
             Shape::None => return Ok(Sent::Nothing),
-            Shape::File => return file::read(arguments.remove(CONTENT)).map(Sent::File),
+            Shape::File => {
+                let file = file::read(arguments.remove(CONTENT))?;
+                return Ok(Sent::File(file.into()));
+            }
             Shape::Fields => arguments,
             Shape::Whole => match arguments.remove(BODY) {
                 Some(Value::Object(body)) => body,
@@ -231,7 +236,7 @@ impl Input {
         if let Some(question) = &self.question {
             question.answer(consent, &mut body);
         }
-        Ok(Sent::Json(body))
+        Ok(Sent::Json(Value::Object(body).to_string().into()))
     }
 
     /// The API lets a caller replace a text without having seen it. A model must not: it would undo what

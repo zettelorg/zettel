@@ -30,6 +30,9 @@ const PATH: &str = "/api/mcp";
 /// A call inside has 30 seconds, like every request. This is a little more, so that its answer arrives.
 const TIME_LIMIT: Duration = Duration::from_secs(35);
 
+/// And so does the answer of a change that has to be sent more than once.
+const _: () = assert!(TIME_LIMIT.as_secs() > zettel_tools::MOST_TIME.as_secs());
+
 /// `app` with the endpoint beside it. `app` has to be complete, with its layers.
 pub(crate) fn around(app: Router, state: &AppState) -> Router {
     // This is the only place that says so, and nothing in a request can.

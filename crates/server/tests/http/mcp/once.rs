@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use zettel_api::{ChangeKey, TokenScope};
 use zettel_test_support::fixtures::PageWorld;
 
-use super::{Assistant, Told};
+use super::Assistant;
 use crate::tenancy::world;
 
 #[tokio::test]
@@ -20,15 +20,10 @@ async fn a_call_with_one_key_is_done_once_and_says_what_it_made() -> Result<()> 
     let page = json!({ "parent": { "in": "page", "page_id": pages.root },
                            "order": { "to": "last" }, "title": "Soup", "icon": null });
     let made = assistant.call("create_page", page.clone()).await?.done()?;
-    let Told::Refused(again) = assistant.call("create_page", page).await? else {
-        anyhow::bail!("it was done twice");
-    };
+    let again = assistant.call("create_page", page).await?.done()?;
     let id = &made["node"]["id"];
     let expected = json!({ "kind": "page", "page_id": id });
-    assert_eq!(
-        (&again["code"], &again["made"]),
-        (&json!("already_done"), &expected)
-    );
+    assert_eq!((&again["done"], &again["made"]), (&json!(true), &expected));
 
     // Reading has no use for the key.
     let read = assistant.call("get_page", json!({ "page_id": id })).await?;

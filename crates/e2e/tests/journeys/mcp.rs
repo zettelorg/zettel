@@ -294,28 +294,33 @@ async fn a_server_can_do_without_assistants() -> Result<()> {
     Ok(())
 }
 
-/// Whoever is told that a change failed does it again, and then it is there twice.
+/// Whoever is told that nobody knows does it again, and then it is there twice. So the server finds out by itself:
+/// it sends the change again under the same name, which is made now or was made before.
 #[tokio::test]
-async fn a_commit_that_got_lost_is_told_as_unknown() -> Result<()> {
+async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Result<()> {
     let db = TestDb::new().await?;
     let postgres = Wire::to(db.server()).await?;
     let settings = Settings::new(&db.url_through(postgres.address()))?;
     let stage = Stage::with(db, &settings).await?;
     let member = stage.member(&stage.world.a.member)?;
     let token = member.make_token("Claude", TokenScope::Write).await?;
-    let page = stage.pages.child;
+    let top = stage.pages.team.top();
     for (number, way) in ALL.into_iter().enumerate() {
         let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
-        for (commit, is_stored) in [(Commit::Lost, false), (Commit::Unanswered, true)] {
+        for commit in [Commit::Lost, Commit::Unanswered] {
             let new = format!("{commit:?} {number}");
-            let order = rename(page, &new);
-            let before = title(&stage, page).await?;
             // Of the transaction that stores the title, and of no other that happens to end now.
             postgres.set(commit.of(&new));
-            let told = desk.call("change_page", order).await?;
-            assert_eq!(told.code(), "outcome_unknown", "{way:?}: {told:?}");
-            let expected = if is_stored { new } else { before };
-            assert_eq!(title(&stage, page).await?, expected, "{way:?}");
+            let told = desk.call("create_page", json!({ "parent": top, "title": new }));
+            let Told::Done(told) = told.await? else {
+                anyhow::bail!("{way:?}: {commit:?} is not told as done");
+            };
+            let id = told.pointer("/node/id").or(told.pointer("/made/page_id"));
+            let pages = "SELECT id::text FROM pages WHERE title = $1";
+            let pages = stage.db.texts(pages, &[&new]).await?;
+            let made = id.and_then(Value::as_str).map(str::to_owned);
+            assert!(made.is_some(), "{way:?}: {told}");
+            assert_eq!(pages, [made], "{way:?}: {told}");
         }
     }
     stage.end().await

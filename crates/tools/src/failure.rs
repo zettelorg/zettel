@@ -49,6 +49,36 @@ impl Failure {
         Self::with_code(ApiErrorCode::Internal.as_str(), message, None)
     }
 
+    /// For a change that was given up while it may have been made.
+    pub(crate) fn outcome_unknown() -> Self {
+        let message = "this took too long, and may be saved or not: look before you try again";
+        let code = ApiErrorCode::OutcomeUnknown;
+        Self::with_code(code.as_str(), message.to_owned(), None)
+    }
+
+    /// Whether the same request can still come to something: the server could not do it for a moment, or does not know
+    /// whether it did.
+    pub(crate) fn is_unsettled(&self) -> bool {
+        let unsettled = [ApiErrorCode::Unavailable, ApiErrorCode::OutcomeUnknown];
+        unsettled.iter().any(|code| code.as_str() == self.code())
+    }
+
+    /// The answer to a change that a request before this one has made, whoever sent that: it is done. What the first
+    /// request was answered is gone, so this says what was made, if the server can say it. `None` for any other
+    /// failure.
+    pub(crate) fn done_before(&self) -> Option<Reply> {
+        if self.code() != ApiErrorCode::AlreadyDone.as_str() {
+            return None;
+        }
+        let mut done = Reply::done();
+        if let Some(made) = self.0.get("made").filter(|made| !made.is_null()) {
+            done.insert("made", made.clone());
+        }
+        let note = "an earlier try of this call did it, and what that was answered got lost";
+        done.insert("note", note);
+        Some(done)
+    }
+
     /// What the API answered to a request, if it is an error of the API.
     pub(crate) fn from_api(body: Value) -> Option<Self> {
         let known: Result<ApiErrorBody, _> = serde_json::from_value(body.clone());

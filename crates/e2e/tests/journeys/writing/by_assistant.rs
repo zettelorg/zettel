@@ -120,6 +120,9 @@ pub(super) async fn send(
 
 fn new_id<T: DeserializeOwned>(made: &Value) -> Result<T> {
     let id = made.pointer("/node/id").or(made.get("id"));
+    // The change was sent more than once, and the first answer got lost.
+    let id = id.or(made.pointer("/made/page_id"));
+    let id = id.or(made.pointer("/made/tag_id"));
     let id = id.ok_or_else(|| anyhow!("no id in {made}"))?;
     Ok(serde_json::from_value(id.clone())?)
 }
