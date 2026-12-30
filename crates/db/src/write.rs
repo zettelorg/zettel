@@ -5,7 +5,8 @@
 //! this process and then by the lock on the workspace's row, so nothing a decision rests on can
 //! change under it. Nor can what the request was sent with: see [`Scope::hold`].
 //!
-//! Every transaction takes its locks in this order, and skips those it does not need:
+//! Every transaction takes its locks in this order, and skips those it does not need. Whoever changes the list of the
+//! sign-in provider or its secret has the row of `scim_access` before all of them:
 //!
 //! 1. `instance_settings`, for whoever claims the server, changes who is an admin or makes a workspace, and
 //!    for an admin of the server who adds, changes or deletes a connection to a provider of language models,

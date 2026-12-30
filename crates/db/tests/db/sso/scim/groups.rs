@@ -1,9 +1,10 @@
 //! Groups on the list, and what the rules make of them.
 
 use anyhow::Result;
-use zettel_db::sso::{ScimGroupChange, ScimMembers, ScimWanted};
+use zettel_db::sso::{Admit, ScimGroupChange, ScimMembers, ScimWanted};
 
 use super::{Listed, ids, is_active};
+use crate::sso::support::{Claims, rules, secret, session, user};
 
 const RULES: &str = "cooks=a:member:follow bakers=b:guest:follow";
 
@@ -37,6 +38,36 @@ async fn whoever_is_in_a_group_has_what_the_rules_give() -> Result<()> {
     server.test.close().await
 }
 
+/// Their only group: the list says so itself, so it is no answer that has forgotten to name one. An answer that names none
+/// takes nothing away, also then.
+#[tokio::test]
+async fn whoever_leaves_their_only_group_loses_what_it_gave() -> Result<()> {
+    let server = Listed::new(RULES).await?;
+    let (ben, cleo) = (server.add("Ben").await?, server.add("Cleo").await?);
+    let cooks = server.group("cooks", &[&ben, &cleo]).await?;
+    server.follow().await?;
+    server
+        .members(&cooks, ScimMembers::Remove(ids(&[&cleo])))
+        .await?;
+    server.follow().await?;
+    assert_eq!(server.stands().await?, ["a Ben member"]);
+
+    let (claims, token, rules) = (Claims::of("Ben")?, secret(1), rules());
+    let (person, admit) = (claims.person(), Admit::Known);
+    let came = server
+        .db
+        .sso_sign_in(&person, &rules, admit, session(&token));
+    user(came.await?)?;
+    server.follow().await?;
+    assert_eq!(server.stands().await?, ["a Ben member"]);
+    // The whole group is gone, and he was in no other.
+    let gone = server.db.delete_scim_group(&server.caller, cooks.id);
+    gone.await?;
+    server.follow().await?;
+    assert_eq!(server.stands().await?, Vec::<String>::new());
+    server.test.close().await
+}
+
 /// The list comes piece by piece. A group that is not there yet is none that somebody has left. The provider named both at
 /// a sign-in before.
 #[tokio::test]
@@ -64,22 +95,6 @@ async fn a_group_that_has_not_come_yet_takes_nothing() -> Result<()> {
     server.members(&cooks, ScimMembers::Are(Vec::new())).await?;
     assert_eq!(server.follow().await?, 0);
     assert_eq!(server.stands().await?, both);
-    server.test.close().await
-}
-
-/// As at a sign-in: somebody who is in no group at all looks like a mistake, and nothing is taken from them.
-#[tokio::test]
-async fn whoever_leaves_their_only_group_keeps_what_they_have() -> Result<()> {
-    let server = Listed::new(RULES).await?;
-    let cleo = server.add("Cleo").await?;
-    let cooks = server.group("cooks", &[&cleo]).await?;
-    server.follow().await?;
-    server
-        .db
-        .delete_scim_group(&server.caller, cooks.id)
-        .await?;
-    server.follow().await?;
-    assert_eq!(server.stands().await?, ["a Cleo member"]);
     server.test.close().await
 }
 

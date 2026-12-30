@@ -32,6 +32,7 @@ mod sso;
 mod sso_app;
 mod sso_groups;
 mod sso_in_step;
+mod sso_list;
 mod sso_rules;
 mod stopping;
 mod tags;

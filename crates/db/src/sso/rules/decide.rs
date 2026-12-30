@@ -9,8 +9,8 @@ use zettel_api::{GroupEffect, GroupFill, GroupRule, InviteRole, WorkspaceRole};
 
 /// The groups that somebody is in, if the provider said so.
 ///
-/// There is no such value for an empty list, nor for a claim that is missing or cannot be read: all of them are
-/// also what a provider says that is set up wrongly, and nobody may lose anything because of that.
+/// There is no such value for an empty list in an answer of the provider, nor for a claim that is missing or cannot be
+/// read: all of them are also what a provider says that is set up wrongly, and nobody may lose anything because of that.
 #[derive(Clone, Copy)]
 pub struct KnownGroups<'a>(&'a [String]);
 
@@ -20,6 +20,13 @@ impl<'a> KnownGroups<'a> {
     pub fn new(names: &'a [String]) -> Option<Self> {
         let is_name = |name: &String| !name.trim().is_empty();
         names.iter().any(is_name).then_some(Self(names))
+    }
+
+    /// What was stored about somebody. That they are in none is only ever written down because the provider has said it with
+    /// its own list, group by group (`sso/scim`), and never because an answer named none. So it takes away what a group gave.
+    #[must_use]
+    pub fn stored(names: &'a [String]) -> Self {
+        Self(names)
     }
 
     pub(super) fn names(self) -> &'a [String] {

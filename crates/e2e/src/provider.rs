@@ -146,6 +146,15 @@ impl Provider {
         Ok(())
     }
 
+    /// Has it send its list `times` times, whatever becomes of the server meanwhile. How often that went through.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it has ended.
+    pub async fn keep_sending(&mut self, times: u32) -> Result<u32> {
+        Ok(self.tell(&format!("keep-sending {times}")).await?.parse()?)
+    }
+
     /// How often somebody asked for tokens so far.
     ///
     /// # Errors

@@ -51,7 +51,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `sso/` (people from the sign-in provider: `rules/` is what its groups give, `asking/` how the
-  server asks it about them again; the comment of `asking/mod.rs` says when a refusal disables somebody), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
+  server asks it about them again; the comment of `asking/mod.rs` says when a refusal disables somebody; `scim/` is the list that it
+  sends by itself, and its comment says who wins when the two differ), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
   `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
@@ -88,7 +89,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   be in the network of the server. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
   (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
   gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
-  have sent its address to somebody else. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
+  command is made of them, and `crates/oidc-mock/src/scim.rs` sends what authentik does. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
   until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory

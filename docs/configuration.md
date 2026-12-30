@@ -1093,16 +1093,17 @@ These are no variables. Server admins change them, and they count at once.
 **Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
 own server.
 
-| What                            | In the browser                                                                                            | At first                                     |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Who is a server admin           | **Users**, then _Make server admin…_ or _Remove server admin…_                                            | whoever opened the setup link                |
-| Whether an account can be used  | **Users**, then _Disable account…_ or _Enable account…_                                                   | it can                                       |
-| A new password for somebody     | **Users**, then _Make a reset link…_. It is good for 24 hours                                             | nobody has one                               |
-| Another workspace               | the menu with the workspaces, then _New workspace…_                                                       | the one that was made with the first account |
-| All workspaces                  | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one |                                              |
-| What happened                   | **Audit log**                                                                                             | it is kept from the first day                |
-| Which language models there are | **Assistant**. [assistant.md](assistant.md) goes through it                                               | none                                         |
-| Whether single sign-on works    | **Single sign-on**. It shows the settings, and only the variables can change them                         | off                                          |
+| What                                  | In the browser                                                                                                                                   | At first                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Who is a server admin                 | **Users**, then _Make server admin…_ or _Remove server admin…_                                                                                   | whoever opened the setup link                |
+| Whether an account can be used        | **Users**, then _Disable account…_ or _Enable account…_                                                                                          | it can                                       |
+| A new password for somebody           | **Users**, then _Make a reset link…_. It is good for 24 hours                                                                                    | nobody has one                               |
+| Another workspace                     | the menu with the workspaces, then _New workspace…_                                                                                              | the one that was made with the first account |
+| All workspaces                        | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one                                        |                                              |
+| What happened                         | **Audit log**                                                                                                                                    | it is kept from the first day                |
+| Which language models there are       | **Assistant**. [assistant.md](assistant.md) goes through it                                                                                      | none                                         |
+| Whether single sign-on works          | **Single sign-on**. It shows the settings, and only the variables can change them                                                                | off                                          |
+| Whether the provider sends its people | **Single sign-on**, then _Turn on_ under _People from …_. [authentik.md](authentik.md#authentik-sends-its-people-by-itself-scim) goes through it | off                                          |
 
 The same with `ztl`:
 

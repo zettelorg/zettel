@@ -132,7 +132,8 @@ without looking, turn public links off for the workspace and on again: that ends
 **An account that was disabled since the backup is enabled again**, with its password and its API tokens. Disable it once more under **Server admin → Users**.
 If Zettel asks your sign-in provider about people again (`offline_access`), it cannot find out by itself who was deactivated there meanwhile. After a backup was put back it asks
 about nobody before they sign in there again. After a disk was put back, or the database to a point in time, it goes on asking, and takes no refusal for a sign that somebody is gone before
-the provider has said something about them once. Look at the list under **Server admin → Single sign-on**, and disable by hand who is gone. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says why.
+the provider has said something about them once. Look at the list under **Server admin → Single sign-on**, and disable by hand who is gone. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says why. If your provider also sends its
+people by itself, start a full synchronisation there: the list in the backup is as old as the backup.
 
 ### The way back
 

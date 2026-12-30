@@ -68,7 +68,7 @@ async fn some(
             break;
         }
         let Due { user, groups, .. } = person;
-        let groups = KnownGroups::new(groups);
+        let groups = Some(KnownGroups::stored(groups));
         match db.follow_all_rules(*user, (settings, &rules), groups).await {
             Ok(_unknown) => db.was_followed(&config.issuer, person).await?,
             Err(error) => {

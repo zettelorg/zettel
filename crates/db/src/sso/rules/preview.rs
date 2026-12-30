@@ -140,7 +140,7 @@ async fn effects(
             None => places.get(&person.id).and_then(|it| it.get(slug.as_str())),
         };
         let Some(place) = place else { continue };
-        let groups = person.provider_groups.as_deref().and_then(KnownGroups::new);
+        let groups = person.provider_groups.as_deref().map(KnownGroups::stored);
         let plan = Follower::new(user, groups, slug, rules).plan(place);
         let name: DisplayName = decode(person.display_name.clone())?;
         let outcomes = outcomes(&plan, place).into_iter();
@@ -180,10 +180,7 @@ fn unknown(people: &[PersonRow], change: &Change<'_>) -> usize {
     if groups.all(|group| group == EVERYONE) {
         return 0;
     }
-    let is_unknown = |person: &&PersonRow| {
-        let groups = person.provider_groups.as_deref();
-        groups.and_then(KnownGroups::new).is_none()
-    };
+    let is_unknown = |person: &&PersonRow| person.provider_groups.is_none();
     people.iter().filter(is_unknown).count()
 }
 

@@ -6,14 +6,17 @@
 //! with the status. `person <person>`: that person is as written from now on, of which nobody is told.
 //! `deactivate <name>`: that person is gone, of which nobody is told either. `lose-answers`: whatever is asked of its
 //! token endpoint is done, and nobody hears the answer, until `behave`. `no-grace`: a refresh token that was used is good
-//! for nothing at once. They answer `done`. `asked`: how often its token endpoint was asked. It ends when nobody can say anything to it any more.
+//! for nothing at once. `list <address> <secret>`: from now on it keeps its list of people and groups at that address (SCIM),
+//! and sends all of it. `sync`: it sends it once more, as authentik does every few hours. They answer `done`.
+//! `keep-sending <times>` sends it as often as that, whatever comes of it, and answers how often it worked. `asked`: how often its token endpoint was asked. It ends when nobody can say anything to it any more.
 
 use std::io::Write as _;
 
 use anyhow::{Context as _, Result};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 use zettel_e2e::ProviderIdentity;
-use zettel_oidc_mock::{CLIENT_ID, Ended, Misbehaviour, MockProvider, Persona};
+use zettel_oidc_mock::{CLIENT_ID, Ended, Listing, Misbehaviour, MockProvider, Outgoing, Persona};
 
 fn person(argument: &str) -> Persona {
     let mut parts = argument.splitn(3, ':');
@@ -36,8 +39,71 @@ fn say(line: &str) -> Result<()> {
     Ok(stdout.flush()?)
 }
 
-async fn obey(provider: &MockProvider, line: &str) -> Result<String> {
+/// Where the list goes.
+struct Target {
+    address: String,
+    secret: String,
+    list: Listing,
+}
+
+impl Target {
+    async fn synchronise(&mut self, provider: &MockProvider) -> Result<()> {
+        let client = reqwest::Client::new();
+        let (address, secret) = (self.address.clone(), self.secret.clone());
+        let mut send = async |it: Outgoing| {
+            let method = reqwest::Method::from_bytes(it.method.as_bytes())?;
+            let request = client
+                .request(method, format!("{address}{}", it.path))
+                .bearer_auth(&secret)
+                .header("content-type", "application/scim+json");
+            let request = match it.body {
+                Some(body) => request.body(body.to_string()),
+                None => request,
+            };
+            let answer = request.send().await?;
+            let status = answer.status().as_u16();
+            let body = answer.text().await?;
+            let body = if body.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&body)?
+            };
+            Ok((status, body))
+        };
+        self.list
+            .synchronise(&provider.everybody(), &mut send)
+            .await
+    }
+}
+
+async fn obey(provider: &MockProvider, target: &mut Option<Target>, line: &str) -> Result<String> {
     let words: Vec<&str> = line.split(' ').collect();
+    match (&words[..], target) {
+        (["list", address, secret], target) => {
+            let target = target.insert(Target {
+                address: (*address).to_owned(),
+                secret: (*secret).to_owned(),
+                list: Listing::new(),
+            });
+            target.synchronise(provider).await?;
+            Ok("done".to_owned())
+        }
+        (["sync"], Some(target)) => {
+            target.synchronise(provider).await?;
+            Ok("done".to_owned())
+        }
+        (["keep-sending", times], Some(target)) => {
+            let mut worked = 0;
+            for _ in 0..times.parse::<u32>()? {
+                worked += u32::from(target.synchronise(provider).await.is_ok());
+            }
+            Ok(worked.to_string())
+        }
+        (words, _) => obey_about_people(provider, words).await,
+    }
+}
+
+async fn obey_about_people(provider: &MockProvider, words: &[&str]) -> Result<String> {
     match words[..] {
         ["logout", name, server] => Ok(log_out(provider, name, server).await?.to_string()),
         ["person", described] => {
@@ -61,7 +127,7 @@ async fn obey(provider: &MockProvider, line: &str) -> Result<String> {
             Ok("done".to_owned())
         }
         ["asked"] => Ok(provider.requests().token.to_string()),
-        _ => anyhow::bail!("not something to do: {line}"),
+        _ => anyhow::bail!("not something to do: {words:?}"),
     }
 }
 
@@ -88,9 +154,10 @@ async fn main() -> Result<()> {
         client_id: CLIENT_ID.to_owned(),
         client_secret: provider.client_secret().to_owned(),
     })?)?;
+    let mut target = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
-        say(&obey(&provider, &line).await?)?;
+        say(&obey(&provider, &mut target, &line).await?)?;
     }
     Ok(())
 }

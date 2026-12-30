@@ -17,11 +17,16 @@
 //! | --- | --- |
 //! | they sign in for the first time | they are connected already, and have what the rules gave them. If the address was in the way, they connect their account as ever |
 //! | they sign in, or the provider knows them when it is asked, although the list says that they are not active | nothing: the list counts. Some use it to say who may come here at all |
+//! | the list would take something from too many at once | after the first few they keep it, until an admin has seen who would lose what and has decided. What was shown is what happens (`hold.rs`) |
+//! | they leave their only group | they lose what it gave: here that is said, and not left out as in an answer that names none |
+//! | an answer of the provider, or a sign-in for the desktop app, is older than what the list has said about their groups | the list counts (`identities.groups_said_at`) |
+//! | the provider refuses to know them when it is asked, although the list has them as active | the rule in `asking` counts: they may be gone for a moment longer than the list knows. The next time that the list says it anew they are back |
 //! | an admin enables such an account | that counts until the list says again that they are active (`is_overruled`) |
 //! | an admin disables an account | that counts, whatever the list says |
 //! | they disconnect, or use a reset link | the account is no longer theirs at the provider. The list goes on without it, and makes no second account: the address is taken |
 //! | a rule changes | it counts for everybody at once (`rules`), by the groups that were named last. Whoever looks at the rules for somebody at that moment looks once more |
 //! | what the provider sends arrives twice, or late, or it makes its list anew | the same person is found by their subject, and the same group by its id there |
+//! | a rule and the list differ | they cannot: the list says who is in which group, and only the rules say what that gives |
 //! | the first list comes piece by piece | nobody loses anything because of a group that has not come yet: only a group that somebody was in, and is not in any more, takes something away |
 //! | the server stops in between | who is still to be looked at is written down (`follow_due_at`) |
 //! | a backup is put back | the list is older. The next full synchronisation puts it right |

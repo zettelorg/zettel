@@ -121,7 +121,7 @@ impl Listed {
             }
             for due in due {
                 let all = self.db.sso_rules_with(settings).await?;
-                let groups = KnownGroups::new(&due.groups);
+                let groups = Some(KnownGroups::stored(&due.groups));
                 self.db.follow_groups(due.user, all.rules(), groups).await?;
                 self.db.was_followed(ISSUER, &due).await?;
                 count += 1;

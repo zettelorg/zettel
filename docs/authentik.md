@@ -192,10 +192,12 @@ Server admins can set the same two kinds of rules under **Server admin → Singl
 **Leave them in the common group** of everybody who may use Zettel (section 1, step 4) when you take them out of another one. Somebody who leaves their
 only group keeps what they have. authentik then names no group at all. That is also what a mistake in its settings
 looks like, for everybody at once, so Zettel takes nothing away and writes a line to its log. This is a safety net, and there is no setting for it.
-Zettel treats a list that is empty, a list that is missing and something that is no list of names in the same way, and all of them are tested.
+Zettel treats a list that is empty, a list that is missing and something that is no list of names in the same way, and all of them are tested. With
+[authentik's own list](#authentik-sends-its-people-by-itself-scim) it is known who is in no group at all, and they lose what their last one gave.
 
 **Taking somebody out of the common group alone** keeps them from signing in with authentik, and ends nothing that they have: authentik does not look at who
-may open the application when Zettel asks again. Deactivate them, or do it in Zettel.
+may open the application when Zettel asks again. Deactivate them, or do it in Zettel. Only with [authentik's own list](#authentik-sends-its-people-by-itself-scim) they are out as well, after its
+next full synchronisation.
 
 Some things are still for you to take away in Zettel:
 
@@ -233,8 +235,8 @@ this guide said that the grant type can be cleared, and without it authentik ref
 under _Changes at authentik_ about how many people it asks, and lists those about whom it cannot ask yet. Without all of this Zettel works as before: groups are read only when
 somebody signs in through authentik, and a deactivated person keeps API tokens and sessions that began with a password, until you disable the account in Zettel. Whoever leaves a group
 and signs in with a password keeps what the group gave them for as long as they like, and their API tokens go on as well. So with rules that take something away, set
-`ZETTEL_PASSWORD_SIGN_IN=admins`, and to take something away at once, do it in Zettel too: remove them from the workspace, or take them out of the group there. A list that authentik
-sends by itself (section 7) does without all of this what it says there.
+`ZETTEL_PASSWORD_SIGN_IN=admins`, and to take something away at once, do it in Zettel too: remove them from the workspace, or take them out of the group there. With the list
+that authentik sends by itself ([below](#authentik-sends-its-people-by-itself-scim)) none of this has to be set up, and who is deactivated or leaves a group there loses it all the same.
 
 **What Zettel does when it is not certain.** authentik gives the same answer for somebody who was deactivated, for a token that is too old, for one that was used
 before, and while the grant type _Refresh Token_ is missing at its provider. So Zettel disables nobody because of one such answer:
@@ -271,6 +273,54 @@ before, and while the grant type _Refresh Token_ is missing at its provider. So 
 
 authentik tells a deactivated person "Invalid password", even if it is right.
 
+### authentik sends its people by itself (SCIM)
+
+authentik can keep a list of its people and groups in Zettel, and send every change of it at once. It is optional, and goes together with everything above. With it:
+
+- **People have their account before they first sign in,** with the workspaces and groups that your rules give, also without `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`. The account has no password:
+  only authentik opens it.
+- **Whoever is deactivated is out with the same request,** in every session, with their password and their API tokens, also if Zettel cannot ask about them. Whoever leaves a group loses
+  what it gave a moment later.
+- **Whoever may no longer open the application** is off the list with the next full synchronisation, and is suspended then.
+
+**Turn it on:**
+
+1. In Zettel, **Server admin → Single sign-on → People from authentik → Turn on**. Copy the secret, which is shown this once, and the address.
+2. In authentik, **Applications → Providers → Create → SCIM Provider**. The URL is the address, the token is the secret. Leave the mappings as they are, and exclude service accounts.
+3. In the application `Zettel`, **Edit → Backchannel Providers**, and choose this provider. Now it sends those people who may open the application, and nobody else.
+4. Start its synchronisation, on the page of the provider. Then look at the page in Zettel. It says how many people are on the list, and how many of those who have signed in are **not** on it.
+
+**The subject mode has to be "hashed ID"** (section 1). authentik sends the same name for a person in both ways then, and that is how Zettel knows who it is. An email address connects
+nobody. If the page says that the list fits nobody, the two names differ, and nothing on the list does anything to anybody.
+
+| authentik says                                              | Zettel                                                                                                                                                                            |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| there is somebody new                                       | makes an account, if no account has their address. If one has, nothing happens to it: the page lists the person, and whoever owns the account connects it (section 3)             |
+| somebody is not active, was deleted, or is not sent anymore | suspends the account. Nothing of it is deleted, and it is back when authentik has them as active again. The last server admin keeps theirs, and loses the sessions from authentik |
+| somebody is in a group, or no longer                        | looks at the rules for them, as after a sign-in. It never makes a server admin, and never takes that away: that is for sign-ins, and for asking again                             |
+| their name or address is another one                        | follows the name, unless they have chosen their own. The address of their account in Zettel stays                                                                                 |
+
+**A large sweep waits for you.** If the list would take something from many people within an hour, more than three and more than a quarter of those who have an account by it, the others keep what
+they have, and the page says who they are. That is what a wrong filter in authentik looks like. Say there whether they have gone or it is a mistake. What you see listed is what
+happens then, at most 200 people at a time.
+
+**When two of them say different things:**
+
+- **What an admin of Zettel does by hand counts more than all of it.** An account that an admin disabled stays disabled. One that an admin enabled stays enabled, until authentik has said
+  once more that the person is active, and then that they are not.
+- **Somebody who is not active on the list stays out,** also if authentik lets them sign in, or answers that it knows them.
+- **Somebody who is on no list is not gone.** Nothing happens to them because of it.
+- **For the groups, whatever authentik said last counts,** by the list, at a sign-in or in an answer.
+
+**The secret** can make accounts, suspend them and say who is in which group, and so let people into the workspaces that your rules name. It opens nothing else: no page, no route of
+the API, and it reads nothing but the list itself. **New secret** replaces it, and the old one can go on working until authentik has used the new one. **Turn off** ends it, and deletes
+the list. The accounts stay.
+
+**What it does not do:** Zettel shows no pictures of people, so it takes none. It says nothing back to authentik, and authentik deletes no account in Zettel.
+
+**Not tried with authentik itself:** what it sends was read in its source (2026.11.1), and Zettel is tested with a program that sends the same. The names of the fields in step 2 and 3 can
+differ a little.
+
 ## 7. When an account was broken into
 
 An intruder who was signed in may have connected **their own** authentik account. That connection survives a new password, the end of the
@@ -299,6 +349,7 @@ leaving the group: within minutes if Zettel asks again (section 6), and otherwis
 - **Nobody can be asked about** (_Changes at authentik_ lists everybody, also those who have signed in since): the scope `offline_access` or the grant type
   _Refresh Token_ is missing at authentik's provider. After that everybody has to sign in once more.
 - **`ZETTEL_SECRET_KEY` is another one:** Zettel cannot open what it asks authentik with, and everybody has to sign in once more.
+- **authentik says that its SCIM synchronisation fails:** 401 means that the secret is another one, or was replaced. 429 and 503 mean later, and authentik tries again by itself.
 - **Signing in fails:** **Server admin → Single sign-on** and Zettel's log say why. `invalid_client` in the log means that the client ID
   or the secret is wrong. Copy both again from the provider's page, as in step 5 of section 1.
 - **Signing out of authentik does not sign you out of Zettel:** the _Logout URI_ is missing, or authentik cannot reach it or does not trust
