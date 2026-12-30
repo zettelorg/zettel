@@ -246,7 +246,9 @@ mod tests {
     /// The handler has the same limit around all of it, and knows nobody to tell. This one has to come first.
     #[tokio::test(start_paused = true)]
     async fn what_takes_too_long_is_an_answer_for_whoever_waits() {
-        let finishing = in_time(Instant::now(), std::future::pending());
+        // The clock of the test, which stands still, and not the one that runs.
+        let began = tokio::time::Instant::now().into_std();
+        let finishing = in_time(began, std::future::pending());
         let answer = tokio::time::timeout(TIME_LIMIT, finishing).await;
         let why = answer.map(|landing| landing.err());
         assert_eq!(why, Ok(Some(SsoFailure::ServerTrouble)));
