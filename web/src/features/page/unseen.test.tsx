@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { PageEdit } from "@/api/types";
+import type { ChangePage } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
@@ -26,7 +26,7 @@ describe("a title that is saved while the workspace's connection is down", () =>
   /** A server that renames, and tells nobody: the connection that would say so is down. */
   function silent() {
     const served = serve();
-    const sent: PageEdit[] = [];
+    const sent: ChangePage[] = [];
     served.api.mock({
       [`PATCH ${P}`]: ({ body }) => {
         sent.push(body);
@@ -52,9 +52,8 @@ describe("a title that is saved while the workspace's connection is down", () =>
     await waitFor(() => expect(served.sent).toHaveLength(2));
     // Typed over the title that was saved, and not over the one from before it.
     expect(served.sent[1]).toEqual({
-      edit: "set_title",
       title: "Plan new!",
-      expected: ["Plan new"],
+      expected_titles: ["Plan new"],
     });
     expect(served.now(plan).node.title).toBe("Plan new!");
   });
@@ -133,15 +132,15 @@ describe("a title the server refuses because somebody else's stands there", () =
   /** A server on which somebody renamed the page to "Agenda" without this browser hearing of it. */
   function renamedUnseen() {
     const served = serve();
-    const sent: PageEdit[] = [];
+    const sent: ChangePage[] = [];
     served.change({ ...plan, node: { ...plan.node, title: "Agenda" } });
     served.api.mock({
       [`GET ${W}/tree`]: () => ({ pages: [roadmap.node, plan.node], next: null }),
       [`PATCH ${P}`]: ({ body }) => {
         sent.push(body);
         const now = served.now(plan);
-        const known = body.edit === "set_title" ? (body.expected ?? [now.node.title]) : [];
-        if (body.edit === "set_title" && !known.includes(now.node.title)) {
+        const { expected_titles: known } = body;
+        if (known !== undefined && !known.includes(now.node.title)) {
           return apiFailure("title_changed", { message: "the page has another title by now" });
         }
         const next = edited(now, body);
@@ -161,7 +160,7 @@ describe("a title the server refuses because somebody else's stands there", () =
     expect(await screen.findByText(/Somebody else gave this page/)).toHaveTextContent(
       "Somebody else gave this page “Agenda” as its title while you were typing. Yours is not saved.",
     );
-    expect(served.sent).toEqual([{ edit: "set_title", title: "Plan B", expected: ["Plan"] }]);
+    expect(served.sent).toEqual([{ title: "Plan B", expected_titles: ["Plan"] }]);
     expect(field).toHaveValue("Plan B");
     expect(served.now(plan).node.title).toBe("Agenda");
     // What is there now is known everywhere, although no event told of it.
@@ -172,7 +171,7 @@ describe("a title the server refuses because somebody else's stands there", () =
     await user.keyboard("{Enter}");
     expect(field).toHaveFocus();
     await waitFor(() => expect(served.now(plan).node.title).toBe("Plan B"));
-    expect(served.sent[1]).toEqual({ edit: "set_title", title: "Plan B", expected: ["Agenda"] });
+    expect(served.sent[1]).toEqual({ title: "Plan B", expected_titles: ["Agenda"] });
     await waitFor(() =>
       expect(screen.queryByText(/Somebody else gave this page/)).not.toBeInTheDocument(),
     );

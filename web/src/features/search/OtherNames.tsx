@@ -63,7 +63,7 @@ export function OtherNames({ page }: OtherNamesProps) {
     send: ({ names }: NewList) =>
       request("PATCH /api/workspaces/{workspace_id}/pages/{page_id}", {
         path: { workspace_id: id, page_id: page.id },
-        body: { edit: "set_other_names", names },
+        body: { other_names: names },
       }),
     notDone: () => `The other names of ${called(page)} were not changed.`,
     row: () => page.id,

@@ -14,7 +14,7 @@ export const undoWords: Record<Undo, string> = {
     "To undo it, restore the page from the trash. That works until somebody deletes it for good.",
   move_back:
     "The old place is known, but not where the page stood among the others there: Move back puts it last.",
-  not_kept: "The old title or icon is not kept anywhere, so this cannot be undone.",
+  put_back: "To undo it, press Put back.",
   by_hand:
     "To undo it, change it back by hand in the share dialog. Whoever has read the page meanwhile has read it.",
   from_backup: "Only a backup of the server brings it back.",

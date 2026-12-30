@@ -54,7 +54,7 @@ async function replaceText(page: Page, markdown: string): Promise<void> {
   const path = { workspace_id: await workspaceId(page, "family"), page_id: pageIdOf(page) };
   const written = await call(page, `PUT ${P}/markdown`, {
     path,
-    body: { mode: "replace", markdown, expected: null },
+    body: { mode: "replace", markdown },
   });
   expect(written.status, JSON.stringify(written.body)).toBe(200);
 }

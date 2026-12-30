@@ -56,7 +56,7 @@ test("a title that was kept does not replace the one that the page got meanwhile
   // Through the API, past the browser that has the other title.
   const { status } = await call(page, `PATCH ${W}/pages/{page_id}`, {
     path: { workspace_id: await workspaceId(page, "family"), page_id: id },
-    body: { edit: "set_title", title: "Agenda" },
+    body: { title: "Agenda" },
   });
   expect(status).toBe(200);
   await page.unroute(EDITS);

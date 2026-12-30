@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { vi } from "vitest";
 
-import type { Favorite, Me, Page, PageEdit, PageNode, Space } from "@/api/types";
+import type { Favorite, Me, Page, ChangePage, PageNode, Space } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
@@ -166,18 +166,11 @@ export function crumbs(): string[] {
 }
 
 /** An answer of `PATCH` for a page: the page with the edit made, as the server makes it. */
-export function edited(page: Page, edit: PageEdit): Page {
+export function edited(page: Page, edit: ChangePage): Page {
   const { node } = page;
-  switch (edit.edit) {
-    case "set_title":
-      return { ...page, node: { ...node, title: edit.title.trim() } };
-    case "set_icon":
-      return { ...page, node: { ...node, icon: edit.icon } };
-    case "clear_icon":
-      return { ...page, node: { ...node, icon: null } };
-    case "set_other_names":
-      return { ...page, node: { ...node, other_names: edit.names } };
-  }
+  const { title = node.title, icon = node.icon ?? "", other_names = node.other_names } = edit;
+  const changed = { title: title.trim(), icon: icon === "" ? null : icon, other_names };
+  return { ...page, node: { ...node, ...changed } };
 }
 
 /**
@@ -185,7 +178,7 @@ export function edited(page: Page, edit: PageEdit): Page {
  * does, and keeps what it was sent.
  */
 export function editing(page: Page = plan, served: Served = serve()) {
-  const sent: PageEdit[] = [];
+  const sent: ChangePage[] = [];
   served.api.mock({
     [`PATCH ${P}`]: ({ body }) => {
       sent.push(body);
@@ -197,7 +190,7 @@ export function editing(page: Page = plan, served: Served = serve()) {
     },
   });
   /** The titles it was sent, in the order they came. */
-  const titles = () => sent.flatMap((edit) => (edit.edit === "set_title" ? [edit.title] : []));
+  const titles = () => sent.flatMap(({ title }) => title ?? []);
   return { ...served, sent, titles };
 }
 

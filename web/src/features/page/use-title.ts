@@ -125,7 +125,7 @@ function sender({ client, workspace, page, person, watch }: Sender): TitleSessio
       mutationFn: () =>
         request(
           "PATCH /api/workspaces/{workspace_id}/pages/{page_id}",
-          { path, body: { edit: "set_title", title, expected: [...expected] } },
+          { path, body: { title, expected_titles: [...expected] } },
           signal,
         ),
       meta: { handles: "form" },

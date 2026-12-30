@@ -50,7 +50,7 @@ describe("leaving the quick note", () => {
     const api = serve([family], {
       [BODY]: async () => {
         await text.promise;
-        return { version: aPageVersion("1") };
+        return { version: aPageVersion("1"), undo_version_id: null };
       },
     });
     const close = inDesktopApp();

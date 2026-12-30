@@ -70,7 +70,7 @@ export async function putBlocks(page: Page, written: readonly Written[]): Promis
   }));
   const { status } = await call(page, "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body", {
     path,
-    body: { mode: "replace", expected: null, blocks },
+    body: { mode: "replace", blocks },
   });
   expect(status).toBe(200);
   await expect(page.locator(".ProseMirror > .blk")).toHaveCount(written.length);

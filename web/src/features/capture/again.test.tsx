@@ -57,7 +57,7 @@ async function begun(more: MockHandlers = {}) {
   expect(keptDraft()).toMatchObject({ begun: { workspace: family.id, page: first } });
   expect(api.calls(READ)).toHaveLength(1);
   unmount();
-  api.mock({ [BODY]: () => ({ version: aPageVersion("1") }), ...more });
+  api.mock({ [BODY]: () => ({ version: aPageVersion("1"), undo_version_id: null }), ...more });
   return api;
 }
 
@@ -123,7 +123,10 @@ describe("a note whose page was made by an earlier try", () => {
       expect(title).toBeEnabled();
       expect(keptDraft()).toEqual({ title: "", text: "Call the plumber\nTomorrow", begun: null });
 
-      api.mock({ [BODY]: () => ({ version: aPageVersion("3") }), [READ]: untouched });
+      api.mock({
+        [BODY]: () => ({ version: aPageVersion("3"), undo_version_id: null }),
+        [READ]: untouched,
+      });
       later();
       await user.click(saveButton());
       expect(await saved()).toHaveTextContent("Saved “Call the plumber”.");
@@ -253,7 +256,7 @@ describe("a note that was changed after its text was sent", () => {
     earlier.unmount();
 
     // The page still has the first text, and the note is a third one by now.
-    api.mock({ [BODY]: () => ({ version: aPageVersion("3") }) });
+    api.mock({ [BODY]: () => ({ version: aPageVersion("3"), undo_version_id: null }) });
     const { user, note } = await open();
     await user.type(note, "{Enter}Sharp");
     await user.click(saveButton());

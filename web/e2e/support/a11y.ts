@@ -162,7 +162,7 @@ async function publish(
   ].join("\n\n");
   const written = await call(page, `PUT ${W}/pages/{page_id}/markdown`, {
     path: { ...path, page_id: budget },
-    body: { mode: "replace", markdown, expected: null },
+    body: { mode: "replace", markdown },
   });
   expect(written.status, JSON.stringify(written.body)).toBe(200);
   const link = await call(page, `POST ${W}/pages/{page_id}/public-links`, {

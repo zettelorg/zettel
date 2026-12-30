@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Activity } from "lucide-react";
 import { useState } from "react";
 
-import type { ApiTokenId, PageId, ParentRef, TokenActivity } from "@/api/types";
+import type { ApiTokenId, PageId, PageNode, PageWas, ParentRef, TokenActivity } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { called, pageRef, useTreeActions } from "@/features/tree";
 import { Badge, Button, cx, Select } from "@/ui";
@@ -14,7 +14,9 @@ import { ListSection } from "../shared/list";
 import { onSingleClick } from "../shared/once";
 import { LoadMore } from "../shared/paged";
 import { When } from "../shared/time";
-import { movedOf, undoHint, type Around } from "./activity-undo";
+import type { Around } from "./activity-around";
+import { renamedOf } from "./activity-renames";
+import { movedOf, undoHint } from "./activity-undo";
 import { becameOf, deedWords, outcomeWords, triedWords } from "./activity-words";
 import { deedOf, PAGE } from "./operations";
 import { usePageNames, type Named } from "./page-names";
@@ -68,6 +70,20 @@ function MoveBack({ page, title, to }: MoveBackProps) {
   );
 }
 
+/** Gives a page back what a program took from its title, its icon or its other names. */
+function PutBack({ page, was }: { page: PageNode; was: PageWas }) {
+  const { putBack } = useTreeActions();
+  return (
+    <Button
+      size="sm"
+      className="mt-1.5 self-start"
+      onClick={onSingleClick(() => putBack.mutate({ page: page.id, was, over: page.title }))}
+    >
+      Put back <span className="sr-only">what {called(page)} was called</span>
+    </Button>
+  );
+}
+
 const note = "text-xs text-ink-muted";
 
 /** One change, as a sentence, with what became of it and how it can be put back. */
@@ -81,6 +97,7 @@ function Line({ entry, around }: { entry: TokenActivity; around: Around }) {
   const inTrash = named.known === "yes" && named.trashed && deed.undo !== "restore_it";
   const about = after !== undefined && named.known === "no";
   const moved = movedOf(entry, around);
+  const renamed = renamedOf(entry, around);
   const tried = triedWords(entry);
   return (
     <span className="flex min-w-0 flex-col gap-0.5 py-0.5 whitespace-normal">
@@ -105,6 +122,9 @@ function Line({ entry, around }: { entry: TokenActivity; around: Around }) {
       </span>
       {moved.was === "known" && moved.page !== null && (
         <MoveBack page={moved.page.id} title={called(moved.page)} to={moved.from} />
+      )}
+      {renamed.was === "known" && renamed.page !== null && (
+        <PutBack page={renamed.page} was={renamed.before} />
       )}
     </span>
   );

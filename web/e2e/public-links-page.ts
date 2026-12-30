@@ -49,7 +49,7 @@ export async function upload(
 export async function write(page: Page, page_id: string, markdown: string): Promise<void> {
   const written = await call(page, `PUT ${P}/markdown`, {
     path: await path(page, page_id),
-    body: { mode: "replace", markdown, expected: null },
+    body: { mode: "replace", markdown },
   });
   expect(written.status, JSON.stringify(written.body)).toBe(200);
 }

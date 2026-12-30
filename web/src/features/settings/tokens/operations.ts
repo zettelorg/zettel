@@ -14,8 +14,8 @@ export type Undo =
   | "restore_it"
   /** A page was moved: the old place is known, the old position among its siblings is not. */
   | "move_back"
-  /** A title or an icon was changed: the old one is kept nowhere. */
-  | "not_kept"
+  /** A title, an icon or other names were changed: the old ones are known. */
+  | "put_back"
   /** Who can open something was changed: by hand, and whoever read it meanwhile has read it. */
   | "by_hand"
   /** Deleted for good. */
@@ -106,9 +106,9 @@ export const deeds: Record<string, Deed> = {
     "trash_copy",
   ),
   change_page: deed(
-    "changed the title or the icon of {page}",
-    "change the title or the icon of {page}",
-    "not_kept",
+    "changed the title, the icon or the other names of {page}",
+    "change the title, the icon or the other names of {page}",
+    "put_back",
   ),
   move_page: moved,
   move_page_changing_access: movedToReaders,

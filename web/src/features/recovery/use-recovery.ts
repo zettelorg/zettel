@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { PageVersion, LastGoodBody, PageId, WrittenBody } from "@/api/types";
+import type { PageVersion, LastGoodBody, PageId, RecoveredBody } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals, useChange } from "@/features/changes";
 import { useWorkspaceEvents } from "@/features/tree";
@@ -67,7 +67,7 @@ const recoverRefusals = refusals(
 export function useRecover(page: PageId, onDone: () => void) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  const change = useChange<PageVersion | null, WrittenBody>({
+  const change = useChange<PageVersion | null, RecoveredBody>({
     send: (from) =>
       request(`POST ${P}/body/recover`, {
         path: { workspace_id: id, page_id: page },

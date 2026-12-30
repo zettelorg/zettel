@@ -1,4 +1,9 @@
 /** Wire types from A to H: a part of `../types.ts`, which alone imports it. */
+export type { BlocksMode } from "../generated/BlocksMode";
+export type { ChangePage } from "../generated/ChangePage";
+export type { ChangedPage } from "../generated/ChangedPage";
+export type { ExchangedPiece } from "../generated/ExchangedPiece";
+export type { HeadingWords } from "../generated/HeadingWords";
 export type { AcceptInvite } from "../generated/AcceptInvite";
 export type { AccessChangeConsent } from "../generated/AccessChangeConsent";
 export type { AccessEntry } from "../generated/AccessEntry";

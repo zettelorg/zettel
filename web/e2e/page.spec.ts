@@ -258,7 +258,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   const rename = (to: string) =>
     call(page, `PATCH ${W}/pages/{page_id}`, {
       path: { workspace_id, page_id },
-      body: { edit: "set_title", title: to },
+      body: { title: to },
     });
 
   // Bob's browser hears nothing of the workspace: its connection never comes about.

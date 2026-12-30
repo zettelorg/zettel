@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { Page, PageEdit } from "@/api/types";
+import type { Page, ChangePage } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
@@ -39,7 +39,7 @@ function watchWrites() {
 function slow() {
   const served = serve();
   const held: (() => void)[] = [];
-  const sent: PageEdit[] = [];
+  const sent: ChangePage[] = [];
   served.api.mock({
     [`PATCH ${P}`]: async ({ body }) => {
       sent.push(body);
@@ -51,7 +51,7 @@ function slow() {
       return next;
     },
   });
-  const titles = () => sent.flatMap((edit) => (edit.edit === "set_title" ? [edit.title] : []));
+  const titles = () => sent.flatMap(({ title }) => title ?? []);
   return { ...served, held, titles };
 }
 

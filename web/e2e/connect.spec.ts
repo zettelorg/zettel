@@ -201,7 +201,7 @@ test("Ana connects two programs, one after the other, and sees what each did and
 
   // It reads, and what it may not do it tries in vain: twice.
   expect((await tell(codex, "list_spaces", {})).code).toBe("done");
-  const rename = { page_id: soup, body: { edit: "set_title", title: "Mine now" } };
+  const rename = { page_id: soup, title: "Mine now" };
   for (const _attempt of [1, 2])
     expect((await tell(codex, "change_page", rename)).code).toBe("forbidden");
 
@@ -210,7 +210,7 @@ test("Ana connects two programs, one after the other, and sees what each did and
   expect(await tokenOf(codex)).toEqual({ name: CODEX, scope: "read" });
   const renamed = await tell(claude, "change_page", {
     page_id: recipes,
-    body: { edit: "set_title", title: "Recipes of the family" },
+    title: "Recipes of the family",
   });
   expect(renamed.code, JSON.stringify(renamed.answer)).toBe("done");
 
@@ -234,10 +234,10 @@ test("Ana connects two programs, one after the other, and sees what each did and
   const did = page.getByRole("table", { name: "What your tokens did" }).getByRole("row");
   await expect(did).toHaveCount(6);
   await expect(did.nth(1)).toContainText(
-    `${CLAUDE} changed the title or the icon of the page “Recipes of the family”, as an AI client.`,
+    `${CLAUDE} changed the title, the icon or the other names of the page “Recipes of the family”, as an AI client.`,
   );
   await expect(did.nth(2)).toContainText(
-    `${CODEX} tried to change the title or the icon of the page “Soup”, as an AI client.`,
+    `${CODEX} tried to change the title, the icon or the other names of the page “Soup”, as an AI client.`,
   );
   await expect(did.nth(2)).toContainText(
     "It was not done: the token, or your own role, does not allow it.",

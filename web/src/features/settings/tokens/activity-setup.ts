@@ -27,6 +27,7 @@ export function did(n: number, changes: Partial<TokenActivity> = {}): TokenActiv
     operation: "create_page",
     subject: soups.id,
     moved_from: null,
+    was: null,
     outcome: { kind: "done" },
     attempts: 1,
     ...changes,

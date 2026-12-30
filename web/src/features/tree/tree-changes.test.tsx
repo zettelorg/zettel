@@ -137,7 +137,7 @@ describe("changing pages from the tree", () => {
     expect(row("Minutes")).toHaveFocus();
     expect(api.calls(`PATCH ${P}/{page_id}`)[0]).toMatchObject({
       path: { page_id: page(4) },
-      body: { edit: "set_title", title: "Minutes" },
+      body: { title: "Minutes" },
     });
     reply.release(aPage(aNode(4, { title: "Minutes" })));
     await waitFor(() => expect(row("Minutes")).toBeInTheDocument());
@@ -185,9 +185,8 @@ describe("changing pages from the tree", () => {
       await screen.findByRole("heading", { name: /Somebody else gave this page/, hidden: true }),
     ).toBeInTheDocument();
     expect(api.calls(`PATCH ${P}/{page_id}`)[0]?.body).toEqual({
-      edit: "set_title",
       title: "Minutes",
-      expected: ["Notes"],
+      expected_titles: ["Notes"],
     });
   });
 

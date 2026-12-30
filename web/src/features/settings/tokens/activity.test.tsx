@@ -20,12 +20,12 @@ describe("what a token did", () => {
     );
     expect(made).toHaveTextContent("To undo it, put the page in the trash.");
 
-    const changed = await line(/changed the title or the icon of the page “Soups”/);
-    expect(changed).toHaveTextContent("over the API or the command line.");
-    // No more is promised than is kept.
-    expect(changed).toHaveTextContent(
-      "The old title or icon is not kept anywhere, so this cannot be undone.",
+    const changed = await line(
+      /changed the title, the icon or the other names of the page “Soups”/,
     );
+    expect(changed).toHaveTextContent("over the API or the command line.");
+    // Nothing is known of what it was called, so nothing is promised.
+    expect(changed).not.toHaveTextContent("To undo it");
   });
 
   it("is listed newest first, as the server sends it, under a heading of its own", async () => {
@@ -55,9 +55,9 @@ describe("what a token did", () => {
       "To undo it, restore the page from the trash. That works until somebody deletes it for good.",
     );
     expect(inTrash).not.toHaveTextContent("This page is in the trash now.");
-    expect(await line(/changed the title or the icon of the page “Old plan”/)).toHaveTextContent(
-      "This page is in the trash now.",
-    );
+    expect(
+      await line(/changed the title, the icon or the other names of the page “Old plan”/),
+    ).toHaveTextContent("This page is in the trash now.");
     const deleted = await line(/deleted a page for good, as an AI client\./);
     expect(deleted).toHaveTextContent("This page is gone, or you can no longer open it.");
     expect(deleted).toHaveTextContent("Only a backup of the server brings it back.");
@@ -119,7 +119,9 @@ describe("what a token did", () => {
         did(1, { operation: "trash_page", subject: null, outcome: forbidden, attempts: 1200 }),
       ],
     });
-    const changed = await line(/tried to change the title or the icon of the page “Soups”/);
+    const changed = await line(
+      /tried to change the title, the icon or the other names of the page “Soups”/,
+    );
     expect(changed).toHaveTextContent(
       "It was not done: the token, or your own role, does not allow it.",
     );

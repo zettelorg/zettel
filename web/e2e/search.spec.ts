@@ -290,7 +290,7 @@ test.describe("against the server's own search", () => {
     const id = await makePage(page, "Annual leave rules", { in: "space", space_id });
     const named = await call(page, `PATCH ${W}/pages/{page_id}`, {
       path: { workspace_id, page_id: id },
-      body: { edit: "set_other_names", names: ["Vacation"] },
+      body: { other_names: ["Vacation"] },
     });
     expect(named.status, JSON.stringify(named.body)).toBe(200);
     await write(page, id, "Whoever is abroad on 2026-12-24 tells the secretary.");

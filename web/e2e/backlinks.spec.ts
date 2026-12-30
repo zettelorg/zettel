@@ -82,7 +82,7 @@ test("2. the list follows a new title and a new link without a reload, and shows
 
   const renamed = await call(page, `PATCH ${W}/pages/{page_id}`, {
     path: { workspace_id: await workspaceId(page, "family"), page_id: known.notes },
-    body: { edit: "set_title", title: "Notes of the week" },
+    body: { title: "Notes of the week" },
   });
   expect(renamed.status).toBe(200);
   await expect(linked(bobs).getByRole("link")).toHaveText(["Notes of the week"]);

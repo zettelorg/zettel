@@ -106,7 +106,8 @@ const asTitle = (text: string) => text.trim().normalize("NFC");
 const editedPage: Again<"PATCH /api/workspaces/{workspace_id}/pages/{page_id}"> = async (done) => {
   const now = await samePage(done);
   const { body } = done.input;
-  if (now === undefined || body.edit !== "set_title" || body.expected === undefined) return now;
+  if (now === undefined || body.title === undefined || body.expected_titles === undefined)
+    return now;
   if (asTitle(now.node.title) === asTitle(body.title)) return now;
   const message = "the page has another title by now";
   return new ApiError(409, message, { code: "title_changed", message, field: null, made: null });

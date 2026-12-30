@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { PageEdit } from "@/api/types";
+import type { ChangePage } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { aNode } from "@/test/pages";
@@ -49,7 +49,7 @@ describe("whether a name can be added", () => {
 
 describe("the other names of a page", () => {
   function shown(page = leave) {
-    const sent: PageEdit[] = [];
+    const sent: ChangePage[] = [];
     const api = mockApi({
       [EDIT]: ({ body }) => {
         sent.push(body);
@@ -72,16 +72,14 @@ describe("the other names of a page", () => {
     const { user, sent } = shown();
     expect(listed()).toEqual(["Time off"]);
     await user.type(field(), "  Vacation {Enter}");
-    await waitFor(() =>
-      expect(sent).toEqual([{ edit: "set_other_names", names: ["Time off", "Vacation"] }]),
-    );
+    await waitFor(() => expect(sent).toEqual([{ other_names: ["Time off", "Vacation"] }]));
     expect(field()).toHaveValue("");
   });
 
   it("are taken away one by one, each by a button that names it", async () => {
     const { user, sent } = shown();
     await user.click(screen.getByRole("button", { name: "Remove the name Time off" }));
-    await waitFor(() => expect(sent).toEqual([{ edit: "set_other_names", names: [] }]));
+    await waitFor(() => expect(sent).toEqual([{ other_names: [] }]));
   });
 
   it("says why a name is not added, and sends nothing", async () => {
@@ -138,7 +136,7 @@ describe("the other names of a page", () => {
       mockApi({
         [EDIT]: ({ body }) =>
           new Promise((resolve) => {
-            const names = body.edit === "set_other_names" ? body.names : [];
+            const { other_names: names = [] } = body;
             const answer = (refuse = false) => {
               resolve(refuse ? apiFailure("forbidden") : aPage({ ...four, other_names: names }));
             };

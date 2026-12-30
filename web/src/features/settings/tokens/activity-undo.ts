@@ -1,19 +1,11 @@
 import type { PageNode, ParentRef, TokenActivity } from "@/api/types";
 import { called } from "@/features/tree";
 
+import type { Around } from "./activity-around";
 import { undoWords } from "./activity-words";
+import { aboutRename, renamedOf } from "./activity-renames";
 import { deedOf, type Undo } from "./operations";
 import type { Named } from "./page-names";
-import type { SpaceChoice } from "./use-spaces";
-
-export type NameOf = (id: string | null) => Named;
-
-/** What a line needs to know besides itself. */
-export interface Around {
-  nameOf: NameOf;
-  /** The person's spaces, or `undefined` as long as they are not known. */
-  spaces: readonly SpaceChoice[] | undefined;
-}
 
 /** Where a page was before a program moved it, as far as the person can still go there. */
 interface Place {
@@ -92,14 +84,13 @@ const onlyWhen = (wanted: Now, undo: Undo) => (now: Now) =>
  * What to do to put a change back, with the page as it is now: nobody is told to put a page in
  * the trash that is there already, or to restore one that is out of it again.
  */
-const advice: Record<Exclude<Undo, "move_back">, (now: Now) => string | null> = {
+const advice: Record<Exclude<Undo, "move_back" | "put_back">, (now: Now) => string | null> = {
   trash_it: onlyWhen("live", "trash_it"),
   trash_copy: onlyWhen("live", "trash_copy"),
   restore_it: (now) => {
     if (now === "live") return "It is out of the trash again.";
     return now === "trashed" ? undoWords.restore_it : null;
   },
-  not_kept: always("not_kept"),
   // Wherever the page is, whoever read it meanwhile has read it.
   by_hand: (now) => (now === "unknown" ? null : undoWords.by_hand),
   from_backup: always("from_backup"),
@@ -109,6 +100,7 @@ const advice: Record<Exclude<Undo, "move_back">, (now: Now) => string | null> = 
 export function undoHint(entry: TokenActivity, around: Around): string | null {
   const { undo } = deedOf(entry.operation);
   if (entry.outcome.kind !== "done" || undo === null) return null;
+  if (undo === "put_back") return aboutRename(renamedOf(entry, around));
   if (undo !== "move_back") return advice[undo](nowOf(around.nameOf(entry.subject)));
   const moved = movedOf(entry, around);
   switch (moved.was) {
