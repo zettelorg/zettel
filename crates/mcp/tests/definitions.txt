@@ -2066,7 +2066,7 @@ seconds.
 }
 
 === list_page_tree
-Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases.
+Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.
 
 They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 

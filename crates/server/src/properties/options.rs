@@ -18,7 +18,8 @@ use crate::{ApiError, AppState};
 /// For a column of a database it takes `edit` on the database. An option of a property of the workspace
 /// is made by everybody but guests. The tags of the workspace are made with `create_tag`. `conflict`: the
 /// property has an option with this name, whatever its case (`field` is `name`), or it has 500 options,
-/// which is the most.
+/// which is the most, or it is the tags of the workspace. `bad_request`: the property is of a kind that has
+/// no options.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options",
@@ -96,7 +97,8 @@ pub(crate) async fn change_option(
 /// Deletes an option and takes it off every page, also off those that the caller cannot see.
 ///
 /// For a column of a database it takes full access to the database. An option of a property of the
-/// workspace is deleted by an admin. One that is not there stays away. A tag is deleted with `delete_tag`.
+/// workspace is deleted by an admin. One that is not there stays away. `conflict`: the property is the tags of the workspace, and a tag
+/// is deleted with `delete_tag`.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",

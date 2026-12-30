@@ -2,6 +2,6 @@
 
 /**
  * What a property is called: a single line. White space around it is removed. Two properties of one home
- * may not differ in case only.
+ * may not have the same name but for case, accents and the width of letters.
  */
 export type PropertyName = string;

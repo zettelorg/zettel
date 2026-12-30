@@ -103,7 +103,8 @@ mod tests {
         let id = "00000000-0000-7000-8000-000000000001";
         json!({
             "page": {
-                "id": id, "space_id": id, "placement": { "at": "root" }, "position": "a0", "title": "Pea soup",
+                "id": id, "space_id": id, "placement": { "at": "root" }, "position": "a0", "kind": "page",
+                "title": "Pea soup",
                 "other_names": [], "icon": null, "level": "edit", "updated_at": "2026-12-25T15:04:05Z",
                 "edited_by": null, "is_public": false,
             },

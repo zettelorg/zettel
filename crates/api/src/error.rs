@@ -85,7 +85,7 @@ pub enum ApiErrorCode {
     TitleChanged,
     /// 409: the cell holds another text by now than the change expected. Read it, then decide.
     ValueChanged,
-    /// 409: more pages than can go to another space at once: the page has too many below it.
+    /// 409: more pages than can go to another space, or get other readers, at once: the page has too many below it.
     TooManyPages,
     /// 409: the page's old place is gone, so restoring it needs a new one.
     ParentTrashed,

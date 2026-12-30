@@ -47,6 +47,21 @@ describe("a change to a property that the server has made before", () => {
     );
   });
 
+  it("answers with the column of a property that was there before, which nothing made", async () => {
+    mockApi({
+      [`POST ${W}/databases/{page_id}/columns`]: () => apiFailure("already_done"),
+      [`GET ${W}/databases/{page_id}`]: () => ({
+        page_id,
+        columns: [other, status],
+        views: [],
+        deleted: [],
+      }),
+    });
+    const path = { workspace_id, page_id };
+    const body = { column: "existing", property_id, to: { to: "last" } } as const;
+    expect(await request(`POST ${W}/databases/{page_id}/columns`, { path, body })).toEqual(status);
+  });
+
   it("answers with what the page has of it now", async () => {
     const has: PageProperty = { ...status, now: { now: "empty" } };
     mockApi({

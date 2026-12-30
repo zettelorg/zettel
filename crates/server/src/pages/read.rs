@@ -29,7 +29,7 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
     PageIds::try_from(ids.collect::<Result<Vec<_>, _>>()?).map_err(D::Error::custom)
 }
 
-/// Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases.
+/// Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.
 ///
 /// They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 #[utoipa::path(

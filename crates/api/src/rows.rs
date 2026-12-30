@@ -42,7 +42,8 @@ impl RowFilter {
     }
 }
 
-/// A test, or some of them in brackets. There is no group in a group: two levels and no more.
+/// A test, or some of them in brackets. There is no group in a group: two levels and no more. A group without
+/// tests asks for nothing: it is as if it were not there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "part", rename_all = "snake_case")]
 pub enum FilterPart {
