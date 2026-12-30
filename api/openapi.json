@@ -9638,6 +9638,32 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "PageTree": {
+        "description": "Some levels of the tree, as a list in the order that people see: each item right before what is below it, and\npages in something that the reader cannot open at the end.\n\nThe levels are filled one after the other until the limit is reached. So what is missing is always deeper than, or\nbehind, what is there.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TreeItem"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TreeItemId",
+                "description": "Where the list goes on that was asked for: the spaces, or what is directly in the space or below the page.\nSend it as `after`. `null` when all of that is here. What is missing further down is told by `subpages`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "PageVersion": {
         "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
         "maxLength": 48,
@@ -15158,6 +15184,13 @@
         ],
         "type": "string"
       },
+      "SubpageCount": {
+        "description": "How many pages are directly below something, of those that its reader can open. 1000 stands for that many or more:\nit is more than one answer shows, so whoever compares it with what is shown is never wrong.",
+        "format": "int32",
+        "maximum": 1000,
+        "minimum": 0,
+        "type": "integer"
+      },
       "TableCell": {
         "properties": {
           "columns": {
@@ -16223,6 +16256,167 @@
           "restore"
         ],
         "type": "object"
+      },
+      "TreeDepth": {
+        "description": "How many levels of the tree to show below the first one.",
+        "format": "int32",
+        "maximum": 5,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "TreeItem": {
+        "description": "One line of the tree.\n\n`depth` is 0 for the first level, and one more for whatever is below. `subpages` is how many pages are directly\nbelow, whether they are shown or not: where it is more than what is shown, ask again with the `id` of the item.",
+        "oneOf": [
+          {
+            "properties": {
+              "depth": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/SpaceId"
+              },
+              "kind": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "subpages": {
+                "$ref": "#/components/schemas/SubpageCount"
+              },
+              "title": {
+                "$ref": "#/components/schemas/SpaceName"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "depth",
+              "subpages",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "depth": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "detached": {
+                "description": "Whether it is in something that its reader cannot open. It is on the first level then.",
+                "type": "boolean"
+              },
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "subpages": {
+                "$ref": "#/components/schemas/SubpageCount"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "depth",
+              "subpages",
+              "detached",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A page whose subpages are its rows. They are not in the tree and not counted: `subpages` is 0.",
+            "properties": {
+              "depth": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "detached": {
+                "description": "As for a page.",
+                "type": "boolean"
+              },
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "kind": {
+                "enum": [
+                  "database"
+                ],
+                "type": "string"
+              },
+              "subpages": {
+                "$ref": "#/components/schemas/SubpageCount"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "depth",
+              "subpages",
+              "detached",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "TreeItemId": {
+        "description": "What an item of the tree has as its `id`: that of a page, or of a space if the item is one.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "TreeLimit": {
+        "description": "How many items one part of the tree has at most.",
+        "format": "int32",
+        "maximum": 500,
+        "minimum": 1,
+        "type": "integer"
       },
       "TreePage": {
         "description": "Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that\nthe reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,\nand names that row as what it is in.",
@@ -25314,6 +25508,114 @@
         "x-audience": "workspace_admin",
         "x-effect": "share",
         "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/page-tree": {
+      "get": {
+        "description": "Without `page_id` and `space_id` it has every space that the caller can open, with the pages in it. `subpages` says how\nmany pages are directly below an item. If that is more than are shown, ask again with the `id` of the item. The levels are\nfilled one after the other until there are `limit` items. Pages in something that the caller cannot open come last, as\n`detached`, but not when `page_id` is given. The rows of a database and what is in the trash are left out.\n`page_trashed`: the page is in the trash. `bad_request`: `after` is not in this list any more, so ask from the beginning.",
+        "operationId": "get_page_tree",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Only this page and what is below it",
+            "in": "query",
+            "name": "page_id",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Only this space and what is in it. Not together with `page_id`",
+            "in": "query",
+            "name": "space_id",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          },
+          {
+            "description": "How many levels to show below the first one; 2 if it is left out",
+            "in": "query",
+            "name": "depth",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TreeDepth"
+            }
+          },
+          {
+            "description": "The most items in one answer; 200 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TreeLimit"
+            }
+          },
+          {
+            "description": "The `next` of the part before, with the same `page_id` or `space_id`; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TreeItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageTree"
+                }
+              }
+            },
+            "description": "Some levels of the tree"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Shows what is in the workspace, in a space or below a page: a few levels of the tree, in the order that people see.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/pages": {

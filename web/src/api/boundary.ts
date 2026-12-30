@@ -2,6 +2,7 @@ import type { PersistedClient } from "@tanstack/react-query-persist-client";
 
 import { limits } from "./limits";
 import type { RouteTable } from "./route";
+import type { SavedTreeHead } from "./saved-tree";
 import type {
   AccessLevel,
   AccessListId,
@@ -49,6 +50,7 @@ import type {
   ThreadId,
   Timestamp,
   TokenActivityId,
+  TreeItemId,
   TrashCursor,
   UserId,
   VersionId,
@@ -93,6 +95,7 @@ export interface WireIds {
   ViewId: ViewId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
+  TreeItemId: TreeItemId;
   UserId: UserId;
   VersionId: VersionId;
   WorkspaceId: WorkspaceId;
@@ -365,17 +368,6 @@ export function restored(saved: unknown): PersistedClient | null {
   if (typeof clientState !== "object" || clientState === null) return null;
   const whole = "queries" in clientState && "mutations" in clientState;
   return whole ? (saved as PersistedClient) : null;
-}
-
-/** The head of a tree that was saved in parts: which build wrote it, when, and how much there is. */
-export interface SavedTreeHead {
-  buster: string;
-  /** When the server last answered before it was written. */
-  timestamp: number;
-  complete: boolean;
-  /** How many parts follow, and how many pages they hold in all. */
-  parts: number;
-  pages: number;
 }
 
 /** The head of a saved tree read back from this browser's disk, or `null` when it is not one. */

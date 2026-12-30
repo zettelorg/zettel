@@ -2,8 +2,9 @@ import { hydrate, QueryClient } from "@tanstack/react-query";
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import { delMany, get, getMany, keys as savedKeys, set } from "idb-keyval";
 
-import { restored, restoredPages, restoredTreeHead, type SavedTreeHead } from "@/api/boundary";
+import { restored, restoredPages, restoredTreeHead } from "@/api/boundary";
 import { keys } from "@/api/keys";
+import type { SavedTreeHead } from "@/api/saved-tree";
 import type { PageNode, SessionState } from "@/api/types";
 import { BUILD } from "@/lib/build";
 

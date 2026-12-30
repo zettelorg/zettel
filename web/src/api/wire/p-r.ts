@@ -74,6 +74,7 @@ export type { ReturnPath } from "../generated/ReturnPath";
 export type { ReadThrough } from "../generated/ReadThrough";
 export type { PageAmong } from "../generated/PageAmong";
 export type { PageKind } from "../generated/PageKind";
+export type { PageTree } from "../generated/PageTree";
 export type { PageProperty } from "../generated/PageProperty";
 export type { PartEnd } from "../generated/PartEnd";
 export type { PartGroup } from "../generated/PartGroup";

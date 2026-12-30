@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::archives;
 use super::known::ids_in;
+use super::page_tree;
 use super::people::{Caller, Stage};
 use super::reads::names_only;
 use super::truth::{Truth, VIEW};
@@ -74,6 +75,7 @@ pub(super) async fn complete(
         .filter(|(page, _)| !truth.databases.lists(truth, caller, **page));
     let listed: BTreeMap<_, _> = listed.map(|(id, level)| (*id, level.clone())).collect();
     ensure!(tree == listed, "the tree is {tree:?} and not {listed:?}");
+    page_tree::is_whole((stage, truth), workspace, caller, live.keys().copied()).await?;
     let export = format!("/api/workspaces/{workspace}/export");
     let export = caller.get(&stage.app, &export).await?;
     if caller.is_assistant {
