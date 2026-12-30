@@ -4,7 +4,7 @@ use super::*;
 use crate::definition::listed;
 use crate::options::Options;
 use crate::testing::{
-    FakeApi, LINE, caller, catalog_of_the_api, catalog_once_all_is_built, run, run_with,
+    FakeApi, caller, catalog_of_the_api, catalog_once_all_is_built, run, run_with,
 };
 
 fn tools() -> Tools {
@@ -218,7 +218,7 @@ async fn a_tool_that_a_list_lacks_is_told_whole_only_to_whoever_may_run_it() {
 /// tool itself, which may want other arguments than these.
 async fn refusal(with: &str, tool: &str, tools: &Tools, caller: &Caller) -> Option<String> {
     let id = "00000000-0000-7000-8000-000000000001";
-    let arguments = json!({ "name": tool, "arguments": { "page_id": id, "destination": LINE } });
+    let arguments = json!({ "name": tool, "arguments": { "page_id": id } });
     let answer = run(tools, (with, arguments), caller, &FakeApi::default()).await;
     let failure = answer.err()?;
     (failure.field() == Some("name")).then(|| failure.code().to_owned())
@@ -258,7 +258,7 @@ async fn one_runs_everything_and_the_other_only_what_reads() {
 #[tokio::test]
 async fn a_tool_that_agrees_to_new_readers_is_in_vain_without_a_token_that_shares() {
     let id = "00000000-0000-7000-8000-000000000001";
-    let arguments = json!({ "page_id": id, "body": { "to": "original" }, "destination": LINE });
+    let arguments = json!({ "page_id": id, "body": { "to": "original" } });
     let call = json!({ "name": "restore_page_changing_access", "arguments": arguments });
     for scope in TokenScope::ALL {
         let answer = run(
@@ -273,50 +273,43 @@ async fn a_tool_that_agrees_to_new_readers_is_in_vain_without_a_token_that_share
     }
 }
 
-/// What is found and run is the same call as under its own name: nothing is changed without the line that the
-/// server says, whichever way the tool was reached, and with it the same request is made.
+/// What is found and run is the same call as under its own name.
 #[tokio::test]
-async fn a_tool_that_is_run_by_another_asks_for_its_line_as_under_its_own_name() {
+async fn a_tool_that_is_run_by_another_makes_the_same_request() {
     let (tools, caller) = (tools_once_built(), caller(TokenScope::Admin));
     let id = "00000000-0000-7000-8000-000000000001";
-    // One that the list of all has in short, and one that takes full access and that the usual list leaves out.
-    for (name, body) in [
-        ("restore_page", json!({ "to": "original" })),
-        ("change_page_to_database", Value::Null),
+    // One that the list of all has in short, and one that no list has.
+    for (name, arguments) in [
+        (
+            "restore_page",
+            json!({ "page_id": id, "body": { "to": "original" } }),
+        ),
+        ("change_page_to_database", json!({ "page_id": id })),
     ] {
-        let tool = tools.find(name).unwrap();
-        for line in [None, Some("Read by everybody"), Some(LINE)] {
-            let mut arguments = json!({ "page_id": id });
-            if !body.is_null() {
-                arguments["body"] = body.clone();
-            }
-            if let Some(line) = line {
-                arguments["destination"] = line.into();
-            }
-            let by_another = FakeApi::default();
-            let outer = json!({ "name": name, "arguments": arguments });
-            let told = run(&tools, ("run_tool", outer), &caller, &by_another).await;
-            let by_name = FakeApi::default();
-            let (request, ()) = axum::http::Request::new(()).into_parts();
-            let router = by_name.router();
-            let api = Api {
-                router: &router,
-                caller: &caller,
-                outer: &request,
-            };
-            let Value::Object(arguments) = arguments else {
-                panic!("arguments are an object");
-            };
-            let alone = tool.run(arguments, &api).await;
-            let code = |failure: &Failure| failure.code().to_owned();
-            let (told, alone) = (
-                told.err().as_ref().map(code),
-                alone.err().as_ref().map(code),
-            );
-            assert_eq!(told, alone, "{name} with {line:?}");
-            assert_eq!(told.is_none(), line == Some(LINE), "{name} with {line:?}");
-            assert_eq!(by_another.got(), by_name.got(), "{name} with {line:?}");
-        }
+        let by_another = FakeApi::default();
+        let outer = json!({ "name": name, "arguments": arguments });
+        run(&tools, ("run_tool", outer), &caller, &by_another)
+            .await
+            .unwrap();
+        let by_name = FakeApi::default();
+        let (request, ()) = axum::http::Request::new(()).into_parts();
+        let router = by_name.router();
+        let api = Api {
+            router: &router,
+            caller: &caller,
+            outer: &request,
+        };
+        let Value::Object(arguments) = arguments else {
+            panic!("arguments are an object");
+        };
+        tools
+            .find(name)
+            .unwrap()
+            .run(arguments, &api)
+            .await
+            .unwrap();
+        assert_eq!(by_another.got(), by_name.got(), "{name}");
+        assert_eq!(by_name.got().len(), 1, "{name}");
     }
 }
 
@@ -328,7 +321,7 @@ async fn both_run_what_they_may_with_its_own_arguments() {
     run(&tools(), ("run_read_tool", read), &caller, &fake)
         .await
         .unwrap();
-    let back = json!({ "page_id": id, "body": { "to": "original" }, "destination": LINE });
+    let back = json!({ "page_id": id, "body": { "to": "original" } });
     let change = json!({ "name": "restore_page", "arguments": back });
     run(&tools(), ("run_tool", change), &caller, &fake)
         .await

@@ -189,9 +189,7 @@ pub use member::{
     AfterGroup, Group, GroupFilling, GroupInput, Member, MemberAccount, Person, RemovedFromGroup,
     UpdateMember,
 };
-pub use newtypes::{
-    Branded, BytesError, NameError, SecretError, is_forbidden, is_hex_secret, is_invisible,
-};
+pub use newtypes::{Branded, BytesError, NameError, SecretError, is_forbidden, is_hex_secret};
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
     AccessChangeConsent, CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError,

@@ -99,7 +99,7 @@ pub(super) async fn send(
     change: Change,
     (tool, arguments): (&'static str, Value),
 ) -> Result<Option<Made>, CallError> {
-    match assistant.call_with_a_yes(tool, arguments).await? {
+    match assistant.call(tool, arguments).await? {
         Told::Done(made) => {
             // Everything else answers with nothing new, or with something that nobody goes on with.
             Ok(if matches!(change, Change::Write { .. }) {

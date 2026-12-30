@@ -18,7 +18,7 @@ use crate::api::Api;
 use crate::failure::Failure;
 use crate::reply::Reply;
 use crate::tools::Tools;
-use crate::{Approval, Caller};
+use crate::{Caller, ToolCall};
 
 /// The document as it is committed, which `check:gen` holds to the routes.
 pub(crate) fn catalog_of_the_api() -> Catalog {
@@ -90,14 +90,13 @@ pub(crate) struct Got {
     pub(crate) route: String,
     pub(crate) headers: HeaderMap,
     pub(crate) address: Option<SocketAddr>,
+    /// The tool that made it.
+    pub(crate) by: Option<String>,
     /// `null` for none.
     pub(crate) body: Value,
 }
 
-/// What every change does that this API is asked for.
-pub(crate) const LINE: &str = "Read by 4 people: Family";
-
-/// Answers what it was told to, and `204` to everything else. It makes no change without the right line.
+/// Answers what it was told to, and `204` to everything else.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FakeApi {
     answers: HashMap<String, (u16, Value)>,
@@ -118,12 +117,6 @@ impl FakeApi {
     async fn answer(self, request: Request) -> Response {
         let (parts, body) = request.into_parts();
         let route = format!("{} {}", parts.method, parts.uri);
-        if let Some(approval) = parts.extensions.get::<Approval>()
-            && !approval.covers(LINE.to_owned())
-        {
-            let refusal = json!({ "code": "conflict", "message": "not approved", "field": null });
-            return (StatusCode::CONFLICT, Json(refusal)).into_response();
-        }
         let body = to_bytes(body, usize::MAX).await.unwrap();
         self.got.lock().unwrap().push(Got {
             route: route.clone(),
@@ -132,6 +125,10 @@ impl FakeApi {
                 .extensions
                 .get::<ConnectInfo<SocketAddr>>()
                 .map(|it| it.0),
+            by: parts
+                .extensions
+                .get::<ToolCall>()
+                .map(|by| by.tool().to_owned()),
             body: serde_json::from_slice(&body).unwrap_or_default(),
         });
         match self.answers.get(&route) {

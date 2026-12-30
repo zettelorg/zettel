@@ -8,10 +8,9 @@
 //! **It decides about no permission.** Whether a call is allowed is decided where it is for everybody else, by
 //! the route.
 //!
-//! What it adds is for the case that the caller is a model which has just read what a stranger wrote:
+//! What it adds is for the case that the caller is a model:
 //!
 //! - agreeing that other people can read a page is a tool of its own (`consent.rs`),
-//! - whatever changes something says what it does, and that has to be true ([`Approval`]),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
 //! - characters that show nothing are shown (`text.rs`),
 //! - a file is written as base64, and a search says less about each page (`file.rs`, `hits.rs`).
@@ -22,12 +21,10 @@
 //! How a model gets to know of the tools is not decided here: the MCP endpoint is one way (`zettel-mcp`).
 
 mod api;
-mod approval;
 mod brief;
 mod caller;
 mod check;
 mod consent;
-mod destination;
 mod excerpt;
 mod failure;
 mod file;
@@ -37,18 +34,18 @@ mod reply;
 #[cfg(test)]
 mod testing;
 mod text;
+mod tool_call;
 mod tools;
-pub mod words;
 mod written;
 
 pub use api::Api;
-pub use approval::Approval;
 pub use caller::Caller;
 pub use failure::{Failure, ToolProblem};
 pub use file::MOST_CHARS_OF_A_FILE;
 pub use input::Fault;
 pub use reply::Reply;
 pub use text::capped;
+pub use tool_call::ToolCall;
 pub use tools::{NotATool, Tool, Tools};
 pub use written::{Length, as_text};
 

@@ -1,6 +1,6 @@
 //! An AI assistant at work, however it gets to the server.
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use zettel_e2e::{Assistant, Speaks, Told, shell};
 use zettel_test_support::shell::Shell;
@@ -61,12 +61,4 @@ impl Desk {
         ensure!(said.contains(why), "not {why:?}: {said}");
         Ok(())
     }
-}
-
-/// The same call with the line that it needs.
-pub(crate) async fn with_a_yes(desk: &Desk, tool: &'static str, mut order: Value) -> Result<Value> {
-    let asked = desk.call(tool, order.clone()).await?;
-    let (argument, line) = asked.line().with_context(|| format!("{asked:?}"))?;
-    order[argument] = line.into();
-    Ok(order)
 }

@@ -2,27 +2,22 @@
 
 use std::sync::Arc;
 
-use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::TokenScope;
 use zettel_ops::{Catalog, Effect, Exposure, Operation, OperationId, TokenNeed};
 
 use crate::api::Api;
-use crate::approval::{self, Approval, Standing};
 use crate::check::check;
 use crate::consent::Consent;
-use crate::destination;
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::{Failure, ToolProblem};
 use crate::file;
 use crate::hits;
 use crate::input::{Call, Fault, Input};
 use crate::reply::Reply;
+use crate::tool_call::{Standing, ToolCall};
 use crate::{Caller, JsonObject};
-
-/// Answers about one page, with the line that a change of it has to have as its destination.
-const WITH_DESTINATION: [&str; 3] = ["create_page", "get_page", "read_page"];
 
 /// A route that no tool can be made of.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -70,7 +65,7 @@ impl Tools {
                 fault,
             };
             let tool = Tool::usual(catalog, route, needs).map_err(not_a_tool)?;
-            all.extend(tool.agreeing(catalog).map_err(not_a_tool)?);
+            all.extend(tool.agreeing());
             all.push(tool);
         }
         all.sort_by(|one, other| one.name().cmp(other.name()));
@@ -106,7 +101,7 @@ fn offered(route: &Operation) -> Option<TokenScope> {
 
 impl Tool {
     fn usual(catalog: &Catalog, route: &Operation, needs: TokenScope) -> Result<Self, Fault> {
-        let input = Input::of(route, route.effect, catalog.schemas())?;
+        let input = Input::of(route, catalog.schemas())?;
         let mut tool = Self {
             name: route.id.to_string(),
             text: String::new(),
@@ -124,24 +119,23 @@ impl Tool {
 
     /// The same route with consent to a change of who can read the page, if it asks for that. It shares, so
     /// it takes a token that may.
-    fn agreeing(&self, catalog: &Catalog) -> Result<Option<Self>, Fault> {
+    fn agreeing(&self) -> Option<Self> {
         if !self.input.asks_for_consent() {
-            return Ok(None);
+            return None;
         }
-        let effect = Effect::Share;
         let mut tool = Self {
             name: agreeing_name(&self.route.id),
             text: String::new(),
             route: self.route.clone(),
-            effect,
+            effect: Effect::Share,
             needs: self.needs.max(TokenScope::Full),
             in_space: false,
             consent: Consent::Given,
             list: None,
-            input: Input::of(&self.route, effect, catalog.schemas())?,
+            input: self.input.clone(),
         };
         tool.text = tool.described();
-        Ok(Some(tool))
+        Some(tool)
     }
 
     #[must_use]
@@ -263,19 +257,10 @@ impl Tool {
 
     async fn run_as(
         &self,
-        mut arguments: JsonObject,
+        arguments: JsonObject,
         api: &Api<'_>,
         standing: Standing,
     ) -> Result<Reply, Failure> {
-        let line = approval::argument(self.effect);
-        if let Some(line) = line {
-            // Without the line nothing is changed, and the answer says it. So it is no error of its own.
-            // Many programs send what they leave out as `null`.
-            let said = arguments.entry(line).or_insert(Value::Null);
-            if said.is_null() {
-                *said = approval::ASK.into();
-            }
-        }
         let mut arguments = Value::Object(arguments);
         // Of several wrong ones the first is named, by the order of their names.
         arguments.sort_all_objects();
@@ -283,82 +268,20 @@ impl Tool {
         let Value::Object(mut arguments) = arguments else {
             return Err(Failure::internal());
         };
-        let approval = line.map(|line| {
-            let said = arguments.remove(line).unwrap_or_default();
-            Approval::new(self.name(), said.as_str().unwrap_or_default(), standing)
-        });
         let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
-        let mut call = self.call(arguments, api.caller.workspace_id.0)?;
-        call.approval.clone_from(&approval);
-        let page = call.page;
-        let answer = api.send(call).await;
-        let is_question = approval.as_ref().is_some_and(Approval::is_question);
-        let missing = approval.and_then(|approval| approval.missing());
-        if let (Some(argument), Some(line)) = (line, missing) {
-            return Err(not_approved(argument, line, is_question));
-        }
+        let call = self.call(arguments, api.caller.workspace_id.0)?;
+        let by = ToolCall::new(self.name(), standing);
+        let answer = api.send(call, by).await;
         let answer = if self.route.id.as_str() == hits::SEARCH {
             answer.map(hits::shorten)
         } else {
             answer
         };
-        let answer = match &self.list {
-            Some(list) => excerpt::cut(answer?, list, from.as_ref())?,
-            None => answer?,
-        };
-        Ok(self.with_destination(answer, page, api).await)
-    }
-
-    /// Only for a program that may write: nobody else has a use for the line. If it cannot be had, the
-    /// answer goes without it.
-    async fn with_destination(
-        &self,
-        mut answer: Reply,
-        page: Option<Uuid>,
-        api: &Api<'_>,
-    ) -> Reply {
-        let is_wanted = api.caller.scope >= TokenScope::Write
-            && WITH_DESTINATION.contains(&self.route.id.as_str());
-        if !is_wanted {
-            return answer;
+        match &self.list {
+            Some(list) => excerpt::cut(answer?, list, from.as_ref()),
+            None => answer,
         }
-        // A new page is not in the path.
-        let new = || serde_json::from_slice(answer.get("node")?).ok();
-        let Some(page) = page.or_else(|| new().map(|New { id }| id)) else {
-            return answer;
-        };
-        if let Ok(line) = destination::of_page(page, api).await {
-            answer.insert("destination", line);
-        }
-        answer
     }
-}
-
-/// What the answer says about a page that was made just now.
-#[derive(Debug, Deserialize)]
-struct New {
-    id: Uuid,
-}
-
-/// The change was made, looked at, and undone.
-fn not_approved(argument: &str, line: String, is_question: bool) -> Failure {
-    let (problem, why) = if is_question {
-        (
-            ToolProblem::DestinationNeeded,
-            "this is what the change does",
-        )
-    } else {
-        (
-            ToolProblem::DestinationChanged,
-            "what was sent is not what the change does, or not any more",
-        )
-    };
-    let message = format!(
-        "nothing was changed yet: {why}. The line is in this answer, as `{argument}`. If that is what the person \
-         wants, call again with it, word for word"
-    );
-    let failure = Failure::new(problem, message);
-    failure.and("field", argument).and(argument, line)
 }
 
 fn agreeing_name(id: &OperationId) -> String {

@@ -52,21 +52,6 @@ impl Told {
             Self::Nothing(_) => "nothing",
         }
     }
-
-    /// The line that a person would have to approve, if that is what is missing. With the name of the
-    /// argument that it goes in.
-    #[must_use]
-    pub fn line(&self) -> Option<(&str, &str)> {
-        match self {
-            Self::Refused(why)
-                if ["destination_needed", "destination_changed"].contains(&self.code()) =>
-            {
-                let argument = why["field"].as_str()?;
-                Some((argument, why[argument].as_str()?))
-            }
-            Self::Done(_) | Self::Refused(_) | Self::Nothing(_) => None,
-        }
-    }
 }
 
 /// A client with a token, connected to the server.
@@ -162,19 +147,5 @@ impl Assistant {
         } else {
             Told::Done(content)
         })
-    }
-
-    /// Calls a tool, and does it with the line that the first answer asks for: somebody says yes to it.
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`Assistant::call`] does.
-    pub async fn call_with_a_yes(&self, tool: &'static str, mut arguments: Value) -> Result<Told> {
-        let told = self.call(tool, arguments.clone()).await?;
-        let Some((argument, line)) = told.line() else {
-            return Ok(told);
-        };
-        arguments[argument] = line.into();
-        self.call(tool, arguments).await
     }
 }

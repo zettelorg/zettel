@@ -9,12 +9,12 @@ use serde::Deserialize;
 use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Credential, DbError, Principal, Reach, Refusal, Scope};
 use zettel_ops::Effect;
-use zettel_tools::Approval;
+use zettel_tools::ToolCall;
 
 use super::principal::principal;
 use crate::app_error::AppError;
 use crate::openapi::operation;
-use crate::{AppState, activity, http, mcp};
+use crate::{AppState, activity, http};
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -145,9 +145,8 @@ async fn enter<G: Gate>(
         return Err(Refusal::NO_WORKSPACE.into());
     };
     let scope = state.db().enter(&caller, workspace_id).await?;
-    let approval = parts.extensions.get::<Approval>();
-    let standing = match approval {
-        Some(approval) if approval.is_in_vain() => Standing::InVain,
+    let standing = match parts.extensions.get::<ToolCall>() {
+        Some(call) if call.is_in_vain() => Standing::InVain,
         Some(_) | None => Standing::Open,
     };
     if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
@@ -156,11 +155,7 @@ async fn enter<G: Gate>(
     if let Err(error) = count_sharing(&caller, parts, state) {
         return Err(not_let_in(&caller, &scope, parts, state, error).await);
     }
-    let scope = activity::begin(scope, parts, state).await?;
-    Ok(match parts.extensions.get::<Approval>() {
-        Some(approval) => mcp::asking(scope, approval),
-        None => scope,
-    })
+    activity::begin(scope, parts, state).await
 }
 
 /// Writes down that a program is not let in, and returns why. A change that it has made before, with the same

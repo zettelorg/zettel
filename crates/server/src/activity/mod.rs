@@ -17,7 +17,7 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
 use zettel_db::{Intent, Scope};
 use zettel_ops::{Effect, Operation};
-use zettel_tools::Approval;
+use zettel_tools::ToolCall;
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -60,15 +60,10 @@ pub(crate) async fn begin(
         scope
     } else {
         let subject = subject(parts, state).await;
-        // Two tools can be the same route, and one of them does more.
-        let approval = parts.extensions.get::<Approval>();
-        let name = approval.map_or(operation.id.as_str(), Approval::tool);
-        let intent = match approval {
-            Some(approval) if approval.is_question() => Intent::ToAsk,
-            Some(_) | None => Intent::ToChange,
-        };
+        let name = name_of(operation, parts);
         let db = state.db();
-        db.begin_activity(scope, name, subject, intent).await?
+        db.begin_activity(scope, name, subject, Intent::ToChange)
+            .await?
     };
     if let Some(Noted(noted)) = parts.extensions.get() {
         // Nobody else fills it. If somebody did, theirs would be the same.
@@ -97,10 +92,14 @@ pub(crate) async fn refused(
         return;
     }
     let subject = subject(parts, state).await;
-    // By the name the program used, as for a change that it was let in for.
-    let approval = parts.extensions.get::<Approval>();
-    let name = approval.map_or(operation.id.as_str(), Approval::tool);
+    let name = name_of(operation, parts);
     state.db().count_refusal(scope, name, subject, code);
+}
+
+/// The name that the program used. Two tools can be the same route, and one of them does more.
+fn name_of<'a>(operation: &'a Operation, parts: &'a Parts) -> &'a str {
+    let call = parts.extensions.get::<ToolCall>();
+    call.map_or(operation.id.as_str(), ToolCall::tool)
 }
 
 /// The most specific id in the path. The workspace says nothing: everything is in it.
@@ -121,7 +120,6 @@ pub(crate) async fn follow(
     if !request.headers().contains_key(header::AUTHORIZATION) {
         return next.run(request).await;
     }
-    let approval = request.extensions().get::<Approval>().cloned();
     let noted = Noted::default();
     request.extensions_mut().insert(noted.clone());
     let response = next.run(request).await;
@@ -132,10 +130,7 @@ pub(crate) async fn follow(
     if outcome == Some(Ok(())) {
         state.read_counts().add(scope, operation);
     }
-    let is_rehearsal = approval.is_some_and(|approval| approval.missing().is_some());
     match (scope.activity(), outcome) {
-        // The program has only found out what the change would do.
-        (Some(line), _) if is_rehearsal => state.db().forget_activity(line),
         // The same request a second time, which changed nothing. The first one has its line.
         (Some(line), Some(Err(ApiErrorCode::AlreadyDone))) => state.db().forget_activity(line),
         (Some(line), Some(outcome)) => state.db().end_activity(line, outcome),

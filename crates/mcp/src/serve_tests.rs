@@ -306,8 +306,7 @@ async fn a_refusal_shows_what_is_hidden_as_well() {
     assert!(message.contains("`x‹U+E0041›`"), "{message}");
 }
 
-/// The route would allow it as long as nobody else can read the page then, and a person would have approved
-/// something else.
+/// The route would allow it as long as nobody else can read the page then.
 #[tokio::test]
 async fn consent_takes_a_token_that_may_share() {
     let app = endpoint(plain(), caller(TokenScope::Write));

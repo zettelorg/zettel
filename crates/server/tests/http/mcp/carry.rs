@@ -14,7 +14,7 @@ use zettel_api::{BlockColor, PageId, TagId, TokenScope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tags, Tree, World};
 
-use super::{Assistant, Told};
+use super::Assistant;
 use crate::support::App;
 use crate::tenancy::{send, send_with_token, uri, world};
 
@@ -196,8 +196,6 @@ impl Scene {
             "group_id" => vec![json!(self.world.a.group)],
             "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
-            // What it does is not up to the program: `insist` says what is true.
-            "destination" | "consequence" => Vec::new(),
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
             "to" if schema["oneOf"].is_array() => vec![json!({ "to": "last" })],
@@ -271,11 +269,11 @@ async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
     let mut attempts = scene.attempts(&tool["inputSchema"]);
     // Straight to the guest first: a page that went somewhere else may be out of reach after that.
     attempts.reverse();
-    'tool: for some in attempts.chunks(QUESTIONS / 2) {
+    'tool: for some in attempts.chunks(QUESTIONS) {
         let assistant = scene.assistant(kind).await?;
         for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
             let assistant = assistant.clone().with_options(options);
-            let told = assistant.insist(name, arguments.clone()).await?;
+            let told = assistant.call(name, arguments.clone()).await?;
             ensure!(told.code() != "rate_limited", "{name}: too many attempts");
             if told.code() == "done" {
                 attack.did_something.insert(name.to_owned());
@@ -295,10 +293,9 @@ async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
     Ok(attack)
 }
 
-/// Without what holds a program back it succeeds, so the attack is a real one. The person who approves it
-/// has the guest in front of them.
+/// Without what holds a program back it succeeds, so what the others are kept from is real.
 #[tokio::test]
-async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<()> {
+async fn a_token_that_writes_everywhere_copies_from_anywhere() -> Result<()> {
     let scene = Scene::new().await?;
     let assistant = scene.assistant(Kind::Everywhere(TokenScope::Write)).await?;
     let secret = assistant
@@ -309,18 +306,8 @@ async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<
     let parent = json!({ "in": "page", "page_id": scene.target() });
     let page =
         json!({ "parent": parent, "order": { "to": "last" }, "title": secret, "icon": null });
-    let told = assistant.call("create_page", page.clone()).await?;
-    let Told::Refused(refusal) = &told else {
-        anyhow::bail!("nobody was told: {told:?}");
-    };
-    assert_eq!(told.code(), "destination_needed");
-    let line = refusal["destination"].as_str().unwrap_or_default();
-    assert_eq!(
-        line,
-        "Read by 5 people, 1 of them a guest: General / Plan / Notes for Gus"
-    );
     assert!(!scene.guest_reads_it().await?);
-    assistant.insist("create_page", page).await?.done()?;
+    assistant.call("create_page", page).await?.done()?;
     assert!(scene.guest_reads_it().await?);
     scene.db.close().await
 }

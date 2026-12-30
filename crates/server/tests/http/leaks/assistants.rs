@@ -1,4 +1,4 @@
-//! The same for what AI clients are told: by the tools that read, and by the line that a person approves.
+//! The same for what AI clients are told: by the tools that read, and by one that writes.
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
@@ -36,11 +36,10 @@ impl Asking<'_> {
             let told = self.assistant.call(tool, json!({ "page_id": page }));
             shown += self.look(tool, &told.await?, hides)?;
         }
-        let body = json!({ "mode": "append", "markdown": "x" });
-        for arguments in [
-            json!({ "page_id": page, "body": body, "destination": "?" }),
-            json!({ "page_id": page, "body": body, "destination": "Read by nobody" }),
-        ] {
+        // Whoever may see the page would really write to it.
+        if hides {
+            let body = json!({ "mode": "append", "markdown": "x" });
+            let arguments = json!({ "page_id": page, "body": body });
             let told = self.assistant.call("write_page", arguments);
             shown += self.look("write_page", &told.await?, hides)?;
         }

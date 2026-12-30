@@ -1,4 +1,4 @@
-//! What takes one call when the line is known: a page with its text, and a file.
+//! What takes one call: a page with its text, and a file.
 
 use anyhow::{Context as _, Result, ensure};
 use base64::Engine as _;
@@ -37,22 +37,13 @@ impl Scene {
         })
     }
 
-    async fn count(&self, table: &str) -> Result<Option<String>> {
-        let all = match table {
-            "pages" => "SELECT count(*)::text FROM pages",
-            "files" => "SELECT count(*)::text FROM files",
-            _ => "SELECT count(*)::text FROM blobs",
-        };
-        Ok(self.db.texts(all, &[]).await?.pop().flatten())
-    }
-
     async fn close(self) -> Result<()> {
         self.app.stop().await;
         self.db.close().await
     }
 }
 
-/// Without the right line there is neither the page nor its text. The place of a page need not be said.
+/// The place of a page among its siblings need not be said.
 #[tokio::test]
 async fn a_page_is_made_with_its_text() -> Result<()> {
     let scene = Scene::new().await?;
@@ -60,16 +51,7 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     let long = "All that there is to say about soup. ".repeat(200);
     let text = format!("# Soup\n\n- [ ] peas\n\n{}\n", long.trim_end());
     let parent = json!({ "in": "page", "page_id": scene.pages.root });
-    let mut page = json!({ "parent": parent, "title": "Soup", "markdown": text });
-    let before = scene.count("pages").await?;
-    let asked = scene.assistant.call("create_page", page.clone()).await?;
-    assert_eq!(asked.code(), "destination_needed");
-    page["destination"] = json!("Read by nobody: General");
-    let wrong = scene.assistant.call("create_page", page.clone()).await?;
-    assert_eq!(wrong.code(), "destination_changed");
-    assert_eq!(scene.count("pages").await?, before);
-
-    page["destination"] = json!("Read by 4 people: General / Plan");
+    let page = json!({ "parent": parent, "title": "Soup", "markdown": text });
     let made = scene.assistant.call("create_page", page).await?.done()?;
     assert_eq!(made["lost"], json!([]));
     let id = json!({ "page_id": made["node"]["id"] });
@@ -80,8 +62,6 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     let sibling = scene.assistant.call("get_page", sibling).await?.done()?;
     let position = |page: &Value| page["node"]["position"].as_str().map(str::to_owned);
     ensure!(position(&made) > position(&sibling), "{made} {sibling}");
-    // What comes next can be written without asking.
-    assert_eq!(read["destination"], made["destination"]);
     scene.close().await
 }
 
@@ -93,17 +73,6 @@ async fn an_image_is_uploaded_and_shown() -> Result<()> {
     let page = scene.pages.child;
     let mut upload =
         json!({ "page_id": page, "name": "dot.gif", "content": STANDARD.encode(image) });
-    let asked = scene.assistant.call("upload_file", upload.clone()).await?;
-    assert_eq!(asked.code(), "destination_needed");
-    let nothing = Some("0".to_owned());
-    assert_eq!(scene.count("files").await?, nothing);
-    assert_eq!(scene.count("blobs").await?, nothing);
-
-    // The same line as for text on that page.
-    let read = scene
-        .assistant
-        .call("read_page", json!({ "page_id": page }));
-    upload["destination"] = read.await?.done()?["destination"].take();
     let file = scene
         .assistant
         .call("upload_file", upload.clone())
@@ -116,7 +85,7 @@ async fn an_image_is_uploaded_and_shown() -> Result<()> {
     let id = file["id"].as_str().context("no id")?;
     let line = format!("![A dot](zettel:file/{id})\n");
     let body = json!({ "mode": "append", "markdown": line });
-    let show = json!({ "page_id": page, "body": body, "destination": upload["destination"] });
+    let show = json!({ "page_id": page, "body": body });
     scene.assistant.call("write_page", show).await?.done()?;
     let read = scene
         .assistant

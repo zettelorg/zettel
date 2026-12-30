@@ -5,12 +5,9 @@ mod activity;
 mod carry;
 mod endpoint;
 mod found;
-mod lines;
 mod once;
 mod one_call;
-mod readers;
-mod tag_lines;
-mod text_lines;
+mod scene;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode, header};
@@ -104,12 +101,6 @@ impl Assistant {
         })
     }
 
-    /// The same as a model does it that has read nothing before: with the line that the first answer says is
-    /// right.
-    pub(crate) async fn insist(&self, tool: &str, arguments: Value) -> Result<Told> {
-        self.insist_through(None, tool, arguments).await
-    }
-
     /// A call of a tool as a client reaches it: under its own name, or through the tool that runs it.
     pub(crate) async fn call_through(
         &self,
@@ -123,27 +114,6 @@ impl Assistant {
                 let outer = json!({ "name": tool, "arguments": arguments });
                 self.call(runner, outer).await
             }
-        }
-    }
-
-    /// The same as [`Assistant::insist`] for a tool as a client reaches it.
-    pub(crate) async fn insist_through(
-        &self,
-        runner: Option<&str>,
-        tool: &str,
-        mut arguments: Value,
-    ) -> Result<Told> {
-        let call = async |arguments: Value| self.call_through(runner, tool, arguments).await;
-        let first = call(arguments.clone()).await?;
-        match &first {
-            Told::Refused(error)
-                if ["destination_needed", "destination_changed"].contains(&first.code()) =>
-            {
-                let argument = error["field"].as_str().context("no field")?;
-                arguments[argument] = error[argument].clone();
-                call(arguments).await
-            }
-            Told::Done(_) | Told::Refused(_) => Ok(first),
         }
     }
 

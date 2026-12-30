@@ -24,8 +24,7 @@ fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
         let (short, known) = (of(&schema), of(tool.schema()));
         assert!(short.keys().eq(known.keys()), "{name}");
         for (argument, short) in &short {
-            let is_said_elsewhere = SAID_ELSEWHERE.iter().any(|(it, _)| it == argument);
-            if is_said_elsewhere {
+            if argument == SAID_ELSEWHERE.0 {
                 assert_eq!(short["type"], known[argument]["type"], "{name}: {argument}");
             } else if *short != known[argument] {
                 let about = short["description"].as_str().unwrap();

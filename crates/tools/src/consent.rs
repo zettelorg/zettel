@@ -1,5 +1,5 @@
-//! Agreeing that other people can read a page after a change. It is an act of its own, so it is a tool of its
-//! own: the usual one cannot even say it, and nobody who approves that one approves more than they see.
+//! Agreeing that other people can read a page after a change. It takes a token that may share, so it is a tool of its
+//! own: the usual one cannot even say it.
 
 use serde_json::{Map, Value};
 use zettel_ops::{Asked, Fields};

@@ -55,17 +55,6 @@ export async function tell(assistant: Assistant, name: string, input: object): P
   return { code: at(result, "isError") === true ? read(answer, "code") : "done", answer };
 }
 
-/**
- * The same as a model does it that has read nothing before: a change needs the line that says what it
- * does, and the first answer says which line is right.
- */
-export async function insist(assistant: Assistant, name: string, input: object): Promise<Told> {
-  const first = await tell(assistant, name, input);
-  if (first.code !== "destination_needed") return first;
-  const field = read(first.answer, "field");
-  return tell(assistant, name, { ...input, [field]: read(first.answer, field) });
-}
-
 /** What the server says about the token that an assistant has: its name and what it may do. */
 export async function tokenOf(assistant: Assistant): Promise<{ name: string; scope: string }> {
   const answer = await assistant.request.get("/api/token", {

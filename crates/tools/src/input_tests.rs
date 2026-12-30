@@ -6,7 +6,7 @@ use zettel_ops::Catalog;
 use super::*;
 use crate::Caller;
 use crate::testing::{
-    FakeApi, LINE, caller, catalog, catalog_of_the_api, change, object, reference, run, run_from,
+    FakeApi, caller, catalog, catalog_of_the_api, change, object, reference, run, run_from,
 };
 use crate::tools::Tools;
 
@@ -17,11 +17,6 @@ async fn sent(name: &str, arguments: Value) -> Result<(String, Value), Failure> 
         FakeApi::default(),
     );
     let caller = caller(TokenScope::Admin);
-    let line = approval::argument(tools.find(name).unwrap().effect());
-    let mut arguments = arguments;
-    if let Some(line) = line {
-        arguments[line] = LINE.into();
-    }
     run(&tools, (name, arguments), &caller, &fake).await?;
     let got = fake.got().pop().unwrap();
     let workspace = caller.workspace_id.0.to_string();
@@ -184,7 +179,7 @@ async fn no_model_agrees_to_a_change_of_access_by_an_argument() {
     );
 }
 
-/// The body that a tool sends, whatever it says about the destination.
+/// The body that a tool sends.
 fn body(name: &str, arguments: Value) -> Value {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
     let Value::Object(arguments) = arguments else {
@@ -265,7 +260,6 @@ fn a_route_that_would_be_unclear_or_unsafe_as_a_tool_is_refused() {
     let types = json!({
         "Name": { "type": "string" },
         "Same": object(&json!({ "title": reference("Name") })),
-        "Own": object(&json!({ "destination": reference("Name") })),
         "Inner": object(&json!({ "agree": reference("AccessChangeConsent") })),
         "Hidden": object(&json!({ "inner": reference("Inner") })),
         "Plain": object(&json!({ "text": reference("Name") })),
@@ -285,7 +279,6 @@ fn a_route_that_would_be_unclear_or_unsafe_as_a_tool_is_refused() {
     assert_eq!(fault(&[query("name", "Name")], "Plain"), None);
     assert_eq!(fault(&[query("title", "Name")], "Same"), same("title"));
     assert_eq!(fault(&[query("body", "Name")], "Whole"), same("body"));
-    assert_eq!(fault(&[], "Own"), same("destination"));
     assert_eq!(
         fault(&[path], "Plain"),
         Some(Fault::Parameter("name".to_owned()))

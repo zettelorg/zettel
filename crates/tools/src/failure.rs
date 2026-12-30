@@ -12,11 +12,6 @@ pub struct Failure(Map<String, Value>);
 /// What can only go wrong here, and has no code in the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolProblem {
-    /// Somebody asks for the line that says what a change does. It is how every change begins, and nothing is wrong.
-    /// It is no success either, or a model would say that the change was made.
-    DestinationNeeded,
-    /// The line that was sent is not the true one, or not any more.
-    DestinationChanged,
     /// What was cut is not the same any more.
     ChangedMeanwhile,
     /// No call can do this with this token.
@@ -27,8 +22,6 @@ impl ToolProblem {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::DestinationNeeded => "destination_needed",
-            Self::DestinationChanged => "destination_changed",
             Self::ChangedMeanwhile => "changed_meanwhile",
             Self::NotWithThisToken => "not_with_this_token",
         }

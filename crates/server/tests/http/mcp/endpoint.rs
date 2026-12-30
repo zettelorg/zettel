@@ -265,10 +265,10 @@ async fn an_ai_client_writes_with_a_token_that_writes() -> Result<()> {
         let offered = assistant.tools().await?;
         let is_offered = offered.iter().any(|tool| tool["name"] == "create_page");
         assert_eq!(is_offered, writes);
-        let told = assistant.insist("create_page", page.clone()).await?;
+        let told = assistant.call("create_page", page.clone()).await?;
         assert_eq!(told.code(), if writes { "done" } else { "forbidden" });
         let shared = json!({ "page_id": pages.root, "keep": "only_me" });
-        let told = assistant.insist("restrict_page", shared).await?;
+        let told = assistant.call("restrict_page", shared).await?;
         assert_eq!(told.code(), "forbidden", "sharing takes more");
     }
     db.close().await
@@ -286,7 +286,6 @@ async fn many_calls_at_once_wait_for_their_turn_and_not_for_themselves() -> Resu
         .await?;
     let assistant = Assistant::new(&app, token);
     let ask = |assistant: Assistant| async move {
-        // Four requests inside, two of them at the same time.
         assistant
             .call("get_page", json!({ "page_id": pages.child }))
             .await
@@ -322,8 +321,7 @@ async fn a_call_counts_once() -> Result<()> {
         .api_token(&db, &world.a.owner, TokenScope::Write)
         .await?;
     let assistant = Assistant::new(&app, token);
-    for n in 0..250 {
-        // The page itself, and the line about it: four requests.
+    for n in 0..500 {
         let told = assistant
             .call("get_page", json!({ "page_id": pages.root }))
             .await?;
@@ -359,9 +357,9 @@ async fn the_limits_of_a_token_hold_here_as_well() -> Result<()> {
     db.close().await
 }
 
-/// The line is what the page that comes out of it says as well.
+/// Each change is one call, and its answer says how things are now.
 #[tokio::test]
-async fn a_page_is_made_and_changed_with_the_line_that_was_read() -> Result<()> {
+async fn a_page_is_made_and_changed_with_one_call_each() -> Result<()> {
     let (db, world, app) = world().await?;
     let a = &world.a;
     let pages = PageWorld::create(&db, a).await?;
@@ -369,35 +367,21 @@ async fn a_page_is_made_and_changed_with_the_line_that_was_read() -> Result<()> 
         .space_token(&db, &a.owner, TokenScope::Write, pages.team.id)
         .await?;
     let assistant = Assistant::new(&app, token);
-    let root = assistant
-        .call("get_page", json!({ "page_id": pages.root }))
-        .await?
-        .done()?;
-    // The owner, the admin, the member and the owner of both workspaces.
-    assert_eq!(root["destination"], "Read by 4 people: General / Plan");
     let new = json!({ "parent": { "in": "page", "page_id": pages.root }, "order": { "to": "last" },
-                      "title": "Holiday", "icon": null, "destination": root["destination"] });
+                      "title": "Holiday", "icon": null });
     let made = assistant.call("create_page", new).await?.done()?;
-    assert_eq!(
-        made["destination"],
-        "Read by 4 people: General / Plan / Holiday"
-    );
-    let rename = json!({ "page_id": made["node"]["id"], "destination": made["destination"],
+    let rename = json!({ "page_id": made["node"]["id"],
                          "body": { "edit": "set_title", "title": "Holidays" } });
-    let renamed = assistant
-        .call("change_page", rename.clone())
-        .await?
-        .done()?;
+    let renamed = assistant.call("change_page", rename).await?.done()?;
     assert_eq!(renamed["node"]["title"], "Holidays");
-    // The page has another name now, so the line is another one.
-    let told = assistant.call("change_page", rename).await?;
-    assert_eq!(told.code(), "destination_changed");
-    let Told::Refused(error) = told else {
+    // A client that still has the definition of before hears what is wrong.
+    let old = json!({ "page_id": made["node"]["id"], "destination": "Read by 4 people: General" });
+    let Told::Refused(error) = assistant.call("trash_page", old).await? else {
         anyhow::bail!("not refused");
     };
     assert_eq!(
-        error["destination"],
-        "Read by 4 people: General / Plan / Holidays"
+        (&error["code"], &error["field"]),
+        (&json!("bad_request"), &json!("destination"))
     );
     db.close().await
 }

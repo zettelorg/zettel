@@ -6,7 +6,6 @@ use axum::body::{Body, Bytes, to_bytes};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, Request, StatusCode, header};
 use axum::response::Response;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tower::ServiceExt as _;
 use zettel_api::CHANGE_KEY;
@@ -16,6 +15,7 @@ use crate::Caller;
 use crate::failure::Failure;
 use crate::input::{Call, Sent};
 use crate::reply::Reply;
+use crate::tool_call::ToolCall;
 
 /// The most that an answer may have, in bytes. Nothing the API sends as JSON comes near it.
 const ANSWER_LIMIT: usize = 64 * 1024 * 1024;
@@ -34,26 +34,17 @@ pub struct Api<'a> {
 
 impl Api<'_> {
     /// What the route answers, for a client.
-    pub(crate) async fn send(&self, call: Call) -> Result<Reply, Failure> {
-        let (status, json) = self.ask(call).await?;
+    pub(crate) async fn send(&self, call: Call, by: ToolCall) -> Result<Reply, Failure> {
+        let (status, json) = self.ask(call, by).await?;
         if status == StatusCode::NO_CONTENT {
             return Ok(Reply::done());
         }
         Reply::read(&json).ok_or_else(|| not_ours(status))
     }
 
-    /// What the route answers, for this crate. Not for the text of a page or a list, which can be long.
-    pub(crate) async fn get<T: DeserializeOwned>(&self, call: Call) -> Result<T, Failure> {
-        let (_, json) = self.ask(call).await?;
-        serde_json::from_slice(&json).map_err(|error| {
-            tracing::error!(%error, "a route does not answer with its type");
-            Failure::internal()
-        })
-    }
-
     /// What a route sends that succeeds.
-    async fn ask(&self, call: Call) -> Result<(StatusCode, Bytes), Failure> {
-        let request = self.request(call).map_err(|error| {
+    async fn ask(&self, call: Call, by: ToolCall) -> Result<(StatusCode, Bytes), Failure> {
+        let request = self.request(call, by).map_err(|error| {
             tracing::error!(%error, "a tool made a request that is none");
             Failure::internal()
         })?;
@@ -64,7 +55,7 @@ impl Api<'_> {
         read(answer).await
     }
 
-    fn request(&self, call: Call) -> Result<Request<Body>, axum::http::Error> {
+    fn request(&self, call: Call, by: ToolCall) -> Result<Request<Body>, axum::http::Error> {
         let Parts {
             headers,
             extensions,
@@ -85,9 +76,7 @@ impl Api<'_> {
         if let Some(address) = extensions.get::<Address>() {
             request = request.extension(*address);
         }
-        if let Some(approval) = call.approval {
-            request = request.extension(approval);
-        }
+        request = request.extension(by);
         match call.body {
             Sent::Nothing => request.body(Body::empty()),
             Sent::Json(body) => request

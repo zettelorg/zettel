@@ -10,7 +10,7 @@ use zettel_e2e::{Asked, Came, Connection, Moment, Settings, Stage, Tap, Told, sh
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Tree;
 
-use crate::desk::{ALL, Desk, Way, with_a_yes};
+use crate::desk::{ALL, Desk, Way};
 
 async fn stage() -> Result<(Stage, Tap)> {
     let db = TestDb::new().await?;
@@ -86,10 +86,11 @@ async fn orders(stage: &Stage, name: &str) -> Result<[(&'static str, Value, Stri
     ])
 }
 
-/// Whether this is the call of a tool with a yes. The one before it, which asks for the line, has none.
+/// Whether this is the call of one of the tools of [`orders`].
 fn is_order(asked: &Asked) -> bool {
     let message: Value = serde_json::from_str(&asked.body).unwrap_or_default();
-    message["method"] == "tools/call" && message["params"]["arguments"]["destination"].is_string()
+    let tools = ["create_page", "duplicate_page", "change_page"];
+    message["method"] == "tools/call" && tools.iter().any(|tool| message["params"]["name"] == *tool)
 }
 
 fn only(mut seen: Vec<Asked>, meant: impl Fn(&Asked) -> bool) -> Vec<Asked> {
@@ -107,7 +108,6 @@ async fn an_assistant_changes_a_thing_once_wherever_the_connection_breaks() -> R
         let desk = Desk::new(way, &tap.url(), token.secret.expose()).await?;
         for moment in Moment::ALL {
             for (tool, order, title) in orders(&stage, &format!("{way:?} {moment:?}")).await? {
-                let order = with_a_yes(&desk, tool, order).await?;
                 tap.seen()?;
                 tap.cut(moment, is_order);
                 let told = desk.call(tool, order).await?;
@@ -143,7 +143,6 @@ async fn a_connection_that_has_just_ended_does_not_make_two_of_one() -> Result<(
         let desk = Desk::new(way, &tap.url(), token.secret.expose()).await?;
         for round in 0..4 {
             for (tool, order, title) in orders(&stage, &format!("{way:?} {round}")).await? {
-                let order = with_a_yes(&desk, tool, order).await?;
                 tap.seen()?;
                 tap.close_idle();
                 let told = desk.call(tool, order).await?;
