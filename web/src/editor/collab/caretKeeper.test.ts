@@ -70,6 +70,15 @@ describe("whoever types goes on in the same text when somebody else", () => {
   });
 });
 
+it("leaves an empty line that somebody deletes for the end of the one above", () => {
+  const pair = new Pair([block("x", "one"), block("y", ""), block("z", "three")]);
+  select(pair.a, 1, 0);
+  runAt(pair.b, 1, 0, deleteBlocks);
+  pair.sync();
+  pair.a.editor.view.dispatch(pair.a.editor.state.tr.insertText("!"));
+  expect(pair.merged()).toBe("one! | three");
+});
+
 /** A program writes a line above and changes the end of the one with the caret, all with one change. */
 it.each([
   ["ends with the same full stop", "Buy bread."],

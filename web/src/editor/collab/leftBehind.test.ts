@@ -5,9 +5,16 @@ import * as Y from "yjs";
 import { moveDown } from "../flat/moving";
 import { joinBackward, splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
-import { type Client, select, stopCapturing, type } from "../fuzz/client";
-import { closeClients, closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
-import { block } from "../fuzz/seed";
+import { type Client, onLocalUpdate, select, stopCapturing, type } from "../fuzz/client";
+import {
+  closeClients,
+  closeClientsAfterEach,
+  openClient,
+  outline,
+  Pair,
+  runAt,
+} from "../fuzz/pair";
+import { block, seedPage } from "../fuzz/seed";
 import { blocksOf } from "./blocks";
 import { bodyOf } from "./body";
 
@@ -113,6 +120,49 @@ it("a program that only deletes a sentence leaves what was typed there", () => {
   splitAsProgram(pair.a, "Nothing like it.");
   type(pair.b, 0, 17, "TYPED");
   expect(pair.merged()).toBe("First one.TYPED | Nothing like it. | End");
+});
+
+it("a line that others wrote in earlier is not where a text has gone", () => {
+  const pair = new Pair([
+    block("a", "First: "),
+    block("b", "It is deprecated since May."),
+    block("c", "End"),
+  ]);
+  type(pair.a, 0, 7, "deprecated");
+  pair.sync();
+  select(pair.a, 1, 6, 16);
+  pair.a.editor.view.dispatch(pair.a.editor.state.tr.deleteSelection());
+  type(pair.b, 1, 11, "[X]");
+  expect(pair.merged()).toBe("First: deprecated | It is [X] since May. | End");
+});
+
+it("a text that two people have left behind while the page waited is there once", () => {
+  const page = seedPage([block("a", "First. Second."), block("b", "End")]);
+  const [bob, ana, carl, dora] = [200, 100, 300, 400].map((clientId, index) =>
+    openClient(page, { index, clientId }),
+  );
+  if (!bob || !ana || !carl || !dora) throw new Error("Four people were expected");
+  const changesOf = (client: Client, change: () => void): Uint8Array[] => {
+    const all: Uint8Array[] = [];
+    onLocalUpdate(client, (bytes) => all.push(bytes));
+    change();
+    return all;
+  };
+  type(bob, 0, 10, "X");
+  const splits = [
+    changesOf(ana, () => runAt(ana, 0, 6, splitBlock)),
+    changesOf(carl, () => runAt(carl, 0, 2, splitBlock)),
+  ];
+  const [first, second] = changesOf(dora, () => {
+    type(dora, 1, 3, "1");
+    type(dora, 1, 4, "2");
+  });
+  if (!first || !second) throw new Error("Two changes were expected");
+  // Bob's page waits for the first change of Dora, and hears of both splits meanwhile.
+  bob.receive([second]);
+  for (const split of splits) bob.receive(split);
+  bob.receive([first]);
+  expect(outline(bob).split("X")).toHaveLength(2);
 });
 
 describe("text stays that somebody has left there on purpose", () => {

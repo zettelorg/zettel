@@ -65,7 +65,10 @@ pub(crate) fn difference(have: &[Unit], want: &[Unit]) -> Vec<Gap> {
 /// middle of the new sentence.
 pub(super) fn without_islands(gaps: Vec<Gap>) -> Vec<Gap> {
     let size = |gap: &Gap| gap.have.len().max(gap.want.len());
-    let is_island = |a: &Gap, b: &Gap| b.have.start - a.have.end <= size(a).min(size(b));
+    // Between two that only add something the old text is all there, and so none of it is there by chance.
+    let only_add = |a: &Gap, b: &Gap| a.have.is_empty() && b.have.is_empty();
+    let is_island =
+        |a: &Gap, b: &Gap| !only_add(a, b) && b.have.start - a.have.end <= size(a).min(size(b));
     let mut kept: Vec<Gap> = Vec::with_capacity(gaps.len());
     for mut gap in gaps {
         // One that has grown can take the one before it, too.
@@ -203,6 +206,9 @@ mod tests {
             ),
             [2, 3]
         );
+        // Nothing of the old text has gone, so it is all still there and not by chance.
+        let more = "Please remember to Buy milk and the bread today";
+        assert_eq!(changed("Buy milk", more), [0, 0]);
         // The last two become one, and that is larger than what is in front of it.
         let gap = |have, want| Gap { have, want };
         let gaps = vec![gap(0..6, 0..6), gap(10..13, 10..13), gap(15..18, 15..18)];

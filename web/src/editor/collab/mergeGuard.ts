@@ -329,7 +329,11 @@ export class MergeGuard {
     // copy still to come, or the copy there with the original not deleted yet.
     if (this.isWaiting()) return;
     const behind = this.leftBehind.take();
-    if (this.lost.length === 0 && behind.length === 0 && !this.blocksChanged) return;
+    if (this.lost.length > 0 || behind.length > 0 || this.blocksChanged) this.put(behind);
+    this.leftBehind.settled();
+  }
+
+  private put(behind: readonly LostRun[]): void {
     this.doc.transact((transaction) => {
       deleteSpans(transaction, behind.flatMap(ownSpans));
       // It was never gone from the page, so the server waits for nothing.
@@ -339,7 +343,6 @@ export class MergeGuard {
     }, mergeGuardOrigin);
     this.lost = [];
     this.blocksChanged = false;
-    this.leftBehind.settled();
   }
 }
 

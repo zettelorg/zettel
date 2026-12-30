@@ -119,3 +119,36 @@ fn merged_cells_stay_merged() {
     assert!(rows.iter().all(|row| row.cells.len() == 3));
     assert_eq!(rewritten.blocks[0].id, merged("d")[0].id);
 }
+
+/// Markdown has no header cells but those of the first row, and makes all of that one. A row that says something else
+/// is another one, and still stands where the old one did.
+#[test]
+fn a_row_that_is_written_anew_keeps_the_header_cells_of_the_table() {
+    let row = |kinds: [CellKind; 2], lines: [&str; 2]| TableRow {
+        cells: kinds
+            .into_iter()
+            .zip(lines)
+            .map(|(kind, line)| cell(kind, 1, 1, vec![text(line)]))
+            .collect(),
+    };
+    let table = |kinds: [[CellKind; 2]; 2], lines: [[&str; 2]; 2]| {
+        let rows = kinds.into_iter().zip(lines);
+        one(BlockContent::Table {
+            rows: rows.map(|(kinds, lines)| row(kinds, lines)).collect(),
+        })
+    };
+    let first = ["Buy the milk and the bread", "Olga does it on Monday"];
+    let second = ["Clean the kitchen and the hall", "Adam does it on Friday"];
+    let other = ["Trains leave at nine", "from another town tomorrow"];
+    let (header, data) = (CellKind::Header, CellKind::Data);
+    for (kinds, lines) in [
+        // A column of headers, and none at all.
+        ([[header, data], [header, data]], [first, other]),
+        ([[data, data], [data, data]], [other, second]),
+    ] {
+        let current = table(kinds, [first, second]);
+        let [a, b] = lines.map(|[a, b]| format!("| {a} | {b} |"));
+        let rewritten = whole(&current, &format!("{a}\n|-|-|\n{b}\n"));
+        assert_rewritten(rewritten, &table(kinds, lines), &[]);
+    }
+}

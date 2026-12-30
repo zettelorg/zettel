@@ -63,12 +63,13 @@ function endAt(holders: readonly Holder[], pos: number): End | null {
 }
 
 /** Whether the end is still next to a letter that it was next to. */
-function isInPlace({ beside }: End, now: End | null): boolean {
+function isInPlace({ beside, holder }: End, now: End | null): boolean {
   const [sides, others] = [beside, now?.beside ?? nowhere];
   const isSame = (one: Y.ID | undefined, other: Y.ID | undefined) =>
     one !== undefined && other !== undefined && Y.compareIDs(one, other);
   const isAlone = sides.before.length === 0 && sides.after.length === 0;
-  if (isAlone) return now?.context.offset === 0;
+  // An empty line has no letters to know it by, and every other line begins somewhere, too.
+  if (isAlone) return now?.holder.element === holder.element && now.context.offset === 0;
   return isSame(sides.before[0], others.before[0]) || isSame(sides.after[0], others.after[0]);
 }
 

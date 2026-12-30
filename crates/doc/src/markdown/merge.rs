@@ -393,16 +393,16 @@ fn merge_tables(old: &[TableRow], new: &[TableRow], kept: &mut Kept) -> Vec<Tabl
     }
     let has_usual_headers = has_header_row(old);
     let mut merged = new.to_vec();
-    for (row, old_row) in merged.iter_mut().zip(&row_of) {
-        let Some(old_row) = *old_row else {
-            continue;
-        };
+    for (index, (row, old_row)) in merged.iter_mut().zip(&row_of).enumerate() {
+        // A row that says something else stands where another one did.
+        let kinds_of = old_row.or((old.len() == new.len()).then_some(index));
         for (column, cell) in row.cells.iter_mut().enumerate() {
-            if let Some(old) = source(old_row, column) {
+            if let Some(old) = old_row.and_then(|row| source(row, column)) {
                 cell.text = merge_lines(&old.text, &cell.text, kept);
-                if !has_usual_headers {
-                    cell.kind = old.kind;
-                }
+            }
+            let old = kinds_of.and_then(|row| source(row, column));
+            if let Some(old) = old.filter(|_| !has_usual_headers) {
+                cell.kind = old.kind;
             }
         }
     }

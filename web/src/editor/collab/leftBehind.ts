@@ -17,7 +17,7 @@ import type { Lineage } from "./lineage";
 import { containerOf, lostIn, type LostRun } from "./lostContent";
 import type { Follow } from "./rescue";
 import { addedByOthers } from "./runs";
-import { itemsIn, type Span } from "./spans";
+import { itemsIn, type Span, SpanSet } from "./spans";
 import { Knowledge, strandedIn, type Told } from "./stranded";
 
 /** The text of a run, by where it was written. */
@@ -77,7 +77,15 @@ export class LeftBehind implements Follow {
   take(): LostRun[] {
     const { runs } = this;
     this.runs = [];
-    return runs.filter((run) => this.isThere(run) && this.hasMoved(run));
+    // Two people can have left the same text behind, one after the other, while the page waited.
+    const taken = new SpanSet([]);
+    return runs.filter((run) => {
+      const spans = ownSpans(run);
+      if (spans.some((span) => taken.has(span))) return false;
+      if (!this.isThere(run) || !this.hasMoved(run)) return false;
+      for (const span of spans) taken.add(span);
+      return true;
+    });
   }
 
   /** All that others have written is in its place. */
