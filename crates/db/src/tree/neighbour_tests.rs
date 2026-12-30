@@ -126,7 +126,13 @@ impl Run<'_> {
         let order = asked(order, &others, &self.all);
 
         let by_all = place(&others, order, Refusal::NOT_A_SIBLING);
-        let found = position_in(&mut tx, &container, order, moving.as_ref()).await;
+        let found = match &moving {
+            None => position_in(&mut tx, &container, order).await,
+            Some(page) => {
+                let found = positions_in(&mut tx, &container, order, &[page]).await;
+                found.and_then(the_only)
+            }
+        };
         let (by_all, position) = match (by_all, found) {
             (Ok(by_all), Ok(position)) => (by_all, position),
             (Err(DbError::Refused(by_all)), Err(DbError::Refused(refused))) => {
@@ -327,7 +333,7 @@ async fn the_ends_of_a_place_are_found_without_looking_at_the_rest() -> Result<(
             let plan = as_reader::<(serde_json::Value,)>(sql, &owner)
                 .bind(space.0)
                 .bind(parent.map(|page| page.0))
-                .bind(None::<uuid::Uuid>);
+                .bind(Vec::<uuid::Uuid>::new());
             let (plan,) = plan.fetch_one(&db.pool).await?;
             let work = looked_at(plan.pointer("/0/Plan").context("no plan")?);
             // The page that was found, once for each step of the plan.

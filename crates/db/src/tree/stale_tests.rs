@@ -7,12 +7,12 @@ use zettel_api::{
 use zettel_test_support::fixtures::PageWorld;
 
 use super::create::{Draft, insert};
-use super::moves::relocate;
-use super::order::position_in;
+use super::moves::relocate_all;
+use super::order::{position_in, positions_in};
 use super::several::Tops;
-use super::{edit, position};
+use super::{PageInTrash, edit, position};
 use crate::DbError;
-use crate::public::Publicity;
+use crate::public::Publicities;
 use crate::write::tests::{scope, world};
 
 fn is_a_bug<T>(result: Result<T, DbError>) -> bool {
@@ -52,16 +52,18 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
     assert!(is_a_bug(
         Tops::of(&mut tx, vec![trashed]).await?.trash(&mut tx).await
     ));
-    assert!(is_a_bug(restored.restore(&mut tx).await));
+    assert!(is_a_bug(
+        PageInTrash::restore_all(vec![restored], &mut tx).await
+    ));
     assert!(is_a_bug(deleted.delete(&mut tx).await));
     assert!(is_a_bug(
-        relocate(&mut tx, moved, &to, Publicity::NotPublic).await
+        relocate_all(&mut tx, vec![moved], &to, &Publicities::none()).await
     ));
     assert!(is_a_bug(insert(&mut tx, &place, draft).await));
     let last = PageOrder::Last;
-    assert!(is_a_bug(position_in(&mut tx, &place, last, None).await));
+    assert!(is_a_bug(position_in(&mut tx, &place, last).await));
     let here = tx.container(pages.team.top(), full).await?;
-    let position = position_in(&mut tx, &here, last, Some(&ordered)).await;
+    let position = positions_in(&mut tx, &here, last, &[&ordered]).await;
     assert!(is_a_bug(position));
     let edit = PageEdit::SetTitle {
         title: title.clone(),

@@ -70,7 +70,7 @@ async fn a_page_is_found_where_it_is_with_its_list() -> Result<()> {
         (pages.trashed_child, pages.trashed)
     );
     assert_eq!(
-        (trashed.space_id(), trashed.parent_id()),
+        (trashed.space_id(), trashed.parent_id),
         (pages.team.id, Some(pages.trashed))
     );
     let inherited = PageList::Inherited(pages.team.list);

@@ -10,7 +10,7 @@ use crate::body::left_out;
 use crate::lists::a_few;
 use crate::tags::some_tags;
 use crate::{
-    AccessChangeConsent, ListEnd, MovePage, NewPlace, PageId, PageMove, PageNode, PageRestore,
+    AccessChangeConsent, ListEnd, MovePage, OldPlace, PageId, PageMove, PageNode, PageRestore,
     PageTitle, Placement, ReadersChange, SaidPlace, SpaceId, TagName, WrongField,
 };
 
@@ -250,42 +250,48 @@ impl From<PagesRestore> for MovePages {
     }
 }
 
-/// Where a page was before a change. Send these fields to `move_page` or `move_pages`, and it is there again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct OldPlace {
-    /// The page that it was in.
+/// Pages that stood one behind the other in the same place before a change. These fields are what `move_pages` takes: sent
+/// to it as they are, they put the pages back there, in the order that they had.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PagesWere {
+    /// In the order in which they stood.
+    pub page_ids: Vec<PageId>,
+    /// The page that they were in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    parent_page_id: Option<PageId>,
-    /// The space, if it was at the top of that.
+    pub parent_page_id: Option<PageId>,
+    /// The space, if they were at the top of that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    space_id: Option<SpaceId>,
-    /// The page that it stood after, of those that you can see.
+    pub space_id: Option<SpaceId>,
+    /// The page that they stood after, of those that you can see and that did not go too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    after_page_id: Option<PageId>,
-    /// `first`, if it stood after none.
+    pub after_page_id: Option<PageId>,
+    /// `first`, if they stood after none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    position: Option<ListEnd>,
+    pub position: Option<ListEnd>,
 }
 
-impl From<NewPlace> for OldPlace {
-    fn from(place: NewPlace) -> Self {
+impl PagesWere {
+    /// `pages` stood at `place`, one behind the other in this order.
+    #[must_use]
+    pub fn new(pages: Vec<PageId>, place: OldPlace) -> Self {
         let SaidPlace {
             parent_page_id,
             space_id,
-            // Whoever says where a page was says what it stood after.
+            // Whoever says where pages were says what they stood after.
             before_page_id: _,
             after_page_id,
             position,
         } = place.into();
         Self {
+            page_ids: pages,
             parent_page_id,
             space_id,
             after_page_id,
@@ -294,51 +300,53 @@ impl From<NewPlace> for OldPlace {
     }
 }
 
-/// One of several pages, in the place where it was just put.
+/// One of the pages of a change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PlacedPage {
-    id: PageId,
-    title: PageTitle,
-    /// The page that it is in. `null` at the top of a space, and where you cannot open that page.
-    parent_page_id: Option<PageId>,
-    /// The space that it is in. `null` where you cannot open the space.
-    space_id: Option<SpaceId>,
-    /// Whether it is in a page that you cannot open.
-    detached: bool,
-    /// Where it was before. Left out if you cannot see what it was in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    was: Option<OldPlace>,
+    pub id: PageId,
+    pub title: PageTitle,
 }
 
-impl PlacedPage {
-    /// `was`: where the page was, if the one who reads this can see that.
-    #[must_use]
-    pub fn new(now: PageNode, was: Option<NewPlace>) -> Self {
-        let (parent_page_id, detached) = match now.placement {
-            Placement::Root => (None, false),
-            Placement::Child { parent_id } => (Some(parent_id), false),
-            Placement::Detached => (None, true),
-        };
-        Self {
-            id: now.id,
-            title: now.title,
-            parent_page_id,
-            space_id: now.space_id,
-            detached,
-            was: was.map(OldPlace::from),
+/// Where pages are after a change, once for all that are in the same page or at the top of the same space.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PagesNow {
+    /// The page that they are in. `null` at the top of a space, and where you cannot open that page.
+    pub parent_page_id: Option<PageId>,
+    /// The space that they are in. `null` where you cannot open the space.
+    pub space_id: Option<SpaceId>,
+    /// Whether they are in a page that you cannot open.
+    pub detached: bool,
+    /// In the order in which they were named. After a move they stand in this order.
+    pub pages: Vec<PlacedPage>,
+}
+
+impl PagesNow {
+    /// Pages with the same place are together, and the places are in the order in which `pages` have them first.
+    fn grouped(pages: Vec<PageNode>) -> Vec<Self> {
+        let mut places: Vec<Self> = Vec::new();
+        for node in pages {
+            let (parent_page_id, detached) = match node.placement {
+                Placement::Root => (None, false),
+                Placement::Child { parent_id } => (Some(parent_id), false),
+                Placement::Detached => (None, true),
+            };
+            let page = PlacedPage {
+                id: node.id,
+                title: node.title,
+            };
+            let place = (parent_page_id, node.space_id, detached);
+            let is_same = |it: &&mut Self| (it.parent_page_id, it.space_id, it.detached) == place;
+            match places.iter_mut().find(is_same) {
+                Some(there) => there.pages.push(page),
+                None => places.push(Self {
+                    parent_page_id,
+                    space_id: node.space_id,
+                    detached,
+                    pages: vec![page],
+                }),
+            }
         }
-    }
-
-    #[must_use]
-    pub fn id(&self) -> PageId {
-        self.id
-    }
-
-    #[must_use]
-    pub fn was(&self) -> Option<OldPlace> {
-        self.was
+        places
     }
 }
 
@@ -352,13 +360,35 @@ pub struct ReadersOfPages {
 /// Several pages in the place where they were just put.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct MovedPages {
-    /// Those that were put there, in the order in which they were named.
-    pub pages: Vec<PlacedPage>,
+    /// Those that were put somewhere, and where they are now. After a move that is one place.
+    pub now: Vec<PagesNow>,
     /// Those that are below another one that was named. They went along with that and are still in it.
     pub went_along: Vec<PageId>,
     /// Who reads them now and who did before, once for all pages where that is the same. Only the pages are there that take
     /// their access from another place now. It says nothing about pages below that have lists of their own.
     pub readers: Vec<ReadersOfPages>,
+    /// Where they were before, once for all that stood together. To undo it, send each of these to `move_pages` as it is, in
+    /// any order. A page that was in something that you cannot see is in none of them, and there are none for pages
+    /// that came out of the trash to where they had been.
+    pub was: Vec<PagesWere>,
+}
+
+impl MovedPages {
+    /// `pages`: those that were put somewhere, as they are now, in the order in which they were named.
+    #[must_use]
+    pub fn new(
+        pages: Vec<PageNode>,
+        went_along: Vec<PageId>,
+        readers: Vec<ReadersOfPages>,
+        was: Vec<PagesWere>,
+    ) -> Self {
+        Self {
+            now: PagesNow::grouped(pages),
+            went_along,
+            readers,
+            was,
+        }
+    }
 }
 
 /// Tags to put on pages and to take off them, by name.

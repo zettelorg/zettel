@@ -24,6 +24,7 @@ mod read;
 mod relabel;
 mod several;
 mod trash;
+mod was;
 mod way;
 
 pub(crate) use announce::announce_changed;

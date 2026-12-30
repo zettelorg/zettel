@@ -37,7 +37,7 @@ fn told(tagged: &TaggedPages) -> Vec<(Vec<&str>, Option<Vec<&str>>)> {
 
 fn unknown<T>(result: Result<T, DbError>) -> Option<(Named, Refusal)> {
     match result {
-        Err(DbError::RefusedOne { refusal, named }) => Some((named, refusal)),
+        Err(DbError::RefusedNamed { refusal, named }) => Some((named, refusal)),
         Ok(_)
         | Err(
             DbError::Refused(_)
@@ -119,10 +119,14 @@ async fn for_the_guest(stage: &Stage) -> Result<PageId> {
 #[tokio::test]
 async fn whoever_cannot_make_a_tag_is_told_which_name_is_unknown() -> Result<()> {
     let (stage, _) = tagged().await?;
-    let (db, page) = (&stage.db, for_the_guest(&stage).await?);
+    let (db, shared) = (&stage.db, for_the_guest(&stage).await?);
     let program = stage.program_for(stage.pages.team.id).await?;
     let place = NewPlace::last_in(stage.pages.team.top());
-    for (who, hidden) in [(&stage.guest, "internal"), (&program, "Personnel")] {
+    // A program for one space cannot edit a page that more people read than the space.
+    for (who, page, hidden) in [
+        (&stage.guest, shared, "internal"),
+        (&program, stage.pages.root, "Personnel"),
+    ] {
         for text in [hidden, "No such tag"] {
             let wanted = change(&[page], &["read me", text], &[])?;
             let refused = unknown(db.tag_pages(who, &wanted).await);
@@ -168,7 +172,7 @@ async fn all_pages_get_a_tag_or_none() -> Result<()> {
     ] {
         let wanted = change(&[pages.root, page], &["New"], &[])?;
         let refused = unknown(db.tag_pages(member, &wanted).await);
-        assert_eq!(refused, Some((Named::Page(page), why)));
+        assert_eq!(refused, Some((Named::Unfit(vec![page]), why)));
     }
     let tags: Vec<_> = (0..MOST_TAGS_ON_A_PAGE)
         .map(|it| format!("T{it}"))
@@ -182,7 +186,7 @@ async fn all_pages_get_a_tag_or_none() -> Result<()> {
     let (page, why) = refused.context("it has 101")?;
     assert_eq!(
         (page, why.code),
-        (Named::Page(pages.root), ApiErrorCode::Conflict)
+        (Named::Unfit(vec![pages.root]), ApiErrorCode::Conflict)
     );
     // One goes for another.
     let swap = change(&[pages.root], &["T"], &["t0"])?;

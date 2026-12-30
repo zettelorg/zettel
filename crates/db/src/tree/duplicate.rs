@@ -192,7 +192,7 @@ async fn copy_root(
     let original = read_page(tx.conn(), &scope, page_id).await?.node;
     let draft = Draft {
         id: copy,
-        position: &position_in(tx, place, PageOrder::After { page_id }, None).await?,
+        position: &position_in(tx, place, PageOrder::After { page_id }).await?,
         title: &title_of_copy(&original.title)?,
         icon: original.icon.as_ref(),
     };

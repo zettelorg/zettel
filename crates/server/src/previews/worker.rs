@@ -170,7 +170,7 @@ impl Worker {
             // Something about this one. It may be what stops the server each time.
             DbError::Constraint { .. }
             | DbError::Refused(_)
-            | DbError::RefusedOne { .. }
+            | DbError::RefusedNamed { .. }
             | DbError::Internal(_) => return,
         }
         while in_time(self.db.give_back_preview(job)).await.is_err() {

@@ -22,11 +22,12 @@ use crate::{ApiError, AppState};
 /// beside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can
 /// see a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has
 /// gone (`readers`). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says
-/// where each page was: send that to put it back.
+/// where the pages were: to undo the move, call this again with each of its entries, as it is.
 ///
-/// An error about one of the pages names it in `message`: `not_found` for one that is not there or that you cannot see,
-/// `page_trashed` for one in the trash, `conflict` if they would go into it or below it, `would_be_public` if a public link
-/// would show it, which only a person can agree to. `too_many_pages`: more pages would go to another space, or get other
+/// An error about some of the pages has the field `page_ids` and names all of these in `message`: `not_found` for those that
+/// are not there or that you cannot see, `page_trashed` for those in the trash, `conflict` if they would go into one of them
+/// or below it, `would_be_public` if a public link would show them, which only a person can agree to. One about the place has
+/// the field that says it, such as `parent_page_id`. `too_many_pages`: more pages would go to another space, or get other
 /// readers, than one move takes along.
 #[utoipa::path(
     post,
@@ -66,8 +67,8 @@ pub(crate) async fn move_pages(
 ///
 /// Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts
 /// once. One that is below another one of them goes along with that, and comes back with it. It takes `edit` on each page.
-/// An error about one of the pages names it in `message`: `not_found` for one that is not there or that you cannot see,
-/// `page_trashed` for one that is in the trash already.
+/// An error about some of the pages names all of these in `message`: `not_found` for those that are not there or that you
+/// cannot see, `page_trashed` for those that are in the trash already.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/trash",
@@ -106,10 +107,11 @@ pub(crate) async fn trash_pages(
 /// that: it comes back with it (`went_along`), or goes back into it if it was put in the trash by itself. It takes `edit`
 /// on each page.
 ///
-/// An error about one of the pages names it in `message`: `not_found` for one that is not there or that you cannot see,
-/// `conflict` for one that is not in the trash, `parent_trashed` for one that was in a page which is in the trash still:
-/// name that one too, or say another place. `would_be_public`: a public link would show it, and only a person can agree to
-/// that. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
+/// An error about some of the pages has the field `page_ids` and names all of these in `message`: `not_found` for those that
+/// are not there or that you cannot see, `conflict` for those that are not in the trash, `parent_trashed` for those that were
+/// in a page which stays in the trash: name that one too, or say another place. `would_be_public`: a public link would show
+/// them, and only a person can agree to that. One about the place has the field that says it. `too_many_pages`: more pages
+/// would go to another space, or get other readers, than one move takes along.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/restore",

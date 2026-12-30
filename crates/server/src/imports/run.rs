@@ -290,7 +290,7 @@ impl Worker {
             Halt::Problem(problem) => problem,
             // The clean-up has taken the files, because it took so long to store them.
             Halt::Database(DbError::Refused(Refusal::UPLOAD_ENDED)) => return Next::Wait,
-            Halt::Database(DbError::Refused(refusal) | DbError::RefusedOne { refusal, .. }) => {
+            Halt::Database(DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. }) => {
                 refused(refusal)
             }
             Halt::Database(error @ (DbError::Unavailable(_) | DbError::OutcomeUnknown(_))) => {

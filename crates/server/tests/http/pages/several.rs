@@ -1,7 +1,7 @@
 //! Several pages in one request, as a client sees it. What each may do is tested with the database, in
 //! `crates/db/tests/db/tree/several.rs` and `tags/several.rs`.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, CreatedPage, MovedPages, PageId, SeveralPages, TaggedPages};
@@ -27,15 +27,23 @@ async fn pages_are_moved_tagged_trashed_and_restored_together() -> Result<()> {
     let to = json!({ "page_ids": both, "space_id": pages.team.id, "position": "first" });
     let moved = stage.post(member, "/pages/move", to).await?;
     let told: Value = moved.json()?;
-    let was = json!({ "parent_page_id": pages.root, "position": "first" });
-    assert_eq!(told["pages"][1]["was"], was);
-    assert_eq!(told["pages"][1]["space_id"], json!(pages.team.id));
-    assert_eq!(moved.json::<MovedPages>()?.pages.len(), 2);
-    let mut back = was;
-    back["page_ids"] = json!([pages.child]);
-    let back = stage.post(member, "/pages/move", back).await?;
-    let back: Value = back.json()?;
-    assert_eq!(back["pages"][0]["parent_page_id"], json!(pages.root));
+    // The new place is there once, and each old one as the request that puts pages back there.
+    let [now] = told["now"].as_array().context("no places")?.as_slice() else {
+        anyhow::bail!("not one place: {told}");
+    };
+    assert_eq!(now["space_id"], json!(pages.team.id));
+    assert_eq!(now["pages"].as_array().map(Vec::len), Some(2));
+    let was = told["was"].as_array().context("nothing was before")?;
+    let first =
+        json!({ "page_ids": [pages.child], "parent_page_id": pages.root, "position": "first" });
+    assert!(was.len() == 2 && was.contains(&first), "{told}");
+    for was in was {
+        let back = stage.post(member, "/pages/move", was.clone()).await?;
+        assert_eq!(back.status, StatusCode::OK);
+    }
+    let back = stage.post(member, "/pages/move", first).await?;
+    let back: MovedPages = back.json()?;
+    assert_eq!(back.now[0].parent_page_id, Some(pages.root));
 
     let tags = json!({ "page_ids": both, "add": ["garden", "Soup"] });
     let tagged = stage.post(member, "/pages/tags", tags).await?;
@@ -49,7 +57,8 @@ async fn pages_are_moved_tagged_trashed_and_restored_together() -> Result<()> {
     let trashed = stage.post(member, "/trash", trash.clone()).await?;
     assert_eq!(trashed.status, StatusCode::NO_CONTENT);
     let restored = stage.post(member, "/pages/restore", trash).await?;
-    assert_eq!(restored.json::<MovedPages>()?.pages.len(), 2);
+    let restored: MovedPages = restored.json()?;
+    assert_eq!((restored.now.len(), restored.was.len()), (2, 0));
     stage.db.close().await
 }
 
@@ -90,6 +99,13 @@ async fn a_refusal_says_which_of_them_it_is_about() -> Result<()> {
         assert_eq!(error.field.as_deref(), Some("page_ids"));
         assert!(error.message.contains(&page.0.to_string()), "{error:?}");
     }
+    // The place has a field of its own, and no page is wrong.
+    let nowhere = json!({ "page_ids": [pages.child], "parent_page_id": missing });
+    let refused = stage.post(member, "/pages/move", nowhere).await?;
+    assert_eq!(refused.refused_as()?, not_found);
+    let refused = refused.error()?;
+    assert_eq!(refused.field.as_deref(), Some("parent_page_id"));
+    assert!(refused.message.contains("the place"), "{refused:?}");
     let both = json!({ "page_ids": [pages.child], "add": ["Read me"], "remove": ["READ me"] });
     let refused = stage.post(member, "/pages/tags", both).await?.error()?;
     assert_eq!(refused.field.as_deref(), Some("remove"));

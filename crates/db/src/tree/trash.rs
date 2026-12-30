@@ -1,7 +1,5 @@
 //! The trash: what is in it, how pages get there, and how they come back.
 
-use std::collections::BTreeSet;
-
 use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
@@ -15,10 +13,11 @@ use super::read::read_page;
 use super::several::{Tops, bring_back};
 use super::{LivePage, PageInTrash, part};
 use crate::access::{account, as_reader, named, readable_cte, readable_level};
-use crate::codec::decode;
+use crate::codec::{decode, uuids};
+use crate::one_of_several::all_or_none;
 use crate::tenancy::{person, read_all};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope};
+use crate::{Db, DbError, Named, Refusal, Scope};
 
 impl Refusal {
     /// For a page that cannot go back to where it was. It says no more than the list of the trash.
@@ -125,93 +124,83 @@ impl Tops {
     }
 }
 
-/// A page that has just left the trash.
-#[derive(Debug)]
-pub(crate) struct Restored {
-    pub(crate) page: LivePage,
-    /// It and everything that came back with it, also what the caller cannot see.
-    pub(super) all: BTreeSet<PageId>,
-}
-
 impl PageInTrash {
-    /// Takes the page out of the trash where it is, with what went there together with it. No access list
-    /// changes, so the caller's level still holds.
+    /// Takes the pages out of the trash where they are, each with what went there together with it. None of them is
+    /// among what goes with another one. No access list changes, so the caller's level still holds.
     ///
-    /// What the page is in may be in the trash itself. The caller has made sure that it is not, or moves
+    /// What a page is in may be in the trash itself. The caller has made sure that it is not, or moves
     /// the page away before the commit.
-    pub(crate) async fn restore(self, tx: &mut WorkspaceTx) -> Result<Restored, DbError> {
-        self.belongs_to(tx)?;
+    pub(super) async fn restore_all(
+        pages: Vec<Self>,
+        tx: &mut WorkspaceTx,
+    ) -> Result<Vec<LivePage>, DbError> {
+        for page in &pages {
+            page.belongs_to(tx)?;
+        }
         // `IS NOT DISTINCT FROM` keeps Postgres from the index on `trash_root_id`. With statistics from
         // before the page went to the trash it expects next to nothing there, and would read everything
         // that went with it again for each page: 50,000 pages took longer than a statement may.
         let restored: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "WITH RECURSIVE sub AS (
-               SELECT $2::uuid AS id
+               SELECT page.id, page.root FROM unnest($2::uuid[], $3::uuid[]) AS page (id, root)
                UNION ALL
-               SELECT c.id FROM sub s
+               SELECT c.id, s.root FROM sub s
                  JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id
-                               AND c.trash_root_id IS NOT DISTINCT FROM $3
+                               AND c.trash_root_id IS NOT DISTINCT FROM s.root
              )
              UPDATE pages p SET trashed_at = NULL, trash_root_id = NULL, trashed_by = NULL FROM sub
               WHERE p.workspace_id = $1 AND p.id = sub.id
              RETURNING p.id, p.access_list_id",
         )
         .bind(tx.scope().workspace_id().0)
-        .bind(self.page_id().0)
-        .bind(self.root().0)
+        .bind(pages.iter().map(|it| it.page_id().0).collect::<Vec<_>>())
+        .bind(pages.iter().map(|it| it.root().0).collect::<Vec<_>>())
         .fetch_all(tx.conn())
         .await?;
-        let all = restored.iter().map(|(page, _)| PageId(*page)).collect();
         announce_new(tx, with_lists(restored));
-        let page = LivePage {
-            read_in: self.read_in,
-            page_id: self.page_id,
-            space_id: self.space_id,
-            parent_id: self.parent_id,
-            list: self.list,
-            level: self.level,
-        };
-        Ok(Restored { page, all })
-    }
-
-    /// Whether the page can go back to where it was: what it was in is not in the trash. For a page that
-    /// went there together with the one above it, it always is.
-    pub(super) async fn can_go_back(&self, tx: &mut WorkspaceTx) -> Result<bool, DbError> {
-        let Some(parent) = self.parent_id() else {
-            return Ok(true);
-        };
-        let is_live = sqlx::query_scalar(
-            "SELECT trashed_at IS NULL FROM pages WHERE workspace_id = $1 AND id = $2",
-        );
-        let is_live = is_live.bind(tx.scope().workspace_id().0).bind(parent.0);
-        Ok(is_live.fetch_one(tx.conn()).await?)
+        let live = pages.into_iter().map(|page| LivePage {
+            read_in: page.read_in,
+            page_id: page.page_id,
+            space_id: page.space_id,
+            parent_id: page.parent_id,
+            list: page.list,
+            level: page.level,
+        });
+        Ok(live.collect())
     }
 }
 
-/// Whether there are live pages below the page `$5` that the caller cannot see.
-const HIDES_SOME: &str = concat!(
+/// Which of the pages `$5` have live pages below them that the caller cannot see.
+const HIDE_SOME: &str = concat!(
     readable_cte!(),
     ", sub AS (
-       SELECT $5::uuid AS id, NULL::uuid AS access_list_id
+       SELECT top AS id, top, NULL::uuid AS access_list_id FROM unnest($5::uuid[]) AS top
        UNION ALL
-       SELECT c.id, c.access_list_id FROM sub s
+       SELECT c.id, s.top, c.access_list_id FROM sub s
          JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trashed_at IS NULL
-     ) SELECT EXISTS (SELECT 1 FROM sub WHERE access_list_id IS NOT NULL
-                         AND access_list_id NOT IN (SELECT id FROM readable))"
+     ) SELECT DISTINCT top FROM sub WHERE access_list_id IS NOT NULL
+                         AND access_list_id NOT IN (SELECT id FROM readable)"
 );
 
-/// Refuses a program that is confined to a space if there is something below the page that it cannot see: it
+/// Refuses a program that is confined to a space if there is something below the pages that it cannot see: it
 /// would take away pages that it knows nothing about.
-async fn only_what_it_can_see(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
+async fn only_what_it_can_see(tx: &mut WorkspaceTx, pages: &[LivePage]) -> Result<(), DbError> {
     let scope = tx.scope().clone();
     if !scope.is_confined() {
         return Ok(());
     }
-    let hides_some = as_reader::<(bool,)>(HIDES_SOME, &scope).bind(page.0);
-    match hides_some.fetch_one(tx.conn()).await? {
-        (true,) => Err(Refusal::HIDDEN_BELOW.into()),
-        (false,) => Ok(()),
-    }
+    let ids: Vec<PageId> = pages.iter().map(LivePage::page_id).collect();
+    let hide_some = as_reader::<(Uuid,)>(HIDE_SOME, &scope).bind(uuids(&ids));
+    let hide_some = hide_some.fetch_all(tx.conn()).await?;
+    let each = ids.into_iter().map(|page| (page, page));
+    all_or_none(each, Named::Unfit, |page| {
+        if hide_some.contains(&(page.0,)) {
+            Err(Refusal::HIDDEN_BELOW.into())
+        } else {
+            Ok(())
+        }
+    })?;
+    Ok(())
 }
 
 impl Db {
@@ -251,7 +240,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for [`Db::trash_page`], about the first of them where it is so.
+    /// As for [`Db::trash_page`], about all of the pages for which it is so.
     pub async fn trash_pages(&self, scope: &Scope, pages: &SeveralPages) -> Result<(), DbError> {
         retry(|| self.trash_once(scope, pages)).await
     }
@@ -260,11 +249,7 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_pages(pages.as_slice(), AccessLevel::Edit).await?;
         let tops = Tops::of(&mut tx, live).await?;
-        for page in &tops.pages {
-            let page = page.page_id();
-            let can_see = only_what_it_can_see(&mut tx, page).await;
-            can_see.map_err(|error| error.about_page(page))?;
-        }
+        only_what_it_can_see(&mut tx, &tops.pages).await?;
         tops.trash(&mut tx).await?;
         tx.tell_the_only(pages);
         tx.commit().await
@@ -300,7 +285,7 @@ impl Db {
         let back = back.map_err(DbError::about_the_only_one)?;
         let restored = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        let readers = back.readers.into_iter().next();
+        let readers = back.relocated.readers.into_iter().next();
         Ok(MovedPage::new(restored, readers.map(|it| it.change)))
     }
 }

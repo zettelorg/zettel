@@ -67,7 +67,7 @@ pub(super) async fn next(signals: &mut broadcast::Receiver<Arc<Committed>>) -> R
 
 pub(crate) fn code(error: &DbError) -> Option<ApiErrorCode> {
     match error {
-        DbError::Refused(refusal) | DbError::RefusedOne { refusal, .. } => Some(refusal.code),
+        DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. } => Some(refusal.code),
         DbError::Constraint { .. }
         | DbError::Unavailable(_)
         | DbError::OutcomeUnknown(_)

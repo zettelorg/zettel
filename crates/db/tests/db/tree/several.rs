@@ -2,10 +2,11 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, ApiErrorCode, ListEnd, MovePages, MovedPages, NewPlace, OldPlace, PageId,
-    PagesMove, PagesRestore, ParentRef, PublicConsent, PublicReach, SeveralPages, Side,
+    AccessChangeConsent, ApiErrorCode, ListEnd, MovePages, MovedPages, NewPlace, PageId, PagesMove,
+    PagesRestore, PagesWere, ParentRef, Placement, PublicConsent, PublicReach, RestrictKeep,
+    SeveralPages,
 };
-use zettel_db::{DbError, Named, Refusal};
+use zettel_db::{DbError, Named, Refusal, Scope};
 use zettel_test_support::fixtures::{PublicLinks, Tree};
 
 use super::support::{Stage, access_moved, announced, below, same_list};
@@ -48,7 +49,7 @@ fn beside(page_ids: &[PageId], after: PageId) -> MovePages {
 /// Which page a refusal is about, and why.
 fn about<T>(result: Result<T, DbError>) -> Option<(Named, Refusal)> {
     match result {
-        Err(DbError::RefusedOne { refusal, named }) => Some((named, refusal)),
+        Err(DbError::RefusedNamed { refusal, named }) => Some((named, refusal)),
         Ok(_)
         | Err(
             DbError::Refused(_)
@@ -61,7 +62,17 @@ fn about<T>(result: Result<T, DbError>) -> Option<(Named, Refusal)> {
 }
 
 fn ids(moved: &MovedPages) -> Vec<PageId> {
-    moved.pages.iter().map(|page| page.id()).collect()
+    let pages = moved.now.iter().flat_map(|place| &place.pages);
+    pages.map(|page| page.id).collect()
+}
+
+/// Sends what an answer says about before to `move_pages`, as a program does that knows nothing but the answer.
+async fn put_back(stage: &Stage, who: &Scope, was: &[PagesWere]) -> Result<()> {
+    for were in was {
+        let body: MovePages = serde_json::from_value(serde_json::to_value(were)?)?;
+        stage.db.move_pages(who, &body.try_into()?).await?;
+    }
+    Ok(())
 }
 
 /// These pages at the top of the owner's own space, in this order.
@@ -74,7 +85,7 @@ async fn at_the_top(stage: &Stage, titles: &[&str]) -> Result<Vec<PageId>> {
     Ok(made)
 }
 
-/// In the order in which they are named, wherever that is, and with what they were told they go back.
+/// In the order in which they are named, wherever that is.
 #[tokio::test]
 async fn they_stand_in_the_order_in_which_they_are_named() -> Result<()> {
     let stage = Stage::new().await?;
@@ -103,18 +114,118 @@ async fn they_stand_in_the_order_in_which_they_are_named() -> Result<()> {
         assert!(moved.went_along.is_empty() && moved.readers.is_empty());
         assert_eq!(stage.titles(top).await?, order);
     }
-    // Into another page and back: `d` stood after `b`, and `b` first.
-    let moved = PagesMove::try_from(into(&[d, b], below(a)))?;
-    let moved = db.move_pages(owner, &moved).await?;
-    assert_eq!(stage.titles(below(a)).await?, ["d", "b"]);
-    let after = NewPlace::NextTo {
-        page_id: b,
-        side: Side::After,
-        within: Some(top),
+    stage.close().await
+}
+
+/// Whatever goes wherever: what the answer says about before is a request for each stretch of pages that stood together,
+/// and with these the tree is what it was, in whichever order they are sent.
+#[tokio::test]
+async fn what_was_there_before_is_sent_back_as_it_is() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, owner, top) = (&stage.db, &stage.owner, stage.pages.empty.top());
+    let made = at_the_top(&stage, &["a", "b", "c", "d", "e"]).await?;
+    let [a, b, c, d, _] = made[..] else {
+        anyhow::bail!("not five pages");
     };
-    let was: Vec<_> = moved.pages.iter().map(|page| page.was()).collect();
-    let expected = [after, NewPlace::first_in(top)].map(|place| Some(OldPlace::from(place)));
-    assert_eq!(was, expected);
+    let mut in_a = Vec::new();
+    for title in ["w", "x", "y", "z"] {
+        let place = NewPlace::last_in(below(a));
+        in_a.push(stage.create(owner, place, title).await?.node.id);
+    }
+    let [w, x, y, z] = in_a[..] else {
+        anyhow::bail!("not four pages");
+    };
+    let there = stage.pages.child;
+    let from_two = into(&[z, d, b, x, c, w], below(there));
+    let within = MovePages {
+        position: Some(ListEnd::First),
+        ..into(&[d, b], top)
+    };
+    // Each stretch, and what it stood after.
+    for (to, stood) in [
+        (
+            from_two,
+            vec![
+                (vec![w, x], None),
+                (vec![z], Some(y)),
+                (vec![b, c, d], Some(a)),
+            ],
+        ),
+        (within, vec![(vec![b], Some(a)), (vec![d], Some(c))]),
+    ] {
+        let to = PagesMove::try_from(to)?;
+        for is_reversed in [false, true] {
+            let mut was = db.move_pages(owner, &to).await?.was;
+            let mut told: Vec<_> = was
+                .iter()
+                .map(|it| (it.page_ids.clone(), it.after_page_id))
+                .collect();
+            told.sort();
+            let mut stood = stood.clone();
+            stood.sort();
+            assert_eq!(told, stood);
+            if is_reversed {
+                was.reverse();
+            }
+            put_back(&stage, owner, &was).await?;
+            assert_eq!(stage.titles(top).await?, ["a", "b", "c", "d", "e"]);
+            assert_eq!(stage.titles(below(a)).await?, ["w", "x", "y", "z"]);
+        }
+    }
+    stage.close().await
+}
+
+/// Nobody is told of a page beside it that they cannot see, or that is in the trash, nor of what a page was in if they
+/// cannot see that. Those two do not keep pages apart either.
+#[tokio::test]
+async fn what_was_there_is_told_as_far_as_its_reader_sees() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, owner, member) = (&stage.db, &stage.owner, &stage.member);
+    let mut made = Vec::new();
+    for title in ["seen", "one", "hidden", "trashed", "two", "last"] {
+        let place = NewPlace::last_in(below(stage.pages.root));
+        made.push(stage.create(owner, place, title).await?.node.id);
+    }
+    let [seen, one, hidden, trashed, two, _] = made[..] else {
+        anyhow::bail!("not six pages");
+    };
+    db.restrict_page(owner, hidden, RestrictKeep::OnlyMe)
+        .await?;
+    db.trash_page(owner, trashed).await?;
+    // The member may move that one, and cannot open its space.
+    let full = "UPDATE access_grants SET level = 40 WHERE access_list_id = $1::uuid";
+    let list = stage.pages.shared_list.0.to_string();
+    assert_ne!(stage.test_db.run(full, &[&list]).await?, 0);
+
+    let to = into(&[two, stage.pages.shared, one], stage.pages.team.top());
+    let moved = db.move_pages(member, &PagesMove::try_from(to)?).await?;
+    let [was] = moved.was.as_slice() else {
+        anyhow::bail!("not one stretch: {:?}", moved.was);
+    };
+    assert_eq!(was.page_ids, [one, two]);
+    assert_eq!(was.after_page_id, Some(seen));
+    put_back(&stage, member, &moved.was).await?;
+    let visible = stage.titles(below(stage.pages.root)).await?;
+    let visible = visible.iter().map(String::as_str);
+    let visible = visible.filter(|title| !["hidden", "trashed"].contains(title));
+    let expected = ["Budget", "Notes for Gus", "seen", "one", "two", "last"];
+    assert!(visible.eq(expected));
+
+    // Out of the trash to where they were there is nothing to undo, and to another place there is.
+    let both = SeveralPages::try_from(vec![one, two])?;
+    for (to, count) in [
+        (only(both.as_slice()), 0),
+        (into(both.as_slice(), stage.pages.team.top()), 1),
+    ] {
+        db.trash_pages(member, &both).await?;
+        let to = PagesRestore::try_from(to)?;
+        let restored = db.restore_pages(member, &to).await?;
+        assert_eq!(restored.was.len(), count);
+        put_back(&stage, member, &restored.was).await?;
+        let node = stage.read(member, two).await.context("it is gone")?.node;
+        let parent_id = stage.pages.root;
+        assert_eq!(node.placement, Placement::Child { parent_id });
+    }
     stage.close().await
 }
 
@@ -194,8 +305,8 @@ async fn the_readers_are_said_once_for_each_list() -> Result<()> {
         ..to.clone()
     };
     let asked = db.move_pages(owner, &PagesMove::try_from(ask)?).await;
-    let (first, why) = about(asked).context("nobody was asked")?;
-    assert_eq!(first, Named::Page(alike[0]));
+    let (which, why) = about(asked).context("nobody was asked")?;
+    assert_eq!(which, Named::Pages(named.to_vec()));
     assert_eq!(why.code, ApiErrorCode::AccessWouldChange);
     let moved = db.move_pages(owner, &PagesMove::try_from(to)?).await?;
     let readers: Vec<_> = moved
@@ -242,15 +353,61 @@ async fn all_of_them_go_or_none() -> Result<()> {
     ] {
         let to = PagesMove::try_from(into(&named, parent))?;
         let refused = about(db.move_pages(member, &to).await);
-        assert_eq!(refused, Some((Named::Page(page), refusal)));
+        assert_eq!(refused, Some((Named::Unfit(vec![page]), refusal)));
     }
+    // All that are not there at once, whether or not somebody else can see them.
+    let named = [unknown, pages.child, pages.trashed, pages.orphaned];
+    let to = PagesMove::try_from(into(&named, top))?;
+    let refused = about(db.move_pages(member, &to).await);
+    let both = Named::Unfit(vec![unknown, pages.orphaned]);
+    assert_eq!(refused, Some((both, Refusal::NO_PAGE)));
     let circle = into(&[pages.extended, pages.root], below(pages.child));
     let refused = db.move_pages(member, &PagesMove::try_from(circle)?).await;
     let (page, why) = about(refused).context("it is below itself")?;
-    assert_eq!(page, Named::Page(pages.root));
+    assert_eq!(page, Named::Pages(vec![pages.root]));
     assert_eq!(why.code, ApiErrorCode::Conflict);
     let order = stage.titles(below(pages.root)).await?;
     assert_eq!(order, ["Budget", "Notes for Gus"]);
+    stage.close().await
+}
+
+/// With a hundred ids nobody could tell which one is not there.
+#[tokio::test]
+async fn a_refusal_about_the_place_says_so() -> Result<()> {
+    let stage = Stage::new().await?;
+    let Stage {
+        db, pages, member, ..
+    } = &stage;
+    let (unknown, named) = (PageId::generate(), [pages.child]);
+    let before = MovePages {
+        before_page_id: Some(pages.trashed),
+        ..only(&named)
+    };
+    let closed = pages.closed.top();
+    for (to, field, refusal) in [
+        (
+            into(&named, below(unknown)),
+            "parent_page_id",
+            Refusal::NO_PAGE,
+        ),
+        (
+            into(&named, below(pages.trashed)),
+            "parent_page_id",
+            Refusal::PAGE_TRASHED,
+        ),
+        (into(&named, closed), "space_id", Refusal::NO_SPACE),
+    ] {
+        let refused = about(db.move_pages(member, &PagesMove::try_from(to)?).await);
+        assert_eq!(refused, Some((Named::Place { field }, refusal)));
+    }
+    for (to, field) in [
+        (beside(&named, unknown), "after_page_id"),
+        (before, "before_page_id"),
+    ] {
+        let refused = about(db.move_pages(member, &PagesMove::try_from(to)?).await);
+        let place = refused.context("there is no such place")?.0;
+        assert_eq!(place, Named::Place { field });
+    }
     stage.close().await
 }
 
@@ -270,7 +427,7 @@ async fn no_page_becomes_public_among_others() -> Result<()> {
         .id;
     let to = PagesMove::try_from(into(&[pages.child, hidden], below(pages.root)))?;
     let refused = about(db.move_pages(owner, &to).await);
-    let expected = (Named::Page(hidden), Refusal::WOULD_BE_PUBLIC);
+    let expected = (Named::Pages(vec![hidden]), Refusal::WOULD_BE_PUBLIC);
     assert_eq!(refused, Some(expected));
     let yes = owner.clone().publishing(PublicConsent::Accept);
     db.move_pages(&yes, &to).await?;
@@ -294,7 +451,7 @@ async fn what_went_to_the_trash_together_comes_back_together() -> Result<()> {
     let order = stage.titles(below(pages.root)).await?;
     assert_eq!(order, ["Budget", "Notes for Gus"]);
     let again = about(db.restore_pages(member, &back).await);
-    let expected = (Named::Page(pages.child), Refusal::NOT_IN_TRASH);
+    let expected = (Named::Pages(named.to_vec()), Refusal::NOT_IN_TRASH);
     assert_eq!(again, Some(expected));
     stage.close().await
 }
@@ -312,7 +469,7 @@ async fn a_page_goes_back_into_another_one_that_comes_back_with_it() -> Result<(
         let alone = PagesRestore::try_from(only(&[pages.child]))?;
         let refused = about(db.restore_pages(member, &alone).await);
         let (page, why) = refused.context("what it was in is in the trash")?;
-        assert_eq!(page, Named::Page(pages.child));
+        assert_eq!(page, Named::Pages(vec![pages.child]));
         assert_eq!(why.code, ApiErrorCode::ParentTrashed);
         let named = [pages.child, pages.root];
         let to = if elsewhere {
@@ -334,6 +491,40 @@ async fn a_page_goes_back_into_another_one_that_comes_back_with_it() -> Result<(
         };
         assert_eq!(top, expected);
     }
+    stage.close().await
+}
+
+/// `child` is in `middle`, which is in `root`, and each went to the trash by itself. Another place for `root` is none for
+/// `child`, so the advice is to name the one between them.
+#[tokio::test]
+async fn a_page_between_two_of_them_has_to_be_named_too() -> Result<()> {
+    let stage = Stage::new().await?;
+    let Stage {
+        db, pages, member, ..
+    } = &stage;
+    let place = NewPlace::last_in(below(pages.child));
+    let child = stage.create(member, place, "Deep").await?.node.id;
+    let (middle, root) = (pages.child, pages.root);
+    for page in [child, middle, root] {
+        db.trash_page(member, page).await?;
+    }
+    let two = [root, child];
+    for request in [only(&two), into(&two, pages.team.top())] {
+        let refused = db.restore_pages(member, &request.try_into()?).await;
+        let (page, why) = about(refused).context("the one between is in the trash")?;
+        assert_eq!(page, Named::Pages(vec![child]));
+        assert_eq!(why.code, ApiErrorCode::ParentTrashed);
+        assert!(why.message.contains("name that one too"), "{why:?}");
+    }
+    let all = into(&[root, child, middle], pages.team.top());
+    let restored = db.restore_pages(member, &all.try_into()?).await?;
+    assert_eq!(ids(&restored), [root, child, middle]);
+    assert!(restored.went_along.is_empty());
+    assert_eq!(stage.titles(below(middle)).await?, ["Salaries", "Deep"]);
+    assert_eq!(
+        stage.titles(below(root)).await?,
+        ["Budget", "Notes for Gus"]
+    );
     stage.close().await
 }
 

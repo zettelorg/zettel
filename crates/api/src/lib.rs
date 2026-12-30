@@ -215,7 +215,8 @@ pub use page_tree::{
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use place::{
-    AccessChangeConsent, ListEnd, MovePage, NewPlace, PageMove, PageRestore, SaidPlace, Side,
+    AccessChangeConsent, ListEnd, MovePage, NewPlace, OldPlace, PageMove, PageRestore, SaidPlace,
+    Side,
 };
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
@@ -255,7 +256,7 @@ pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
 pub use several::{
-    MovePages, MovedPages, OldPlace, PagesMove, PagesRestore, PagesTagging, PlacedPage,
+    MovePages, MovedPages, PagesMove, PagesNow, PagesRestore, PagesTagging, PagesWere, PlacedPage,
     ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages,
 };
 pub use sharing::{

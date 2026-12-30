@@ -329,6 +329,25 @@ impl From<PageRestore> for MovePage {
     }
 }
 
+/// Where a page was, as somebody who can see what it was in finds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OldPlace {
+    pub parent: ParentRef,
+    /// The page that stood before it, of those that they can see. `None`: it was the first of those.
+    pub after: Option<PageId>,
+}
+
+/// In the words of a request that puts a page there again.
+impl From<OldPlace> for SaidPlace {
+    fn from(OldPlace { parent, after }: OldPlace) -> Self {
+        Self {
+            after_page_id: after,
+            position: after.is_none().then_some(ListEnd::First),
+            ..Self::within(parent)
+        }
+    }
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     MovePage::export_all(config)
 }

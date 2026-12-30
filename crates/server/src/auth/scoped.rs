@@ -165,7 +165,7 @@ async fn not_let_in(
     error: AppError,
 ) -> AppError {
     let code = match &error {
-        AppError::Database(DbError::Refused(refusal) | DbError::RefusedOne { refusal, .. }) => {
+        AppError::Database(DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. }) => {
             refusal.code
         }
         AppError::RateLimited { .. } => ApiErrorCode::RateLimited,

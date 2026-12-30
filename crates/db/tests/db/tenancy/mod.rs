@@ -40,7 +40,9 @@ const ENABLE: &str = "UPDATE users SET disabled_at = NULL WHERE id = $1";
 /// What a client would be told, for a refusal and for a violated constraint alike.
 pub(crate) fn code<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> {
     match result {
-        Err(DbError::Refused(refusal) | DbError::RefusedOne { refusal, .. }) => Some(refusal.code),
+        Err(DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. }) => {
+            Some(refusal.code)
+        }
         Err(DbError::Constraint { constraint, .. }) => Some(constraint.code()),
         Ok(_)
         | Err(DbError::Unavailable(_) | DbError::OutcomeUnknown(_) | DbError::Internal(_)) => None,

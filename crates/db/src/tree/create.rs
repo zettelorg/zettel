@@ -129,7 +129,7 @@ impl Db {
         let id = PageId::generate();
         let draft = Draft {
             id,
-            position: &position_in(&mut tx, &place, order, None).await?,
+            position: &position_in(&mut tx, &place, order).await?,
             title: &new.title,
             icon: new.icon.as_ref(),
         };

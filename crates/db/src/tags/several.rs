@@ -9,8 +9,10 @@ use zettel_api::{
 };
 
 use super::by_name::{NamedTag, NamesOfTags, TagsBefore};
+use super::read::with_tag;
 use super::write::{TOO_MANY_ON_A_PAGE, put_tags};
-use crate::codec::decode;
+use crate::codec::{decode, uuids};
+use crate::one_of_several::all_or_none;
 use crate::search::touch_search;
 use crate::tree::announce_changed;
 use crate::write::{WorkspaceTx, retry};
@@ -29,15 +31,13 @@ type TagsByPage = BTreeMap<PageId, Vec<NamedTag>>;
 
 /// The caller can read all of these pages, so they know of these tags.
 async fn tags_of(tx: &mut WorkspaceTx, pages: &[PageId]) -> Result<TagsByPage, DbError> {
-    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
-        "SELECT v.page_id, o.id, o.name FROM property_values v
-           JOIN property_options o ON o.workspace_id = $1 AND o.property_id = v.property_id AND o.id = v.option_id
-           JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags'
-          WHERE v.workspace_id = $1 AND v.page_id = ANY($2)
-          ORDER BY lower(o.name), o.id",
-    )
+    let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(concat!(
+        "SELECT v.page_id, o.id, o.name FROM property_values v",
+        with_tag!(),
+        "WHERE v.workspace_id = $1 AND v.page_id = ANY($2) ORDER BY lower(o.name), o.id"
+    ))
     .bind(tx.scope().workspace_id().0)
-    .bind(pages.iter().map(|page| page.0).collect::<Vec<_>>())
+    .bind(uuids(pages))
     .fetch_all(tx.conn())
     .await?;
     let mut tags: TagsByPage = pages.iter().map(|page| (*page, Vec::new())).collect();
@@ -86,26 +86,26 @@ struct Difference {
 }
 
 impl Difference {
-    /// Refuses a page that would have too many tags.
+    /// Refuses pages that would have too many tags.
     fn new(before: &TagsByPage, add: &[NamedTag], remove: &[NamedTag]) -> Result<Self, DbError> {
         let mut all = Self::default();
-        for (page, has) in before {
-            let has: BTreeSet<Uuid> = has.iter().map(|tag| tag.id.0).collect();
-            let has = |tag: &&NamedTag| has.contains(&tag.id.0);
-            let taken = remove.iter().filter(has).map(|tag| (*page, tag.id));
-            let put = add
-                .iter()
-                .filter(|tag| !has(tag))
-                .map(|tag| (*page, tag.id));
+        let each = before.iter().map(|(page, has)| (*page, (*page, has)));
+        all_or_none(each, Named::Unfit, |(page, has)| {
+            let ids: BTreeSet<Uuid> = has.iter().map(|tag| tag.id.0).collect();
+            let is_on = |tag: &&NamedTag| ids.contains(&tag.id.0);
+            let taken = remove.iter().filter(is_on).map(|tag| (page, tag.id));
+            let put = add.iter().filter(|tag| !is_on(tag));
+            let put = put.map(|tag| (page, tag.id));
             let (taken, put): (Vec<_>, Vec<_>) = (taken.collect(), put.collect());
-            let count = before.get(page).map_or(0, Vec::len) - taken.len() + put.len();
+            let count = has.len() - taken.len() + put.len();
             // Whoever only takes some off may always do that.
             if count > MOST_TAGS_ON_A_PAGE && !put.is_empty() {
-                return Err(TOO_MANY_ON_A_PAGE.about(Named::Page(*page)));
+                return Err(TOO_MANY_ON_A_PAGE.into());
             }
             all.take.extend(taken);
             all.put.extend(put);
-        }
+            Ok(())
+        })?;
         Ok(all)
     }
 
@@ -138,7 +138,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, about the first page where it is so.
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, about all of the pages for which it is so.
     /// [`Refusal::NO_TAG_TO_USE`] about a name in `add`, [`Refusal::ON_AND_OFF`], and `conflict` if a page would have more
     /// than 100 tags or the workspace more than 5,000. Otherwise fails if a query fails.
     pub async fn tag_pages(

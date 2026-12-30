@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::ParentRef;
+use crate::{NewPlace, ParentRef};
 
 fn ids(count: usize) -> Vec<PageId> {
     std::iter::repeat_with(PageId::generate)
@@ -84,21 +84,76 @@ fn no_page_goes_beside_one_that_moves_with_it() {
     }
 }
 
-/// Whoever wants it back sends what they were told.
+/// Whoever wants pages back sends what they were told, as it is.
 #[test]
-fn an_old_place_is_a_place_to_go_to() {
+fn what_an_answer_says_about_before_is_a_request() {
     let (parent, beside) = (PageId::generate(), PageId::generate());
     let space_id = SpaceId::generate();
+    let top = ParentRef::Space { space_id };
+    let within = ParentRef::Page { page_id: parent };
     let after = NewPlace::NextTo {
         page_id: beside,
         side: crate::Side::After,
-        within: Some(ParentRef::Page { page_id: parent }),
+        within: Some(within),
     };
-    for place in [NewPlace::first_in(ParentRef::Space { space_id }), after] {
-        let old = serde_json::to_value(OldPlace::from(place)).unwrap();
-        let read: MovePage = serde_json::from_value(old).unwrap();
-        assert_eq!(PageMove::try_from(read).unwrap().place, place);
+    for (parent, stood_after, place) in [
+        (top, None, NewPlace::first_in(top)),
+        (within, Some(beside), after),
+    ] {
+        let pages = ids(2);
+        let old = OldPlace {
+            parent,
+            after: stood_after,
+        };
+        let was = serde_json::to_value(PagesWere::new(pages.clone(), old)).unwrap();
+        let read: MovePages = serde_json::from_value(was).unwrap();
+        let read = PagesMove::try_from(read).unwrap();
+        assert_eq!(read.pages().as_slice(), pages);
+        assert_eq!(read.to().place, place);
     }
+}
+
+/// A hundred pages that went to one place name it once.
+#[test]
+fn a_place_is_said_once_for_all_pages_in_it() {
+    let space_id = Some(SpaceId::generate());
+    let parent_id = PageId::generate();
+    let node = |placement| PageNode {
+        id: PageId::generate(),
+        kind: crate::PageKind::Page,
+        space_id,
+        placement,
+        position: None,
+        title: PageTitle::try_from("Soup".to_owned()).unwrap(),
+        other_names: Vec::new(),
+        icon: None,
+        level: crate::AccessLevel::Edit,
+        updated_at: time::OffsetDateTime::UNIX_EPOCH.into(),
+        edited_by: None,
+        is_public: false,
+    };
+    let nodes = [
+        Placement::Child { parent_id },
+        Placement::Root,
+        Placement::Child { parent_id },
+        Placement::Detached,
+    ]
+    .map(node);
+    let ids = nodes.clone().map(|node| node.id);
+    let now = MovedPages::new(nodes.to_vec(), Vec::new(), Vec::new(), Vec::new()).now;
+    let told: Vec<_> = now
+        .iter()
+        .map(|it| {
+            let pages: Vec<_> = it.pages.iter().map(|page| page.id).collect();
+            (it.parent_page_id, it.detached, pages)
+        })
+        .collect();
+    let expected = [
+        (Some(parent_id), false, vec![ids[0], ids[2]]),
+        (None, false, vec![ids[1]]),
+        (None, true, vec![ids[3]]),
+    ];
+    assert_eq!(told, expected);
 }
 
 #[test]

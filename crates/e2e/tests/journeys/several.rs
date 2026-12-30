@@ -65,10 +65,25 @@ async fn tidies_up(stage: &Stage, hand: &Hand, tag: &str) -> Result<()> {
         "pages move-several {ids} --parent-page-id {} --yes",
         folder.0
     );
-    let to = json!({ "page_ids": both, "parent_page_id": folder });
-    let moved = hand.does(&line, ("move_pages", to)).await?;
+    let to_folder = json!({ "page_ids": both, "parent_page_id": folder });
+    let moved = hand.does(&line, ("move_pages", to_folder.clone())).await?;
     let moved: MovedPages = serde_json::from_value(moved)?;
-    assert_eq!(moved.pages.len(), 2);
+    assert_eq!(moved.now[0].pages.len(), 2);
+    assert_eq!(titles_in(&owner, folder).await?, ["Two", "One"]);
+    // They stood together, so they go back together, with what the answer says and nothing else. And in again.
+    let [was] = moved.was.as_slice() else {
+        anyhow::bail!("not one place: {:?}", moved.was);
+    };
+    assert_eq!(was.page_ids, [one, two]);
+    let after = was.after_page_id.context("the folder was before them")?;
+    let back = format!(
+        "pages move-several --page-ids {} --page-ids {} --space-id {} --after-page-id {} --yes",
+        one.0, two.0, team.0, after.0
+    );
+    let to = serde_json::to_value(was)?;
+    hand.does(&back, ("move_pages", to)).await?;
+    assert_eq!(titles_in(&owner, folder).await?, Vec::<String>::new());
+    hand.does(&line, ("move_pages", to_folder)).await?;
     assert_eq!(titles_in(&owner, folder).await?, ["Two", "One"]);
 
     let line = format!("tags tag-pages {ids} --add soup --remove {tag}");

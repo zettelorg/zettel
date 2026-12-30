@@ -35,9 +35,9 @@ pub enum DbError {
     /// rights do not allow it.
     #[error("{}", .0.message)]
     Refused(Refusal),
-    /// The same about one of several things that the request names.
-    #[error("{named}: {}", .refusal.message)]
-    RefusedOne { refusal: Refusal, named: Named },
+    /// The same about some of the things that the request names, and it says which.
+    #[error("{}", .named.says(*.refusal))]
+    RefusedNamed { refusal: Refusal, named: Named },
     /// Any other failure: a query error, a row that violates an invariant, or
     /// a violated constraint that [`Constraint`] does not list.
     #[error("database operation failed")]
@@ -268,7 +268,7 @@ impl DbError {
             | Self::OutcomeUnknown(_)
             | Self::Constraint { .. }
             | Self::Refused(_)
-            | Self::RefusedOne { .. } => None,
+            | Self::RefusedNamed { .. } => None,
         }
     }
 
@@ -295,7 +295,7 @@ impl DbError {
             Self::OutcomeUnknown(_)
             | Self::Constraint { .. }
             | Self::Refused(_)
-            | Self::RefusedOne { .. }
+            | Self::RefusedNamed { .. }
             | Self::Internal(_) => None,
         }
     }

@@ -11,6 +11,8 @@ export type { PageEdit } from "../generated/PageEdit";
 export type { PageId } from "../generated/PageId";
 export type { PageList } from "../generated/PageList";
 export type { PageNode } from "../generated/PageNode";
+export type { PagesNow } from "../generated/PagesNow";
+export type { PagesWere } from "../generated/PagesWere";
 export type { PageOrder } from "../generated/PageOrder";
 export type { PageServerMessage } from "../generated/PageServerMessage";
 export type { PageSharing } from "../generated/PageSharing";

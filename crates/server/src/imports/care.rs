@@ -47,7 +47,7 @@ impl Careful {
             DbError::Unavailable(_)
             | DbError::OutcomeUnknown(_)
             | DbError::Refused(_)
-            | DbError::RefusedOne { .. } => false,
+            | DbError::RefusedNamed { .. } => false,
         };
         if !is_about_them || self.care == Care::WithoutContent {
             return Err(error.into());

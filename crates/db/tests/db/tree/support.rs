@@ -113,7 +113,7 @@ pub(crate) fn below(page_id: PageId) -> ParentRef {
 /// All that a client is told, to see whether two refusals can be told apart. Of several pages it is also told which one it
 /// is about, by the id that it has sent.
 pub(crate) fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
-    if let Err(DbError::Refused(refusal) | DbError::RefusedOne { refusal, .. }) = result {
+    if let Err(DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. }) = result {
         Some(refusal)
     } else {
         None

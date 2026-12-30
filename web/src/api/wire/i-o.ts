@@ -82,7 +82,6 @@ export type { NewThread } from "../generated/NewThread";
 export type { NewWorkspace } from "../generated/NewWorkspace";
 export type { NewWorkspaces } from "../generated/NewWorkspaces";
 export type { Offered } from "../generated/Offered";
-export type { OldPlace } from "../generated/OldPlace";
 export type { OrphanPlace } from "../generated/OrphanPlace";
 export type { OrphanedAccess } from "../generated/OrphanedAccess";
 export type { OtherName } from "../generated/OtherName";

@@ -163,9 +163,9 @@ pub(crate) async fn untag_page(
 /// below a page is not changed with it. It takes `edit` on each page. The answer has the tags of every page now, and `was`
 /// where they were others.
 ///
-/// An error about one of the pages or names says which one in `message`: `not_found` for a page that is not there or that
-/// you cannot see, `page_trashed` for one in the trash, `bad_request` for a tag in both lists, `conflict` for a page that
-/// would have more than 100 tags. `conflict` also if the workspace would have more than 5,000.
+/// An error about some of the pages names all of these in `message`, and one about a tag names that: `not_found` for pages
+/// that are not there or that you cannot see, `page_trashed` for those in the trash, `bad_request` for a tag in both lists,
+/// `conflict` for pages that would have more than 100 tags. `conflict` also if the workspace would have more than 5,000.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/tags",
