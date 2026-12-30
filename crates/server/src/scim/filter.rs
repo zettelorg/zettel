@@ -20,6 +20,10 @@ impl Filter {
         }
         // With the rules of JSON for what is in the quotes. What comes after them is an error there too.
         let value: String = serde_json::from_str(value.trim()).ok()?;
+        if value.chars().any(char::is_control) {
+            // Nothing is called that, and Postgres cannot even look for one of them.
+            return None;
+        }
         Some(Self {
             attribute: attribute.to_ascii_lowercase(),
             value,
@@ -105,6 +109,7 @@ mod tests {
             r#"not (userName eq "a")"#,
             r#"userName eq "a"#,
             "userName eq 1",
+            r#"userName eq "a\u0000""#,
         ] {
             assert_eq!(Filter::read(other), None, "{other}");
         }

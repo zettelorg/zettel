@@ -89,6 +89,7 @@ async fn one_is_found_by_name_and_a_list_comes_in_pieces() -> Result<()> {
     for path in [
         "/Users?filter=userName+sw+%22p%22",
         "/Groups?filter=members+eq+%22x%22",
+        "/Users?filter=userName+eq+%22a%5Cu0000%22",
     ] {
         let answer = it.ask(Method::GET, path, None).await?;
         assert_eq!(
@@ -154,6 +155,12 @@ async fn what_is_wrong_is_refused_and_changes_nothing() -> Result<()> {
             Method::POST,
             "/Users",
             Some(json!({ "externalId": "a b" })),
+            400,
+        ),
+        (
+            Method::POST,
+            "/Users",
+            Some(json!({ "externalId": "s1", "userName": "a\u{0}" })),
             400,
         ),
         (Method::POST, "/Users", Some(long), 413),

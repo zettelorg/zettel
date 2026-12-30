@@ -300,6 +300,7 @@ pub(super) async fn moved(
     people: &[Uuid],
     before: &Names,
 ) -> Result<(), DbError> {
+    lock_accounts(&mut *conn, issuer, people).await?;
     let after = names_of(&mut *conn, people).await?;
     let none = BTreeSet::new();
     let mut all_left = Vec::new();
@@ -334,6 +335,26 @@ pub(super) async fn moved(
         .execute(&mut *conn)
         .await?;
     }
+    Ok(())
+}
+
+/// Locks the accounts that are connected to these people. Whoever signs one of them in, or stores what the provider has
+/// answered about them, does so too before it writes to their connection.
+async fn lock_accounts(
+    conn: &mut PgConnection,
+    issuer: &str,
+    people: &[Uuid],
+) -> Result<(), DbError> {
+    sqlx::query(
+        "SELECT 1 FROM users u
+          WHERE u.id IN (SELECT i.user_id FROM identities i JOIN scim_people p ON p.issuer = i.issuer AND p.subject = i.subject
+                          WHERE p.issuer = $1 AND p.id = ANY($2))
+          ORDER BY u.id FOR NO KEY UPDATE",
+    )
+    .bind(issuer)
+    .bind(people)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
