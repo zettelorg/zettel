@@ -7,13 +7,13 @@ use std::convert::Infallible;
 use std::net::IpAddr;
 
 use axum::body::Bytes;
-use axum::extract::{FromRequest, FromRequestParts, Path, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path, RawPathParams, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use url::form_urlencoded;
-use zettel_api::{AuditEntryId, PageId, PublicConsent, SessionKind};
+use zettel_api::{AuditEntryId, IdText, PageId, PublicConsent, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
@@ -76,8 +76,26 @@ where
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
+        ids_alone(parts, state).await?;
         let Path(params) = Path::from_request_parts(parts, state).await?;
         Ok(Self(params))
+    }
+}
+
+/// In a path a thing is named by its id. The address of a page, which does for it in a body and in a query, has the title of
+/// that page in it, and paths are written into the log.
+async fn ids_alone(parts: &mut Parts, state: &(impl Send + Sync)) -> Result<(), AppError> {
+    let Ok(params) = RawPathParams::from_request_parts(parts, state).await else {
+        // `Path` says what is wrong with it.
+        return Ok(());
+    };
+    let mut ids = params.iter().filter(|(name, _)| name.ends_with("_id"));
+    match ids.find(|(_, id)| IdText::Id.read(id).is_none()) {
+        None => Ok(()),
+        Some((name, _)) => {
+            let message = format!("{}, and a path takes the id alone", IdText::Id.wanted());
+            Err(AppError::bad_request(name, message))
+        }
     }
 }
 

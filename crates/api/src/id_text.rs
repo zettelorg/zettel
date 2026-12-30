@@ -63,8 +63,8 @@ impl IdText {
 /// also without the server, and with whatever a browser adds to it. Its end alone says which page it is, as in the app
 /// (`web/src/api/page-ref.ts`).
 ///
-/// Whose server it is, nobody knows here. Ids are never the same on two of them, so a page of another one is a page that is
-/// not there.
+/// Whose server it is, nobody looks at. A page of another one is mostly a page that is not there. But a server that was
+/// made from a backup of this one has pages with the same ids, and an address of one there leads to the one here.
 fn shown_at(address: &str) -> Option<Uuid> {
     let address = address.split(['?', '#']).next()?;
     let (before, page) = address.trim_end_matches('/').rsplit_once("/p/")?;

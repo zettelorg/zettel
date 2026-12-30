@@ -155,20 +155,24 @@ async fn a_change_that_was_made_is_not_refused_when_its_token_is_gone() -> Resul
     scene.db.close().await
 }
 
-/// A page is named by its address as well, with its slashes written as `%2F`.
+/// A path has ids alone: an address says the title of its page, and paths are written into the log.
 #[tokio::test]
-async fn a_page_is_found_by_the_address_that_somebody_copied() -> Result<()> {
+async fn a_page_is_named_by_its_address_in_a_body_and_not_in_a_path() -> Result<()> {
     let scene = Scene::new().await?;
-    let token = scene.token(TokenScope::Read).await?;
+    let token = scene.token(TokenScope::Write).await?;
     let id = scene.pages.root.0;
-    let address = format!(
-        "https%3A%2F%2Fnotes.example.org%2Fw%2Ffamily%2Fp%2Fsoup-{}",
-        id.simple()
-    );
-    let page = scene.get(&format!("/api/pages/{address}"), &token).await?;
-    assert_eq!(page.status, StatusCode::OK, "{page:?}");
-    let answer = String::from_utf8_lossy(&page.body).into_owned();
-    assert!(answer.contains(&id.to_string()), "{answer}");
+    let address = format!("https://notes.example.org/w/family/p/soup-{}", id.simple());
+    let new = json!({ "title": "Leeks", "parent_page_id": address });
+    let made = scene.call(Method::POST, "/api/pages", &token, &new);
+    let made = made.send().await?;
+    assert_eq!(made.status, StatusCode::CREATED, "{made:?}");
+
+    let written = address.replace(':', "%3A").replace('/', "%2F");
+    let page = scene.get(&format!("/api/pages/{written}"), &token).await?;
+    assert_eq!(page.refused_as()?, (400, ApiErrorCode::BadRequest));
+    let error = page.error()?;
+    assert_eq!(error.field.as_deref(), Some("page_id"));
+    assert!(error.message.contains("the id alone"), "{}", error.message);
     scene.db.close().await
 }
 

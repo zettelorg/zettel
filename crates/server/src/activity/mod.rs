@@ -18,7 +18,7 @@ use zettel_api::{
     ApiErrorCode, IdText, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId,
 };
 use zettel_db::Scope;
-use zettel_ops::{Effect, Named, Operation};
+use zettel_ops::{Effect, Operation};
 use zettel_tools::ToolCall;
 
 use crate::AppState;
@@ -61,7 +61,7 @@ pub(crate) async fn begin(
     let scope = if operation.effect == Effect::Read {
         scope
     } else {
-        let subject = subject(parts, state, operation).await;
+        let subject = subject(parts, state).await;
         let call = parts.extensions.get::<ToolCall>();
         let line = call.map_or_else(TokenActivityId::generate, ToolCall::line);
         let db = state.db();
@@ -94,27 +94,19 @@ pub(crate) async fn refused(
     if operation.effect == Effect::Read {
         return;
     }
-    let subject = subject(parts, state, operation).await;
+    let subject = subject(parts, state).await;
     let db = state.db();
     db.count_refusal(scope, operation.id.as_str(), subject, code);
 }
 
 /// The most specific id in the path. The workspace says nothing: everything is in it.
-async fn subject(
-    parts: &mut Parts,
-    state: &AppState,
-    operation: &'static Operation,
-) -> Option<Uuid> {
+async fn subject(parts: &mut Parts, state: &AppState) -> Option<Uuid> {
     let params = RawPathParams::from_request_parts(parts, state).await.ok()?;
     let ids = params
         .iter()
         .filter(|(name, _)| name.ends_with("_id") && *name != "workspace_id");
-    let (name, id) = ids.last()?;
-    let documented = operation.parameters.iter().find(|it| it.name == name)?;
-    match &documented.value {
-        Named::One(of) => IdText::of(of.name()).read(id),
-        Named::List(_) => None,
-    }
+    // As the handler reads it: `PathParams`.
+    IdText::Id.read(ids.last()?.1)
 }
 
 /// Notes what became of it. A request that is given up half way never gets here, and then nobody knows.

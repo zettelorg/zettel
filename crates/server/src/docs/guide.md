@@ -25,7 +25,8 @@ curl -X PUT {server}/api/pages/PAGE/markdown -H "Authorization: Bearer $TOKEN" \
 **Without the workspace.** A token is for one workspace, so it can leave that out: `/api/pages/…` is `/api/workspaces/{workspace_id}/pages/…`, and so with every
 address below a workspace. Everybody else has to say it.
 
-**Ids** are read with hyphens and without, and answered with them. For a page its address in the app does as well; in a path write its slashes as `%2F`.
+**Ids** are read with hyphens and without, and answered with them. In a body and in a query the address of a page in the app does as well, but not in a
+path. Only the id at its end is read: which server it names is not looked at.
 
 **Requests are read strictly.** A name that a route does not have is refused, with the one that was probably meant. `null` says the same as leaving a field out,
 unless the field has to be there. **Answers may gain fields and words**: pass over what you do not know.
