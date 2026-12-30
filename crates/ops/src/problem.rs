@@ -153,6 +153,8 @@ pub enum Broken {
     SecretOfGet(String),
     #[error("`x-mcp: core` is for a route that is a tool and neither shares nor destroys")]
     Core,
+    #[error("`x-mcp: off` is for a route that would be a tool otherwise")]
+    Off,
     #[error("{0} routes are `x-mcp: core`; at most {max} may be", max = crate::rules::MAX_CORE)]
     TooManyCore(usize),
 }
