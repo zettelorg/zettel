@@ -54,6 +54,9 @@ async fn what_cannot_succeed_in_the_sweep_succeeds_here() -> Result<()> {
     let (seen_by_root, answer) = rules::set(&rig, &mut root, &edit).await?;
     assert_eq!(seen_by_root["place"], "no_workspace");
     seen.success(&Method::POST, rules::RULES, &answer)?;
+    let secret = json!({ "before": "ends_now" });
+    let answer = root.post(&rig.app, scim::SECRET, secret).await?;
+    seen.success(&Method::POST, scim::SECRET, &answer)?;
     let app = TheApp::new(AppSignInPurpose::SignIn, 1);
     rig.connect(&rig.root, &rig.who).await?;
     rig.go(&mut ana, app.start(), &rig.who).await?;

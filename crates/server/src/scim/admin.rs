@@ -3,7 +3,9 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{CreatedScimSecret, DecideScimHeld, NewScimSecret, ScimSecret, ScimSettings};
+use zettel_api::{
+    ApiErrorCode, CreatedScimSecret, DecideScimHeld, NewScimSecret, ScimSecret, ScimSettings,
+};
 use zettel_db::SecretHash;
 
 use super::{BASE, follow};
@@ -41,7 +43,7 @@ pub(crate) async fn get_scim_settings(
 /// Makes the secret with which the sign-in provider may tell this server about people and groups by itself.
 ///
 /// It is shown this one time. `before` says what becomes of the one that was good until now. The list of the provider
-/// stays.
+/// stays. `not_found`: this server has no sign-in provider.
 #[utoipa::path(
     post,
     path = "/api/admin/sso/scim/secret",
@@ -55,6 +57,7 @@ pub(crate) async fn get_scim_settings(
     responses(
         (status = 201, description = "The secret", body = CreatedScimSecret),
         Refusals,
+        (status = 404, response = ApiError),
     )
 )]
 pub(crate) async fn create_scim_secret(
@@ -62,11 +65,18 @@ pub(crate) async fn create_scim_secret(
     AsInstanceAdmin(admin): AsInstanceAdmin,
     Body(NewScimSecret { before }): Body<NewScimSecret>,
 ) -> Result<(StatusCode, Json<CreatedScimSecret>), AppError> {
+    let Some(provider) = state.sso() else {
+        // One for nobody would take the place of the one that a provider has, which is only turned off for a while.
+        return Err(AppError::refused(
+            ApiErrorCode::NotFound,
+            "this server has no sign-in provider",
+        ));
+    };
     let secret = ScimSecret::from_bytes(&random_bytes()?);
     let hash = SecretHash::of(&secret);
     state
         .db()
-        .make_scim_secret(&admin, issuer(&state), (&hash, before))
+        .make_scim_secret(&admin, &provider.config().issuer, (&hash, before))
         .await?;
     Ok((StatusCode::CREATED, Json(CreatedScimSecret { secret })))
 }

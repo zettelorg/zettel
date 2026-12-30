@@ -1,10 +1,13 @@
 //! The secret, and who made it.
 
+use std::time::Duration;
+
 use sqlx::PgConnection;
 use time::OffsetDateTime;
+use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, DisplayName, EmailAddress, OldScimSecret, ScimAccess, ScimSecret, ScimWaiting,
-    ScimWaitingFor, Timestamp,
+    ApiErrorCode, DisplayName, EmailAddress, OldScimSecret, ScimAccess, ScimSecret, ScimSilent,
+    ScimWaiting, ScimWaitingFor, Timestamp, UserId,
 };
 
 use super::ScimCaller;
@@ -34,7 +37,6 @@ struct AccessRow {
     known: i64,
     unlisted: i64,
     waiting: i64,
-    settled_round_at: Option<OffsetDateTime>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -44,6 +46,31 @@ struct WaitingRow {
     email: Option<String>,
     has_disconnected: bool,
 }
+
+/// Whoever was last sent so long before somebody else was. authentik sends everybody every four hours, unless one of its
+/// synchronisations fails.
+const LONG: Duration = Duration::from_hours(24);
+
+#[derive(sqlx::FromRow)]
+struct SilentRow {
+    user_id: Uuid,
+    display_name: String,
+    sent_at: OffsetDateTime,
+    sent_since: i64,
+    in_all: i64,
+}
+
+/// People with access whom the provider has not sent for long, while it has sent others. Nothing follows from it: they may be
+/// gone there and the message was lost, or nothing about them has changed.
+const SILENT: &str = "WITH sent AS (
+      SELECT p.subject, p.is_active, p.sent_at, rank() OVER (ORDER BY p.sent_at DESC) - 1 AS sent_since,
+             max(p.sent_at) OVER () AS last
+        FROM scim_people p WHERE p.issuer = $1 AND p.is_listed)
+    SELECT u.id AS user_id, u.display_name, s.sent_at, s.sent_since, count(*) OVER () AS in_all
+      FROM sent s JOIN identities i ON i.issuer = $1 AND i.subject = s.subject
+      JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
+     WHERE s.is_active AND s.sent_at < s.last - $2::interval
+     ORDER BY s.sent_at, lower(u.display_name), u.id LIMIT $3";
 
 impl Db {
     /// Lets whoever has `secret` write the list. `before` says what becomes of the one that was good until now. If the
@@ -85,6 +112,13 @@ impl Db {
         .bind(issuer)
         .execute(tx.conn())
         .await?;
+        // What another provider had written is of no use any more. Until now it could still be moved (`sso/issuer.rs`).
+        for sql in [
+            "DELETE FROM scim_groups WHERE issuer <> $1",
+            "DELETE FROM scim_people WHERE issuer <> $1",
+        ] {
+            sqlx::query(sql).bind(issuer).execute(tx.conn()).await?;
+        }
         InstanceAudit::ScimSecretMade {
             by: admin.user_id(),
         }
@@ -141,13 +175,11 @@ impl Db {
                     (SELECT count(*) FROM identities i JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
                       WHERE i.issuer = $1 AND i.last_used_at IS NOT NULL
                         AND NOT EXISTS (SELECT 1 FROM scim_people p
-                                         WHERE p.issuer = i.issuer AND p.subject = i.subject
-                                           AND coalesce(p.sent_at > p.vouched_at, TRUE))) AS unlisted,
+                                         WHERE p.issuer = i.issuer AND p.subject = i.subject)) AS unlisted,
                     (SELECT count(*) FROM scim_people p
                       WHERE p.issuer = $1 AND p.is_active
                         AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.issuer = p.issuer AND i.subject = p.subject))
-                      AS waiting,
-                    a.settled_round_at
+                      AS waiting
                FROM scim_access a LEFT JOIN users u ON u.id = a.made_by WHERE a.issuer = $1",
         )
         .bind(issuer)
@@ -169,6 +201,12 @@ impl Db {
         .bind(MOST_WAITING)
         .fetch_all(&mut *conn)
         .await?;
+        let silent: Vec<SilentRow> = sqlx::query_as(SILENT)
+            .bind(issuer)
+            .bind(LONG)
+            .bind(MOST_WAITING)
+            .fetch_all(&mut *conn)
+            .await?;
         let sweep = Sweep::read(&mut conn, issuer).await?;
         let count = |count: i64| u32::try_from(count).unwrap_or(u32::MAX);
         Ok(Some(ScimAccess {
@@ -184,7 +222,11 @@ impl Db {
             held: sweep.held,
             held_seen: sweep.seen,
             waiting_count: count(access.waiting),
-            last_complete_at: access.settled_round_at.map(Timestamp::from),
+            silent_count: silent.first().map_or(0, |row| count(row.in_all)),
+            silent: silent
+                .into_iter()
+                .map(is_silent)
+                .collect::<Result<_, _>>()?,
             waiting: waiting.into_iter().map(waits).collect::<Result<_, _>>()?,
         }))
     }
@@ -272,20 +314,13 @@ async fn forget_lists(conn: &mut PgConnection) -> Result<(), DbError> {
     Ok(())
 }
 
-/// Ends the secret and the lists of every provider but this one: what the one before still sends is not about anybody
-/// who signs in now. Turning single sign-on off for a while ends nothing.
-pub(in crate::sso) async fn end_lists_of_others(
-    conn: &mut PgConnection,
-    issuer: &str,
-) -> Result<(), DbError> {
-    for sql in [
-        "DELETE FROM scim_access WHERE issuer <> $1",
-        "DELETE FROM scim_groups WHERE issuer <> $1",
-        "DELETE FROM scim_people WHERE issuer <> $1",
-    ] {
-        sqlx::query(sql).bind(issuer).execute(&mut *conn).await?;
-    }
-    Ok(())
+fn is_silent(row: SilentRow) -> Result<ScimSilent, DbError> {
+    Ok(ScimSilent {
+        user_id: UserId(row.user_id),
+        display_name: decode(row.display_name)?,
+        last_sent_at: row.sent_at.into(),
+        sent_since: u32::try_from(row.sent_since).unwrap_or(u32::MAX),
+    })
 }
 
 /// Why somebody on the list has no account.

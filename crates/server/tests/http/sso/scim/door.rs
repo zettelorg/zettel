@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use zettel_api::ApiTokenSecret;
 
 use super::super::rig::{Browser, Rig};
-use super::{BASE, Listed, SCIM, call, make_secret, setup};
+use super::{BASE, Listed, SCIM, SECRET, call, make_secret, setup};
 
 const PATHS: [(Method, &str); 12] = [
     (Method::GET, "/ServiceProviderConfig"),
@@ -119,7 +119,8 @@ async fn a_secret_is_replaced_without_a_gap_and_ends() -> Result<()> {
     it.close().await
 }
 
-/// Without a provider there is nobody who could have a list here, whatever is stored.
+/// Without a provider there is nobody who could have a list here, whatever is stored. A secret for nobody would take the place
+/// of the one that the provider has, and is refused.
 #[tokio::test]
 async fn a_server_without_a_provider_has_no_list() -> Result<()> {
     let rig = Rig::with(|config| {
@@ -127,7 +128,14 @@ async fn a_server_without_a_provider_has_no_list() -> Result<()> {
         config.sso = None;
     })
     .await?;
-    let secret = make_secret(&rig, &mut Browser::of(&rig.root), "ends_now").await?;
+    let stored = "INSERT INTO scim_access (issuer, token_sha256) VALUES ('https://auth.example.org/', sha256(convert_to($1, 'UTF8')))";
+    let secret = "ab".repeat(32);
+    rig.db.run(stored, &[&secret]).await?;
+    let made = json!({ "before": "ends_now" });
+    let made = Browser::of(&rig.root).post(&rig.app, SECRET, made).await?;
+    assert_eq!(made.status.as_u16(), 404);
+    let kept = "SELECT issuer FROM scim_access WHERE token_sha256 = sha256(convert_to($1, 'UTF8'))";
+    assert_eq!(rig.db.texts(kept, &[&secret]).await?.len(), 1);
     let answer = call(&rig, &secret, (Method::GET, "/Users", None)).await?;
     assert_eq!(answer.status.as_u16(), 401);
     rig.db.close().await

@@ -1093,17 +1093,18 @@ These are no variables. Server admins change them, and they count at once.
 **Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
 own server.
 
-| What                                  | In the browser                                                                                                                                   | At first                                     |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| Who is a server admin                 | **Users**, then _Make server admin…_ or _Remove server admin…_                                                                                   | whoever opened the setup link                |
-| Whether an account can be used        | **Users**, then _Disable account…_ or _Enable account…_                                                                                          | it can                                       |
-| A new password for somebody           | **Users**, then _Make a reset link…_. It is good for 24 hours                                                                                    | nobody has one                               |
-| Another workspace                     | the menu with the workspaces, then _New workspace…_                                                                                              | the one that was made with the first account |
-| All workspaces                        | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one                                        |                                              |
-| What happened                         | **Audit log**                                                                                                                                    | it is kept from the first day                |
-| Which language models there are       | **Assistant**. [assistant.md](assistant.md) goes through it                                                                                      | none                                         |
-| Whether single sign-on works          | **Single sign-on**. It shows the settings, and only the variables can change them                                                                | off                                          |
-| Whether the provider sends its people | **Single sign-on**, then _Turn on_ under _People from …_. [authentik.md](authentik.md#authentik-sends-its-people-by-itself-scim) goes through it | off                                          |
+| What                                      | In the browser                                                                                                                                   | At first                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Who is a server admin                     | **Users**, then _Make server admin…_ or _Remove server admin…_                                                                                   | whoever opened the setup link                |
+| Whether an account can be used            | **Users**, then _Disable account…_ or _Enable account…_                                                                                          | it can                                       |
+| A new password for somebody               | **Users**, then _Make a reset link…_. It is good for 24 hours                                                                                    | nobody has one                               |
+| Another workspace                         | the menu with the workspaces, then _New workspace…_                                                                                              | the one that was made with the first account |
+| All workspaces                            | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one                                        |                                              |
+| What happened                             | **Audit log**                                                                                                                                    | it is kept from the first day                |
+| Which language models there are           | **Assistant**. [assistant.md](assistant.md) goes through it                                                                                      | none                                         |
+| Whether single sign-on works              | **Single sign-on**. It shows the settings, and only the variables can change those                                                               | off                                          |
+| Which groups of the provider give a place | **Single sign-on**, then _New rule…_ under _Rules set here_. [authentik.md](authentik.md#rules-without-a-restart) goes through it                | none                                         |
+| Whether the provider sends its people     | **Single sign-on**, then _Turn on_ under _People from …_. [authentik.md](authentik.md#authentik-sends-its-people-by-itself-scim) goes through it | off                                          |
 
 The same with `ztl`:
 
@@ -1184,8 +1185,26 @@ docker compose run --rm zettel sso-move-issuer https://old.example.org/applicati
 docker compose up --detach --wait
 ```
 
-It says how many accounts it has moved: `Accounts moved to https://auth.example.org/application/o/zettel/: 12`. On Kubernetes run it with `kubectl exec` right after the update that has the new
-address. It does the same, only that everybody who was signed in through the provider has to do so again.
+It says how many accounts it has moved: `Accounts moved to https://auth.example.org/application/o/zettel/: 12`. Everybody stays signed in, and what the provider
+[sends by itself](authentik.md#authentik-sends-its-people-by-itself-scim) goes on with the same secret.
+
+**On Kubernetes** a Job does it while Zettel is stopped. Write your own addresses into the third command, and put the new `ZETTEL_OIDC_ISSUER` into your values before the last two:
+
+```sh
+kubectl scale deployment zettel --replicas 0
+kubectl wait --for delete pod --selector app.kubernetes.io/name=zettel --timeout 1m
+sed -e "s|OLD_ISSUER|https://old.example.org/application/o/zettel/|" -e "s|NEW_ISSUER|https://auth.example.org/application/o/zettel/|" \
+  -e "s|: PUBLIC_URL|: https://notes.example.org|" \
+  -e "s|ZETTEL_IMAGE|$(kubectl get deployment zettel --output jsonpath='{.spec.template.spec.containers[0].image}')|" \
+  deploy/examples/move-issuer-job.yaml | kubectl create --filename - && \
+  kubectl wait --for condition=Complete job/zettel-move-issuer --timeout 5m && \
+  kubectl logs job/zettel-move-issuer && kubectl delete job zettel-move-issuer
+helm upgrade zettel oci://ghcr.io/zettelorg/charts/zettel --devel --values my-values.yaml
+kubectl scale deployment zettel --replicas 1
+```
+
+**The order matters.** A server that starts with the new address first takes it for another provider, and signs out everybody who came from the old one. The command still moves the accounts
+after that, and the provider's secret and list, as long as no admin has made a new secret.
 
 If it says `nobody is connected under`, the old address is not written as it was. Mostly the `/` at the end is missing.
 

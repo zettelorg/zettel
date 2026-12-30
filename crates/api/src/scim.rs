@@ -31,13 +31,11 @@ pub struct ScimAccess {
     /// Accounts of people on the list who have signed in through the provider. If there are none, while others have
     /// signed in, the provider calls people something else on the list than in its ID tokens.
     pub known: u32,
-    /// Enabled accounts that have signed in through the provider, and that it does not send, or that stay because an admin has
-    /// said so. Nothing happens to them because of the list.
+    /// Enabled accounts that have signed in through the provider, and that nobody on the list has. Nothing happens to them
+    /// because of the list.
     pub unlisted: u32,
-    /// When the last complete synchronisation began that came through. `null` if none was seen.
-    pub last_complete_at: Option<Timestamp>,
-    /// These people wait for an admin, and keep what they have until then: the list would take something from too many at
-    /// once, or it says nothing about them any more. At most 200, by name: a decision is about those.
+    /// The list would take something from these people, and from too many at once. They keep it until an admin decides. At
+    /// most 200, by name: a decision is about those.
     pub held: Vec<ScimHeld>,
     /// Send it back with a decision about them.
     pub held_seen: String,
@@ -47,31 +45,32 @@ pub struct ScimAccess {
     pub waiting: Vec<ScimWaiting>,
     /// How many there are in all.
     pub waiting_count: u32,
+    /// People with an account that is open, whom the provider last sent more than a day before it last sent anybody. They may
+    /// be gone there without this server having heard it, or the provider sends only what changes. Nothing follows from it.
+    /// At most 200, the longest first.
+    pub silent: Vec<ScimSilent>,
+    /// How many there are in all.
+    pub silent_count: u32,
 }
 
-/// Somebody about whom an admin has to decide.
+/// Somebody from whom the list would take something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ScimHeld {
     pub user_id: UserId,
     pub display_name: DisplayName,
-    pub gone: ScimGone,
     pub account: ScimHeldAccount,
     /// The groups of the provider that they have left. They lose what rules gave them for these.
     pub groups: Vec<String>,
-    /// Groups because of which rules gave them something, and in which the list does not have them. The provider has never
-    /// said that they have left. They lose the same.
-    pub unsaid_groups: Vec<String>,
 }
 
-/// How the list has let somebody go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum ScimGone {
-    No,
-    /// The provider has said that they are not active, or has deleted them.
-    Said,
-    /// The provider has said nothing about them, while it sent the others. It may have deleted them unheard.
-    NotSent,
+/// Somebody whom the provider has not sent for long.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ScimSilent {
+    pub user_id: UserId,
+    pub display_name: DisplayName,
+    pub last_sent_at: Timestamp,
+    /// How many of the people on the list it has sent since.
+    pub sent_since: u32,
 }
 
 /// What would become of the account of somebody who is held.
@@ -80,7 +79,7 @@ pub enum ScimGone {
 pub enum ScimHeldAccount {
     /// Nothing: they have only left groups.
     Stays,
-    /// They are gone at the provider, so it is suspended.
+    /// They are not active at the provider any more, or not on its list, so it is suspended.
     IsSuspended,
     /// The same, but nobody else is an admin of the server then. Only the sessions that began at the provider end.
     LosesSessions,

@@ -154,3 +154,29 @@ async fn whoever_is_put_back_waits_no_more() -> Result<()> {
     assert_eq!(old, ["Gil", "Hana"]);
     server.test.close().await
 }
+
+/// The list was turned on this morning, everybody has an account, and hardly anybody has signed in. A group gets another
+/// name at the provider. Nobody has anything to lose by that, so it holds nobody, and uses up nothing for somebody who has.
+#[tokio::test]
+async fn whoever_was_never_here_has_no_group_to_lose() -> Result<()> {
+    let server = Listed::new("cooks=a:member:follow").await?;
+    let mut people = Vec::new();
+    for name in NAMES {
+        people.push(server.add(name).await?);
+    }
+    let all: Vec<_> = people.iter().collect();
+    let cooks = server.group("cooks", &all).await?;
+    server.follow().await?;
+    let here = "UPDATE identities SET last_used_at = now() WHERE subject = $1";
+    server.test.run(here, &[&people[7].subject]).await?;
+    server
+        .members(&cooks, ScimMembers::Remove(ids(&all[..7])))
+        .await?;
+    server
+        .members(&cooks, ScimMembers::Remove(ids(&all[7..])))
+        .await?;
+    server.follow().await?;
+    assert_eq!(server.access().await?.held_count, 0);
+    assert!(server.stands().await?.is_empty());
+    server.test.close().await
+}

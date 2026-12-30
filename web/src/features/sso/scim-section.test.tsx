@@ -30,7 +30,8 @@ const access = (changes: Partial<ScimAccess> = {}): ScimAccess => ({
   held_count: 0,
   waiting: [],
   waiting_count: 0,
-  last_complete_at: daysFromNow(-1),
+  silent: [],
+  silent_count: 0,
   ...changes,
 });
 
@@ -109,11 +110,24 @@ describe("what the provider sends by itself", () => {
     ]);
   });
 
-  it("says when nobody can tell who is missing", async () => {
-    open(access({ last_complete_at: null }));
-    expect(
-      await within(await section()).findByText(/has not gone through all of its people yet/),
-    ).toBeVisible();
+  it("lists whom the provider has not sent for long, and draws no conclusion", async () => {
+    const silent: ScimAccess["silent"] = [
+      {
+        user_id: testId("UserId", 2),
+        display_name: "Ben",
+        last_sent_at: daysFromNow(-9),
+        sent_since: 11,
+      },
+    ];
+    const { user } = open(access({ silent, silent_count: 3 }));
+    await user.click(
+      await within(await section()).findByText("3 people were not sent for more than a day"),
+    );
+    const list = await screen.findByRole("list", { name: "Who was not sent for long" });
+    expect(list).toHaveTextContent(/^Ben, last sent on .+\. 11 of 12 came since\.$/);
+    expect(await section()).toHaveTextContent(/Nothing happens to them because of it/);
+    expect(await section()).toHaveTextContent("These are the 1 who were not sent for longest.");
+    expect(within(await section()).queryByRole("button", { name: /gone/ })).toBeNull();
   });
 
   it("says plainly that the list fits nobody, or not everybody", async () => {
@@ -158,49 +172,34 @@ describe("what the provider sends by itself", () => {
       {
         user_id: testId("UserId", 2),
         display_name: "Ben",
-        gone: "said",
         account: "is_suspended",
         groups: ["cooks", "bakers"],
-        unsaid_groups: [],
       },
-      {
-        user_id: testId("UserId", 3),
-        display_name: "Cy",
-        gone: "no",
-        account: "stays",
-        groups: ["cooks"],
-        unsaid_groups: ["guests"],
-      },
-      {
-        user_id: testId("UserId", 4),
-        display_name: "Dee",
-        gone: "not_sent",
-        account: "loses_sessions",
-        groups: [],
-        unsaid_groups: [],
-      },
+      { user_id: testId("UserId", 3), display_name: "Cy", account: "stays", groups: ["cooks"] },
+      { user_id: testId("UserId", 4), display_name: "Dee", account: "loses_sessions", groups: [] },
     ];
     const { api, user, now } = open(access({ held, held_count: 5, held_seen: "these" }));
     const list = await screen.findByRole("list", { name: "Who would lose what" });
     const [ben, cy, dee] = within(list).getAllByRole("listitem");
     expect(ben).toHaveTextContent(
-      "Ben is gone at authentik and has left the groups cooks and bakers. Their account would be suspended, and what rules gave for that would go.",
+      "Ben has their account suspended, and loses what rules gave for the groups cooks and bakers.",
     );
-    expect(cy).toHaveTextContent(
-      "Cy has left the group cooks and is not in the group guests there, and authentik has never said that they left. They would lose what rules gave for that.",
-    );
-    expect(dee).toHaveTextContent(
-      /^Dee was not sent with all others the last time\. Nobody else is an admin of this server, so only/,
-    );
-    expect(await section()).toHaveTextContent("5 people wait for your decision");
-    expect(await section()).toHaveTextContent(/Your answer is for all of them/);
+    expect(cy).toHaveTextContent("Cy loses what rules gave for the group cooks.");
+    expect(dee).toHaveTextContent(/^Dee is the last admin of this server, and loses only/);
     expect(await section()).toHaveTextContent(/decide about these 3 first\. 2 people more are/);
+    expect(await section()).toHaveTextContent(/Your answer is for all of them/);
 
+    // The provider goes on meanwhile. What is behind the dialog now, they have not seen.
     api.mock({ [HELD]: () => apiFailure("conflict") });
     await user.click(await button("They have gone…"));
     const dialog = await screen.findByRole("alertdialog", { name: "Take it from 3 people?" });
+    now(access({ held: held.slice(0, 1), held_count: 1, held_seen: "others" }));
     await user.click(within(dialog).getByRole("button", { name: "Take it from them" }));
     expect(await within(dialog).findByText(/nothing was changed/)).toBeVisible();
+    await waitFor(() => expect(list).not.toHaveTextContent("Cy"));
+    expect(dialog).toHaveAccessibleName("Take it from 3 people?");
+    await user.click(within(dialog).getByRole("button", { name: "Take it from them" }));
+    await waitFor(() => expect(api.calls(HELD)).toHaveLength(2));
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     api.mock({ [HELD]: () => null });
@@ -210,7 +209,8 @@ describe("what the provider sends by itself", () => {
     await waitFor(() => expect(list).not.toBeInTheDocument());
     expect(api.calls(HELD).map(({ body }) => body)).toEqual([
       { decision: "apply", seen: "these" },
-      { decision: "keep", seen: "these" },
+      { decision: "apply", seen: "these" },
+      { decision: "keep", seen: "others" },
     ]);
   });
 
@@ -230,11 +230,21 @@ describe("what the provider sends by itself", () => {
     expect(await screen.findByText(/Could not load what the provider sends/)).toBeVisible();
   });
 
-  it("tells that deactivating is enough for whoever is on the list", async () => {
+  it("tells for whom deactivating is enough", async () => {
     open(access({ unlisted: 2 }));
     const leaving = await screen.findByRole("region", { name: "When somebody leaves" });
     expect(await within(leaving).findByText(/suspended as soon as it says/)).toHaveTextContent(
       /“People from authentik” says how many are not on it/,
     );
+    expect(within(leaving).getByRole("note")).toHaveTextContent(
+      /^For whoever is not on the list, deactivating them in authentik is not enough/,
+    );
+  });
+
+  it("has nothing more to do for anybody if the list has everybody", async () => {
+    open(access({ unlisted: 0 }));
+    const leaving = await screen.findByRole("region", { name: "When somebody leaves" });
+    expect(await within(leaving).findByText(/suspended as soon as it says/)).toBeVisible();
+    expect(leaving).not.toHaveTextContent(/not enough/);
   });
 });

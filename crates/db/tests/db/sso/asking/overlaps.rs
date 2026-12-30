@@ -129,3 +129,34 @@ async fn a_newer_word_about_somebody_outweighs_an_older_refusal() -> Result<()> 
     assert!(people.server.test.texts(refused, &[]).await?.is_empty());
     people.close().await
 }
+
+/// The provider's list suspends her while it is asked about her. That question is answered all the same: she is asked about
+/// again as anybody who is suspended, and comes back when the provider knows her.
+#[tokio::test]
+async fn a_refusal_counts_as_an_answer_for_whoever_was_suspended_meanwhile() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    people.passes("6 minutes").await?;
+    let hers = |name: &str| {
+        if name == "Cleo" {
+            Says::Refused
+        } else {
+            Says::Known
+        }
+    };
+    people.round(hers).await?;
+    people.passes("1 minute").await?;
+    // It is known to be about her by now.
+    let asking = under_way(&people, "Cleo").await?;
+    let suspended = "UPDATE users SET disabled_at = now(), disabled_by_provider = TRUE WHERE display_name = 'Cleo'";
+    people.server.test.run(suspended, &[]).await?;
+    assert_eq!(people.db().was_refused(&asking).await?, Refused::TooLate);
+    let open = "SELECT subject FROM sso_refresh_tokens WHERE asked_at IS NOT NULL";
+    assert!(people.server.test.texts(open, &[]).await?.is_empty());
+    people.passes("46 minutes").await?;
+    people.round(hers).await?;
+    assert_eq!(people.with_token().await?, ["Ben", "Cleo"]);
+    people.passes("46 minutes").await?;
+    people.round(KNOWN).await?;
+    people.assert_enabled(&["Ben", "Cleo"]).await?;
+    people.close().await
+}

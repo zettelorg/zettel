@@ -13,6 +13,7 @@ import {
 import { Button, Callout, CopyField, Select, Spinner } from "@/ui";
 
 import { Held } from "./scim-held";
+import { Silent } from "./scim-silent";
 import { Waiting } from "./scim-waiting";
 import { useNewScimSecret, useScim, useTurnScimOff } from "./use-scim";
 
@@ -34,9 +35,8 @@ function Fits({ access, provider }: { access: ScimAccess; provider: ProviderName
   }
   return (
     <Callout tone="warn" title={`${accounts(unlisted)} not on the list`}>
-      They have signed in through {provider}, and it does not send them, or you have said that they
-      stay. So nothing that it says on its list takes anything from them. Look which people{" "}
-      {provider} sends.
+      They have signed in through {provider}, and it has not said anything about them on its list.
+      So nothing that it says there takes anything from them. Look which people {provider} sends.
     </Callout>
   );
 }
@@ -53,16 +53,6 @@ function Standing({ access, provider }: { access: ScimAccess; provider: Provider
           <>
             {" "}
             It last sent something <When at={usedAt} form="relative" />.
-          </>
-        )}
-      </p>
-      <p className="text-sm text-ink-muted">
-        {access.last_complete_at === null ? (
-          `${provider} has not gone through all of its people yet, or something was missing. Whoever it does not send any more shows here only after that.`
-        ) : (
-          <>
-            The last time that it went through all of its people and everything arrived began{" "}
-            <When at={access.last_complete_at} form="relative" />.
           </>
         )}
       </p>
@@ -126,6 +116,7 @@ function On({ settings, access, provider, onMade }: SettingsProps & { access: Sc
       <Standing access={access} provider={provider} />
       <Held access={access} provider={provider} />
       <Fits access={access} provider={provider} />
+      <Silent access={access} provider={provider} />
       <Address settings={settings} provider={provider} />
       <Waiting waiting={access.waiting} count={access.waiting_count} provider={provider} />
       <div className="flex flex-wrap gap-2">
@@ -188,7 +179,7 @@ function Off({ settings, provider, onMade }: SettingsProps) {
         Whoever has an account here under another email address than at {provider} gets a second,
         empty one. Ask them to connect theirs first, under Account, Security. That matters most
         where only admins sign in with a password: everybody else gets in through {provider}, and so
-        into the empty one.
+        into the empty one. docs/authentik.md says how somebody gets out of it again.
       </Callout>
       <p>
         Turning it on makes a secret for {provider}. Whoever has it can make accounts here, suspend

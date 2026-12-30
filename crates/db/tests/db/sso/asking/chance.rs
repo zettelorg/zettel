@@ -130,6 +130,8 @@ struct World {
     mistaken: usize,
     /// How often somebody had to be let go, and was.
     known: usize,
+    /// The same at the end, when the provider is well again.
+    found: usize,
 }
 
 impl World {
@@ -161,6 +163,7 @@ impl World {
             let_go: 0,
             mistaken: 0,
             known: 0,
+            found: 0,
         };
         for name in NAMES {
             world.sign_in_with(name, true).await?;
@@ -479,10 +482,12 @@ impl World {
         }
         let is_out = self.suspended.contains(name);
         assert!(is_out, "{name} has gone, and stays in");
+        self.found += 1;
         Ok(())
     }
 
-    /// The provider is well. Whoever is gone, and can be known to be, is let go, and so is the next one who goes, within minutes.
+    /// The provider is well again, whatever happened before. The next one who goes is let go within minutes, by either of the
+    /// two things that show it.
     async fn is_well(&mut self) -> Result<()> {
         self.provider.health = Health::Well;
         self.accident_in = None;
@@ -490,11 +495,6 @@ impl World {
             self.store(&asking, answer).await?;
         }
         self.a_day_goes_by().await?;
-        let known = self.people.can_be_known_to_be_gone().await?;
-        for name in &known {
-            let is_out = self.suspended.contains(name);
-            assert!(is_out, "{name} is gone, and stays in");
-        }
         // Everybody who can logs in there anew, one after another, and has a token.
         self.provider.sessions.clear();
         let mut here = Vec::new();
@@ -519,7 +519,7 @@ impl World {
 
 #[tokio::test]
 async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()> {
-    let (mut let_go, mut mistaken, mut known) = (0, 0, 0);
+    let (mut let_go, mut mistaken, mut known, mut found) = (0, 0, 0, 0);
     for seed in 0..24 {
         let mut world = World::new(seed).await?;
         let lived = async {
@@ -533,11 +533,13 @@ async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()>
         };
         lived.await.with_context(|| format!("seed {seed}"))?;
         known += world.known;
+        found += world.found;
         world.people.close().await?;
     }
     // Otherwise hardly anybody was gone, and this shows nothing.
     assert!(let_go > 30, "{let_go}");
     assert!(known > 20, "{known}");
+    assert!(found > 30, "{found}");
     assert!(mistaken * 10 < let_go, "{mistaken} of {let_go}");
     Ok(())
 }

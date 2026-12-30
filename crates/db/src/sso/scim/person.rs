@@ -189,8 +189,6 @@ impl Db {
         tx.commit().await
     }
 
-    /// A part of the people. Whoever begins to read all of them may be about to send them all: see `round.rs`.
-    ///
     /// # Errors
     ///
     /// Fails if a query fails.
@@ -206,9 +204,6 @@ impl Db {
             ScimWanted::External(id) => (None, Some(id.as_str()), None),
             ScimWanted::Named(name) => (None, None, Some(name.as_str())),
         };
-        if *wanted == ScimWanted::All && after == 0 {
-            self.begin_scim_round(&caller.issuer).await?;
-        }
         let mut conn = self.pool.acquire().await?;
         let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", listed!()))
             .bind(&caller.issuer)
@@ -282,14 +277,18 @@ impl Db {
             return Ok(());
         }
         said.describe(tx.conn(), user).await?;
+        if said.has_no_known_groups(tx.conn()).await? {
+            // They came past the list, or by hand before there was one. It says which groups they are in all the same.
+            join_all(tx.conn(), &caller.issuer, &person.subject).await?;
+        }
         if person.is_active {
-            if !is_enabled && let_in_again(tx.conn(), user).await? {
+            if !is_enabled && let_in_again(tx.conn(), user, &caller.issuer).await? {
                 // The provider has said this last. A refusal of an older token does not outweigh it.
                 distrust_token(tx.conn(), user).await?;
                 is_due(tx.conn(), user).await?;
             }
         } else if is_enabled
-            && is_still_out(tx.conn(), user).await?
+            && is_still_out(tx.conn(), user, &caller.issuer).await?
             && may_suspend(tx.conn(), &caller.issuer, person.id).await?
         {
             suspend(tx, user, &caller.issuer).await?;

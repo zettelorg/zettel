@@ -12,6 +12,7 @@
 //! | its private space | goes, because it is empty |
 //! | its name in a "person" column of a database, a mention, a note in its inbox | stays as it is written |
 //! | that it is the only owner of a workspace | it stays there, disabled, until somebody else is one |
+//! | an admin enables it before it has left everything | it is somebody's again, and leaves nothing more |
 //! | the address that it is called by | stays with it: no account is ever deleted |
 //!
 //! **What it cannot be:** an account with a password, an API token, or a session now or before; one that an admin has made
@@ -26,6 +27,7 @@ use zettel_api::{DisabledBy, UserId, WorkspaceId, WorkspaceRole};
 
 use super::person::ProviderPerson;
 use crate::identity::disabling::disable_account;
+use crate::identity::locks::lock_enabled;
 use crate::once::Unnamed;
 use crate::tenancy::{finish_people, has_other_owners, take_out};
 use crate::write::{WriteTx, retry};
@@ -110,6 +112,15 @@ pub(super) async fn take_over(
         .await
 }
 
+/// An admin has enabled the account, so it is somebody's again, and leaves nothing any more.
+pub(crate) async fn keep_after_all(conn: &mut PgConnection, user: UserId) -> Result<(), DbError> {
+    sqlx::query("DELETE FROM sso_given_up WHERE user_id = $1")
+        .bind(user.0)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 impl Db {
     /// Lets every account that was given up leave the workspaces that it is in. Run it again and again: one that is the
     /// only owner of a workspace leaves it as soon as somebody else is one.
@@ -142,6 +153,10 @@ impl Db {
             Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Ok(()),
             tx => tx?,
         };
+        if lock_enabled(tx.conn(), user).await? {
+            // An admin has given it to somebody meanwhile.
+            return Ok(());
+        }
         let Some(role) = tx.role_of(user).await? else {
             return Ok(());
         };

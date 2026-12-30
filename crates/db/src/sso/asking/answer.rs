@@ -66,7 +66,9 @@ impl Db {
         let is_enabled = lock_enabled(tx.conn(), asking.user).await?;
         let is_in_time =
             note(tx.conn(), asking, Came::Known(person.refresh)).await? == Noted::Newest;
-        let is_back = is_in_time && !is_enabled && let_in_again(tx.conn(), asking.user).await?;
+        let is_back = is_in_time
+            && !is_enabled
+            && let_in_again(tx.conn(), asking.user, &asking.issuer).await?;
         let heard = if is_in_time && (is_enabled || is_back) {
             let is_known = groups.is_some();
             let said_at = asked_at(tx.conn(), asking).await?;

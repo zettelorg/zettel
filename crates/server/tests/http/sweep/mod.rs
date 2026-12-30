@@ -79,7 +79,7 @@ struct Case {
 
 /// Their cases end in a refusal, because the world of the sweep has no provider and is claimed. The test in
 /// `sso/elsewhere.rs` has each of them succeed, and so compares it with the document.
-pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 9] = [
+pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 10] = [
     "POST /api/setup",
     "POST /api/auth/sso/{provider}/start",
     "GET /api/auth/connect",
@@ -89,7 +89,8 @@ pub(crate) const SUCCEEDS_ELSEWHERE: [&str; 9] = [
     "DELETE /api/me/sign-in/{provider}",
     // It takes what a preview has said.
     "POST /api/admin/sso/rules",
-    // The same, about people from whom the provider's list would take something.
+    "POST /api/admin/sso/scim/secret",
+    // It takes what the page has said, about people from whom the provider's list would take something.
     "POST /api/admin/sso/scim/held",
 ];
 

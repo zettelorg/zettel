@@ -307,10 +307,13 @@ async fn whoever_waited_for_the_workspace_is_shown_when_it_is_made() -> Result<(
     let preview = server
         .set(&makes("family", "smith-family", "The Smiths")?)
         .await?;
-    let mut told = shown(&preview);
-    told.sort();
+    let told = shown(&preview);
+    for role in ["member", "guest"] {
+        let joins = format!("joins as {role}");
+        let count = told.iter().filter(|it| it.ends_with(&joins)).count();
+        assert_eq!(count, 1, "{told:?}");
+    }
     assert_eq!(told.len(), 2, "{told:?}");
-    assert!(told[0].ends_with("joins as member") || told[1].ends_with("joins as member"));
     let there = stands(&server).await?;
     let there = there.iter().filter(|it| it.starts_with("smith"));
     assert_eq!(there.count(), 3, "with whoever made it");

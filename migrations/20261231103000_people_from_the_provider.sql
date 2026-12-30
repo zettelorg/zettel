@@ -10,11 +10,7 @@ CREATE TABLE scim_access (
     old_token_sha256 BYTEA CONSTRAINT scim_access_old_token CHECK (octet_length(old_token_sha256) = 32),
     made_by UUID REFERENCES users ON DELETE SET NULL,
     made_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_used_at TIMESTAMPTZ,
-    -- When the provider last began to go through all that it has: it reads the whole list first. NULL: never seen.
-    round_at TIMESTAMPTZ,
-    -- The last of these that this server has drawn its conclusions from.
-    settled_round_at TIMESTAMPTZ
+    last_used_at TIMESTAMPTZ
 );
 CREATE INDEX scim_access_made_by ON scim_access (made_by);
 
@@ -33,10 +29,8 @@ CREATE TABLE scim_people (
     -- An admin has enabled the account although the provider says that they are not active. Until it says that they are.
     is_overruled BOOLEAN NOT NULL DEFAULT FALSE,
     made_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- When the provider last sent them. In a full synchronisation it sends everybody.
+    -- When the provider last sent them. An admin sees whom it has not for long, and nothing follows from it.
     sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- An admin has said that they are there, although the provider had not sent them. Until it sends them again.
-    vouched_at TIMESTAMPTZ,
     -- When the list last suspended them, and when leaving a group last cost them something. Of either there may be only so
     -- many within an hour.
     suspended_at TIMESTAMPTZ,
@@ -47,9 +41,6 @@ CREATE TABLE scim_people (
     -- group that the provider has named since.
     held_groups TEXT[] NOT NULL DEFAULT '{}',
     held_groups_at TIMESTAMPTZ,
-    -- Groups in which the list does not have them, although they have something because of them. An admin has said that they
-    -- keep it. Until the provider says something about the group.
-    vouched_groups TEXT[] NOT NULL DEFAULT '{}',
     CONSTRAINT scim_people_held_groups_check CHECK (held_groups_at IS NOT NULL OR held_groups = '{}'),
     CONSTRAINT scim_people_subject_key UNIQUE (issuer, subject),
     CONSTRAINT scim_people_gone_check CHECK (is_listed OR NOT is_active)
@@ -61,8 +52,6 @@ CREATE TABLE scim_groups (
     external_id TEXT CONSTRAINT scim_groups_external_id_check CHECK (char_length(external_id) BETWEEN 1 AND 255),
     -- As in the tokens of the provider, and in the rules.
     name TEXT NOT NULL CONSTRAINT scim_groups_name_check CHECK (char_length(name) BETWEEN 1 AND 500),
-    -- When the provider last wrote it, or read it to compare the members with its own.
-    checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT scim_groups_external_id_key UNIQUE (issuer, external_id)
 );
 

@@ -58,11 +58,11 @@ const PER_PROVIDER: Room = Room {
 /// How long a request waits for its turn. Whatever takes that long would not become useful by waiting on.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// How many secrets are remembered. One takes about 100 bytes.
-const MAX_KNOWN: usize = 10_000;
-
 /// The same for the sign-in provider, for which nobody sits and waits.
 const PATIENCE_WITH_PROVIDER: Duration = Duration::from_secs(25);
+
+/// How many secrets are remembered. One takes about 100 bytes.
+const MAX_KNOWN: usize = 10_000;
 
 /// What turns are counted for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

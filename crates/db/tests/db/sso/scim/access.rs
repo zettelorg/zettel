@@ -147,3 +147,52 @@ async fn whoever_writes_the_list_waits_before_it_has_anything() -> Result<()> {
     assert_eq!(server.accounts().await?, ["Cleo (suspended)"]);
     server.test.close().await
 }
+
+/// The server was started with another address for its provider before anybody moved the accounts. The secret and the list
+/// of the old one open and mean nothing, and move with the accounts all the same. Another provider ends them with a secret
+/// of its own.
+#[tokio::test]
+async fn the_list_of_another_provider_means_nothing_and_can_still_be_moved() -> Result<()> {
+    let elsewhere = "https://other.example.org/";
+    for is_moved in [true, false] {
+        let server = Listed::new("").await?;
+        let (cleo, db) = (server.add("Cleo").await?, &server.db);
+        server.all_were_here().await?;
+        server.change(&cleo, &is_active(false)).await?;
+        let provider = zettel_db::sso::Provider {
+            issuer: elsewhere,
+            admin_group: None,
+            fills: &[],
+            is_asked_again: false,
+        };
+        let policy = zettel_api::PasswordSignIn::Everyone;
+        db.settle_sso(Some(provider), policy).await?;
+        let refused = refused_as(db.admit_scim(secret(1), elsewhere).await);
+        assert_eq!(refused, NO);
+        assert!(db.scim_access(&server.root, elsewhere).await?.is_none());
+        let people = "SELECT issuer FROM scim_people";
+        if is_moved {
+            db.move_issuer(ISSUER, elsewhere).await?;
+            db.admit_scim(secret(1), elsewhere).await?;
+            let there = server.test.texts(people, &[]).await?;
+            assert_eq!(there, [Some(elsewhere.to_owned())]);
+        } else {
+            // The same person at the new one, which lets her in. What the old one said about her does not keep her out.
+            let connected = "INSERT INTO identities (issuer, subject, user_id) SELECT $1, 'cleo', user_id FROM identities";
+            server.test.run(connected, &[elsewhere]).await?;
+            let mut claims = crate::sso::support::Claims::of("Cleo")?;
+            (claims.issuer, claims.subject) = (elsewhere, "cleo".to_owned());
+            let token = crate::sso::support::secret(1);
+            let session = crate::sso::support::session(&token);
+            let (person, rules) = (claims.person(), crate::sso::support::rules());
+            let admit = zettel_db::sso::Admit::Known;
+            let came = db.sso_sign_in(&person, &rules, admit, session).await?;
+            assert_eq!(crate::sso::support::why(came), None);
+            let new = (&secret(2), OldScimSecret::UntilTheNewOneIsUsed);
+            db.make_scim_secret(&server.root, elsewhere, new).await?;
+            assert!(server.test.texts(people, &[]).await?.is_empty());
+        }
+        server.test.close().await?;
+    }
+    Ok(())
+}

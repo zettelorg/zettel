@@ -64,11 +64,7 @@ const NOT_TOLD: [(&str, StatusCode, Second); 6] = [
 ];
 
 /// Its link takes the place of the one before, and has no id.
-const MAKE_NOTHING_WITH_AN_ID: [&str; 2] = [
-    "POST /api/admin/users/{user_id}/reset-link",
-    // There is one at most.
-    "POST /api/admin/sso/scim/secret",
-];
+const MAKE_NOTHING_WITH_AN_ID: [&str; 1] = ["POST /api/admin/users/{user_id}/reset-link"];
 
 /// Whether the case changes something, in the world of the sweep.
 fn is_a_change(case: &Case, promise: &Promise) -> bool {

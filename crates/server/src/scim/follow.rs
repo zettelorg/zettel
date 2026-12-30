@@ -58,7 +58,6 @@ async fn some(
     let due = db.due_to_follow(&config.issuer, AT_ONCE).await?;
     if due.is_empty() {
         db.empty_given_up().await?;
-        db.settle_scim_round(&config.issuer).await?;
         return Ok(false);
     }
     let settings = config.group_rules();

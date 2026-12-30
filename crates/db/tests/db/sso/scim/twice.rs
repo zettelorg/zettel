@@ -239,3 +239,36 @@ async fn whoever_connects_later_has_the_groups_of_the_list() -> Result<()> {
     );
     server.test.close().await
 }
+
+/// It has not left everything yet, because it is the only owner of a workspace. An admin enables it for somebody: it is
+/// theirs from then on, and stays wherever it is, also when somebody else owns the workspace.
+#[tokio::test]
+async fn an_account_that_an_admin_enables_is_not_given_up() -> Result<()> {
+    let server = Listed::new(RULES).await?;
+    let cleo = server.add("Cleo").await?;
+    server.group("cooks", &[&cleo]).await?;
+    server.follow().await?;
+    let unused = server.account_called("Cleo").await?;
+    let owner = "UPDATE memberships SET role = 'owner' WHERE user_id = $1::text::uuid";
+    server.test.run(owner, &[&unused.0.to_string()]).await?;
+    let others = "UPDATE memberships SET role = 'member' WHERE user_id <> $1::text::uuid";
+    server.test.run(others, &[&unused.0.to_string()]).await?;
+    let own = server.world.a.member.clone();
+    let (principal, _) = server.asks(&own, "Cleo").await?;
+    server.yes(&principal, server.question().await?.id).await?;
+    server.db.empty_given_up().await?;
+    let policy = zettel_api::PasswordSignIn::Everyone;
+    let enable = zettel_api::UserChange::Enable;
+    server
+        .db
+        .change_user(&server.root, unused, enable, policy)
+        .await?;
+    server.test.run(owner, &[&own.id.0.to_string()]).await?;
+    server.db.empty_given_up().await?;
+    let places = "SELECT 'x' FROM memberships WHERE user_id = $1::text::uuid";
+    let places = server.test.texts(places, &[&unused.0.to_string()]).await?;
+    assert_eq!(places.len(), 2);
+    let left = "SELECT 'x' FROM sso_given_up";
+    assert!(server.test.texts(left, &[]).await?.is_empty());
+    server.test.close().await
+}

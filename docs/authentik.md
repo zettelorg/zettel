@@ -285,10 +285,15 @@ authentik can keep a list of its people and groups in Zettel, and send every cha
   you start one.
 
 **Before you turn it on,** have everybody connect the account that they have here (section 3), above all where `ZETTEL_PASSWORD_SIGN_IN` is `admins`. authentik sends everybody who may open
-the application, and Zettel knows an account by its connection alone. Whoever is not connected and has another email address in authentik than in Zettel gets a second, empty account. As
-long as nobody has used that one, its owner can still connect the first: Zettel moves the connection, disables the empty one and says so in the audit log. What rules gave is in the first one a
-moment later. What somebody has shared by hand with the empty one has to be shared once more. After somebody has signed in to the second account it stays theirs, and an admin has to
-disable it by hand and make a reset link for the first one.
+the application, and Zettel knows an account by its connection alone. Whoever is not connected and has another email address in authentik than in Zettel gets a second, empty account.
+
+- **As long as nobody has signed in to that one,** its owner connects the first as in section 3. Zettel moves the connection, disables the empty one and says so in the audit log. What rules gave is
+  in the first one a moment later. What somebody has shared by hand with the empty one has to be shared once more.
+- **After they have continued with authentik once, they are in the second one,** and cannot connect the first. Three steps put that right, also where only admins sign in with a password:
+  1. Make a reset link for the **second** account (Server admin → Users), and have them use it. That disconnects it, and authentik's list makes no other.
+  2. They open `https://notes.example.org/login?password`, and enter the address and the password of the **first** account. Zettel leads them to connect it. Where everybody may sign in with a
+     password they connect it under **Security** in the menu of the account. If they have forgotten that password, it takes a reset link for the first one as well.
+  3. Disable the second account.
 
 **Turn it on:**
 
@@ -307,18 +312,19 @@ nobody. If the page says that the list fits nobody, the two names differ, and no
 | somebody is in a group, or no longer                                             | looks at the rules for them, as after a sign-in. It never makes a server admin, and never takes that away: that is for sign-ins, and for asking again                                                                                                                              |
 | their name or address is another one                                             | follows the name, unless they have chosen their own. The address of their account in Zettel stays                                                                                                                                                                                  |
 
-**Some things wait for you.** The page then says who waits, and why. They keep everything until you say there whether they have gone or it is a mistake. What you see listed is what happens then,
-at most 200 people at a time. The answer is for all of them: if the page is wrong about some, put those right in authentik first, and it lists them no more as soon as authentik has sent them.
-There are three reasons:
+**A large sweep waits for you.** If the list takes something from many people within an hour, the first of them lose it, and the page says who the others are. They keep what they have until
+you say there whether they have gone or it is a mistake. That is what a wrong filter in authentik looks like. Three people may be suspended in an hour, or a quarter of those who use an account by the
+list if that is more, and as many may lose something because they have left a group. The two are counted apart, and a group that no rule names does not count. What you see listed is what
+happens then, at most 200 people at a time. The answer is for all of them: if the page is wrong about some, put those right in authentik first.
 
-- **The list takes something from many people at once.** That is what a wrong filter in authentik looks like. Within an hour three people may be suspended, or a quarter of those who use an
-  account by the list if that is more, and as many may lose something because they have left a group. The two are counted apart, and a group that no rule names does not count.
-- **Somebody was not sent while all others were.** When authentik deletes somebody, it says so once. If Zettel is stopped at that moment, or a backup is put back afterwards, nobody
-  says it again. Zettel can only see that somebody is missing after a full synchronisation: that is at most four hours later, or whenever you start one, and about ten minutes after it is through. Nobody is
-  suspended because of that alone, because a request can get lost. **So look at the page after such a thing.**
-- **A group on the list does not have somebody who has something because of it,** and authentik has never said that they left it: they may have left before the list began.
+**What Zettel cannot know:**
 
-If a full synchronisation did not arrive as a whole, Zettel draws no conclusions from it, and the page says when the last one came through.
+- **Whether somebody whom authentik sends no more has gone.** When authentik deletes somebody, it says so once. If Zettel is stopped at that moment, or a backup is put back afterwards,
+  nobody says it again. The page lists everybody with an account whom authentik last sent more than a day before it last sent somebody, and since when. Nothing happens to them by itself. They
+  may have gone, or authentik sends only what changes: that is so with some mappings of your own. Whoever has gone, disable under **Users**.
+- **Whether somebody has left a group before the list began,** or while they were off it. They keep what it gave until they sign in, until Zettel asks about them, or until you take it away.
+- **Why authentik takes somebody out of a group.** If it does not know a person here any more, because a deletion got lost, it takes them out of their groups with its next synchronisation. That
+  counts as if they had left.
 
 **When two of them say different things:**
 
@@ -330,8 +336,8 @@ If a full synchronisation did not arrive as a whole, Zettel draws no conclusions
 - **For the groups, whatever authentik said last counts,** by the list, at a sign-in or in an answer. A group that authentik does not send at all takes nothing from anybody.
 
 **The secret** can make accounts, suspend them and say who is in which group, and so let people into the workspaces that your rules name. It opens nothing else: no page, no route of
-the API, and it reads nothing but the list itself. It is for this authentik alone: with another `ZETTEL_OIDC_ISSUER` the secret and the list end at the next start, and with
-`sso-move-issuer` both go on. **New secret** replaces it, and the old one can go on working until authentik has used the new one. **Turn off** ends it, and deletes
+the API, and it reads nothing but the list itself. It is for this authentik alone: with another `ZETTEL_OIDC_ISSUER` the secret opens nothing, and with
+`sso-move-issuer` it goes on, and so does the list. **New secret** replaces it, and the old one can go on working until authentik has used the new one. **Turn off** ends it, and deletes
 the list. The accounts stay.
 
 **What it does not do:** Zettel shows no pictures of people, so it takes none. It says nothing back to authentik, and authentik deletes no account in Zettel.
@@ -362,13 +368,13 @@ leaving the group: within minutes if Zettel asks again (section 6), and otherwis
 - **You are locked out:** open `https://notes.example.org/login?password` as a server admin, or run
   `zettel reset-link <email>` on the server, with a container `docker exec <container> zettel reset-link <email>`.
 - **authentik's address or the slug changed:** stop Zettel, set `ZETTEL_OIDC_ISSUER` to the new address, run
-  `zettel sso-move-issuer <old issuer> <new issuer>`, and start it again. Write both exactly as they are in the settings, with the
+  `zettel sso-move-issuer <old issuer> <new issuer>`, and start it again, in this order. [configuration.md](configuration.md#zettel-sso-move-issuer) has the commands, for Kubernetes too. Write both exactly as they are in the settings, with the
   final `/`. Without this, nobody is recognised any more.
 - **Nobody can be asked about** (_Changes at authentik_ lists everybody, also those who have signed in since): the scope `offline_access` or the grant type
   _Refresh Token_ is missing at authentik's provider. After that everybody has to sign in once more.
 - **`ZETTEL_SECRET_KEY` is another one:** Zettel cannot open what it asks authentik with, and everybody has to sign in once more.
 - **authentik says that its SCIM synchronisation fails:** 401 means that the secret is another one, or was replaced. 503 means that Zettel or its
-  database was too slow. authentik skips over the person then, and sends them again with the next full synchronisation. A deletion that did not arrive it does not send again: look at the page.
+  database was too slow. authentik skips over the person then, and sends them again with the next full synchronisation. A deletion that did not arrive it does not send again: look at the page after a day.
 - **Signing in fails:** **Server admin → Single sign-on** and Zettel's log say why. `invalid_client` in the log means that the client ID
   or the secret is wrong. Copy both again from the provider's page, as in step 5 of section 1.
 - **Signing out of authentik does not sign you out of Zettel:** the _Logout URI_ is missing, or authentik cannot reach it or does not trust

@@ -134,8 +134,8 @@ If Zettel asks your sign-in provider about people again (`offline_access`), it c
 about nobody before they sign in there again. After a disk was put back, or the database to a point in time, it goes on asking, and takes no refusal for a sign that somebody is gone before
 the provider has said something about them once. Look at the list under **Server admin → Single sign-on**, and disable by hand who is gone. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says why. If your provider also sends its
 people by itself, start a full synchronisation there: the list in the backup is as old as the backup. That puts right whoever it still has, active or not. **It never says anything about those
-whom it has deleted since the backup:** about ten minutes after the synchronisation the page above shows them under _People from_ your provider, as people who were not sent. Say there that they have
-gone. Until then their accounts are open. An account that the list had made after the backup is made again.
+whom it has deleted since the backup,** and their accounts are open. Compare with the provider, and disable them under **Server admin → Users**. A day later the page above also lists them under
+_People from_ your provider, as people whom it has not sent for long. An account that the list had made after the backup is made again.
 
 ### The way back
 

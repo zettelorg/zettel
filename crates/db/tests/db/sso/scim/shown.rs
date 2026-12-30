@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ScimDecision, ScimGone, ScimHeldAccount};
+use zettel_api::{ScimDecision, ScimHeldAccount};
 use zettel_db::sso::ScimMembers;
 use zettel_test_support::fixtures::ISSUER;
 
@@ -56,8 +56,8 @@ async fn what_is_held_goes_as_it_was_shown() -> Result<()> {
             let person = &people[usize::try_from(chance.below(9))?];
             let group = &groups[usize::try_from(chance.below(3))?];
             match chance.below(12) {
-                0..=2 => drop(server.change(person, &is_active(false)).await),
-                3 => drop(server.change(person, &is_active(true)).await),
+                0..=2 => drop(server.change(person, &is_active(false)).await?),
+                3 => drop(server.change(person, &is_active(true)).await?),
                 4 => drop(server.members(group, ScimMembers::Are(Vec::new())).await?),
                 5..=6 => {
                     let gone = ScimMembers::Remove(vec![person.id]);
@@ -98,10 +98,6 @@ async fn what_is_held_goes_as_it_was_shown() -> Result<()> {
                         for group in &person.groups {
                             assert!(before.remove(&format!("{name} {group}")));
                         }
-                        assert_eq!(
-                            person.gone != ScimGone::No,
-                            person.account != ScimHeldAccount::Stays
-                        );
                         let goes: &[&str] = match person.account {
                             ScimHeldAccount::Stays => &[],
                             ScimHeldAccount::IsSuspended => &["account", "session"],

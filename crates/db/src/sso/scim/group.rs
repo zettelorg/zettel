@@ -145,14 +145,6 @@ impl Db {
             ScimWanted::External(id) => (None, Some(id.as_str()), None),
             ScimWanted::Named(name) => (None, None, Some(name.as_str())),
         };
-        if let Some(id) = id {
-            // Whoever reads one compares its members with their own.
-            sqlx::query("UPDATE scim_groups SET checked_at = now() WHERE issuer = $1 AND id = $2")
-                .bind(&caller.issuer)
-                .bind(id)
-                .execute(&self.pool)
-                .await?;
-        }
         let mut conn = self.pool.acquire().await?;
         let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", listed!()))
             .bind(&caller.issuer)
@@ -243,7 +235,7 @@ async fn alter(
         }
     }
     let called: String = sqlx::query_scalar(
-        "UPDATE scim_groups SET name = coalesce($2, name), external_id = coalesce($3, external_id), checked_at = now()
+        "UPDATE scim_groups SET name = coalesce($2, name), external_id = coalesce($3, external_id)
           WHERE id = $1 RETURNING name",
     )
     .bind(id)

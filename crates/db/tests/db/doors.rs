@@ -149,7 +149,6 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "sso/rules/give_back.rs: Disconnecting",
         // A program of the provider, with a secret of its own.
         "sso/scim/access.rs: Machine",
-        "sso/scim/round.rs: Machine",
         "sso/settle.rs: Machine",
         "sso/sign_in.rs: SigningIn",
         "write/apart.rs: Machine",
@@ -265,12 +264,9 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // When the secret of the provider was used, to the minute. Its first use ends the one before, and the second finds
         // that done.
         "sso/scim/access.rs: admit_scim",
-        // The server has looked at the rules for somebody. Each names what it has looked at.
         // An account that was given up is in no workspace any more, so nothing is left to be written down about it.
         "sso/given_up.rs: empty_given_up",
-        // The sign-in provider reads what it has written: when it has begun to, and when it last looked at a group.
-        "sso/scim/group.rs: scim_groups",
-        "sso/scim/round.rs: begin_scim_round",
+        // The server has looked at the rules for somebody. Each names what it has looked at.
         "sso/scim/due.rs: is_due_later",
         "sso/scim/due.rs: was_followed",
         // Takes a row away. The second one finds none.

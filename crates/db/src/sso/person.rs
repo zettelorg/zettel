@@ -113,7 +113,7 @@ impl ProviderPerson<'_> {
     pub(super) async fn find(&self, conn: &mut PgConnection) -> Result<Known, DbError> {
         let known = self.look(&mut *conn).await?;
         if let Known::Back(user) = known {
-            let_in_again(conn, user).await?;
+            let_in_again(conn, user, self.issuer).await?;
             return Ok(Known::As(user));
         }
         Ok(known)
@@ -130,7 +130,7 @@ impl ProviderPerson<'_> {
         }
         Ok(if is_enabled {
             Known::As(user)
-        } else if can_be_back(conn, user, self.said_at).await? {
+        } else if can_be_back(conn, user, self.issuer, self.said_at).await? {
             Known::Back(user)
         } else {
             Known::Disabled
@@ -181,6 +181,21 @@ impl ProviderPerson<'_> {
             .execute(conn)
             .await?;
         Ok(true)
+    }
+
+    /// Whether nobody has ever said which groups they are in.
+    pub(super) async fn has_no_known_groups(
+        &self,
+        conn: &mut PgConnection,
+    ) -> Result<bool, DbError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM identities
+                             WHERE issuer = $1 AND subject = $2 AND provider_groups IS NULL)",
+        )
+        .bind(self.issuer)
+        .bind(self.subject)
+        .fetch_one(conn)
+        .await?)
     }
 
     /// Whether an account that was connected to them has been disconnected, and none was connected since.

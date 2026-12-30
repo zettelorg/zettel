@@ -2,10 +2,12 @@
 //! for accounts is in `crates/db/tests/db/sso/scim`.
 
 mod admin;
+mod days;
 mod door;
 mod protocol;
 mod random;
 pub(super) mod synced;
+mod twice;
 
 use anyhow::{Context as _, Result};
 use axum::http::{HeaderName, Method, header};
@@ -64,7 +66,11 @@ async fn make_secret(rig: &Rig, root: &mut Browser, before: &str) -> Result<Stri
 
 impl Listed {
     async fn new() -> Result<Self> {
-        let rig = Rig::with(setup).await?;
+        Self::with(setup).await
+    }
+
+    async fn with(change: impl FnOnce(&mut Config)) -> Result<Self> {
+        let rig = Rig::with(change).await?;
         workspaces(&rig).await?;
         let mut root = Browser::of(&rig.root);
         let secret = make_secret(&rig, &mut root, "ends_now").await?;

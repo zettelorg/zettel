@@ -79,7 +79,7 @@ function testKey() {
   return { privateKey, publicKey: createPublicKey(privateKey), kid: "key-of-the-browser-tests" };
 }
 
-/** A provider's own state, with a signing key made for this run. */
+/** A provider's own state, with the signing key that is the same in every run: see `testKey`. */
 export function newState(): State {
   const { publicKey, privateKey, kid } = testKey();
   return {

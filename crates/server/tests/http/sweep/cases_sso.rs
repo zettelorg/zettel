@@ -163,7 +163,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |_| json!({ "before": "ends_now" }),
             caller: Caller::InstanceAdmin,
-            success: StatusCode::CREATED,
+            success: StatusCode::NOT_FOUND,
         },
         Case {
             op: "DELETE /api/admin/sso/scim",

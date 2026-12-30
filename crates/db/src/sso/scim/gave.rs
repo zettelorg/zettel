@@ -7,7 +7,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::hold::{has_by, may_leave};
+use super::hold::{has_by, is_used, may_leave};
 use crate::DbError;
 
 async fn lock_accounts(
@@ -81,8 +81,7 @@ pub(super) async fn join_group(
     lock_accounts(&mut *conn, issuer, people).await?;
     begin_to_know(&mut *conn, issuer, people).await?;
     sqlx::query(
-        "UPDATE scim_people SET held_groups = array_remove(held_groups, $2), vouched_groups = array_remove(vouched_groups, $2)
-          WHERE id = ANY($1) AND ($2 = ANY(held_groups) OR $2 = ANY(vouched_groups))",
+        "UPDATE scim_people SET held_groups = array_remove(held_groups, $2) WHERE id = ANY($1) AND $2 = ANY(held_groups)",
     )
     .bind(people)
     .bind(name)
@@ -106,7 +105,7 @@ pub(super) async fn join_group(
     ask_soon(conn, issuer, &new).await
 }
 
-/// These people have left the group `name`. If that takes something from too many at once, the others are held: they keep
+/// These people have left the group `name`. If that takes something that somebody uses from too many at once, the others are held: they keep
 /// what it gave, and it gives them nothing new.
 pub(super) async fn leave_group(
     conn: &mut PgConnection,
@@ -119,17 +118,11 @@ pub(super) async fn leave_group(
     }
     lock_accounts(&mut *conn, issuer, people).await?;
     begin_to_know(&mut *conn, issuer, people).await?;
-    sqlx::query(
-        "UPDATE scim_people SET vouched_groups = array_remove(vouched_groups, $2)
-          WHERE id = ANY($1) AND $2 = ANY(vouched_groups)",
-    )
-    .bind(people)
-    .bind(name)
-    .execute(&mut *conn)
-    .await?;
     let losing: Vec<Uuid> = sqlx::query_scalar(concat!(
         "SELECT p.id FROM scim_people p JOIN identities i ON i.issuer = p.issuer AND i.subject = p.subject
           WHERE p.issuer = $1 AND p.id = ANY($2) AND $3 = ANY(i.provider_groups) AND ",
+        is_used!(),
+        " AND ",
         has_by!("$3"),
         " ORDER BY p.id"
     ))
@@ -256,35 +249,5 @@ pub(super) async fn go_out_of_sight(
     .bind(people)
     .execute(conn)
     .await?;
-    Ok(())
-}
-
-/// A complete synchronisation is through. Whoever is on the list and of whom nobody has ever named the groups is known from
-/// now on, so that it shows in which groups the list does not have them. They have what the groups on it give, because the
-/// provider finds nothing there that it would have to say once more.
-pub(super) async fn know_all(conn: &mut PgConnection, issuer: &str) -> Result<(), DbError> {
-    let people: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT p.id FROM scim_people p JOIN identities i ON i.issuer = p.issuer AND i.subject = p.subject
-          WHERE p.issuer = $1 AND p.is_active AND i.provider_groups IS NULL",
-    )
-    .bind(issuer)
-    .fetch_all(&mut *conn)
-    .await?;
-    if people.is_empty() {
-        return Ok(());
-    }
-    lock_accounts(&mut *conn, issuer, &people).await?;
-    begin_to_know(&mut *conn, issuer, &people).await?;
-    let groups: Vec<(String, Vec<Uuid>)> = sqlx::query_as(
-        "SELECT g.name, array_agg(DISTINCT m.person_id) FROM scim_members m JOIN scim_groups g ON g.id = m.group_id
-          WHERE g.issuer = $1 AND m.person_id = ANY($2) GROUP BY g.name ORDER BY g.name",
-    )
-    .bind(issuer)
-    .bind(&people)
-    .fetch_all(&mut *conn)
-    .await?;
-    for (name, members) in groups {
-        join_group(&mut *conn, issuer, &name, &members).await?;
-    }
     Ok(())
 }

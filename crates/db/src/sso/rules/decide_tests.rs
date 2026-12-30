@@ -267,7 +267,6 @@ fn a_name_that_only_looks_the_same_is_another_group() {
     assert_eq!(step("stranger", &rule, &[one]), format!("join {rule}"));
 }
 
-/// No rule gives that role, so a person did.
 /// Somebody is back on the provider's list, and it has not said yet which groups they are in. What those of before gave stays
 /// as it was, and they give nothing that is new. Those that were named since count as ever.
 #[test]
@@ -304,6 +303,7 @@ fn a_group_that_is_only_known_from_before_keeps_and_gives_nothing() {
     }
 }
 
+/// No rule gives that role, so a person did.
 #[test]
 fn no_rule_touches_an_owner() {
     let stands = "owner family:admin:follow";

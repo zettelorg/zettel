@@ -7,8 +7,8 @@
 //! something, and an account that somebody has used. How many there may be depends on the accounts that somebody has used,
 //! or whoever has the secret could make themselves room with accounts that they invent.
 //!
-//! What waits is not only what is held. Something can also be said by silence: see `round.rs`. All of it is worked out here
-//! when somebody looks, so what no longer holds is not there any more, and nobody is held without being shown.
+//! What waits is worked out when somebody looks, so what no longer holds is not there any more, and nobody is held without
+//! being shown.
 //!
 //! The admin says yes to what was shown. The decision carries that out, reads from the tables what has changed, and is
 //! taken back as a whole if the two differ.
@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, ScimDecision, ScimGone, ScimHeld, ScimHeldAccount, UserId};
+use zettel_api::{ApiErrorCode, ScimDecision, ScimHeld, ScimHeldAccount, UserId};
 
 use super::gave::drop_group;
 use crate::codec::decode;
@@ -146,25 +146,16 @@ struct HeldRow {
     display_name: String,
     /// The list says that they are not active.
     is_said: bool,
-    /// It says nothing about them any more.
-    is_missing: bool,
     is_held: bool,
     is_admin: bool,
     sessions: i64,
     /// Groups that they have left.
     left_groups: Vec<String>,
-    /// Groups in which the list does not have them, although nobody has said that they have left.
-    unsaid_groups: Vec<String>,
 }
 
 impl HeldRow {
     fn groups(&self) -> BTreeSet<String> {
-        let all = self.left_groups.iter().chain(&self.unsaid_groups);
-        all.cloned().collect()
-    }
-
-    fn is_gone(&self) -> bool {
-        self.is_said || self.is_missing
+        self.left_groups.iter().cloned().collect()
     }
 }
 
@@ -180,13 +171,11 @@ macro_rules! has_by {
         )
     };
 }
-pub(super) use has_by;
+pub(super) use {has_by, is_used};
 
 const HELD: &str = concat!(
-    "WITH whole AS (SELECT settled_round_at AS began FROM scim_access WHERE issuer = $1)
-     SELECT * FROM (
+    "SELECT * FROM (
        SELECT p.id, i.user_id, u.display_name, p.is_held, NOT p.is_active AND NOT p.is_overruled AS is_said,
-              p.is_active AND coalesce(p.sent_at < w.began, FALSE) AND coalesce(p.sent_at > p.vouched_at, TRUE) AS is_missing,
               u.instance_role = 'admin' AS is_admin,
               (SELECT count(*) FROM sso_sessions o JOIN sessions s ON s.id = o.session_id
                 WHERE s.user_id = u.id AND o.issuer = p.issuer) AS sessions,
@@ -194,23 +183,12 @@ const HELD: &str = concat!(
                    THEN ARRAY(SELECT held FROM unnest(p.held_groups) AS held
                                WHERE held = ANY(i.provider_groups) AND ",
     has_by!("held"),
-    " ORDER BY held) ELSE '{}' END AS left_groups,
-              CASE WHEN p.is_active AND p.sent_at >= w.began AND coalesce(i.groups_named_at, '-infinity') < w.began
-                   THEN ARRAY(SELECT DISTINCT named FROM unnest(i.provider_groups) AS named
-                                JOIN scim_groups g ON g.issuer = p.issuer AND g.name = named
-                               WHERE named <> ALL(p.vouched_groups) AND named <> ALL(p.held_groups)
-                                 AND NOT EXISTS (SELECT 1 FROM scim_groups t JOIN scim_members m ON m.group_id = t.id
-                                                  WHERE t.issuer = p.issuer AND t.name = named AND t.checked_at >= w.began
-                                                    AND m.person_id = p.id)
-                                 AND ",
-    has_by!("named"),
-    " ORDER BY named) ELSE '{}' END AS unsaid_groups
+    " ORDER BY held) ELSE '{}' END AS left_groups
          FROM scim_people p
          JOIN identities i ON i.issuer = p.issuer AND i.subject = p.subject
          JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
-         CROSS JOIN whole w
         WHERE p.issuer = $1) h
-      WHERE is_said OR is_missing OR left_groups <> '{}' OR unsaid_groups <> '{}'
+      WHERE is_said OR left_groups <> '{}'
       ORDER BY lower(display_name), user_id"
 );
 
@@ -233,7 +211,7 @@ fn seen(fates: &[Fate]) -> String {
 fn fates(rows: &[HeldRow], mut admins: i64) -> Vec<Fate> {
     let fate = |row: &HeldRow| {
         let is_last = row.is_admin && admins == 1;
-        let account = match (row.is_gone(), is_last) {
+        let account = match (row.is_said, is_last) {
             (true, true) if row.sessions > 0 => ScimHeldAccount::LosesSessions,
             (true, true) | (false, _) => ScimHeldAccount::Stays,
             (true, false) => ScimHeldAccount::IsSuspended,
@@ -273,14 +251,8 @@ impl Sweep {
             let held = ScimHeld {
                 user_id: UserId(*user),
                 display_name: decode(row.display_name.clone())?,
-                gone: match (row.is_said, row.is_missing) {
-                    (true, _) => ScimGone::Said,
-                    (false, true) => ScimGone::NotSent,
-                    (false, false) => ScimGone::No,
-                },
                 account: *account,
                 groups: row.left_groups.clone(),
-                unsaid_groups: row.unsaid_groups.clone(),
             };
             shown.insert(*user, held);
         }
@@ -310,14 +282,7 @@ impl Sweep {
             }
         }
         self.take_groups(tx.conn(), issuer).await?;
-        // As if the provider had deleted them, which it may have and nobody heard it.
-        sqlx::query(
-            "UPDATE scim_people SET is_active = FALSE, is_listed = FALSE WHERE id = ANY($1)",
-        )
-        .bind(self.of(|row| row.is_missing))
-        .execute(tx.conn())
-        .await?;
-        let gone = self.rows.iter().filter(|row| row.is_gone());
+        let gone = self.rows.iter().filter(|row| row.is_said);
         for row in gone.filter(|row| enabled.contains(&row.user_id)) {
             suspend(tx, UserId(row.user_id), issuer).await?;
         }
@@ -356,24 +321,13 @@ impl Sweep {
         .await?)
     }
 
-    /// Everybody keeps what they have, until the provider says something new about them.
+    /// Everybody keeps what they have, until the provider says something new about them. Groups that they have left are only
+    /// known from before already.
     async fn keep(&self, conn: &mut PgConnection) -> Result<(), DbError> {
-        for row in &self.rows {
-            let groups: Vec<String> = row.groups().into_iter().collect();
-            sqlx::query(
-                "UPDATE scim_people
-                    SET is_overruled = is_overruled OR $2,
-                        vouched_at = CASE WHEN $3 THEN now() ELSE vouched_at END,
-                        vouched_groups = ARRAY(SELECT DISTINCT unnest(vouched_groups || $4) ORDER BY 1)
-                  WHERE id = $1",
-            )
-            .bind(row.id)
-            .bind(row.is_said)
-            .bind(row.is_missing)
-            .bind(groups)
-            .execute(&mut *conn)
+        sqlx::query("UPDATE scim_people SET is_overruled = TRUE WHERE id = ANY($1)")
+            .bind(self.of(|row| row.is_said))
+            .execute(conn)
             .await?;
-        }
         Ok(())
     }
 }

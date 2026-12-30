@@ -1,0 +1,55 @@
+# Keeps people connected to a sign-in provider whose address has changed: `zettel sso-move-issuer`, as a Job. Zettel has to
+# be stopped, and is started with the new address only after this. A server that starts first takes the new address for
+# another provider, and signs everybody out who came from the old one.
+#
+# docs/configuration.md has the commands that fill in OLD_ISSUER, NEW_ISSUER, PUBLIC_URL and ZETTEL_IMAGE. The Secrets are
+# those of values-authentik.yaml.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: zettel-move-issuer
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: move
+          image: ZETTEL_IMAGE
+          args: [sso-move-issuer, OLD_ISSUER, NEW_ISSUER]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: zettel-db-app
+                  key: uri
+            - name: ZETTEL_PUBLIC_URL
+              value: PUBLIC_URL
+            - name: ZETTEL_OIDC_ISSUER
+              value: NEW_ISSUER
+            - name: ZETTEL_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: zettel-oidc
+                  key: client-id
+            - name: ZETTEL_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: zettel-oidc
+                  key: client-secret
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

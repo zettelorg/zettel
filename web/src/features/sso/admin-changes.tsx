@@ -154,24 +154,41 @@ interface LeavingProps {
 }
 
 /** Whoever is on the provider's own list is out at once, whether this server can ask about them or not. */
-function OnTheList({ provider }: { provider: ProviderName }) {
-  const access = useScim().data?.access ?? null;
-  if (access === null || access.known === 0) return null;
+function OnTheList({ provider, unlisted }: { provider: ProviderName; unlisted: number }) {
   return (
     <p className="text-base text-pretty">
       Whoever is on the list that {provider} sends has their account suspended as soon as it says
       that they are not active, with every session, their password and their API tokens.
-      {access.unlisted > 0 && " “People from " + provider + "” says how many are not on it."}
+      {unlisted > 0 && " “People from " + provider + "” says how many are not on it."}
     </p>
+  );
+}
+
+/** What deactivating does not do, for whoever it is about: everybody, or only those whom no list has. */
+function MoreToDo({
+  password,
+  provider,
+  listed,
+}: Omit<LeavingProps, "changes"> & { listed: boolean }) {
+  const title = listed
+    ? `For whoever is not on the list, deactivating them in ${provider} is not enough`
+    : `Deactivating them in ${provider} is not enough`;
+  return (
+    <Callout tone="warn" title={title}>
+      Deactivating someone in {provider} ends the sessions they began there, within seconds.{" "}
+      {stillRunning[password]} Disable their account here too: that ends all of it.
+    </Callout>
   );
 }
 
 /** Whether deactivating somebody at the provider is enough, or an admin has to do more here. */
 export function Leaving({ password, provider, changes }: LeavingProps) {
+  const access = useScim().data?.access ?? null;
+  const listed = access !== null && access.known > 0;
   return (
     <Section title="When somebody leaves">
       <div className="grid max-w-[64ch] gap-3">
-        <OnTheList provider={provider} />
+        {listed && <OnTheList provider={provider} unlisted={access.unlisted} />}
         {changes.count === "within_minutes" ? (
           <>
             <NotEnough changes={changes} provider={provider} />
@@ -191,10 +208,9 @@ export function Leaving({ password, provider, changes }: LeavingProps) {
             </p>
           </>
         ) : (
-          <Callout tone="warn" title={`Deactivating them in ${provider} is not enough`}>
-            Deactivating someone in {provider} ends the sessions they began there, within seconds.{" "}
-            {stillRunning[password]} Disable their account here too: that ends all of it.
-          </Callout>
+          (!listed || access.unlisted > 0) && (
+            <MoreToDo password={password} provider={provider} listed={listed} />
+          )
         )}
         <p className="text-sm">
           <Link to="/admin/users" className={textLink}>

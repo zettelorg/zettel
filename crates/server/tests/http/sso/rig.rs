@@ -226,6 +226,10 @@ impl Browser {
         self.send(app, Method::DELETE, uri, None).await
     }
 
+    pub(super) async fn patch(&mut self, app: &App, uri: &str, body: Value) -> Result<Answer> {
+        self.send(app, Method::PATCH, uri, Some(body)).await
+    }
+
     pub(super) async fn post(&mut self, app: &App, uri: &str, body: Value) -> Result<Answer> {
         self.send(app, Method::POST, uri, Some(body)).await
     }

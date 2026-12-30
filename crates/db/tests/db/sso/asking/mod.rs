@@ -163,19 +163,6 @@ impl Watched {
         Ok(self.server.test.texts(sql, &[name]).await?.is_empty())
     }
 
-    /// Whoever the provider refuses, while it takes the token of somebody who had signed in before them.
-    async fn can_be_known_to_be_gone(&self) -> Result<BTreeSet<String>> {
-        let sql = "SELECT u.display_name FROM sso_refresh_tokens t
-                     JOIN identities i USING (issuer, subject) JOIN users u ON u.id = i.user_id
-                    WHERE t.refused_at IS NOT NULL AND t.doubted_at IS NULL
-                      AND EXISTS (SELECT 1 FROM sso_refresh_tokens w
-                                   WHERE w.refused_at IS NULL AND w.signed_in_at < t.began_at
-                                     AND (t.last_refused_at - t.given_at <= interval '1 hour'
-                                          OR w.accepted_age >= t.last_refused_at - t.given_at))";
-        let names = self.server.test.texts(sql, &[]).await?;
-        Ok(names.into_iter().flatten().collect())
-    }
-
     /// Whoever can be asked about.
     async fn with_token(&self) -> Result<Vec<String>> {
         let sql = "SELECT u.display_name FROM sso_refresh_tokens t

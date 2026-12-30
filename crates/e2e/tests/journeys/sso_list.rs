@@ -122,7 +122,7 @@ async fn a_list_that_was_torn_off_is_whole_with_the_next_one() -> Result<()> {
             Ok(stage.db.texts(written, &[]).await? != before)
         });
         tokio::select! {
-            _ = &mut sending => {}
+            sent = &mut sending => anyhow::bail!("round {round}: the list was not torn off: {sent:?}"),
             is_there = cut => {
                 is_there?;
                 stage.server.kill().await?;
