@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, randomBytes, sign } from "node:crypto";
 
 /** What the provider of `provider.ts` knows and keeps. */
 
@@ -64,10 +64,24 @@ export interface State {
   groups: Map<Who, readonly string[]>;
 }
 
+/** The bytes before an Ed25519 seed in a private key (RFC 8410). */
+const BEFORE_THE_SEED = Buffer.from("302e020100300506032b657004220420", "hex");
+
+/**
+ * The key that the provider signs with: the same in every run, and no secret. After a failure the
+ * tests go on in a new process, with a new provider. The server has read the keys a moment ago by
+ * then, and does not read them again so soon, so another key would fail the tests after it as well.
+ */
+function testKey() {
+  const seed = createHash("sha256").update("the key of the provider in the browser tests").digest();
+  const der = Buffer.concat([BEFORE_THE_SEED, seed]);
+  const privateKey = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+  return { privateKey, publicKey: createPublicKey(privateKey), kid: "key-of-the-browser-tests" };
+}
+
 /** A provider's own state, with a signing key made for this run. */
 export function newState(): State {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  const kid = random();
+  const { publicKey, privateKey, kid } = testKey();
   return {
     token: (type, claims) => {
       const content = `${encode({ alg: "EdDSA", typ: type, kid })}.${encode(claims)}`;
