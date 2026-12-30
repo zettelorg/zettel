@@ -108,6 +108,20 @@ BEGIN
     RETURN workspace;
 END $$;
 
+-- A few public links, of which some have ended. A page may get several, and one in the trash may get one.
+CREATE FUNCTION some_links(workspace UUID) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    pages CONSTANT UUID[] := (SELECT array_agg(p.id ORDER BY p.id) FROM pages p WHERE p.workspace_id = workspace);
+    keeper CONSTANT UUID := (SELECT m.user_id FROM memberships m WHERE m.workspace_id = workspace AND m.role = 'owner' LIMIT 1);
+BEGIN
+    FOR i IN 1..below(6) LOOP
+        INSERT INTO public_links (workspace_id, id, page_id, secret_sha256, shows, kept_by, ends_at)
+        VALUES (workspace, uuidv7(), pages[1 + below(cardinality(pages))], sha256(gen_random_uuid()::text::bytea),
+                CASE WHEN below(4) = 0 THEN 'page' ELSE 'page_and_below' END, keeper,
+                CASE below(4) WHEN 0 THEN now() - interval '1 hour' WHEN 1 THEN now() + interval '1 day' END);
+    END LOOP;
+END $$;
+
 -- Some leave the workspace, and some get another role. What they were granted stays.
 CREATE FUNCTION some_leave(workspace UUID) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE

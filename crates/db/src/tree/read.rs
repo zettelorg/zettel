@@ -36,23 +36,44 @@ const SHORT_PART: u16 = 100;
 /// - The level comes from [`readable_level`], for the same reason.
 ///
 /// Whether a public link shows a page is asked of each one by the rule that is there for a single page
-/// (`shows_page_cte!`), and not at all in a workspace without such links, which is most of them.
+/// (`is_public!`). `many` with nothing but the last argument is for thousands of pages: it finds all that are public
+/// once (`public_pages_cte!`), and looks each page up among them. The tree of 5,000 pages with one public link took
+/// 150 ms the first way, and takes 7 ms this way.
 ///
 /// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
 macro_rules! nodes {
+    (many $which:literal) => {
+        nodes!(
+            public(
+                concat!(", ", $crate::public::public_pages_cte!()),
+                "p.id IN (SELECT id FROM public_pages)"
+            ),
+            "",
+            "",
+            $which
+        )
+    };
     ($columns:expr, $joins:expr, $which:literal) => {
-        nodes!($columns, $joins, chosen (
+        nodes!(public("", $crate::public::is_public!("p.id")), $columns, $joins, $which)
+    };
+    ($columns:expr, $joins:expr, chosen $chosen:tt) => {
+        nodes!(public("", $crate::public::is_public!("p.id")), $columns, $joins, chosen $chosen)
+    };
+    (public $public:tt, $columns:expr, $joins:expr, $which:literal) => {
+        nodes!(public $public, $columns, $joins, chosen (
             "SELECT * FROM pages
               WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
             $which
         ))
     };
-    ($columns:expr, $joins:expr, chosen ($($chosen:tt)+)) => {
+    (public ($found_once:expr, $is_public:expr), $columns:expr, $joins:expr, chosen ($($chosen:tt)+)) => {
         concat!(
             readable_cte!(),
             ", chosen AS MATERIALIZED (",
             $($chosen)+,
-            ")
+            ")",
+            $found_once,
+            "
              SELECT p.id, CASE WHEN top.id IN (SELECT id FROM readable) THEN p.space_id END AS space_id,
                     p.parent_id,
                     coalesce(above.access_list_id IN (SELECT id FROM readable), FALSE)
@@ -68,10 +89,9 @@ macro_rules! nodes {
                     ",
             readable_level!("p.access_list_id"),
             " AS level,
-                    CASE WHEN (SELECT EXISTS (SELECT 1 FROM public_links WHERE workspace_id = $1))
-                         THEN (WITH RECURSIVE ",
-            $crate::public::shows_page_cte!("p.id"),
-            " SELECT EXISTS (SELECT 1 FROM public)) ELSE FALSE END AS is_public",
+                    ",
+            $is_public,
+            " AS is_public",
             $columns,
             " FROM chosen p
               LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id ",
@@ -274,8 +294,7 @@ impl Db {
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
         let sql = nodes!(
-            "",
-            "",
+            many
             "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5)
                AND NOT EXISTS (
                      SELECT 1 FROM databases d
@@ -299,9 +318,7 @@ impl Db {
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
         let sql = nodes!(
-            "",
-            "",
-            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5) ORDER BY id LIMIT $6"
+            many "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5) ORDER BY id LIMIT $6"
         );
         self.part_of_pages(sql, scope, after).await
     }

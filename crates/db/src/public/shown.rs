@@ -130,3 +130,71 @@ macro_rules! shows_page_cte {
     };
 }
 pub(crate) use shows_page_cte;
+
+/// Whether a public link shows the page `$page`, as `shows_page_cte!` has it, as a value in a statement. In a workspace
+/// without such links, which is most of them, it asks about no page.
+macro_rules! is_public {
+    ($page:literal) => {
+        concat!(
+            "CASE WHEN (SELECT EXISTS (SELECT 1 FROM public_links WHERE workspace_id = $1))
+                  THEN (WITH RECURSIVE ",
+            $crate::public::shows_page_cte!($page),
+            " SELECT EXISTS (SELECT 1 FROM public)) ELSE FALSE END"
+        )
+    };
+}
+pub(crate) use is_public;
+
+/// `marked AS (…)`: the live pages that links show, as `(id, access_list_id, has_below)`, from the page of each link
+/// down to those that are restricted. For after a `WITH RECURSIVE`, in the workspace `$1`.
+///
+/// `$links` is what to select the links from: `(page_id, has_below)` by the name of `l`. Whether a link has come to its
+/// date is for whoever names it. A page can be there twice, with and without what is below it.
+///
+/// This is `shows_page_cte!` the other way round, for many pages at once. `tests/db/tree/worlds.rs` compares the two.
+///
+/// The restricted pages are looked up in a table that is made once: they are few, and to ask about each page by itself
+/// took a third of the time.
+macro_rules! marked_cte {
+    ($links:expr) => {
+        concat!(
+            "marked AS (
+               SELECT m.id, m.access_list_id, l.has_below FROM ",
+            $links,
+            " JOIN pages m ON m.workspace_id = $1 AND m.id = l.page_id AND m.trashed_at IS NULL
+               UNION
+               SELECT m.id, m.access_list_id, TRUE FROM marked
+                 JOIN pages m ON m.workspace_id = $1 AND m.parent_id = marked.id AND m.trashed_at IS NULL
+                WHERE marked.has_below
+                  AND (m.id IN (SELECT a.page_id FROM access_lists a
+                                 WHERE a.workspace_id = $1 AND a.page_id IS NOT NULL AND a.inherits_from IS NULL))
+                      IS NOT TRUE
+             )"
+        )
+    };
+}
+pub(crate) use marked_cte;
+
+/// `marked AS (…), public_pages AS (…)`: the ids of all live pages of the workspace `$1` that a public link shows, for
+/// the people of the workspace. For after a `WITH RECURSIVE`.
+///
+/// It costs as much as there are such pages, and next to nothing without links. So it is for a statement about
+/// thousands of pages, and `shows_page_cte!` for one about a few. Like that one it names pages that whoever asks may
+/// not open.
+///
+/// `GROUP BY` is for the planner. It cannot tell how much `marked` gives, and expects so much of it with many links
+/// that it would not make a table to look the pages up in, but read all of them again for each page that is asked about.
+macro_rules! public_pages_cte {
+    () => {
+        concat!(
+            $crate::public::marked_cte!(concat!(
+                "(SELECT pl.page_id, pl.shows = 'page_and_below' AS has_below FROM public_links pl
+                   WHERE pl.workspace_id = $1 AND ",
+                $crate::public::not_over!("pl"),
+                ") l"
+            )),
+            ", public_pages AS MATERIALIZED (SELECT id FROM marked GROUP BY id)"
+        )
+    };
+}
+pub(crate) use public_pages_cte;
