@@ -10,7 +10,7 @@ import type { WriteMode } from "./WriteMode";
  */
 export type WriteMarkdown = { 
 /**
- * Needed with `markdown`. `pieces` alone say `exchange`.
+ * Needed with `markdown`. Only `pieces` alone say `exchange`, and `markdown` with a `heading` says `append`.
  */
 mode?: WriteMode, markdown?: string, 
 /**

@@ -75,6 +75,24 @@ async fn a_text_goes_under_the_heading_that_is_named() -> Result<()> {
     );
     assert_eq!(stage.text(page).await?, expected);
 
+    // Only `append` puts a text under a heading, so nobody has to say it.
+    let bare = json!({ "heading": "Home", "markdown": "Roof" });
+    stage.written(page, bare).await?;
+    let expected = format!("{expected}\nRoof\n");
+    assert_eq!(stage.text(page).await?, expected);
+
+    // It goes nowhere if the page is not the one that was read any more, and there if it is.
+    let read = stage.markdown(page).await?.version;
+    let mut late = under("Shop", "Tea");
+    late["expected"] = json!(read);
+    let added = stage.written(page, late.clone()).await?;
+    let expected = expected.replacen("When?\n\nNow", "When?\n\nNow\n\nTea", 1);
+    assert_eq!(stage.text(page).await?, expected);
+    assert_ne!(added.version.body(), read.body());
+    let refusal = stage.write(page, late).await?;
+    refused(&refusal, ApiErrorCode::BodyChanged, "read it again")?;
+    assert_eq!(stage.text(page).await?, expected);
+
     // Whoever gets it wrong is told what there is.
     let nowhere = stage.write(page, under("Garden", "Roses")).await?;
     refused(&nowhere, ApiErrorCode::BadRequest, "# Home")?;
@@ -105,13 +123,18 @@ async fn a_piece_is_changed_wherever_it_is_and_the_answer_counts() -> Result<()>
     // What it is refused for says how to do it right, and where to look.
     for (piece, words) in [
         (json!({ "old": "Anna", "new": "" }), "occurs 3 times"),
-        (json!({ "old": "Anna", "new": "" }), "say `all`"),
+        (json!({ "old": "Anna", "new": "Ana" }), "say `all`"),
         (json!({ "old": "and Rob", "new": "" }), "Anna, Anna and Bob"),
     ] {
         let answer = stage.write(page, json!({ "pieces": [piece] })).await?;
         refused(&answer, ApiErrorCode::BadRequest, words)?;
         assert_eq!(answer.error()?.field.as_deref(), Some("pieces"));
     }
+    // Whoever takes back what they have added is not told to take away what was there before.
+    let taken = json!({ "pieces": [{ "old": "Anna", "new": "" }] });
+    let taken = stage.write(page, taken).await?.error()?.message;
+    ensure!(!taken.contains("say `all`"), "{taken}");
+    ensure!(taken.contains("write more of what is around it"), "{taken}");
     stage.close().await
 }
 

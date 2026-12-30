@@ -284,10 +284,13 @@ async fn an_ai_client_reads_every_part_and_replaces_the_page() -> Result<()> {
     let mut all = json!({ "page_id": page, "mode": "replace", "markdown": "Short\n" });
     all["expected"] = read["version"].clone();
     let told = assistant.call("write_page", all.clone()).await?;
-    let says_how = matches!(&told, Told::Refused(error) if error.to_string().contains("leave `expected` out"));
+    let says_how =
+        matches!(&told, Told::Refused(error) if error.to_string().contains("leave `expected` out"));
     ensure!(says_how, "{told:?}");
     assert_eq!(stage.markdown(page).await?.markdown, before);
-    all.as_object_mut().context("no arguments")?.remove("expected");
+    all.as_object_mut()
+        .context("no arguments")?
+        .remove("expected");
     let written = assistant.call("write_page", all).await?.done()?;
     assert_eq!(stage.markdown(page).await?.markdown, "Short\n");
     // And there is a way back to what was there.

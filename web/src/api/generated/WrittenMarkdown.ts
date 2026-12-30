@@ -12,7 +12,8 @@ export type WrittenMarkdown = {
 version: MarkdownVersion, 
 /**
  * What was on the page before: restore this version to undo the change. `null` after `append`, which is undone by
- * exchanging the new text for `""`, and if the page had this text already.
+ * exchanging the new text for `""`, with some of the text around it if the page had the same before. `null` too if
+ * nothing was changed.
  */
 undo_version_id: VersionId | null, 
 /**

@@ -41,6 +41,8 @@ fn whatever_is_said_is_one_change_or_one_wrong_field() {
             };
             let is_right = match (mode, has_text, has_pieces) {
                 (Some(WriteMode::Append), true, false) => true,
+                // Nothing else goes under a heading.
+                (None, true, false) => has_heading,
                 (Some(WriteMode::Replace), true, false)
                 | (Some(WriteMode::Exchange) | None, false, true) => !has_heading,
                 _ => false,
@@ -49,7 +51,12 @@ fn whatever_is_said_is_one_change_or_one_wrong_field() {
                 Ok(write) => {
                     assert!(is_right, "{said:?}");
                     let again = WriteMarkdown::from(write.clone());
-                    assert_eq!(again.mode, mode.or(Some(WriteMode::Exchange)));
+                    let meant = if has_text {
+                        WriteMode::Append
+                    } else {
+                        WriteMode::Exchange
+                    };
+                    assert_eq!(again.mode, Some(mode.unwrap_or(meant)));
                     assert_eq!(MarkdownWrite::try_from(again), Ok(write));
                     count += 1;
                 }
@@ -63,7 +70,7 @@ fn whatever_is_said_is_one_change_or_one_wrong_field() {
             }
         }
     }
-    assert_eq!(count, 5);
+    assert_eq!(count, 6);
     let fields = [
         ("heading", false),
         ("markdown", false),

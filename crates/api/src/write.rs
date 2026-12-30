@@ -42,7 +42,7 @@ pub enum WriteMode {
 /// `heading` goes with `append` alone. What is as before keeps all it has, also what Markdown cannot say.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct WriteMarkdown {
-    /// Needed with `markdown`. `pieces` alone say `exchange`.
+    /// Needed with `markdown`. Only `pieces` alone say `exchange`, and `markdown` with a `heading` says `append`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -152,8 +152,12 @@ impl TryFrom<WriteMarkdown> for MarkdownWrite {
             pieces,
             expected,
         } = said;
-        let is_only_pieces = markdown.is_none() && !pieces.is_empty();
-        let mode = mode.or(is_only_pieces.then_some(WriteMode::Exchange));
+        // Each of these means one thing and takes nothing away unasked. A text alone could be either of two.
+        let mode = mode.or(match (&markdown, &heading, pieces.is_empty()) {
+            (None, _, false) => Some(WriteMode::Exchange),
+            (Some(_), Some(_), true) => Some(WriteMode::Append),
+            (Some(_), None, _) | (Some(_), Some(_), false) | (None, _, true) => None,
+        });
         match (mode.ok_or(NO_MODE)?, markdown) {
             (WriteMode::Exchange, Some(_)) => Err(MARKDOWN_BESIDE_PIECES),
             (WriteMode::Exchange, None) if pieces.is_empty() => Err(NO_PIECES),
@@ -225,7 +229,8 @@ pub struct WrittenMarkdown {
     /// said so with `expected`. After `append`, and for everybody else, it does for the next `exchange` or `append`.
     pub version: MarkdownVersion,
     /// What was on the page before: restore this version to undo the change. `null` after `append`, which is undone by
-    /// exchanging the new text for `""`, and if the page had this text already.
+    /// exchanging the new text for `""`, with some of the text around it if the page had the same before. `null` too if
+    /// nothing was changed.
     pub undo_version_id: Option<VersionId>,
     /// What the Markdown said and a page cannot hold, and what changed blocks had to give up.
     pub lost: Vec<MarkdownLoss>,
