@@ -31,6 +31,10 @@ pub(crate) const ACCEPTED: &[(&[&str], &str)] = &[
         "The words that a thread is about are said with `start` and `end`.",
     ),
     (
+        &["RenameVersion.name"],
+        "`\"\"` takes the name of a version away, and no longer `null`, which says the same as nothing everywhere.",
+    ),
+    (
         &["Comment"],
         "Whoever changes a comment gets it in `comment`, beside what it said before.",
     ),
