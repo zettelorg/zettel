@@ -9,7 +9,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, MovedPages, PageId, PageNode, PageRestore, PagesMove, PagesRestore,
-    PagesWere, SeveralPages,
+    PagesWere,
 };
 
 use super::moves::{Relocated, relocate_all};
@@ -263,16 +263,6 @@ pub(super) async fn bring_back(
     })
 }
 
-impl WorkspaceTx {
-    /// Says what a change of several pages is about, if that is only one. The address does not name it, and the line about
-    /// the change has room for one.
-    pub(crate) fn tell_the_only(&mut self, pages: &SeveralPages) {
-        if let Some(page) = pages.only() {
-            self.tell_subject(page.0);
-        }
-    }
-}
-
 impl Db {
     /// Moves several pages with everything below them to one place, where they stand in the order in which they are named:
     /// all of them, or none.
@@ -296,7 +286,7 @@ impl Db {
         let shown = tx.publicities(&ids).await?;
         let relocated = relocate_all(&mut tx, pages, to.to(), &shown).await?;
         let moved = told(&mut tx, &ids, went_along, relocated).await?;
-        tx.tell_the_only(named);
+        tx.tell_pages(named);
         tx.commit().await?;
         Ok(moved)
     }
@@ -329,7 +319,7 @@ impl Db {
             relocated,
         } = bring_back(&mut tx, named.as_slice(), to.to()).await?;
         let moved = told(&mut tx, &put, went_along, relocated).await?;
-        tx.tell_the_only(named);
+        tx.tell_pages(named);
         tx.commit().await?;
         Ok(moved)
     }

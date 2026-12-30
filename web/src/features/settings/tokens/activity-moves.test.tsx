@@ -68,11 +68,10 @@ describe("a page that a program moved", () => {
     expect(within(row).getByRole("button", { name: "Move back “Stews”" })).toBeVisible();
   });
 
-  it("says that there were several, and offers nothing, when it moved more than one", async () => {
-    await open({
-      entries: [move({ operation: "move_pages", subject: null, moved_from: null })],
-    });
-    const row = await line(/^Backup script moved pages/);
+  it("says how many there were, and offers nothing, when it moved more than one", async () => {
+    const several = { operation: "move_pages", subject: null, page_count: 20, moved_from: null };
+    await open({ entries: [move(several)] });
+    const row = await line(/^Backup script moved 20 pages/);
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
   });
 

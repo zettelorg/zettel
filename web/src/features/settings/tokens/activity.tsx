@@ -152,9 +152,9 @@ export function ActivitySection() {
   const entries = activity.data ?? [];
   // The subject of a line is a page only when the operation is about one.
   const nameOf = usePageNames(
-    entries.map(({ operation, subject, moved_from }) => ({
-      subject: deedOf({ operation, subject }).did.includes(PAGE) ? subject : null,
-      moved_from,
+    entries.map((entry) => ({
+      subject: deedOf(entry).did.includes(PAGE) ? entry.subject : null,
+      moved_from: entry.moved_from,
     })),
   );
   // The names of the spaces, for where a page was. Who reads each is not asked for here.

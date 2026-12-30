@@ -92,6 +92,17 @@ const databases: Record<string, Deed> = {
   change_rows: deed("changed rows of {page}", "change rows of {page}"),
 };
 
+/** What is done to several pages at once: `pages` is what they are called, with how many there are if that is known. */
+const ofSeveral = {
+  move_pages: (pages: string) => deed(`moved ${pages}`, `move ${pages}`),
+  restore_pages: (pages: string) =>
+    deed(`took ${pages} out of the trash`, `take ${pages} out of the trash`),
+  tag_pages: (pages: string) => deed(`changed the tags of ${pages}`, `change the tags of ${pages}`),
+  trash_pages: (pages: string) => deed(`put ${pages} in the trash`, `put ${pages} in the trash`),
+};
+const isOfSeveral = (operation: string): operation is keyof typeof ofSeveral =>
+  Object.hasOwn(ofSeveral, operation);
+
 /**
  * Every operation that an API token can use to change something, by its name in the API
  * document, and the two names that AI clients once had for a move that changes who can see the
@@ -111,12 +122,12 @@ export const deeds: Record<string, Deed> = {
     "put_back",
   ),
   move_page: moved,
-  move_pages: deed("moved pages", "move pages"),
+  move_pages: ofSeveral.move_pages("pages"),
   move_page_changing_access: movedToReaders,
   trash_page: deed("put {page} in the trash", "put {page} in the trash", "restore_it"),
-  trash_pages: deed("put pages in the trash", "put pages in the trash"),
+  trash_pages: ofSeveral.trash_pages("pages"),
   restore_page: restored,
-  restore_pages: deed("took pages out of the trash", "take pages out of the trash"),
+  restore_pages: ofSeveral.restore_pages("pages"),
   restore_page_changing_access: restoredToReaders,
   delete_page: deed("deleted {page} for good", "delete {page} for good", "from_backup"),
   set_page_access: deed("changed who can open {page}", "change who can open {page}", "by_hand"),
@@ -143,7 +154,7 @@ export const deeds: Record<string, Deed> = {
   ),
   copy_files: deed("copied files to {page}", "copy files to {page}"),
   tag_page: deed("put a tag on a page", "put a tag on a page"),
-  tag_pages: deed("changed the tags of pages", "change the tags of pages"),
+  tag_pages: ofSeveral.tag_pages("pages"),
   untag_page: deed("took a tag off a page", "take a tag off a page"),
   create_tag: deed("made a tag", "make a tag"),
   change_tag: deed("renamed a tag, or changed its colour", "rename a tag, or change its colour"),
@@ -212,18 +223,21 @@ const before: Record<string, Deed | undefined> = {
 
 /**
  * What an operation did, and to which page: the line about a change of several pages names one if
- * there was no other. An operation that this build does not know yet, because the server is newer,
+ * there was no other, and says how many there were otherwise. An operation that this build does not know yet, because the server is newer,
  * is told by its name, which is made of plain words.
  */
 export function deedOf({
   operation,
   subject,
+  page_count: count,
 }: {
   operation: string;
   subject: string | null;
+  page_count: number | null;
 }): Deed {
   const alone = subject === null ? undefined : forOne[operation];
   if (alone !== undefined) return alone;
+  if (count !== null && isOfSeveral(operation)) return ofSeveral[operation](`${count} pages`);
   const name = `“${operation.replaceAll("_", " ")}”`;
   return deeds[operation] ?? before[operation] ?? deed(`used ${name}`, `use ${name}`);
 }

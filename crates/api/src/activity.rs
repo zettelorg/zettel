@@ -47,6 +47,9 @@ pub struct TokenActivity {
     /// The id of what it is about: a page, a group, an account and so on, which is why it has no id type
     /// of its own.
     pub subject: Option<String>,
+    /// How many pages it changed, if it was more than one: `subject` is `null` then. `null` for everything else, and for
+    /// what was not made.
+    pub page_count: Option<u32>,
     /// Where a page was before it was moved; `null` for everything else, and for a place that is gone or
     /// that the reader cannot see.
     pub moved_from: Option<ParentRef>,

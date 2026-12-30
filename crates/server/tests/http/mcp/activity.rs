@@ -464,7 +464,8 @@ async fn a_move_says_where_the_page_was_unless_that_is_hidden() -> Result<()> {
     scene.db.close().await
 }
 
-/// The address of a change of several pages names none of them. If it is only one, the line is about that all the same.
+/// The address of a change of several pages names none of them. If it is only one, the line is about that all the same, and
+/// says how many there were otherwise.
 #[tokio::test]
 async fn a_line_about_several_pages_names_the_page_if_it_is_one() -> Result<()> {
     let scene = Scene::new().await?;
@@ -493,13 +494,16 @@ async fn a_line_about_several_pages_names_the_page_if_it_is_one() -> Result<()> 
     }
     let lines = scene.settled(member).await?;
     let lines: Vec<_> = (lines.iter().rev())
-        .map(|it| (it.operation.as_str(), it.subject.clone(), it.moved_from))
+        .map(|it| {
+            let about = (it.subject.clone(), it.page_count);
+            (it.operation.as_str(), about, it.moved_from)
+        })
         .collect();
-    let one = Some(child.0.to_string());
+    let one = (Some(child.0.to_string()), None);
     let was = Some(ParentRef::Page { page_id: root });
     let expected = [
         ("move_pages", one.clone(), was),
-        ("move_pages", None, None),
+        ("move_pages", (None, Some(2)), None),
         ("tag_pages", one.clone(), None),
         ("trash_pages", one.clone(), None),
         ("restore_pages", one, None),

@@ -181,7 +181,7 @@ impl Db {
             announce_changed(&mut tx, lists);
         }
         let now = tags_of(&mut tx, pages).await?;
-        tx.tell_the_only(change.pages());
+        tx.tell_pages(change.pages());
         tx.commit().await?;
         let pages = pages.iter().map(|page| {
             let of = |all: &TagsByPage| all.get(page).map_or_else(Vec::new, |tags| names(tags));

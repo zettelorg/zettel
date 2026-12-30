@@ -16777,6 +16777,15 @@
           "outcome": {
             "$ref": "#/components/schemas/ActivityOutcome"
           },
+          "page_count": {
+            "description": "How many pages it changed, if it was more than one: `subject` is `null` then. `null` for everything else, and for\nwhat was not made.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "subject": {
             "description": "The id of what it is about: a page, a group, an account and so on, which is why it has no id type\nof its own.",
             "type": [

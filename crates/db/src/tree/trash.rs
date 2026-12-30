@@ -253,7 +253,7 @@ impl Db {
         let tops = Tops::of(&mut tx, live).await?;
         only_what_it_can_see(&mut tx, &tops.pages).await?;
         tops.trash(&mut tx).await?;
-        tx.tell_the_only(pages);
+        tx.tell_pages(pages);
         tx.commit().await
     }
 
