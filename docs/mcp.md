@@ -121,8 +121,9 @@ together or not at all.
 
 - `url` is the address of a file on the web. Zettel fetches it itself, of any kind and as large as an upload may be
   ([limits.md](limits.md)). It goes only where it goes for [previews of links](configuration.md#zettel_link_previews), so not into your
-  network unless you have allowed that, and not at all if they are turned off. If nothing comes, the answer says why. A large file
-  can take longer than a call: Zettel goes on, and the assistant calls again with the same arguments to wait for it.
+  network unless you have allowed that, and not at all if they are turned off. If nothing comes, the answer says why. A large file,
+  or one of several at once, can take longer than a call: Zettel goes on, and the assistant calls again with the same
+  arguments to wait for it.
 - `content` is the file itself as base64, up to 700 KiB, because the assistant has to write out every character of it. A
   larger one that is only on your machine you add in the app.
 

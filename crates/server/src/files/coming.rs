@@ -1,33 +1,60 @@
-//! The files that this server is fetching right now, so that nobody has one of them fetched a second time because the first
-//! takes long.
+//! The files that this server fetches: who has asked for which, and what became of it.
 //!
-//! A program gives up after a while, an AI client above all, and asks again. The fetch goes on meanwhile, and nobody can see
-//! it: the page has the file only at the end. So whoever asks for the very same thing waits with whoever asked first, and
-//! hears the same answer.
+//! **Nobody waits for long.** A program gives up after a while, an AI client above all, and whoever waits keeps a connection
+//! and a place among the requests of their account. So the first of an account waits for [`PATIENCE`] at most, and whoever
+//! finds them waiting for [`A_MOMENT`], which is enough for most pictures. Then they hear that the file is still coming. The
+//! fetch goes on, and the same request, sent again, waits for it.
 //!
-//! What is here is gone with the fetch that it is about, whatever became of that, so nothing here can be stale: a request that
-//! comes later is a new one. A server that stops ends every fetch, and forgets them.
+//! **Equal requests are one fetch**, while it runs and until somebody has heard what became of it, for [`KEPT`] at most: a
+//! file often comes after its request was given up and before the next one. If it came to nothing, the next equal request
+//! begins it again **under the same name**, also when whoever sent the first one asks no more. What it stores goes by that
+//! name (`put.rs`), so a file that is there is found, and only what is missing is done.
+//!
+//! All of this is gone when the server stops. The name is that of the request which came first, if it has one, and what goes
+//! by it is in the database: that request, sent again, is not made twice then either.
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use tokio::sync::watch::{self, Receiver, Sender};
+use tokio::sync::watch::{self, Receiver};
+use tokio::time::{Instant, timeout};
 use tokio_util::task::TaskTracker;
+use tracing::Instrument as _;
 use url::Url;
-use zettel_api::{ApiTokenId, FileName, PageId, UploadedFile, UserId, WorkspaceId};
+use zettel_api::{FileName, PageId, UploadedFile, UserId, WorkspaceId};
+use zettel_db::{CameWith, NamedChange};
 
 use super::put::Showing;
 use crate::ApiError;
 use crate::app_error::AppError;
 use crate::http::turns::{COME_BACK, Room};
+use crate::http::{Shares, TIME_LIMIT};
+
+/// How long somebody waits for a file, if nobody else of their account does. The programs of an account have three places, so
+/// two are left for whatever else they ask.
+const PATIENCE: Duration = Duration::from_secs(25);
+/// So that the answer is the one from here.
+const _: () = assert!(PATIENCE.as_secs() < TIME_LIMIT.as_secs());
+
+/// How long everybody else does. An AI client asks for ten pictures at once: through the two other places the last of them
+/// gets in after two seconds, and whoever waits for a place does so for five.
+const A_MOMENT: Duration = Duration::from_millis(500);
+
+/// How many in all wait for as long as [`PATIENCE`]. Each has a connection meanwhile: see the sum in `mod.rs`.
+pub(super) const PATIENT: usize = 32;
+
+/// How long it is known what became of a fetch.
+const KEPT: Duration = Duration::from_secs(120);
 
 /// What somebody asks for. Two requests are the same if all of this is.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Wanted {
     pub(super) user: UserId,
     /// Another one may do something else, and may end sooner.
-    pub(super) token: Option<ApiTokenId>,
+    pub(super) came_with: CameWith,
     pub(super) workspace: WorkspaceId,
     pub(super) page: PageId,
     pub(super) url: Url,
@@ -38,12 +65,77 @@ pub(super) struct Wanted {
 /// What became of it, for everybody who waits. Its cause is in the log once.
 type Told = Result<UploadedFile, ApiError>;
 
+#[derive(Debug, Clone)]
+struct Ended {
+    at: Instant,
+    told: Told,
+}
+
+/// One fetch, for all who ask for it.
+#[derive(Debug)]
+pub(super) struct Fetch {
+    /// What it stores goes by this.
+    name: NamedChange,
+    ended: Receiver<Option<Ended>>,
+    /// Whether somebody has been told how it ended.
+    heard: AtomicBool,
+}
+
+impl Fetch {
+    pub(super) fn name(&self) -> NamedChange {
+        self.name
+    }
+
+    /// Says that the end of it is on its way to somebody. Whoever is cut off before has not said so, and the next one hears it.
+    pub(super) fn mark_heard(&self) {
+        self.heard.store(true, Ordering::Relaxed);
+    }
+
+    fn is_heard(&self) -> bool {
+        self.heard.load(Ordering::Relaxed)
+    }
+
+    /// Whoever stops waiting ends nothing.
+    async fn told(&self) -> Told {
+        let mut ended = self.ended.clone();
+        match ended.wait_for(Option::is_some).await {
+            Ok(ended) => {
+                let told = ended.as_ref().map(|it| it.told.clone());
+                told.unwrap_or_else(|| Err(ApiError::internal()))
+            }
+            // It has panicked, or the server is about to end.
+            Err(gone) => Err(AppError::Internal(gone.into()).into()),
+        }
+    }
+
+    fn ended_at(&self) -> Option<Instant> {
+        self.ended.borrow().as_ref().map(|it| it.at)
+    }
+
+    /// Whether the same request is a new one from now on.
+    fn is_over(&self) -> bool {
+        match &*self.ended.borrow() {
+            Some(Ended { at, told }) => at.elapsed() >= KEPT || (told.is_ok() && self.is_heard()),
+            // Nobody is left who could say how it ended.
+            None => self.ended.has_changed().is_err(),
+        }
+    }
+}
+
+/// Whom somebody counts for who waits as long as anybody may.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Patient {
+    Of(UserId),
+    OfAnybody,
+}
+
 /// Clones share it.
 #[derive(Clone)]
 pub(super) struct Coming {
-    /// How many there can be.
+    /// How many there can be, with those that have ended.
     most: usize,
-    fetches: Arc<Mutex<HashMap<Wanted, Arc<Sender<Option<Told>>>>>>,
+    fetches: Arc<Mutex<HashMap<Wanted, Arc<Fetch>>>>,
+    patient: Shares<Patient>,
 }
 
 impl fmt::Debug for Coming {
@@ -55,27 +147,6 @@ impl fmt::Debug for Coming {
     }
 }
 
-/// The answer to somebody, once there is one.
-pub(super) enum Asked {
-    /// The fetch is theirs.
-    First(Answer),
-    /// Somebody has asked for the same before.
-    Again(Answer),
-}
-
-pub(super) struct Answer(Receiver<Option<Told>>);
-
-impl Answer {
-    /// Waits for it. Whoever stops waiting ends nothing.
-    pub(super) async fn told(mut self) -> Told {
-        match self.0.wait_for(Option::is_some).await {
-            Ok(told) => (*told).clone().unwrap_or_else(|| Err(ApiError::internal())),
-            // The fetch has panicked, or the server is about to end.
-            Err(gone) => Err(AppError::Internal(gone.into()).into()),
-        }
-    }
-}
-
 impl Coming {
     /// For as many fetches as have a place in this line. A few more can be there for a moment, while those that it refuses go.
     pub(super) fn for_line(Room { running, waiting }: Room) -> Self {
@@ -83,66 +154,86 @@ impl Coming {
         Self {
             most: running + waiting + REFUSED,
             fetches: Arc::default(),
+            patient: Shares::default(),
         }
     }
 
-    /// Has it fetched by a task of `tasks`, or waits with whoever does. `begin` is asked only for a new one, and can refuse it.
+    /// Finds the fetch that somebody has asked for before, or begins one as a task of `tasks`. `begin` gets the name for what it
+    /// stores: `own`, or that of the same fetch which came to nothing. It can refuse a new one.
     pub(super) fn ask<F>(
         &self,
-        wanted: Wanted,
+        (wanted, own): (Wanted, NamedChange),
         tasks: &TaskTracker,
-        begin: impl FnOnce() -> Result<F, AppError>,
-    ) -> Result<Asked, AppError>
+        begin: impl FnOnce(NamedChange) -> Result<F, AppError>,
+    ) -> Result<Arc<Fetch>, AppError>
     where
         F: Future<Output = Result<UploadedFile, AppError>> + Send + 'static,
     {
         let mut fetches = self.fetches();
-        if let Some(there) = fetches.get(&wanted) {
-            return Ok(Asked::Again(Answer(there.subscribe())));
-        }
-        if fetches.len() >= self.most {
-            return Err(AppError::RateLimited { wait: COME_BACK });
-        }
-        let fetch = begin()?;
-        let (tell, told) = watch::channel(None);
-        let tell = Arc::new(tell);
-        fetches.insert(wanted.clone(), Arc::clone(&tell));
-        drop(fetches);
-        let entry = Entry {
-            coming: self.clone(),
-            wanted,
+        fetches.retain(|_, fetch| !fetch.is_over());
+        let name = match fetches.get(&wanted) {
+            Some(fetch) if !fetch.is_heard() => return Ok(Arc::clone(fetch)),
+            // It came to nothing, as somebody has heard. If it had come to something, it would be over.
+            Some(fetch) => fetch.name(),
+            None => own,
         };
-        tasks.spawn(async move {
-            let told = fetch.await.map_err(ApiError::from);
-            // Whoever has heard of it and asks once more means another one.
-            drop(entry);
-            tell.send_replace(Some(told));
+        if fetches.len() >= self.most {
+            forget_the_oldest(&mut fetches)?;
+        }
+        let work = begin(name)?;
+        let (tell, ended) = watch::channel(None);
+        let fetch = Arc::new(Fetch {
+            name,
+            ended,
+            heard: AtomicBool::new(false),
         });
-        Ok(Asked::First(Answer(told)))
+        fetches.insert(wanted, Arc::clone(&fetch));
+        drop(fetches);
+        let work = async move {
+            let told = work.await.map_err(ApiError::from);
+            let at = Instant::now();
+            tell.send_replace(Some(Ended { at, told }));
+        };
+        // What goes wrong is in the log with the name of the request that began it.
+        tasks.spawn(work.in_current_span());
+        Ok(fetch)
+    }
+
+    /// Waits for what becomes of it, for as long as `user` may. `None`: it is still coming.
+    pub(super) async fn told(&self, user: UserId, fetch: &Fetch) -> Option<Told> {
+        let counted = vec![(Patient::Of(user), 1), (Patient::OfAnybody, PATIENT)];
+        let patient = self.patient.take(counted);
+        let patience = if patient.is_some() {
+            PATIENCE
+        } else {
+            A_MOMENT
+        };
+        timeout(patience, fetch.told()).await.ok()
     }
 
     /// How many wait for an answer.
     pub(super) fn waiting(&self) -> usize {
         let fetches = self.fetches();
-        fetches.values().map(|it| it.receiver_count()).sum()
+        // One is the map's own.
+        fetches.values().map(|it| Arc::strong_count(it) - 1).sum()
     }
 
     /// Nothing that holds the lock can leave the map half changed, so a panic does not spoil it.
-    fn fetches(&self) -> MutexGuard<'_, HashMap<Wanted, Arc<Sender<Option<Told>>>>> {
+    fn fetches(&self) -> MutexGuard<'_, HashMap<Wanted, Arc<Fetch>>> {
         self.fetches.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Goes with its fetch, also with one that panics or never begins.
-struct Entry {
-    coming: Coming,
-    wanted: Wanted,
-}
-
-impl Drop for Entry {
-    fn drop(&mut self) {
-        self.coming.fetches().remove(&self.wanted);
-    }
+/// Makes room for another one. None that still runs goes.
+fn forget_the_oldest(fetches: &mut HashMap<Wanted, Arc<Fetch>>) -> Result<(), AppError> {
+    let ended = fetches
+        .iter()
+        .filter_map(|(wanted, fetch)| Some((fetch.ended_at()?, wanted)));
+    let oldest = ended.min_by_key(|(at, _)| *at);
+    let oldest = oldest.map(|(_, wanted)| wanted.clone());
+    let oldest = oldest.ok_or(AppError::RateLimited { wait: COME_BACK })?;
+    fetches.remove(&oldest);
+    Ok(())
 }
 
 #[cfg(test)]

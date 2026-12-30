@@ -3,7 +3,7 @@
 
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
-use serde_json::json;
+use serde_json::{Value, json};
 use zettel_api::{
     ActivityOutcome, ApiErrorCode, ChangeKey, Made, PageId, TokenActivityPage, TokenScope,
     UploadedFile,
@@ -12,7 +12,7 @@ use zettel_fetch_mock::Reply;
 use zettel_test_support::until_some;
 
 use super::support::PNG;
-use super::web::Web;
+use super::web::{Web, held};
 use crate::support::Answer;
 
 const DONE: (u16, ApiErrorCode) = (409, ApiErrorCode::AlreadyDone);
@@ -115,6 +115,46 @@ async fn a_file_that_cannot_be_shown_is_named_and_stored_once() -> Result<()> {
     assert_eq!(web.files(page).await?.len(), before + 1);
     // The other server was asked once.
     assert_eq!(web.internet.requests().len(), 1);
+    web.close().await
+}
+
+/// Two requests with a name each have asked for one fetch, and its file could not be shown. Whichever of them asks again gets
+/// the edit alone.
+#[tokio::test]
+async fn whoever_joined_a_fetch_that_was_not_shown_has_only_that_done() -> Result<()> {
+    let (goes_on, reply) = held();
+    let web = Web::new(reply).await?;
+    let (member, page) = (&web.world.a.member, web.bodies.damaged);
+    let before = web.files(page).await?.len();
+    let body = json!({ "url": "http://example.org/notes.txt", "show": true });
+    let (first, joined) = (ChangeKey::generate(), ChangeKey::generate());
+    web.give_up(page, &body, first).await?;
+    let let_go = async {
+        web.until_waiting(1).await?;
+        goes_on.add_permits(1);
+        anyhow::Ok(())
+    };
+    let (refused, ()) = tokio::try_join!(web.fetch(member, page, &body, joined), let_go)?;
+    assert_eq!(refused.refused_as()?, (409, ApiErrorCode::PageDamaged));
+    let made = refused.error()?.made;
+
+    let recover = web.address(page, "body/recover");
+    let recover = web.app.call(Method::POST, &recover).cookie(member);
+    let recover = recover.json(json!({ "from": null }).to_string());
+    recover.send().await?.json::<Value>()?;
+    let file = web.fetch(member, page, &body, joined).await?;
+    assert_eq!(file.status, StatusCode::CREATED, "{file:?}");
+    let file: UploadedFile = file.json()?;
+    assert_eq!(made, Some(Made::File { file_id: file.id }));
+    for key in [joined, first] {
+        let again = web.fetch(member, page, &body, key).await?;
+        assert_eq!(again.refused_as()?, DONE);
+        assert_eq!(again.error()?.made, made);
+    }
+    assert_eq!(web.internet.requests().len(), 1);
+    assert_eq!(web.files(page).await?.len(), before + 1);
+    let text = web.text(page).await?;
+    assert_eq!(text.matches(&file.markdown).count(), 1, "{text}");
     web.close().await
 }
 

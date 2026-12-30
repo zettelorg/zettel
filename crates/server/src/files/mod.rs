@@ -33,7 +33,7 @@ use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{Lanes, Room};
 use crate::http::{FETCHES_AT_ONCE, Haste, Hurry, Network, Parts, Together};
 
-use self::coming::Coming;
+use self::coming::{Coming, PATIENT};
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::{Arriving, receive};
@@ -55,8 +55,8 @@ const UPLOADS: Size = Size {
 
 /// Files that the server gets from other servers. They have places of their own: some of those servers are slow, and may be so
 /// for hours, and nobody who sends a file of theirs waits for that. All that one account can ask for at once has room to
-/// wait. What waits is a task, which goes on without a connection: whoever asked may be gone, and hears the answer if they ask
-/// again.
+/// wait. What waits is a task, which goes on without a connection: whoever asked hears after some seconds that it is still
+/// coming, and what became of it if they ask again (`coming.rs`).
 const FETCHES: Size = Size {
     in_all: Room {
         running: 32,
@@ -107,13 +107,14 @@ const VISITS: Size = Size {
     crowd: 200,
 };
 
-/// Each of them holds a connection, and so does an export. Eighty-four are left for everything else, but in a
-/// crowd.
+/// Each of them holds a connection, and so does an export and whoever waits long for a file that is fetched. Whoever waits
+/// for one a moment has a place among the requests of their account, and is no longer here than any other request. Fifty-two
+/// are left for all of those, but in a crowd.
 const _: () = {
     let (up, down, visits) = (UPLOADS.in_all, DOWNLOADS.in_all, VISITS.in_all);
     let members = up.running + up.waiting + down.running + down.waiting;
     let files = members + visits.running + visits.waiting;
-    assert!(files + crate::exports::CONNECTIONS + 84 <= TOTAL);
+    assert!(files + crate::exports::CONNECTIONS + PATIENT + 52 <= TOTAL);
 };
 
 /// How long somebody waits. Many proxies wait 60 seconds for an answer.

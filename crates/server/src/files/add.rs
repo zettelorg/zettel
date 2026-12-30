@@ -5,6 +5,7 @@ use axum::body::Body as Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
+use tracing::Instrument as _;
 use zettel_api::{
     AccessLevel, CopiedFile, CopyFiles, FileName, PageId, ShowFile, UploadedFile, WorkspaceId,
 };
@@ -84,12 +85,12 @@ pub(crate) async fn upload_file(
     // A task, so that the page shows a file that is there: see `put.rs`. If its sender leaves before that, the bytes break off,
     // and the task ends as well. What waits for the last sockets when the server stops waits for this too.
     let tasks = state.sockets().clone();
-    let putting = tasks.spawn(async move {
+    let putting = async move {
         let begin = state.db().begin_upload(&page, name, size);
         let arriving = receive(&state, scope.user_id(), (size, file), begin);
         put(&state, &page, showing, arriving).await
-    });
-    let file = putting.await;
+    };
+    let file = tasks.spawn(putting.in_current_span()).await;
     let file = file.map_err(|gone| AppError::Internal(gone.into()))??;
     Ok((StatusCode::CREATED, Json(file)))
 }

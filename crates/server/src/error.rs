@@ -98,6 +98,14 @@ impl ApiError {
         )
     }
 
+    /// For a file that this server goes on to fetch.
+    pub(crate) fn still_coming() -> Self {
+        Self::new(
+            ApiErrorCode::OutcomeUnknown,
+            "it is still coming: send the same request again to wait for it",
+        )
+    }
+
     /// 500 with a fixed message. Log the cause before returning this; it is
     /// deliberately not sent to the client.
     pub fn internal() -> Self {

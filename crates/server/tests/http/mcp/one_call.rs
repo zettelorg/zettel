@@ -1,15 +1,17 @@
 //! What takes one call: a page with its text, and a file.
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 use zettel_api::{ChangeKey, PageId, TokenScope};
 use zettel_fetch_mock::{Internet, Reply};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
+use zettel_test_support::{TestDb, until};
 
 use super::{Assistant, Told};
 use crate::support::App;
@@ -21,6 +23,9 @@ struct Scene {
     db: TestDb,
     app: App,
     pages: PageWorld,
+    internet: Internet,
+    /// What is below `/held/` comes once there is a permit for it.
+    goes_on: Arc<Semaphore>,
     /// May write wherever the member may.
     assistant: Assistant,
 }
@@ -33,7 +38,16 @@ impl Scene {
         let internet = Internet::new();
         let site = IpAddr::from([93, 184, 216, 34]);
         internet.name("example.org", &[&[site]]);
-        internet.site(SocketAddr::new(site, 80), |_| Reply::ok("image/gif", GIF));
+        let goes_on = Arc::new(Semaphore::new(0));
+        let held = Arc::clone(&goes_on);
+        internet.site(SocketAddr::new(site, 80), move |path| {
+            if path.starts_with("/held/") {
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", GIF.len());
+                Reply::Held(head.into_bytes(), Arc::clone(&held), GIF.to_vec())
+            } else {
+                Reply::ok("image/gif", GIF)
+            }
+        });
         let app = App::with_rooms(&db).await?.fetching_from(&internet)?;
         let token = world
             .a
@@ -44,6 +58,8 @@ impl Scene {
             db,
             app,
             pages,
+            internet,
+            goes_on,
         })
     }
 
@@ -175,5 +191,41 @@ async fn a_file_from_the_web_takes_one_call() -> Result<()> {
         (&json!("bad_request"), &json!("url"))
     );
     assert_eq!(text_of(&scene, page).await?, text);
+    scene.close().await
+}
+
+/// The programs of an account have three places. Three slow files leave two of them for whatever else is asked.
+#[tokio::test]
+async fn slow_files_keep_no_other_call_waiting() -> Result<()> {
+    let scene = Scene::new().await?;
+    let page = scene.pages.child;
+    let calls = [1, 2, 3].map(|it| {
+        let url = format!("http://example.org/held/{it}.gif");
+        json!({ "page_id": page, "url": url })
+    });
+    let upload = async |call: &Value| scene.assistant.call("upload_file", call.clone()).await;
+    let uploads = futures_util::future::try_join_all(calls.iter().map(&upload));
+    let meanwhile = async {
+        until("all three are asked", async || {
+            Ok(scene.internet.requests().len() == calls.len())
+        })
+        .await?;
+        // None of them has come, and this one has its answer.
+        text_of(&scene, page).await?;
+        scene.goes_on.add_permits(calls.len());
+        anyhow::Ok(())
+    };
+    let (told, ()) = tokio::try_join!(uploads, meanwhile)?;
+    for (call, told) in calls.iter().zip(told) {
+        let file = if told.code() == "outcome_unknown" {
+            upload(call).await?.done()?
+        } else {
+            told.done()?
+        };
+        let line = file["markdown"].as_str().context("no line")?;
+        let text = text_of(&scene, page).await?;
+        assert_eq!(text.matches(line).count(), 1, "{text}");
+    }
+    assert_eq!(scene.internet.requests().len(), calls.len());
     scene.close().await
 }

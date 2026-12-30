@@ -2,19 +2,17 @@
 //! `crates/db/tests/db/files`.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use tokio::sync::Semaphore;
 use zettel_api::{ApiErrorCode, ChangeKey, FileKind, Made, UploadedFile};
 use zettel_fetch_mock::Reply;
 use zettel_server::{Config, LinkPreviews};
 use zettel_test_support::until;
 
 use super::support::PNG;
-use super::web::Web;
+use super::web::{Web, held};
 use crate::support::{App, config};
 
 const BAD: (u16, ApiErrorCode) = (400, ApiErrorCode::BadRequest);
@@ -249,35 +247,15 @@ async fn a_page_of_the_web_is_a_file_if_it_is_called_one() -> Result<()> {
 /// way, and so does whoever asks a third time because that answer was lost.
 #[tokio::test]
 async fn whoever_asks_again_waits_for_the_file_that_is_coming() -> Result<()> {
-    let goes_on = Arc::new(Semaphore::new(0));
-    let held = Arc::clone(&goes_on);
-    let web = Web::new(move |_| {
-        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\n";
-        Reply::Held(head.to_vec(), Arc::clone(&held), b"notes".to_vec())
-    })
-    .await?;
+    let (goes_on, reply) = held();
+    let web = Web::new(reply).await?;
     let (member, page) = (&web.world.a.member, web.pages.child);
     let body = json!({ "url": "http://example.org/notes.txt", "show": true });
-    let waiting = async |count: usize| {
-        until("somebody waits for the file", async || {
-            Ok(web.app.state()?.files().waiting_for_fetches() == count)
-        })
-        .await
-    };
-    let first = web.fetch(member, page, &body, ChangeKey::generate());
-    let mut first = Box::pin(first);
-    tokio::select! {
-        early = &mut first => anyhow::bail!("nothing has come yet: {early:?}"),
-        begun = until("the other server is asked", async || {
-            Ok(!web.internet.requests().is_empty())
-        }) => begun?,
-    }
-    drop(first);
-    waiting(0).await?;
+    web.give_up(page, &body, ChangeKey::generate()).await?;
 
     let key = ChangeKey::generate();
     let let_go = async {
-        waiting(1).await?;
+        web.until_waiting(1).await?;
         goes_on.add_permits(1);
         anyhow::Ok(())
     };
@@ -296,26 +274,73 @@ async fn whoever_asks_again_waits_for_the_file_that_is_coming() -> Result<()> {
     web.close().await
 }
 
+/// The file comes after its request was given up and before the next one. Once somebody has heard of it, the same request is
+/// a wish for another one.
+#[tokio::test]
+async fn a_file_that_came_while_nobody_waited_is_there_for_whoever_asks_again() -> Result<()> {
+    let (goes_on, reply) = held();
+    let web = Web::new(reply).await?;
+    let (member, page) = (&web.world.a.member, web.pages.child);
+    let body = json!({ "url": "http://example.org/notes.txt" });
+    web.give_up(page, &body, ChangeKey::generate()).await?;
+    goes_on.add_permits(2);
+    until("the file is on the page", async || {
+        Ok(web.files(page).await?.len() == 1)
+    })
+    .await?;
+    let ask = async || {
+        let answer = web.fetch(member, page, &body, ChangeKey::generate());
+        answer.await?.json::<UploadedFile>()
+    };
+    let first = ask().await?;
+    assert_eq!(web.files(page).await?.len(), 1);
+    assert_eq!(web.internet.requests().len(), 1);
+    let other = ask().await?;
+    assert_ne!(first.id, other.id);
+    assert_eq!(web.files(page).await?.len(), 2);
+    assert_eq!(web.internet.requests().len(), 2);
+    web.close().await
+}
+
+/// One request of an account waits for its file. The others are not refused: they hear that theirs is coming, and it comes
+/// once.
+#[tokio::test]
+async fn whoever_finds_another_one_waiting_hears_soon_that_the_file_is_coming() -> Result<()> {
+    let (goes_on, reply) = held();
+    let web = Web::new(reply).await?;
+    let (member, page) = (&web.world.a.member, web.pages.child);
+    let bodies = [1, 2].map(|it| json!({ "url": format!("http://example.org/{it}.txt") }));
+    let ask = async |body| web.fetch(member, page, body, ChangeKey::generate()).await;
+    let meanwhile = async {
+        web.until_waiting(1).await?;
+        let told = ask(&bodies[1]).await?;
+        assert_eq!(told.refused_as()?, (504, ApiErrorCode::OutcomeUnknown));
+        let message = told.error()?.message;
+        assert!(message.contains("send the same request again"), "{message}");
+        goes_on.add_permits(bodies.len());
+        anyhow::Ok(())
+    };
+    let (first, ()) = tokio::try_join!(ask(&bodies[0]), meanwhile)?;
+    assert_eq!(first.status, StatusCode::CREATED, "{first:?}");
+    let second = ask(&bodies[1]).await?;
+    assert_eq!(second.status, StatusCode::CREATED, "{second:?}");
+    assert_eq!(web.internet.requests().len(), 2);
+    assert_eq!(web.files(page).await?.len(), 2);
+    web.close().await
+}
+
 /// Three servers that say nothing keep the places for fetches. The files that somebody sends have others.
 #[tokio::test]
 async fn slow_servers_keep_nobody_from_uploading() -> Result<()> {
-    let goes_on = Arc::new(Semaphore::new(0));
-    let held = Arc::clone(&goes_on);
-    let web = Web::new(move |_| {
-        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\n";
-        Reply::Held(head.to_vec(), Arc::clone(&held), b"notes".to_vec())
-    })
-    .await?;
+    let (goes_on, reply) = held();
+    let web = Web::new(reply).await?;
     let (member, page) = (&web.world.a.member, web.pages.child);
     let bodies = [1, 2, 3, 4].map(|it| json!({ "url": format!("http://example.org/{it}.txt") }));
-    let fetches = bodies
-        .iter()
-        .map(|body| web.fetch(member, page, body, ChangeKey::generate()));
-    let fetches = futures_util::future::try_join_all(fetches);
+    let ask = async |body| web.fetch(member, page, body, ChangeKey::generate()).await;
+    let fetches = futures_util::future::try_join_all(bodies.iter().map(&ask));
     let meanwhile = async {
-        until("three are asked and one waits", async || {
-            let waiting = web.app.state()?.files().waiting_for_fetches();
-            Ok(waiting == 4 && web.internet.requests().len() == 3)
+        until("three are asked", async || {
+            Ok(web.internet.requests().len() == 3)
         })
         .await?;
         let address = web.address(page, "files?name=map.png");
@@ -328,8 +353,16 @@ async fn slow_servers_keep_nobody_from_uploading() -> Result<()> {
         anyhow::Ok(())
     };
     let (fetched, ()) = tokio::try_join!(fetches, meanwhile)?;
-    for answer in fetched {
+    for (body, answer) in bodies.iter().zip(fetched) {
+        let answer = if answer.status == StatusCode::CREATED {
+            answer
+        } else {
+            assert_eq!(answer.refused_as()?, (504, ApiErrorCode::OutcomeUnknown));
+            ask(body).await?
+        };
         assert_eq!(answer.status, StatusCode::CREATED, "{answer:?}");
     }
+    assert_eq!(web.internet.requests().len(), 4);
+    assert_eq!(web.files(page).await?.len(), 5);
     web.close().await
 }

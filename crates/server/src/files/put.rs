@@ -1,10 +1,11 @@
 //! From bytes that arrive to a file that its page shows, once for each request, however often that is sent.
 //!
 //! A page that is to show the file is another commit than the file: the room of the page stores what is on it. So
-//! the file is a step before the change (`Upload::before_the_change`), with a name of its own that is made of the
-//! `Change-Key`, and the edit that shows it has the name of the change. Whatever fails between the two, the file is there,
-//! and the error says so with the line that shows it ([`AppError::NotShown`]). Whoever sends the same request again with
-//! the same key gets the edit alone: the file of the first one is found, and no second one is put beside it.
+//! the file is a step before the change (`Upload::before_the_change`), with a name of its own that is made of that of
+//! the change, and the edit that shows it has the name of the change itself. Whatever fails between the two, the file is there,
+//! and the error says so with the line that shows it ([`AppError::NotShown`]). The same under the same name is the edit
+//! alone, if that is missing: the file of the first time is found, and no second one is put beside it. The name is the
+//! `Change-Key` of an upload, and that of the whole fetch for a file that is fetched (`coming.rs`).
 //!
 //! **Nobody stops between the two.** [`put`] runs in a task that the server waits for, and not in the request: whoever has
 //! sent all of a file and leaves has it on the page.
@@ -36,8 +37,8 @@ impl Showing {
     }
 }
 
-/// Puts on `page` what `arriving` brings, which is only waited for if this request has not brought it before. If the page
-/// is to show it, [`may_show`](crate::content::may_show) has let the caller at the page.
+/// Puts on `page` what `arriving` brings. If the page is to show it, that is only waited for if it was not brought before
+/// under the same name, and [`may_show`](crate::content::may_show) has let the caller at the page.
 pub(super) async fn put(
     state: &AppState,
     page: &PageAccess,
@@ -52,7 +53,8 @@ pub(super) async fn put(
         Showing::AtTheEnd => {
             let file = as_step(state, page, THE_FILE, arriving).await?;
             match show(state, page, &file).await {
-                Ok(()) => file,
+                // Under this name nothing else is shown, so it is there already.
+                Ok(()) | Err(AppError::Database(DbError::Refused(Refusal::DONE_ALREADY))) => file,
                 Err(error) => return Err(not_shown(state, page, file, error)),
             }
         }
@@ -62,10 +64,6 @@ pub(super) async fn put(
 
 /// The page has the file, and does not show it.
 fn not_shown(state: &AppState, page: &PageAccess, file: StoredFile, error: AppError) -> AppError {
-    // The same request was faster, and has shown it.
-    if let AppError::Database(DbError::Refused(Refusal::DONE_ALREADY)) = error {
-        return error;
-    }
     // Whoever made the token reads there that a program has put a file on the page, and so it has. What the answer says
     // later does not change that: see `Db::end_activity`.
     if let Some(line) = page.scope().activity() {
