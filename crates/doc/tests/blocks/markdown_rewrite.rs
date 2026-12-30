@@ -4,10 +4,12 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
-    MarkdownLoss, PageTitle, TableRow, TextExchange, TodoState, WIRE_LIMITS,
+    MarkdownLoss, TableRow, TodoState, WIRE_LIMITS,
 };
 use zettel_doc::blocks::COMMENT_RANGE;
-use zettel_doc::markdown::{Losses, Names, Rewrite, RewriteError, Rewritten, render, rewrite};
+use zettel_doc::markdown::{
+    Exchange, Losses, Occurs, Rewrite, RewriteError, Rewritten, render, rewrite,
+};
 
 use crate::markdown_support::{
     bulleted, callout, cell, heading, line, names, numbered, one, page, quote, todo,
@@ -34,10 +36,11 @@ pub(crate) fn whole(current: &[Block], markdown: &str) -> Rewritten {
     rewrite(current, &names(), Rewrite::Whole(markdown)).unwrap()
 }
 
-fn pieces(pieces: &[(&str, &str)]) -> Vec<TextExchange> {
-    let piece = |(old, new): &(&str, &str)| TextExchange {
+pub(crate) fn pieces(pieces: &[(&str, &str)]) -> Vec<Exchange> {
+    let piece = |(old, new): &(&str, &str)| Exchange {
         old: (*old).to_owned(),
         new: (*new).to_owned(),
+        occurs: Occurs::Once,
     };
     pieces.iter().map(piece).collect()
 }
@@ -347,50 +350,6 @@ fn indents_follow_the_markdown() {
     assert_eq!(kept, ids);
 }
 
-#[test]
-fn a_piece_occurs_exactly_once() {
-    let current = page(vec![
-        (0, paragraph("one two")),
-        (0, paragraph("two ababa")),
-        (0, bulleted("three")),
-    ]);
-    let failed = |of: &[(&str, &str)]| exchange(&current, of).unwrap_err();
-    let not_once = |piece, found| RewriteError::NotOnce { piece, found };
-    assert_eq!(failed(&[("two", "2")]), not_once(1, 2));
-    assert_eq!(failed(&[("one", "1"), ("four", "4")]), not_once(2, 0));
-    assert_eq!(failed(&[("aba", "x")]), not_once(1, 2));
-    assert!(matches!(
-        failed(&[("", "x")]),
-        RewriteError::NotOnce { piece: 1, .. }
-    ));
-    assert_eq!(
-        failed(&[("three", "3"), ("one two", "x"), ("two\n\ntwo", "y")]),
-        RewriteError::Overlap { piece: 2, other: 3 }
-    );
-    let error = failed(&[("one", "1"), ("four", "4")]).to_string();
-    assert_eq!(
-        error,
-        "piece 2 occurs 0 times in the page, it has to occur exactly once"
-    );
-
-    // Over two blocks, next to another, and none is looked up in what another one brought.
-    let rewritten = exchange(
-        &current,
-        &[
-            ("ababa", "one two"),
-            ("one two\n\ntwo", "ababa"),
-            ("- three", "4"),
-        ],
-    );
-    let contents: Vec<_> = rewritten
-        .unwrap()
-        .blocks
-        .into_iter()
-        .map(|block| block.content)
-        .collect();
-    assert_eq!(contents, [paragraph("ababa one two"), paragraph("4")]);
-}
-
 /// A link whose text is the title shows the title that the page will have.
 #[test]
 fn the_text_of_a_link_to_a_page_is_the_title_or_kept() {
@@ -469,29 +428,6 @@ fn any_other_fence_is_code() {
     );
 }
 
-/// Between reading and writing a page is renamed, and another one is hidden from the reader.
-#[test]
-fn pieces_do_not_freeze_a_title_that_has_changed() {
-    let page_link = Inline::PageLink { page_id: page_id() };
-    let current = line(vec![text("see "), page_link.clone(), text(" today")]);
-    let seen = render(&current, &names()).unwrap();
-    assert!(seen.markdown.contains("Trip"));
-    let mut renamed = names();
-    let title = PageTitle::try_from("Journey".to_owned()).unwrap();
-    renamed.pages.insert(page_id(), title);
-    for names in [renamed, Names::default()] {
-        assert_ne!(names.fingerprint(&current), seen.names);
-        let one = pieces(&[("today", "now")]);
-        let rewritten = rewrite(&current, &names, Rewrite::Pieces(&one)).unwrap();
-        let wanted = line(vec![text("see "), page_link.clone(), text(" now")]);
-        assert_rewritten(rewritten, &wanted, &[]);
-        // With the old title in it, the piece is not found.
-        let one = pieces(&[("see [Trip \\[2026\\]]", "read [Trip \\[2026\\]]")]);
-        let error = rewrite(&current, &names, Rewrite::Pieces(&one)).unwrap_err();
-        assert_eq!(error, RewriteError::NotOnce { piece: 1, found: 0 });
-    }
-}
-
 /// The limits are for what is new. What is there already can be more.
 #[test]
 fn a_large_page_can_be_changed() {
@@ -516,14 +452,6 @@ fn a_large_page_can_be_changed() {
         let error = rewrite(&one(paragraph("unique")), &names(), wanted).unwrap_err();
         assert!(matches!(error, RewriteError::Parse(_)), "{error}");
     }
-}
-
-/// Each is looked for in the whole page.
-#[test]
-fn only_so_many_pieces_are_exchanged_at_once() {
-    let many = vec![("a", "b"); 51];
-    let error = exchange(&one(paragraph("a")), &many).unwrap_err();
-    assert_eq!(error, RewriteError::TooManyPieces { found: 51, max: 50 });
 }
 
 /// It could begin a block, and then the page would read as other blocks.

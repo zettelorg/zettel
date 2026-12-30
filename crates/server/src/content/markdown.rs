@@ -6,13 +6,13 @@ use axum::Json;
 use axum::extract::State;
 use zettel_api::{
     AccessLevel, ApiErrorCode, Block, MarkdownBody, MarkdownVersion, PageId, PageVersion,
-    TextExchange, WorkspaceId, WriteMarkdown, WrittenMarkdown,
+    WorkspaceId, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_db::Scope;
 use zettel_doc::blocks::KnownThreads;
 use zettel_doc::markdown::{
-    Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rendered, Rewrite, RewriteError,
-    Rewritten, parse, render, rewrite, weigh_markdown,
+    Exchange, Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rendered, Rewrite,
+    RewriteError, Rewritten, parse, render, rewrite, weigh_markdown,
 };
 
 use super::incoming::PageText;
@@ -139,6 +139,7 @@ pub(crate) async fn write_page(
             rewrite_page(&state, &page, Text::Whole(markdown), expected).await
         }
         WriteMarkdown::Exchange { pieces, expected } => {
+            let pieces = pieces.into_iter().map(Exchange::from).collect();
             rewrite_page(&state, &page, Text::Pieces(pieces), Some(expected)).await
         }
     }
@@ -188,7 +189,7 @@ pub(super) async fn parsed(
 #[derive(Debug)]
 enum Text {
     Whole(String),
-    Pieces(Vec<TextExchange>),
+    Pieces(Vec<Exchange>),
 }
 
 impl Text {
@@ -330,7 +331,8 @@ fn unreadable(error: &ParseError) -> AppError {
 
 fn not_rewritten(error: RewriteError) -> AppError {
     match error {
-        RewriteError::NotOnce { .. }
+        RewriteError::NotOne { .. }
+        | RewriteError::TooManyPlaces { .. }
         | RewriteError::TooManyPieces { .. }
         | RewriteError::Overlap { .. } => AppError::BadRequest {
             message: error.to_string(),

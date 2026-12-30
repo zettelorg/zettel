@@ -29,7 +29,7 @@ pub fn read(tree: &Tree) -> Vec<Block> {
 }
 
 /// The blocks, each with the index of its node.
-pub(super) fn placed(tree: &Tree) -> Vec<(usize, Block)> {
+pub(crate) fn placed(tree: &Tree) -> Vec<(usize, Block)> {
     let mut outline = Outline::default();
     let block = |(place, node)| {
         let mut block = block(node)?;
@@ -252,7 +252,7 @@ fn append(line: &mut Line, nodes: &[Node]) {
     }
 }
 
-pub(super) fn inline(element: &Element) -> Option<Inline> {
+pub(crate) fn inline(element: &Element) -> Option<Inline> {
     let attributes = Reader(&element.attributes);
     match NodeKind::from_name(&element.name)? {
         NodeKind::HardBreak => Some(Inline::LineBreak),

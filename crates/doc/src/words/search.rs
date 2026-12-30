@@ -1,0 +1,186 @@
+//! Looking for words in a text: as they are, and then leniently.
+
+use std::cell::OnceCell;
+use std::fmt::Write as _;
+use std::ops::Range;
+
+use super::excerpt::{Excerpt, SHOWN, closest};
+use super::fold::{Folded, folded};
+
+/// How words were compared with a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Likeness {
+    /// To the letter.
+    Exact,
+    /// Whatever the [module's documentation](super) says of how they are written counts for nothing.
+    Lenient,
+}
+
+/// Why no place was taken for the one that somebody named by its words. It says what the words do, as in "piece 2
+/// occurs 3 times in the page".
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NotOne {
+    #[error("has no text to look for")]
+    Empty,
+    #[error(
+        "is nowhere in the page, with other escapes, quotes and spaces neither{}",
+        listed(". What is there and most like it", closest)
+    )]
+    Nowhere {
+        /// Up to three lines of the page, the one that is most like the words first. There is none if nothing on
+        /// the page is like them.
+        closest: Vec<Excerpt>,
+    },
+    #[error(
+        "{} {found} times in the page, and has to name one place: write more of what is around it{}",
+        verb(*how),
+        listed(". It is there in", places)
+    )]
+    Several {
+        found: usize,
+        how: Likeness,
+        /// The first few of them, with a little around each.
+        places: Vec<Excerpt>,
+    },
+}
+
+fn verb(how: Likeness) -> &'static str {
+    match how {
+        Likeness::Exact => "occurs",
+        Likeness::Lenient => {
+            "is not in the page as it is written, and with other escapes, quotes or spaces occurs"
+        }
+    }
+}
+
+/// Each on a line of its own, so that nothing stands around it that could be taken for a part of it.
+fn listed(what: &str, excerpts: &[Excerpt]) -> String {
+    let mut list = String::new();
+    for (index, excerpt) in excerpts.iter().enumerate() {
+        if index == 0 {
+            list.push_str(what);
+            list.push(':');
+        }
+        // A `String` takes whatever is written to it.
+        let _ = write!(list, "\n{excerpt}");
+    }
+    list
+}
+
+/// Where words are in a text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Places {
+    Nowhere,
+    One(Range<usize>),
+    Several {
+        found: usize,
+        /// The first few.
+        first: Vec<Range<usize>>,
+    },
+}
+
+impl Places {
+    /// Words without any text are nowhere.
+    fn of(words: &str, text: &str) -> Self {
+        if words.is_empty() {
+            return Self::Nowhere;
+        }
+        let place = |at: usize| at..at + words.len();
+        let mut places = text.match_indices(words).map(|(at, _)| place(at));
+        let Some(only) = places.next() else {
+            return Self::Nowhere;
+        };
+        // Two can also overlap, such as `aba` in `ababa`.
+        let overlapping = || {
+            let rest = text.get(only.start..)?;
+            let (second, _) = rest.char_indices().nth(1)?;
+            let from = only.start + second;
+            Some(place(from + text.get(from..)?.find(words)?))
+        };
+        let Some(second) = places.next().or_else(overlapping) else {
+            return Self::One(only);
+        };
+        let mut first = vec![only, second];
+        first.extend(places.by_ref().take(SHOWN - first.len()));
+        Self::Several {
+            found: first.len() + places.count(),
+            first,
+        }
+    }
+}
+
+/// A text in which words are looked for. What it takes to do so leniently is made once, and only if somebody does.
+#[derive(Debug)]
+pub(crate) struct Searched<'a> {
+    text: &'a str,
+    folded: OnceCell<Folded<'a>>,
+}
+
+impl<'a> Searched<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            folded: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn text(&self) -> &'a str {
+        self.text
+    }
+
+    pub(crate) fn places(&self, words: &str, how: Likeness) -> Places {
+        if how == Likeness::Exact {
+            return Places::of(words, self.text);
+        }
+        let text = self.folded.get_or_init(|| Folded::of(self.text));
+        let source = |place: &Range<usize>| text.source_of(place);
+        match Places::of(&folded(words), text.shown()) {
+            Places::Nowhere => Places::Nowhere,
+            Places::One(place) => Places::One(source(&place)),
+            Places::Several { found, first } => Places::Several {
+                found,
+                first: first.iter().map(source).collect(),
+            },
+        }
+    }
+
+    /// The one place of the words, which can be read in several ways: as each of them is written before any is
+    /// looked for leniently.
+    pub(super) fn one(&self, readings: &[String]) -> Result<Range<usize>, NotOne> {
+        for how in [Likeness::Exact, Likeness::Lenient] {
+            for words in readings {
+                match self.places(words, how) {
+                    Places::Nowhere => {}
+                    Places::One(place) => return Ok(place),
+                    Places::Several { found, first } => {
+                        return Err(self.several(found, how, &first));
+                    }
+                }
+            }
+        }
+        let words = readings.first().map(String::as_str);
+        Err(self.nowhere(words.unwrap_or_default()))
+    }
+
+    pub(crate) fn several(&self, found: usize, how: Likeness, first: &[Range<usize>]) -> NotOne {
+        let places = first.iter().map(|at| Excerpt::around(self.text, at));
+        NotOne::Several {
+            found,
+            how,
+            places: places.collect(),
+        }
+    }
+
+    pub(crate) fn nowhere(&self, words: &str) -> NotOne {
+        match words.is_empty() {
+            true => NotOne::Empty,
+            false => NotOne::Nowhere {
+                closest: closest(self.text, words),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod tests;

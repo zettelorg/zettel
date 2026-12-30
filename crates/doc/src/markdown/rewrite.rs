@@ -1,18 +1,15 @@
 //! Changing a page through its Markdown.
 
-use std::ops::Range;
+use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow};
 
-use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow, TextExchange};
-
+use super::exchange::{Exchange, exchange};
 use super::merge::{Kept, merge};
 use super::pairs::{Origin, origins};
 use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
 use super::render::{RenderError, can_have_children, render};
 use super::{Losses, Names};
 use crate::blocks::{ListNumbers, canonical};
-
-/// The most pieces that are exchanged at once. Each is looked for in the whole page.
-const MAX_PIECES: usize = 50;
+use crate::words::NotOne;
 
 /// What to do with the Markdown of a page.
 #[derive(Debug, Clone, Copy)]
@@ -20,7 +17,7 @@ pub enum Rewrite<'a> {
     /// This is all of the new one.
     Whole(&'a str),
     /// These pieces of it are exchanged, all at once.
-    Pieces(&'a [TextExchange]),
+    Pieces(&'a [Exchange]),
 }
 
 /// A page after its Markdown was changed.
@@ -37,8 +34,10 @@ pub struct Rewritten {
 /// Why a page was not changed. Pieces count from 1.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RewriteError {
-    #[error("piece {piece} occurs {found} times in the page, it has to occur exactly once")]
-    NotOnce { piece: usize, found: usize },
+    #[error("piece {piece} {why}")]
+    NotOne { piece: usize, why: NotOne },
+    #[error("the pieces are in {found} places of the page, {max} can be changed at once")]
+    TooManyPlaces { found: usize, max: usize },
     #[error("{found} pieces are too many, {max} are allowed")]
     TooManyPieces { found: usize, max: usize },
     #[error("pieces {piece} and {other} overlap")]
@@ -72,12 +71,15 @@ pub enum RewriteError {
 ///
 /// Written back without a change, the Markdown of a page changes nothing in it.
 ///
+/// A piece that the page does not have as it is written is looked for [leniently](crate::words), and taken if
+/// there is one such place alone. What it says and the new text says too stays written there as it was.
+///
 /// A fence around the whole of a new text with the language `markdown` or `md` is taken off, if no block
 /// of the page has that label.
 ///
 /// # Errors
 ///
-/// When a piece does not occur exactly once, or when the Markdown is too long.
+/// When it is not clear which place of the page a piece names, or when the Markdown is too long.
 pub fn rewrite(
     current: &[Block],
     names: &Names,
@@ -197,60 +199,6 @@ fn labelled_markdown(block: &Block) -> Option<&str> {
         return None;
     };
     matches!(language.as_str(), "markdown" | "md").then_some(text)
-}
-
-/// The page with other pieces in it.
-fn exchange(page: &str, pieces: &[TextExchange]) -> Result<String, RewriteError> {
-    if pieces.len() > MAX_PIECES {
-        return Err(RewriteError::TooManyPieces {
-            found: pieces.len(),
-            max: MAX_PIECES,
-        });
-    }
-    let mut places: Vec<(Range<usize>, usize)> = Vec::with_capacity(pieces.len());
-    for (index, piece) in pieces.iter().enumerate() {
-        let start = only_place(page, &piece.old).map_err(|found| RewriteError::NotOnce {
-            piece: index + 1,
-            found,
-        })?;
-        places.push((start..start + piece.old.len(), index));
-    }
-    places.sort_by_key(|(place, _)| place.start);
-    let mut exchanged = String::with_capacity(page.len());
-    let mut end = 0;
-    let mut before = 0;
-    for (place, index) in places {
-        if place.start < end {
-            return Err(RewriteError::Overlap {
-                piece: before + 1,
-                other: index + 1,
-            });
-        }
-        exchanged.push_str(page.get(end..place.start).unwrap_or_default());
-        exchanged.push_str(&pieces[index].new);
-        end = place.end;
-        before = index;
-    }
-    exchanged.push_str(page.get(end..).unwrap_or_default());
-    Ok(exchanged)
-}
-
-/// Where `piece` is, or how often it is there if that is not once.
-fn only_place(page: &str, piece: &str) -> Result<usize, usize> {
-    let mut places = page.match_indices(piece);
-    let Some((first, _)) = places.next() else {
-        return Err(0);
-    };
-    let others = places.count();
-    // Two can also overlap, such as `aba` in `ababa`.
-    let next = page.get(first..).and_then(|rest| {
-        let (second, _) = rest.char_indices().nth(1)?;
-        rest.get(second..)?.find(piece)
-    });
-    match others.max(usize::from(next.is_some())) {
-        0 if !piece.is_empty() => Ok(first),
-        others => Err(others + 1),
-    }
 }
 
 /// Gives blocks the indent and the number that they had, unless Markdown would then show them in

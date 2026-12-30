@@ -48,6 +48,7 @@
 //! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
 
 mod escape;
+mod exchange;
 mod fence;
 mod inline;
 mod merge;
@@ -66,6 +67,7 @@ use std::collections::BTreeSet;
 
 use zettel_api::MarkdownLoss;
 
+pub use exchange::{Exchange, Occurs};
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
 pub use render::{RenderError, Rendered, render, render_at};
