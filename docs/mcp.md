@@ -117,9 +117,15 @@ title, where it is, a piece of its text, when it was edited and its address. `ge
 **A new page can have its text from the start**: `create_page` takes it as `markdown`, and stores the page and its text
 together or not at all.
 
-**Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
-out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
-its text names it.
+**Files and images** go on a page with one call of `upload_file`, and the page shows them at its end:
+
+- `url` is the address of a file on the web. Zettel fetches it itself, of any kind and as large as an upload may be
+  ([limits.md](limits.md)). It goes only where it goes for [previews of links](configuration.md#zettel_link_previews), so not into your
+  network unless you have allowed that, and not at all if they are turned off. If nothing comes, the answer says why.
+- `content` is the file itself as base64, up to 700 KiB, because the assistant has to write out every character of it. A
+  larger one that is only on your machine you add in the app.
+
+The answer has `markdown`, the line that shows the file. With `show: false` the page does not show it until that line is in its text.
 
 ## 3. When it changes something
 

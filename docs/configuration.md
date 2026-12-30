@@ -715,20 +715,20 @@ Error: ZETTEL_MCP="no" must be on or off, or true or false
 ## What comes from other sites
 
 A link on a page can become a small preview. For that this server fetches the page behind the link, once, when somebody who may edit asks for it, and keeps a title, a description, the name of the server that answered and a
-picture. Whoever reads the page gets those from Zettel, and never meets the other site. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
+picture. Whoever reads the page gets those from Zettel, and never meets the other site. And a program that may write on a page, such as an AI assistant or `ztl`, can name the address of a file, which this server then fetches whole and puts on the page. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
 
 ### `ZETTEL_LINK_PREVIEWS`
 
-Whether this server fetches what links lead to.
+Whether this server fetches what links lead to, and files by their address.
 
 - **Default:** `on`, for addresses that begin with `https://`
-- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and nobody is shown one that is stored or given its picture: not a member, not a program with a token, not a visitor of a public link. They are kept, and shown again with `on`. With `with-http` pages without encryption are fetched too, and whoever is on
+- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and nobody is shown one that is stored or given its picture: not a member, not a program with a token, not a visitor of a public link. They are kept, and shown again with `on`. Nor can anybody have a file fetched then: uploading one still works. With `with-http` pages without encryption are fetched too, and whoever is on
   the way can change what comes.
 - **Example:** `ZETTEL_LINK_PREVIEWS=off`
 - **Depends on:** nothing. The server needs a way out to the internet. It uses no proxy, whatever `HTTPS_PROXY` says.
 
 It only goes to addresses that anybody on the internet can reach, and never into its own network: neither by a number, nor by a name that leads there, nor when another site sends it on. It fetches six at a time, two for one person, and gives up
-after some seconds or megabytes. A site gets to know the address of this server, and that some server of Zettel asks. An admin sees in the API how much was fetched for whom (`GET /api/admin/link-previews`), without the links. Neither are they in the log. If this machine cannot say which of its
+after some seconds or megabytes. A file may be as large as an upload ([limits.md](limits.md)), has to begin within 15 seconds and then to come as fast as an upload. Three at a time come for one person, and 300 at once and one every two seconds after that can be asked for. A site gets to know the address of this server, and that some server of Zettel asks. An admin sees in the API how much was fetched for whom (`GET /api/admin/link-previews`), without the links. Neither are they in the log. If this machine cannot say which of its
 own addresses it would connect from, it fetches nothing, because it cannot tell either whether an address is its own, and the log has a warning.
 
 ```console
@@ -738,7 +738,7 @@ Error: ZETTEL_LINK_PREVIEWS="http" must be on, off or with-http
 
 ### `ZETTEL_LINK_PREVIEWS_ALLOW`
 
-What this server may fetch although it is not public, for links to services in your own network.
+What this server may fetch although it is not public, for links to services in your own network and files on them.
 
 - **Default:** none
 - **Values:** a list with commas. Each entry is one of these:
@@ -753,8 +753,7 @@ What this server may fetch although it is not public, for links to services in y
 
 An entry that is none of these stops the server at its start, with the entry and what a right one looks like. It never starts with half of a list.
 
-**Know what this opens.** Everybody who can write on a page of this server can then have it fetch these addresses, and read the title, the description and the picture of whatever answers there, also of what they could not reach from their own
-machine. A guest who may edit one page is enough. For a family that is fine. For a server with strangers on it, it is not. The log says at each start that the list is not empty.
+**Know what this opens.** Everybody who can write on a page of this server can then have it fetch these addresses, and read what answers there, also of what they could not reach from their own machine: the title, the description and the picture as a preview, and all of it as a file on a page. A guest who may edit one page is enough. For a family that is fine. For a server with strangers on it, it is not. The log says at each start that the list is not empty.
 
 - **Not only links that name such an address.** Any page on the internet, also one of their own with `https`, can send the server on to an address of the list, without encryption too, and can name any picture there as its picture, such as that
   of a camera.
@@ -762,6 +761,7 @@ machine. A guest who may edit one page is enough. For a family that is fine. For
 - Each fetch is a plain request (`GET`) that the service sees as one of this server. A service that acts on such a request, or that trusts every machine of its network without a password, does so for them.
 - Whoever asks sees whether something came, and how long a machine took that answered. So they can find out which machines of the list answer on a port that the list opens. A machine whose port is shut and an address that
   nobody has look the same to them.
+- Whoever asks for a file is also told why none came: that the address leads into a private network, that no server has the name, or that nothing answers. This is so without a list as well, so they can find out which names your name server knows.
 - What is in the list is fetched without encryption as well. For the internet that changes nothing: a public address is fetched as without a list, also with `every-address`, and also where it is written inside an address of IPv6.
 - An address of IPv4 that is written as one of IPv6, `::ffff:10.0.0.5`, is `10.0.0.5` to every entry. A range of IPv6, such as `::/0`, opens no address of IPv4.
 - A service with a certificate of its own making needs `http://`, or the server has to know the certificate: `SSL_CERT_FILE`.
