@@ -11,6 +11,8 @@ import type {
   WorkspaceId,
 } from "@/api/types";
 import { FormDialog, problemIn } from "@/features/settings";
+import { useFormDraft, type KeptFields } from "@/lib/form-draft";
+import { SecretText } from "@/lib/secret-text";
 import { Callout, Checkbox, SecretField, Select, TextField } from "@/ui";
 
 import { presetOf, presetOrder, presets, type PresetName } from "./presets";
@@ -59,8 +61,8 @@ function keyHint(connection: AiConnection | null, preset: PresetName): string {
 }
 
 /** An empty field keeps the key that is there, and is no key where there is none. */
-function keyChange(typed: string, connection: AiConnection | null): AiKeyChange {
-  const key = typed.trim();
+function keyChange(typed: SecretText, connection: AiConnection | null): AiKeyChange {
+  const key = typed.expose().trim();
   if (key !== "") return { change: "set", key };
   return connection === null || connection.key.state === "none"
     ? { change: "none" }
@@ -130,27 +132,30 @@ const inputs = {
   workspace_daily_tokens: "workspace",
 } as const;
 
-/** The first values of the form: those of the connection, or of the first preset. */
-function begin(connection: AiConnection | null) {
+/** What the form begins with: what was typed before and not saved, the connection, or the first preset. */
+function begin(connection: AiConnection | null, kept: KeptFields) {
   const preset: PresetName = connection === null ? "claude" : presetOf(connection);
   const { person_daily_tokens: person, workspace_daily_tokens: workspace } =
     connection ?? startValues;
   return {
-    preset,
-    name: connection?.name ?? presets[preset].label,
-    address: connection?.address ?? presets[preset].address,
-    key: "",
-    reach: connection?.reach ?? startValues.reach,
-    person: formatted(person),
-    workspace: formatted(workspace),
+    preset: kept.choice("preset", presetOrder, preset),
+    name: kept.text("name", connection?.name ?? presets[preset].label),
+    address: kept.text("address", connection?.address ?? presets[preset].address),
+    person: kept.text("person", formatted(person)),
+    workspace: kept.text("workspace", formatted(workspace)),
   };
 }
 
 /** Where a provider is, with which key, for whom, and how much of it in a day. */
 export function ConnectionForm(props: ConnectionFormProps) {
   const { connection, secretKey, workspaces, onSaved, onClose } = props;
-  const [form, setForm] = useState(() => begin(connection));
-  const change = (changes: Partial<typeof form>) => setForm((was) => ({ ...was, ...changes }));
+  const about = `ai-connection:${connection?.id ?? "new"}`;
+  const draft = useFormDraft(about, (kept) => begin(connection, kept));
+  const { fields: form, change } = draft;
+  // The key is no text, so no draft takes it. For whom the connection is begins as it is now:
+  // nobody gets one because of what was chosen another day.
+  const [key, setKey] = useState(SecretText.none);
+  const [reach, setReach] = useState(connection?.reach ?? startValues.reach);
   const save = useSaveConnection(onSaved);
   const problem = problemIn(save.error, { inputs, unknown: save.lost });
   const limits = { person: readTokens(form.person), workspace: readTokens(form.workspace) };
@@ -163,19 +168,20 @@ export function ConnectionForm(props: ConnectionFormProps) {
   };
   const submit = () => {
     if (limits.person === null || limits.workspace === null) return;
-    save.mutate({
+    const sent = {
       id: connection?.id ?? null,
       input: {
         ...(connection === null ? { models: [] } : inputOf(connection)),
         name: form.name.trim(),
         provider: presets[form.preset].provider,
         address: form.address.trim(),
-        key: keyChange(form.key, connection),
-        reach: form.reach,
+        key: keyChange(key, connection),
+        reach,
         person_daily_tokens: limits.person,
         workspace_daily_tokens: limits.workspace,
       },
-    });
+    };
+    draft.storedBy(save.mutateAsync(sent));
   };
   const wrongNumber = (count: number | null) =>
     count === null ? "A whole number, 1 or more." : null;
@@ -194,6 +200,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
       error={messageAt(problem, "form")}
       onSubmit={submit}
       onClose={onClose}
+      draft={draft}
     >
       <Select
         label="Provider"
@@ -222,8 +229,8 @@ export function ConnectionForm(props: ConnectionFormProps) {
       ) : (
         <SecretField
           label="Key"
-          value={form.key}
-          onValueChange={(key) => change({ key })}
+          value={key}
+          onValueChange={setKey}
           maxLength={500}
           description={keyHint(connection, form.preset)}
           error={messageAt(problem, "key")}
@@ -238,11 +245,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
         description="What the admins of the workspaces see when they choose."
         error={messageAt(problem, "name")}
       />
-      <ReachField
-        reach={form.reach}
-        workspaces={workspaces}
-        onChange={(reach) => change({ reach })}
-      />
+      <ReachField reach={reach} workspaces={workspaces} onChange={setReach} />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           label="Tokens a day, one person"

@@ -20,7 +20,7 @@ export { DeleteWorkspaceDialog } from "./shared/delete-workspace";
 export { Failures } from "./shared/failures";
 export { FormDialog, type FormDialogProps } from "./shared/form-dialog";
 export { Section, SettingsFrame, SettingsPage, type FrameItem } from "./shared/frame";
-export { lifetimeOptions } from "./shared/lifetimes";
+export { lifetimeOptions, lifetimeOrder } from "./shared/lifetimes";
 export { ListSection, LoadFailure, type LoadFailureProps } from "./shared/list";
 export { NameForm } from "./shared/name-form";
 export { onSingleClick } from "./shared/once";

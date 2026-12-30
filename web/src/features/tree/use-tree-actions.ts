@@ -5,26 +5,45 @@ import { useMemo } from "react";
 import { errorCode, errorMessage } from "@/api/errors";
 import { LOOK_FIRST, UNKNOWN } from "@/api/outcome";
 import { pageRef } from "@/api/page-ref";
+import type { PageTitle } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { dismissToast, showToast } from "@/ui";
 
 import { treeActions, type TreeActions } from "./actions";
 import { useLive } from "./tree";
+import { KEPT_HERE, sayUnsavedTitle } from "./unsaved-titles";
+
+/** Said of a title that would have replaced one which its writer has not seen. */
+const TAKEN = "Somebody else gave this page another title meanwhile";
 
 let lostToast: string | null = null;
 
 /**
  * Says that a change may or may not have been made: never that it failed. It stays until it is
- * read, and there is one of it however many answers were lost.
+ * read, and there is one of it however many answers were lost. One that had a typed title is said by
+ * itself, with that title.
  */
-function sayLost(error: unknown): void {
-  if (lostToast !== null) dismissToast(lostToast);
+function sayLost(error: unknown, typed: PageTitle | null): void {
   const isDone = errorCode(error) === "already_done";
+  if (typed !== null) {
+    if (isDone) sayUnsavedTitle(errorMessage(error), typed, "");
+    else sayUnsavedTitle(UNKNOWN, typed, LOOK_FIRST);
+    return;
+  }
+  if (lostToast !== null) dismissToast(lostToast);
   lostToast = showToast({
     ...(isDone ? { title: errorMessage(error) } : { title: UNKNOWN, description: LOOK_FIRST }),
     tone: "danger",
     timeout: 0,
   });
+}
+
+function sayRefused(error: unknown, typed: PageTitle | null): void {
+  const why = errorMessage(error);
+  if (typed === null) showToast({ title: why, tone: "danger" });
+  else if (errorCode(error) === "title_changed")
+    sayUnsavedTitle(TAKEN, typed, `${KEPT_HERE} You can choose there.`);
+  else sayUnsavedTitle(why, typed, "");
 }
 
 /**
@@ -57,7 +76,7 @@ export function useTreeActions(): TreeActions {
           const at = first < 0 ? waiting.length : first + 1;
           asking.set([...waiting.slice(0, at), question, ...waiting.slice(at)]);
         },
-        refused: (error) => showToast({ title: errorMessage(error), tone: "danger" }),
+        refused: sayRefused,
         lost: sayLost,
       }),
     [client, router, slug, workspace, store, asking],

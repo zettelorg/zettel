@@ -4,6 +4,7 @@ import { messageAt } from "@/api/form-problem";
 import { useMe } from "@/app/session";
 import { problemIn, Section } from "@/features/settings";
 import { newPasswordProblem, newPasswordRule } from "@/lib/new-password";
+import { SecretText } from "@/lib/secret-text";
 import { Button, FormError, PasswordField } from "@/ui";
 
 import { passwordRefusals, useChangePassword } from "./use-security";
@@ -11,8 +12,8 @@ import { passwordRefusals, useChangePassword } from "./use-security";
 /** The current password and a new one. Changing it signs every other device out. */
 export function PasswordSection() {
   const me = useMe();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
+  const [current, setCurrent] = useState(SecretText.none);
+  const [next, setNext] = useState(SecretText.none);
   // What is wrong with the new password, found here before the server is asked.
   const [found, setFound] = useState<string | null>(null);
   const change = useChangePassword();
@@ -30,15 +31,15 @@ export function PasswordSection() {
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (change.isPending) return;
-    const wrong = newPasswordProblem(next);
+    const wrong = newPasswordProblem(next.expose());
     setFound(wrong);
     if (wrong !== null) return;
     change.mutate(
-      { current, new: next },
+      { current: current.expose(), new: next.expose() },
       {
         onSuccess: () => {
-          setCurrent("");
-          setNext("");
+          setCurrent(SecretText.none);
+          setNext(SecretText.none);
         },
       },
     );
@@ -83,13 +84,13 @@ export function PasswordSection() {
             type="submit"
             variant="primary"
             loading={change.isPending}
-            disabled={current === "" || next === ""}
+            disabled={current.isEmpty || next.isEmpty}
           >
             Change password
           </Button>
           <p role="status" className="min-w-0 flex-1 basis-64 text-sm text-ink-muted">
             {change.isSuccess &&
-              current === "" &&
+              current.isEmpty &&
               "Password changed. Other sessions are signed out. API tokens and connected sign-ins stay: check the sign-ins below, and the tokens in each workspace's settings."}
           </p>
         </div>

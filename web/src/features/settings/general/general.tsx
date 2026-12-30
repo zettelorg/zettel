@@ -20,7 +20,9 @@ function NameSection({ workspace }: { workspace: WorkspaceSummary }) {
     return (
       <Section title="Name">
         <NameForm
+          key={workspace.id}
           label="Workspace name"
+          about={`workspace-name:${workspace.id}`}
           current={workspace.name}
           description={`Address: /w/${workspace.slug}. ${address}`}
           save={rename}

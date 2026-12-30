@@ -1,10 +1,12 @@
 import { screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { SURE_MS } from "@/api/named-once";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { aPageVersion } from "@/test/history";
 import { testId } from "@/test/ids";
-import { aSpace } from "@/test/pages";
+import { aNode, aSpace } from "@/test/pages";
+import { aPage } from "@/test/workspace";
 
 import {
   asText,
@@ -22,8 +24,10 @@ import {
   saveButton,
   serve,
   SPACES,
+  untouched,
 } from "./capture-setup";
 
+const PAGE = "GET /api/workspaces/{workspace_id}/pages/{page_id}";
 const first = testId("PageId", FIRST);
 const page = { workspace_id: family.id, page_id: first };
 const saved = () => screen.findByRole("status");
@@ -37,9 +41,12 @@ const arrived = () => ({
   blocks: onPage("Call the plumber", "Tomorrow"),
 });
 
-/** A note whose page was made, and whose text got no answer. The screen is closed after that. */
+/**
+ * A note whose page was made, and whose text got no answer. The screen is closed after that, and from
+ * then on the server answers as `more` says.
+ */
 async function begun(more: MockHandlers = {}) {
-  const api = serve([family], { [BODY]: lost, ...more });
+  const api = serve([family], { [BODY]: lost });
   const { user, note, title, unmount } = await open();
   await user.type(note, "Call the plumber{Enter}Tomorrow");
   await user.click(saveButton());
@@ -48,9 +55,9 @@ async function begun(more: MockHandlers = {}) {
   expect(title).toBeDisabled();
   expect(title).toHaveValue("Call the plumber");
   expect(keptDraft()).toMatchObject({ begun: { workspace: family.id, page: first } });
-  expect(api.calls(READ)).toEqual([]);
+  expect(api.calls(READ)).toHaveLength(1);
   unmount();
-  api.mock({ [BODY]: () => ({ version: aPageVersion("1") }) });
+  api.mock({ [BODY]: () => ({ version: aPageVersion("1") }), ...more });
   return api;
 }
 
@@ -67,15 +74,11 @@ describe("a note whose page was made by an earlier try", () => {
 
     expect(await saved()).toHaveTextContent("Saved “Call the plumber”.");
     expect(api.calls(PAGES)).toHaveLength(1);
-    expect(api.calls(READ)).toEqual([{ path: page, query: {}, body: null }]);
+    expect(api.calls(READ).map(({ path }) => path)).toEqual([page, page]);
     expect(api.calls(BODY).map(({ path, body }) => ({ path, body }))).toEqual([
-      // A page that was made a moment ago is nobody else's: whatever is there gives way.
+      // It is the page that was read, and no other, that the text is put into: also the first time.
       { path: page, body: asText("Call the plumber", "Tomorrow") },
-      // Later it is the page that was read, and no other, that the text is put into.
-      {
-        path: page,
-        body: { ...asText("Call the plumber", "Tomorrow", "At nine"), expected: EMPTY_PAGE },
-      },
+      { path: page, body: asText("Call the plumber", "Tomorrow", "At nine") },
     ]);
     expect(title).toBeEnabled();
     expect(title).toHaveValue("");
@@ -120,7 +123,7 @@ describe("a note whose page was made by an earlier try", () => {
       expect(title).toBeEnabled();
       expect(keptDraft()).toEqual({ title: "", text: "Call the plumber\nTomorrow", begun: null });
 
-      api.mock({ [BODY]: () => ({ version: aPageVersion("3") }) });
+      api.mock({ [BODY]: () => ({ version: aPageVersion("3") }), [READ]: untouched });
       later();
       await user.click(saveButton());
       expect(await saved()).toHaveTextContent("Saved “Call the plumber”.");
@@ -145,6 +148,7 @@ describe("a note whose page was made by an earlier try", () => {
       expect(title).toBeEnabled();
       expect(keptDraft()).toEqual({ title: "", text: "Call the plumber\nTomorrow", begun: null });
 
+      api.mock({ [READ]: untouched });
       later();
       await user.click(saveButton());
       expect(await saved()).toHaveTextContent("Saved “Call the plumber”.");
@@ -156,7 +160,7 @@ describe("a note whose page was made by an earlier try", () => {
     const api = await begun({ [READ]: lost });
     const { user, title } = await open();
     await user.click(saveButton());
-    await waitFor(() => expect(api.calls(READ)).toHaveLength(1));
+    await waitFor(() => expect(api.calls(READ)).toHaveLength(2));
     await refused(WAITS);
     expect(title).toBeDisabled();
     expect(api.calls(BODY)).toHaveLength(1);
@@ -177,6 +181,61 @@ describe("a note whose page was made by an earlier try", () => {
     // From here on it is a note without a place, as any other is there.
     expect(saveButton()).toBeDisabled();
     expect(api.calls(PAGES)).toHaveLength(1);
+  });
+});
+
+describe("a note whose page was made without anybody hearing of it", () => {
+  /** The page is made, and its answer lost. Whoever asks again under the same name is told so. */
+  async function unheard(more: MockHandlers = {}) {
+    const api = serve([family], { [PAGES]: lost });
+    const { user, note } = await open();
+    await user.type(note, "Call Ben{Enter}At nine");
+    await user.click(saveButton());
+    await refused("We don't know if this went through. Save again");
+    api.mock({
+      [PAGES]: () => apiFailure("already_done", { made: { kind: "page", page_id: first } }),
+      [PAGE]: () => aPage(aNode(FIRST, { title: "Call Ben" })),
+      ...more,
+    });
+    return { api, user, note };
+  }
+
+  it("is left as it is when she has found it and written in it", async () => {
+    const { api, user, note } = await unheard({
+      [READ]: () => ({ version: aPageVersion("2"), blocks: onPage("He is away until May") }),
+    });
+    later();
+    await user.click(saveButton());
+    await refused(
+      "Not saved. The page “Call Ben” has another text by now, and was left as it is. Save again to make a new page.",
+    );
+    expect(api.calls(BODY)).toEqual([]);
+    expect(note).toHaveValue("Call Ben\nAt nine");
+    expect(keptDraft()).toEqual({ title: "", text: "Call Ben\nAt nine", begun: null });
+  });
+
+  it("gets the text when nothing is written in it, over that page and no newer one", async () => {
+    const { api, user } = await unheard();
+    later();
+    await user.click(saveButton());
+    expect(await saved()).toHaveTextContent("Saved “Call Ben”.");
+    expect(api.calls(BODY)).toHaveLength(1);
+    expect(api.calls(BODY)[0]).toMatchObject({ path: page, body: asText("Call Ben", "At nine") });
+  });
+
+  it("is not taken for the page of a note that comes much later, which is kept and told about it", async () => {
+    const { api, user, note } = await unheard();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + SURE_MS + 1);
+    await user.click(saveButton());
+    await refused("Not saved again. A page was made for this note when you saved it before");
+    expect(api.calls(BODY)).toEqual([]);
+    expect(note).toHaveValue("Call Ben\nAt nine");
+
+    // Now she knows, and means another one: the server is asked under a new name.
+    api.mock({ [PAGES]: () => aPage(aNode(FIRST + 1, { title: "Call Ben" })) });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+    await user.click(saveButton());
+    expect(await saved()).toHaveTextContent("Saved “Call Ben”.");
   });
 });
 

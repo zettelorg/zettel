@@ -1,8 +1,11 @@
+import { partOf } from "@/lib/drafts";
 import { fetched } from "@/lib/fetched-code";
 
-import { createRequest } from "./client";
-import { ApiError } from "./errors";
+import { createRequest, type RequestOptions } from "./client";
+import { ApiError, DoneBefore } from "./errors";
 import type { Ask } from "./found-again";
+import { MAKES } from "./makes";
+import { namedOnce, type Wish } from "./named-once";
 import { AnswerLost } from "./outcome";
 import type { JsonRoutes, RouteInput } from "./route";
 import type { ApiRoutes } from "./types";
@@ -39,6 +42,14 @@ const signIns: ReadonlySet<RouteKey> = new Set<RouteKey>([
  */
 const endWithPage: ReadonlySet<RouteKey> = new Set<RouteKey>(["POST /api/auth/logout"]);
 
+const makes: ReadonlySet<RouteKey> = new Set<RouteKey>(MAKES);
+
+/**
+ * A page without a title has nothing in it that anybody typed. Whoever asks for a new one wants a
+ * new one, and not the one that got lost an hour ago and has been written in since.
+ */
+const isTyped = (body: unknown): boolean => partOf(body, "title") !== "";
+
 /** Sends a request that signs somebody in, when and if it may be sent. */
 type AroundSignIn = <Answer>(send: () => Promise<Answer>) => Promise<Answer>;
 
@@ -62,13 +73,21 @@ const doneBefore = fetched(() => import("./done-before"));
 
 /**
  * Sends a request once. If the server says that it has made the change before, for the same
- * request, this answers as the first time: see `done-before.ts`.
+ * request, this answers as the first time: see `done-before.ts`. Not where that may have been for
+ * another wish in the same words: then it fails, and says that it was done before.
  */
-const sendOnce: typeof send = async (route, input, signal, options) => {
+const sendOnce = async <Route extends RouteKey>(
+  route: Route,
+  input: RequestInput<Route>,
+  signal: AbortSignal | undefined,
+  options: RequestOptions,
+  wish: Wish = "the_same",
+): Promise<Routes[Route]["response"]> => {
   try {
     return await send(route, input, signal, options);
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
+    if (wish === "maybe_another") throw new DoneBefore(error, "news");
     const code = await doneBefore().catch(() => null);
     // The code did not arrive. The server has said that the change is done, and what it made: a
     // secret that nobody has seen is taken back by that, so its words are not replaced by fewer.
@@ -83,6 +102,13 @@ const sendOnce: typeof send = async (route, input, signal, options) => {
 };
 
 export const request: typeof send = (route, input, signal) => {
-  const sending = () => sendOnce(route, input, signal, { endsWithPage: endWithPage.has(route) });
+  const options = { endsWithPage: endWithPage.has(route) };
+  const isMade = makes.has(route) && isTyped(partOf(input, "body"));
+  const sending = () =>
+    isMade
+      ? namedOnce(JSON.stringify([route, input]), ({ changeKey, wish }) =>
+          sendOnce(route, input, signal, { ...options, changeKey }, wish),
+        )
+      : sendOnce(route, input, signal, options);
   return signIns.has(route) ? aroundSignIn(sending) : sending();
 };

@@ -64,7 +64,7 @@ export const errorBehaviour = {
 export class ApiError extends Error {
   readonly status: number;
   readonly body: ApiErrorBody | null;
-  /** Seconds to wait before trying again, from `Retry-After`. The server sends it with a 429. */
+  /** Seconds to wait before trying again, from `Retry-After`. The server sends it with a 429 and a 503. */
   readonly retryAfter: number | null;
 
   constructor(
@@ -162,6 +162,8 @@ const lostSecrets: Record<Made["kind"], string | null> = {
 };
 
 function doneWords(error: ApiError): string {
+  // It may have been made for another wish, and be in use: nobody is told to take it back.
+  if (error instanceof DoneBefore && error.lost === "news") return lostWords.news;
   const made = error.body?.made ?? null;
   const secret = made === null ? null : lostSecrets[made.kind];
   if (secret !== null) {

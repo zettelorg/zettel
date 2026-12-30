@@ -5,6 +5,7 @@ import { unknownOutcome } from "@/api/outcome";
 import type { AccessLevel, Space } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { FormDialog, problemIn } from "@/features/settings";
+import { useFormDraft } from "@/lib/form-draft";
 import { Select, TextField } from "@/ui";
 
 import { editRefusals, useCreateSpace, useSpaceEdit } from "./use-spaces";
@@ -62,20 +63,25 @@ const inputs = { name: "name", icon: "icon" } as const;
 /** A name, an icon and who can open it. Whoever makes a space has full access to it. */
 export function NewSpaceDialog({ onClose }: { onClose: () => void }) {
   const workspace = useWorkspace();
-  const [name, setName] = useState("");
-  const [icon, setIcon] = useState("");
-  const [opening, setOpening] = useState<Opening>("everyone_edits");
+  const draft = useFormDraft(`new-space:${workspace.id}`, (kept) => ({
+    name: kept.text("name", ""),
+    icon: kept.text("icon", ""),
+    opening: kept.choice("opening", order, "everyone_edits"),
+  }));
+  const { name, icon, opening } = draft.fields;
   const create = useCreateSpace();
   const problem = problemIn(create.error, { inputs });
   const labels = openingLabels(workspace.name);
   const submit = () =>
-    create.mutate(
-      {
-        name: name.trim(),
-        icon: icon.trim() === "" ? null : icon.trim(),
-        everyone: openings[opening].everyone,
-      },
-      { onSuccess: onClose },
+    draft.storedBy(
+      create.mutateAsync(
+        {
+          name: name.trim(),
+          icon: icon.trim() === "" ? null : icon.trim(),
+          everyone: openings[opening].everyone,
+        },
+        { onSuccess: onClose },
+      ),
     );
   return (
     <FormDialog
@@ -87,20 +93,25 @@ export function NewSpaceDialog({ onClose }: { onClose: () => void }) {
       error={unknownOutcome(create.error) ?? messageAt(problem, "form")}
       onSubmit={submit}
       onClose={onClose}
+      draft={draft}
     >
       <TextField
         label="Name"
         value={name}
-        onValueChange={setName}
+        onValueChange={(next) => draft.change({ name: next })}
         maxLength={100}
         autoComplete="off"
         error={messageAt(problem, "name")}
       />
-      <IconField value={icon} onValueChange={setIcon} error={messageAt(problem, "icon")} />
+      <IconField
+        value={icon}
+        onValueChange={(next) => draft.change({ icon: next })}
+        error={messageAt(problem, "icon")}
+      />
       <Select
         label="Who can open it"
         value={opening}
-        onValueChange={setOpening}
+        onValueChange={(next) => draft.change({ opening: next })}
         options={order.map((value) => ({ value, label: labels[value] }))}
         description={openings[opening].means}
       />
@@ -114,26 +125,35 @@ interface SpaceDialogProps {
 }
 
 export function RenameSpaceDialog({ space, onClose }: SpaceDialogProps) {
-  const [name, setName] = useState(space.name);
-  const change = useSpaceEdit();
-  const problem = problemIn(change.error, { inputs }, editRefusals);
+  const draft = useFormDraft(`space:${space.id}`, (kept) => ({
+    name: kept.text("name", space.name),
+  }));
+  const { name } = draft.fields;
+  const save = useSpaceEdit();
+  const problem = problemIn(save.error, { inputs }, editRefusals);
   const typed = name.trim();
   return (
     <FormDialog
       title={`Rename “${space.name}”`}
       submitLabel="Rename"
-      pending={change.isPending}
+      pending={save.isPending}
       ready={typed !== "" && typed !== space.name}
-      error={unknownOutcome(change.error) ?? messageAt(problem, "form")}
+      error={unknownOutcome(save.error) ?? messageAt(problem, "form")}
       onSubmit={() =>
-        change.mutate({ space, edit: { edit: "rename", name: typed } }, { onSuccess: onClose })
+        draft.storedBy(
+          save.mutateAsync(
+            { space, edit: { edit: "rename", name: typed } },
+            { onSuccess: onClose },
+          ),
+        )
       }
       onClose={onClose}
+      draft={draft}
     >
       <TextField
         label="Name"
         value={name}
-        onValueChange={setName}
+        onValueChange={(next) => draft.change({ name: next })}
         maxLength={100}
         autoComplete="off"
         error={messageAt(problem, "name")}

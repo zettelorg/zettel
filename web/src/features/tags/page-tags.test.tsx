@@ -99,6 +99,16 @@ describe("the tags of a page", () => {
     expect(await field()).toHaveFocus();
   });
 
+  it("puts the name of a new tag back into the field when it was not added", async () => {
+    const { tags, user } = await openPlan(tagServer(), {
+      more: { [`POST ${W}/tags`]: () => apiFailure("unavailable") },
+    });
+    await user.click(await field());
+    await user.keyboard("Garden shed{Enter}");
+    expect(await within(tags).findByRole("alert")).toHaveTextContent("“Garden shed”");
+    await waitFor(async () => expect(await field()).toHaveValue("Garden shed"));
+  });
+
   it("brings a tag back where it was when the server refuses to take it off", async () => {
     const server = tagServer([home, ideas, work], [work, home, ideas]);
     const { tags, user } = await openPlan(server, {

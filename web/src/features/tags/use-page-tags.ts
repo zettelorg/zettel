@@ -7,7 +7,7 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { PageId, Tag, TagId, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { refusals, useChange } from "@/features/changes";
+import { refusals, useChange, type Added } from "@/features/changes";
 import { randomUuid } from "@/lib/random-uuid";
 
 import { alike, sameName } from "./names";
@@ -95,11 +95,16 @@ export interface PageTags {
 }
 
 /**
- * The tags of a page, and the changes to them. A change is on screen from the moment it is made,
+ * The tags of a page, and the changes to them. `ended` is told what became of a new
+ * tag, by its name, for the field where somebody typed it. A change is on screen from the moment it is made,
  * and is sent after those before it, in their order. When the server refuses, it is taken back
  * on screen and said. What the server says in between never undoes one that is still on its way.
  */
-export function usePageTags(page: PageId, editable: boolean): PageTags {
+export function usePageTags(
+  page: PageId,
+  editable: boolean,
+  ended: (name: string, how: Added) => void,
+): PageTags {
   const workspace = useWorkspace();
   const client = useQueryClient();
   const onPage = useQuery(pageTagsQuery(workspace.id, page));
@@ -166,7 +171,10 @@ export function usePageTags(page: PageId, editable: boolean): PageTags {
       await confirm(key, (now) => (now.some(({ id }) => id === tag.id) ? now : [...now, tag]));
       setSaid(isNew ? `Made the tag ${tag.name} and added it.` : `Added the tag ${tag.name}.`);
     },
-    settled,
+    settled: (_made, error, { offer }) => {
+      if (offer.kind === "new") ended(offer.name, error === null ? "added" : "not_added");
+      return settled();
+    },
   });
 
   const removing = useChange<Removing, null>({

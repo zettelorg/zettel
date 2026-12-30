@@ -15,6 +15,7 @@ import {
   type Column,
 } from "@/features/settings";
 import { isOutOfDate, OutOfDate } from "@/features/sharing";
+import { useFormDraft } from "@/lib/form-draft";
 import { Button, Callout, TextField } from "@/ui";
 
 import { pageCount, takeoverRefusals, useOrphans, useTakeover } from "./use-orphans";
@@ -61,7 +62,10 @@ interface TakeoverProps {
 /** The reason, which the audit log keeps. Nothing is taken over without one. */
 function TakeoverDialog({ orphan, onClose }: TakeoverProps) {
   const workspace = useWorkspace();
-  const [reason, setReason] = useState("");
+  const draft = useFormDraft(`takeover:${orphan.access_list_id}`, (kept) => ({
+    reason: kept.text("reason", ""),
+  }));
+  const { reason } = draft.fields;
   const takeover = useTakeover();
   const problem = problemIn(takeover.error, { inputs: { reason: "reason" } }, takeoverRefusals);
   const typed = reason.trim();
@@ -82,13 +86,16 @@ function TakeoverDialog({ orphan, onClose }: TakeoverProps) {
       pending={takeover.isPending}
       ready={typed !== ""}
       error={unknownOutcome(takeover.error) ?? messageAt(problem, "form")}
-      onSubmit={() => takeover.mutate({ orphan, reason: typed }, { onSuccess: onClose })}
+      onSubmit={() =>
+        draft.storedBy(takeover.mutateAsync({ orphan, reason: typed }, { onSuccess: onClose }))
+      }
       onClose={onClose}
+      draft={draft}
     >
       <TextField
         label="Reason"
         value={reason}
-        onValueChange={setReason}
+        onValueChange={(next) => draft.change({ reason: next })}
         maxLength={200}
         autoComplete="off"
         description="One line. Admins and owners can read it in the audit log."

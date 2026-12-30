@@ -1,4 +1,7 @@
+import type { UnsavedTitle } from "@/features/tree";
+
 import { titleStep } from "./title-draft";
+import { unsavedIn } from "./title-kept";
 import {
   isSettled,
   shownTitle,
@@ -36,6 +39,8 @@ export interface TitleSessionOptions {
   send: (save: Save, signal: AbortSignal) => Promise<string>;
   failure: (error: unknown) => Failure;
   tell: (told: Told) => void;
+  /** Keeps what is typed and not saved in the browser, or forgets it with `null`. */
+  keep: (unsaved: UnsavedTitle | null) => void;
 }
 
 /**
@@ -52,6 +57,8 @@ export class TitleSession {
   #state: TitleState;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #ended = false;
+  /** Whether the browser keeps something of this session that is to be forgotten once it is saved. */
+  #isKept = false;
 
   /** `server` is the title as the server has it now. `serverChanged` says when it changes. */
   constructor(server: string, options: TitleSessionOptions) {
@@ -104,6 +111,16 @@ export class TitleSession {
     this.#apply({ type: "join" });
   }
 
+  /**
+   * What the browser has kept of an earlier session, `null` for nothing. The field shows it again
+   * and it is sent, unless the server has it by now, or somebody types already.
+   */
+  restore(unsaved: UnsavedTitle | null): void {
+    if (this.#ended || unsaved === null || !this.settled()) return;
+    this.#apply({ type: "restored", unsaved });
+    if (this.settled()) this.#options.keep(null);
+  }
+
   /** The server's title changed. */
   serverChanged(title: string): void {
     this.#apply({ type: "server", title });
@@ -136,9 +153,21 @@ export class TitleSession {
     const step = titleStep(this.#state, event);
     if (step.state === this.#state && step.save === null) return;
     this.#state = step.state;
+    this.#keep(step.unsaved !== null);
     this.#arm();
     this.#act(step);
     for (const listener of [...this.#listeners]) listener();
+  }
+
+  /**
+   * The browser keeps what is not saved with every change, so that neither a reload nor a window that
+   * goes takes it. A title that was handed back stays kept: it is in the field again when the page
+   * is opened the next time.
+   */
+  #keep(handedBack: boolean): void {
+    const unsaved = unsavedIn(this.#state);
+    if (unsaved !== null || (this.#isKept && !handedBack)) this.#options.keep(unsaved);
+    this.#isKept = unsaved !== null;
   }
 
   /** Does what a step asks for besides the new state. */

@@ -1,5 +1,8 @@
+import type { PageId } from "@/api/types";
+
 import { uploadsOf } from "../ui/files/lazy";
 import { board, type UnsavedWork, type UnsentPage } from "./board";
+import type { UnsentLines } from "./copy-offer";
 import { isUnsaved } from "./given-up";
 import type { Session } from "./session";
 
@@ -44,6 +47,31 @@ export function unsentOf(sessions: readonly Session[]): UnsentPage[] {
     return unsent === null ? [] : [{ page: session.page, ...unsent }];
   });
   return [...open, ...kept().map(({ page, text, others }) => ({ page, text, others }))];
+}
+
+/** Words of a page that are not stored, as they are written down in case the tab goes. */
+export type WordsToKeep =
+  /** In a document that still sends them: a later one can tell what of them arrived. */
+  | ({ are: "sending" } & UnsentLines)
+  /** Of a document that was given up. They are on no page, whatever that says. */
+  | { are: "given_up"; text: string };
+
+/** Everything of `unsentOf` that has words, for that. */
+export function wordsToKeep(sessions: readonly Session[]): { page: PageId; words: WordsToKeep }[] {
+  const open = sessions.flatMap((session) => {
+    const { page } = session;
+    const lines = hasUnsent(session) ? session.offering.lines : null;
+    const typedLast = session.late.unsent?.text ?? "";
+    return [
+      ...(lines === null ? [] : [{ page, words: { are: "sending", ...lines } as const }]),
+      ...(typedLast === "" ? [] : [{ page, words: { are: "given_up", text: typedLast } as const }]),
+    ];
+  });
+  const offered = kept().filter(({ text }) => text !== "");
+  return [
+    ...open,
+    ...offered.map(({ page, text }) => ({ page, words: { are: "given_up", text } as const })),
+  ];
 }
 
 /** How much the tab has, in numbers, as another tab is told. */

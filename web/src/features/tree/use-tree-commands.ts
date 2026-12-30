@@ -106,10 +106,10 @@ function rowEvents(tools: Tools): TreeCommands["rows"] {
     add: (_key, parent) => {
       add(tools, parent);
     },
-    renamed: (row, title) => {
+    renamed: (row, renamed) => {
       ui.rename(null);
-      if (title !== null && title !== row.node.title) {
-        actions.rename.mutate({ page: row.node.id, title });
+      if (renamed !== null && renamed.title !== row.node.title) {
+        actions.rename.mutate({ page: row.node.id, ...renamed });
       }
     },
   };

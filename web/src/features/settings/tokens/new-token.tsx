@@ -4,6 +4,7 @@ import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import type { McpWrites, TokenLifetime, TokenScope } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { useFormDraft } from "@/lib/form-draft";
 import { Select, TextField } from "@/ui";
 
 import { FormDialog } from "../shared/form-dialog";
@@ -26,7 +27,11 @@ export interface NewTokenDialogProps {
  */
 export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const workspace = useWorkspace();
-  const [name, setName] = useState("");
+  // The name alone is kept. What the token may do and where begins with the least each time.
+  const draft = useFormDraft(`new-token:${workspace.id}`, (kept) => ({
+    name: kept.text("name", ""),
+  }));
+  const { name } = draft.fields;
   const [scope, setScope] = useState<TokenScope>("read");
   const [where, setWhere] = useState<Where>({ kind: "unset" });
   const [mcp, setMcp] = useState<McpWrites>("refused");
@@ -54,14 +59,16 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
       ready={typed !== "" && reach !== null}
       error={messageAt(problem, "form")}
       onSubmit={() => {
-        if (reach !== null) create.mutate({ name: typed, scope, reach, lifetime });
+        if (reach !== null)
+          draft.storedBy(create.mutateAsync({ name: typed, scope, reach, lifetime }));
       }}
       onClose={onClose}
+      draft={draft}
     >
       <TextField
         label="Name"
         value={name}
-        onValueChange={setName}
+        onValueChange={(next) => draft.change({ name: next })}
         maxLength={100}
         autoComplete="off"
         description="Name the program, for example Claude Code on the laptop: one token per program, so that you know later which one to revoke."

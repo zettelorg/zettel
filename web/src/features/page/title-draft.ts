@@ -1,6 +1,9 @@
 import { fitted, onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
 
+import type { UnsavedTitle } from "@/features/tree";
+
 import {
+  asTitle,
   SAVE_AFTER_MS,
   type Saving,
   type Step,
@@ -35,12 +38,6 @@ const idle = (state: TitleState): TitleState => ({
   due: null,
   title: { status: "idle" },
 });
-
-/**
- * What a draft is as a title. The server composes every title (Unicode's NFC): without that here, an "é" that
- * was typed or pasted as an "e" and an accent would come back as what looks like somebody else's title.
- */
-const asTitle = (draft: string) => draft.trim().normalize("NFC");
 
 /** When to send a draft that was typed at `now`. */
 const dueAfter = (state: TitleState, now: number) => (state.composing ? null : now + SAVE_AFTER_MS);
@@ -158,8 +155,12 @@ function notSaved(state: TitleState, title: Saving, lost: boolean, why: string):
     const rest = state.left ? "ends" : "stays";
     return sendOrRest(known, draft, base, rest, title.theirs ?? title.over);
   }
-  if (state.left)
-    return { ...only(idle(known)), unsaved: { title: draft, lost, why, theirs: null } };
+  // Nobody knows what became of the save, and by now another title stands there that it did not
+  // know of: the person says which it is, as when the server says so.
+  const theirs = lost ? theirsNow(known, base) : null;
+  if (state.left) return { ...only(idle(known)), unsaved: { title: draft, lost, why, theirs } };
+  if (theirs !== null)
+    return only({ ...known, due: null, title: { status: "taken", draft, theirs } });
   return only({ ...known, due: null, title: { status: "failed", draft, base, lost, why } });
 }
 
@@ -267,9 +268,14 @@ function serverChanged(state: TitleState, server: string): Step {
       const own = [title.sent, title.base, asTitle(title.draft), ...state.own];
       return only(own.includes(server) ? known : { ...known, title: { ...title, theirs: server } });
     }
-    case "failed":
+    case "failed": {
+      const { draft, base, lost } = title;
       // It went through after all.
-      return only(asTitle(title.draft) === server ? idle(known) : known);
+      if (asTitle(draft) === server) return only(idle(known));
+      const theirs = lost ? theirsNow(known, base) : null;
+      if (theirs === null) return only(known);
+      return only({ ...known, title: { status: "taken", draft, theirs } });
+    }
     case "taken":
       // Somebody gave it the typed title after all, or yet another one.
       if (asTitle(title.draft) === server) return only(idle(known));
@@ -326,6 +332,20 @@ function decided(state: TitleState, which: "mine" | "theirs"): Step {
   return send(state, title.draft, title.theirs, null);
 }
 
+/**
+ * What was typed before a reload, or before the page was left, is there again. It is sent at once,
+ * by the rule of every save: only over a title that whoever typed it knew. When another one stands
+ * there it is somebody else's, and the person is shown both.
+ */
+function restored(state: TitleState, { title: draft, known }: UnsavedTitle): Step {
+  const { server } = state;
+  // Somebody types already, or the server has it.
+  if (state.title.status !== "idle" || asTitle(draft) === server) return only(state);
+  const own = unique(known).slice(-MOST_OWN);
+  if (known.includes(server)) return send({ ...state, own }, draft, server, null);
+  return only({ ...state, own, title: { status: "taken", draft, theirs: server } });
+}
+
 /** What an event makes of the state, and what is to be done because of it. */
 export function titleStep(state: TitleState, event: TitleEvent): Step {
   switch (event.type) {
@@ -343,6 +363,8 @@ export function titleStep(state: TitleState, event: TitleEvent): Step {
       return leave(state);
     case "join":
       return only({ ...state, left: false });
+    case "restored":
+      return restored(state, event.unsaved);
     case "server":
       return serverChanged(state, event.title);
     case "saved":

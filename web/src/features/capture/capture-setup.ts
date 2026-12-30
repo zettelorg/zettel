@@ -68,15 +68,21 @@ export function blockId(n: number): BlockId {
 export const onPage = (...lines: string[]): Block[] =>
   lines.map((text, at) => ({ ...aBlock(text), id: blockId(at + 1) }));
 
-/** The text of a page as one request sets it: these lines, each a new paragraph, in place of all. */
+/**
+ * The text of a page as one request sets it: these lines, each a new paragraph, in place of the page
+ * that was read, in which nothing is written.
+ */
 export const asText = (...lines: string[]) => ({
   mode: "replace",
-  expected: null,
+  expected: EMPTY_PAGE,
   blocks: lines.map((text) => aBlock(text)),
 });
 
 /** A page as it is read, in which nothing is written yet. */
 export const EMPTY_PAGE = aPageVersion("e");
+
+/** What the server says of such a page. */
+export const untouched = () => ({ version: EMPTY_PAGE, blocks: [] });
 
 /** A server on which Ana is in `workspaces`, and which makes every page that it is asked for. */
 export function serve(workspaces: WorkspaceSummary[] = [family], more: MockHandlers = {}) {
@@ -89,7 +95,7 @@ export function serve(workspaces: WorkspaceSummary[] = [family], more: MockHandl
       return aPage(aNode(made, { title: body.title }));
     },
     [BODY]: () => ({ version: aPageVersion("0") }),
-    [READ]: () => ({ version: EMPTY_PAGE, blocks: [] }),
+    [READ]: untouched,
     ...more,
   });
 }

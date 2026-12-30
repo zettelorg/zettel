@@ -24,6 +24,22 @@ describe("shouldRetryQuery", () => {
     expect(queryRetryDelay(0, new ApiError(503, "down"))).toBe(1000);
   });
 
+  it("asks again when the server says that it is back, and never later than somebody can wait", () => {
+    const away = (seconds: number | null) =>
+      new ApiError(
+        503,
+        "away",
+        { code: "unavailable", message: "away", field: null, made: null },
+        seconds,
+      );
+    expect(shouldRetryQuery(0, away(3))).toBe(true);
+    expect(shouldRetryQuery(1, away(3))).toBe(false);
+    expect(queryRetryDelay(0, away(3))).toBe(3000);
+    expect(shouldRetryQuery(0, away(600))).toBe(true);
+    expect(queryRetryDelay(0, away(600))).toBe(5000);
+    expect(queryRetryDelay(0, away(null))).toBe(1000);
+  });
+
   it("retries a failed connection once", () => {
     const error = new TypeError("Failed to fetch");
     expect(shouldRetryQuery(0, error)).toBe(true);

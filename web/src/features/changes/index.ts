@@ -4,6 +4,7 @@
  */
 export { READ_AFTER_MS, useChange, type ChangeOptions, type Failure } from "./change";
 export { Failures } from "./failures";
+export { useNamesToAdd, type Added } from "./names-to-add";
 export { showAtOnce } from "./optimistic";
 export {
   problemIn,
@@ -16,3 +17,4 @@ export {
   type RefusalsAbout,
 } from "./refusals";
 export { inviteId, publicLinkId, tokenId, useRemake } from "./remake";
+export { TypedBefore } from "./typed-before";

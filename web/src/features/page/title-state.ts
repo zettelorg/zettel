@@ -4,8 +4,16 @@
  * `title-draft.ts`.
  */
 
+import type { UnsavedTitle } from "@/features/tree";
+
 /** How long after the last key a title is sent. */
 export const SAVE_AFTER_MS = 300;
+
+/**
+ * What a draft is as a title. The server composes every title (Unicode's NFC): without that here, an "é" that
+ * was typed or pasted as an "e" and an accent would come back as what looks like somebody else's title.
+ */
+export const asTitle = (draft: string) => draft.trim().normalize("NFC");
 
 export type TitleDraft =
   /** Nothing was typed: the field shows the server's title, also when somebody else changes it. */
@@ -94,6 +102,8 @@ export type TitleEvent =
   | { type: "leave" }
   /** The screen with the field is shown again. */
   | { type: "join" }
+  /** What was typed before and is not saved, as this browser has kept it. */
+  | { type: "restored"; unsaved: UnsavedTitle }
   /** The server's title changed, as the tree tells it. */
   | { type: "server"; title: string }
   /** Save `id` was answered: `title` is what the server made of it. */

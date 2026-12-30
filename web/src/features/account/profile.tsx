@@ -14,6 +14,7 @@ export function ProfilePage() {
       <SettingsPage title="Profile">
         <NameForm
           label="Name"
+          about="my-name"
           current={me.display_name}
           description="What other people see next to your pages and comments, in every workspace."
           save={rename}

@@ -1,0 +1,220 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PATIENCE } from "@/lib/patience";
+import { writeStored } from "@/lib/storage";
+import { testId } from "@/test/ids";
+
+import { DoneBefore } from "./errors";
+import { SURE_MS } from "./named-once";
+import { request } from "./request";
+import type { PageNode } from "./types";
+
+const workspace_id = testId("WorkspaceId", 1);
+const W = "/api/workspaces/{workspace_id}";
+
+type Reply = Response | Error;
+
+/** Answers one request after the other, and gives the name that each was sent with. */
+function serve(...replies: readonly Reply[]) {
+  const left = [...replies];
+  const names: (string | null)[] = [];
+  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+    names.push(new Headers(init.headers).get("Change-Key"));
+    const reply = left.shift() ?? new TypeError("Failed to fetch");
+    return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply);
+  });
+  return names;
+}
+
+const refusal = (status: number, code: string) =>
+  Response.json({ code, message: code, field: null, made: null }, { status });
+const made = () => Response.json({}, { status: 201 });
+const lost = () => new TypeError("Failed to fetch");
+
+const tag = (name = "Garden") =>
+  request(`POST ${W}/tags`, { path: { workspace_id }, body: { name, color: "green" } }).catch(
+    () => null,
+  );
+const page = (title: PageNode["title"]) =>
+  request(`POST ${W}/pages`, {
+    path: { workspace_id },
+    body: {
+      parent: { in: "space", space_id: testId("SpaceId", 1) },
+      order: { to: "last" },
+      title,
+      icon: null,
+    },
+  }).catch(() => null);
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe("something that is made, and sent again by hand", () => {
+  it.each([
+    ["no answer came", lost],
+    ["the server could not say what became of it", () => refusal(504, "outcome_unknown")],
+    ["something in between answered", () => new Response("Bad gateway", { status: 502 })],
+  ])("has the same name when %s", async (_why, reply) => {
+    const names = serve(reply(), made());
+    await tag();
+    await tag();
+    expect(names[1]).toBe(names[0]);
+  });
+
+  it("has a new one once it was made, or refused", async () => {
+    const names = serve(made(), refusal(409, "conflict"), made());
+    await tag();
+    await tag();
+    await tag();
+    expect(new Set(names).size).toBe(3);
+  });
+
+  it("has a new one when anything in it is another", async () => {
+    const names = serve(lost(), made());
+    await tag("Garden");
+    await tag("Garden shed");
+    expect(names[1]).not.toBe(names[0]);
+  });
+
+  it("keeps its name while the server does not look", async () => {
+    const names = serve(lost(), refusal(401, "unauthenticated"), made());
+    await tag();
+    await tag();
+    await tag();
+    expect(new Set(names).size).toBe(1);
+  });
+
+  it("is a second thing while the first is still on its way", async () => {
+    const names = serve(made(), made());
+    await Promise.all([tag(), tag()]);
+    expect(new Set(names).size).toBe(2);
+  });
+
+  it("is a new thing after a day, when the server has forgotten the name", async () => {
+    const names = serve(lost(), made());
+    await tag();
+    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+    await tag();
+    expect(names[1]).not.toBe(names[0]);
+  });
+
+  it("is a page only if somebody gave it a title", async () => {
+    const names = serve(lost(), made(), lost(), made());
+    await page("Soup");
+    await page("Soup");
+    await page("");
+    await page("");
+    expect(names[1]).toBe(names[0]);
+    expect(names[3]).not.toBe(names[2]);
+  });
+
+  it("is told from what only changes: that has a new name every time", async () => {
+    const names = serve(lost(), made());
+    const rename = () =>
+      request("PATCH /api/me", { body: { display_name: "Ana" } }).catch(() => null);
+    await rename();
+    await rename();
+    expect(names[1]).not.toBe(names[0]);
+  });
+
+  it("has the same name after a reload in between", async () => {
+    const names = serve(lost(), made());
+    await tag();
+    vi.resetModules();
+    const again = await import("./request");
+    await again.request(`POST ${W}/tags`, {
+      path: { workspace_id },
+      body: { name: "Garden", color: "green" },
+    });
+    expect(names[1]).toBe(names[0]);
+  });
+});
+
+describe("something that the server has made before", () => {
+  const path = { workspace_id, page_id: testId("PageId", 7), thread_id: testId("ThreadId", 3) };
+  const comment_id = testId("CommentId", 5);
+  const T = `${W}/pages/{page_id}/threads/{thread_id}`;
+  const done = () =>
+    Response.json(
+      {
+        code: "already_done",
+        message: "done",
+        field: null,
+        made: { kind: "comment", comment_id },
+      },
+      { status: 409 },
+    );
+  const answer = () =>
+    request(`POST ${T}/comments`, {
+      path,
+      body: { text: [{ type: "text", text: "Done.", marks: [] }] },
+    }).catch((error: unknown) => error);
+  const thread = () => Response.json({ comments: [{ id: comment_id }], next: null });
+
+  it("is answered as if nothing had happened a moment later", async () => {
+    const names = serve(lost(), done(), thread(), thread());
+    await answer();
+    vi.setSystemTime(Date.now() + SURE_MS - 1);
+    expect(await answer()).toMatchObject({ id: comment_id });
+    expect(names[1]).toBe(names[0]);
+  });
+
+  it("fails and says so when it comes later, and the next one is a new thing", async () => {
+    const names = serve(lost(), done(), made());
+    await answer();
+    vi.setSystemTime(Date.now() + SURE_MS);
+    const failed = await answer();
+    expect(failed).toBeInstanceOf(DoneBefore);
+    expect(failed).toMatchObject({ lost: "news", code: "already_done" });
+    expect(names[1]).toBe(names[0]);
+    // The same words once more: she has looked, and means another one.
+    await answer();
+    expect(names).toHaveLength(3);
+    expect(names[2]).not.toBe(names[0]);
+  });
+});
+
+describe("a clock that was set back", () => {
+  it("does not make an old request look like one of a moment ago", async () => {
+    const conflict = () => refusal(409, "already_done");
+    const names = serve(lost(), conflict());
+    await tag();
+    vi.setSystemTime(Date.now() - 3 * 60 * 60 * 1000);
+    const failed = await request(`POST ${W}/tags`, {
+      path: { workspace_id },
+      body: { name: "Garden", color: "green" },
+    }).catch((error: unknown) => error);
+    expect(names).toHaveLength(2);
+    expect(names[1]).toBe(names[0]);
+    expect(failed).toBeInstanceOf(DoneBefore);
+  });
+});
+
+describe("the same thing in another tab", () => {
+  /** The code of the app as another tab has it: with nothing in its memory, and an id of its own. */
+  async function otherTab() {
+    writeStored("tab", "another", "sessionStorage");
+    vi.resetModules();
+    const { request: ask } = await import("./request");
+    return () =>
+      ask(`POST ${W}/tags`, { path: { workspace_id }, body: { name: "Garden", color: "green" } });
+  }
+
+  it("is a second thing while the first tab may still wait for its answer", async () => {
+    const names = serve(lost(), made());
+    await tag();
+    const send = await otherTab();
+    vi.setSystemTime(Date.now() + PATIENCE);
+    await send();
+    expect(names[1]).not.toBe(names[0]);
+  });
+
+  it("is the same one once nobody waits any more", async () => {
+    const names = serve(lost(), made());
+    await tag();
+    const send = await otherTab();
+    vi.setSystemTime(Date.now() + PATIENCE + 1);
+    await send();
+    expect(names[1]).toBe(names[0]);
+  });
+});

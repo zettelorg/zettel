@@ -1,8 +1,13 @@
 import { useEffect, useId, useState, type KeyboardEvent, type RefObject } from "react";
 
+import { useControllable } from "@/lib/useControllable";
+
 import { offerKey, offersFor, type Offer, type Offering } from "./offers";
 
 export interface PickerOptions extends Omit<Offering, "typed"> {
+  /** What the field holds, for an owner that keeps it. Without it the field does by itself. */
+  typed?: string | undefined;
+  onTyped?: ((typed: string) => void) | undefined;
   onPick: (offer: Offer) => void;
   /**
    * Backspace was pressed once in the empty field. Not while the key is held down: clearing what
@@ -52,11 +57,11 @@ function activeIn(offers: readonly Offer[], marked: string | null, typed: string
  * typed after another: Enter takes the offer and empties the field.
  */
 export function usePicker(
-  { onPick, onBackspace, onElse, ...offering }: PickerOptions,
+  { onPick, onBackspace, onElse, typed: held, onTyped, ...offering }: PickerOptions,
   frame: RefObject<HTMLElement | null>,
 ) {
   const listId = useId();
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useControllable(held, "", onTyped);
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<Side>("start");
   // What the arrows are on, or `null` while they have not been used.
@@ -90,8 +95,9 @@ export function usePicker(
     setMarked(offer === undefined ? null : offerKey(offer));
   };
   const pick = (offer: Offer) => {
-    onPick(offer);
+    // The field is free first: whoever takes the offer may have another name for it.
     type("");
+    onPick(offer);
   };
   const close = () => {
     setOpen(false);

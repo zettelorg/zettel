@@ -1,4 +1,4 @@
-import { ApiError } from "./errors";
+import { ApiError, errorCode } from "./errors";
 
 /** How often a failed query is tried again. */
 const maxRetries = 1;
@@ -6,27 +6,41 @@ const maxRetries = 1;
 /** As many seconds as somebody who waits for a screen can be left waiting. */
 const longestWait = 5;
 
-/**
- * After how many seconds the server has a turn for this, if that is soon. It was not looked at, so it may be sent
- * again.
- */
-function soon(error: Error): number | null {
-  if (!(error instanceof ApiError) || error.status !== 429 || error.retryAfter === null)
-    return null;
-  return error.retryAfter <= longestWait ? error.retryAfter : null;
-}
+/** What becomes of a query that failed: it is asked again after so many seconds, or never. */
+type Again = { again: true; after: number } | { again: false };
+
+const never: Again = { again: false };
 
 /**
- * TanStack Query's `retry` option. A 4xx answer means the request itself was
- * refused, so sending it again gets the same answer and only delays the error.
- * Anything else (a 5xx, a dropped connection, a 429 that says how soon) may be
- * over by the next try.
+ * After how many seconds a query may be asked again.
+ *
+ * - The server has no turn for it now (429), and did not look at it: when it says that it will soon.
+ * - The server cannot answer at the moment, as while its database is away (`unavailable`): when it
+ *   says, and never later than somebody can be left waiting, since it may be back at any moment.
+ * - Any other 4xx means that the request itself was refused. Sent again it gets the same answer,
+ *   and that only delays the error.
+ * - Anything else (another 5xx, a dropped connection) may be over a second later.
  */
-export function shouldRetryQuery(failureCount: number, error: Error): boolean {
-  const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-  return (!refused || soon(error) !== null) && failureCount < maxRetries;
+function again(error: Error): Again {
+  if (!(error instanceof ApiError)) return { again: true, after: 1 };
+  const { status, retryAfter } = error;
+  if (status === 429) {
+    return retryAfter !== null && retryAfter <= longestWait
+      ? { again: true, after: retryAfter }
+      : never;
+  }
+  if (status >= 400 && status < 500) return never;
+  if (errorCode(error) === "unavailable" && retryAfter !== null)
+    return { again: true, after: Math.min(retryAfter, longestWait) };
+  return { again: true, after: 1 };
 }
+
+/** TanStack Query's `retry` option: once, if the failure can be over by then. */
+export const shouldRetryQuery = (failureCount: number, error: Error): boolean =>
+  failureCount < maxRetries && again(error).again;
 
 /** Its `retryDelay`: as long as the server says, or a second, as usual. */
-export const queryRetryDelay = (_failures: number, error: Error): number =>
-  1000 * (soon(error) ?? 1);
+export function queryRetryDelay(_failures: number, error: Error): number {
+  const next = again(error);
+  return 1000 * (next.again ? next.after : 1);
+}

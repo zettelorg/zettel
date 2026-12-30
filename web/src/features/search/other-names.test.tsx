@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { PageEdit } from "@/api/types";
+import { runErasers } from "@/lib/erasers";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { aNode } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
@@ -101,6 +102,20 @@ describe("the other names of a page", () => {
     expect(
       await screen.findByText(/The other names of “Annual leave” were not changed\./),
     ).toBeVisible();
+    // The name is in the field again: nobody types it twice.
+    expect(field()).toHaveValue("Vacation");
+  });
+
+  it("keeps a name while the server is silent, for whoever loads the page anew", async () => {
+    const { user, api } = shown();
+    api.mock({ [EDIT]: () => new Promise(() => undefined) });
+    await user.type(field(), "Vacation{Enter}");
+    expect(field()).toHaveValue("");
+    cleanup();
+    // As the memory of the tab is after a reload.
+    await runErasers();
+    shown();
+    expect(field()).toHaveValue("Vacation");
   });
 
   it("are only shown to somebody who may not change the page", () => {

@@ -1,5 +1,7 @@
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 
+import { randomUuid } from "@/lib/random-uuid";
+
 import { limits } from "./limits";
 import type { RouteTable } from "./route";
 import type {
@@ -74,6 +76,8 @@ export interface WireIds {
   ApiTokenId: ApiTokenId;
   AppSignInId: AppSignInId;
   AuditEntryId: AuditEntryId;
+  /** Not of a thing but of a change: `named-once.ts` reads back those that this browser kept. */
+  ChangeKey: ChangeKey;
   CommentId: CommentId;
   ConnectionId: ConnectionId;
   FileId: FileId;
@@ -115,18 +119,8 @@ export function parseId<Brand extends keyof WireIds>(
   return id !== undefined && uuid.test(id) ? (id as WireIds[Brand]) : null;
 }
 
-/**
- * A new name for a change: a random UUID. Made of random bytes, because `crypto.randomUUID` is only
- * there on a page that came over HTTPS, and a server at home is often reached without.
- */
-export function newChangeKey(): ChangeKey {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  // The bits that say which kind of UUID it is: version 4, variant 1.
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") as ChangeKey;
-}
+/** A new name for a change: a random UUID. */
+export const newChangeKey = (): ChangeKey => randomUuid() as ChangeKey;
 
 /**
  * Other branded text that does not come in a response: what a person brings along, in a link or by typing

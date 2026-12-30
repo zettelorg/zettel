@@ -238,7 +238,7 @@ describe("a note that the server did not take", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("does not claim either way when no answer came, and says where to look", async () => {
+  it("does not claim either way when no answer came, and says that it can be saved again", async () => {
     serve([family], {
       [PAGES]: () => {
         throw new TypeError("Failed to fetch");
@@ -250,7 +250,7 @@ describe("a note that the server did not take", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("We don't know if this went through.");
-    expect(alert).toHaveTextContent("Look in your private space before you save again");
+    expect(alert).toHaveTextContent("Save again: the note is not there twice then.");
     expect(alert).not.toHaveTextContent("Not saved");
     expect(note).toHaveValue("Call the plumber");
   });

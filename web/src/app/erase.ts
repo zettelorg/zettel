@@ -4,17 +4,12 @@ import type { Me } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
 import { clearConnecting } from "@/lib/connecting";
 import { clearSignedOut, clearStay, owedNote } from "@/lib/signed-out";
-import { eraseStored, readStored, writeStored } from "@/lib/storage";
+import { eraseStored, PERSON, storedPerson, writeStored } from "@/lib/storage";
 
 import { queryClient } from "./query-client";
 
-/** Whose data is on this browser's disk. */
-const owner = "person";
-
 /** The account whose data is on this browser's disk, or `null` while it is nobody's. */
-export function diskOwner(): string | null {
-  return readStored(owner);
-}
+export const diskOwner = storedPerson;
 
 /**
  * How a page and its browser stand to each other. A page is drawn for one person (`mine`, `null`
@@ -82,7 +77,7 @@ export async function eraseLocalData(): Promise<void> {
  */
 export async function claimBrowser({ user_id }: Me): Promise<void> {
   if (diskOwner() !== user_id) await eraseDisk();
-  writeStored(owner, user_id);
+  writeStored(PERSON, user_id);
   // Somebody is signed in: what was noted about staying signed out has done its work, also when
   // it is the same person as before, whose own notes are kept.
   clearSignedOut();

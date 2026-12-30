@@ -132,6 +132,24 @@ describe("a new connection", () => {
     expect(document.body.innerHTML).not.toContain("sk-made-up");
   });
 
+  it("has what was typed again when it was closed by a slip, but for the key, which is written down nowhere", async () => {
+    const { user } = open(anOverview({ connections: [] }));
+    const opened = async () => {
+      await user.click(await screen.findByRole("button", { name: "New connection" }));
+      return within(await screen.findByRole("dialog", { name: "New connection" }));
+    };
+    const form = await opened();
+    await user.type(form.getByLabelText("Key"), "sk-made-up-0123456789");
+    await user.type(form.getByLabelText("Name"), " for work");
+    const written = JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
+    expect(written).toContain("Claude for work");
+    expect(written).not.toContain("sk-made-up");
+    await user.keyboard("{Escape}");
+    const again = await opened();
+    expect(again.getByLabelText("Name")).toHaveValue("Claude for work");
+    expect(again.getByLabelText("Key")).toHaveValue("");
+  });
+
   it("is for chosen workspaces at first, and says what all of them means", async () => {
     const added = aConnection({ name: "Claude", models: [] });
     const { inputs, handler } = saved(added);

@@ -1,0 +1,134 @@
+import { dropDraft, keepDraft, keptDraft, partOf } from "@/lib/drafts";
+import { PATIENCE } from "@/lib/patience";
+import { tabId } from "@/lib/tab-id";
+
+import { newChangeKey, parseId } from "./boundary";
+import { ApiError, DoneBefore, errorCode } from "./errors";
+import { wasRefused } from "./outcome";
+import type { ChangeKey } from "./types";
+
+/**
+ * Something that is made with a request is made once, also when the person sends it again.
+ *
+ * The answer to a change can get lost: the thing is made, and the words are still in the field.
+ * Whoever presses the button again means the same thing, so the request goes out under the same name
+ * (`Change-Key`), and the server makes nothing twice. A name stands for one request exactly: any
+ * other text, or another place, is another thing and gets a name of its own.
+ *
+ * The names are kept with the drafts, from before the request is sent until its outcome is known. So
+ * a reload in between, after which the words of a draft are there again, doubles nothing either.
+ *
+ * How sure that is wears off. Somebody who sends the same words at once has seen no answer, and gets
+ * the thing as if nothing had happened. Hours later it can be something else that they want to say in
+ * the same words: "Done." in a thread, a second "Meeting" in the same place. Then they are told that it
+ * was done before, with the words still where they typed them, and the next try makes a new one.
+ *
+ * Only for what is made. A change that sets something is another matter: "A" that got no answer, then "B",
+ * then "A" again would be answered as done, and "B" would stay.
+ */
+
+/** As long as the server knows a name. After that the same request is a new one there too. */
+const KNOWN_MS = 24 * 60 * 60 * 1000;
+/** For so long after it was sent first, the same request is taken for the same wish without a word. */
+export const SURE_MS = 2 * 60 * 1000;
+/** Of more than these the oldest is forgotten. */
+const MOST = 20;
+
+/** A request that was sent and whose outcome nobody has heard. */
+interface Unanswered {
+  /** What was asked for, letter by letter: the route, its address and its body. */
+  what: string;
+  key: ChangeKey;
+  /** When it was first sent, in milliseconds. */
+  at: number;
+  /** Which tab sent it last, and when: it may still be waiting for its answer there. */
+  tab: string;
+  sentAt: number;
+}
+
+/** How sure it is that a request which the server has done before is the same wish. */
+export type Wish = "the_same" | "maybe_another";
+
+/** How a request is sent: under which name, and what it means if the server knows that name. */
+export interface Named {
+  changeKey: ChangeKey;
+  wish: Wish;
+}
+
+const NAME = "unanswered-changes";
+
+/** Requests of this tab that are on their way: the same thing asked for meanwhile is a second one. */
+const flying = new Set<ChangeKey>();
+
+function read(entry: unknown): Unanswered[] {
+  const [what, raw, at] = [partOf(entry, "what"), partOf(entry, "key"), partOf(entry, "at")];
+  const key = parseId("ChangeKey", typeof raw === "string" ? raw : undefined);
+  const [tab, sentAt] = [partOf(entry, "tab"), partOf(entry, "sentAt")];
+  if (typeof what !== "string" || typeof at !== "number" || key === null) return [];
+  if (typeof tab !== "string" || typeof sentAt !== "number") return [];
+  return Date.now() - at < KNOWN_MS ? [{ what, key, at, tab, sentAt }] : [];
+}
+
+function unanswered(): Unanswered[] {
+  const kept = keptDraft(NAME);
+  return Array.isArray(kept) ? kept.flatMap(read) : [];
+}
+
+function keep(all: readonly Unanswered[]): void {
+  if (all.length === 0) dropDraft(NAME);
+  else keepDraft(NAME, all.slice(-MOST));
+}
+
+function forget(key: ChangeKey): void {
+  const all = unanswered();
+  if (all.some((one) => one.key === key)) keep(all.filter((one) => one.key !== key));
+}
+
+/** What the server says before it has looked whether the change was made by an earlier request. */
+const unlooked: ReadonlySet<string | null> = new Set(["rate_limited", "unauthenticated"]);
+
+/**
+ * Whether a failure says what became of the change. A refusal does: the server looks first whether
+ * it has made the change under that name. For one that was sent before, a refusal to look at all
+ * says nothing about the first time.
+ */
+function settles(error: unknown, isSecond: boolean): boolean {
+  if (error instanceof DoneBefore) return true;
+  if (error instanceof ApiError && error.code === "already_done") return true;
+  return wasRefused(error) && !(isSecond && unlooked.has(errorCode(error)));
+}
+
+/**
+ * Whether nobody waits for the answer to this request any more. A tab knows of its own, also of those
+ * that it sent before a reload. In another tab it may be on its way for as long as a request may be.
+ */
+function isOver({ key, tab, sentAt }: Unanswered): boolean {
+  return tab === tabId() ? !flying.has(key) : Date.now() - sentAt > PATIENCE;
+}
+
+/** Sends a request that makes something, under the name that the same request had if it got no answer. */
+export async function namedOnce<Answer>(
+  what: string,
+  send: (named: Named) => Promise<Answer>,
+): Promise<Answer> {
+  const all = unanswered();
+  const before = all.find((one) => one.what === what && isOver(one));
+  const sentAt = Date.now();
+  const { key, at } = before ?? { key: newChangeKey(), at: sentAt };
+  const now: Unanswered = { what, key, at, tab: tabId(), sentAt };
+  keep([...all.filter((one) => one !== before), now]);
+  flying.add(now.key);
+  // A clock that was set back since says nothing about how long ago it was.
+  const ago = sentAt - at;
+  const wish = ago >= 0 && ago < SURE_MS ? "the_same" : "maybe_another";
+  try {
+    const answer = await send({ changeKey: key, wish });
+    forget(now.key);
+    return answer;
+  } catch (error) {
+    if (settles(error, before !== undefined)) forget(now.key);
+    throw error;
+  } finally {
+    flying.delete(now.key);
+  }
+}

@@ -1,13 +1,16 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import { onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
-import type { PageTitle } from "@/api/types";
+import type { PageId, PageTitle } from "@/api/types";
 import { isSwitcherKey } from "@/lib/quick-open";
 
+import { dropTitle, keepTitle, keptTitle, knownWith, type UnsavedTitle } from "./unsaved-titles";
+
 export interface RenameFieldProps {
+  page: PageId;
   title: PageTitle;
   /** The person is done: with a new title, or with `null` when they gave up. */
-  onDone: (title: PageTitle | null) => void;
+  onDone: (renamed: UnsavedTitle | null) => void;
 }
 
 /**
@@ -25,20 +28,45 @@ function takeFocus(field: HTMLInputElement | null): void {
 const typed = (field: HTMLInputElement) => onOneLine(field.value).trim();
 
 /**
+ * What the field begins with: a title that was typed before and never saved, as long as nobody
+ * else has given the page another one since. Where somebody has, it stays kept for the field on
+ * the page, which shows both and asks.
+ */
+function startOf(page: PageId, title: PageTitle): PageTitle {
+  const kept = keptTitle(page);
+  return kept?.known.includes(title) === true ? kept.title : title;
+}
+
+/**
  * The title of a page, to type over, in place of the row's text. Enter and leaving the field keep
  * what was typed, Escape gives up. A field that is left as it was opened changes nothing: the
  * title may be another one by then, set by somebody else, and theirs stays. While an input method
  * is still composing a character, Enter belongs to it and keeps nothing.
+ *
+ * It goes out with the titles that the person knew of, so the server refuses it over any other one.
+ * What is typed is kept in the browser until the server has it, so a reload and a server that is
+ * away take nothing.
  */
-export function RenameField({ title, onDone }: RenameFieldProps) {
+export function RenameField({ page, title, onDone }: RenameFieldProps) {
   // The title as it was when the field opened. `title` follows what others change meanwhile.
   const [opened] = useState(title);
+  const [start] = useState(() => startOf(page, title));
+  const [known] = useState(() => knownWith(page, title));
   // Enter takes the field away, which also takes focus from it: only the first of the two counts.
   const done = useRef(false);
+  // Whether what is kept for the page is what this field holds.
+  const holdsKept = useRef(start !== opened);
+  const keep = (text: string) => {
+    holdsKept.current = true;
+    if (onOneLine(text).trim() === opened) dropTitle(page);
+    else keepTitle(page, { title: text, known });
+  };
   const finish = (next: PageTitle | null) => {
     if (done.current) return;
     done.current = true;
-    onDone(next === opened ? null : next);
+    // Given up: what the field held is not to come back. What it did not show stays kept.
+    if (next === null && holdsKept.current) dropTitle(page);
+    onDone(next === null || next === opened ? null : { title: next, known });
   };
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -54,10 +82,11 @@ export function RenameField({ title, onDone }: RenameFieldProps) {
     <input
       ref={takeFocus}
       aria-label="Title of the page"
-      defaultValue={opened}
+      defaultValue={start}
       maxLength={PAGE_TITLE_MAX}
       dir="auto"
       placeholder="Untitled"
+      onChange={(event) => keep(event.currentTarget.value)}
       onKeyDown={onKeyDown}
       onBlur={(event) => finish(typed(event.currentTarget))}
       onClick={(event) => event.stopPropagation()}

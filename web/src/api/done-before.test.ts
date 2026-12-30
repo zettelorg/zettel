@@ -7,7 +7,7 @@ import { aPerson, signedIn } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
 import { aPage } from "@/test/workspace";
 
-import { ApiError, errorCode, errorMessage } from "./errors";
+import { ApiError, DoneBefore, errorCode, errorMessage } from "./errors";
 import { AnswerLost, unknownOutcome, wasRefused } from "./outcome";
 import { request } from "./request";
 import type { Comment, CommentBody, CommentId, Thread, Unread } from "./types";
@@ -173,6 +173,17 @@ describe("a change that the server has made before", () => {
     // One that has ended since has nothing to say again.
     listed = [];
     expect(await words(renew())).toMatch(/^This was done, but the answer got lost/);
+  });
+
+  it.each([
+    { kind: "token", token_id: testId("ApiTokenId", 8) },
+    { kind: "invite", invite_id: testId("InviteId", 8) },
+    { kind: "public_link", public_link_id: testId("PublicLinkId", 8) },
+  ] as const)("never tells anybody to take back a $kind that may be in use", (made) => {
+    const body = { code: "already_done", message: "done", field: null, made } as const;
+    const error = new ApiError(409, "done", body);
+    expect(errorMessage(new DoneBefore(error, "news"))).toMatch(/^This was done, .* Look at/);
+    expect(errorMessage(new DoneBefore(error, "secret"))).toContain("Take it back");
   });
 
   it("answers with the thread or the comment that it made, out of the thread as it is now", async () => {

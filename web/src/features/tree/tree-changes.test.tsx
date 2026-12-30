@@ -157,6 +157,40 @@ describe("changing pages from the tree", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the title that was typed when it is not saved, and has it in the field the next time", async () => {
+    const { user } = await openTree({
+      pages: family,
+      more: { [`PATCH ${P}/{page_id}`]: () => apiFailure("unavailable") },
+    });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Minutes of May{Enter}");
+    const said = await screen.findAllByText(/You typed “Minutes of May”/);
+    expect(said.length).toBeGreaterThan(0);
+    act(() => screen.getByRole("treeitem", { name: "Notes" }).focus());
+    await user.keyboard("{F2}");
+    expect(screen.getByRole("textbox", { name: "Title of the page" })).toHaveValue(
+      "Minutes of May",
+    );
+    await user.keyboard("{Escape}");
+  });
+
+  it("does not replace a title that somebody gave the page meanwhile, and says so", async () => {
+    const { user, api } = await openTree({
+      pages: family,
+      more: { [`PATCH ${P}/{page_id}`]: () => apiFailure("title_changed") },
+    });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Minutes{Enter}");
+    expect(
+      await screen.findByRole("heading", { name: /Somebody else gave this page/, hidden: true }),
+    ).toBeInTheDocument();
+    expect(api.calls(`PATCH ${P}/{page_id}`)[0]?.body).toEqual({
+      edit: "set_title",
+      title: "Minutes",
+      expected: ["Notes"],
+    });
+  });
+
   it("gives a rename up on Escape, and keeps Enter for an input method that is composing", async () => {
     const { user, api } = await openTree({ pages: family });
     act(() => row("Notes").focus());

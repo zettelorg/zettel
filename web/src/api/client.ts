@@ -3,7 +3,7 @@ import { PATIENCE } from "@/lib/patience";
 
 import { ApiError, errorBehaviour, NoAnswer } from "./errors";
 import { routeUrl, type AnyInput, type RouteInput, type RouteTable } from "./route";
-import type { ApiErrorBody, ApiErrorCode } from "./types";
+import type { ApiErrorBody, ApiErrorCode, ChangeKey } from "./types";
 
 /**
  * The only module that uses the network. `request.ts`, `events.ts` and `upload.ts` are how the rest
@@ -99,7 +99,7 @@ function outgoing(
   method: string,
   body: unknown,
   signal: AbortSignal | undefined,
-  endsWithPage: boolean,
+  { endsWithPage = false, changeKey }: RequestOptions,
 ): { init: RequestInit; over: () => void } {
   const headers = new Headers({ Accept: "application/json" });
   const init: RequestInit = { method, headers };
@@ -112,7 +112,7 @@ function outgoing(
   if (method === "GET") return { init, over: () => undefined };
   // A browser may send a request a second time by itself: when a connection that it had kept
   // breaks before the answer. The name is the same then, and the server changes something once.
-  headers.set("Change-Key", newChangeKey());
+  headers.set("Change-Key", changeKey ?? newChangeKey());
   if (endsWithPage) return { init, over: () => undefined };
   const kept = keepAlive(new TextEncoder().encode(text ?? "").length);
   init.keepalive = kept.keepalive;
@@ -180,6 +180,11 @@ export interface RequestOptions {
    * on the browser, as the one to a sign-out does: it is not kept alive, and ends with the page.
    */
   endsWithPage?: boolean;
+  /**
+   * The name of the change, when the same one was sent before and got no answer: `named-once.ts`.
+   * Without it a write is a change of its own, and gets a new name.
+   */
+  changeKey?: ChangeKey;
 }
 
 /**
@@ -192,12 +197,12 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
     route: Route,
     input: RouteInput<Routes[Route]>,
     signal?: AbortSignal,
-    { endsWithPage = false }: RequestOptions = {},
+    options: RequestOptions = {},
   ): Promise<Routes[Route]["response"]> {
     const parts: AnyInput = input;
     const { method, path, url } = routeUrl(route, parts);
     const limit = limited(`${method} ${path}`, signal);
-    const { init, over } = outgoing(method, parts.body, limit.signal, endsWithPage);
+    const { init, over } = outgoing(method, parts.body, limit.signal, options);
     const answered = async (): Promise<Routes[Route]["response"]> => {
       const res = await fetch(url, init);
       limit.alive();

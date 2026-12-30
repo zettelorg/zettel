@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type KeyboardEvent, type SyntheticEvent } from "react";
+import type { KeyboardEvent, SyntheticEvent } from "react";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { KeptVersion } from "@/api/types";
-import { refusals, said, shownHere } from "@/features/changes";
+import { refusals, said, shownHere, TypedBefore } from "@/features/changes";
+import { useFormDraft } from "@/lib/form-draft";
 import { Button, TextField } from "@/ui";
 
 import type { Where } from "./queries";
@@ -57,17 +58,23 @@ export interface NamingProps {
 
 /**
  * The line of a version while it is given a name: a field in its place, and what can be done
- * with it. The name is one line of up to 100 characters. Escape gives up, and leaves the dialog
- * open.
+ * with it. The name is one line of up to 100 characters. Escape leaves the field and keeps
+ * what was typed for the next time, Cancel gives it up, and both leave the dialog open.
  */
 export function Naming({ where, version, onClose }: NamingProps) {
-  const [name, setName] = useState(version.name ?? "");
+  const was = version.name ?? "";
+  const draft = useFormDraft(`version:${version.id}`, (kept) => ({ name: kept.text("name", was) }));
+  const { name } = draft.fields;
   const rename = useRename(where, version, onClose);
   const typed = name.trim();
   const isReady = typed !== "" && typed !== version.name;
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
-    if (isReady && !rename.isPending) rename.mutate(typed);
+    if (isReady && !rename.isPending) draft.storedBy(rename.mutateAsync(typed));
+  };
+  const cancel = () => {
+    draft.forget();
+    onClose();
   };
   const giveUp = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -82,7 +89,7 @@ export function Naming({ where, version, onClose }: NamingProps) {
         label={`Name of the version of ${timeOf(version.at)}`}
         hideLabel
         value={name}
-        onValueChange={setName}
+        onValueChange={(next) => draft.change({ name: next })}
         maxLength={NAME_CHARS}
         autoComplete="off"
         ref={takeFocus}
@@ -91,6 +98,7 @@ export function Naming({ where, version, onClose }: NamingProps) {
         description="A version with a name is kept for as long as the page."
         error={failed ? said(rename.error, known) : null}
       />
+      <TypedBefore since={draft.since} />
       <div className="mt-2 flex flex-wrap gap-1.5">
         <Button
           type="submit"
@@ -102,7 +110,7 @@ export function Naming({ where, version, onClose }: NamingProps) {
         >
           Save name
         </Button>
-        <Button size="sm" variant="ghost" onKeyDown={giveUp} onClick={onClose}>
+        <Button size="sm" variant="ghost" onKeyDown={giveUp} onClick={cancel}>
           Cancel
         </Button>
         {version.name !== null && (

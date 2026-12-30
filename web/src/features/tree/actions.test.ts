@@ -110,8 +110,8 @@ describe("rename and icon", () => {
   it.each([
     {
       name: "a new title",
-      run: () => actions.rename.mutateAsync({ page: page(2), title: "Two" }),
-      body: { edit: "set_title", title: "Two" },
+      run: () => actions.rename.mutateAsync({ page: page(2), title: "Two", known: ["Page 2"] }),
+      body: { edit: "set_title", title: "Two", expected: ["Page 2"] },
       answer: aNode(2, { title: "Two" }),
     },
     {
@@ -147,7 +147,7 @@ describe("rename and icon", () => {
 
   it("shows the old title again when the server refuses", async () => {
     mockApi({ [`PATCH ${P}/{page_id}`]: () => apiFailure("forbidden") });
-    actions.rename.mutate({ page: page(2), title: "Two" });
+    actions.rename.mutate({ page: page(2), title: "Two", known: ["Page 2"] });
     expect(titles()).toEqual(["Page 1", "Two", "Page 3"]);
     await settled();
     expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
@@ -159,19 +159,23 @@ describe("rename and icon", () => {
       [`PATCH ${P}/{page_id}`]: () =>
         replies[api.calls(`PATCH ${P}/{page_id}`).length - 1]?.promise ?? aPage(aNode(1)),
     });
-    actions.rename.mutate({ page: page(2), title: "T" });
-    actions.rename.mutate({ page: page(2), title: "Tw" });
-    actions.rename.mutate({ page: page(3), title: "Three" });
+    actions.rename.mutate({ page: page(2), title: "T", known: ["Page 2"] });
+    actions.rename.mutate({ page: page(2), title: "Tw", known: ["Page 2", "T"] });
+    actions.rename.mutate({ page: page(3), title: "Three", known: ["Page 3"] });
     await settled();
     expect(titles()).toEqual(["Page 1", "Tw", "Three"]);
     expect(api.calls(`PATCH ${P}/{page_id}`).map(({ body }) => body)).toEqual([
-      { edit: "set_title", title: "T" },
-      { edit: "set_title", title: "Three" },
+      { edit: "set_title", title: "T", expected: ["Page 2"] },
+      { edit: "set_title", title: "Three", expected: ["Page 3"] },
     ]);
 
     replies[0]?.release(aPage(aNode(2, { title: "T" })));
     await settled();
-    expect(api.calls(`PATCH ${P}/{page_id}`)[2]?.body).toEqual({ edit: "set_title", title: "Tw" });
+    expect(api.calls(`PATCH ${P}/{page_id}`)[2]?.body).toEqual({
+      edit: "set_title",
+      title: "Tw",
+      expected: ["Page 2", "T"],
+    });
     expect(titles()).toEqual(["Page 1", "Tw", "Three"]);
   });
 });
@@ -344,7 +348,7 @@ describe("a change whose answer never comes", () => {
         "GET /api/workspaces/{workspace_id}/tree": () => aPart([aNode(2, { title: "Two" })]),
         "GET /api/workspaces/{workspace_id}/spaces": () => [],
       });
-      const sent = actions.rename.mutateAsync({ page: page(2), title: "Two" });
+      const sent = actions.rename.mutateAsync({ page: page(2), title: "Two", known: ["Page 2"] });
       const outcome = expect(sent).rejects.toBeInstanceOf(AnswerLost);
       await vi.advanceTimersByTimeAsync(PATIENCE - 1);
       expect(store.view().ops).toHaveLength(1);

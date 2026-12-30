@@ -1,10 +1,10 @@
 import { Check } from "lucide-react";
-import { useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import { limits } from "@/api/limits";
 import type { BlockColor, Tag } from "@/api/types";
 import { Confirm, FormDialog, problemIn } from "@/features/settings";
+import { useFormDraft } from "@/lib/form-draft";
 import { cx, Icon, tagColors, tagFills, tagInks, TextField } from "@/ui";
 
 import { nameOf, tooLong } from "./names";
@@ -18,7 +18,8 @@ interface RenameProps {
 /** The name of a tag, to type over. What was typed stays when the server refuses it. */
 export function RenameTag({ tag, onClose }: RenameProps) {
   const rename = useRename(tag);
-  const [typed, setTyped] = useState(tag.name);
+  const draft = useFormDraft(`tag:${tag.id}`, (kept) => ({ name: kept.text("name", tag.name) }));
+  const typed = draft.fields.name;
   const name = nameOf(typed);
   const isLong = name !== null && tooLong(name);
   const problem = problemIn(
@@ -36,14 +37,15 @@ export function RenameTag({ tag, onClose }: RenameProps) {
       ready={name !== null && !isLong && name !== tag.name}
       error={messageAt(problem, "form")}
       onSubmit={() => {
-        if (name !== null) rename.mutate(name, { onSuccess: onClose });
+        if (name !== null) draft.storedBy(rename.mutateAsync(name, { onSuccess: onClose }));
       }}
       onClose={onClose}
+      draft={draft}
     >
       <TextField
         label="Name"
         value={typed}
-        onValueChange={setTyped}
+        onValueChange={(next) => draft.change({ name: next })}
         autoComplete="off"
         dir="auto"
         error={isLong ? tooLongWords : messageAt(problem, "name")}
