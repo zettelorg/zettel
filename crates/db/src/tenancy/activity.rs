@@ -50,10 +50,10 @@ pub(crate) async fn mark_done(
 const STORE_DONE: &str = "UPDATE token_activity
     SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
 
-/// Only for a line that says nothing yet. That a change was made is stored with it: that stays whatever the answer
-/// was, and there is nothing to write a second time.
+/// Whatever the line says already gives way, a question that was asked as well, but for `$4`, which is [`DONE`]: that a
+/// change was made is stored with it, so it stays whatever the answer was, and nothing is written a second time.
 const STORE_OUTCOME: &str = "UPDATE token_activity
-    SET outcome = $3 WHERE workspace_id = $1 AND id = $2 AND outcome IS NULL";
+    SET outcome = $3 WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4";
 
 /// One line for all refusals of a token, a way in, an operation and a reason within an hour. It names what
 /// they were about only as long as that was always the same thing.
@@ -399,6 +399,7 @@ async fn store_outcome(
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(word)
+        .bind(DONE)
         .execute(&pool)
         .await?;
     Ok(())
