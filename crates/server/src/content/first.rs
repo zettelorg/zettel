@@ -31,7 +31,7 @@ pub(crate) async fn create(
     db.may_create_in(scope, new.place).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
     let writer = writer.ok_or_else(cannot_write)?;
-    let Parsed { blocks, lost } = parsed(state, scope, markdown, Reading::Page).await?;
+    let Parsed { blocks, lost, .. } = parsed(state, scope, markdown, Reading::Page).await?;
     // What the room of a page would refuse. Nobody has said anything about a page that is not there yet.
     check_page(most_of_page(state), &blocks, 0)?;
     check_replacement(&[], &blocks, &KnownThreads::default())?;

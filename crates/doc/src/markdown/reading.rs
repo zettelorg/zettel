@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use zettel_api::{Inline, PageId, UserId};
 
-use super::Names;
 use super::inline::Alone;
 use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
+use super::{Names, SEPARATOR, render_remark};
 
 /// Whom and what a line names by itself: its mentions, and its links that show the title of a page. A link with words of
 /// its author is none of them.
@@ -44,9 +44,9 @@ pub enum Reading {
     /// A comment, where such a link is a piece of a line like any other, with its marks.
     ///
     /// It has what the comment names until now. Whoever sends back a comment that they have read sends the names from
-    /// then, and a page or a person may be called something else since. So what the comment names already stays that,
-    /// whatever stands in the brackets. Words that are to stand there instead have a `<!-- -->` beside them, as we write
-    /// it.
+    /// then, and a page or a person may be called something else since. So words in the brackets of such a link that are
+    /// not the name of today can be an older one or the author's own, and nobody guesses: they are [`OtherWords`]. A
+    /// `<!-- -->` beside them says that they are the author's.
     Remark(NamedThere),
 }
 
@@ -60,19 +60,47 @@ impl Reading {
         }
     }
 
-    /// Whether the text shows the title of this page already.
-    pub(super) fn names_page(&self, page: PageId) -> bool {
-        match self {
-            Self::Page => false,
-            Self::Remark(named) => named.pages.contains(&page),
+    /// Whether the text shows the title of this page already, or mentions this person.
+    pub(super) fn names(&self, named: &Inline) -> bool {
+        let there = match self {
+            Self::Page => return false,
+            Self::Remark(there) => there,
+        };
+        match named {
+            Inline::PageLink { page_id } => there.pages.contains(page_id),
+            Inline::Mention { user_id, .. } => there.people.contains(user_id),
+            Inline::Text { .. } | Inline::LineBreak => false,
         }
     }
+}
 
-    /// Whether the text mentions this person already.
-    pub(super) fn names_person(&self, person: UserId) -> bool {
-        match self {
-            Self::Page => false,
-            Self::Remark(named) => named.people.contains(&person),
+/// Words in the brackets of a link to a page or a person that a comment names already, which are not what that is called
+/// today. They can be its older name or words of the author, and what is right for one of the two is wrong for the other.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "`[{words}]` can be an older name or words of your own: this comment names that already, as `{today}` now. Write it \
+     like that, or end words of your own with `{mark}`: `[{words}{mark}]`",
+    mark = SEPARATOR
+)]
+pub struct OtherWords {
+    words: String,
+    /// The whole link as it is written today.
+    today: String,
+}
+
+impl OtherWords {
+    /// The most characters of the words that are shown.
+    const MAX_CHARS: usize = 100;
+
+    /// `named` is the page or the person.
+    pub(super) fn new(named: Inline, words: &str, names: &Names) -> Self {
+        let mut shown: String = words.chars().take(Self::MAX_CHARS).collect();
+        if shown.len() < words.len() {
+            shown.push('…');
+        }
+        Self {
+            words: shown,
+            today: render_remark(&[named], names),
         }
     }
 }

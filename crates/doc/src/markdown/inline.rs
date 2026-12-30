@@ -6,7 +6,7 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId};
 
-use super::{ICON, Losses, Names, Reading, SEPARATOR, USER, shown};
+use super::{ICON, Losses, Names, OtherWords, Reading, SEPARATOR, USER, shown};
 use crate::blocks::{Line, ShownAs, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
@@ -115,6 +115,8 @@ pub(super) struct State<'n> {
     names: &'n Names,
     reading: &'n Reading,
     pub(super) lost: Losses,
+    /// The first link of which it is not clear whether its words are a name.
+    pub(super) unclear: Option<OtherWords>,
     address_bytes: usize,
 }
 
@@ -124,7 +126,22 @@ impl<'n> State<'n> {
             names,
             reading,
             lost: Losses::new(),
+            unclear: None,
             address_bytes: 0,
+        }
+    }
+
+    /// Finds out whether the text of a link is the author's own: it is, unless it is today's name of what the link leads
+    /// to. If the text around it names that already, it can be an older name, and is noted.
+    fn find_words(&mut self, link: &mut Link, text: &[Inline]) {
+        if link.has_own_text || is_name(&link.target, text, self.names) {
+            return;
+        }
+        link.has_own_text = true;
+        let named = link.target.named().filter(|_| !link.is_image);
+        if let Some(named) = named.filter(|named| self.reading.names(named)) {
+            let words = || OtherWords::new(named, &plain(text), self.names);
+            self.unclear.get_or_insert_with(words);
         }
     }
 }
@@ -324,6 +341,19 @@ impl Target {
         }
     }
 
+    /// The page or the person that it leads to, as a text names it.
+    fn named(&self) -> Option<Inline> {
+        match self {
+            Self::Person(user_id) => Some(Inline::Mention {
+                id: None,
+                user_id: *user_id,
+            }),
+            Self::Href(_) | Self::Nowhere | Self::Refused(_) => {
+                self.page().map(|page_id| Inline::PageLink { page_id })
+            }
+        }
+    }
+
     /// The address to show for a link without text.
     fn address(&self) -> &str {
         match self {
@@ -442,8 +472,7 @@ impl Reader<'_, '_> {
             return;
         };
         let text = std::mem::take(&mut link.text).finish();
-        let is_marked = link.has_own_text;
-        link.has_own_text |= !is_title(&link, &text, self.state);
+        self.state.find_words(&mut link, &text);
         if link.is_first && is_last {
             let reading = self.state.reading;
             self.alone = alone(&link, &text).filter(|alone| reading.has_block(alone));
@@ -466,10 +495,7 @@ impl Reader<'_, '_> {
         if let Target::Person(user_id) = link.target {
             let name = self.state.names.person(user_id);
             self.line.push(Inline::Mention { id: None, user_id });
-            // Somebody who is mentioned there already was called that when it was read.
-            if is_marked || !self.state.reading.names_person(user_id) {
-                push_further_words(&mut self.line, text, name);
-            }
+            push_further_words(&mut self.line, text, name);
             return;
         }
         if matches!(link.target, Target::Refused(_)) {
@@ -488,11 +514,16 @@ impl Reader<'_, '_> {
     }
 }
 
-/// Whether the text of a link to a page is what we would write there, or wrote there once, or nothing.
-fn is_title(link: &Link, text: &[Inline], state: &State<'_>) -> bool {
+/// Whether the text of a link to a page or a person is what we would write there, or nothing.
+fn is_name(target: &Target, text: &[Inline], names: &Names) -> bool {
     let text = plain(text);
-    let is_ours = |id| state.names.page(id) == text || state.reading.names_page(id);
-    text.is_empty() || link.target.page().is_some_and(is_ours)
+    text.is_empty()
+        || match target {
+            Target::Person(id) => text.strip_prefix('@').unwrap_or(&text) == names.person(*id),
+            Target::Href(_) | Target::Nowhere | Target::Refused(_) => {
+                target.page().is_some_and(|id| names.page(id) == text)
+            }
+        }
 }
 
 /// The link that shows the title of the page, whatever that will be.

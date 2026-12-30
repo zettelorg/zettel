@@ -114,7 +114,9 @@ pub fn rewrite(
     let plain = parse_within(&page, (names, &Reading::Page), usize::MAX)?.blocks;
     let read = |markdown: &str| read_new(markdown, names, &plain);
     let mut exchanged = Vec::new();
-    let Parsed { blocks: new, lost } = match wanted {
+    let Parsed {
+        blocks: new, lost, ..
+    } = match wanted {
         Rewrite::Whole(markdown) => {
             check_length(markdown)?;
             let parsed = read(markdown)?;

@@ -87,7 +87,7 @@ async fn append(
     page: &Writing<'_>,
     markdown: String,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
-    let Parsed { blocks, lost } = parsed(state, page.scope(), markdown, Reading::Page).await?;
+    let Parsed { blocks, lost, .. } = parsed(state, page.scope(), markdown, Reading::Page).await?;
     let version = page.version(page.append(blocks).await?);
     Ok(Json(WrittenMarkdown {
         version: MarkdownVersion::unread(version),
