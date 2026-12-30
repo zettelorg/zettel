@@ -168,6 +168,7 @@ async fn whoever_was_away_for_5_000_entries_gets_each_of_them() -> Result<()> {
     for letter in 0..50 {
         if letter == 25 {
             rig.store.door(At::Logs, Door::Open);
+            ben.until(|ben| ben.browser.entries > 1).await?;
         }
         ana.browser.type_into_first("y")?;
         ana.send_all().await?;

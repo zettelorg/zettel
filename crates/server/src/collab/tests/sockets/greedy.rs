@@ -54,11 +54,11 @@ async fn tabs_that_do_not_read_keep_nobody_from_a_page() -> Result<()> {
     let _ana = large_page(&rig, 3).await?;
     let coming = (1..=8).map(|client| slow(&rig, &a.member, client));
     let mut his = try_join_all(coming).await?;
-    // The whole page is on its way to each of his tabs. They do not read it, and the server would wait an hour
-    // for them.
+    // Each of his tabs has claimed the memory for the whole page, and has it or is in line for it before anybody
+    // else. They do not read it, and the server would wait an hour for them.
     let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
     let unread = his.len() * 3 * MIB;
-    zettel_test_support::until("the page is on its way to his tabs", async || {
+    zettel_test_support::until("his tabs have the memory for the page", async || {
         Ok(rooms.pools.moving.taken(Owner::All) >= unread)
     })
     .await?;
