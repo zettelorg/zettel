@@ -2,13 +2,14 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
+import { atTop } from "@/test/pages";
 import { aWorkspace, signedIn } from "@/test/people";
 
 import { aChild, aDetached, aNode, aPart, manyNodes } from "./testing";
 import { addressOf, mine, openTree, P, row, rowNames, showRows, W } from "./view-testing";
 
 const page = (n: number) => testId("PageId", n);
-const inPrivate = { space_id: mine.id };
+const inPrivate = atTop(mine.id);
 
 // Engineering: Plan (1) > Budget (2) > Flights (3); Notes (4). Private: Diary (5).
 const family = [

@@ -93,9 +93,9 @@ describe("applyPending", () => {
     expect(titles(tree, inPage(4))).toEqual(["Page 6"]);
     expect(tree.byId.get(page(4))).toMatchObject({
       parent_page_id: null,
-      space_id: testId("SpaceId", 1),
+      space_id: testId("SpaceId", 2),
+      in_space_id: testId("SpaceId", 2),
     });
-    expect(tree.byId.get(page(4))?.space_id).toBe(testId("SpaceId", 2));
     expect(tree.ancestors(page(6)).map((n) => n.title)).toEqual(["Page 4"]);
   });
 
@@ -138,8 +138,11 @@ describe("applyPending", () => {
     ]);
     expect(tree.childrenOf(inPage(1)).map((n) => n.id)).toEqual([page(4), fresh.id, page(5)]);
     expect(pending.get(fresh.id)).toBe("create");
-    expect(fresh).toMatchObject({ parent_page_id: page(1), space_id: null });
-    expect(fresh.space_id).toBe(testId("SpaceId", 1));
+    expect(fresh).toMatchObject({
+      parent_page_id: page(1),
+      space_id: null,
+      in_space_id: testId("SpaceId", 1),
+    });
     expect(fresh.sort_key).toBeNull();
   });
 

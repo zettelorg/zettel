@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
-import { pageInTrash } from "@/test/pages";
+import { atTop, pageInTrash } from "@/test/pages";
 import { settle } from "@/test/rest";
 
 import { aChild, aNode } from "./testing";
 import { addressOf, aPage, engineering, mine, openTree, P, row, rowNames } from "./view-testing";
 
 const page = (n: number) => testId("PageId", n);
-const inPrivate = { space_id: mine.id };
+const inPrivate = atTop(mine.id);
 
 // Engineering: Plan (1) > Budget (2) > Flights (3); Notes (4). Private: Diary (5).
 const family = [
@@ -321,7 +321,7 @@ describe("changing pages from the tree", () => {
   it("puts a page into any other from “Move to…”, without a pointer", async () => {
     const { user, api } = await openTree({
       pages: family,
-      more: { [`POST ${P}/{page_id}/move`]: () => aPage(aChild(4, 5, inPrivate)) },
+      more: { [`POST ${P}/{page_id}/move`]: () => aPage(aChild(4, 5, { in_space_id: mine.id })) },
     });
     fireEvent.contextMenu(row("Notes"));
     await user.click(await screen.findByRole("menuitem", { name: "Move to…" }));
