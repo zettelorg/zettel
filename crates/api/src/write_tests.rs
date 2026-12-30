@@ -12,6 +12,18 @@ fn piece(old: &str, new: &str) -> TextExchange {
     }
 }
 
+/// What a request without files means.
+fn meant_by(said: WriteMarkdown) -> Result<MarkdownWrite, WrongField> {
+    match AndFiles::<MarkdownWrite>::try_from(said) {
+        Ok(AndFiles { change, files }) => {
+            assert_eq!(files, []);
+            Ok(change)
+        }
+        Err(WrongBody::Field(wrong)) => Err(wrong),
+        Err(item @ WrongBody::Item { .. }) => panic!("no file was sent: {item:?}"),
+    }
+}
+
 fn heading(text: &str) -> HeadingWords {
     HeadingWords::try_from(text.to_owned()).unwrap()
 }
@@ -37,6 +49,7 @@ fn whatever_is_said_is_one_change_or_one_wrong_field() {
                 markdown: has_text.then(|| "text".to_owned()),
                 heading: has_heading.then(|| heading("# Milk")),
                 pieces: has_pieces.then(|| piece("a", "b")).into_iter().collect(),
+                files: Vec::new(),
                 expected: None,
             };
             let is_right = match (mode, has_text, has_pieces) {
@@ -47,7 +60,7 @@ fn whatever_is_said_is_one_change_or_one_wrong_field() {
                 | (Some(WriteMode::Exchange) | None, false, true) => !has_heading,
                 _ => false,
             };
-            match MarkdownWrite::try_from(said.clone()) {
+            match meant_by(said.clone()) {
                 Ok(write) => {
                     assert!(is_right, "{said:?}");
                     let again = WriteMarkdown::from(write.clone());
@@ -57,7 +70,7 @@ fn whatever_is_said_is_one_change_or_one_wrong_field() {
                         WriteMode::Exchange
                     };
                     assert_eq!(again.mode, Some(mode.unwrap_or(meant)));
-                    assert_eq!(MarkdownWrite::try_from(again), Ok(write));
+                    assert_eq!(meant_by(again), Ok(write));
                     count += 1;
                 }
                 Err(WrongField { field, message }) => {
@@ -86,7 +99,7 @@ fn whatever_is_said_is_one_change_or_one_wrong_field() {
 #[test]
 fn a_text_without_a_mode_is_told_the_three_words() {
     let said = serde_json::from_value::<WriteMarkdown>(json!({ "markdown": "x" })).unwrap();
-    let wrong = MarkdownWrite::try_from(said).unwrap_err();
+    let wrong = meant_by(said).unwrap_err();
     assert_eq!(wrong.field, "mode");
     for word in ["`append`", "`replace`", "`exchange`"] {
         assert!(wrong.message.contains(word), "{wrong}");
@@ -95,15 +108,13 @@ fn a_text_without_a_mode_is_told_the_three_words() {
 
 #[test]
 fn what_a_program_leaves_out_may_be_null_or_not_there() {
-    let read = |body: Value| {
-        MarkdownWrite::try_from(serde_json::from_value::<WriteMarkdown>(body).unwrap())
-    };
+    let read = |body: Value| meant_by(serde_json::from_value::<WriteMarkdown>(body).unwrap());
     let exchange = MarkdownWrite::Exchange {
         pieces: vec![piece("a", "b")],
         expected: None,
     };
     let pieces = json!([{ "old": "a", "new": "b", "all": null }]);
-    let nulls = json!({ "mode": null, "markdown": null, "heading": null, "pieces": pieces, "expected": null });
+    let nulls = json!({ "mode": null, "markdown": null, "heading": null, "pieces": pieces, "files": null, "expected": null });
     assert_eq!(read(nulls), Ok(exchange.clone()));
     let bare = json!({ "pieces": [{ "old": "a", "new": "b" }] });
     assert_eq!(read(bare), Ok(exchange));
@@ -116,6 +127,47 @@ fn what_a_program_leaves_out_may_be_null_or_not_there() {
     assert_eq!(read(empty), Ok(emptied));
     let nothing = json!({ "mode": "exchange", "pieces": [] });
     assert_eq!(read(nothing).unwrap_err().field, "pieces");
+}
+
+/// They go with every change of the text, and are enough by themselves to add something. That a page is emptied for them has
+/// to be said.
+#[test]
+fn files_go_with_a_text_or_alone_to_the_end() {
+    let read = |mut body: Value| {
+        body["files"] = json!([{ "url": "https://example.org/a.png" }]);
+        let said = serde_json::from_value::<WriteMarkdown>(body).unwrap();
+        AndFiles::<MarkdownWrite>::try_from(said).map_err(|wrong| wrong.field())
+    };
+    let alone = MarkdownWrite::append(String::new());
+    let pieces = json!([{ "old": "a", "new": "![a](file:0)" }]);
+    for (body, change) in [
+        (json!({}), alone.clone()),
+        (json!({ "mode": "append" }), alone),
+        (
+            json!({ "mode": "replace", "markdown": "x" }),
+            MarkdownWrite::Replace {
+                markdown: "x".to_owned(),
+                expected: None,
+            },
+        ),
+        (
+            json!({ "pieces": pieces }),
+            MarkdownWrite::Exchange {
+                pieces: vec![piece("a", "![a](file:0)")],
+                expected: None,
+            },
+        ),
+    ] {
+        let read = read(body.clone()).unwrap();
+        assert_eq!((read.change, read.files.len()), (change, 1), "{body}");
+    }
+    let empties = read(json!({ "mode": "replace" }));
+    assert_eq!(empties, Err("markdown".to_owned()));
+    let nothing = read(json!({ "mode": "exchange" }));
+    assert_eq!(nothing, Err("pieces".to_owned()));
+    let many = vec![json!({ "url": "https://example.org/a.png" }); SentFile::MAX_FILES + 1];
+    let many = serde_json::from_value::<WriteMarkdown>(json!({ "files": many }));
+    assert!(many.unwrap_err().to_string().contains("at most 10 files"));
 }
 
 #[test]

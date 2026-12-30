@@ -153,7 +153,8 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::OutcomeUnknown
         | ApiErrorCode::Unavailable
         | ApiErrorCode::RateLimited
-        | ApiErrorCode::PageBusy => Some("Try again later"),
+        | ApiErrorCode::PageBusy
+        | ApiErrorCode::StillFetching => Some("Try again later"),
         ApiErrorCode::BadRequest
         | ApiErrorCode::NotYourImport
         // Its own words say what to do.

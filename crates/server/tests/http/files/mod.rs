@@ -7,3 +7,4 @@ mod read;
 mod shown;
 mod support;
 mod web;
+mod with_a_text;

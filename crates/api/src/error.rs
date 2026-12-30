@@ -114,6 +114,9 @@ pub enum ApiErrorCode {
     /// 429: the page is saving other changes, or is being read again. Nothing was changed: send the same again
     /// after the seconds in `Retry-After`.
     PageBusy,
+    /// 429: a file that this server fetches for the request has not come yet. Nothing was written: send the same request
+    /// again, which waits for that file.
+    StillFetching,
     /// 500: the server failed; the details are in the server log, not here.
     Internal,
     /// 504: the change was sent to the database, and no answer came in time. It may be stored. Look
@@ -164,6 +167,7 @@ words! {
         SearchTooBroad = "search_too_broad",
         RateLimited = "rate_limited",
         PageBusy = "page_busy",
+        StillFetching = "still_fetching",
         Internal = "internal",
         OutcomeUnknown = "outcome_unknown",
         Unavailable = "unavailable",
@@ -178,6 +182,35 @@ pub struct WrongField {
     pub field: &'static str,
     /// What to do about it.
     pub message: &'static str,
+}
+
+/// The same for a request that has a list as well, each item of which is right or wrong by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum WrongBody {
+    #[error(transparent)]
+    Field(#[from] WrongField),
+    #[error("{wrong}")]
+    Item {
+        list: &'static str,
+        /// Counted from 0.
+        number: usize,
+        wrong: WrongField,
+    },
+}
+
+impl WrongBody {
+    /// The field to change, by where it is in the request: `files[2].url`.
+    #[must_use]
+    pub fn field(&self) -> String {
+        match self {
+            Self::Field(wrong) => wrong.field.to_owned(),
+            Self::Item {
+                list,
+                number,
+                wrong,
+            } => format!("{list}[{number}].{}", wrong.field),
+        }
+    }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

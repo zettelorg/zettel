@@ -18,6 +18,7 @@ mod stored;
 #[cfg(test)]
 pub(crate) mod testing;
 mod versions;
+mod with_files;
 mod writing;
 
 use utoipa_axum::router::OpenApiRouter;
@@ -28,7 +29,7 @@ pub(crate) use first::{create, first_document};
 pub(crate) use incoming::name_text;
 pub(crate) use markdown::parsed;
 pub(crate) use marking::{Words, start_thread_on, take_off};
-pub(crate) use memory::{Claim, ContentTurns, claim_for_visitor};
+pub(crate) use memory::{Claim, ContentTurns, PATIENCE as MEMORY_PATIENCE, claim_for_visitor};
 pub(crate) use names::NameBook;
 pub(crate) use showing::{may_show, show};
 pub(crate) use stored::{Content, Found, read_for_export};

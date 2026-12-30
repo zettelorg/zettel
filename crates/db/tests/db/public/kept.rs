@@ -209,7 +209,6 @@ async fn a_page_keeps_its_link_wherever_it_goes() -> Result<()> {
         place: NewPlace::last_in(ParentRef::Page { page_id }),
         title: "New".to_owned().try_into()?,
         icon: None,
-        markdown: None,
         tags: Vec::new(),
     };
     db.create_page(&owner, &new).await?;

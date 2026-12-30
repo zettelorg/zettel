@@ -117,7 +117,6 @@ impl Member {
             place: NewPlace::last_in(parent),
             title: title.to_owned().try_into().context("a title")?,
             icon: None,
-            markdown: None,
             tags: Vec::new(),
         });
         let page: Page = self.call("create_page", &[]).body(&page).get().await?;

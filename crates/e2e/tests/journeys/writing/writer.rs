@@ -9,8 +9,8 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessChanged, AccessLevel, AddedComment, ApiErrorCode, BlockColor,
-    ChangePage, ChangeTag, CreatedPublicLink, DuplicatePage, DuplicatedPage, Grantee, Group,
-    GroupInput, MarkdownWrite, MovePage, NewPlace, NewTag, Page, PageEdit, PageId, PageMove,
+    ChangePage, ChangeTag, CreatedPage, CreatedPublicLink, DuplicatePage, DuplicatedPage, Grantee,
+    Group, GroupInput, MarkdownWrite, MovePage, NewPlace, NewTag, Page, PageEdit, PageId, PageMove,
     ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep, RestrictPage,
     StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId, VersionId, VersionList,
     WriteMarkdown, WrittenMarkdown,
@@ -22,7 +22,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
 
 use super::assistant::{self, Hands, MODELS, Notes};
-use super::book::{Book, Change, Made, TagChange, line_of};
+use super::book::{Book, Change, Made, TagChange, line_of, with_a_file};
 use super::by_assistant;
 use super::picture::PICTURE;
 use super::rules::{self, Rules};
@@ -290,6 +290,14 @@ impl Writer {
             Change::Write { below } => {
                 let page = self.member.write_page(place(below), &title);
                 return page.await.map(|page| Some(Made::Page(page)));
+            }
+            Change::WriteWithFile { below } => {
+                let mut new = with_a_file(&title);
+                new["title"] = json!(title);
+                new["parent_page_id"] = json!(self.book.id(below));
+                let new = self.member.call("create_page", &[]).body(&new);
+                let page = new.get::<CreatedPage>().await?.node.id;
+                return Ok(Some(Made::Page(page)));
             }
             Change::Rename(page) => {
                 let title = typed(&title)?;

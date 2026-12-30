@@ -314,7 +314,7 @@ async fn whoever_finds_another_one_waiting_hears_soon_that_the_file_is_coming() 
     let meanwhile = async {
         web.until_waiting(1).await?;
         let told = ask(&bodies[1]).await?;
-        assert_eq!(told.refused_as()?, (504, ApiErrorCode::OutcomeUnknown));
+        assert_eq!(told.refused_as()?, (429, ApiErrorCode::StillFetching));
         let message = told.error()?.message;
         assert!(message.contains("send the same request again"), "{message}");
         goes_on.add_permits(bodies.len());
@@ -342,7 +342,7 @@ async fn whoever_is_told_to_ask_again_gets_the_file_that_came_meanwhile() -> Res
     let meanwhile = async {
         web.until_waiting(1).await?;
         let told = ask(own).await?;
-        assert_eq!(told.refused_as()?, (504, ApiErrorCode::OutcomeUnknown));
+        assert_eq!(told.refused_as()?, (429, ApiErrorCode::StillFetching));
         goes_on.add_permits(1);
         anyhow::Ok(())
     };
@@ -384,7 +384,7 @@ async fn slow_servers_keep_nobody_from_uploading() -> Result<()> {
         let answer = if answer.status == StatusCode::CREATED {
             answer
         } else {
-            assert_eq!(answer.refused_as()?, (504, ApiErrorCode::OutcomeUnknown));
+            assert_eq!(answer.refused_as()?, (429, ApiErrorCode::StillFetching));
             ask(body).await?
         };
         assert_eq!(answer.status, StatusCode::CREATED, "{answer:?}");

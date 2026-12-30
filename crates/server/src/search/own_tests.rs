@@ -20,7 +20,6 @@ async fn make(db: &Db, who: &Scope, stage: &Stage, title: &str) -> Result<PageId
         place: NewPlace::last_in(stage.pages.team.top()),
         title: PageTitle::try_from(title.to_owned())?,
         icon: None,
-        markdown: None,
         tags: Vec::new(),
     };
     Ok(db.create_page(who, &new).await?.node.id)

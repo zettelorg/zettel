@@ -177,7 +177,9 @@ async fn not_let_in(
         | AppError::SearchUnavailable(_)
         | AppError::Within { .. }
         | AppError::About { .. }
+        | AppError::OfFile { .. }
         | AppError::NotShown { .. }
+        | AppError::Told(_)
         | AppError::Internal(_) => return error,
     };
     match state.db().done_already(caller).await {

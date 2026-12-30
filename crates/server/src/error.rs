@@ -98,12 +98,15 @@ impl ApiError {
         )
     }
 
-    /// For a file that this server goes on to fetch.
-    pub(crate) fn still_coming() -> Self {
-        Self::new(
-            ApiErrorCode::OutcomeUnknown,
-            "it is still coming: send the same request again to wait for it",
-        )
+    /// 429: a file that this server goes on to fetch, for a page or for a text, has not come yet.
+    pub(crate) fn still_fetching() -> Self {
+        Self {
+            retry_after: Some(1),
+            ..Self::new(
+                ApiErrorCode::StillFetching,
+                "the file is still being fetched, and nothing is written yet: send the same request again to wait for it",
+            )
+        }
     }
 
     /// 500 with a fixed message. Log the cause before returning this; it is
@@ -130,16 +133,63 @@ impl ApiError {
         }
     }
 
-    /// The same for whoever has put a file on a page all the same. The words are for a person and for a model: neither has
-    /// to send the file again.
-    pub(crate) fn beside(self, file: &StoredFile) -> Self {
-        let (why, line) = (self.message, file_line(file));
+    /// For one of the `files` that came with a text, by its place among them. Whoever sent it hears whether the text can do
+    /// without that file: then the same request has everything else.
+    #[must_use]
+    pub(crate) fn of_file(self, number: u8) -> Self {
+        let file = format!("files[{number}]");
+        let is_open = self.is_open();
+        let why = self.message;
+        let passes = [
+            ApiErrorCode::Unavailable,
+            ApiErrorCode::Internal,
+            ApiErrorCode::RateLimited,
+        ];
+        let message = if is_open {
+            why
+        } else if passes.contains(&self.code) {
+            format!("{why}. The text was not written")
+        } else {
+            // It is about the file, and the same the next time.
+            format!(
+                "{why}. The text was not written: send it again with another file, or without this one"
+            )
+        };
+        Self {
+            message,
+            field: Some(match self.field {
+                Some(field) => format!("{file}.{field}"),
+                None => file,
+            }),
+            ..self
+        }
+    }
+
+    /// Whether the text may be written, or will be by the same request. So nobody is told to send another one.
+    fn is_open(&self) -> bool {
+        [ApiErrorCode::OutcomeUnknown, ApiErrorCode::StillFetching].contains(&self.code)
+    }
+
+    /// For whoever has put these files on a page all the same. The words are for a person and for a model: neither has to
+    /// send them again.
+    #[must_use]
+    pub(crate) fn beside(self, files: &[StoredFile]) -> Self {
+        if self.is_open() {
+            return self;
+        }
+        let lines = files.iter().map(file_line).collect::<Vec<_>>();
+        let made = match files {
+            [file] => Some(Made::File { file_id: file.id }),
+            _ => None,
+        };
         Self {
             message: format!(
-                "{why}. The file is stored all the same, so do not send it again: it is shown where this line is in the \
-                 text of the page: {line}"
+                "{}. What is stored all the same, and need not be sent again, is shown where its line is in the text of the \
+                 page:\n{}",
+                self.message,
+                lines.join("\n")
             ),
-            made: Some(Made::File { file_id: file.id }),
+            made,
             ..self
         }
     }
@@ -206,7 +256,9 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
             StatusCode::PAYLOAD_TOO_LARGE
         }
         ApiErrorCode::SearchTooBroad => StatusCode::UNPROCESSABLE_ENTITY,
-        ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => StatusCode::TOO_MANY_REQUESTS,
+        ApiErrorCode::RateLimited | ApiErrorCode::PageBusy | ApiErrorCode::StillFetching => {
+            StatusCode::TOO_MANY_REQUESTS
+        }
         ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ApiErrorCode::OutcomeUnknown => StatusCode::GATEWAY_TIMEOUT,
         ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,

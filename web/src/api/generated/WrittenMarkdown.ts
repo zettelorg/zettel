@@ -23,4 +23,8 @@ lost: Array<MarkdownLoss>,
 /**
  * What became of each of the `pieces`, in their order. Empty if there were none.
  */
-pieces: Array<ExchangedPiece>, };
+pieces: Array<ExchangedPiece>, 
+/**
+ * The line that shows each of the `files`, in their order. Left out if none came.
+ */
+files?: Array<string>, };

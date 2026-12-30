@@ -177,48 +177,34 @@ async fn nobody_waits_longer_than_there_is_time() {
     assert_eq!((got.len(), began.elapsed()), (2, MOST_TIME));
 }
 
-/// Whoever looks for a file that is still coming finds nothing. So the model is told to wait for it, in words that it can
-/// follow at once.
+/// Nothing is made yet, and the server goes on. So the model hears that at once, and asks again itself: whoever waits here keeps
+/// a place among the programs of the account.
 #[tokio::test(start_paused = true)]
-async fn a_file_that_is_still_coming_is_waited_for_by_the_same_call() {
+async fn a_file_that_is_still_fetched_is_not_asked_for_again_from_here() {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
     let caller = caller(TokenScope::Write);
-    let by_address = json!({ "page_id": PAGE, "url": "https://example.org/film.mp4" });
-    let by_content = json!({ "page_id": PAGE, "name": "a.txt", "content": "aGk=" });
-    for (arguments, words) in [
-        (by_address, "call again with the same arguments"),
-        (by_content, "look before you try again"),
+    let url = "https://example.org/film.mp4";
+    let files = json!([{ "url": url }]);
+    for (tool, arguments) in [
+        ("upload_file", json!({ "page_id": PAGE, "url": url })),
+        ("write_page", json!({ "page_id": PAGE, "files": files })),
+        (
+            "create_page",
+            json!({ "title": "Trip", "parent_page_id": PAGE, "files": files }),
+        ),
     ] {
-        let fake = FakeApi::default().first([First::Hangs]);
-        let told = run(&tools, ("upload_file", arguments), &caller, &fake).await;
-        let body = told.unwrap_err().into_body();
-        assert_eq!(body["code"], "outcome_unknown");
-        let message = body["message"].as_str().unwrap();
-        assert!(message.contains(words), "{message}");
+        let ask = async |first: Vec<First>| {
+            let fake = FakeApi::default().first(first);
+            let told = run(&tools, (tool, arguments.clone()), &caller, &fake).await;
+            let code = told.err().map(|failure| failure.code().to_owned());
+            (code, fake.got().len())
+        };
+        let coming = || refusal(429, "still_fetching");
+        let told = ask(vec![coming()]).await;
+        assert_eq!(told, (Some("still_fetching".to_owned()), 1), "{tool}");
+        // What nobody knows is settled as for every other change.
+        assert_eq!(ask(vec![unknown()]).await, (None, 2), "{tool}");
+        let told = ask(vec![unknown(), coming()]).await;
+        assert_eq!(told, (Some("outcome_unknown".to_owned()), 2), "{tool}");
     }
-}
-
-/// Whoever waits keeps a place among the programs of the account. So the model hears at once what the server says, and asks
-/// again itself.
-#[tokio::test(start_paused = true)]
-async fn a_file_that_the_server_goes_on_to_fetch_is_not_asked_for_again_from_here() {
-    let tools = Tools::read(&catalog_of_the_api()).unwrap();
-    let caller = caller(TokenScope::Write);
-    let ask = async |arguments: Value| {
-        let fake = FakeApi::default().first([unknown()]);
-        let told = run(&tools, ("upload_file", arguments), &caller, &fake).await;
-        (told.map_err(Failure::into_body), fake.got().len())
-    };
-    let by_address = json!({ "page_id": PAGE, "url": "https://example.org/film.mp4" });
-    let (told, tries) = ask(by_address).await;
-    let told = told.unwrap_err();
-    assert_eq!(
-        (&told["code"], &told["message"]),
-        (&json!("outcome_unknown"), &json!("x"))
-    );
-    assert_eq!(tries, 1);
-    let by_content = json!({ "page_id": PAGE, "name": "a.txt", "content": "aGk=" });
-    let (told, tries) = ask(by_content).await;
-    assert!(told.is_ok(), "{told:?}");
-    assert_eq!(tries, 2);
 }

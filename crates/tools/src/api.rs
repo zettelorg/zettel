@@ -59,7 +59,7 @@ impl Api<'_> {
     /// `repeat.rs`.
     pub(crate) async fn change(&self, call: &Call, by: &ToolCall) -> Result<Reply, Failure> {
         let key = self.key()?;
-        let mut tries = Tries::begin(call.late, self.stopping);
+        let mut tries = Tries::begin(self.stopping);
         loop {
             let told = tries.in_time(self.ask(call, by, Some(&key))).await;
             match tries.after(told).await {

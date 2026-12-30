@@ -13,6 +13,7 @@
 //!
 //! **Bytes are deleted later than what they belong to**, however that goes: see `dropped.rs`.
 
+mod ahead;
 mod attach;
 mod dropped;
 mod incoming;
@@ -30,12 +31,14 @@ pub(crate) use incoming::Purpose;
 pub(crate) use pg_chunks::CHUNKS_AT_ONCE;
 pub(crate) use upload::{NewFile, put_on_pages};
 
+pub(crate) use ahead::put_on_new_page;
+pub use ahead::{NoPageYet, WaitsForPage};
 pub use incoming::{Announced, DEAD_AFTER, Incoming, LEAST_SPEED};
 pub use inspect::{BlobDamage, BlobState, FilePlace, KeptBlob, NamedBlob};
 pub use read::FileOnPage;
 pub(crate) use read::{FileRow, ServedRow};
 pub use store::{BlobRef, BlobStore, ByteRange, CHUNK_BYTES, PutError, Sha256Hash, Stored};
-pub use upload::Upload;
+pub use upload::{OnPage, Upload};
 
 /// How many files a page may have. Whoever puts some there in another way than those in here has to ask
 /// for room as well.

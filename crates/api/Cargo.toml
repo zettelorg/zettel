@@ -11,6 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# A file inside of JSON.
+base64 = { workspace = true }
 hex = { workspace = true }
 serde = { workspace = true }
 # How large a comment is as it is stored.

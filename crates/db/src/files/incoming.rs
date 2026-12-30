@@ -135,8 +135,16 @@ impl Incoming {
         }
     }
 
+    /// The same room, for bytes that were announced like this.
+    pub(super) fn for_what_is(self, announced: Announced) -> Self {
+        match announced {
+            Announced::Bytes(_) => self,
+            Announced::Unknown => self.growing(),
+        }
+    }
+
     /// The same room, for bytes of which nobody has said how many there will be.
-    pub(super) fn growing(self) -> Self {
+    fn growing(self) -> Self {
         let so_far = match &self.taken {
             Taken::Whole(bytes) => *bytes,
             Taken::Growing(bytes) => bytes.load(Ordering::Relaxed),

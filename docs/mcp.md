@@ -123,8 +123,8 @@ assistant can add to the page and change pieces of its text. To replace all of a
 `expected` out, and the text before is kept as a version. The API and `ztl` give the whole page unless they are asked for a
 part. `state` says whether the page is in the trash. Whatever else answers with a page gives its path and its address too.
 
-**A new page can have its text and its tags from the start**: `create_page` takes them as `markdown` and `tags`, and stores
-the page with both or not at all. A first heading that says the same as the title is left out, since the page shows its
+**A new page can have its text, its tags and its files from the start**: `create_page` takes them as `markdown`, `tags` and
+`files`, and stores the page with all of it or not at all. A first heading that says the same as the title is left out, since the page shows its
 title already.
 
 **Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do
@@ -146,6 +146,20 @@ page, which the answer names as `undo_version_id`.
 nothing. An `icon` of `""` takes the icon away. With `expected_titles`, `expected_icon` or `expected_other_names` nothing
 is changed if somebody has made something else of it meanwhile.
 
+**A text brings its files along.** `create_page` and `write_page` take up to 10 of them as `files`, each with a `url` or with its
+`content` and a `name`, as below. The text shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in the list, and
+those that it does not name go to its end. The answer has the line of each as `files`.
+
+- If a file cannot be had, nothing is written: the answer names it, for example as `files[2].url`, and says why. The same call
+  without that file works at once.
+- If a file is still being fetched, the answer is `still_fetching`. Nothing is written yet, and the assistant calls again with the
+  same arguments to wait for it. Files that have come stay there for ten minutes after the last such call.
+- Nothing goes on a page before all files are there. If the text is refused after that, such as for a piece that is not there, the
+  answer has the line for each file that is on the page, so that nobody has to send it again. A page that is not made leaves no
+  file behind.
+- Files that are sent as `content` count towards the size of the call, which is 1 MiB in all. Over the API it is 1 MiB for
+  `create_page` too, and 8 MiB for `write_page`.
+
 **A comment** takes one call, `add_comment`: about the whole page, about words of it that the assistant only quotes, or as an
 answer in a thread. It is Markdown: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` for somebody
 who is to be told. Only somebody who can open the page is told. Words that are on the page more than once are refused, and the
@@ -154,13 +168,13 @@ Markdown too. When it changes one, a link to a page or a person that the comment
 or mark its words as the author's own with `<!-- -->` before the `]`. Other words are refused, because they can be an older name,
 and the refusal says the name of today.
 
-**Files and images** go on a page with one call of `upload_file`, and the page shows them at its end:
+**A file by itself** goes on a page with one call of `upload_file`, and the page shows it at its end:
 
 - `url` is the address of a file on the web. Zettel fetches it itself, of any kind and as large as an upload may be
   ([limits.md](limits.md)). It goes only where it goes for [previews of links](configuration.md#zettel_link_previews), so not into your
   network unless you have allowed that, and not at all if they are turned off. If nothing comes, the answer says why. A large file,
-  or one of several at once, can take longer than a call: Zettel goes on, and the assistant calls again with the same
-  arguments to wait for it.
+  or one of several at once, can take longer than a call: the answer is `still_fetching` then. Zettel goes on, and the assistant
+  calls again with the same arguments to wait for it.
 - `content` is the file itself as base64, up to 700 KiB, because the assistant has to write out every character of it. A
   larger one that is only on your machine you add in the app.
 

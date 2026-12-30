@@ -198,6 +198,42 @@ async fn a_file_from_the_web_takes_one_call() -> Result<()> {
     scene.close().await
 }
 
+/// A model writes a page with its pictures, and one more into it, with one call for each.
+#[tokio::test]
+async fn a_text_brings_its_files_along() -> Result<()> {
+    let scene = Scene::new().await?;
+    let url = |name: &str| json!({ "url": format!("http://example.org/{name}.gif") });
+    let new = json!({
+        "parent_page_id": scene.pages.root, "title": "Trip",
+        "markdown": "The way: ![way](file:1)", "files": [url("map"), url("way")],
+    });
+    let made = scene.assistant.call("create_page", new).await?.done()?;
+    let page: PageId = serde_json::from_value(made["node"]["id"].clone())?;
+    let map = made["files"][0].as_str().context("no line")?;
+    let text = text_of(&scene, page).await?;
+    ensure!(text.ends_with(&format!("{map}\n")), "{text}");
+    ensure!(!text.contains("file:1"), "{text}");
+    let files = json!([{ "content": STANDARD.encode(GIF), "name": "dot.gif" }]);
+    let write =
+        json!({ "page_id": page, "mode": "append", "markdown": "![dot](file:0)", "files": files });
+    let written = scene.assistant.call("write_page", write).await?.done()?;
+    let dot = written["files"][0].as_str().context("no line")?;
+    let dot = dot.replace("dot.gif", "dot");
+    let text = text_of(&scene, page).await?;
+    ensure!(text.ends_with(&format!("{map}\n\n{dot}\n")), "{text}");
+
+    let gone = json!({ "page_id": page, "files": [{ "url": "http://10.0.0.1/secret" }] });
+    let Told::Refused(refused) = scene.assistant.call("write_page", gone).await? else {
+        anyhow::bail!("it was fetched");
+    };
+    assert_eq!(
+        (&refused["code"], &refused["field"]),
+        (&json!("bad_request"), &json!("files[0].url"))
+    );
+    assert_eq!(text_of(&scene, page).await?, text);
+    scene.close().await
+}
+
 /// The programs of an account have three places. Three slow files leave two of them for whatever else is asked.
 #[tokio::test]
 async fn slow_files_keep_no_other_call_waiting() -> Result<()> {
@@ -221,7 +257,7 @@ async fn slow_files_keep_no_other_call_waiting() -> Result<()> {
     };
     let (told, ()) = tokio::try_join!(uploads, meanwhile)?;
     for (call, told) in calls.iter().zip(told) {
-        let file = if told.code() == "outcome_unknown" {
+        let file = if told.code() == "still_fetching" {
             upload(call).await?.done()?
         } else {
             told.done()?

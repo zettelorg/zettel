@@ -23,7 +23,7 @@ pub(crate) trait Arriving: Sync {
     fn blob(&self) -> &BlobRef;
 }
 
-impl Arriving for Upload {
+impl<To: Sync> Arriving for Upload<To> {
     fn blob(&self) -> &BlobRef {
         Self::blob(self)
     }
@@ -55,20 +55,20 @@ pub(crate) async fn receive<Begun: Arriving>(
     .await
 }
 
-/// The same for the bytes of another server, which may not say how many come. Only an [`Upload`] can take more room on the
-/// way. Whoever calls this has a turn already: the other server does not wait for one.
-pub(super) async fn receive_fetched(
+/// The same for bytes that need no turn here: those of another server, for which whoever calls this has one of another kind,
+/// and those that are in memory already. Another server may not say how many come, so room is taken on the way.
+pub(super) async fn receive_at_once<To: Send + Sync>(
     state: &AppState,
     (announced, bytes): (Announced, Body),
-    begin: impl Future<Output = Result<Upload, DbError>>,
-) -> Result<(Upload, Stored), AppError> {
+    begin: impl Future<Output = Result<Upload<To>, DbError>>,
+) -> Result<(Upload<To>, Stored), AppError> {
     until_too_late(state, async {
         let mut chunks = Chunks::new(bytes, announced, state.cpu().clone());
-        let upload = begin.await?;
-        let to = upload.blob();
-        let pieces = with_room(chunks.pieces().map_err(AppError::from), &upload);
+        let begun = begin.await?;
+        let to = begun.blob();
+        let pieces = with_room(chunks.pieces().map_err(AppError::from), &begun);
         to.store().put(to, pieces).await?;
-        Ok((upload, chunks.stored()?))
+        Ok((begun, chunks.stored()?))
     })
     .await
 }
@@ -85,15 +85,15 @@ async fn until_too_late<T>(
 }
 
 /// Each piece once there is room for it.
-fn with_room(
+fn with_room<To: Sync>(
     pieces: impl Stream<Item = Result<Bytes, AppError>> + Send,
-    upload: &Upload,
+    begun: &Upload<To>,
 ) -> impl Stream<Item = Result<Bytes, AppError>> + Send {
     let mut size = 0;
     pieces.and_then(move |piece| {
         size += piece.len() as u64;
         async move {
-            upload.make_room(size).await?;
+            begun.make_room(size).await?;
             Ok(piece)
         }
     })

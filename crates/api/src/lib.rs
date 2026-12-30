@@ -103,6 +103,7 @@ mod saying;
 mod scim;
 mod search;
 mod secret;
+mod sent_file;
 mod several;
 mod sharing;
 mod signs;
@@ -175,7 +176,7 @@ pub use conversation::{
 };
 pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
 pub use editor::{EditedThrough, Editor};
-pub use error::{ApiErrorBody, ApiErrorCode, WrongField};
+pub use error::{ApiErrorBody, ApiErrorCode, WrongBody, WrongField};
 pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
 pub use files::{
@@ -219,8 +220,8 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    CreatedPage, DuplicatePage, DuplicatedPage, LiveOrTrashed, MovedPage, NewPage, Page, PageDraft,
-    PageState, SubpageCopy,
+    CreatedPage, DuplicatePage, DuplicatedPage, LiveOrTrashed, MovedPage, NewPage, Page,
+    PageAndText, PageDraft, PageState, SubpageCopy,
 };
 pub use page_edit::{
     ChangePage, ChangedPage, IconOrNone, KnownTitles, KnownTitlesError, PageEdit, PageSwap,
@@ -276,6 +277,7 @@ pub use search::{
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
+pub use sent_file::{AndFiles, FileContent, FileContentError, FileSource, NewFile, SentFile};
 pub use several::{
     MovePages, MovedPages, PagesMove, PagesNow, PagesRestore, PagesTagging, PagesWere, PlacedPage,
     ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages,
@@ -428,6 +430,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     collab::export(&config)?;
     export::export(&config)?;
     files::export(&config)?;
+    sent_file::export(&config)?;
     tags::export(&config)?;
     property::export(&config)?;
     value::export(&config)?;

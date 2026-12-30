@@ -5,10 +5,12 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::body::left_out;
+use crate::sent_file::sent_files;
 use crate::tags::some_tags_if_any;
 use crate::{
-    Icon, ListEnd, MarkdownLoss, NewPlace, OldPlace, PageId, PageNode, PageTitle, PathStep, Person,
-    PlaceWas, ReadersChange, SaidPlace, SpaceId, TagName, Timestamp, WrongField,
+    AndFiles, Icon, ListEnd, MarkdownLoss, NewPlace, OldPlace, PageId, PageNode, PageTitle,
+    PathStep, Person, PlaceWas, ReadersChange, SaidPlace, SentFile, SpaceId, TagName, Timestamp,
+    WrongBody,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -93,6 +95,14 @@ pub struct NewPage {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub tags: Option<Vec<TagName>>,
+    /// Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
+    /// and those that it does not name go to its end.
+    #[serde(
+        default,
+        deserialize_with = "sent_files",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub files: Vec<SentFile>,
 }
 
 /// A page to make, in the one place where it goes. See [`NewPage`], which is how a request says it.
@@ -101,14 +111,20 @@ pub struct PageDraft {
     pub place: NewPlace,
     pub title: PageTitle,
     pub icon: Option<Icon>,
-    pub markdown: Option<String>,
     pub tags: Vec<TagName>,
 }
 
-impl TryFrom<NewPage> for PageDraft {
-    type Error = WrongField;
+/// The same with the text that it is made with, if there is one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageAndText {
+    pub page: PageDraft,
+    pub markdown: Option<String>,
+}
 
-    fn try_from(said: NewPage) -> Result<Self, WrongField> {
+impl TryFrom<NewPage> for AndFiles<PageAndText> {
+    type Error = WrongBody;
+
+    fn try_from(said: NewPage) -> Result<Self, WrongBody> {
         let NewPage {
             title,
             parent_page_id,
@@ -119,6 +135,7 @@ impl TryFrom<NewPage> for PageDraft {
             icon,
             markdown,
             tags,
+            files,
         } = said;
         let place = SaidPlace {
             parent_page_id,
@@ -127,16 +144,17 @@ impl TryFrom<NewPage> for PageDraft {
             after_page_id,
             position,
         };
-        Ok(Self {
+        let page = PageDraft {
             place: place.read_one()?,
             title,
             icon,
-            markdown,
             tags: tags.unwrap_or_default(),
-        })
+        };
+        Self::of(PageAndText { page, markdown }, files)
     }
 }
 
+/// Without a text.
 impl From<PageDraft> for NewPage {
     fn from(draft: PageDraft) -> Self {
         let place = SaidPlace::from(draft.place);
@@ -148,8 +166,9 @@ impl From<PageDraft> for NewPage {
             after_page_id: place.after_page_id,
             position: place.position,
             icon: draft.icon,
-            markdown: draft.markdown,
+            markdown: None,
             tags: (!draft.tags.is_empty()).then_some(draft.tags),
+            files: Vec::new(),
         }
     }
 }
@@ -175,11 +194,19 @@ pub struct CreatedPage {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub tags: Option<Vec<TagName>>,
+    /// The line that shows each of the `files`, in their order. Left out if none came.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 impl CreatedPage {
     #[must_use]
-    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>, tags: Vec<TagName>) -> Self {
+    pub fn new(
+        page: Page,
+        lost: Option<Vec<MarkdownLoss>>,
+        tags: Vec<TagName>,
+        files: Vec<String>,
+    ) -> Self {
         let Page {
             node,
             state,
@@ -197,6 +224,7 @@ impl CreatedPage {
             url,
             lost,
             tags: (!tags.is_empty()).then_some(tags),
+            files,
         }
     }
 }

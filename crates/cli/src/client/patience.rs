@@ -127,7 +127,7 @@ fn asked(headers: &HeaderMap) -> Option<Duration> {
 /// What became of a try, as far as the next one depends on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Trouble {
-    /// It was refused for coming too fast, and did nothing.
+    /// It was refused for coming too fast, or because a page is busy or a file has not come yet, and did nothing.
     TooFast,
     /// Zettel says that it cannot answer now or does not know, something in between does not reach it, or the
     /// connection broke on the way.

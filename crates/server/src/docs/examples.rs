@@ -51,8 +51,8 @@ mod tests {
     use serde::de::DeserializeOwned;
     use utoipa::ToSchema;
     use zettel_api::{
-        ChangePage, FetchFile, GrantWish, MarkdownWrite, MovePage, NewPage, NewSpace, NewTag,
-        PageDraft, PageEdit, PageMove, PageRestore, SearchRequest, SetAccess, TrashPages,
+        AndFiles, ChangePage, FetchFile, GrantWish, MarkdownWrite, MovePage, NewPage, NewSpace,
+        NewTag, PageAndText, PageEdit, PageMove, PageRestore, SearchRequest, SetAccess, TrashPages,
         WriteMarkdown,
     };
     use zettel_ops::Body;
@@ -83,9 +83,9 @@ mod tests {
     #[test]
     fn every_example_is_what_its_route_takes() {
         let read_as = |id: &str, json: &str| match id {
-            "create_page" => read::<NewPage, PageDraft>(id, json),
+            "create_page" => read::<NewPage, AndFiles<PageAndText>>(id, json),
             "change_page" => read::<ChangePage, PageEdit>(id, json),
-            "write_page" => read::<WriteMarkdown, MarkdownWrite>(id, json),
+            "write_page" => read::<WriteMarkdown, AndFiles<MarkdownWrite>>(id, json),
             "move_page" => read::<MovePage, PageMove>(id, json),
             "restore_page" => read::<MovePage, PageRestore>(id, json),
             "trash_pages" => read::<TrashPages, TrashPages>(id, json),

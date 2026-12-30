@@ -729,7 +729,7 @@ Error: ZETTEL_MCP="no" must be on or off, or true or false
 ## What comes from other sites
 
 A link on a page can become a small preview. For that this server fetches the page behind the link, once, when somebody who may edit asks for it, and keeps a title, a description, the name of the server that answered and a
-picture. Whoever reads the page gets those from Zettel, and never meets the other site. And a program that may write on a page, such as an AI assistant or `ztl`, can name the address of a file, which this server then fetches whole and puts on the page. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
+picture. Whoever reads the page gets those from Zettel, and never meets the other site. And a program that may write on a page, such as an AI assistant or `ztl`, can name the address of a file, which this server then fetches whole and puts on the page, also together with a text that it writes. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
 
 ### `ZETTEL_LINK_PREVIEWS`
 

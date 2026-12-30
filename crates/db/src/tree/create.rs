@@ -14,6 +14,7 @@ use super::read::read_page;
 use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::{EditedBy, edit_columns, edit_values};
+use crate::files::{WaitsForPage, put_on_new_page};
 use crate::tags::{TagsBefore, put_on_a_new_page};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
@@ -33,6 +34,14 @@ pub(super) struct Draft<'a> {
     pub(super) position: &'a Position,
     pub(super) title: &'a PageTitle,
     pub(super) icon: Option<&'a Icon>,
+}
+
+/// The text that a page is made with, and the files that came with it.
+#[derive(Debug, Clone, Copy)]
+pub struct FirstText<'a> {
+    pub writer: &'a Writer,
+    pub body: &'a FirstBody,
+    pub files: &'a [&'a WaitsForPage],
 }
 
 /// Stores a page in `place`, with the access list that applies there. Announces nothing, because the page
@@ -75,7 +84,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for [`Db::create_page_with`]. Fails if there is a text.
+    /// As for [`Db::create_page_with`].
     pub async fn create_page(&self, scope: &Scope, new: &PageDraft) -> Result<Page, DbError> {
         Ok(self.create_page_with(scope, new, None).await?.page)
     }
@@ -94,22 +103,23 @@ impl Db {
         finds_container(&self.pool, scope, parent, AccessLevel::Edit).await
     }
 
-    /// Makes a page together with its tags and with its first text, which that of `text` was made of `new.markdown`: all of
-    /// it is stored, or nothing is.
+    /// Makes a page together with its tags, its first text and the files of that: all of it is stored, or nothing is.
     ///
     /// # Errors
     ///
     /// As for `WorkspaceTx::place`, where the caller needs `edit`. [`Refusal::NO_TAG_TO_USE`] about the first tag that a
-    /// caller does not know who cannot make one, and `conflict` if the workspace would have more than 5,000 tags. Fails if
-    /// the writer is not the newest, and if there is `text` without `new.markdown` or the other way round. Otherwise fails
-    /// if a query fails.
+    /// caller does not know who cannot make one, and `conflict` if the workspace would have more than 5,000 tags.
+    /// [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`] for the files. Fails if the writer is not the newest. Otherwise
+    /// fails if a query fails.
     ///
     /// [`Refusal::NO_TAG_TO_USE`]: crate::Refusal::NO_TAG_TO_USE
+    /// [`Refusal::NO_ROOM`]: crate::Refusal::NO_ROOM
+    /// [`Refusal::UPLOAD_ENDED`]: crate::Refusal::UPLOAD_ENDED
     pub async fn create_page_with(
         &self,
         scope: &Scope,
         new: &PageDraft,
-        text: Option<(&Writer, &FirstBody)>,
+        text: Option<FirstText<'_>>,
     ) -> Result<MadePage, DbError> {
         retry(|| self.create_page_once(scope, new, text)).await
     }
@@ -118,12 +128,8 @@ impl Db {
         &self,
         scope: &Scope,
         new: &PageDraft,
-        text: Option<(&Writer, &FirstBody)>,
+        text: Option<FirstText<'_>>,
     ) -> Result<MadePage, DbError> {
-        if new.markdown.is_some() != text.is_some() {
-            let error = anyhow::anyhow!("a new page would not have the text that was sent for it");
-            return Err(DbError::Internal(error));
-        }
         let seen = match new.tags.as_slice() {
             [] => TagsBefore::NotAsked,
             [..] => self.tags_to_name(scope).await?,
@@ -138,7 +144,13 @@ impl Db {
             icon: new.icon.as_ref(),
         };
         let list = insert(&mut tx, &place, draft, EditedBy::Caller).await?;
-        if let Some((writer, body)) = text {
+        if let Some(FirstText {
+            writer,
+            body,
+            files,
+        }) = text
+        {
+            put_on_new_page(&mut tx, id, files).await?;
             seed_bodies(&mut tx, writer, &[(id, body)]).await?;
         }
         let tags = put_on_a_new_page(&mut tx, seen, id, &new.tags).await?;

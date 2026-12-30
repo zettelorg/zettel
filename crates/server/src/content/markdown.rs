@@ -5,11 +5,11 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    ApiErrorCode, ExchangedPiece, MarkdownVersion, MarkdownWrite, PageId, WorkspaceId,
-    WriteMarkdown, WrittenMarkdown,
+    AndFiles, ApiErrorCode, Block, ExchangedPiece, MarkdownVersion, MarkdownWrite, PageId,
+    WorkspaceId, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_db::Scope;
-use zettel_doc::blocks::KnownThreads;
+use zettel_doc::blocks::{KnownThreads, held};
 use zettel_doc::markdown::{
     Exchange, Exchanged, Losses, NamesFingerprint, Occurs, ParseError, Parsed, Reading,
     RenderError, Rewrite, RewriteError, Rewritten, count_places, parse_as, rewrite, weigh_markdown,
@@ -21,9 +21,12 @@ use super::memory::{Claim, check_new, claim, is_too_much, whose};
 use super::names::NameBook;
 use super::refused::{BODY_CHANGED, NOT_ALL_READ, TOO_LARGE, TOO_MANY_PLACES_AT_ONCE};
 use super::stored::Content;
+use super::with_files::{lines, ready_to_write};
 use super::writing::{Change, Expected, Replaced, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::error::Refusals;
+use crate::files::not_shown;
+use crate::http::AnswerBy;
 use crate::{ApiError, AppState, Lane};
 
 /// Writes Markdown at the end of a page or under a heading, in place of all that is there, or in place of single pieces.
@@ -34,6 +37,7 @@ use crate::{ApiError, AppState, Lane};
 /// type meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an
 /// `exchange`. An `append` is undone by exchanging the new text for `""`; if the page had the same text before, name some of
 /// the text around the new one with it.
+/// If one of the `files` does not come, nothing is written, and the error says what to do. `still_fetching`: one has not come yet.
 /// `body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does
 /// not stand for all of the text. `bad_request`
 /// also for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the
@@ -65,6 +69,7 @@ use crate::{ApiError, AppState, Lane};
 )]
 pub(crate) async fn write_page(
     State(state): State<AppState>,
+    by: AnswerBy,
     text: PageText<WriteMarkdown>,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
     let PageText {
@@ -73,34 +78,55 @@ pub(crate) async fn write_page(
         text: write,
         turn: _turn,
     } = text;
-    let write = MarkdownWrite::try_from(write)?;
-    let page = Writing::begin(&state, &scope, page_id).await?;
+    let AndFiles { mut change, files } = AndFiles::try_from(write)?;
+    let to = (&scope, page_id);
+    let (others, files) = ready_to_write(&state, to, (&mut change, files), by).await?;
+    let written = written(&state, to, change, others).await;
+    let lines = lines(&files);
+    let written = written.map_err(|error| not_shown(&state, &scope, files, error))?;
+    Ok(Json(WrittenMarkdown {
+        files: lines,
+        ..written
+    }))
+}
+
+/// Writes a text, and `others` after it.
+async fn written(
+    state: &AppState,
+    (scope, page_id): (&Scope, PageId),
+    write: MarkdownWrite,
+    others: Vec<Block>,
+) -> Result<WrittenMarkdown, AppError> {
+    let page = Writing::begin(state, scope, page_id).await?;
     match write {
         MarkdownWrite::Append {
             markdown,
             under,
             expected,
         } => {
-            let Parsed { blocks, lost, .. } =
-                parsed(&state, &scope, markdown, Reading::Page).await?;
+            let Parsed {
+                mut blocks, lost, ..
+            } = parsed(state, scope, markdown, Reading::Page).await?;
+            blocks.extend(others);
             let expected = expected_of(&page, expected);
             let version = page.version(page.add(blocks, under, expected).await?);
-            Ok(Json(WrittenMarkdown {
+            Ok(WrittenMarkdown {
                 version: MarkdownVersion::unread(version),
                 undo_version_id: None,
                 lost: lost.into_iter().collect(),
                 pieces: Vec::new(),
-            }))
+                files: Vec::new(),
+            })
         }
         MarkdownWrite::Replace { markdown, expected } => {
             if expected.is_some_and(|read| !read.is_whole()) {
                 return Err(NOT_ALL_READ.into());
             }
-            rewrite_page(&state, &page, Text::Whole(markdown), expected).await
+            rewrite_page(state, &page, (Text::Whole(markdown), others), expected).await
         }
         MarkdownWrite::Exchange { pieces, expected } => {
             let pieces = pieces.into_iter().map(Exchange::from).collect();
-            rewrite_page(&state, &page, Text::Pieces(pieces), expected).await
+            rewrite_page(state, &page, (Text::Pieces(pieces), others), expected).await
         }
     }
 }
@@ -213,6 +239,8 @@ struct Rewriting<'a> {
     state: &'a AppState,
     scope: &'a Scope,
     text: Arc<Text>,
+    /// What stands after it, at the end of the page.
+    others: Vec<Block>,
     read: Option<MarkdownVersion>,
 }
 
@@ -228,14 +256,15 @@ struct Note {
 async fn rewrite_page(
     state: &AppState,
     page: &Writing<'_>,
-    text: Text,
+    (text, others): (Text, Vec<Block>),
     read: Option<MarkdownVersion>,
-) -> Result<Json<WrittenMarkdown>, AppError> {
+) -> Result<WrittenMarkdown, AppError> {
     let expected = expected_of(page, read);
     let change = Rewriting {
         state,
         scope: page.scope(),
         text: Arc::new(text),
+        others,
         read,
     };
     let Replaced { at, kept, note } = page.replace(expected, &change).await?;
@@ -245,7 +274,7 @@ async fn rewrite_page(
         exchanged,
     } = note;
     let version = page.version(at);
-    Ok(Json(WrittenMarkdown {
+    Ok(WrittenMarkdown {
         version: match names {
             Some(names) => MarkdownVersion::new(version, names.to_bytes()),
             None => MarkdownVersion::unread(version),
@@ -253,7 +282,8 @@ async fn rewrite_page(
         undo_version_id: kept,
         lost: lost.into_iter().collect(),
         pieces: exchanged.into_iter().map(counted).collect(),
-    }))
+        files: Vec::new(),
+    })
 }
 
 /// More of them than a number can say are as many as it can.
@@ -310,11 +340,12 @@ impl Change for Rewriting<'_> {
             Text::Whole(_) | Text::Pieces(_) => {}
         }
         let Rewritten {
-            blocks,
+            mut blocks,
             lost,
             exchanged,
         } = self.rewritten(current, &mut book, claim).await?;
-        let new_bytes = self.text.new_bytes(&exchanged);
+        blocks.extend_from_slice(&self.others);
+        let new_bytes = self.text.new_bytes(&exchanged) + held(&self.others);
         let names = book.names().fingerprint(&blocks);
         let note = Note {
             names: knows_all.then_some(names),
@@ -387,7 +418,7 @@ pub(super) fn no_markdown(error: RenderError) -> AppError {
 }
 
 /// For Markdown that is too much. All other text can be read.
-fn unreadable(error: &ParseError) -> AppError {
+pub(super) fn unreadable(error: &ParseError) -> AppError {
     match error {
         ParseError::TooLong { .. } | ParseError::TooManyBlocks { .. } => TOO_LARGE.into(),
     }

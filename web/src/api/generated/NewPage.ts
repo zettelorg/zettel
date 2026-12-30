@@ -3,6 +3,7 @@ import type { Icon } from "./Icon";
 import type { ListEnd } from "./ListEnd";
 import type { PageId } from "./PageId";
 import type { PageTitle } from "./PageTitle";
+import type { SentFile } from "./SentFile";
 import type { SpaceId } from "./SpaceId";
 import type { TagName } from "./TagName";
 
@@ -39,4 +40,9 @@ markdown?: string,
 /**
  * The names of tags to put on it. A tag that is not there yet is made.
  */
-tags?: Array<TagName>, };
+tags?: Array<TagName>, 
+/**
+ * Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
+ * and those that it does not name go to its end.
+ */
+files?: Array<SentFile>, };

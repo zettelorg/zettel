@@ -55,7 +55,6 @@ async fn change(
                 place: NewPlace::last_in(other),
                 title: title(format!("New {number}")),
                 icon: None,
-                markdown: None,
                 tags: Vec::new(),
             };
             let made = db.create_page(owner, &new).await;

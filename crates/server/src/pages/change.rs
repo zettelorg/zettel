@@ -4,14 +4,14 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    ChangePage, ChangedPage, CreatedPage, DuplicatePage, DuplicatedPage, MovePage, MovedPage,
-    NewPage, PageDraft, PageEdit, PageId, PageMove, PublicConsent, WorkspaceId,
+    AndFiles, ChangePage, ChangedPage, CreatedPage, DuplicatePage, DuplicatedPage, MovePage,
+    MovedPage, NewPage, PageEdit, PageId, PageMove, PublicConsent, WorkspaceId,
 };
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams, Publishing, Query};
+use crate::http::{AnswerBy, Body, PathParams, Publishing, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState, content};
 
@@ -21,8 +21,9 @@ use crate::{ApiError, AppState, content};
 /// That takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be
 /// in the other one. `tags` are names: `list_tags` says which there are. A name that differs from one of those only in case
 /// or accents is that one, and any other makes a new tag, but not for a guest and not for a token for one space: they are
-/// told which name is unknown (`not_found`). The page, its text and its tags are stored together, or nothing is, and
-/// `lost` names what of the text a page cannot hold. Leave the title out of the `markdown`: the page shows it above its
+/// told which name is unknown (`not_found`). The page, its text, its tags and its `files` are stored together, or nothing is, and
+/// `lost` names what of the text a page cannot hold. If one of the `files` does not come, there is no page, and the error says
+/// what to do. `still_fetching`: one has not come yet. Leave the title out of the `markdown`: the page shows it above its
 /// text, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to
 /// go before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over
 /// 1 MiB, or the text is too much for one page.
@@ -51,10 +52,10 @@ use crate::{ApiError, AppState, content};
 pub(crate) async fn create_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
+    by: AnswerBy,
     Body(new): Body<NewPage>,
 ) -> Result<(StatusCode, Json<CreatedPage>), AppError> {
-    let draft = PageDraft::try_from(new)?;
-    let page = content::create(&state, &scope, draft).await?;
+    let page = content::create(&state, &scope, AndFiles::try_from(new)?, by).await?;
     Ok((StatusCode::CREATED, Json(page)))
 }
 
