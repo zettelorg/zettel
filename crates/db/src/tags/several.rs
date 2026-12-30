@@ -8,7 +8,7 @@ use zettel_api::{
     TaggedPages, TagsOfPage,
 };
 
-use super::by_name::{KnownTags, NamedTag, NamesOfTags};
+use super::by_name::{NamedTag, NamesOfTags, TagsBefore};
 use super::write::{TOO_MANY_ON_A_PAGE, put_tags};
 use crate::codec::decode;
 use crate::search::touch_search;
@@ -63,7 +63,7 @@ fn names(tags: &[NamedTag]) -> Vec<TagName> {
 /// As for [`NamesOfTags::to_put`]. `names` are no more than a page may have.
 pub(crate) async fn put_on_a_new_page(
     tx: &mut WorkspaceTx,
-    seen: KnownTags,
+    seen: TagsBefore,
     page: PageId,
     wanted: &[TagName],
 ) -> Result<Vec<TagName>, DbError> {

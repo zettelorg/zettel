@@ -14,7 +14,7 @@ use super::read::read_page;
 use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::edited_by_caller;
-use crate::tags::{KnownTags, put_on_a_new_page};
+use crate::tags::{TagsBefore, put_on_a_new_page};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
 
@@ -121,7 +121,7 @@ impl Db {
             return Err(DbError::Internal(error));
         }
         let seen = match new.tags.as_slice() {
-            [] => KnownTags::default(),
+            [] => TagsBefore::NotAsked,
             [..] => self.tags_to_name(scope).await?,
         };
         let mut tx = self.write_in(scope).await?;

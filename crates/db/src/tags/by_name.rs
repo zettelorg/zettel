@@ -3,7 +3,10 @@
 //! A name is the tag that is written so. If there is none, it is one that differs in case only, and then one that also
 //! differs in accents. Only if there is none of these either is it a new tag.
 
-use sqlx::FromRow;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
+use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TagId, TagName, WorkspaceRole};
 use zettel_text::FoldedName;
@@ -27,7 +30,7 @@ impl Refusal {
 
 /// A tag that somebody can name.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct NamedTag {
+pub(crate) struct NamedTag {
     pub(super) id: TagId,
     pub(super) name: TagName,
 }
@@ -49,31 +52,56 @@ impl TryFrom<NamedRow> for NamedTag {
     }
 }
 
-/// The tags that somebody can name, each with its name in the form in which names are compared.
+/// The tags that somebody can name, by the forms in which names are compared. A workspace may have thousands, and one
+/// request two hundred names, while everybody else waits. So each tag is folded once at most, and only if some name is
+/// none of them in any case.
 #[derive(Debug, Default)]
-pub(crate) struct KnownTags(Vec<(NamedTag, FoldedName)>);
+struct KnownTags {
+    tags: Vec<NamedTag>,
+    in_any_case: HashMap<String, Vec<usize>>,
+    in_any_accents: OnceLock<HashMap<FoldedName, usize>>,
+}
 
 impl KnownTags {
     fn new(tags: Vec<NamedTag>) -> Self {
-        let folded = |tag: NamedTag| {
-            let name = FoldedName::of(tag.name.as_str());
-            (tag, name)
-        };
-        Self(tags.into_iter().map(folded).collect())
+        let mut in_any_case: HashMap<String, Vec<usize>> = HashMap::with_capacity(tags.len());
+        for (at, tag) in tags.iter().enumerate() {
+            let name = tag.name.as_str().to_lowercase();
+            in_any_case.entry(name).or_default().push(at);
+        }
+        Self {
+            tags,
+            in_any_case,
+            in_any_accents: OnceLock::new(),
+        }
+    }
+
+    /// The first tag that is written so without case and accents.
+    fn folded(&self, name: &FoldedName) -> Option<&NamedTag> {
+        let folded = self.in_any_accents.get_or_init(|| {
+            let mut first = HashMap::with_capacity(self.tags.len());
+            for (at, tag) in self.tags.iter().enumerate() {
+                let name = FoldedName::of(tag.name.as_str());
+                first.entry(name).or_insert(at);
+            }
+            first
+        });
+        folded.get(name).and_then(|at| self.tags.get(*at))
     }
 
     /// The tag that `name` means, if there is one.
     fn find(&self, name: &TagName) -> Option<&NamedTag> {
-        let lower = name.as_str().to_lowercase();
-        let folded = FoldedName::of(name.as_str());
-        let as_written = self.0.iter().find(|(tag, _)| tag.name == *name);
-        let in_any_case = || {
-            let mut all = self.0.iter();
-            all.find(|(tag, _)| tag.name.as_str().to_lowercase() == lower)
+        let alike = self.in_any_case.get(&name.as_str().to_lowercase());
+        let alike = || {
+            alike
+                .into_iter()
+                .flatten()
+                .filter_map(|at| self.tags.get(*at))
         };
-        let in_any_accents = || self.0.iter().find(|(_, known)| *known == folded);
-        let found = as_written.or_else(in_any_case).or_else(in_any_accents);
-        found.map(|(tag, _)| tag)
+        let as_written = alike().find(|tag| tag.name == *name);
+        let in_any_case = || alike().next();
+        let in_any_accents = || self.folded(&FoldedName::of(name.as_str()));
+        as_written.or_else(in_any_case).or_else(in_any_accents)
     }
 
     /// Those that `names` mean, each once, and the names that mean none, each once as well.
@@ -97,10 +125,29 @@ impl KnownTags {
     }
 }
 
-/// What `names` are about for this caller. Every tag of the workspace for whoever can make one, read with the lock held,
-/// so that nobody makes one beside it that differs in accents. For everybody else those of `seen` that are still there.
-async fn known_now(tx: &mut WorkspaceTx, seen: KnownTags) -> Result<KnownTags, DbError> {
-    if makes_tags(tx) {
+/// What was read about tags before the lock of the workspace was taken.
+#[derive(Debug)]
+pub(crate) enum TagsBefore {
+    /// The caller could make tags, so all of them are read under the lock.
+    NotAsked,
+    /// Those that the caller could name, who cannot make one.
+    Seen(Vec<NamedTag>),
+}
+
+/// The tags that a caller can name who cannot make one.
+async fn seen_by(conn: impl PgExecutor<'_>, scope: &Scope) -> Result<Vec<NamedTag>, DbError> {
+    let sql = concat!(
+        seen_tags!(),
+        "SELECT id, name FROM seen ORDER BY lower(name), id"
+    );
+    read_all(as_reader::<NamedRow>(sql, scope).fetch_all(conn).await?)
+}
+
+/// The tags that this caller can name now. Every one of the workspace for whoever can make one, read with the lock held,
+/// so that nobody makes one beside it that differs in accents. For everybody else those that they saw and that are still
+/// there.
+async fn known_now(tx: &mut WorkspaceTx, before: TagsBefore) -> Result<KnownTags, DbError> {
+    if makes_tags(tx.scope()) {
         let all = "SELECT o.id, o.name FROM property_options o
                      JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags'
                     WHERE o.workspace_id = $1 ORDER BY lower(o.name), o.id";
@@ -110,7 +157,15 @@ async fn known_now(tx: &mut WorkspaceTx, seen: KnownTags) -> Result<KnownTags, D
             .await?;
         return Ok(KnownTags::new(read_all(rows)?));
     }
-    let ids: Vec<Uuid> = seen.0.iter().map(|(tag, _)| tag.id.0).collect();
+    let mut seen = match before {
+        TagsBefore::Seen(seen) => seen,
+        // They have become a guest since then.
+        TagsBefore::NotAsked => {
+            let scope = tx.scope().clone();
+            return Ok(KnownTags::new(seen_by(tx.conn(), &scope).await?));
+        }
+    };
+    let ids: Vec<Uuid> = seen.iter().map(|tag| tag.id.0).collect();
     let there: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM property_options WHERE workspace_id = $1 AND id = ANY($2)",
     )
@@ -118,15 +173,15 @@ async fn known_now(tx: &mut WorkspaceTx, seen: KnownTags) -> Result<KnownTags, D
     .bind(ids)
     .fetch_all(tx.conn())
     .await?;
-    let mut seen = seen;
-    seen.0.retain(|(tag, _)| there.contains(&tag.id.0));
-    Ok(seen)
+    let there: HashSet<Uuid> = there.into_iter().collect();
+    seen.retain(|tag| there.contains(&tag.id.0));
+    Ok(KnownTags::new(seen))
 }
 
 /// Whether the caller can make a tag, by the rule of the route that makes one: a member who is no guest, but not by a
 /// program that may only go into one space.
-fn makes_tags(tx: &WorkspaceTx) -> bool {
-    !tx.scope().is_confined() && tx.require(WorkspaceRole::Member).is_ok()
+fn makes_tags(scope: &Scope) -> bool {
+    !scope.is_confined() && scope.require(WorkspaceRole::Member).is_ok()
 }
 
 /// The tags that somebody names in one change, as they are while the lock of the workspace is held.
@@ -136,9 +191,9 @@ pub(super) struct NamesOfTags {
 }
 
 impl NamesOfTags {
-    /// `seen` is what [`Db::tags_to_name`] gave before the lock was taken.
-    pub(super) async fn new(tx: &mut WorkspaceTx, seen: KnownTags) -> Result<Self, DbError> {
-        let known = known_now(tx, seen).await?;
+    /// `before` is what [`Db::tags_to_name`] gave before the lock was taken.
+    pub(super) async fn new(tx: &mut WorkspaceTx, before: TagsBefore) -> Result<Self, DbError> {
+        let known = known_now(tx, before).await?;
         Ok(Self { known })
     }
 
@@ -157,7 +212,7 @@ impl NamesOfTags {
     ) -> Result<Vec<NamedTag>, DbError> {
         let (mut tags, new) = self.known.sort_out(names);
         if let Some(name) = new.first()
-            && !makes_tags(tx)
+            && !makes_tags(tx.scope())
         {
             let name = name.clone();
             return Err(Refusal::NO_TAG_TO_USE.about(Named::Tag { name, field }));
@@ -166,7 +221,10 @@ impl NamesOfTags {
         let made = made.into_iter().zip(new);
         let made: Vec<_> = made.map(|(id, name)| NamedTag { id, name }).collect();
         tags.extend(made.iter().cloned());
-        self.known.0.extend(KnownTags::new(made).0);
+        if !made.is_empty() {
+            let known = std::mem::take(&mut self.known.tags);
+            self.known = KnownTags::new(known.into_iter().chain(made).collect());
+        }
         Ok(tags)
     }
 
@@ -177,15 +235,13 @@ impl NamesOfTags {
 }
 
 impl Db {
-    /// The tags that a caller can name who cannot make one, for [`NamesOfTags`]. It is asked before the lock of the workspace
-    /// is taken, because it takes a while for a guest and a tag on a hundred thousand pages.
-    pub(crate) async fn tags_to_name(&self, scope: &Scope) -> Result<KnownTags, DbError> {
-        let sql = concat!(
-            seen_tags!(),
-            "SELECT id, name FROM seen ORDER BY lower(name), id"
-        );
-        let rows = as_reader::<NamedRow>(sql, scope);
-        Ok(KnownTags::new(read_all(rows.fetch_all(&self.pool).await?)?))
+    /// What a caller can name who cannot make a tag, for [`NamesOfTags`]. It is asked before the lock of the workspace
+    /// is taken, because it takes a while for a guest and a tag on a hundred thousand pages. Nobody else is asked about.
+    pub(crate) async fn tags_to_name(&self, scope: &Scope) -> Result<TagsBefore, DbError> {
+        if makes_tags(scope) {
+            return Ok(TagsBefore::NotAsked);
+        }
+        Ok(TagsBefore::Seen(seen_by(&self.pool, scope).await?))
     }
 }
 
