@@ -6,9 +6,9 @@ use uuid::Uuid;
 use zettel_api::{PageId, Person, ReadersChange, UserId};
 
 use super::{chain_cte, people_cte};
-use crate::DbError;
 use crate::codec::decode;
 use crate::write::WorkspaceTx;
+use crate::{DbError, Refusal};
 
 /// Everybody who can read a page at one moment of a transaction: see `people_cte!`. Whoever has the address of a
 /// public link is none of them.

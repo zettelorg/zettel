@@ -83,8 +83,8 @@ fn ways_in(config: &Config) -> [(&'static str, SecurityScheme); 2] {
     token.bearer_format = Some("ztl_pat_…".to_owned());
     token.description = Some("An API token, from **Settings → API tokens**.".to_owned());
     let cookie = SessionCookie::for_url(&config.public_url).name();
-    let session =
-        ApiKeyValue::with_description(cookie, "Somebody who has signed in with a browser.");
+    let who = "Somebody who has signed in with a browser.".to_owned();
+    let session = ApiKeyValue::with_description(cookie, who);
     [
         (TOKEN, SecurityScheme::Http(token)),
         (SESSION, SecurityScheme::ApiKey(ApiKey::Cookie(session))),

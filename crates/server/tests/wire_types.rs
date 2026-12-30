@@ -16,6 +16,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
+use zettel_api::ID_FORMAT;
 
 /// What `zettel_api::export_typescript` writes, as type name (from the
 /// `<Name>.ts` file name) to file content.

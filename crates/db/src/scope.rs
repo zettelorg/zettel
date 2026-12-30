@@ -16,7 +16,7 @@ use crate::codec::decode;
 use crate::principal::{Arrival, Place, reach_of_token};
 use crate::signal::{Author, Means};
 use crate::tenancy::ActivityLine;
-use crate::{Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
+use crate::{Authority, Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
 
 /// A member of a workspace. Its fields are private and only [`Db::enter`] and [`Db::let_in`] make one, so holding it
 /// proves the membership. Every function that touches a workspace's rows takes one.
