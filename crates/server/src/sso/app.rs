@@ -320,7 +320,7 @@ impl Finish<'_> {
     ) -> Result<(Newcomer, SsoOutcome), SsoFailure> {
         let claimed = self.state.db().claim_app_session(claim, gets).await;
         match claimed.map_err(server_trouble)? {
-            AppClaimed::By(person, outcome) => Ok((Newcomer::known(person), outcome)),
+            AppClaimed::By(person, outcome) => Ok((Newcomer::known(*person), outcome)),
             AppClaimed::Nothing => {
                 tracing::info!("somebody brought a code of the desktop app that is worth nothing");
                 Err(SsoFailure::Expired)

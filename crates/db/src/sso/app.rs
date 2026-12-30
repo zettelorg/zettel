@@ -151,7 +151,7 @@ impl std::fmt::Debug for AppPerson {
 pub enum AppClaimed {
     /// Nothing: it is unknown, used or too old, or the app that brings it is not the one that began.
     Nothing,
-    By(AppPerson, SsoOutcome),
+    By(Box<AppPerson>, SsoOutcome),
 }
 
 #[derive(sqlx::FromRow)]
@@ -355,7 +355,7 @@ impl Db {
             SsoOutcome::Done(_) | SsoOutcome::Joined(..) => tx.commit().await?,
             SsoOutcome::Refused(_) => drop(tx),
         }
-        Ok(AppClaimed::By(who, outcome))
+        Ok(AppClaimed::By(Box::new(who), outcome))
     }
 
     /// Uses a code up that is worth nothing to whoever brings it, whatever it was for.
