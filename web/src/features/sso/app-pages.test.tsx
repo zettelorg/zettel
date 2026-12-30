@@ -29,17 +29,13 @@ beforeEach(() => {
 describe("the page that the desktop app opens in the browser", () => {
   const open = (search: string, handlers: MockHandlers = {}) => {
     const api = mockApi({
+      "GET /api/session": () => ({ state: "anonymous" }) as const,
       [METHODS]: () => methods(),
       [START]: () => ({ url: authorize }),
       ...handlers,
     });
-    // Strict mode runs every effect twice.
-    const node = (
-      <StrictMode>
-        <AppSignInPage />
-      </StrictMode>
-    );
-    renderAt(`/app-sign-in?${search}`, node);
+    // The app's own router: a screen sees of its address only what its route has declared.
+    renderApp(`/app-sign-in?${search}`);
     return { api, user: userEvent.setup() };
   };
 
@@ -55,6 +51,26 @@ describe("the page that the desktop app opens in the browser", () => {
     ]);
     // Back does not land on a page that leaves again.
     expect(vi.mocked(leaveForProvider).mock.calls[0]?.[1]).toBe("replace");
+  });
+
+  it("goes once, also when it is drawn twice", async () => {
+    const api = mockApi({ [METHODS]: () => methods(), [START]: () => ({ url: authorize }) });
+    const page = (
+      <StrictMode>
+        <AppSignInPage />
+      </StrictMode>
+    );
+    renderAt(`/app-sign-in?provider=oidc&purpose=sign_in&${added}`, page);
+    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
+    expect(api.calls(START)).toHaveLength(1);
+  });
+
+  it("signs in in the window of an app that does not know this address", async () => {
+    const { api } = open("provider=oidc&purpose=sign_in&next=%2Fw%2Ffamily");
+    await waitFor(() => expect(leaveForProvider).toHaveBeenCalledOnce());
+    expect(api.calls(START).map(({ body }) => body)).toEqual([
+      { purpose: "sign_in", return_to: "/w/family" },
+    ]);
   });
 
   it("says why it could not, and tries again for a press", async () => {

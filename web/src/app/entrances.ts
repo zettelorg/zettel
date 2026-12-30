@@ -1,7 +1,7 @@
 import { createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router";
 
 import * as code from "./code";
-import { loginSearch } from "./login-search";
+import { appSearch, loginSearch } from "./login-search";
 import { forgetCopies } from "./persist";
 import { queryClient } from "./query-client";
 import { root } from "./root-route";
@@ -65,6 +65,7 @@ const connect = createRoute({
 const appSignIn = createRoute({
   getParentRoute: () => root,
   path: "/app-sign-in",
+  validateSearch: appSearch,
   component: lazyRouteComponent(code.sso, "AppSignInPage"),
 });
 

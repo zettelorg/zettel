@@ -5,7 +5,14 @@
  *
  * `mise run test:desktop:server` starts the server with this provider in its settings, and claims it as Ana.
  */
-import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect,
+  test,
+  type Browser,
+  type ElectronApplication,
+  type Page,
+} from "@playwright/test";
 
 import { dataWith, opened, pressOn, windowAt, World } from "../support/app.ts";
 import { PasskeyProvider, PERSON } from "../support/passkey-provider.ts";
@@ -55,25 +62,35 @@ async function goOnInBrowser(address: string, question: string, yes: string): Pr
   expect(await tab.context().cookies(origin)).toEqual([]);
 }
 
+/** Presses a button as a person does (`pressOn`): the app counts that. */
+async function press(page: Page, label: string | RegExp): Promise<void> {
+  const button = page.getByRole("button", { name: label });
+  await expect(button).toBeEnabled();
+  await button.evaluate((found) => {
+    found.id = "to-be-pressed";
+  });
+  await pressOn(page, "#to-be-pressed");
+}
+
+/**
+ * The same, for a button that opens the browser. The address, once the page says to go on there. The page is
+ * asked for that itself: the tool of the test hears nothing of a page whose navigation the app has stopped,
+ * until the page after it.
+ */
+async function pressForBrowser(app: ElectronApplication, label: string): Promise<string> {
+  const page = await windowAt(app, `${origin}/`);
+  const before = (await opened(app)).length;
+  await press(page, label);
+  await expect.poll(async () => (await opened(app)).length).toBe(before + 1);
+  const says = (): Promise<string> => page.evaluate(() => document.body.innerText);
+  await expect.poll(says).toContain("Go on in your browser");
+  expect(await says()).toContain("Open the browser again");
+  return (await opened(app)).at(-1) ?? "";
+}
+
 test("somebody whose provider takes only a passkey connects it, signs in with it and proves who they are", async () => {
   const app = await world.start(await dataWith([origin]));
   const page = await windowAt(app, `${origin}/`);
-  const press = async (label: string | RegExp): Promise<void> => {
-    const button = page.getByRole("button", { name: label });
-    await expect(button).toBeEnabled();
-    await button.evaluate((found) => {
-      found.id = "to-be-pressed";
-    });
-    await pressOn(page, "#to-be-pressed");
-  };
-  /** Presses this, which opens the browser. The address, and the page that says to go on there. */
-  const pressForBrowser = async (label: string | RegExp): Promise<string> => {
-    const before = (await opened(app)).length;
-    await press(label);
-    await expect(page.getByRole("group", { name: "Go on in your browser" })).toBeVisible();
-    await expect.poll(async () => (await opened(app)).length).toBe(before + 1);
-    return (await opened(app)).at(-1) ?? "";
-  };
 
   // Her account has a password. She connects it to the provider, from the app.
   await page.getByLabel("Email address").fill(ana.email);
@@ -83,13 +100,13 @@ test("somebody whose provider takes only a passkey connects it, signs in with it
   await page.goto(`${origin}/account/security`);
   const theApp = "Zettel app on this computer";
   await goOnInBrowser(
-    await pressForBrowser(`Connect ${name}`),
+    await pressForBrowser(app, `Connect ${name}`),
     `Go on in the ${theApp} as ${PERSON.email}?`,
     "Go on",
   );
   await expect(page).toHaveURL(`${origin}/connect`);
   await expect(page.getByRole("main")).toContainText(ana.email);
-  await press("Connect");
+  await press(page, "Connect");
   await expect(page).toHaveURL(`${origin}/account/security`);
   await expect(page.getByRole("button", { name: `Disconnect ${name}…` })).toBeVisible();
 
@@ -98,7 +115,7 @@ test("somebody whose provider takes only a passkey connects it, signs in with it
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login\?signed_out/);
   await goOnInBrowser(
-    await pressForBrowser(`Continue with ${name}`),
+    await pressForBrowser(app, `Continue with ${name}`),
     `Sign in to the ${theApp} as ${ana.email}?`,
     "Sign in",
   );
@@ -106,28 +123,26 @@ test("somebody whose provider takes only a passkey connects it, signs in with it
 
   // That was no proof of who she is now, which disconnecting asks for.
   await page.goto(`${origin}/account/security`);
-  await press(`Disconnect ${name}…`);
-  await press("Disconnect");
+  await press(page, `Disconnect ${name}…`);
+  await press(page, "Disconnect");
   const dialog = page.getByRole("dialog", { name: "Sign in again" });
   await expect(dialog).toBeVisible();
   await goOnInBrowser(
-    await pressForBrowser(`Continue with ${name}`),
+    await pressForBrowser(app, `Continue with ${name}`),
     `Confirm in the ${theApp} that it is you as ${ana.email}?`,
     "Confirm",
   );
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(`${origin}/account/security`);
-  await press(`Disconnect ${name}…`);
-  await press("Disconnect");
+  await press(page, `Disconnect ${name}…`);
+  await press(page, "Disconnect");
   await expect(page.getByRole("button", { name: `Connect ${name}` })).toBeVisible();
 });
 
 test("whoever the server does not let in hears why on the sign-in page of the app", async () => {
   const app = await world.start(await dataWith([origin]));
   const page = await windowAt(app, `${origin}/`);
-  await page.getByRole("button", { name: `Continue with ${name}` }).click();
-  await expect.poll(() => opened(app)).toHaveLength(1);
-  await tab.goto((await opened(app)).at(-1) ?? "");
+  await tab.goto(await pressForBrowser(app, `Continue with ${name}`));
   await tab.getByRole("button", { name: "Sign in with a passkey" }).click();
   // Nobody here is connected to her any more, so there is no question: the app hears why at once.
   await expect(tab.getByRole("heading")).toHaveText("Go back to the Zettel app");
