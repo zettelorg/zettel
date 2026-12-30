@@ -18,11 +18,9 @@ pub(crate) const POOL_SIZE: u32 = 20;
 /// For bodies: four that save, one that tries again, and three that settle.
 pub(crate) const BODY_POOL_SIZE: u32 = 8;
 
-/// How many of the connections of a pool stay open while nobody asks for anything. The first page after a quiet hour takes
-/// several times as long if it has to wait for a new one.
-const KEPT_OPEN: u32 = 2;
-
-/// How long the others stay. A connection has the plans of its statements with it, which a new one has to make again.
+/// How long a connection stays open that nobody uses. It has the plans of its statements with it, which a new one has to
+/// make again. None is kept for longer (`min_connections`): the pool would open those again by itself after a break, in tries that
+/// take up to five minutes, and all that time whoever asks for a connection could have two fewer.
 const KEPT_IDLE: Duration = Duration::from_secs(30 * 60);
 
 /// Fail requests fast while the database is down instead of queueing them
@@ -212,10 +210,10 @@ fn limited(options: PgConnectOptions) -> PgConnectOptions {
 pub(crate) async fn connect_pools(options: PgConnectOptions) -> anyhow::Result<Db> {
     let options = limited(options);
     let for_bodies = options.clone().options([BODY_LOCK_LIMIT]);
-    let kept = |connections| pool_of(Use::Changes, connections).min_connections(KEPT_OPEN);
+    let pool = |connections| pool_of(Use::Changes, connections);
     Ok(Db::from_pools(
-        connect_with(kept(POOL_SIZE), options).await?,
-        connect_with(kept(BODY_POOL_SIZE), for_bodies).await?,
+        connect_with(pool(POOL_SIZE), options).await?,
+        connect_with(pool(BODY_POOL_SIZE), for_bodies).await?,
     ))
 }
 
@@ -348,8 +346,7 @@ mod tests {
         }
 
         for pool in [&db.pool, &db.body_pool] {
-            assert_eq!(pool.options().get_min_connections(), KEPT_OPEN);
-            assert!(pool.size() >= KEPT_OPEN, "they are there from the start");
+            assert_eq!(pool.options().get_min_connections(), 0);
         }
 
         let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(&db.pool).await?;

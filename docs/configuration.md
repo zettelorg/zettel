@@ -334,7 +334,7 @@ Error: DATABASE_URL is not a Postgres URL. If the password has a /, ? or # in it
   `poolMode: session`. With `transaction` it does not start.
 - **A network that you trust.** Zettel speaks to Postgres without encryption, so an address that insists on TLS does not work.
 - **Up to 29 connections.** Postgres allows 100 unless somebody has changed that. While it waits for its copies on other machines, up to 20 more
-  stay open there, until those machines are back. Five stay open while nobody asks for anything.
+  stay open there, until those machines are back.
 - **One server.** A second one on the same database waits for half a minute, and stops.
 - **If Postgres copies itself to other machines,** Zettel calls something saved once Postgres does. With `synchronous_standby_names` that is when the other machines have it too, and while they
   are away nothing is called saved. People can still read then, and what they type waits in their browser. Without it, what people were told is saved can be lost with the first machine.
