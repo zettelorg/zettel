@@ -38,7 +38,6 @@ pub(super) struct World {
     version_of_b: VersionId,
     /// Of the text of `extended`, for whoever reads it in parts.
     pub(super) read: MarkdownVersion,
-    read_of_b: MarkdownVersion,
     /// On `pages`.
     pub(super) tags: TagWorld,
     tags_of_b: TagWorld,
@@ -227,7 +226,6 @@ impl World {
             version: older_version(db, &people.a, &pages).await?,
             version_of_b: older_version(db, &people.b, &pages_of_b).await?,
             read: MarkdownVersion::unread(nothing),
-            read_of_b: MarkdownVersion::unread(nothing),
             tags: TagWorld::create(db, &people.a, &pages).await?,
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
             databases: DatabaseWorld::create(db, &people.a, &pages).await?,
@@ -282,7 +280,6 @@ impl World {
         .await?;
         world.keep_an_address(db).await?;
         world.read = version_read(db, &world.people.a, world.pages.extended).await?;
-        world.read_of_b = version_read(db, &world.people.b, world.pages_of_b.extended).await?;
         Ok(world)
     }
 }
@@ -424,8 +421,7 @@ pub(super) fn swapped(world: &World) -> World {
         bodies_of_b: world.bodies.clone(),
         version: world.version_of_b,
         version_of_b: world.version,
-        read: world.read_of_b,
-        read_of_b: world.read,
+        read: world.read,
         tags: world.tags_of_b,
         tags_of_b: world.tags,
         databases: world.databases_of_b,

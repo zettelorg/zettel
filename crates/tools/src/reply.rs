@@ -89,6 +89,16 @@ impl Reply {
         once(BEGIN.into()).chain(fields).chain(once(END.into()))
     }
 
+    /// Puts an object in the place of the field `name`, as it is here: what is shown to a model is made once, at the end.
+    pub(crate) fn put(&mut self, name: &str, object: &Self) {
+        let fields = object.fields.iter().enumerate();
+        let fields =
+            fields.map(|(at, (name, value))| [before(at, name).as_bytes(), value].concat());
+        let fields: Vec<u8> = fields.flatten().collect();
+        let object = [BEGIN.as_bytes(), &fields, END.as_bytes()].concat();
+        self.fields.insert(name.to_owned(), object.into());
+    }
+
     #[cfg(test)]
     pub(crate) fn into_value(self) -> Value {
         let written: Vec<Bytes> = self.written().collect();

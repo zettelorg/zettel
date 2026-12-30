@@ -12,8 +12,10 @@ pub(crate) const READ: &str = "read_page";
 /// The argument of [`READ`] that asks for one part.
 const PART: &str = "part";
 
-/// The field that says where a page is, in every answer that is about one page.
+/// The field that says where a page is, in every answer that is about one page. That of a copy has its page one level down, in
+/// [`COPY`].
 const PATH: &str = "path";
+const COPY: &str = "page";
 
 /// Said beside what the route says about itself.
 pub(crate) const ABOUT: &str = "Here you get part 1 if you leave out `part`. If `parts` is more than 1, ask for the others. `get_page_tree` has the \
@@ -43,6 +45,10 @@ pub(crate) fn path_in_words(path: Vec<PathStep>) -> Vec<String> {
 /// The answer of a tool with the path of its page as a search has it. An answer without one stays as it is: it is about no
 /// page, or about a change that was made before, which says less.
 pub(crate) fn with_path_in_words(mut answer: Reply) -> Reply {
+    let copy = answer.get(COPY).map(Reply::read);
+    if let Some(copy) = copy.flatten().filter(|copy| copy.get(PATH).is_some()) {
+        answer.put(COPY, &with_path_in_words(copy));
+    }
     let Some(path) = answer.get(PATH) else {
         return answer;
     };
@@ -100,6 +106,18 @@ mod tests {
         assert_eq!(
             with_path_in_words(done).into_value(),
             json!({ "done": true })
+        );
+    }
+
+    #[test]
+    fn a_copy_says_where_it_is_like_every_other_page() {
+        let copied = json!({ "page": answer(1), "left_out": 2 });
+        let copied = Reply::read(&copied.to_string().into()).unwrap();
+        let copied = with_path_in_words(copied).into_value();
+        assert_eq!(copied["page"]["path"], json!(["Family", "…", "Recipes"]));
+        assert_eq!(
+            (&copied["page"]["id"], &copied["left_out"]),
+            (&json!(PAGE), &json!(2))
         );
     }
 }
