@@ -1,6 +1,7 @@
 import { createElement, lazy, type ReactNode, Suspense, useSyncExternalStore } from "react";
 
 import type { PageId, PresentPerson, WorkspaceId } from "@/api/types";
+import { fetched } from "@/lib/fetched-code";
 
 import type * as Code from "./editor";
 import {
@@ -18,6 +19,8 @@ import type { SaveState } from "./session/save-state";
  * page is first asked for, so nothing here may import it but through `load`.
  */
 
+export type { CommentFieldProps } from "./comment/CommentField";
+export { dropCommentDraft, hasCommentDraft } from "./comment/draft";
 export { KeptOpen, type Elsewhere, type UnsavedWork } from "./session/board";
 export type { UnsentText } from "./session/copy-offer";
 export type { StopReason } from "./session/machine";
@@ -56,6 +59,19 @@ export function loadEditor(): void {
 
 /** The text of a page, with its skeleton until it is there. */
 export const PageBody = lazy(async () => ({ default: (await load()).PageBody }));
+
+const commentParts = fetched(() => import("./comment/parts"));
+
+/**
+ * The field that a comment is written in, with nothing in its place until its code is there. It
+ * is fetched when a field is first shown, and the editor with it if no page has asked for that.
+ */
+export const CommentField = lazy(async () => ({ default: (await commentParts()).CommentField }));
+
+/** Fetches the code of that field ahead, where somebody may write soon: no key waits for it then. */
+export function loadCommentField(): void {
+  void commentParts().catch(unseen);
+}
 
 const Notices = lazy(async () => ({ default: (await load()).Notices }));
 const Questions = lazy(async () => ({ default: (await load()).Questions }));

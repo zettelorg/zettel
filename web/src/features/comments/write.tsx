@@ -1,0 +1,115 @@
+import { Suspense, useRef } from "react";
+
+import type { Inline } from "@/api/types";
+import { CommentField, hasCommentDraft } from "@/editor";
+import { Avatar } from "@/ui";
+
+import { type Place, placeName, useDesk } from "./desk";
+import type { Reader } from "./reader";
+import { Said } from "./said";
+
+interface WritingProps {
+  place: Place;
+  /** The name of the field, and what it says while it is empty. */
+  label: string;
+  /** What the button that sends says. */
+  action: string;
+  /** The comment that is being changed. */
+  initial?: readonly Inline[] | undefined;
+  reader: Reader;
+  /** The server has the comment. */
+  onSent: () => void;
+  onClose: () => void;
+}
+
+/** The field for a comment at a place. Until its code is there, the room of one line is kept. */
+export function Writing({ place, label, action, initial, reader, onSent, onClose }: WritingProps) {
+  const desk = useDesk();
+  return (
+    <Suspense fallback={<div className="cm-field-wait" aria-hidden="true" />}>
+      <CommentField
+        place={placeName(desk.where, place)}
+        label={label}
+        action={action}
+        initial={initial}
+        pages={reader.pages}
+        people={reader.sources.person}
+        focused
+        problem={desk.problem(place)}
+        onSend={(said) => desk.send(place, said, onSent)}
+        onClose={onClose}
+      />
+    </Suspense>
+  );
+}
+
+interface PaleProps {
+  text: readonly Inline[];
+  reader: Reader;
+}
+
+/** A comment that is on its way to the server: pale, and said to be sent only when it is. */
+export function Pale({ text, reader }: PaleProps) {
+  return (
+    <div className="cm-comment" data-pale="">
+      <Avatar name={reader.me.name} size="sm" tone="ink" decorative />
+      <div className="cm-body">
+        <p className="cm-by">
+          <bdi className="cm-name">{reader.me.name}</bdi>
+          <span role="status"> · Sending…</span>
+        </p>
+        <Said text={text} sources={reader.sources} />
+      </div>
+    </div>
+  );
+}
+
+interface WriteProps extends Pick<WritingProps, "place" | "label" | "action" | "reader"> {
+  /** What the quiet line says: "Add a comment…". */
+  line: string;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}
+
+/**
+ * The quiet line that becomes the field for a new comment or an answer. While what was written
+ * is on its way there is neither: whoever shows the line draws the pale comment in its place. If
+ * the server refuses, the field is there again with the words and the reason.
+ */
+export function Write({ place, line, label, action, reader, open, onOpen }: WriteProps) {
+  const desk = useDesk();
+  // The focus was in the field that has gone: it goes on to the line that stands there again.
+  const returning = useRef(false);
+  const close = () => {
+    returning.current = true;
+    onOpen(false);
+  };
+  if (desk.sending(place) !== null) return null;
+  if (open) {
+    return (
+      <Writing
+        place={place}
+        label={label}
+        action={action}
+        reader={reader}
+        onSent={close}
+        onClose={close}
+      />
+    );
+  }
+  const kept = hasCommentDraft(placeName(desk.where, place));
+  return (
+    <button
+      ref={(button) => {
+        // Whoever went on to something else meanwhile keeps the focus there.
+        if (returning.current && document.activeElement === document.body) button?.focus();
+        returning.current = false;
+      }}
+      type="button"
+      className="cm-line"
+      onClick={() => onOpen(true)}
+    >
+      {kept ? "Go on writing…" : line}
+    </button>
+  );
+}

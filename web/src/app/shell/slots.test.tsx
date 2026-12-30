@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { PanelSlot } from "@/app/panel-slot";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
@@ -16,6 +17,7 @@ import { passwordOnly } from "@/test/sign-in";
 /** A screen that draws in the shell, as the tree and a page will. It counts clicks to show its state. */
 function ScreenWithSlots() {
   const [clicks, setClicks] = useState(0);
+  const [notes, setNotes] = useState(false);
   return (
     <>
       <TopbarSlot>
@@ -28,6 +30,12 @@ function ScreenWithSlots() {
         <p>pages made: {clicks}</p>
       </SidebarSlot>
       <h1>Budget</h1>
+      <button onClick={() => setNotes(!notes)}>Notes</button>
+      {notes && (
+        <PanelSlot label="Notes">
+          <p>notes on pages: {clicks}</p>
+        </PanelSlot>
+      )}
     </>
   );
 }
@@ -82,14 +90,36 @@ describe("what a screen draws in the shell", () => {
     expect(await drawer.findByText("pages made: 1")).toBeInTheDocument();
   });
 
+  it("has a panel beside it for as long as it asks for one, under the name it gives", async () => {
+    const { user } = await openPage();
+    const sidebar = within(screen.getByRole("complementary", { name: "Workspace" }));
+    await user.click(await sidebar.findByRole("button", { name: "New page" }));
+    expect(screen.queryByRole("complementary", { name: "Notes" })).not.toBeInTheDocument();
+    const main = within(screen.getByRole("main"));
+    await user.click(main.getByRole("button", { name: "Notes" }));
+    const panel = await screen.findByRole("complementary", { name: "Notes" });
+    // What is in it is the screen's own, and not in the main area.
+    expect(await within(panel).findByText("notes on pages: 1")).toBeInTheDocument();
+    expect(main.queryByText(/notes on pages/)).not.toBeInTheDocument();
+    await user.click(main.getByRole("button", { name: "Notes" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Notes" })).not.toBeInTheDocument(),
+    );
+  });
+
   it("is gone with the screen", async () => {
-    const { router } = await openPage();
+    const { router, user } = await openPage();
     await screen.findByRole("navigation", { name: "Breadcrumb" });
+    await user.click(screen.getByRole("button", { name: "Notes" }));
+    await screen.findByRole("complementary", { name: "Notes" });
     await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
     await waitFor(() =>
       expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(/pages made/)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Notes" })).not.toBeInTheDocument(),
+    );
   });
 
   it("is nothing outside the shell", async () => {

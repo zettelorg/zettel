@@ -9,7 +9,7 @@ import { asAddress } from "../paste/address";
 import { canEdit, runAsStep } from "../steps";
 
 /** Stands for anything in a line that is no text, such as a page link. */
-const NOT_TEXT = "\ufffc";
+export const NOT_TEXT = "\ufffc";
 
 /** No address is longer, with the brackets around it. A longer word is not looked at. */
 const LONGEST = limits.link_chars + 16;
@@ -46,7 +46,7 @@ function mayBecomeLink({ doc, schema }: EditorState, { from, to }: Range): boole
  * number is none: it needs a scheme, "www." or a path. The brackets and the full stop of the
  * sentence around it are not part of it. Never in code.
  */
-function addressBefore(state: EditorState, end: number): Typed | null {
+export function addressBefore(state: EditorState, end: number): Typed | null {
   const $end = state.doc.resolve(end);
   const { parent } = $end;
   if (!parent.inlineContent || parent.type.spec.code) return null;
@@ -72,7 +72,8 @@ const isEnter = (event: KeyboardEvent): boolean =>
 /** The link is a step of its own: one undo gives the plain text back, and keeps what ended it. */
 function linkTyped(editor: Editor, range: Range | null, href: string): void {
   const text = range && editor.state.doc.textBetween(range.from, range.to, NOT_TEXT, NOT_TEXT);
-  if (range && text !== null && asAddress(text) === href)
+  // Whoever read the key may have linked it already, or more of it.
+  if (range && text !== null && asAddress(text) === href && mayBecomeLink(editor.state, range))
     runAsStep(editor, "typedLink", setLink(range, href));
 }
 

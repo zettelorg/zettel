@@ -98,7 +98,7 @@ describe("features", () => {
   });
 
   it("may import what the app shares with them, and nothing else of it", async () => {
-    for (const shared of ["session", "sidebar-slot", "topbar-slot"]) {
+    for (const shared of ["session", "sidebar-slot", "topbar-slot", "panel-slot"]) {
       await expectAllowed(FEATURE, `@/app/${shared}`);
     }
     for (const own of ["@/app/routes", "@/app/router", "@/app/session/x", "@/app"]) {
