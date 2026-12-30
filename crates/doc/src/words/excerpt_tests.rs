@@ -61,3 +61,17 @@ fn a_stretch_is_quoted_whole_unless_it_is_very_long() {
     let shown = Written::of(" a\n").to_string();
     assert!(shown.ends_with("\n<<<\n a\n\n>>>"), "{shown}");
 }
+
+/// Whoever copies them would send a plain space or nothing, and be told the same again.
+#[test]
+fn characters_that_nobody_sees_are_named_beside_the_quote() {
+    let shown = Written::of("5\u{a0}km – or\u{ad} more\n").to_string();
+    assert!(
+        shown.contains("\n<<<\n5\u{a0}km – or\u{ad} more\n\n>>>\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.ends_with("\n5[U+00A0]km – or[U+00AD] more\n"),
+        "{shown}"
+    );
+}

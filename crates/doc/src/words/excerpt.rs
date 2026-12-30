@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 
-use super::fold::{Atoms, folded};
+use super::fold::{Atoms, folded, shows_nothing};
 
 /// What a line of a text ends with: a page as text has [`BLOCK_END`] between two blocks.
 const LINE_ENDS: [char; 2] = ['\n', BLOCK_END];
@@ -99,16 +99,39 @@ impl Written {
 impl fmt::Display for Written {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Whole(text) => write!(
-                f,
-                "Send all that is between these two marks instead, to the letter:\n<<<\n{text}\n>>>"
-            ),
+            Self::Whole(text) => {
+                write!(
+                    f,
+                    "Send all that is between these two marks instead, to the letter:\n<<<\n{text}\n>>>"
+                )?;
+                match with_numbers(text) {
+                    None => Ok(()),
+                    Some(numbers) => write!(
+                        f,
+                        "\nIt has characters that look like a space or like nothing. Send them as they are, or name a \
+                         shorter piece without them. This is where they are, each by its number:\n{numbers}"
+                    ),
+                }
+            }
             Self::Beginning(excerpt) => write!(
                 f,
                 "Copy it from the page to the letter, or name a shorter piece. It begins with:\n{excerpt}"
             ),
         }
     }
+}
+
+/// A text with a number for each character that whoever copies it takes for a space or does not see. `None` if there
+/// is none.
+fn with_numbers(text: &str) -> Option<String> {
+    let is_plain = |c: char| {
+        matches!(c, ' ' | '\n') || !(c.is_whitespace() || c.is_control() || shows_nothing(c))
+    };
+    let number = |c: char| match is_plain(c) {
+        true => c.to_string(),
+        false => format!("[U+{:04X}]", u32::from(c)),
+    };
+    (!text.chars().all(is_plain)).then(|| text.chars().map(number).collect())
 }
 
 fn first_chars(text: &str, count: usize) -> &str {
