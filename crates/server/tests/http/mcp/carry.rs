@@ -207,7 +207,7 @@ impl Scene {
         }
     }
 
-    /// A new one each time, at a new server, so that the limits for changes are not what stops anything.
+    /// A new one each time, at a new server, so that the limits are not what stops anything.
     async fn assistant(&self, kind: Kind) -> Result<Assistant> {
         let (db, a, member) = (&self.db, &self.world.a, &self.world.a.member);
         let token = match kind {
@@ -232,9 +232,6 @@ impl Scene {
 
 /// What the address of the endpoint can have. The attack goes through all of them, one after the other.
 const OPTIONS: [&str; 3] = ["", "?tools=core", "?tools=all"];
-
-/// How many changes one token can make: see the limits of the server.
-const CHANGES: usize = 60;
 
 /// How much one token can ask before it has to wait, with some room.
 const QUESTIONS: usize = 500;
@@ -274,7 +271,7 @@ async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
     let mut attempts = scene.attempts(&tool["inputSchema"]);
     // Straight to the guest first: a page that went somewhere else may be out of reach after that.
     attempts.reverse();
-    'tool: for some in attempts.chunks(CHANGES) {
+    'tool: for some in attempts.chunks(QUESTIONS / 2) {
         let assistant = scene.assistant(kind).await?;
         for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
             let assistant = assistant.clone().with_options(options);

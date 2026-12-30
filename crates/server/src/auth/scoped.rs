@@ -6,7 +6,7 @@ use axum::extract::{FromRequestParts, MatchedPath, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
-use zettel_api::{ApiErrorCode, TokenScope, TokenVia, WorkspaceId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Credential, DbError, Principal, Reach, Refusal, Scope};
 use zettel_ops::Effect;
 use zettel_tools::Approval;
@@ -153,7 +153,7 @@ async fn enter<G: Gate>(
     if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
         return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }
-    if let Err(error) = count_change(&caller, parts, state) {
+    if let Err(error) = count_sharing(&caller, parts, state) {
         return Err(not_let_in(&caller, &scope, parts, state, error).await);
     }
     let scope = activity::begin(scope, parts, state).await?;
@@ -235,24 +235,14 @@ fn held_back(reach: Reach) -> Option<Refusal> {
     }
 }
 
-/// Counts what somebody is about to change, if there is a limit for that: for AI clients, whatever it is, and for
-/// everybody, who may do what. Reading is free, also by a `POST` that only asks.
-fn count_change(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
+/// Counts a change of who may do what, which has a limit for everybody.
+fn count_sharing(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
     let route = parts.extensions.get::<MatchedPath>();
     let route = route.map_or("", MatchedPath::as_str);
     let operation = operation(&parts.method, route)?;
     let effect = operation.map(|operation| operation.effect);
     if effect == Some(Effect::Share) {
         state.limits().share(caller.user_id())?;
-    }
-    if let Credential::Token {
-        id,
-        via: TokenVia::Mcp,
-        ..
-    } = caller.credential()
-        && effect != Some(Effect::Read)
-    {
-        state.limits().change_by_ai(*id)?;
     }
     Ok(())
 }

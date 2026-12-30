@@ -46,7 +46,6 @@ pub struct Tool {
     route: Operation,
     effect: Effect,
     needs: TokenScope,
-    is_core: bool,
     in_space: bool,
     input: Input,
     consent: Consent,
@@ -63,14 +62,14 @@ impl Tools {
     pub fn read(catalog: &Catalog) -> Result<Self, NotATool> {
         let mut all = Vec::new();
         for route in catalog.operations() {
-            let Some((is_core, needs)) = offered(route) else {
+            let Some(needs) = offered(route) else {
                 continue;
             };
             let not_a_tool = |fault| NotATool {
                 id: route.id.clone(),
                 fault,
             };
-            let tool = Tool::usual(catalog, route, is_core, needs).map_err(not_a_tool)?;
+            let tool = Tool::usual(catalog, route, needs).map_err(not_a_tool)?;
             all.extend(tool.agreeing(catalog).map_err(not_a_tool)?);
             all.push(tool);
         }
@@ -90,31 +89,23 @@ impl Tools {
     }
 }
 
-/// Whether a route is one of the few that a model has before it all the time, and the scope that it takes. `None`
-/// for one that is no tool.
-fn offered(route: &Operation) -> Option<(bool, TokenScope)> {
-    let is_core = match route.tool {
-        Exposure::Core => true,
-        Exposure::Listed => false,
+/// The scope that a route takes as a tool. `None` for one that is none.
+fn offered(route: &Operation) -> Option<TokenScope> {
+    match route.tool {
+        Exposure::Core | Exposure::Listed => {}
         Exposure::Off(_) => return None,
-    };
-    let needs = match route.token {
-        TokenNeed::Read => TokenScope::Read,
-        TokenNeed::Write => TokenScope::Write,
-        TokenNeed::Full => TokenScope::Full,
-        TokenNeed::Admin => TokenScope::Admin,
-        TokenNeed::NotAsked | TokenNeed::Refused => return None,
-    };
-    Some((is_core, needs))
+    }
+    match route.token {
+        TokenNeed::Read => Some(TokenScope::Read),
+        TokenNeed::Write => Some(TokenScope::Write),
+        TokenNeed::Full => Some(TokenScope::Full),
+        TokenNeed::Admin => Some(TokenScope::Admin),
+        TokenNeed::NotAsked | TokenNeed::Refused => None,
+    }
 }
 
 impl Tool {
-    fn usual(
-        catalog: &Catalog,
-        route: &Operation,
-        is_core: bool,
-        needs: TokenScope,
-    ) -> Result<Self, Fault> {
+    fn usual(catalog: &Catalog, route: &Operation, needs: TokenScope) -> Result<Self, Fault> {
         let input = Input::of(route, route.effect, catalog.schemas())?;
         let mut tool = Self {
             name: route.id.to_string(),
@@ -122,7 +113,6 @@ impl Tool {
             route: route.clone(),
             effect: route.effect,
             needs,
-            is_core,
             in_space: route.in_space,
             consent: Consent::Withheld,
             list: excerpt::list_in(route),
@@ -145,7 +135,6 @@ impl Tool {
             route: self.route.clone(),
             effect,
             needs: self.needs.max(TokenScope::Full),
-            is_core: false,
             in_space: false,
             consent: Consent::Given,
             list: None,
@@ -191,7 +180,7 @@ impl Tool {
     /// Whether it is one of the few that a model has before it all the time.
     #[must_use]
     pub fn is_core(&self) -> bool {
-        self.is_core
+        self.route.tool == Exposure::Core && self.consent == Consent::Withheld
     }
 
     /// Whether a token for one space may call it.

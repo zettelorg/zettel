@@ -195,9 +195,7 @@ To stop an assistant at once, revoke its token.
 
 ## Limits
 
-For each token: 600 requests at once and then 20 per second, and 60 changes at once and then 6 per minute. A few calls
-run at the same time, and more have to wait. Asking for the line of a change costs none of the changes, up to as many
-times.
+For each token: 600 requests at once and then 20 per second. A few calls run at the same time, and more have to wait.
 
 ## For whoever runs the server
 

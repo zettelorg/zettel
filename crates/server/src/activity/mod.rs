@@ -135,12 +135,7 @@ pub(crate) async fn follow(
     let is_rehearsal = approval.is_some_and(|approval| approval.missing().is_some());
     match (scope.activity(), outcome) {
         // The program has only found out what the change would do.
-        (Some(line), _) if is_rehearsal => {
-            state.db().forget_activity(line);
-            if let Some(token) = scope.token() {
-                state.limits().was_a_rehearsal(token);
-            }
-        }
+        (Some(line), _) if is_rehearsal => state.db().forget_activity(line),
         // The same request a second time, which changed nothing. The first one has its line.
         (Some(line), Some(Err(ApiErrorCode::AlreadyDone))) => state.db().forget_activity(line),
         (Some(line), Some(outcome)) => state.db().end_activity(line, outcome),

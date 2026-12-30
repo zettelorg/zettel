@@ -85,8 +85,8 @@ async fn an_assistant_is_told_nothing_that_its_owner_cannot_open() -> Result<()>
     };
     ensure!(programs().count() > 5, "nobody asks");
     for caller in programs() {
-        // An AI client may change 60 things with one token before it has to wait, and each page is tried twice.
-        // So the server is another one after every 25 pages: what it counted is in its memory alone.
+        // A token has 600 requests before it has to wait. So the server is another one after every 25 pages: what it
+        // counted is in its memory alone.
         for pages in truth.pages.chunks(25) {
             let asking = Asking {
                 assistant: Assistant::new(&App::new(&stage.db), caller.secret()?),

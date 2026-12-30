@@ -39,13 +39,6 @@ const PER_TOKEN: Rate = Rate {
     refill: Duration::from_millis(50),
 };
 
-/// For what an AI client changes with one API token. A person has to be able to see what happens, and to
-/// stop it.
-const PER_TOKEN_CHANGES: Rate = Rate {
-    size: 60,
-    refill: Duration::from_secs(10),
-};
-
 /// For changes of who may do what, by one account. Each has everybody in the workspace looked up who has a page
 /// open, and what they type waits for that.
 const PER_SHARER: Rate = Rate {
@@ -156,8 +149,6 @@ pub struct Limits {
     accounts: PerNetwork<EmailAddress>,
     own_passwords: Buckets<UserId>,
     tokens: Buckets<ApiTokenId>,
-    changes_by_ai: Buckets<ApiTokenId>,
-    rehearsals_by_ai: Buckets<ApiTokenId>,
     sharing: Buckets<UserId>,
     new_workspaces: Buckets<UserId>,
     previews: Buckets<UserId>,
@@ -177,8 +168,6 @@ impl Default for Limits {
             accounts: PerNetwork::new(PER_PASSWORD),
             own_passwords: Buckets::new(PER_PASSWORD),
             tokens: Buckets::new(PER_TOKEN),
-            changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
-            rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             sharing: Buckets::new(PER_SHARER),
             new_workspaces: Buckets::new(PER_MAKER),
             previews: Buckets::new(PER_ASKER_FOR_PREVIEWS),
@@ -247,12 +236,6 @@ impl Limits {
         Ok(())
     }
 
-    /// Counts a change that an AI client is about to make with this token.
-    pub(crate) fn change_by_ai(&self, token: ApiTokenId) -> Result<(), AppError> {
-        let taken = self.changes_by_ai.take(&token, Instant::now());
-        taken.map_err(|wait| AppError::RateLimited { wait })
-    }
-
     /// Counts a change of who may do what.
     pub(crate) fn share(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.sharing.take(&user, Instant::now());
@@ -269,14 +252,6 @@ impl Limits {
     pub(crate) fn preview(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.previews.take(&user, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
-    }
-
-    /// Gives a change back that was made only to find out what it does, and undone. There are as many of these
-    /// as of changes, because each takes as long.
-    pub(crate) fn was_a_rehearsal(&self, token: ApiTokenId) {
-        if self.rehearsals_by_ai.take(&token, Instant::now()).is_ok() {
-            self.changes_by_ai.give_back(&token);
-        }
     }
 
     /// Counts an attempt by somebody who is signed in to prove that they know the password.

@@ -16,7 +16,7 @@ fn what_shares_or_deletes_takes_a_token_that_may() {
     let grave: Vec<_> = grave.collect();
     assert!(grave.len() > 10, "{}", grave.len());
     for tool in grave {
-        let is_for_few = tool.needs >= TokenScope::Full && !tool.in_space && !tool.is_core;
+        let is_for_few = tool.needs >= TokenScope::Full && !tool.in_space && !tool.is_core();
         assert!(is_for_few, "{}", tool.name());
     }
 }
