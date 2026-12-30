@@ -210,6 +210,24 @@ async fn a_group_is_found_by_its_name_and_shows_who_is_in_it() -> Result<()> {
         .scim_groups(&server.caller, &named, (0, 5))
         .await?;
     assert_eq!((found.total, &found.items[0]), (1, &made));
+    let bakers = server.group("bakers", &[&cleo]).await?;
+    for (wanted, expected) in [
+        (ScimWanted::All, vec![&made, &bakers]),
+        (ScimWanted::Id(bakers.id), vec![&bakers]),
+        (ScimWanted::Id(cleo.id), vec![]),
+        (ScimWanted::External("id-of-cooks".to_owned()), vec![&made]),
+        (ScimWanted::External("cooks".to_owned()), vec![]),
+        (ScimWanted::Named("nobody".to_owned()), vec![]),
+    ] {
+        let found = server.db.scim_groups(&server.caller, &wanted, (0, 5));
+        let found = found.await?;
+        assert_eq!(found.total, u64::try_from(expected.len())?, "{wanted:?}");
+        assert_eq!(
+            found.items.iter().collect::<Vec<_>>(),
+            expected,
+            "{wanted:?}"
+        );
+    }
     server.db.delete_scim_person(&server.caller, ben.id).await?;
     let found = server
         .db
