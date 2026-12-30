@@ -20,10 +20,14 @@ pub(crate) async fn json<T: DeserializeOwned>(shell: &Shell, line: &str) -> Resu
 
 /// Somebody who signs in with a password, at a shell of their own.
 pub(crate) async fn sign_in(server: &Server, email: &str, workspace: &str) -> Result<Shell> {
+    sign_in_at(&server.url(), email, workspace).await
+}
+
+/// The same for a server that people reach at another address than its own.
+pub(crate) async fn sign_in_at(url: &str, email: &str, workspace: &str) -> Result<Shell> {
     let shell = shell()?;
     let line = format!(
-        "login --password --server {} --workspace {workspace} --email {email} --password-file -",
-        server.url()
+        "login --password --server {url} --workspace {workspace} --email {email} --password-file -"
     );
     shell.run_with(&line, PASSWORD).await?.printed();
     Ok(shell)
@@ -64,7 +68,7 @@ async fn invite(server: &Server, by: &Shell, name: &str, role: &str) -> Result<S
     sign_in(server, &format!("{name}@example.org"), "family").await
 }
 
-fn page_in(space: SpaceId, title: &str) -> String {
+pub(crate) fn page_in(space: SpaceId, title: &str) -> String {
     format!(
         "pages create --title {title} --no-icon --order.to last --parent.in space --parent.space-id {}",
         space.0

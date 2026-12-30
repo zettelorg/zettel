@@ -9,7 +9,7 @@ use zettel_ops::{Answer, Catalog, Named, Operation, Parameter, Place, Shape};
 use crate::aftermath::Aftermath;
 use crate::arguments::{ALL, WORKSPACE, flag, parameter_how};
 use crate::body::Draft;
-use crate::client::Client;
+use crate::client::{Client, Delivered};
 use crate::credentials::{self, Wanted};
 use crate::output::{self, Form};
 use crate::path::Segment;
@@ -18,7 +18,7 @@ use crate::profile::Target;
 use crate::question::{Consent, Detail, Question, title};
 use crate::tree::{asks_first, is_in_workspace};
 use crate::value::Json;
-use crate::{leftover, workspace};
+use crate::{done_before, leftover, workspace};
 
 pub(crate) async fn run(
     catalog: &Catalog,
@@ -43,11 +43,8 @@ pub(crate) async fn run(
         given.path.push((WORKSPACE, id));
     }
     if consent == Consent::Asked {
-        let title = title(&client, &given.path).await;
-        let details = title
-            .into_iter()
-            .chain(draft.details(schemas, &operation.body));
-        question(operation, &given, &target, details.collect()).agreed()?;
+        let details = draft.details(schemas, &operation.body);
+        agreed(operation, &given, &target, &client, details).await?;
     }
     let body = draft.complete()?;
     let part = Part::of(operation);
@@ -58,9 +55,14 @@ pub(crate) async fn run(
             .iter()
             .map(|(name, it)| (*name, it.as_str()))
             .collect();
-        let answer = client.call(operation, &given.path, &query, body.clone());
-        let answer = answer.await.map_err(|error| after.unanswered(error))?;
-        let (json, headers) = answer;
+        let delivered = client.call(operation, &given.path, &query, body.clone());
+        let delivered = delivered.await.map_err(|error| after.unanswered(error))?;
+        let (json, headers) = match delivered {
+            Delivered::Answered(answer) => answer,
+            Delivered::DoneBefore(refusal) => {
+                return done_before::tell(refusal, Some((schemas, operation)), form, &after);
+            }
+        };
         let settled = leftover::settle(&client, &target, wanted, &headers).await;
         let Some(json) = json else {
             return settled;
@@ -160,6 +162,19 @@ fn plain(value: &Value) -> String {
     value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned)
+}
+
+/// Asks whether to do it, and fails if the answer is no.
+async fn agreed(
+    operation: &Operation,
+    given: &Given<'_>,
+    target: &Target,
+    client: &Client<'_>,
+    body: impl IntoIterator<Item = Detail>,
+) -> Result<(), Problem> {
+    let title = title(client, &given.path).await;
+    let details = title.into_iter().chain(body).collect();
+    question(operation, given, target, details).agreed()
 }
 
 fn question<'a>(

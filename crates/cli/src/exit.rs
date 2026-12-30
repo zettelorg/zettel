@@ -93,6 +93,24 @@ impl Exit {
         }
     }
 
+    /// Whether a refusal that ends like this is about the request, so that nothing of it was done. The others are about
+    /// the server, or about how often it was asked.
+    pub(crate) const fn is_settled(self) -> bool {
+        match self {
+            Self::Usage
+            | Self::SignedOut
+            | Self::Forbidden
+            | Self::NotThere
+            | Self::Clash
+            | Self::TooOld
+            | Self::Done
+            | Self::DoneBefore => true,
+            Self::Other | Self::TooFast | Self::NoAnswer | Self::Stopped | Self::Interrupted => {
+                false
+            }
+        }
+    }
+
     /// For a code of a newer server, which this program does not know.
     pub(crate) const fn of_status(status: StatusCode) -> Self {
         match status.as_u16() {

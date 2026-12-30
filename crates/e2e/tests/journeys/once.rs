@@ -1,12 +1,13 @@
 //! Wherever a connection breaks, a change arrives at the server once at most, and nobody is told that it was
 //! made when they cannot know.
 //!
-//! Not from what the client says, but counted where it goes to the server, and in the database.
+//! Not from what the client says, but counted where it goes to the server, and in the database. `ztl` sends a change
+//! again by itself, with its key: what becomes of that is in `sent_again.rs`.
 
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{PageId, TokenScope};
-use zettel_e2e::{Asked, Came, Connection, Moment, Settings, Stage, Tap, Told, shell};
+use zettel_e2e::{Asked, Came, Connection, Moment, Settings, Speaks, Stage, Tap, Told, shell};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Tree;
 
@@ -102,7 +103,7 @@ async fn an_assistant_changes_a_thing_once_wherever_the_connection_breaks() -> R
     let (stage, tap) = stage().await?;
     let member = stage.member(&stage.world.a.member)?;
     let mut kept = 0;
-    for way in ALL {
+    for way in [Speaks::Newest, Speaks::Older].map(Way::Directly) {
         let token = member.make_token("AI", TokenScope::Write).await?;
         let desk = Desk::new(way, &tap.url(), token.secret.expose()).await?;
         for moment in Moment::ALL {
@@ -111,21 +112,13 @@ async fn an_assistant_changes_a_thing_once_wherever_the_connection_breaks() -> R
                 tap.seen()?;
                 tap.cut(moment, is_order);
                 let told = desk.call(tool, order).await?;
-                let Told::Nothing(said) = &told else {
-                    anyhow::bail!("{title:?} was cut off: {told:?}");
-                };
+                ensure!(
+                    matches!(told, Told::Nothing(_)),
+                    "{title:?} was cut off: {told:?}"
+                );
                 let sent = only(tap.seen()?, is_order);
                 expect_once(&stage, &title, moment, &sent).await?;
-                match way {
-                    Way::Directly(_) => {
-                        kept += usize::from(sent[0].connection == Connection::Kept);
-                    }
-                    Way::ThroughZtl(_) => {
-                        assert!(said.contains("may have been done"), "{said}");
-                        // So there is none that could have ended just before.
-                        assert_eq!(sent[0].connection, Connection::New, "{title}");
-                    }
-                }
+                kept += usize::from(sent[0].connection == Connection::Kept);
             }
         }
     }
@@ -161,7 +154,7 @@ async fn a_connection_that_has_just_ended_does_not_make_two_of_one() -> Result<(
 }
 
 #[tokio::test]
-async fn ztl_changes_a_thing_once_and_reads_again_wherever_the_connection_breaks() -> Result<()> {
+async fn ztl_changes_a_thing_once_and_asks_again_wherever_the_connection_breaks() -> Result<()> {
     let (stage, tap) = stage().await?;
     let a = &stage.world.a;
     let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
@@ -205,14 +198,17 @@ async fn ztl_changes_a_thing_once_and_reads_again_wherever_the_connection_breaks
         ] {
             tap.cut(moment, is_change);
             let ran = home.run_with(&command, &input).await?;
-            let said = ran.failed(8);
-            assert!(said.contains("may have been done"), "{command}: {said}");
+            assert_eq!(ran.code, 0, "{command}: {ran:?}");
             let sent = only(tap.seen()?, is_change);
-            expect_once(&stage, &title, moment, &sent).await?;
-            assert_eq!(sent[0].connection, Connection::New, "{command}");
+            let came: Vec<Came> = sent.iter().map(|asked| asked.came).collect();
+            assert_eq!(came, [moment.came(), Came::Whole], "{command}");
+            assert_eq!(count(&stage, &title).await?, 1, "{command}");
+            // So there is none that could have ended just before.
+            let is_new = |asked: &Asked| asked.connection == Connection::New;
+            assert!(sent.iter().all(is_new), "{command}");
         }
 
-        // What only reads is asked for again, which is what is counted here as well.
+        // What only reads is asked for again as well.
         tap.cut(moment, |asked| asked.line.contains("/tree"));
         let read = home.run("pages list-tree").await?;
         assert_eq!(read.code, 0, "{read:?}");

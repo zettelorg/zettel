@@ -5,12 +5,16 @@ use zettel_api::ApiErrorCode;
 use zettel_ops::{Operation, Schemas};
 
 use crate::arguments::how_to_say;
-use crate::client::{ClientError, Code, Refusal, Sent};
+use crate::client::{ClientError, Code, Refusal};
 use crate::done_before;
 use crate::exit::Exit;
 use crate::output::{self, Form};
 use crate::problem::{Problem, checked};
 use crate::text::Clean;
+
+/// For a change of which nobody says whether it was made.
+pub(crate) const LOOK_FIRST: &str =
+    "It may have been done: check first, and do not simply repeat it";
 
 /// Says on standard error what went wrong. `route` is the one that the command was made from.
 pub(crate) fn failure(
@@ -40,15 +44,12 @@ fn error(problem: &Problem) -> Option<&ClientError> {
 
 /// What went wrong, and what somebody can do about it.
 pub(crate) fn line(problem: &Problem, route: Option<(&Schemas, &Operation)>) -> String {
-    let said = match error(problem) {
+    let said = match error(problem).map(ClientError::last) {
         Some(ClientError::Refused(refusal)) => said(refusal, route),
         Some(_) | None => problem.to_string(),
     };
     let next = match problem {
-        Problem::Unsure { check, .. } => Some(format!(
-            "It may have been done: check first, and do not simply repeat it{}",
-            checked(check.as_deref())
-        )),
+        Problem::Unsure { check, .. } => Some(format!("{LOOK_FIRST}{}", checked(check.as_deref()))),
         Problem::Client(ClientError::Refused(refusal)) if refusal.is_done() => {
             Some(done_before::next(refusal.made, route))
         }
@@ -78,9 +79,10 @@ fn said(refusal: &Refusal, route: Option<(&Schemas, &Operation)>) -> String {
 fn next_step(error: &ClientError) -> Option<&'static str> {
     match error {
         ClientError::Refused(refusal) => after_refusal(refusal),
-        ClientError::Unreachable { sent, .. } => Some(match sent {
-            Sent::Nothing => "Nothing was sent: check the address and try again",
-            Sent::Perhaps => "Try again",
+        ClientError::Unreachable { loss, .. } => Some(if loss.may_have_arrived() {
+            "Try again"
+        } else {
+            "Nothing was sent: check the address and try again"
         }),
         ClientError::TooOld { .. }
         | ClientError::Foreign { .. }
@@ -89,7 +91,9 @@ fn next_step(error: &ClientError) -> Option<&'static str> {
         | ClientError::NotUnderstood { .. }
         | ClientError::Path(_)
         | ClientError::NoRoute(_)
-        | ClientError::NoClient(_) => None,
+        | ClientError::NoClient(_)
+        // `Problem::Unsure` has said more than this.
+        | ClientError::Repeated(_) => None,
     }
 }
 

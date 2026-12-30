@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use zettel_api::{ApiErrorCode, Made};
 
+use super::Earlier;
 use crate::exit::Exit;
 use crate::path::PathError;
 
@@ -42,7 +43,7 @@ pub(crate) enum ClientError {
     Unreachable {
         address: String,
         why: String,
-        sent: Sent,
+        loss: Loss,
     },
     #[error("the answer of {address} is larger than {limit} bytes")]
     TooLarge { address: String, limit: usize },
@@ -57,15 +58,48 @@ pub(crate) enum ClientError {
     NoRoute(&'static str),
     #[error("the HTTP client did not start: {0}")]
     NoClient(String),
+    /// The last try to make a change ended like this, which says nothing about those before it: one of them may have
+    /// made it. Only [`ClientError::after`] makes it.
+    #[error("{0}")]
+    Repeated(Box<ClientError>),
 }
 
-/// How far a request came that has no answer.
+/// How a request was lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Sent {
-    /// There was no connection.
-    Nothing,
-    /// The server may have it and may have done what it says.
-    Perhaps,
+pub(crate) enum Loss {
+    /// It is none that can be sent.
+    NotSent,
+    NoConnection,
+    /// The connection was there and broke.
+    Broke,
+    TookTooLong,
+}
+
+impl Loss {
+    /// Whether the server may have it, and may have done what it says.
+    pub(crate) fn may_have_arrived(self) -> bool {
+        match self {
+            Self::NotSent | Self::NoConnection => false,
+            Self::Broke | Self::TookTooLong => true,
+        }
+    }
+}
+
+/// Whether an answer with this status leaves open what became of a change: whoever sent it gave up, perhaps after it
+/// had begun to store.
+pub(super) fn is_open(status: StatusCode) -> bool {
+    status.is_server_error()
+}
+
+/// What a refusal is worth that comes after other tries to make the same change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusing {
+    /// The server looks whether a change with this key was made before it refuses one. So a refusal says that none of
+    /// them made it.
+    LooksFirst,
+    /// It refuses without a look, as the endpoint for AI clients does with a message: that says nothing about the
+    /// others.
+    JustRefuses,
 }
 
 /// The body of a refused request.
@@ -133,6 +167,11 @@ impl Refusal {
         self.code == Code::Known(ApiErrorCode::AlreadyDone)
     }
 
+    /// Whether this says of every try with the same key that it did nothing, as far as whoever refuses has looked.
+    fn settles(&self) -> bool {
+        self.exit().is_settled()
+    }
+
     fn exit(&self) -> Exit {
         match &self.code {
             Code::Known(code) => Exit::of_code(*code),
@@ -152,7 +191,8 @@ impl ClientError {
                 429 | 502..=504 => Exit::of_status(*status),
                 _ => Exit::Other,
             },
-            Self::Unreachable { .. } => Exit::NoAnswer,
+            // Whatever the last one was told, a script has to look first.
+            Self::Unreachable { .. } | Self::Repeated(_) => Exit::NoAnswer,
             Self::Path(_) => Exit::Usage,
             Self::Redirected { .. }
             | Self::TooLarge { .. }
@@ -165,11 +205,10 @@ impl ClientError {
     /// Whether the server may have done what it was asked for, although there is no answer that says so.
     pub(crate) fn may_be_done(&self) -> bool {
         match self {
-            Self::Unreachable { sent, .. } => *sent == Sent::Perhaps,
-            // It gave up, perhaps after it had begun to store.
-            Self::Refused(refusal) => refusal.status.is_server_error(),
-            Self::Foreign { status, .. } => status.is_success() || status.is_server_error(),
-            Self::TooLarge { .. } | Self::NotUnderstood { .. } => true,
+            Self::Unreachable { loss, .. } => loss.may_have_arrived(),
+            Self::Refused(refusal) => is_open(refusal.status),
+            Self::Foreign { status, .. } => status.is_success() || is_open(*status),
+            Self::TooLarge { .. } | Self::NotUnderstood { .. } | Self::Repeated(_) => true,
             Self::TooOld { .. }
             | Self::Redirected { .. }
             | Self::Path(_)
@@ -178,10 +217,101 @@ impl ClientError {
         }
     }
 
+    /// For a request without a complete answer.
+    pub(super) fn lost(error: reqwest::Error, address: &str) -> Self {
+        let loss = if error.is_builder() {
+            Loss::NotSent
+        } else if error.is_connect() {
+            Loss::NoConnection
+        } else if error.is_timeout() {
+            Loss::TookTooLong
+        } else {
+            Loss::Broke
+        };
+        if error.is_timeout() {
+            return Self::slow(address, loss);
+        }
+        let (address, why) = (address.to_owned(), chain(error));
+        Self::Unreachable { address, why, loss }
+    }
+
+    /// For a request that nobody waits for any more.
+    pub(super) fn too_late(address: &str) -> Self {
+        Self::slow(address, Loss::TookTooLong)
+    }
+
+    fn slow(address: &str, loss: Loss) -> Self {
+        let (address, why) = (address.to_owned(), "it took too long".to_owned());
+        Self::Unreachable { address, why, loss }
+    }
+
+    /// How the request was lost, if it was.
+    pub(super) fn loss(&self) -> Option<Loss> {
+        match self {
+            Self::Unreachable { loss, .. } => Some(*loss),
+            Self::Refused(_)
+            | Self::TooOld { .. }
+            | Self::Foreign { .. }
+            | Self::Redirected { .. }
+            | Self::TooLarge { .. }
+            | Self::NotUnderstood { .. }
+            | Self::Path(_)
+            | Self::NoRoute(_)
+            | Self::NoClient(_)
+            | Self::Repeated(_) => None,
+        }
+    }
+
+    /// The same after other tries to make one change.
+    pub(crate) fn after(self, earlier: Earlier, refusing: Refusing) -> Self {
+        let is_told = match (earlier, refusing) {
+            (Earlier::Nothing, _) => true,
+            (Earlier::Perhaps, Refusing::LooksFirst) => self.may_be_done() || self.settles(),
+            (Earlier::Perhaps, Refusing::JustRefuses) => self.may_be_done(),
+        };
+        if is_told {
+            self
+        } else {
+            Self::Repeated(Box::new(self))
+        }
+    }
+
+    /// Whether this says of every try with the same key that it did nothing.
+    fn settles(&self) -> bool {
+        match self {
+            Self::Refused(refusal) | Self::TooOld { refusal, .. } => refusal.settles(),
+            Self::Path(_) | Self::NoRoute(_) | Self::NoClient(_) => true,
+            Self::Foreign { .. }
+            | Self::Redirected { .. }
+            | Self::Unreachable { .. }
+            | Self::TooLarge { .. }
+            | Self::NotUnderstood { .. }
+            | Self::Repeated(_) => false,
+        }
+    }
+
+    /// What the last try ended with.
+    pub(crate) fn last(&self) -> &Self {
+        match self {
+            Self::Repeated(last) => last,
+            Self::Refused(_)
+            | Self::TooOld { .. }
+            | Self::Foreign { .. }
+            | Self::Redirected { .. }
+            | Self::Unreachable { .. }
+            | Self::TooLarge { .. }
+            | Self::NotUnderstood { .. }
+            | Self::Path(_)
+            | Self::NoRoute(_)
+            | Self::NoClient(_) => self,
+        }
+    }
+
     /// The refusal that the server wrote, if it wrote one.
     pub(crate) fn refusal(&self) -> Option<&Refusal> {
         match self {
             Self::Refused(refusal) | Self::TooOld { refusal, .. } => Some(refusal),
+            Self::Repeated(last) => last.refusal(),
             Self::Foreign { .. }
             | Self::Redirected { .. }
             | Self::Unreachable { .. }
@@ -220,4 +350,60 @@ pub(crate) fn chain(error: reqwest::Error) -> String {
         source = inner.source();
     }
     all.join(": ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(status: u16, code: &str) -> ClientError {
+        let body = format!(r#"{{"code":"{code}","message":"no","field":null}}"#);
+        let status = StatusCode::from_u16(status).unwrap();
+        let refusal = Refusal::read(status, body.as_bytes()).unwrap();
+        ClientError::Refused(Box::new(refusal))
+    }
+
+    fn unreachable(loss: Loss) -> ClientError {
+        let (address, why) = ("notes".to_owned(), "refused".to_owned());
+        ClientError::Unreachable { address, why, loss }
+    }
+
+    /// Nothing was sent the last time, and still it may be done.
+    #[test]
+    fn the_last_try_does_not_speak_for_those_before_it() {
+        for error in [
+            || unreachable(Loss::NoConnection),
+            || unreachable(Loss::Broke),
+            || unreachable(Loss::TookTooLong),
+            || refused(429, "rate_limited"),
+            || refused(503, "unavailable"),
+            || refused(418, "of_a_newer_server"),
+        ] {
+            let after = error().after(Earlier::Perhaps, Refusing::LooksFirst);
+            assert!(after.may_be_done(), "{after:?}");
+            assert_eq!(after.exit(), Exit::NoAnswer, "{after:?}");
+            assert_eq!(after.to_string(), error().to_string());
+            assert_eq!(after.refusal(), error().refusal());
+            let alone = error().after(Earlier::Nothing, Refusing::JustRefuses);
+            assert_eq!(alone.may_be_done(), error().may_be_done(), "{alone:?}");
+        }
+    }
+
+    /// It does if the server has looked for the key before it said no, and only then.
+    #[test]
+    fn a_refusal_after_a_look_speaks_for_all() {
+        for (status, code, exit) in [
+            (409, "conflict", Exit::Clash),
+            (403, "forbidden", Exit::Forbidden),
+            (404, "not_found", Exit::NotThere),
+            (401, "unauthenticated", Exit::SignedOut),
+            (409, "already_done", Exit::DoneBefore),
+        ] {
+            let after = refused(status, code).after(Earlier::Perhaps, Refusing::LooksFirst);
+            assert!(!after.may_be_done(), "{after:?}");
+            assert_eq!(after.exit(), exit);
+            let after = refused(status, code).after(Earlier::Perhaps, Refusing::JustRefuses);
+            assert!(after.may_be_done(), "{after:?}");
+        }
+    }
 }

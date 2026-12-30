@@ -1,13 +1,21 @@
 //! A request that is sent again, as Chrome does by itself when a connection that it had kept ends before the
-//! answer. The change is there once, wherever the first one broke, and whatever became of the server.
+//! answer, and as `ztl` does. The change is there once, wherever the first one broke, and whatever became of the
+//! server or of its database.
 
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, ChangeKey, CreatedApiToken, Made, Page, PageId, TokenScope};
-use zettel_e2e::{Asked, CallError, Came, Member, Moment, Settings, Stage, Tap, refused, rounds};
+use zettel_e2e::{
+    Asked, CallError, Came, Commit, Member, Moment, Settings, Speaks, Stage, Tap, Told as Heard,
+    Wire, refused, rounds, shell, until,
+};
 use zettel_test_support::TestDb;
+use zettel_test_support::shell::{Ran, Shell};
+
+use crate::command_line::{page_in, sign_in_at};
+use crate::desk::{Desk, Way, with_a_yes};
 
 fn is_change(asked: &Asked) -> bool {
     asked.line.starts_with("POST ")
@@ -183,4 +191,149 @@ async fn a_server_that_is_killed_at_any_moment_has_done_it_once_in_the_end() -> 
         assert!(told.contains(&one), "{told:?}");
     }
     Ok(())
+}
+
+/// A shell of somebody who writes at this address.
+async fn writes_at(stage: &Stage, url: &str) -> Result<Shell> {
+    let a = &stage.world.a;
+    let secret = a.api_token(&stage.db, &a.member, TokenScope::Write);
+    Ok(shell()?
+        .set("ZTL_SERVER", url)
+        .set("ZTL_WORKSPACE", &a.id.0.to_string())
+        .set("ZTL_TOKEN", &secret.await?))
+}
+
+/// What `ztl` says about the page that is there, which it was told to make. Either way it is a success.
+async fn says_that_it_is_there(stage: &Stage, title: &str, ran: &Ran) -> Result<Told> {
+    let there = only(stage, title).await?;
+    assert_eq!(ran.code, 0, "{title}: {ran:?}");
+    let (told, said) = if ran.err.is_empty() {
+        (Told::Made, &ran.out)
+    } else {
+        assert_eq!(ran.out, "", "{title}");
+        assert!(ran.err.contains("it was done once"), "{title}: {ran:?}");
+        (Told::MadeBefore, &ran.err)
+    };
+    assert!(said.contains(&there), "{title}: {ran:?}");
+    Ok(told)
+}
+
+#[tokio::test]
+async fn ztl_makes_a_page_once_wherever_the_connection_breaks() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (tap, settings) = Tap::before(Settings::new(&db.url())?).await?;
+    let stage = Stage::with(db, &settings).await?;
+    let home = writes_at(&stage, &tap.url()).await?;
+    for moment in Moment::ALL {
+        let title = format!("Shell-{moment:?}");
+        tap.seen()?;
+        tap.cut(moment, is_change);
+        let ran = home.run(&page_in(stage.pages.team.id, &title)).await?;
+        let told = says_that_it_is_there(&stage, &title, &ran).await?;
+        let mut sent = tap.seen()?;
+        sent.retain(is_change);
+        let came: Vec<_> = sent.iter().map(|asked| asked.came).collect();
+        assert_eq!(came, [moment.came(), Came::Whole], "{moment:?}");
+        assert_eq!(sent[0].body, sent[1].body, "{moment:?}");
+        match moment.came() {
+            Came::NotAtAll | Came::InPart => assert_eq!(told, Told::Made, "{moment:?}"),
+            // As above: the first one goes on, or is given up.
+            Came::Whole if moment == Moment::WhileItIsDone => {}
+            Came::Whole => assert_eq!(told, Told::MadeBefore, "{moment:?}"),
+        }
+    }
+    stage.end().await
+}
+
+/// Nobody has seen the secret, so whoever asked for it does not have what they wanted.
+#[tokio::test]
+async fn ztl_does_not_call_a_token_made_that_nobody_has_seen() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (tap, settings) = Tap::before(Settings::new(&db.url())?).await?;
+    let stage = Stage::with(db, &settings).await?;
+    let email = &stage.world.a.member.email;
+    let home = sign_in_at(&tap.url(), email, "a").await?;
+    tap.cut(Moment::BeforeTheAnswer, is_change);
+    let make = "tokens create --name Backup --scope read --lifetime week --reach.kind workspace \
+                --reach.mcp refused --yes";
+    let ran = home.run(make).await?;
+    let said = ran.failed(10);
+    let (_, command) = said.split_once("`ztl ").context("no way to take it back")?;
+    let (command, _) = command.split_once('`').context("no end of the command")?;
+    home.run(&format!("{command} --yes")).await?.printed();
+    stage.end().await
+}
+
+/// A call has one key however often `ztl mcp` sends it.
+#[tokio::test]
+async fn an_assistant_behind_ztl_makes_a_page_once_wherever_the_connection_breaks() -> Result<()> {
+    let db = TestDb::new().await?;
+    let (tap, settings) = Tap::before(Settings::new(&db.url())?).await?;
+    let stage = Stage::with(db, &settings).await?;
+    let a = &stage.world.a;
+    let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
+    let desk = Desk::new(Way::ThroughZtl(Speaks::Older), &tap.url(), &secret).await?;
+    for moment in Moment::ALL {
+        let title = format!("Assistant {moment:?}");
+        let page =
+            json!({ "parent": stage.pages.team.top(), "order": { "to": "last" }, "title": title });
+        let order = with_a_yes(&desk, "create_page", page).await?;
+        tap.seen()?;
+        tap.cut(moment, |asked| asked.body.contains("tools/call"));
+        let told = desk.call("create_page", order).await?;
+        assert!(matches!(told, Heard::Done(_)), "{moment:?}: {told:?}");
+        // It hears which page it is, whether this has made it or the one before.
+        let there = only(&stage, &title).await?;
+        assert!(format!("{told:?}").contains(&there), "{moment:?}: {told:?}");
+        let mut sent = tap.seen()?;
+        sent.retain(|asked| asked.body.contains("tools/call"));
+        assert_eq!(sent.len(), 2, "{moment:?}: {sent:?}");
+    }
+    stage.end().await
+}
+
+/// The server does not know whether the change is stored, and `ztl` finds out.
+#[tokio::test]
+async fn ztl_finds_out_what_became_of_a_commit() -> Result<()> {
+    let db = TestDb::new().await?;
+    let wire = Wire::to(db.server()).await?;
+    let settings = Settings::new(&db.url_through(wire.address()))?;
+    let stage = Stage::with(db, &settings).await?;
+    let home = writes_at(&stage, &stage.server.url()).await?;
+    for (commit, told) in [
+        (Commit::Lost, Told::Made),
+        (Commit::Unanswered, Told::MadeBefore),
+    ] {
+        let title = format!("Commit-{commit:?}");
+        wire.set(commit.of(&title));
+        let ran = home.run(&page_in(stage.pages.team.id, &title)).await?;
+        wire.has_failed().await?;
+        assert_eq!(says_that_it_is_there(&stage, &title, &ran).await?, told);
+    }
+    stage.end().await
+}
+
+/// Whoever writes while the database is away waits a little, and is done when it is back.
+#[tokio::test]
+async fn ztl_goes_on_when_the_database_is_back() -> Result<()> {
+    let db = TestDb::new().await?;
+    let mut wire = Wire::to(db.server()).await?;
+    let (tap, settings) = Tap::before(Settings::new(&db.url_through(wire.address()))?).await?;
+    let stage = Stage::with(db, &settings).await?;
+    let home = writes_at(&stage, &tap.url()).await?;
+    wire.cut().await;
+    let command = page_in(stage.pages.team.id, "Patience");
+    let mut tried = 0;
+    let away = async {
+        // The second one comes once the first was refused.
+        until("it has tried twice", async || {
+            tried += tap.seen()?.iter().filter(|asked| is_change(asked)).count();
+            Ok(tried >= 2)
+        })
+        .await?;
+        wire.mend().await
+    };
+    let (ran, ()) = tokio::try_join!(home.run(&command), away)?;
+    says_that_it_is_there(&stage, "Patience", &ran).await?;
+    stage.end().await
 }

@@ -367,13 +367,16 @@ mod tests {
             let request = request.body(body).unwrap();
             let response = app().oneshot(request).await.unwrap();
             let status = response.status();
+            let is_told_when = response.headers().contains_key(header::RETRY_AFTER);
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let ApiErrorBody { code, message, .. } = serde_json::from_slice(&body).unwrap();
             if is_whole {
                 assert_eq!((status.as_u16(), code), (504, ApiErrorCode::OutcomeUnknown));
             } else {
-                assert_eq!((status.as_u16(), code), (400, ApiErrorCode::BadRequest));
-                assert!(message.contains("nothing was changed"), "{message}");
+                // No refusal: nobody has looked whether the same request came before.
+                assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
+                assert!(is_told_when);
+                assert!(message.contains("changed nothing"), "{message}");
             }
         }
     }

@@ -1,6 +1,7 @@
 //! The real `ztl`, run as a program against a server that answers whatever a test wants.
 
 #[cfg(test)]
+mod again;
 mod asking;
 #[cfg(test)]
 mod credentials;

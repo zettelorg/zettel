@@ -240,8 +240,9 @@ async fn whoever_sends_a_large_text_too_slowly_loses_the_place() {
     );
     for (told, seconds) in stopped.into_iter().chain(trickled) {
         let (code, message) = told.unwrap_err();
-        assert_eq!(code, ApiErrorCode::BadRequest);
-        assert!(message.contains("nothing was changed"), "{message}");
+        // No refusal: nobody has looked whether the same request came before.
+        assert_eq!(code, ApiErrorCode::Unavailable);
+        assert!(message.contains("changed nothing"), "{message}");
         assert!((5..=10).contains(&seconds), "{seconds}");
     }
 

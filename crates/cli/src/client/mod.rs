@@ -4,7 +4,9 @@ mod call;
 mod error;
 mod incoming;
 mod patience;
+mod repeat;
 
+use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
@@ -12,16 +14,17 @@ use reqwest::header::{self, HeaderMap, HeaderValue};
 use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect, retry};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
-use zettel_api::{ApiErrorCode, CHANGE_KEY, ChangeKey};
+use zettel_api::{ApiErrorCode, CHANGE_KEY};
 use zettel_ops::{Answer, Catalog, Media, Operation};
 
 pub(crate) use self::call::{
     Call, END_SESSION, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN, START_SESSION,
 };
 use self::error::chain;
-pub(crate) use self::error::{ClientError, Code, Refusal, Sent};
+pub(crate) use self::error::{ClientError, Code, Loss, Refusal, Refusing};
 pub(crate) use self::incoming::Incoming;
-use self::patience::Patience;
+pub(crate) use self::patience::{Earlier, End, Errand, Last, Waits, patiently};
+pub(crate) use self::repeat::Repeat;
 use crate::credentials::Credential;
 use crate::path::{ApiPath, Segment};
 use crate::server::Server;
@@ -47,13 +50,29 @@ pub(crate) struct Outgoing {
     pub(crate) url: Url,
     /// JSON.
     pub(crate) body: Option<String>,
+    pub(crate) repeat: Repeat,
 }
 
-/// An answer. Without `Debug`: a new token may be in it.
+/// What became of a request that the server did not refuse.
+#[derive(Debug)]
+pub(crate) enum Delivered<T> {
+    Answered(T),
+    /// It is a change, and one of its tries before the last one made it. The answer to that one is lost, and this is
+    /// what the last one was told.
+    DoneBefore(Box<Refusal>),
+}
+
+/// An answer. Its `Debug` shows nothing of what is in it, which may be a new token.
 pub(crate) struct Reply {
     pub(crate) status: StatusCode,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Vec<u8>,
+}
+
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Reply({})", self.status)
+    }
 }
 
 /// The values of the placeholders in a path.
@@ -101,20 +120,29 @@ impl<'a> Client<'a> {
         path: &Places<'_>,
         query: &[(&str, &str)],
         body: Option<String>,
-    ) -> Result<(Option<String>, HeaderMap), ClientError> {
+    ) -> Result<Delivered<(Option<String>, HeaderMap)>, ClientError> {
         let mut url = self.server.at(&ApiPath::of(&operation.path, path)?);
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let method = method(operation);
-        let reply = self.exchange(&Outgoing { method, url, body }).await?;
-        match operation.answer {
-            Answer::Nothing if reply.body.is_empty() => Ok((None, reply.headers)),
-            Answer::Nothing | Answer::Json(_) => Ok((Some(self.json(&reply)?), reply.headers)),
+        let outgoing = Outgoing {
+            method: method(operation),
+            url,
+            body,
+            repeat: Repeat::of(operation),
+        };
+        let reply = match self.exchange(&outgoing).await? {
+            Delivered::Answered(reply) => reply,
+            Delivered::DoneBefore(refusal) => return Ok(Delivered::DoneBefore(refusal)),
+        };
+        let json = match operation.answer {
+            Answer::Nothing if reply.body.is_empty() => Ok(None),
+            Answer::Nothing | Answer::Json(_) => self.json(&reply).map(Some),
             Answer::Bytes(_) | Answer::Events(_) | Answer::Socket | Answer::Redirect => {
                 Err(self.foreign(&reply))
             }
-        }
+        };
+        Ok(Delivered::Answered((json?, reply.headers)))
     }
 
     /// Calls a route that a command written by hand needs.
@@ -146,7 +174,11 @@ impl<'a> Client<'a> {
             nothing if nothing == "null" => None,
             body => Some(body),
         };
-        let (answer, headers) = self.call(operation, path, &[], body).await?;
+        let (answer, headers) = match self.call(operation, path, &[], body).await? {
+            Delivered::Answered(answer) => answer,
+            // Whoever asks here needs the answer itself.
+            Delivered::DoneBefore(refusal) => return Err(ClientError::Refused(refusal)),
+        };
         let answer = serde_json::from_str(answer.as_deref().unwrap_or("null"));
         Ok((answer.map_err(not_understood), headers))
     }
@@ -155,47 +187,39 @@ impl<'a> Client<'a> {
     /// read whole goes through here.
     ///
     /// A change has one key however often it is sent, so that nothing on the way can make it happen twice.
-    pub(crate) async fn exchange(&self, outgoing: &Outgoing) -> Result<Reply, ClientError> {
-        let only_reads = outgoing.method == Method::GET;
-        let key = (!only_reads).then(ChangeKey::generate);
-        let once = async || {
-            let reply = self.once(outgoing, key).await?;
-            Ok(if reply.status.is_success() {
-                Ok(reply)
-            } else {
-                Err(reply)
-            })
-        };
-        self.patiently(only_reads, once).await
-    }
-
-    /// Asks until there is an answer, as often as asking again can help. What `once` gives is the answer, or
-    /// inside of it the one that refuses.
-    async fn patiently<T>(
+    pub(crate) async fn exchange(
         &self,
-        only_reads: bool,
-        mut once: impl AsyncFnMut() -> Result<Result<T, Reply>, Failed>,
-    ) -> Result<T, ClientError> {
-        let mut patience = Patience::new(only_reads);
-        loop {
-            let (error, pause) = match once().await {
-                Ok(Ok(answer)) => return Ok(answer),
-                Ok(Err(reply)) => {
-                    let pause = patience.after_answer(reply.status, &reply.headers);
-                    (self.refused(&reply), pause)
-                }
-                Err(Failed { error, lost }) => {
-                    (error, lost.then(|| patience.after_loss()).flatten())
-                }
-            };
-            let Some(pause) = pause else {
-                return Err(self.with_version(error).await);
-            };
-            tokio::time::sleep(pause).await;
+        outgoing: &Outgoing,
+    ) -> Result<Delivered<Reply>, ClientError> {
+        let address = self.address_of_server();
+        let once = || async { Ok(judged(self.once(outgoing).await?)) };
+        let errand = Errand {
+            repeat: outgoing.repeat,
+            waits: Waits::Person,
+            address: &address,
+        };
+        let end = patiently(errand, once).await;
+        let earlier = end.earlier;
+        match (self.answer(end), earlier) {
+            (Ok(reply), _) => Ok(Delivered::Answered(reply)),
+            (Err(ClientError::Refused(refusal)), Earlier::Perhaps) if refusal.is_done() => {
+                Ok(Delivered::DoneBefore(refusal))
+            }
+            (Err(error), _) => Err(self.with_version(error).await),
         }
     }
 
-    async fn once(&self, outgoing: &Outgoing, key: Option<ChangeKey>) -> Result<Reply, Failed> {
+    /// The answer, or why there is none to use.
+    fn answer<T>(&self, end: End<T>) -> Result<T, ClientError> {
+        let error = match end.last {
+            Last::Answered(answer) => return Ok(answer),
+            Last::Refused(reply) => self.refused(&reply),
+            Last::Failed(error) => error,
+        };
+        Err(error.after(end.earlier, Refusing::LooksFirst))
+    }
+
+    async fn once(&self, outgoing: &Outgoing) -> Result<Reply, ClientError> {
         let request = self.request(outgoing.method.clone(), outgoing.url.clone());
         let request = match &outgoing.body {
             Some(body) => request
@@ -203,10 +227,7 @@ impl<'a> Client<'a> {
                 .body(body.clone()),
             None => request,
         };
-        let request = match key {
-            Some(key) => named(request, key),
-            None => request,
-        };
+        let request = named(request, outgoing.repeat);
         let request = request.header(header::ACCEPT, "application/json");
         deliver(request, &self.address_of_server()).await
     }
@@ -313,9 +334,13 @@ impl<'a> Client<'a> {
         let operation = self.catalog.find(GET_INFO.id)?;
         let method = method(operation);
         let url = self.server.at(&ApiPath::of(&operation.path, &[]).ok()?);
-        let body = None;
-        let outgoing = Outgoing { method, url, body };
-        let reply = self.once(&outgoing, None).await.ok()?;
+        let outgoing = Outgoing {
+            method,
+            url,
+            body: None,
+            repeat: Repeat::Reads,
+        };
+        let reply = self.once(&outgoing).await.ok()?;
         let info: AnyInfo = serde_json::from_slice(&reply.body).ok()?;
         Some(info.version)
     }
@@ -332,9 +357,9 @@ fn builder(server: &Server) -> ClientBuilder {
         .user_agent(format!("ztl/{}", crate::VERSION))
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
-        // Only `Patience` repeats a request, and never one that changes something. The library repeats what it
-        // could not begin to send on a connection that was kept, and what the server refused in HTTP/2. That
-        // is safe as long as it is right about both. Without connections that are kept there is no such case.
+        // Only `patiently` repeats a request, which knows what the tries before may have done. The library repeats
+        // what it could not begin to send on a connection that was kept, and what the server refused in HTTP/2.
+        // Without connections that are kept there is no such case.
         .retry(retry::never())
         .pool_max_idle_per_host(0)
         // A token must not follow to wherever somebody points.
@@ -352,47 +377,25 @@ fn builder(server: &Server) -> ClientBuilder {
     builder.no_proxy().resolve_to_addrs("localhost", &here)
 }
 
-/// The request for a change, with the key that the server knows it by.
-pub(crate) fn named(request: RequestBuilder, key: ChangeKey) -> RequestBuilder {
-    request.header(CHANGE_KEY, key.0.to_string())
-}
-
-/// A request without a complete answer.
-#[derive(Debug)]
-pub(crate) struct Failed {
-    pub(crate) error: ClientError,
-    /// Whether the connection was there and broke, so that trying again can help.
-    lost: bool,
-}
-
-impl From<Failed> for ClientError {
-    fn from(failed: Failed) -> Self {
-        failed.error
+/// The request with the key that the server knows its change by, if it is for one.
+pub(crate) fn named(request: RequestBuilder, repeat: Repeat) -> RequestBuilder {
+    match repeat.key() {
+        Some(key) => request.header(CHANGE_KEY, key.0.to_string()),
+        None => request,
     }
 }
 
-impl Failed {
-    fn new(error: reqwest::Error, address: &str) -> Self {
-        let error_is_early = error.is_connect() || error.is_builder();
-        let lost = !error_is_early && !error.is_timeout();
-        let why = if error.is_timeout() {
-            "it took too long".to_owned()
-        } else {
-            chain(error)
-        };
-        let sent = if error_is_early {
-            Sent::Nothing
-        } else {
-            Sent::Perhaps
-        };
-        let address = address.to_owned();
-        let error = ClientError::Unreachable { address, why, sent };
-        Self { error, lost }
+/// An answer as [`patiently`] takes it.
+pub(crate) fn judged(reply: Reply) -> Result<Reply, Reply> {
+    if reply.status.is_success() {
+        Ok(reply)
+    } else {
+        Err(reply)
     }
 }
 
 /// Sends a request once and reads the whole answer, whatever its status is.
-pub(crate) async fn deliver(request: RequestBuilder, address: &str) -> Result<Reply, Failed> {
+pub(crate) async fn deliver(request: RequestBuilder, address: &str) -> Result<Reply, ClientError> {
     Incoming::of(request, address).await?.whole().await
 }
 

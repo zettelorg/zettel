@@ -66,6 +66,15 @@ kubectl apply --filename deploy/examples/postgres-cloudnative-pg.yaml
 kubectl wait --for condition=Ready cluster/zettel-db --timeout 10m
 ```
 
+That is three copies of the database, each on a machine of its own. What Zettel calls saved is on two of them, so the loss of one machine
+loses nothing. The price is that every save waits for the second machine. While only one is left, nothing is saved until another one is
+back, and what people type meanwhile stays in their browser. Zettel then has up to 49 connections open, and Postgres allows 100. A page that
+somebody was just writing on opens again when the second machine is back. They can read then only if the one that is left was the one that writes: the
+others do not take over alone, because nobody could say whether they have everything. It needs CloudNativePG 1.28 or newer.
+
+**With fewer than three machines**, or if one copy and your backups are enough, change the file before you apply it: set `instances: 1`, and
+take out `affinity` and `postgresql`.
+
 It writes the address with the password into a Secret, `zettel-db-app`, under the key `uri`. The chart looks there by itself.
 
 **Any other Postgres** works as well. Put its address into a Secret of the same name, and there is nothing to set:
@@ -145,8 +154,11 @@ Give Helm the file again, as in [Update](#update). [configuration.md](configurat
 - **One server, never two.** `replicas` stays 1. A second one on the same database waits for half a minute and stops, so that nobody overwrites what
   another has typed. An update first stops the old one, and Zettel is away for some seconds. Open pages come back by themselves.
 - **It may take an hour to start.** An update can change the whole database, and Kubernetes must not end it in the middle.
-- **Restarts and the database.** Kubernetes restarts Zettel when it does not answer (`/api/health`), and not because Postgres is down. As long as that
-  is so, it gets no requests (`/api/ready`).
+- **Restarts and the database.** Kubernetes restarts Zettel when it does not answer (`/api/health`), and not because Postgres is down. It goes on
+  sending requests to it then, because there is no second Zettel that could take them. So the app can say what is wrong, and goes on by
+  itself when the database is back. A Zettel that is "not ready" would only be hidden behind an error page of the proxy.
+- **For your monitoring there is `/api/ready`.** It answers 503 while people cannot work because the database is away. Do not make it the
+  readiness probe.
 - **1 GiB of memory.** That is enough for a small team. The server finds out by itself what `resources.limits.memory` is, and stays below.
 - **No rights.** It is not root, has no token for the cluster, and can write to one place only: the volume for the search indexes.
 - **The search indexes are in an `emptyDir`**, at `/var/cache/zettel`. The server makes them from the database, so they need no storage of their own and
@@ -263,16 +275,16 @@ kubectl logs job/zettel-restore-2026-12-26-031500 --all-containers --ignore-erro
 Before you try the same backup once more, delete its Job.
 
 What was there before is kept in the same database, as a schema called `zettel_before_` and the time. The Job says how to delete it, and with CloudNativePG this
-does it:
+does it, in the instance that writes at the moment:
 
 ```sh
-kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 'DROP SCHEMA zettel_before_20261226_150700 CASCADE'
+kubectl exec "$(kubectl get cluster zettel-db --output jsonpath='{.status.currentPrimary}')" --container postgres -- psql --dbname zettel --command 'DROP SCHEMA zettel_before_20261226_150700 CASCADE'
 ```
 
 To go back to it instead, stop Zettel, and give both their other names:
 
 ```sh
-kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --single-transaction --command 'ALTER SCHEMA public RENAME TO zettel_not_wanted' --command 'ALTER SCHEMA zettel_before_20261226_150700 RENAME TO public'
+kubectl exec "$(kubectl get cluster zettel-db --output jsonpath='{.status.currentPrimary}')" --container postgres -- psql --dbname zettel --single-transaction --command 'ALTER SCHEMA public RENAME TO zettel_not_wanted' --command 'ALTER SCHEMA zettel_before_20261226_150700 RENAME TO public'
 ```
 
 What people see who had a page open is [the same as with Docker](backup.md#people-who-had-a-page-open).

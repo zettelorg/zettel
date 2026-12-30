@@ -84,6 +84,13 @@ pub(crate) fn note(text: &str) {
     let _ = io::stderr().write_all(line.as_bytes());
 }
 
+/// The same for somebody who sits there and waits. Whoever reads standard error later has no use for it.
+pub(crate) fn remark(text: &str) {
+    if io::stderr().is_terminal() {
+        note(text);
+    }
+}
+
 /// The same with line breaks.
 pub(crate) fn notes(text: &str) {
     let _ = io::stderr().write_all(Clean::lines(text).without_tokens().as_str().as_bytes());

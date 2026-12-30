@@ -1,6 +1,7 @@
 //! `ztl mcp`, with a client on one side and an endpoint on the other.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use zettel_test_support::until;
 
@@ -9,7 +10,7 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore};
 
-use crate::support::{Fake, Home, Seen, current_token, error, json, token};
+use crate::support::{FOR_LONG, Fake, Home, Seen, current_token, error, json, token};
 
 /// Answers a request with what it asked for, and a notification with nothing.
 fn echo(request: &Seen) -> Response {
@@ -241,7 +242,10 @@ async fn an_error_of_the_protocol_is_passed_on_and_any_other_is_explained() {
         ),
         Some("refused") => error(401, "unauthenticated", "sign in first", None),
         Some("old") => error(404, "unknown_route", "no such route", None),
-        _ => (StatusCode::BAD_GATEWAY, "<html>\nBad gateway").into_response(),
+        _ => {
+            let answer = (StatusCode::BAD_GATEWAY, FOR_LONG, "<html>\nBad gateway");
+            answer.into_response()
+        }
     })
     .await;
     let mut talk = Home::with_token(&server).talk("mcp");
@@ -390,7 +394,8 @@ async fn a_refused_notification_is_noted_and_not_answered() {
 
 #[tokio::test]
 async fn a_lost_call_may_have_been_done() {
-    let server = Fake::start(|_, _| (StatusCode::GATEWAY_TIMEOUT, "").into_response()).await;
+    let server =
+        Fake::start(|_, _| (StatusCode::GATEWAY_TIMEOUT, FOR_LONG, "").into_response()).await;
     let mut talk = Home::with_token(&server).talk("mcp");
     talk.say(&call(1, "create_page")).await;
     let answer = talk.hear().await.unwrap();
@@ -485,4 +490,106 @@ async fn each_call_of_a_tool_has_a_key_of_its_own() {
         panic!("{keys:?}");
     };
     assert_ne!(first, second);
+}
+
+/// The server is away for a moment, and lets the second one in.
+#[tokio::test]
+async fn a_message_that_the_server_could_not_take_is_sent_again() {
+    let server = Fake::start(|request, _| match request.header("mcp-name") {
+        Some("told") => {
+            let content = json!({ "code": "unavailable" });
+            let result = json!({ "isError": true, "structuredContent": content });
+            let answer = json!({ "jsonrpc": "2.0", "id": 1, "result": result });
+            json(200, &answer.to_string())
+        }
+        _ => echo(request),
+    })
+    .await;
+    // What a tool says about its own trouble is its answer. The server has tried again by then.
+    let mut talk = Home::with_token(&server).talk("mcp");
+    talk.say(&call(1, "told")).await;
+    let told = read(&talk.hear().await.unwrap());
+    assert_eq!(told["result"]["structuredContent"]["code"], "unavailable");
+    assert_eq!(posts(&server).len(), 1);
+
+    let refused = Arc::new(AtomicBool::new(false));
+    let server = Fake::start(move |request, _| {
+        let is_call = request.header("mcp-name").is_some();
+        if is_call && !refused.swap(true, Ordering::SeqCst) {
+            return error(503, "unavailable", "the database does not answer", None);
+        }
+        echo(request)
+    })
+    .await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    talk.say(&call(1, "create_page")).await;
+    let answer = read(&talk.hear().await.unwrap());
+    assert_eq!(answer["result"]["asked"]["name"], "create_page");
+    let seen = posts(&server);
+    let keys: Vec<_> = seen.iter().map(|it| it.header("change-key")).collect();
+    let [Some(first), Some(again)] = keys.as_slice() else {
+        panic!("{keys:?}");
+    };
+    assert_eq!(first, again, "one call has one key");
+}
+
+/// A server that has the first call and hangs up, and answers the second one like this.
+async fn hangs_up_first(second: impl Fn() -> Response + Clone + Send + Sync + 'static) -> Fake {
+    let is_gone = Arc::new(AtomicBool::new(false));
+    Fake::start(move |request, _| {
+        if request.header("mcp-name").is_none() {
+            return echo(request);
+        }
+        // What serves this connection ends with it, and nothing of an answer arrives.
+        assert!(is_gone.swap(true, Ordering::SeqCst), "it hangs up");
+        second()
+    })
+    .await
+}
+
+fn failure(code: &str) -> Response {
+    let made = json!({ "kind": "page", "page_id": "7" });
+    let content = json!({ "code": code, "message": "no", "field": null, "made": made });
+    let result = json!({ "isError": true, "structuredContent": content });
+    json(
+        200,
+        &json!({ "jsonrpc": "2.0", "id": 1, "result": result }).to_string(),
+    )
+}
+
+/// The model knows nothing of the first one. If it heard of a failure it would call again, with another key.
+#[tokio::test]
+async fn an_answer_to_the_second_try_is_one_to_both() {
+    let server = hangs_up_first(|| failure("already_done")).await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    talk.say(&call(1, "create_page")).await;
+    let result = read(&talk.hear().await.unwrap())["result"].take();
+    assert_eq!(result["isError"], false);
+    let made = json!({ "kind": "page", "page_id": "7" });
+    let done = json!({ "done": true, "made": made });
+    assert_eq!(result["structuredContent"], done);
+    assert_eq!(posts(&server).len(), 2);
+
+    let server = hangs_up_first(|| failure("unavailable")).await;
+    let mut talk = Home::with_token(&server).talk("mcp");
+    talk.say(&call(1, "create_page")).await;
+    let result = read(&talk.hear().await.unwrap())["result"].take();
+    assert_eq!(result["isError"], true);
+    let said = result["structuredContent"]["message"].as_str().unwrap();
+    assert!(said.contains("It may have been done"), "{said}");
+
+    // The endpoint refuses without a look at what was done.
+    for (status, code) in [
+        (401, "unauthenticated"),
+        (403, "forbidden"),
+        (400, "bad_request"),
+        (404, "unknown_route"),
+    ] {
+        let server = hangs_up_first(move || error(status, code, "no", None)).await;
+        let mut talk = Home::with_token(&server).talk("mcp");
+        talk.say(&call(1, "create_page")).await;
+        let answer = read(&talk.hear().await.unwrap());
+        let said = answer["error"]["message"].as_str().unwrap();
+        assert!(said.contains("It may have been done"), "{code}: {said}");
+    }
 }

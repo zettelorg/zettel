@@ -141,14 +141,14 @@ controllers:
               periodSeconds: 10
               timeoutSeconds: 5
               failureThreshold: 6
-          # Only while the database answers too.
+          # The same question, on purpose. There is one Zettel, so if it were "not ready" while the database is
+          # away, its requests would go nowhere else: people would get the error page of the proxy in the place of
+          # the app, which says what is wrong and goes on by itself. /api/ready is for whatever watches it.
           readiness:
             enabled: true
             custom: true
             spec:
-              httpGet:
-                path: /api/ready
-                port: 8080
+              httpGet: *health
               periodSeconds: 5
               timeoutSeconds: 5
               failureThreshold: 2

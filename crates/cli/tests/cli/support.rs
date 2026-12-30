@@ -122,6 +122,9 @@ impl Fake {
     }
 }
 
+/// A pause that nobody waits for.
+pub(crate) const FOR_LONG: [(header::HeaderName, &str); 1] = [(header::RETRY_AFTER, "600")];
+
 pub(crate) fn json(status: u16, body: &str) -> Response {
     let status = StatusCode::from_u16(status).unwrap();
     let kind = [(header::CONTENT_TYPE, "application/json")];

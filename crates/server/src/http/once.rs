@@ -4,6 +4,7 @@
 //! see `zettel_db::NamedChange`. What the second request is told comes from here, whatever stopped it.
 
 use std::convert::Infallible;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest as _, FromRequestParts, MatchedPath, Request, State};
@@ -11,6 +12,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
+use futures_util::TryStreamExt as _;
 use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
@@ -46,9 +48,8 @@ pub(super) async fn name_change(
     let address = parts.uri.path_and_query().map_or("", |it| it.as_str());
     let mut change = NameOfChange::begin(key, parts.method.as_str(), address);
     let body = if content::is_whole_page(operation.id.as_str()) {
-        // Whoever is not known is refused before anything of it is read.
         let Some(caller) = principal(&parts, &state).await? else {
-            return Ok(next.run(Request::from_parts(parts, body)).await);
+            return by_nobody((parts, body), change, &state, next).await;
         };
         let sent = (&mut parts, body);
         content::name_text(&state, &caller, sent, |piece| change.add(piece)).await?;
@@ -58,13 +59,55 @@ pub(super) async fn name_change(
         change.add(&read);
         body
     };
-    parts.extensions.insert(change.end());
+    let change = change.end();
+    parts.extensions.insert(change);
     let asked = parts.clone();
     let response = next.run(Request::from_parts(parts, body)).await;
+    unless_done(response, &asked, change, &state).await
+}
+
+/// The same for the text of a page from somebody who is not known, as whoever was signed out since they sent it the
+/// first time. The route refuses them and lets the bytes go by without keeping any, and they are named on their way.
+async fn by_nobody(
+    (parts, body): (Parts, Body),
+    change: NameOfChange,
+    state: &AppState,
+    next: Next,
+) -> Result<Response, AppError> {
+    let change = Arc::new(Mutex::new(change));
+    let naming = Arc::clone(&change);
+    let pieces = body.into_data_stream().inspect_ok(move |piece| {
+        let mut change = naming.lock().unwrap_or_else(PoisonError::into_inner);
+        change.add(piece);
+    });
+    let mut asked = parts.clone();
+    let request = Request::from_parts(parts, Body::from_stream(pieces));
+    let response = next.run(request).await;
+    let change = change
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let change = change.end();
+    asked.extensions.insert(change);
+    unless_done(response, &asked, change, state).await
+}
+
+/// The answer to a request, or that its change was made before, if it was refused for whatever reason.
+///
+/// Whoever sends a change again takes a refusal for the news that it was never made. So if nobody can look now, that
+/// is the answer, and not the refusal.
+async fn unless_done(
+    response: Response,
+    asked: &Parts,
+    change: NamedChange,
+    state: &AppState,
+) -> Result<Response, AppError> {
     if !response.status().is_client_error() {
         return Ok(response);
     }
-    Ok(done_already(&asked, &state).await.unwrap_or(response))
+    Ok(done_already(asked, change, state)
+        .await?
+        .unwrap_or(response))
 }
 
 /// What of a body tells one change from another, and the body again for the handler.
@@ -82,21 +125,22 @@ async fn read_all(parts: &Parts, body: Body, sent: Sent) -> Result<(Body, Bytes)
 
 /// What to say to a request whose change was made before. A refusal can have any reason then: whoever left
 /// a workspace is not in it the second time, whoever changed their password has another session, and a link
-/// that made an account is used up.
-///
-/// If nobody can say so now, the refusal stands: nothing was changed either way.
-async fn done_already(asked: &Parts, state: &AppState) -> Option<Response> {
-    let caller = principal(asked, state).await.ok()?;
+/// that made an account is used up. `None` if it was not made.
+async fn done_already(
+    asked: &Parts,
+    change: NamedChange,
+    state: &AppState,
+) -> Result<Option<Response>, AppError> {
+    let caller = principal(asked, state).await?;
     let mut done = None;
     if let Some(caller) = &caller {
-        done = state.db().done_already(caller).await.ok()?;
+        done = state.db().done_already(caller).await?;
     }
     // Somebody else may be signed in at this browser, who opens a link that is for another account.
     if done.is_none() && (caller.is_none() || is_for_anybody(asked)) {
-        let change = *asked.extensions.get::<NamedChange>()?;
-        done = state.db().done_already_by_somebody(change).await.ok()?;
+        done = state.db().done_already_by_somebody(change).await?;
     }
-    Some(ApiError::already_done(done?.made).into_response())
+    Ok(done.map(|done| ApiError::already_done(done.made).into_response()))
 }
 
 /// How large a file is, as whoever sends it says.

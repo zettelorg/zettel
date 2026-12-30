@@ -100,8 +100,8 @@ stage.end().await                                        // it stops cleanly, an
   answer is `Told`: done, refused, or nothing, which is never the same as refused.
 - **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one answer or one `COMMIT`.
 - **`Tap`** stands before the server and knows requests. It breaks the connection of the one that is meant, at one exact
-  `Moment`, and writes down how often each came: `journeys/once.rs` counts with it that a change is sent once, and
-  `journeys/sent_again.rs` sends it again, as a browser does by itself, and counts that it is made once.
+  `Moment`, and writes down how often each came: `journeys/once.rs` counts with it that nobody sends a change
+  twice but `ztl`, and `journeys/sent_again.rs` sends it again, as `ztl` and a browser do by themselves, and counts that it is made once.
 - **`OwnPostgres`** is a Postgres that a test kills and starts again. It writes to its disk like a real one, and needs
   Docker even if `ZETTEL_TEST_DATABASE_URL` is set.
 - **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever

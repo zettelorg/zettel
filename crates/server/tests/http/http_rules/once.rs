@@ -162,6 +162,37 @@ async fn whoever_is_refused_for_what_they_have_done_is_told_that_it_is_done() ->
     scene.db.close().await
 }
 
+/// Whoever sends it again takes "not found" for the news that nothing was changed.
+#[tokio::test]
+async fn a_refusal_is_no_answer_while_nobody_can_look_whether_it_is_done() -> Result<()> {
+    let scene = Scene::new().await?;
+    let a = &scene.world.a;
+    let leaving = uri(a, &format!("/members/{}", a.member.id.0));
+    let key = ChangeKey::generate();
+    let leave = || scene.call(&a.member, Method::DELETE, &leaving, &Value::Null);
+    let left = leave().key(key).send().await?;
+    assert!(left.status.is_success(), "{left:?}");
+    // The database answers everything but this.
+    for sql in [
+        "ALTER TABLE done_changes RENAME TO kept_changes",
+        "CREATE FUNCTION can_look() RETURNS boolean LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'No space left on device' USING ERRCODE = 'disk_full'; END $$",
+        "CREATE VIEW done_changes AS SELECT * FROM kept_changes WHERE can_look()",
+    ] {
+        scene.db.run(sql, &[]).await?;
+    }
+    let again = leave().key(key).send().await?;
+    assert_eq!(again.refused_as()?, (503, ApiErrorCode::Unavailable));
+    for sql in [
+        "DROP VIEW done_changes",
+        "ALTER TABLE kept_changes RENAME TO done_changes",
+    ] {
+        scene.db.run(sql, &[]).await?;
+    }
+    assert_eq!(leave().key(key).send().await?.refused_as()?, DONE);
+    scene.db.close().await
+}
+
 /// Somebody who makes an account with the link is in the sweep.
 #[tokio::test]
 async fn an_invite_that_was_accepted_by_somebody_who_is_signed_in_says_where_to() -> Result<()> {
@@ -317,19 +348,22 @@ async fn text_is_added_once_however_often_it_is_sent() -> Result<()> {
     let key = ChangeKey::generate();
     let first = write(large.clone()).key(key).send().await?;
     assert_eq!(first.status, StatusCode::OK);
-    let again = write(large).key(key).send().await?;
+    let again = write(large.clone()).key(key).send().await?;
     assert_eq!(again.refused_as()?, done);
+    // Also for whoever was signed out by then, whose text is read by nobody.
+    let nobody = |body: &Value| scene.app.call(Method::PUT, &text).json(body.to_string());
+    let signed_out = nobody(&large).key(key).send().await?;
+    assert_eq!(
+        (signed_out.refused_as()?, signed_out.error()?.made),
+        (done, None)
+    );
     // Also for somebody who may not write there any more, or never could.
     let blocks = uri_of(pages.restricted, "body");
     let read = scene.call(&a.member, Method::GET, &blocks, &Value::Null);
     let read: Value = read.send().await?.json()?;
     assert_eq!(read["blocks"].as_array().context("no blocks")?.len(), 3);
-    let nobody = scene
-        .app
-        .call(Method::PUT, &text)
-        .json(add("x").to_string());
-    let nobody = nobody.key(key).send().await?;
-    assert_eq!(nobody.refused_as()?, (401, ApiErrorCode::Unauthenticated));
+    let other = nobody(&add("x")).key(key).send().await?;
+    assert_eq!(other.refused_as()?, (401, ApiErrorCode::Unauthenticated));
     scene.app.stop().await;
     scene.db.close().await
 }
