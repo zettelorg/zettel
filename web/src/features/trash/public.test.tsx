@@ -57,7 +57,7 @@ describe("restoring a page to where a public link shows it", () => {
     expect(await screen.findByText("Restored “Plan”")).toBeInTheDocument();
     expect(api.calls(restores)[1]).toMatchObject({
       query: { public: "accept" },
-      body: { to: "original" },
+      body: { access_change: "ask" },
     });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
@@ -94,7 +94,7 @@ describe("restoring a page to where a public link shows it", () => {
   it("asks after the question about who can open the page, and keeps that yes", async () => {
     const { api, change } = serve([budget], {
       [restores]: ({ query, body }) => {
-        if (body.to === "into" && body.access_change !== "accept") {
+        if (body.space_id !== undefined && body.access_change !== "accept") {
           return apiFailure("access_would_change");
         }
         if (query["public"] !== "accept") return apiFailure("would_be_public");
@@ -125,8 +125,8 @@ describe("restoring a page to where a public link shows it", () => {
       { public: "accept", body: { access_change: "accept" } },
     ]);
     expect(api.calls(restores).at(-1)?.body).toEqual({
-      to: "into",
-      parent: { in: "space", space_id: general },
+      space_id: general,
+      position: "last",
       access_change: "accept",
     });
   });

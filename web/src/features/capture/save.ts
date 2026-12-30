@@ -51,12 +51,7 @@ async function begin({ client, me, workspace, draft }: Saving): Promise<Begun> {
   try {
     const made = await request("POST /api/workspaces/{workspace_id}/pages", {
       path: { workspace_id: workspace.id },
-      body: {
-        parent: { in: "space", space_id: space.id },
-        order: { to: "last" },
-        title: titleOf(draft),
-        icon: null,
-      },
+      body: { space_id: space.id, title: titleOf(draft) },
     });
     return { workspace: workspace.id, page: made.node.id, title: made.node.title, sent: [] };
   } catch (error) {

@@ -91,12 +91,7 @@ test("a title is saved when the window goes right after the last key: closed, re
   const mine = all.find((space) => read(at(space, "kind"), "kind") === "private");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: read(mine, "id") },
-      order: { to: "last" },
-      title: "Scratch",
-      icon: null,
-    },
+    body: { space_id: read(mine, "id"), title: "Scratch" },
   });
   const page_id = read(made.body, "node", "id");
   /** The title as the server has it, asked without a screen. */
@@ -210,12 +205,7 @@ test("somebody else's title arrives while the page is open, and a page that is t
   const team = all.find((space) => read(space, "name") === "General");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: read(team, "id") },
-      order: { to: "last" },
-      title: "Holiday plans",
-      icon: null,
-    },
+    body: { space_id: read(team, "id"), title: "Holiday plans" },
   });
   expect(made.status).toBe(201);
   const page_id = read(made.body, "node", "id");
@@ -262,12 +252,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   const team = all.find((space) => read(space, "name") === "General");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: read(team, "id") },
-      order: { to: "last" },
-      title: "Minutes",
-      icon: null,
-    },
+    body: { space_id: read(team, "id"), title: "Minutes" },
   });
   const page_id = read(made.body, "node", "id");
   const rename = (to: string) =>

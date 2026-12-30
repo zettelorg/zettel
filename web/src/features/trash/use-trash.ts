@@ -3,12 +3,12 @@ import { useEffect, useRef } from "react";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
+import { sayRestore, type RestoreTo } from "@/api/place";
 import { request } from "@/api/request";
 import type {
   PageId,
   ParentRef,
   PublicConsent,
-  RestorePage,
   TrashCursor,
   TrashedPage,
   TrashPart,
@@ -120,7 +120,7 @@ export type RestoreAsk =
 export function restoreAsk(
   question: RestoreQuestion,
   page: PageId,
-  to: RestorePage,
+  to: RestoreTo,
 ): RestoreAsk | null {
   switch (question) {
     case "parent_trashed":
@@ -146,7 +146,7 @@ function questionIn(error: unknown): RestoreQuestion | null {
 
 export interface Restoring {
   page: TrashedPage;
-  to: RestorePage;
+  to: RestoreTo;
   /** The person's yes to a public link showing the page where it goes. Without it the server asks. */
   public?: PublicConsent;
 }
@@ -185,7 +185,7 @@ export function useRestore({ onQuestion, onRestored }: RestoreEvents) {
         await request(`POST ${W}/pages/{page_id}/restore`, {
           path: { workspace_id: id, page_id: asked.page.id },
           query: { public: asked.public ?? null },
-          body: asked.to,
+          body: sayRestore(asked.to),
         });
       } catch (error) {
         const question = questionIn(error);

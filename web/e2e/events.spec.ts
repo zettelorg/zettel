@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { at, call, claim, newPerson, read, signIn, workspaceId } from "./support/app.ts";
-import { row, tree } from "./support/pages.ts";
+import { row, tree, within, type Parent } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const P = "/api/workspaces/{workspace_id}/pages";
@@ -9,13 +9,11 @@ const P = "/api/workspaces/{workspace_id}/pages";
 /** What the tests learn on the way and need later. They run in order, on one server. */
 const known = { family: "", general: "", plan: "", budget: "" };
 
-type Place = { in: "space"; space_id: string } | { in: "page"; page_id: string };
-
 /** Makes a page through the API, as the browser `page`, and answers with its id. */
-async function make(page: Page, title: string, parent: Place): Promise<string> {
+async function make(page: Page, title: string, parent: Parent): Promise<string> {
   const { status, body } = await call(page, `POST ${P}`, {
     path: { workspace_id: known.family },
-    body: { parent, order: { to: "last" }, title, icon: null },
+    body: { ...within(parent), title },
   });
   expect(status).toBe(201);
   return read(at(body, "node"), "id");
@@ -69,11 +67,7 @@ test("it shows a new title, a move and a move to the trash as they happen", asyn
 
   const moved = await call(page, `POST ${P}/{page_id}/move`, {
     path: path(known.budget),
-    body: {
-      parent: { in: "space", space_id: known.general },
-      order: { to: "first" },
-      access_change: "ask",
-    },
+    body: { space_id: known.general, position: "first", access_change: "ask" },
   });
   expect(moved.status).toBe(200);
   await expect(row(second, "Budget")).toHaveAttribute("aria-level", "2");

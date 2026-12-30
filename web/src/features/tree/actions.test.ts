@@ -76,10 +76,9 @@ describe("create", () => {
     expect(titles(1)).toEqual(["", "Page 4"]);
     expect([...store.view().pending.values()]).toEqual(["create"]);
     expect(api.calls(`POST ${P}`)[0]?.body).toEqual({
-      parent: below(1),
-      order: { to: "first" },
+      parent_page_id: page(1),
+      position: "first",
       title: "",
-      icon: null,
     });
     expect(opened).not.toHaveBeenCalled();
 
@@ -193,7 +192,7 @@ describe("move", () => {
     expect(store.view().pending.get(page(3))).toBe("move");
     expect(api.calls(`POST ${P}/{page_id}/move`)[0]).toMatchObject({
       path: { page_id: page(3) },
-      body: { parent: below(1), order: move.order, access_change: "ask" },
+      body: { after_page_id: page(4), access_change: "ask" },
     });
 
     reply.release(aPage(aChild(3, 1, { position: aChild(5, 1).position })));

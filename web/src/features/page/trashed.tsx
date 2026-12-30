@@ -3,7 +3,8 @@ import { useRouter } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { keys } from "@/api/keys";
-import type { PageId, PageNode, PageState, ParentRef, RestorePage, TrashedPage } from "@/api/types";
+import type { RestoreTo } from "@/api/place";
+import type { PageId, PageNode, PageState, ParentRef, TrashedPage } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Confirm, Failures, When } from "@/features/settings";
 import { atLeastLevel, isOutOfDate, OutOfDate, type Asked } from "@/features/sharing";
@@ -27,13 +28,13 @@ type Asking =
   | { kind: "nothing" }
   | { kind: "place" }
   | { kind: "consent"; parent: ParentRef }
-  | { kind: "public"; place: PublicPlace; to: RestorePage }
+  | { kind: "public"; place: PublicPlace; to: RestoreTo }
   | { kind: "delete" };
 
 const nothing: Asking = { kind: "nothing" };
 
 /** What to ask the person after the server asked for more. */
-function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage): Asking {
+function nextQuestion(question: RestoreQuestion, page: PageId, to: RestoreTo): Asking {
   const next = restoreAsk(question, page, to);
   if (next === null) return nothing;
   switch (next.ask) {

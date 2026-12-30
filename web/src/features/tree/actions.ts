@@ -4,6 +4,7 @@ import { behaviourOf } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
 import { wasRefused, withCode } from "@/api/outcome";
+import { sayPlace, type PagePlace } from "@/api/place";
 import { request } from "@/api/request";
 import type {
   AccessChangeConsent,
@@ -13,9 +14,7 @@ import type {
   PageEdit,
   PageId,
   PageNode,
-  PageOrder,
   PageTitle,
-  ParentRef,
   PublicConsent,
   SubpageCopy,
   WorkspaceId,
@@ -37,17 +36,13 @@ export interface TreeAction<Input, Output> {
   mutateAsync: (input: Input) => Promise<Output>;
 }
 
-export interface CreateInput {
-  parent: ParentRef;
-  order: PageOrder;
+export interface CreateInput extends PagePlace {
   /** What the page is called from the start. Without it the page has no title yet. */
   title?: PageTitle | undefined;
 }
 
-export interface MoveInput {
+export interface MoveInput extends PagePlace {
   page: PageId;
-  parent: ParentRef;
-  order: PageOrder;
 }
 
 /**
@@ -237,7 +232,7 @@ export function treeActions(context: ActionContext): TreeActions {
           request("POST /api/workspaces/{workspace_id}/pages/{page_id}/move", {
             path: { ...path, page_id: input.page },
             query: { public: agreed.public },
-            body: { parent: input.parent, order: input.order, access_change: agreed.access_change },
+            body: { ...sayPlace(input), access_change: agreed.access_change },
           }),
         landed: onePage,
       },
@@ -273,7 +268,7 @@ export function treeActions(context: ActionContext): TreeActions {
         send: () =>
           request("POST /api/workspaces/{workspace_id}/pages", {
             path,
-            body: { parent, order, title: node.title, icon: node.icon },
+            body: { ...sayPlace({ parent, order }), title: node.title },
           }),
         landed: onePage,
       },
