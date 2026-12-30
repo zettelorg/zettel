@@ -2,8 +2,8 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, Block, LastGoodBody, MarkdownBody, RecoverBody, WriteMarkdown, WrittenBody,
-    WrittenMarkdown,
+    ApiErrorCode, Block, LastGoodBody, MarkdownBody, MarkdownWrite, RecoverBody, RecoveredBody,
+    WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Stage, refused, until};
 use zettel_test_support::page_client::Gone;
@@ -45,9 +45,7 @@ async fn a_damaged_page_is_recovered_and_goes_on() -> Result<()> {
         refused(read.await)
     };
     assert_eq!(reads().await?, ApiErrorCode::PageDamaged);
-    let more = WriteMarkdown::Append {
-        markdown: "Milk".to_owned(),
-    };
+    let more = WriteMarkdown::from(MarkdownWrite::append("Milk".to_owned()));
     let write = member.call("write_page", &[&page]).body(&more);
     let write = refused(write.get::<WrittenMarkdown>().await)?;
     assert_eq!(write, ApiErrorCode::PageDamaged);
@@ -62,7 +60,7 @@ async fn a_damaged_page_is_recovered_and_goes_on() -> Result<()> {
     let from = Some(left.version);
     let recover = member.call("recover_page", &[&page]);
     let recover = recover.body(&RecoverBody { from });
-    recover.get::<WrittenBody>().await?;
+    recover.get::<RecoveredBody>().await?;
 
     // The tab that was open gets a new document, and a script goes on as well.
     let mut again = PageClient::join(at(&stage, page), &a.member, mia.browser).await?;
@@ -111,7 +109,7 @@ async fn a_page_that_begins_again_empty_keeps_the_last_words_as_a_version() -> R
     ensure!(had.contains("The last words"), "{had}");
     let recover = member.call("recover_page", &[&page]);
     let recover = recover.body(&RecoverBody { from: None });
-    recover.get::<WrittenBody>().await?;
+    recover.get::<RecoveredBody>().await?;
     let read = member.call("read_page", &[&page]).get::<MarkdownBody>();
     assert_eq!(read.await?.markdown, "");
     let versions = "SELECT blocks::text FROM page_revision WHERE page_id = $1::uuid";

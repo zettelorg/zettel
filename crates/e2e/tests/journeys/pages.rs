@@ -2,9 +2,9 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewPlace,
-    NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestrictKeep, RestrictPage, SetGrant,
-    Space, TrashPages, TrashPart, WorkspaceEvent,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, ChangePage, GrantChange, Grantee, MovePage,
+    NewPlace, NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestrictKeep, RestrictPage,
+    SetGrant, Space, TrashPages, TrashPart, WorkspaceEvent,
 };
 use zettel_e2e::{CallError, Member, Stage, refused, typed};
 
@@ -44,10 +44,7 @@ fn removed(pages: &[PageId]) -> WorkspaceEvent {
 
 async fn rename(member: &Member, page: PageId, title: &str) -> Result<(), CallError> {
     let title = typed(title)?;
-    let edit = PageEdit::SetTitle {
-        title,
-        expected: None,
-    };
+    let edit = ChangePage::from(PageEdit::of_title(title, None));
     let call = member.call("change_page", &[&page]).body(&edit);
     call.get::<Page>().await?;
     Ok(())

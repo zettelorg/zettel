@@ -1,32 +1,39 @@
 //! Changing what a page is called, also by other names, and its icon.
 
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Icon, KnownTitles, OtherName, Page, PageEdit, PageId, PageTitle,
+    AccessLevel, ApiErrorCode, ChangedPage, IconOrNone, OtherName, PageEdit, PageId, PageTitle,
+    PageWas, TitleEdit,
 };
 
 use super::LivePage;
 use super::announce::announce_changed;
 use super::read::read_page;
+use crate::codec::decode;
 use crate::editor::edited_by_caller;
+use crate::tenancy::note_old_page;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
+/// All that a change says, in one statement: so it is made as a whole or not at all, and what was there before is what
+/// it replaced. `NULL` in `$3`, `$5` and `$6` leaves a title, an icon and the other names as they are, and an icon of
+/// `''` is none. It answers with what is another one now, as it was.
+///
 /// `updated_at` says when the title or the text was last edited. Search and the date that people see rest
-/// on it, so the title that is there already leaves it alone.
+/// on it, so the title that is there already leaves it alone, and an icon and other names always do. Search is told of
+/// those by its trigger.
 ///
 /// Changes no row if the page has a title that is not in `$4`. To ask for the title it has is no change, and so
 /// always fine.
-const SET_TITLE: &str = "UPDATE pages
-    SET title = $3, updated_at = CASE WHEN title = $3 THEN updated_at ELSE now() END
+const EDIT: &str = "UPDATE pages
+    SET title = coalesce($3, title),
+        icon = CASE WHEN $5::text IS NULL THEN icon ELSE nullif($5, '') END,
+        other_names = coalesce($6, other_names),
+        updated_at = CASE WHEN title = coalesce($3, title) THEN updated_at ELSE now() END
   WHERE workspace_id = $1 AND id = $2
     AND ($4::text[] IS NULL OR title = ANY($4) OR title = $3)
-  RETURNING old.title <> new.title";
-
-const SET_ICON: &str = "UPDATE pages SET icon = $3 WHERE workspace_id = $1 AND id = $2";
-
-/// It is no edit of the page, so the date of the last one stays. Search is told by its trigger.
-const SET_OTHER_NAMES: &str =
-    "UPDATE pages SET other_names = $3 WHERE workspace_id = $1 AND id = $2";
+  RETURNING CASE WHEN old.title <> new.title THEN old.title END,
+            CASE WHEN old.icon IS DISTINCT FROM new.icon THEN coalesce(old.icon, '') END,
+            CASE WHEN old.other_names <> new.other_names THEN old.other_names END";
 
 impl Refusal {
     /// For a new title in the place of one that the caller did not expect. It does not say which: they may
@@ -37,81 +44,60 @@ impl Refusal {
     );
 }
 
-/// Stores the change. The last one wins, but for a title that says which ones it may replace.
+/// Stores the change, and says what it made another one. The last one wins, but for a title that says which ones it may
+/// replace.
 pub(super) async fn store(
     tx: &mut WorkspaceTx,
     page: &LivePage,
     edit: &PageEdit,
-) -> Result<(), DbError> {
+) -> Result<PageWas, DbError> {
     page.belongs_to(tx)?;
-    match edit {
-        PageEdit::SetTitle { title, expected } => {
-            set_title(tx, page, title, expected.as_ref()).await?;
-        }
-        PageEdit::SetIcon { icon } => set_icon(tx, page, Some(icon)).await?,
-        PageEdit::ClearIcon => set_icon(tx, page, None).await?,
-        PageEdit::SetOtherNames { names } => set_other_names(tx, page, names).await?,
-    }
-    let changed = (page.page_id(), page.list().effective());
-    announce_changed(tx, [changed]);
-    Ok(())
-}
-
-async fn set_title(
-    tx: &mut WorkspaceTx,
-    page: &LivePage,
-    title: &PageTitle,
-    expected: Option<&KnownTitles>,
-) -> Result<(), DbError> {
+    let title = edit.title();
+    let expected = title.and_then(|TitleEdit { expected, .. }| expected.as_ref());
     let expected = expected.map(|known| {
         let known = known.as_slice().iter().map(PageTitle::as_str);
         known.collect::<Vec<_>>()
     });
-    let is_edited: Option<bool> = sqlx::query_scalar(SET_TITLE)
+    let names = edit.other_names().map(|names| {
+        let names = names.iter().map(OtherName::as_str);
+        names.collect::<Vec<_>>()
+    });
+    let was: Option<(Option<String>, Option<String>, Option<Vec<String>>)> = sqlx::query_as(EDIT)
         .bind(tx.scope().workspace_id().0)
         .bind(page.page_id().0)
-        .bind(title.as_str())
+        .bind(title.map(|TitleEdit { title, .. }| title.as_str()))
         .bind(expected)
+        .bind(edit.icon().map(IconOrNone::as_str))
+        .bind(names)
         .fetch_optional(tx.conn())
         .await?;
     // The page itself is there: it was read under the lock.
-    if is_edited.ok_or(Refusal::TITLE_CHANGED)? {
+    let (title, icon, other_names) = was.ok_or(Refusal::TITLE_CHANGED)?;
+    let was = page_was(title, icon, other_names)?;
+    if was.title.is_some() {
         edited_by_caller(tx, &[page.page_id()]).await?;
     }
-    Ok(())
+    announce_changed(tx, [(page.page_id(), page.list().effective())]);
+    Ok(was)
 }
 
-async fn set_icon(
-    tx: &mut WorkspaceTx,
-    page: &LivePage,
-    icon: Option<&Icon>,
-) -> Result<(), DbError> {
-    sqlx::query(SET_ICON)
-        .bind(tx.scope().workspace_id().0)
-        .bind(page.page_id().0)
-        .bind(icon.map(Icon::as_str))
-        .execute(tx.conn())
-        .await?;
-    Ok(())
-}
-
-async fn set_other_names(
-    tx: &mut WorkspaceTx,
-    page: &LivePage,
-    names: &[OtherName],
-) -> Result<(), DbError> {
-    let names: Vec<&str> = names.iter().map(OtherName::as_str).collect();
-    sqlx::query(SET_OTHER_NAMES)
-        .bind(tx.scope().workspace_id().0)
-        .bind(page.page_id().0)
-        .bind(names)
-        .execute(tx.conn())
-        .await?;
-    Ok(())
+/// What a page was called, from three columns of which each is `NULL` for what was not changed.
+pub(crate) fn page_was(
+    title: Option<String>,
+    icon: Option<String>,
+    other_names: Option<Vec<String>>,
+) -> Result<PageWas, DbError> {
+    let names = other_names.map(|names| names.into_iter().map(decode).collect());
+    Ok(PageWas {
+        title: title.map(decode).transpose()?,
+        icon: icon.map(decode).transpose()?,
+        other_names: names.transpose()?,
+    })
 }
 
 impl Db {
-    /// Changes the title, the icon or the other names of a page.
+    /// Changes the title, the icon or the other names of a page, or several of them: all that the change says, or
+    /// nothing.
     ///
     /// # Errors
     ///
@@ -122,7 +108,7 @@ impl Db {
         scope: &Scope,
         page: PageId,
         edit: &PageEdit,
-    ) -> Result<Page, DbError> {
+    ) -> Result<ChangedPage, DbError> {
         retry(|| self.edit_page_once(scope, page, edit)).await
     }
 
@@ -131,13 +117,14 @@ impl Db {
         scope: &Scope,
         page: PageId,
         edit: &PageEdit,
-    ) -> Result<Page, DbError> {
+    ) -> Result<ChangedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
-        store(&mut tx, &live, edit).await?;
+        let was = store(&mut tx, &live, edit).await?;
+        note_old_page(&mut tx, &was).await?;
         let edited = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        Ok(edited)
+        Ok(ChangedPage::new(edited, was))
     }
 }
 
@@ -145,6 +132,7 @@ impl Db {
 mod tests {
     use anyhow::{Context as _, Result};
     use tokio::task::JoinSet;
+    use zettel_api::KnownTitles;
     use zettel_test_support::fixtures::PageWorld;
 
     use super::*;
@@ -159,10 +147,8 @@ mod tests {
         let member = scope(&db, &world.a.member, world.a.id).await?;
         let title = |text: &str| PageTitle::try_from(text.to_owned());
         let change = |new: &str, known: &str| {
-            anyhow::Ok(PageEdit::SetTitle {
-                title: title(new)?,
-                expected: Some(KnownTitles::try_from(vec![title(known)?])?),
-            })
+            let known = KnownTitles::try_from(vec![title(known)?])?;
+            anyhow::Ok(PageEdit::of_title(title(new)?, Some(known)))
         };
         // Another server, so that only the row in Postgres makes it wait.
         let elsewhere = Db::from_pool(test_db.pool().clone());

@@ -16,7 +16,7 @@ use zettel_api::{
 use zettel_db::body::VersionText;
 use zettel_doc::blocks::{KnownThreads, bring_back, held};
 
-use super::memory::Claim;
+use super::memory::{Claim, Size};
 use super::stored::Content;
 use super::versions::{VersionPath, takes};
 use super::writing::{Change, Expected, Replaced, Wanted, Writing};
@@ -91,7 +91,7 @@ impl Change for Restoring<'_> {
 
     const KEPT: VersionCause = VersionCause::BeforeRestore;
 
-    fn takes(&self) -> usize {
+    fn takes(&self, _: Size) -> usize {
         takes(&self.text)
     }
 

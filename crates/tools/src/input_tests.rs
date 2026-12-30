@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use zettel_api::TokenScope;
-use zettel_ops::Catalog;
 
 use super::*;
 use crate::Caller;
@@ -194,22 +193,6 @@ async fn an_argument_of_before_says_what_it_is_now() {
     );
 }
 
-/// As `write_page` will be.
-fn catalog_with_texts() -> Catalog {
-    let word = |word: &str| json!({ "type": "string", "enum": [word] });
-    let version = json!({ "type": ["string", "null"] });
-    let text = json!({ "type": "string" });
-    let types = json!({ "WriteMarkdown": { "oneOf": [
-        object(&json!({ "mode": word("append"), "markdown": text })),
-        object(&json!({ "mode": word("replace"), "markdown": text, "expected": version })),
-    ] } });
-    let route = change("change_text", &[], "WriteMarkdown");
-    catalog(
-        &json!({ "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": { "put": route } }),
-        &types,
-    )
-}
-
 /// The route still takes it from a program of before, and a model is not to learn it.
 #[test]
 fn a_deprecated_field_is_no_argument() {
@@ -224,35 +207,6 @@ fn a_deprecated_field_is_no_argument() {
     let schema = tools.find("change_thing").unwrap().schema();
     let names: Vec<_> = schema["properties"].as_object().unwrap().keys().collect();
     assert_eq!(names, ["page_id", "title"]);
-}
-
-/// Whoever replaces what they have not read undoes somebody else's work without knowing.
-#[test]
-fn a_text_is_replaced_only_by_whoever_has_read_it() {
-    let tools = Tools::read(&catalog_with_texts()).unwrap();
-    let call = |body: Value| {
-        let arguments = json!({ "page_id": ONE, "body": body });
-        let Value::Object(arguments) = arguments else {
-            panic!("an object");
-        };
-        let call = tools
-            .find("change_text")
-            .unwrap()
-            .call(arguments, Uuid::nil());
-        call.map(drop)
-            .map_err(|failure| failure.field().map(str::to_owned))
-    };
-    let expected = Err(Some("expected".to_owned()));
-    assert_eq!(
-        call(json!({ "mode": "replace", "markdown": "x" })),
-        expected
-    );
-    assert_eq!(
-        call(json!({ "mode": "replace", "markdown": "x", "expected": null })),
-        expected
-    );
-    assert!(call(json!({ "mode": "replace", "markdown": "x", "expected": "7" })).is_ok());
-    assert!(call(json!({ "mode": "append", "markdown": "x" })).is_ok());
 }
 
 #[test]

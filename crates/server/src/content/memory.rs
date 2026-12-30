@@ -67,7 +67,7 @@ pub(super) fn whose(scope: &Scope) -> Whose {
 }
 
 /// How large a page is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Size {
     /// What its document takes, mostly because of the things in it.
     pub(super) weight: usize,

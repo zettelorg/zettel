@@ -9,14 +9,16 @@ use sqlx::types::time::{Date, OffsetDateTime};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, ParentRef, SpaceId, TokenActivity,
-    TokenActivityId, TokenActivityPage, TokenReads, UserId, WorkspaceId,
+    ActivityOutcome, ApiErrorCode, ApiTokenId, IconOrNone, OtherName, PageId, PageTitle, PageWas,
+    ParentRef, SpaceId, TokenActivity, TokenActivityId, TokenActivityPage, TokenReads, UserId,
+    WorkspaceId,
 };
 
 use super::read_all;
 use crate::access::{as_reader, readable_cte};
 use crate::audit::{PAGE_ROWS, without_the_extra_row};
 use crate::codec::decode;
+use crate::tree::page_was;
 use crate::write::{WorkspaceTx, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -90,6 +92,9 @@ struct ActivityRow {
     subject_id: Option<Uuid>,
     old_space: Option<Uuid>,
     old_parent: Option<Uuid>,
+    old_title: Option<String>,
+    old_icon: Option<String>,
+    old_names: Option<Vec<String>>,
     outcome: Option<String>,
     attempts: i32,
 }
@@ -113,6 +118,7 @@ impl TryFrom<ActivityRow> for TokenActivity {
             operation: row.operation,
             subject: row.subject_id.map(|id| id.to_string()),
             moved_from: below.or(on_top),
+            was: page_was(row.old_title, row.old_icon, row.old_names)?.if_any(),
             attempts: count(row.attempts)?,
             outcome: match row.outcome.as_deref() {
                 None => ActivityOutcome::Unknown,
@@ -311,7 +317,8 @@ impl Db {
         scope: &Scope,
         before: Option<TokenActivityId>,
     ) -> Result<TokenActivityPage, DbError> {
-        // The page may have been below one that its owner could not see even then.
+        // The page may have been below one that its owner could not see even then. And what a page was called is for
+        // whoever can open it, also after the token had it.
         let rows = as_reader::<ActivityRow>(
             concat!(
                 readable_cte!(),
@@ -323,8 +330,15 @@ impl Db {
                             AND l.id IN (SELECT id FROM readable)) AS old_space,
                         (SELECT p.id FROM pages p
                           WHERE p.workspace_id = $1 AND p.id = a.was_parent_id
-                            AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent
+                            AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent,
+                        CASE WHEN changed.is_shown THEN a.was_title END AS old_title,
+                        CASE WHEN changed.is_shown THEN a.was_icon END AS old_icon,
+                        CASE WHEN changed.is_shown THEN a.was_other_names END AS old_names
                    FROM token_activity a
+                   LEFT JOIN LATERAL (
+                     SELECT p.access_list_id IN (SELECT id FROM readable) AS is_shown FROM pages p
+                      WHERE p.workspace_id = $1 AND p.id = a.subject_id
+                   ) changed ON TRUE
                   WHERE a.workspace_id = $1 AND a.user_id = $2 AND a.id < $5
                   ORDER BY a.id DESC LIMIT $6"
             ),
@@ -447,6 +461,31 @@ pub(crate) async fn note_old_place(
     .bind(line.id.0)
     .bind(space.0)
     .bind(parent.map(|page| page.0))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The same for what a page was called and its icon, in the transaction that changes them: what the change made another
+/// one, if it did.
+pub(crate) async fn note_old_page(tx: &mut WorkspaceTx, was: &PageWas) -> Result<(), DbError> {
+    let line = tx.scope().activity();
+    let Some(line) = line.filter(|_| *was != PageWas::default()) else {
+        return Ok(());
+    };
+    let names = was.other_names.as_ref().map(|names| {
+        let names = names.iter().map(OtherName::as_str);
+        names.collect::<Vec<_>>()
+    });
+    sqlx::query(
+        "UPDATE token_activity SET was_title = $3, was_icon = $4, was_other_names = $5
+          WHERE workspace_id = $1 AND id = $2",
+    )
+    .bind(line.workspace.0)
+    .bind(line.id.0)
+    .bind(was.title.as_ref().map(PageTitle::as_str))
+    .bind(was.icon.as_ref().map(IconOrNone::as_str))
+    .bind(names)
     .execute(tx.conn())
     .await?;
     Ok(())

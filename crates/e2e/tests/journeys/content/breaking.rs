@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, CHANGE_KEY, ChangeKey, MarkdownBody, PageId, TextExchange, WriteMarkdown,
-    WrittenMarkdown,
+    ApiErrorCode, CHANGE_KEY, ChangeKey, MarkdownBody, MarkdownWrite, PageId, TextExchange,
+    WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Member, Stage, rounds};
 
@@ -63,7 +63,7 @@ async fn add_line(member: &Member, page: PageId, line: &str, key: ChangeKey) -> 
     let markdown = line.to_owned();
     let write = member.call("write_page", &[&page]);
     let write = write.header(CHANGE_KEY, key.0.to_string());
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     goes_on(write.get::<WrittenMarkdown>().await)
 }
 
@@ -108,11 +108,12 @@ async fn count(member: &Member, page: PageId, book: &mut Book) -> Result<()> {
         let piece = TextExchange {
             old: format!("count {};", book.counted),
             new: format!("count {};", book.counted + 1),
+            all: false,
         };
-        let exchange = WriteMarkdown::Exchange {
+        let exchange = WriteMarkdown::from(MarkdownWrite::Exchange {
             pieces: vec![piece],
-            expected: read.version,
-        };
+            expected: Some(read.version),
+        });
         let write = member.call("write_page", &[&page]).body(&exchange);
         match goes_on(write.get::<WrittenMarkdown>().await)? {
             Outcome::Done => book.counted += 1,
@@ -161,9 +162,7 @@ async fn what_a_program_was_told_is_written_is_there_after_a_crash() -> Result<(
         gate::install_everywhere(&stage).await?;
         let (a, page) = (stage.world.a.clone(), stage.pages.root);
         let mut book = Book::default();
-        let start = WriteMarkdown::Append {
-            markdown: "count 0;".to_owned(),
-        };
+        let start = WriteMarkdown::from(MarkdownWrite::append("count 0;".to_owned()));
         let owner = stage.member(&a.owner)?;
         let start = owner.call("write_page", &[&page]).body(&start);
         let began = Instant::now();

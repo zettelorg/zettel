@@ -5,8 +5,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, DuplicatedPage, Page, PageId, PageNode, PageState, PageTree, Placement,
-    RestorePlace, TokenScope, TrashPart, TreeItem, TreePage,
+    ApiErrorCode, ChangedPage, DuplicatedPage, MovedPage, Page, PageId, PageNode, PageState,
+    PageTree, Placement, RestorePlace, TokenScope, TrashPart, TreeItem, TreePage,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -74,14 +74,19 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let seen = stage.get(owner, &at).await?;
     assert_eq!(seen.json::<Page>()?, made);
 
-    let edit = json!({ "edit": "set_title", "title": "Whales" });
+    let edit = json!({ "title": "Whales" });
     let edited = stage.send(owner, Method::PATCH, &at, edit);
-    let edited: Page = edited.await?.json()?;
+    let edited: ChangedPage = edited.await?.json()?;
     assert_eq!(edited.node.title.as_str(), "Whales");
+    let was = edited.was.context("it had another title")?;
+    assert_eq!(json!(was), json!({ "title": "Fish" }));
 
     let to = json!({ "space_id": pages.team.id, "access_change": "ask" });
     let moved = stage.post(owner, &path(page, "/move"), to).await?;
-    assert_eq!(moved.json::<Page>()?.node.placement, Placement::Root);
+    let moved: MovedPage = moved.json()?;
+    assert_eq!(moved.node.placement, Placement::Root);
+    let was = json!({ "parent_page_id": pages.root, "position": "first" });
+    assert_eq!(json!(moved.was), was);
 
     let copied = json!({ "subpages": "all" });
     let copied = stage.post(owner, &path(page, "/duplicate"), copied).await?;
@@ -102,7 +107,9 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
 
     let back = path(page, "/restore");
     let restored = stage.post(owner, &back, json!({})).await?;
-    assert_eq!(restored.json::<Page>()?.state, PageState::Live);
+    let restored: MovedPage = restored.json()?;
+    // It is where it was, so there is nothing to say about before.
+    assert_eq!((restored.state, restored.was), (PageState::Live, None));
     let live = stage.send(owner, Method::DELETE, &at, Value::Null);
     assert_eq!(live.await?.refused_as()?, (409, ApiErrorCode::Conflict));
     stage.post(owner, &to_trash, Value::Null).await?;
@@ -299,7 +306,10 @@ async fn a_page_goes_beside_another_one() -> Result<()> {
     assert_eq!(made.placement, Placement::Child { parent_id });
     let up = json!({ "after_page_id": pages.root });
     let moved = stage.post(owner, &path(made.id, "/move"), up).await?;
-    assert_eq!(moved.json::<Page>()?.node.placement, Placement::Root);
+    let moved: MovedPage = moved.json()?;
+    assert_eq!(moved.node.placement, Placement::Root);
+    let was = json!({ "parent_page_id": pages.root, "position": "first" });
+    assert_eq!(json!(moved.was), was);
     stage.db.close().await
 }
 
@@ -352,19 +362,18 @@ async fn a_bad_part_of_a_change_to_a_page_is_named() -> Result<()> {
     let stage = Stage::new().await?;
     let one = path(stage.pages.child, "");
     for (field, edit) in [
+        ("title", json!({ "title": "x".repeat(501) })),
+        ("icon", json!({ "icon": "x" })),
         (
-            "title",
-            json!({ "edit": "set_title", "title": "x".repeat(501) }),
+            "expected_titles",
+            json!({ "title": "x", "expected_titles": vec!["x"; 21] }),
         ),
-        ("icon", json!({ "edit": "set_icon", "icon": "x" })),
-        (
-            "expected",
-            json!({ "edit": "set_title", "title": "x", "expected": vec!["x"; 21] }),
-        ),
-        (
-            "expected",
-            json!({ "edit": "set_title", "title": "x", "expected": null }),
-        ),
+        ("expected_titles", json!({ "expected_titles": ["x"] })),
+        ("title", json!({})),
+        ("title", json!({ "title": null, "icon": null })),
+        ("other_names", json!({ "other_names": vec!["x"; 11] })),
+        // In the words of before, of which only a new title is still taken.
+        ("edit", json!({ "edit": "clear_icon" })),
     ] {
         let refused = stage.send(&stage.world.a.owner, Method::PATCH, &one, edit);
         let refused = refused.await?;
@@ -374,13 +383,65 @@ async fn a_bad_part_of_a_change_to_a_page_is_named() -> Result<()> {
     stage.db.close().await
 }
 
+/// All of a change is made, or nothing is. What it made another one is in the answer, and sent back it undoes it.
+#[tokio::test]
+async fn a_page_gets_a_title_an_icon_and_other_names_at_once() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (member, one) = (&stage.world.a.member, path(stage.pages.child, ""));
+    let change = async |body: Value| stage.send(member, Method::PATCH, &one, body).await;
+    let all = json!({ "title": "Money", "icon": "\u{1f4b0}", "other_names": ["Costs"], "expected_titles": ["Budget"] });
+    let changed: ChangedPage = change(all.clone()).await?.json()?;
+    let shown = |page: &ChangedPage| {
+        let node = &page.node;
+        json!({ "title": node.title, "icon": node.icon, "other_names": node.other_names })
+    };
+    let now = json!({ "title": "Money", "icon": "\u{1f4b0}", "other_names": ["Costs"] });
+    assert_eq!(shown(&changed), now);
+    let was = json!(changed.was);
+    assert_eq!(
+        was,
+        json!({ "title": "Budget", "icon": "", "other_names": [] })
+    );
+
+    // The title is not the one that is expected, so the icon stays as well.
+    let late = json!({ "title": "Cash", "icon": "", "expected_titles": ["Budget"] });
+    let late = change(late).await?;
+    assert_eq!(late.refused_as()?, (409, ApiErrorCode::TitleChanged));
+    // The same once more changes nothing, and there is nothing to undo.
+    let again: ChangedPage = change(all).await?.json()?;
+    assert_eq!((shown(&again), again.was), (now, None));
+
+    let undone: ChangedPage = change(was.clone()).await?.json()?;
+    let before = json!({ "title": "Budget", "icon": null, "other_names": [] });
+    assert_eq!(shown(&undone), before);
+    stage.db.close().await
+}
+
+/// A tab that was open when the server was updated sends this when its writer goes on typing: no title is lost.
+#[tokio::test]
+async fn a_new_title_is_taken_in_the_words_of_before() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (member, one) = (&stage.world.a.member, path(stage.pages.child, ""));
+    let set = async |title: &str, expected: Value| {
+        let old = json!({ "edit": "set_title", "title": title, "expected": expected });
+        stage.send(member, Method::PATCH, &one, old).await
+    };
+    let changed = set("Fish", json!(["Budget"])).await?;
+    assert_eq!(changed.json::<Page>()?.node.title.as_str(), "Fish");
+    let late = set("Fi", json!(["Budget"])).await?;
+    assert_eq!(late.refused_as()?, (409, ApiErrorCode::TitleChanged));
+    let last = set("Carp", Value::Null).await?;
+    assert_eq!(last.json::<Page>()?.node.title.as_str(), "Carp");
+    stage.db.close().await
+}
+
 /// What a browser sends when somebody types on and closes the tab: both are on their way, in any order.
 #[tokio::test]
 async fn an_older_title_that_comes_late_is_refused() -> Result<()> {
     let stage = Stage::new().await?;
     let (member, one) = (&stage.world.a.member, path(stage.pages.child, ""));
     let set = |title: &str, expected: &[&str]| {
-        let body = json!({ "edit": "set_title", "title": title, "expected": expected });
+        let body = json!({ "title": title, "expected_titles": expected });
         stage.send(member, Method::PATCH, &one, body)
     };
     let newer = set("Fish", &["Budget", "Fi"]).await?;

@@ -99,7 +99,7 @@ async fn a_page_takes_ten_other_names() -> Result<()> {
     let a = &people.a;
     let page = PageWorld::create(&db, a).await?.child;
     let at = uri(a, &format!("/pages/{}", page.0));
-    let edit = |names: Vec<String>| json!({ "edit": "set_other_names", "names": names });
+    let edit = |names: Vec<String>| json!({ "other_names": names });
     let several = |count: usize| (0..count).map(|n| format!("Name {n}")).collect();
     let many = send(&app, &a.member, Method::PATCH, &at, edit(several(11))).await?;
     assert_eq!(many.refused_as()?, (400, ApiErrorCode::BadRequest));

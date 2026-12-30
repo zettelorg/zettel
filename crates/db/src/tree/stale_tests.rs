@@ -63,10 +63,7 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
     let here = tx.container(pages.team.top(), full).await?;
     let position = position_in(&mut tx, &here, last, Some(&ordered)).await;
     assert!(is_a_bug(position));
-    let edit = PageEdit::SetTitle {
-        title: title.clone(),
-        expected: None,
-    };
+    let edit = PageEdit::of_title(title.clone(), None);
     assert!(is_a_bug(edit::store(&mut tx, &edited, &edit).await));
     drop(tx);
     test_db.close().await

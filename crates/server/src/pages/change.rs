@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    CreatedPage, DuplicatePage, DuplicatedPage, MovePage, MovedPage, NewPage, Page, PageDraft,
-    PageEdit, PageId, PageMove, PublicConsent, WorkspaceId,
+    ChangePage, ChangedPage, CreatedPage, DuplicatePage, DuplicatedPage, MovePage, MovedPage,
+    NewPage, PageDraft, PageEdit, PageId, PageMove, PublicConsent, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -20,7 +20,8 @@ use crate::{ApiError, AppState, content};
 /// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
 /// That takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be
 /// in the other one. The page and its text are stored together, or neither is, and
-/// `lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash, or the page to
+/// `lost` names what of the text a page cannot hold. Leave the title out of the `markdown`: the page shows it above its
+/// text, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to
 /// go before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over
 /// 1 MiB, or the text is too much for one page.
 #[utoipa::path(
@@ -55,9 +56,11 @@ pub(crate) async fn create_page(
     Ok((StatusCode::CREATED, Json(page)))
 }
 
-/// Changes the title, the icon or the other names of a page.
+/// Changes the title, the icon or the other names of a page, or several of them.
 ///
-/// `title_changed`: the page has a title that is not among the `expected` ones.
+/// What is left out stays. An `icon` of `""` and `other_names` of `[]` take away what is there. All of it is changed, or
+/// nothing is. `was` in the answer has what is another one now, as it was before: send it back to undo the change.
+/// `title_changed`: the page has a title that is not among the `expected_titles`.
 /// `page_trashed`: the page is in the trash.
 #[utoipa::path(
     patch,
@@ -75,9 +78,9 @@ pub(crate) async fn create_page(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
     ),
-    request_body = PageEdit,
+    request_body = ChangePage,
     responses(
-        (status = 200, description = "The changed page", body = Page),
+        (status = 200, description = "The changed page", body = ChangedPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -86,8 +89,9 @@ pub(crate) async fn change_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Body(edit): Body<PageEdit>,
-) -> Result<Json<Page>, AppError> {
+    Body(said): Body<ChangePage>,
+) -> Result<Json<ChangedPage>, AppError> {
+    let edit = PageEdit::try_from(said)?;
     Ok(Json(state.db().edit_page(&scope, page_id, &edit).await?))
 }
 
@@ -100,7 +104,7 @@ pub(crate) async fn change_page(
 /// nothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes
 /// `full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.
 /// `page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or
-/// get other readers, than one move takes along.
+/// get other readers, than one move takes along. `was` in the answer is where the page was: send it back to undo the move.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/move",

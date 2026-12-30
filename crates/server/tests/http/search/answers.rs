@@ -72,7 +72,7 @@ async fn whatever_a_page_was_found_by_is_marked() -> Result<()> {
     let top = library.pages.team.top();
     let lines = ["Whoever is abroad on 2026-12-24 tells the secretary."];
     let page = library.page(top, "Annual leave rules", &lines).await?;
-    let names = json!({ "edit": "set_other_names", "names": ["Vacation", "Días libres"] });
+    let names = json!({ "other_names": ["Vacation", "Días libres"] });
     let at = format!("/pages/{}", page.0);
     let owner = &library.world.a.owner;
     library.act(owner, Method::PATCH, &at, names).await?;

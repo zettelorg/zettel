@@ -3,8 +3,9 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, Block, BlockContent, Inline, LastGoodBody, MarkdownBody, PageId, PageList,
-    RecoverBody, RenameVersion, VersionCause, VersionList, WriteBody, WrittenBody,
+    ApiErrorCode, Block, BlockContent, BodyWrite, Inline, LastGoodBody, MarkdownBody, PageId,
+    PageList, RecoverBody, RecoveredBody, RenameVersion, VersionCause, VersionList, WriteBody,
+    WrittenBody,
 };
 use zettel_e2e::{CallError, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::{Actor, paragraph};
@@ -68,10 +69,10 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
     type_lines(stage, pages.root, &a.member, 1, &shipped::FIRST_PLAN).await?;
     type_lines(stage, pages.child, &a.member, 2, &shipped::BUDGET).await?;
     let owner = stage.member(&a.owner)?;
-    let all = WriteBody::Replace {
+    let all = WriteBody::from(BodyWrite::Replace {
         blocks: plan(stage),
         expected: None,
-    };
+    });
     let write = owner.call("write_page_blocks", &[&pages.root]).body(&all);
     write.get::<WrittenBody>().await?;
     let kept = owner.call("list_versions", &[&pages.root]);
@@ -133,7 +134,7 @@ pub(crate) async fn recover(stage: &Stage) -> Result<()> {
     let from = Some(left.version);
     let recover = member.call("recover_page", &[&page]);
     let recover = recover.body(&RecoverBody { from });
-    recover.get::<WrittenBody>().await?;
+    recover.get::<RecoveredBody>().await?;
     Ok(())
 }
 

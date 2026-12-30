@@ -4,8 +4,8 @@
 //! somebody typed: so it is saved in order with what others write, they see it when it is stored, and what
 //! they type meanwhile stays. A change is planned for one version of the page, and the room refuses it if
 //! the page has another one by then, also one that is not saved yet. A version is one of a single page: see
-//! [`PageVersion`]. So whoever names the version that they have read replaces nothing else. Whoever names none
-//! replaces what is there, and that is kept.
+//! [`PageVersion`]. So whoever names the version that they have read changes nothing else. Whoever names none
+//! changes what is there, and what they replace is kept.
 //!
 //! The steps of a change, each of which can refuse it, and none that a later one could regret:
 //!
@@ -20,15 +20,19 @@
 use std::sync::Arc;
 
 use tokio::sync::oneshot;
-use zettel_api::{Block, BodyPoint, PageId, PageVersion, VersionCause, VersionId};
+use zettel_api::{
+    Block, BlockContent, BodyPoint, HeadingWords, PageId, PageVersion, VersionCause, VersionId,
+};
 use zettel_collab::{EditRefused, Plan, Planned, Receipt, check_blocks};
 use zettel_db::body::{Kept, NewRevision, PageContent};
 use zettel_db::{DbError, PageAccess, Scope};
 use zettel_doc::blocks::{KnownThreads, check_new_among, held, weigh};
+use zettel_doc::markdown::Names;
 
 use super::memory::{
     Claim, Size, Work, check_page, claim, most_of_page, replacing, turn_of, whose,
 };
+use super::names::NameBook;
 use super::refused::{BODY_CHANGED, Reached, cannot_write, refused, unwritable};
 use super::stored::{self, Content};
 use crate::app_error::AppError;
@@ -38,12 +42,19 @@ use crate::{AppState, Lane};
 /// How often a change of whatever is there is made again because somebody was typing.
 const TRIES: usize = 8;
 
-/// Which version of a page may be replaced.
+/// Which version of a page may be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Expected {
     Version(BodyPoint),
     /// The one that is there, whatever it is.
     Any,
+}
+
+impl Expected {
+    /// The version that somebody has read, if they say one.
+    pub(super) fn of(read: Option<BodyPoint>) -> Self {
+        read.map_or(Self::Any, Self::Version)
+    }
 }
 
 /// What a page is to have.
@@ -62,8 +73,8 @@ pub(super) trait Change: Sync {
     /// Why the version before it is kept.
     const KEPT: VersionCause = VersionCause::BeforeReplace;
 
-    /// The memory that this and what is made of it take, beside the page as it is.
-    fn takes(&self) -> usize;
+    /// The memory that this and what is made of it take, beside the page as it is, which has this size.
+    fn takes(&self, page: Size) -> usize;
 
     /// Makes it of what is on the page, and with the marks of no other threads than `known`, which the page has at
     /// this try. It is asked again if the page has changed, and any version will do. `claim` goes along with work on
@@ -148,20 +159,49 @@ impl<'a> Writing<'a> {
         PageVersion::of(self.id(), at)
     }
 
-    /// Adds blocks at the end. The answer is the version with them, which may have more in it that nobody has
-    /// told the author.
-    pub(super) async fn append(&self, blocks: Vec<Block>) -> Result<BodyPoint, AppError> {
+    /// Adds blocks at the end of the page, or of what stands `under` a heading. The answer is the version with them,
+    /// which may have more in it that nobody has told the author.
+    pub(super) async fn add(
+        &self,
+        blocks: Vec<Block>,
+        under: Option<HeadingWords>,
+        expected: Expected,
+    ) -> Result<BodyPoint, AppError> {
+        let under = match under {
+            Some(heading) => Some((heading, self.names_in_headings().await?)),
+            None => None,
+        };
         // What is there already, the room adds to it.
         check_page(most_of_page(self.state), &blocks, 0)?;
         let takes = Work::Blocks.takes(Size::of_blocks(&blocks));
         let _claim = claim(self.state, whose(self.scope()), takes).await?;
         self.may_still_write().await?;
         let bytes = held(&blocks);
-        let edited = self.edit(|tell| Plan::append(blocks, tell));
-        // This plan fits every version.
+        let edited = self.edit(|tell| {
+            let plan = match under {
+                Some((heading, names)) => Plan::append_under(heading.into(), names, blocks, tell),
+                None => Plan::append(blocks, tell),
+            };
+            match expected {
+                Expected::Version(read) => plan.only_on(read),
+                // These plans fit every version.
+                Expected::Any => plan,
+            }
+        });
         self.spending(bytes, edited)
             .await?
             .ok_or(BODY_CHANGED.into())
+    }
+
+    /// What the pages and people are called that the headings of the page name, for the author: a heading is found by
+    /// what they read there. It is a read of its own, before the memory for the change is claimed.
+    async fn names_in_headings(&self) -> Result<Names, AppError> {
+        let read = stored::read_to_change(self.state, &self.page, |_| 0);
+        let (Content { mut blocks, .. }, _claim) = read.await?;
+        blocks.retain(|block| matches!(block.content, BlockContent::Heading { .. }));
+        let mut book = NameBook::new(self.state.db(), self.scope());
+        book.learn(&blocks).await?;
+        Ok(book.names().clone())
     }
 
     /// Makes something else of the page.
@@ -171,7 +211,8 @@ impl<'a> Writing<'a> {
         change: &C,
     ) -> Result<Replaced<C::Note>, AppError> {
         for _ in 0..TRIES {
-            let read = stored::read_to_change(self.state, &self.page, change.takes());
+            let takes = |size| change.takes(size);
+            let read = stored::read_to_change(self.state, &self.page, takes);
             let (current, claim) = read.await?;
             let current = Arc::new(current);
             if expected != Expected::Any && expected != Expected::Version(current.at) {

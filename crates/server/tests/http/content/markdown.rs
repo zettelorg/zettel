@@ -209,7 +209,7 @@ async fn a_title_that_has_changed_does_not_become_somebodys_words() -> Result<()
     let link = format!("Ask in [Budget](zettel:page/{})", named.0);
     stage.write(page, append(&link)).await?.json::<Value>()?;
     let read = stage.markdown(page).await?;
-    let rename = json!({ "edit": "set_title", "title": "Money", "expected": ["Budget"] });
+    let rename = json!({ "title": "Money", "expected_titles": ["Budget"] });
     let renamed = stage.ask(stage.member(), Method::PATCH, (named, ""), rename);
     renamed.await?.json::<Value>()?;
 

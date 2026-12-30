@@ -5,7 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, TextExchange, Timestamp};
+use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, Timestamp};
 
 /// Reads a value that may be left out, for a type that has a default. Many programs send whatever they leave out as
 /// `null`, so that says the same as nothing. An `Option` reads it so by itself.
@@ -67,30 +67,6 @@ pub struct PageBody {
     pub blocks: Vec<Block>,
 }
 
-/// What to do with the content of a page. A block that has the id of one on the page takes its place; one
-/// without an id is new, unless it equals a block that is there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-pub enum WriteBody {
-    /// Adds them at the end.
-    Append { blocks: Vec<Block> },
-    /// Makes them all there is. `expected` is the version that was read, and nothing is written if the
-    /// page has another one by now. `null` replaces whatever is there, and has to be said.
-    Replace {
-        blocks: Vec<Block>,
-        #[serde(deserialize_with = "decided")]
-        #[schema(required = true)]
-        expected: Option<PageVersion>,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct WrittenBody {
-    /// The version with the change. After `append` it does not do as `expected`: somebody else may have
-    /// written something that the caller has not read. Read the page to replace it.
-    pub version: PageVersion,
-}
-
 crate::newtypes::wire_bytes! {
     /// Which Markdown of a page somebody has read: the version of the page, and which titles of pages
     /// and names of people stood in it. Those belong to the text too: written back after such a title has
@@ -113,7 +89,7 @@ impl MarkdownVersion {
         Self(bytes)
     }
 
-    /// For somebody who does not know all that is on the page. Pieces of it can be exchanged, since whoever
+    /// For somebody who does not know all that is on the page, or has not said which version they know. Pieces of it can be exchanged, since whoever
     /// names a piece has read it, but no names are those of this version, so it is never replaced as a whole.
     #[must_use]
     pub fn unread(body: PageVersion) -> Self {
@@ -144,43 +120,6 @@ pub struct MarkdownBody {
     pub loses: Vec<MarkdownLoss>,
 }
 
-/// What to do with the content of a page, in Markdown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "mode", rename_all = "snake_case")]
-pub enum WriteMarkdown {
-    /// Adds it at the end.
-    Append {
-        #[schema(max_length = 8_388_608)]
-        markdown: String,
-    },
-    /// Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.
-    /// `expected` is the version that was read, and nothing is written if the page or a name in it has
-    /// changed since. `null` replaces whatever is there, and has to be said.
-    Replace {
-        #[schema(max_length = 8_388_608)]
-        markdown: String,
-        #[serde(deserialize_with = "decided")]
-        #[schema(required = true)]
-        expected: Option<MarkdownVersion>,
-    },
-    /// Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once
-    /// in the Markdown that was read, and no two may overlap.
-    Exchange {
-        pieces: Vec<TextExchange>,
-        expected: MarkdownVersion,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct WrittenMarkdown {
-    /// The version with the change. After `append`, and when a name in the text has changed since it was read,
-    /// it only does for the next `exchange`. Before a `replace` the page has to be read: it has something
-    /// in it that the caller may not know.
-    pub version: MarkdownVersion,
-    /// What the Markdown said and a page cannot hold, and what changed blocks had to give up.
-    pub lost: Vec<MarkdownLoss>,
-}
-
 /// The newest content of a damaged page that can still be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct LastGoodBody {
@@ -198,6 +137,13 @@ pub struct RecoverBody {
     pub from: Option<PageVersion>,
 }
 
+/// A damaged page that has begun again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct RecoveredBody {
+    /// The version that it began again with.
+    pub version: PageVersion,
+}
+
 /// One part of a list of pages, by id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PageList {
@@ -208,13 +154,10 @@ pub struct PageList {
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PageBody::export_all(config)?;
-    WriteBody::export_all(config)?;
-    WrittenBody::export_all(config)?;
     MarkdownBody::export_all(config)?;
-    WriteMarkdown::export_all(config)?;
-    WrittenMarkdown::export_all(config)?;
     LastGoodBody::export_all(config)?;
     RecoverBody::export_all(config)?;
+    RecoveredBody::export_all(config)?;
     PageList::export_all(config)
 }
 
@@ -263,60 +206,16 @@ mod tests {
         }
     }
 
+    /// Whoever leaves it out may not know that they give up what is on the page.
     #[test]
-    fn what_to_do_is_named_beside_its_data() {
-        let piece = TextExchange {
-            old: "a".to_owned(),
-            new: "b".to_owned(),
-        };
-        let exchange = WriteMarkdown::Exchange {
-            pieces: vec![piece],
-            expected: version(),
-        };
-        let expected = json!({
-            "mode": "exchange",
-            "pieces": [{ "old": "a", "new": "b" }],
-            "expected": String::from(version()),
-        });
-        assert_eq!(serde_json::to_value(&exchange).unwrap(), expected);
-        assert_eq!(
-            serde_json::from_value::<WriteMarkdown>(expected).unwrap(),
-            exchange
-        );
-    }
-
-    #[test]
-    fn the_pieces_of_a_text_need_the_version_they_are_from() {
-        let pieces = json!({ "mode": "exchange", "pieces": [], "expected": null });
-        assert!(serde_json::from_value::<WriteMarkdown>(pieces).is_err());
-    }
-
-    /// Whoever leaves it out may not know that they replace what somebody else has written.
-    #[test]
-    fn whatever_is_there_is_replaced_only_for_somebody_who_says_so() {
-        fn is_asked_for<T: serde::de::DeserializeOwned + ToSchema>(
-            field: &str,
-            whole: &serde_json::Value,
-        ) {
-            assert!(
-                serde_json::from_value::<T>(whole.clone()).is_ok(),
-                "{whole}"
-            );
-            let mut without = whole.clone();
-            without.as_object_mut().unwrap().remove(field);
-            let refused = serde_json::from_value::<T>(without).err().unwrap();
-            assert!(refused.to_string().contains(field), "{refused}");
-            // An AI client knows only the document.
-            let schema = serde_json::to_string(&T::schema()).unwrap();
-            let required = schema.split("\"required\":[").skip(1);
-            let mut required = required.filter_map(|rest| rest.split(']').next());
-            let name = format!("\"{field}\"");
-            assert!(required.any(|names| names.contains(&name)), "{schema}");
-        }
-        let blocks = json!({ "mode": "replace", "blocks": [], "expected": null });
-        is_asked_for::<WriteBody>("expected", &blocks);
-        let markdown = json!({ "mode": "replace", "markdown": "", "expected": null });
-        is_asked_for::<WriteMarkdown>("expected", &markdown);
-        is_asked_for::<RecoverBody>("from", &json!({ "from": null }));
+    fn a_page_starts_again_empty_only_for_somebody_who_says_so() {
+        let empty = json!({ "from": null });
+        assert!(serde_json::from_value::<RecoverBody>(empty).is_ok());
+        let refused = serde_json::from_value::<RecoverBody>(json!({})).unwrap_err();
+        assert!(refused.to_string().contains("from"), "{refused}");
+        // A program knows only the document.
+        let schema =
+            serde_json::to_value(<RecoverBody as utoipa::PartialSchema>::schema()).unwrap();
+        assert_eq!(schema["required"], json!(["from"]));
     }
 }

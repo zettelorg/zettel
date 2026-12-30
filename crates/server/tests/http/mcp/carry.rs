@@ -213,7 +213,9 @@ impl Scene {
             // The text of a page, in each of the three ways to write one. `markdown` is any text.
             "blocks" => vec![json!([paragraph(MARKER)])],
             "old" => vec![json!(LINE)],
-            "expected" => vec![json!(self.read), Value::Null],
+            "expected" => vec![json!(self.read)],
+            // Neither where on a page a text goes, nor how often a piece is changed, nor what a title was before.
+            "heading" | "all" | "expected_titles" => Vec::new(),
             "parent_page_id" | "before_page_id" => vec![json!(self.target())],
             // Which place among others does not matter here, nor the other side of a page.
             "position" | "after_page_id" => Vec::new(),
@@ -485,7 +487,7 @@ async fn neither_can_it_over_rest() -> Result<()> {
         (
             Method::PATCH,
             page(scene.target(), ""),
-            json!({ "edit": "set_title", "title": MARKER }),
+            json!({ "title": MARKER }),
         ),
         (
             Method::POST,

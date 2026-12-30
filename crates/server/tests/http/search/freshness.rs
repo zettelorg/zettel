@@ -40,7 +40,7 @@ async fn whoever_makes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is_
         library
             .until(member, &query(word), never_wrong(page))
             .await?;
-        let renamed = json!({ "edit": "set_title", "title": format!("{word}s and boats") });
+        let renamed = json!({ "title": format!("{word}s and boats") });
         let at = format!("/pages/{}", page.0);
         library.act(member, Method::PATCH, &at, renamed).await?;
         let boats = query(&format!("{word}s boats"));
@@ -66,7 +66,7 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
     let at = |rest: &str| format!("/pages/{}{rest}", page.0);
     library.until(member, &query("harbour"), has(page)).await?;
 
-    let renamed = json!({ "edit": "set_title", "title": "Lighthouse walk" });
+    let renamed = json!({ "title": "Lighthouse walk" });
     library.act(member, Method::PATCH, &at(""), renamed).await?;
     library
         .until(member, &query("lighthouse"), has(page))
@@ -75,7 +75,7 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
         .until(member, &query("harbour"), has_not(page))
         .await?;
 
-    let named = json!({ "edit": "set_other_names", "names": ["Leuchtturm"] });
+    let named = json!({ "other_names": ["Leuchtturm"] });
     library.act(member, Method::PATCH, &at(""), named).await?;
     library
         .until(member, &query("leuchtturm"), has(page))

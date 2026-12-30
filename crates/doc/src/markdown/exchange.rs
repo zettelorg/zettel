@@ -34,11 +34,28 @@ pub struct Exchange {
 }
 
 impl From<TextExchange> for Exchange {
-    fn from(piece: TextExchange) -> Self {
-        Self {
-            old: piece.old,
-            new: piece.new,
-            occurs: Occurs::Once,
+    fn from(TextExchange { old, new, all }: TextExchange) -> Self {
+        let occurs = match all {
+            true => Occurs::Everywhere,
+            false => Occurs::Once,
+        };
+        Self { old, new, occurs }
+    }
+}
+
+impl Exchange {
+    /// In how many places of a page it can be at most, if the Markdown of that page has so many bytes. More than that are
+    /// refused, and so are places that would get too much text together. For the memory that a change takes, which is
+    /// claimed before anybody has looked for the places.
+    #[must_use]
+    pub fn most_places(&self, page_bytes: usize) -> usize {
+        match self.occurs {
+            Occurs::Once => 1,
+            Occurs::Everywhere => {
+                let there = page_bytes / self.old.len().max(1);
+                let allowed = WIRE_LIMITS.body_request_bytes / self.new.len().max(1);
+                there.min(allowed).clamp(1, MAX_PLACES)
+            }
         }
     }
 }
@@ -55,6 +72,26 @@ pub enum Exchanged {
         /// were.
         alike: usize,
     },
+}
+
+impl Exchanged {
+    /// How many places are another now.
+    #[must_use]
+    pub fn places(self) -> usize {
+        match self {
+            Self::Once => 1,
+            Self::Everywhere { places, .. } => places,
+        }
+    }
+
+    /// How many others are only like the piece. Nobody has counted them for a piece that is meant once.
+    #[must_use]
+    pub fn alike(self) -> usize {
+        match self {
+            Self::Once => 0,
+            Self::Everywhere { alike, .. } => alike,
+        }
+    }
 }
 
 /// A stretch of the page, and what is written there instead.

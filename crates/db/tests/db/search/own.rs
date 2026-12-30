@@ -51,10 +51,7 @@ async fn a_change_is_known_to_whoever_made_it_where_they_can_open_it() -> Result
     assert_eq!(own(&here).await?, HashSet::new());
     assert_eq!(own(&stage.owner).await?, only(theirs));
 
-    let edit = PageEdit::SetTitle {
-        title: PageTitle::try_from("Renamed".to_owned())?,
-        expected: None,
-    };
+    let edit = PageEdit::of_title(PageTitle::try_from("Renamed".to_owned())?, None);
     db.edit_page(member, page, &edit).await?;
     assert_eq!(own(member).await?, only(page));
     // No search shows what is in the trash, so there is nothing to wait for.

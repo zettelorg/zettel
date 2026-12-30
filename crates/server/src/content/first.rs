@@ -8,6 +8,7 @@ use zettel_doc::blocks::{KnownThreads, read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
 use zettel_doc::markdown::Parsed;
 use zettel_doc::schema::engine_config;
+use zettel_doc::words::without_title;
 
 use super::markdown::parsed;
 use super::memory::{Size, Work, check_page, claim, most_of_page, whose};
@@ -32,6 +33,8 @@ pub(crate) async fn create(
     let writer = state.collab().store().and_then(|store| store.writer());
     let writer = writer.ok_or_else(cannot_write)?;
     let Parsed { blocks, lost } = parsed(state, scope, markdown).await?;
+    // Programs like to write the title there too, and it would be on the page twice.
+    let blocks = without_title(blocks, &new.title);
     // What the room of a page would refuse. Nobody has said anything about a page that is not there yet.
     check_page(most_of_page(state), &blocks, 0)?;
     check_replacement(&[], &blocks, &KnownThreads::default())?;

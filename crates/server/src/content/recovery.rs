@@ -3,8 +3,8 @@
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, LastGoodBody, PageId, PageVersion, RecoverBody, VersionCause,
-    WorkspaceId, WrittenBody,
+    AccessLevel, ApiErrorCode, Block, LastGoodBody, PageId, PageVersion, RecoverBody,
+    RecoveredBody, VersionCause, WorkspaceId,
 };
 use zettel_collab::StoredBody;
 use zettel_db::Refusal;
@@ -88,7 +88,7 @@ pub(crate) async fn get_page_recovery(
     ),
     request_body = RecoverBody,
     responses(
-        (status = 200, description = "The version it starts with", body = WrittenBody),
+        (status = 200, description = "The version it starts with", body = RecoveredBody),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -98,7 +98,7 @@ pub(crate) async fn recover_page(
     Scoped(scope, _): Scoped<AnyMemberSession>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(RecoverBody { from }): Body<RecoverBody>,
-) -> Result<Json<WrittenBody>, AppError> {
+) -> Result<Json<RecoveredBody>, AppError> {
     let page = state.db().text_to_change(&scope, page_id).await?;
     let body = page.body();
     let _turn = recovering(&state, scope.user_id()).await?;
@@ -141,7 +141,7 @@ pub(crate) async fn recover_page(
     };
     let begun = store.recover_body(&scope, page_id, recovery, new).await?;
     let version = PageVersion::of(page_id, begun.ok_or(NOT_DAMAGED)?.into());
-    Ok(Json(WrittenBody { version }))
+    Ok(Json(RecoveredBody { version }))
 }
 
 const NOT_DAMAGED: Refusal = Refusal::new(ApiErrorCode::Conflict, "this page is not damaged");

@@ -66,7 +66,11 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: no_query,
-            body: |_| json!({ "edit": "set_title", "title": "Money" }),
+            body: |_| {
+                json!({
+                    "title": "Money", "icon": "\u{1f4b0}", "other_names": ["Costs"], "expected_titles": ["Budget"],
+                })
+            },
             caller: Caller::Member,
             success: StatusCode::OK,
         },

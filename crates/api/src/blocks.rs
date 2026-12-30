@@ -8,6 +8,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::body::left_out;
 use crate::newtypes::branded;
 use crate::text::wire_text;
 use crate::words::words;
@@ -410,11 +411,15 @@ pub enum MarkdownLoss {
 /// A piece of the Markdown of a page, and what to put in its place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TextExchange {
-    /// It has to occur exactly once in the page.
+    /// As the page writes it. It has to be there exactly once, if `all` is not said.
     #[schema(max_length = 8_388_608)]
     pub old: String,
+    /// `""` takes the piece away.
     #[schema(max_length = 8_388_608)]
     pub new: String,
+    /// Changes every place that is written like `old`. Left out, it is `false`.
+    #[serde(default, deserialize_with = "left_out")]
+    pub all: bool,
 }
 
 impl Block {

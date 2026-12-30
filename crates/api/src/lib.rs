@@ -89,6 +89,7 @@ mod member;
 mod newtypes;
 mod once;
 mod page;
+mod page_edit;
 mod page_tree;
 mod personal;
 mod place;
@@ -114,6 +115,7 @@ mod version;
 mod view;
 mod words;
 mod workspace;
+mod write;
 
 use std::path::Path;
 
@@ -152,7 +154,7 @@ pub use blocks::{
 };
 pub use body::{
     LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,
-    WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
+    RecoveredBody,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
@@ -204,9 +206,12 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    CreatedPage, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovedPage, NewPage,
-    Page, PageDraft, PageEdit, PageState, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError,
-    TrashPages, TrashPart, TrashedPage,
+    CreatedPage, DuplicatePage, DuplicatedPage, MovedPage, NewPage, Page, PageDraft, PageState,
+    RestorePlace, SubpageCopy, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
+};
+pub use page_edit::{
+    ChangePage, ChangedPage, IconOrNone, KnownTitles, KnownTitlesError, PageEdit, PageWas,
+    TitleEdit,
 };
 pub use page_tree::{
     PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,
@@ -214,7 +219,8 @@ pub use page_tree::{
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use place::{
-    AccessChangeConsent, ListEnd, MovePage, NewPlace, PageMove, PageRestore, SaidPlace, Side,
+    AccessChangeConsent, ListEnd, MovePage, NewPlace, OldPlace, PageMove, PageRestore, PlaceWas,
+    SaidPlace, Side,
 };
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
@@ -298,6 +304,10 @@ pub use view::{
 };
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
+pub use write::{
+    BlocksMode, BodyWrite, ExchangedPiece, HeadingWords, MarkdownWrite, WriteBody, WriteMarkdown,
+    WriteMode, WrittenBody, WrittenMarkdown,
+};
 
 /// Liveness of the server, plus the state of its dependencies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -374,6 +384,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     editor::export(&config)?;
     tree::export(&config)?;
     page::export(&config)?;
+    page_edit::export(&config)?;
     page_tree::export(&config)?;
     place::export(&config)?;
     personal::export(&config)?;
@@ -385,6 +396,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     scim::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
+    write::export(&config)?;
     version::export(&config)?;
     collab::export(&config)?;
     export::export(&config)?;

@@ -6,6 +6,7 @@ mod backlinks;
 mod comments;
 mod copies;
 mod editors;
+mod flat;
 mod history;
 mod markdown;
 mod reading;
@@ -23,9 +24,9 @@ use zettel_test_support::fixtures::{PageWorld, World};
 
 use crate::support::App;
 
-/// Nobody overwrites a page because they forgot to say which version they have read.
+/// Nothing is written by a request that can mean two things, and it is told which field to change.
 #[tokio::test]
-async fn replacing_a_page_without_a_word_about_its_version_is_refused() -> Result<()> {
+async fn a_write_that_does_not_say_one_thing_is_refused_by_its_field() -> Result<()> {
     let db = TestDb::new().await?;
     let world = World::create(&db).await?;
     let pages = PageWorld::create(&db, &world.a).await?;
@@ -35,20 +36,26 @@ async fn replacing_a_page_without_a_word_about_its_version_is_refused() -> Resul
         (
             Method::PUT,
             "body",
-            json!({ "mode": "replace", "blocks": [] }),
-            "expected",
+            json!({ "mode": "replace", "blocks": [], "heading": "Milk" }),
+            "heading",
         ),
         (
             Method::PUT,
             "markdown",
-            json!({ "mode": "replace", "markdown": "" }),
-            "expected",
+            json!({ "markdown": "", "expected": null }),
+            "mode",
         ),
         (
             Method::PUT,
             "markdown",
             json!({ "mode": "exchange", "pieces": [] }),
-            "expected",
+            "pieces",
+        ),
+        (
+            Method::PUT,
+            "markdown",
+            json!({ "mode": "append", "markdown": "x", "pieces": [{ "old": "a", "new": "b" }] }),
+            "pieces",
         ),
         (Method::POST, "body/recover", json!({}), "from"),
     ] {
@@ -60,8 +67,8 @@ async fn replacing_a_page_without_a_word_about_its_version_is_refused() -> Resul
             (400, ApiErrorCode::BadRequest),
             "{body}"
         );
-        let message = answer.error()?.message;
-        assert!(message.contains(field), "{message}");
+        let error = answer.error()?;
+        assert_eq!(error.field.as_deref(), Some(field), "{error:?}");
     }
     db.close().await
 }

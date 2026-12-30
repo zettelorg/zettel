@@ -33,7 +33,7 @@ async fn a_call_with_one_key_is_done_once_and_says_what_it_made() -> Result<()> 
         [id.as_str().map(str::to_owned)]
     );
     let without = Assistant::new(&app, &token);
-    let change = json!({ "page_id": id, "body": { "edit": "set_title", "title": "Stew" } });
+    let change = json!({ "page_id": id, "title": "Stew" });
     for _ in 0..2 {
         let changed: Value = without.call("change_page", change.clone()).await?.done()?;
         assert_eq!(changed["node"]["title"], "Stew");

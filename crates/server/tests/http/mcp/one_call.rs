@@ -84,8 +84,7 @@ async fn an_image_is_uploaded_and_shown() -> Result<()> {
     );
     let id = file["id"].as_str().context("no id")?;
     let line = format!("![A dot](zettel:file/{id})\n");
-    let body = json!({ "mode": "append", "markdown": line });
-    let show = json!({ "page_id": page, "body": body });
+    let show = json!({ "page_id": page, "mode": "append", "markdown": line });
     scene.assistant.call("write_page", show).await?.done()?;
     let read = scene
         .assistant

@@ -253,11 +253,11 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
         "pages move {soup} --parent-page-id {recipes} --position first --access-change ask"
     );
     json::<Page>(&admin, &moved).await?;
-    let title = format!("pages change {soup} --edit set_title --title Broth");
+    let title = format!("pages change {soup} --title Broth");
     let title: Page = json(&admin, &title).await?;
     assert_eq!(title.node.title.as_str(), "Broth");
     // Somebody who last saw it as "Soup" does not replace that unseen.
-    let late = format!("pages change {soup} --edit set_title --title Stew --expected Soup");
+    let late = format!("pages change {soup} --title Stew --expected-titles Soup");
     let late = admin.run(&late).await?;
     assert!(late.failed(6).contains("ztl pages get"), "{late:?}");
 
@@ -276,7 +276,7 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     let seen: TreePage = json(&guest, "pages list-tree").await?;
     assert!(seen.pages.iter().any(|page| page.id.0 == soup), "{seen:?}");
     assert!(seen.pages.iter().all(|page| page.id.0 != recipes));
-    let title = format!("pages change {soup} --edit set_title --title Mine");
+    let title = format!("pages change {soup} --title Mine");
     guest.run(&title).await?.failed(4);
 
     let restrict = format!("sharing restrict-page {soup} --keep only_me --yes");

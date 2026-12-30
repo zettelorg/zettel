@@ -5,7 +5,7 @@ use futures_util::future::try_join_all;
 use reqwest::StatusCode;
 use serde_json::json;
 use zettel_api::{
-    ApiErrorBody, ApiErrorCode, Block, TokenScope, WorkspaceRole, WriteBody, WrittenBody,
+    ApiErrorBody, ApiErrorCode, Block, BodyWrite, TokenScope, WorkspaceRole, WriteBody, WrittenBody,
 };
 use zettel_e2e::{Stage, until};
 
@@ -112,11 +112,12 @@ async fn many_assistants_that_read_a_long_page_do_not_take_the_memory() -> Resul
     let page = stage.pages.child;
     let writer = stage.member(&a.member)?;
     let write = writer.call("write_page_blocks", &[&page]);
-    let blocks = lines(19_000)?;
-    write
-        .body(&WriteBody::Append { blocks })
-        .get::<WrittenBody>()
-        .await?;
+    let all = WriteBody::from(BodyWrite::Append {
+        blocks: lines(19_000)?,
+        under: None,
+        expected: None,
+    });
+    write.body(&all).get::<WrittenBody>().await?;
     settled(&stage, &[page]).await?;
 
     let mut tokens = Vec::new();

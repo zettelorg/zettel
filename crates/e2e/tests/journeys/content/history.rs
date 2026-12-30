@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, ensure};
 use tokio::sync::watch;
 use zettel_api::{
-    ApiErrorCode, MarkdownBody, PageId, RestoredVersion, VersionCause, VersionId, VersionList,
-    VersionMarkdown, WriteMarkdown, WrittenMarkdown,
+    ApiErrorCode, MarkdownBody, MarkdownWrite, PageId, RestoredVersion, VersionCause, VersionId,
+    VersionList, VersionMarkdown, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Member, Stage};
 use zettel_test_support::{Browser, PageClient};
@@ -20,10 +20,10 @@ use crate::imports::gate;
 const LINES: usize = 5;
 
 async fn replace(member: &Member, page: PageId, text: &str) -> Result<()> {
-    let all = WriteMarkdown::Replace {
+    let all = WriteMarkdown::from(MarkdownWrite::Replace {
         markdown: text.to_owned(),
         expected: None,
-    };
+    });
     let write = member.call("write_page", &[&page]).body(&all);
     write.get::<WrittenMarkdown>().await?;
     Ok(())

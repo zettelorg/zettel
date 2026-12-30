@@ -156,3 +156,28 @@ fn a_page_goes_back_to_where_it_was_unless_something_else_is_said() {
     let wrong = read(json!({ "position": "first" })).unwrap_err();
     assert_eq!(wrong.field, "position");
 }
+
+/// What an answer says about before is a move that brings the page back, and says where that has to be.
+#[test]
+fn where_a_page_was_is_sent_back_as_it_is() {
+    let (page_id, sibling) = (PageId::generate(), PageId::generate());
+    let space_id = SpaceId::generate();
+    for parent in [ParentRef::Page { page_id }, ParentRef::Space { space_id }] {
+        for (after, place) in [
+            (None, NewPlace::first_in(parent)),
+            (
+                Some(sibling),
+                NewPlace::NextTo {
+                    page_id: sibling,
+                    side: Side::After,
+                    within: Some(parent),
+                },
+            ),
+        ] {
+            let was = PlaceWas::from(OldPlace { parent, after });
+            let sent = serde_json::to_value(was).unwrap();
+            let to = serde_json::from_value::<MovePage>(sent).unwrap();
+            assert_eq!(PageMove::try_from(to).unwrap().place, place);
+        }
+    }
+}

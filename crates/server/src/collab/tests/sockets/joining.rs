@@ -328,7 +328,7 @@ async fn open_pages_leave_an_account_its_places() -> Result<()> {
         open.push(rig.open(page, member, client).await?);
     }
     let rest = format!("/pages/{}", page.0);
-    let title = json!({ "edit": "set_title", "title": "Still here" });
+    let title = json!({ "title": "Still here" });
     rig.send(member, Method::PATCH, &rest, title).await?;
     drop(open);
     rig.stop().await

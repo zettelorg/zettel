@@ -11,6 +11,16 @@ use crate::content::testing::Stage;
 
 const MIB: usize = 1 << 20;
 
+impl Writing<'_> {
+    /// At the end, whatever is there.
+    pub(in crate::content) async fn append(
+        &self,
+        blocks: Vec<Block>,
+    ) -> Result<BodyPoint, AppError> {
+        self.add(blocks, None, Expected::Any).await
+    }
+}
+
 /// One line, whatever was there.
 struct OneLine;
 
@@ -23,7 +33,7 @@ struct TooSlow<'a>(&'a Writing<'a>);
 impl Change for Becomes {
     type Note = ();
 
-    fn takes(&self) -> usize {
+    fn takes(&self, _: Size) -> usize {
         0
     }
 
@@ -42,7 +52,7 @@ impl Change for Becomes {
 impl Change for TooSlow<'_> {
     type Note = ();
 
-    fn takes(&self) -> usize {
+    fn takes(&self, _: Size) -> usize {
         0
     }
 
@@ -68,7 +78,7 @@ struct ThreadGoes<'a> {
 impl Change for ThreadGoes<'_> {
     type Note = ();
 
-    fn takes(&self) -> usize {
+    fn takes(&self, _: Size) -> usize {
         0
     }
 
@@ -95,7 +105,7 @@ impl Change for ThreadGoes<'_> {
 impl Change for OneLine {
     type Note = ();
 
-    fn takes(&self) -> usize {
+    fn takes(&self, _: Size) -> usize {
         0
     }
 

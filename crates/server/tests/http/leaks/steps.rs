@@ -272,7 +272,7 @@ impl Steps {
         let at = |rest: &str| format!("/pages/{}{rest}", page.id);
         let step = match what {
             6 | 7 => {
-                let body = json!({ "edit": "set_title", "title": self.name("SECRET") });
+                let body = json!({ "title": self.name("SECRET") });
                 self.step("rename", Method::PATCH, &at(""), body, Gain::Nobody)
             }
             8..=10 => {
