@@ -264,7 +264,7 @@ impl Db {
         body: &BodyRef,
         projection: &Projection,
     ) -> Result<bool, DbError> {
-        in_time(async {
+        let stored = in_time(async {
             let Projection { at, content } = projection;
             let columns = ContentColumns::of(content).await?;
             let mut tx = self.write_apart(body.workspace).await?;
@@ -287,8 +287,11 @@ impl Db {
                 self.dropped.notify_one();
             }
             Ok(true)
-        })
-        .await
+        });
+        let is_new = stored.await?;
+        // Also if it was there already. After the commit has said that the index has to read it.
+        self.hub.moves.text_is_stored(body, projection.at);
+        Ok(is_new)
     }
 
     /// Commits, and tells browsers as well that `changed` is to be read again, unless they were told within

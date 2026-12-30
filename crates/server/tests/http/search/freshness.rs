@@ -3,7 +3,7 @@
 use anyhow::Result;
 use axum::http::Method;
 use serde_json::{Value, json};
-use zettel_api::{Page, PageId, SearchResponse};
+use zettel_api::{IndexState, Page, PageId, SearchResponse};
 use zettel_test_support::fixtures::TagWorld;
 
 use super::{Library, filtered, query, titles};
@@ -14,6 +14,42 @@ fn has(page: PageId) -> impl Fn(&SearchResponse) -> bool {
 
 fn has_not(page: PageId) -> impl Fn(&SearchResponse) -> bool {
     move |answer| !has(page)(answer)
+}
+
+/// A program makes a page and looks for it at once. It finds it, or is told that something is missing: it must never
+/// take it for a page that is not there, and make it twice.
+#[tokio::test]
+async fn whoever_makes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is_missing()
+-> Result<()> {
+    let library = Library::new().await?;
+    let member = library.member();
+    let never_wrong = |page| {
+        move |answer: &SearchResponse| {
+            let is_there = has(page)(answer);
+            assert!(
+                is_there || answer.index == IndexState::Building,
+                "{answer:?}"
+            );
+            is_there
+        }
+    };
+    for word in ["Harbour", "Lighthouse", "Marigold"] {
+        let new = json!({
+            "parent": { "in": "space", "space_id": library.pages.team.id }, "order": { "to": "last" },
+            "title": word, "icon": null,
+        });
+        let made = library.act(member, Method::POST, "/pages", new).await?;
+        let page = made.json::<Page>()?.node.id;
+        library
+            .until(member, &query(word), never_wrong(page))
+            .await?;
+        let renamed = json!({ "edit": "set_title", "title": format!("{word}s and boats") });
+        let at = format!("/pages/{}", page.0);
+        library.act(member, Method::PATCH, &at, renamed).await?;
+        let boats = query(&format!("{word}s boats"));
+        library.until(member, &boats, never_wrong(page)).await?;
+    }
+    library.close().await
 }
 
 /// Everything that changes what a search finds, one after the other, while the index is open.

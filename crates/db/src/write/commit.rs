@@ -11,6 +11,7 @@ use super::lasting::{Ready, Unstored};
 use super::places::{Entrance, Lane, Place};
 use crate::once::{By, Naming};
 use crate::queue::Turn;
+use crate::signal::{AskedBy, Author};
 use crate::{Committed, Db, DbError};
 
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
@@ -35,6 +36,9 @@ pub(super) struct Open {
     pub(super) turn: Option<Turn>,
     /// The name of the change, if whoever asked for it gave it one.
     naming: Naming,
+    /// By `By`, which every transaction is opened with. So what somebody has changed is remembered for their next
+    /// search (`search/own.rs`) without a word from the function that writes.
+    asked_by: AskedBy,
     /// What is new, and in which workspace if it is in one.
     pub(super) made: Option<(Made, Option<WorkspaceId>)>,
     /// When the caller began to wait for this transaction.
@@ -55,6 +59,7 @@ impl Open {
         turn: Option<Turn>,
         began: Instant,
     ) -> Result<Self, DbError> {
+        let asked_by = by.asked_by();
         let pool = match entrance.lane() {
             Lane::Requests => &db.pool,
             Lane::Bodies => &db.body_pool,
@@ -70,6 +75,7 @@ impl Open {
             db: db.clone(),
             turn,
             naming,
+            asked_by,
             made: None,
             began,
             also: Vec::new(),
@@ -78,6 +84,7 @@ impl Open {
 
     /// Says whose link it was that the transaction was opened for: see [`By::Holder`].
     pub(super) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.asked_by = AskedBy::Somebody(Author::at_browser(user));
         self.naming.is_by(&mut self.tx, user).await
     }
 
@@ -108,11 +115,13 @@ impl Open {
             db,
             turn,
             also,
+            asked_by,
         } = last;
         let (cause, unsettled) = match ready.commit(COMMIT_LIMIT).await {
             Ok(()) => {
-                db.hub.announce(committed);
-                also.into_iter().for_each(|more| db.hub.announce(more));
+                db.hub.announce(committed, asked_by);
+                also.into_iter()
+                    .for_each(|more| db.hub.announce(more, asked_by));
                 let _ = tell.send(Ok(()));
                 return;
             }
@@ -123,13 +132,13 @@ impl Open {
             Err(Unstored::Unknown(cause, unsettled)) => (cause, unsettled),
         };
         // Postgres may or may not have committed.
-        db.hub.announce(Committed::Resync);
+        db.hub.announce(Committed::Resync, AskedBy::Nobody);
         drop(turn);
         let _ = tell.send(Err(DbError::OutcomeUnknown(cause)));
         unsettled.settle(&db).await;
         // The first one may have come before the commit landed, and whoever loaded the old state
         // then would never learn of a revocation.
-        db.hub.announce(Committed::Resync);
+        db.hub.announce(Committed::Resync, AskedBy::Nobody);
     }
 
     /// Fails if a statement has failed: see [`Ready::make`]. A caller that went on after an error would otherwise
@@ -146,6 +155,7 @@ impl Open {
             made,
             began,
             also,
+            asked_by,
         } = self;
         if began.elapsed() > LIMIT_BEFORE_COMMIT {
             let error = anyhow::anyhow!("a write took too long before its COMMIT, and is undone");
@@ -173,6 +183,7 @@ impl Open {
             db,
             turn,
             also,
+            asked_by,
         })
     }
 }
@@ -183,6 +194,7 @@ struct Last {
     db: Db,
     turn: Option<Turn>,
     also: Vec<Committed>,
+    asked_by: AskedBy,
 }
 
 /// Tells the caller how the commit went. They may be gone.

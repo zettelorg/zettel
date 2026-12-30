@@ -133,6 +133,10 @@ impl Db {
                 | DbError::Refused(_)
                 | DbError::Internal(_) => SaveError::Failed(error),
             })?;
+            // Before the room hears of it, and with it whoever waits for their edit: they may search next.
+            let saved = batches.iter().zip(&results);
+            let saved = saved.filter(|(_, result)| **result == SaveResult::Saved);
+            self.hub.moves.note_text(saved.map(|(batch, _)| &**batch));
             // Whoever asked for a comment about words may be gone: the save says that it is there.
             self.tell_placed(there);
         }

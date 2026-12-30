@@ -137,6 +137,12 @@ impl Keeper {
             Some(Job::Compare) => self.compare().await.map_err(Failed::Live)?,
             Some(Job::Rebuild) => self.begin_next().await.map_err(Failed::Next)?,
             Some(Job::Read(pages)) => self.read(pages).await.map_err(Failed::Live)?,
+            Some(Job::Hurry(pages)) => {
+                self.read(pages).await.map_err(Failed::Live)?;
+                // Others would never see the end of an import while somebody changes and searches all the time. The
+                // desk may have more to do, so this is no reason to rest.
+                self.go_on().await?;
+            }
             None => return self.go_on().await,
         }
         Ok(After::GoOn)
@@ -235,8 +241,9 @@ impl Keeper {
             }
         }
         let workspace = self.desk.workspace;
-        self.shared.db.have_compared(workspace, unread, since);
+        // First whoever can read a missing page is told. Nobody waits any more for their own ones after the other.
         self.tell_standing();
+        self.shared.db.have_compared(workspace, unread, since);
         self.desk.tell();
         read
     }

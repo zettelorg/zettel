@@ -7,6 +7,7 @@ use zettel_collab::{
     Input, LogSeq, Output, Policy, SaveResult, SettleNews, SettleWish, SnapshotNews,
 };
 
+use crate::edits::append;
 use crate::support::db::Db;
 use crate::support::rig::{Rig, Tab, logs, messages};
 
@@ -238,6 +239,41 @@ fn opening_a_page_is_no_reason_to_make_a_snapshot() {
     assert!(wishes(&mut rig).is_empty());
     rig.input(Input::Leave(bob.peer));
     assert_eq!(wishes(&mut rig).len(), 1);
+}
+
+/// A program that has written a page may look for its words next. With people there it is one of them, and they are not
+/// interrupted more often for it.
+#[test]
+fn an_edit_of_the_server_is_settled_at_once_if_nobody_is_there() {
+    let mut rig = Rig::new();
+    append(&mut rig, 1, "one");
+    assert!(wishes(&mut rig).is_empty(), "it is not stored yet");
+    rig.save();
+    let through = |wishes: Vec<SettleWish>| wishes.iter().map(|it| it.through).collect::<Vec<_>>();
+    assert_eq!(through(wishes(&mut rig)), [LogSeq::new(1)]);
+    // One job at a time, and the next one as soon as that has ended.
+    append(&mut rig, 2, "two");
+    rig.save();
+    assert!(wishes(&mut rig).is_empty());
+    settled(&mut rig, SnapshotNews::Stored { bytes: 100 });
+    assert_eq!(through(wishes(&mut rig)), [LogSeq::new(2)]);
+    settled(&mut rig, SnapshotNews::Stored { bytes: 100 });
+
+    let ana = rig.join(1, 1);
+    append(&mut rig, 3, "three");
+    rig.save();
+    rig.wait(Duration::from_millis(999));
+    assert!(wishes(&mut rig).is_empty());
+    rig.wait(Duration::from_millis(1));
+    assert_eq!(through(wishes(&mut rig)), [LogSeq::new(3)]);
+    // What has failed waits as before, whoever writes.
+    rig.settled(SettleNews::Failed);
+    rig.input(Input::Leave(ana.peer));
+    append(&mut rig, 4, "four");
+    rig.save();
+    assert!(wishes(&mut rig).is_empty());
+    rig.wait(10 * SECOND);
+    assert_eq!(through(wishes(&mut rig)), [LogSeq::new(4)]);
 }
 
 #[test]

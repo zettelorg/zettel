@@ -2,9 +2,9 @@ use std::sync::Mutex;
 
 use anyhow::Result;
 use zettel_api::{BlockContent, ThreadId};
-use zettel_db::body::Projection;
-use zettel_test_support::TestDb;
+use zettel_collab::Position;
 use zettel_test_support::fixtures::paragraph;
+use zettel_test_support::{TestDb, until_equal};
 
 use super::*;
 use crate::content::testing::Stage;
@@ -177,18 +177,27 @@ async fn each_try_knows_the_threads_that_the_page_has_then() -> Result<()> {
 async fn a_change_that_the_room_refuses_leaves_no_version() -> Result<()> {
     let stage = Stage::new().await?;
     let page = Writing::begin(&stage.state, &stage.scope, stage.pages.root).await?;
-    let at = page.append(vec![paragraph("a line")]).await?.into();
+    let at: Position = page.append(vec![paragraph("a line")]).await?.into();
     let poll = Block::new(BlockContent::Unsupported {
         name: "poll".into(),
         text: "Which day?".into(),
     });
     let content = PageContent::new(vec![paragraph("a line"), poll.clone()]);
-    let stored = Projection {
-        at,
-        content: content.clone(),
-    };
     let body = page.page.body();
-    assert!(page.store.store_projection(body, stored).await?);
+    // The room stores its own blocks for this entry as soon as it can, and a version. From then on it has nothing to do.
+    let id = stage.pages.root.0.to_string();
+    // The snapshot is the last that it stores.
+    let settled = "SELECT snapshot_seq::text FROM page_doc WHERE page_id = $1::uuid";
+    let last = vec![Some(at.seq.get().to_string())];
+    until_equal("the page is settled", &last, async || {
+        stage.test_db.texts(settled, &[&id]).await
+    })
+    .await?;
+    let blocks = serde_json::to_string(&[paragraph("a line"), poll.clone()])?;
+    let instead = "UPDATE page_projection SET blocks = $2::jsonb WHERE page_id = $1::uuid";
+    assert_eq!(stage.test_db.run(instead, &[&id, &blocks]).await?, 1);
+    let none = "DELETE FROM page_revision WHERE page_id = $1::uuid";
+    stage.test_db.run(none, &[&id]).await?;
     let refused = async || {
         let wanted = Becomes(vec![paragraph("another"), poll.clone()]);
         let replaced = page.replace(Expected::Any, &wanted).await;

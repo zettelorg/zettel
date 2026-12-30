@@ -16,6 +16,7 @@ mod marking;
 mod migration;
 mod notes;
 mod opening;
+mod own_text;
 mod projecting;
 #[cfg(test)]
 mod random;

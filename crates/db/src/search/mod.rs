@@ -8,6 +8,7 @@
 mod check;
 mod feed;
 mod moves;
+mod own;
 mod reader;
 mod rebuild;
 mod shown;
@@ -19,6 +20,7 @@ pub use check::{Confirmed, PageFilters};
 pub use feed::{PageToIndex, PagesToIndex, SearchVersion};
 pub(crate) use moves::Moves;
 pub use moves::{Differs, Mark, Moved};
+pub use own::{OwnUnread, StillUnread};
 #[cfg(test)]
 pub(crate) use reader::tests::looked_at;
 pub use reader::{OwnPage, Searcher};
