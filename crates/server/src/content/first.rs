@@ -46,7 +46,7 @@ pub(crate) async fn create(
     let spent = state.collab().spend(scope.user_id(), first.bytes());
     spent.map_err(|wait| AppError::RateLimited { wait })?;
     let made = db.create_page_with(scope, &new, (writer, &first)).await;
-    // A page that was not made costs nothing. That is how every program begins: it asks what the change would do.
+    // A page that was not made costs nothing.
     if made.as_ref().is_err_and(is_certain) {
         state.collab().give_back(scope.user_id(), first.bytes());
     }

@@ -73,14 +73,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
           value,
           label: scopes[value].label,
         }))}
-        description={
-          <>
-            {scopes[scope].means(workspace.name)}
-            {scopes[scope].forAssistants !== null && (
-              <strong className="block font-medium text-ink">{scopes[scope].forAssistants}</strong>
-            )}
-          </>
-        }
+        description={scopes[scope].means(workspace.name)}
       />
       <ReachFields
         scope={scope}

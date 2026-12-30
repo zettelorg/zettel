@@ -36,14 +36,6 @@ const means: Record<TokenScope, (workspace: string) => string> = {
     ),
 };
 
-/** What to know before a scope is given to an AI assistant, where there is something. */
-const forAssistants: Record<TokenScope, string | null> = {
-  read: null,
-  write: null,
-  full: "Give it to an AI assistant only for a single task, and with a short life.",
-  admin: "Hardly ever what an AI assistant needs.",
-};
-
 /**
  * Whether a token with each scope can be for one space. Sharing changes who reads the pages of
  * a space, and administering is not about pages, so those are for the whole workspace only.
@@ -58,14 +50,13 @@ export const fitsInSpace: Record<TokenScope, boolean> = {
 interface ScopeTexts {
   label: string;
   means: (workspace: string) => string;
-  forAssistants: string | null;
 }
 
 export const scopes: Record<TokenScope, ScopeTexts> = {
-  read: { label: labels.read, means: means.read, forAssistants: forAssistants.read },
-  write: { label: labels.write, means: means.write, forAssistants: forAssistants.write },
-  full: { label: labels.full, means: means.full, forAssistants: forAssistants.full },
-  admin: { label: labels.admin, means: means.admin, forAssistants: forAssistants.admin },
+  read: { label: labels.read, means: means.read },
+  write: { label: labels.write, means: means.write },
+  full: { label: labels.full, means: means.full },
+  admin: { label: labels.admin, means: means.admin },
 };
 
 /** From least to most. */
