@@ -52,8 +52,8 @@
 //!
 //! # Ids and names
 //!
-//! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which
-//! becomes a branded string in TypeScript, and `wire_name!` for short text that is trimmed,
+//! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which is read
+//! as `id_text.rs` says and becomes a branded string in TypeScript, and `wire_name!` for short text that is trimmed,
 //! bounded, visible and free of control characters. `wire_secret!` is for secrets and hides the value
 //! from `Debug`, and `wire_bytes!` for bytes that say something to the server alone. Text with other
 //! rules is in `text.rs`.
@@ -78,6 +78,7 @@ mod event;
 mod export;
 mod files;
 mod href;
+mod id_text;
 mod ids;
 mod import;
 mod inbox;
@@ -179,6 +180,7 @@ pub use files::{
     StoredFile, UploadedFile,
 };
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
+pub use id_text::{ID_FORMAT, IdText};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,

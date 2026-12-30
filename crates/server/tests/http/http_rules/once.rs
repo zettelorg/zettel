@@ -57,13 +57,12 @@ const DONE: (u16, ApiErrorCode) = (409, ApiErrorCode::AlreadyDone);
 const BAD: (u16, ApiErrorCode) = (400, ApiErrorCode::BadRequest);
 
 #[tokio::test]
-async fn a_key_is_one_uuid_with_hyphens() -> Result<()> {
+async fn a_key_is_one_uuid() -> Result<()> {
     let scene = Scene::new().await?;
     let good = ChangeKey::generate().0.to_string();
     for keys in [
         vec![String::new()],
         vec!["1".to_owned()],
-        vec![good.replace('-', "")],
         vec![format!("{{{good}}}")],
         vec![good.clone(), good.clone()],
     ] {
@@ -77,6 +76,9 @@ async fn a_key_is_one_uuid_with_hyphens() -> Result<()> {
     }
     let answer = scene.name("New").header(CHANGE_KEY, good.to_uppercase());
     assert_eq!(answer.send().await?.status, StatusCode::OK);
+    // Written in another way it is the same key.
+    let again = scene.name("New").header(CHANGE_KEY, good.replace('-', ""));
+    assert_eq!(again.send().await?.refused_as()?, DONE);
     scene.db.close().await
 }
 

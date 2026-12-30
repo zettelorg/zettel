@@ -1,12 +1,14 @@
 //! `ztl login` and `ztl logout`.
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use zettel_api::{EmailAddress, LoginRequest, Me, PasswordInput, SessionKind, WorkspaceSummary};
+use zettel_api::{
+    EmailAddress, IdText, LoginRequest, Me, PasswordInput, SessionKind, WorkspaceSummary,
+};
 use zettel_ops::Catalog;
 
 use super::about;
 use super::replace::{self, REPLACE, Replacing};
-use crate::arguments::{Secret, is_id};
+use crate::arguments::Secret;
 use crate::client::{Client, ClientError, END_SESSION, GET_TOKEN, START_SESSION};
 use crate::credentials::{self, Credential, SessionSecret};
 use crate::output::{self, Form, note};
@@ -152,10 +154,10 @@ async fn with_token(
 }
 
 fn is_same(workspace: &WorkspaceSummary, said: &str) -> bool {
-    if is_id(said) {
-        return said.eq_ignore_ascii_case(&workspace.id.0.to_string());
+    match IdText::Id.read(said) {
+        Some(id) => id == workspace.id.0,
+        None => said == workspace.slug.as_str(),
     }
-    said == workspace.slug.as_str()
 }
 
 /// `family (0192…)`

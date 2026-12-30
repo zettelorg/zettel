@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use serde::Serialize;
-use zettel_api::ExportFormat;
+use zettel_api::{ExportFormat, IdText};
 use zettel_ops::{Catalog, Media};
 
 use super::login::to_json;
-use crate::arguments::{WORKSPACE, is_id};
+use crate::arguments::WORKSPACE;
 use crate::client::{Client, ClientError, Incoming};
 use crate::credentials::{self, Wanted};
 use crate::files;
@@ -97,20 +97,22 @@ enum Exported {
 
 impl Exported {
     fn chosen(matches: &ArgMatches) -> Result<Self, Problem> {
-        let id = |name: &str| -> Result<Option<Segment>, Problem> {
-            let Some(id) = matches.get_one::<String>(name) else {
+        let id = |name: &str, how: IdText| -> Result<Option<Segment>, Problem> {
+            let Some(given) = matches.get_one::<String>(name) else {
                 return Ok(None);
             };
-            if !is_id(id) {
-                return Err(Problem::usage(format!("--{name} takes an id, not {id:?}")));
-            }
-            Ok(Some(Segment::new(id)?))
+            let id = how
+                .read(given)
+                .ok_or_else(|| Problem::usage(format!("--{name} takes an id, not {given:?}")))?;
+            Ok(Some(Segment::new(&id.to_string())?))
         };
-        Ok(match (id(SPACE)?, id(PAGE)?) {
-            (Some(space), _) => Self::Space(space),
-            (None, Some(page)) => Self::Page(page),
-            (None, None) => Self::Workspace,
-        })
+        Ok(
+            match (id(SPACE, IdText::Id)?, id(PAGE, IdText::IdOrAddress)?) {
+                (Some(space), _) => Self::Space(space),
+                (None, Some(page)) => Self::Page(page),
+                (None, None) => Self::Workspace,
+            },
+        )
     }
 
     fn route(&self) -> &'static str {

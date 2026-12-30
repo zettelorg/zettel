@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::{SchemaRef, Schemas, both, look_into};
+use super::{ID, SchemaRef, Schemas, both, look_into};
 
 /// The fields of an object, or of a union, whose variants are put together.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub enum Need {
 pub enum Kind {
     /// One of these.
     Words(Vec<String>),
-    /// A UUID, of what this type is the id of.
+    /// An id, of what this type is the id of.
     Id(SchemaRef),
     /// Text that must not be shown: a password or a token.
     Secret,
@@ -227,7 +227,7 @@ impl Schemas {
             let has_secret = self.secret_in(&schema).is_some();
             return Kind::Json { has_secret };
         }
-        if definition.json["format"] == "uuid" {
+        if definition.json["format"] == ID {
             return Kind::Id(schema);
         }
         match self.collected(&definition.json, &mut vec![]) {

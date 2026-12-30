@@ -329,7 +329,7 @@ fn writing_out_a_type_that_contains_itself_ends() {
     let written = schemas.written_out(&at(&schemas, "Body"));
     let block = json!({ "$ref": "#/$defs/Block" });
     assert_eq!(written.schema["properties"]["root"], block);
-    assert_eq!(written.schema["properties"]["id"]["format"], "uuid");
+    assert_eq!(written.schema["properties"]["id"]["format"], "id");
     assert_eq!(written.defs.len(), 1);
     assert_eq!(
         written.defs["Block"]["properties"]["children"]["items"],
@@ -440,7 +440,7 @@ fn a_type_that_hides_something_is_refused() {
             inline,
         ),
         (
-            object(&json!({ "id": { "type": "string", "format": "uuid" } })),
+            object(&json!({ "id": { "type": "string", "format": "id" } })),
             "Pet: has an id without a type",
         ),
         (

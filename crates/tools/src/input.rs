@@ -7,6 +7,7 @@ use axum::body::Bytes;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
+use zettel_api::IdText;
 use zettel_ops::{
     Body, Kind, Method, Named, Operation, Parameter as Described, Place, SchemaRef, Schemas,
 };
@@ -425,9 +426,10 @@ fn is_plain(kind: &Kind) -> bool {
 /// there.
 fn one(kind: &Kind, value: &Value) -> Option<String> {
     match kind {
-        Kind::Id(_) => Uuid::parse_str(value.as_str()?)
-            .ok()
-            .map(|id| id.to_string()),
+        Kind::Id(of) => {
+            let id = IdText::of(of.name()).read(value.as_str()?);
+            id.map(|id| id.to_string())
+        }
         Kind::Words(words) => {
             let word = value.as_str()?;
             words.iter().any(|it| it == word).then(|| word.to_owned())
@@ -441,7 +443,10 @@ fn one(kind: &Kind, value: &Value) -> Option<String> {
 
 fn wanted(kind: &Kind) -> String {
     match kind {
-        Kind::Id(_) => "an id, a UUID".to_owned(),
+        Kind::Id(of) => match IdText::of(of.name()) {
+            IdText::Id => "an id, a UUID".to_owned(),
+            IdText::IdOrAddress => "the id of a page, a UUID, or its address".to_owned(),
+        },
         Kind::Words(words) => format!("one of {}", words.join(", ")),
         Kind::Integer => "a whole number".to_owned(),
         Kind::Boolean => "true or false".to_owned(),

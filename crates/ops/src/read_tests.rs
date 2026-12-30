@@ -282,7 +282,7 @@ fn parameters_of_the_path_belong_to_each_route() {
         "components": { "schemas": {
             "Page": { "type": "object", "properties": {} },
             "PageEdit": { "type": "object", "properties": {} },
-            "PageId": { "type": "string", "format": "uuid" },
+            "PageId": { "type": "string", "format": "id" },
         } },
         "paths": { "/api/pages/{page_id}": {
             "parameters": [parameter("path", "page_id", true, &reference("PageId"))],

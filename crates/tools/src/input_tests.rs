@@ -150,11 +150,20 @@ async fn an_argument_that_is_wrong_is_an_error_and_names_itself() {
 /// An id is written anew, so all its spellings are one and the same address.
 #[tokio::test]
 async fn an_id_reaches_the_address_only_as_an_id() {
-    let odd = format!("urn:uuid:{}", ONE.to_uppercase());
+    let short = ONE.replace('-', "");
+    let odd = short.to_uppercase();
     let (route, _) = sent("rename_group", json!({ "group_id": odd, "name": "x" }))
         .await
         .unwrap();
     assert_eq!(route, format!("PATCH /api/workspaces/W/groups/{ONE}"));
+    // What somebody has copied from their browser.
+    let address = format!("https://notes.example.org/w/family/p/soup-{short}?comment={TWO}");
+    let (route, _) = sent("get_page", json!({ "page_id": address }))
+        .await
+        .unwrap();
+    assert_eq!(route, format!("GET /api/workspaces/W/pages/{ONE}"));
+    let group = json!({ "group_id": address, "name": "x" });
+    assert_eq!(refused("rename_group", group).await, bad("group_id"));
 }
 
 /// The place of a page is said in plain arguments, and nobody has to agree to anything twice.

@@ -1,6 +1,7 @@
 //! A schema in fewer words that mean the same: a model has the list of tools before it all the time.
 
 use serde_json::{Value, json};
+use zettel_api::ID_FORMAT;
 
 pub(crate) fn shorten(schema: &mut Value) {
     match schema {
@@ -38,7 +39,7 @@ fn leave_out_that_there_is_no_more(schema: &mut Value) {
 fn leave_out_what_the_name_says(name: &str, field: &mut Value) {
     if let Some(field) = field.as_object_mut()
         && name.ends_with("_id")
-        && field.get("format").is_some_and(|it| it == "uuid")
+        && field.get("format").is_some_and(|it| it == ID_FORMAT)
     {
         field.remove("description");
         field.remove("format");

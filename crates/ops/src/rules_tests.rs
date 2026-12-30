@@ -258,7 +258,7 @@ fn problems(routes: &[(&str, Value)]) -> Vec<String> {
 
 #[test]
 fn an_id_in_the_address_is_of_the_type_it_is_called_after() {
-    let types = json!({ "ApiTokenId": { "type": "string", "format": "uuid" } });
+    let types = json!({ "ApiTokenId": { "type": "string", "format": "id" } });
     let said = |name: &str, kind: &str| {
         let parameters = json!([parameter("path", name, true, &reference(kind))]);
         let operation = with(good(), &json!({ "parameters": parameters }));

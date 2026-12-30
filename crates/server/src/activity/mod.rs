@@ -14,9 +14,11 @@ use axum::response::Response;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
+use zettel_api::{
+    ApiErrorCode, IdText, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId,
+};
 use zettel_db::Scope;
-use zettel_ops::{Effect, Operation};
+use zettel_ops::{Effect, Named, Operation};
 use zettel_tools::ToolCall;
 
 use crate::AppState;
@@ -59,7 +61,7 @@ pub(crate) async fn begin(
     let scope = if operation.effect == Effect::Read {
         scope
     } else {
-        let subject = subject(parts, state).await;
+        let subject = subject(parts, state, operation).await;
         let call = parts.extensions.get::<ToolCall>();
         let line = call.map_or_else(TokenActivityId::generate, ToolCall::line);
         let db = state.db();
@@ -92,18 +94,27 @@ pub(crate) async fn refused(
     if operation.effect == Effect::Read {
         return;
     }
-    let subject = subject(parts, state).await;
+    let subject = subject(parts, state, operation).await;
     let db = state.db();
     db.count_refusal(scope, operation.id.as_str(), subject, code);
 }
 
 /// The most specific id in the path. The workspace says nothing: everything is in it.
-async fn subject(parts: &mut Parts, state: &AppState) -> Option<Uuid> {
+async fn subject(
+    parts: &mut Parts,
+    state: &AppState,
+    operation: &'static Operation,
+) -> Option<Uuid> {
     let params = RawPathParams::from_request_parts(parts, state).await.ok()?;
     let ids = params
         .iter()
         .filter(|(name, _)| name.ends_with("_id") && *name != "workspace_id");
-    Uuid::parse_str(ids.last()?.1).ok()
+    let (name, id) = ids.last()?;
+    let documented = operation.parameters.iter().find(|it| it.name == name)?;
+    match &documented.value {
+        Named::One(of) => IdText::of(of.name()).read(id),
+        Named::List(_) => None,
+    }
 }
 
 /// Notes what became of it. A request that is given up half way never gets here, and then nobody knows.
