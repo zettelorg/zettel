@@ -219,7 +219,7 @@ impl Db {
             " ORDER BY l.id DESC LIMIT $6"
         );
         let rows = as_reader::<ListedRow>(sql, scope)
-            .bind(before.map_or(Uuid::max(), |link| link.0))
+            .bind(part::before(before.map(|link| link.0)))
             .bind(part::limit(PART));
         let (allowed, rows) =
             tokio::try_join!(self.public_links_allowed(scope.workspace_id()), async {

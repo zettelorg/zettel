@@ -17,6 +17,7 @@ use super::read_all;
 use crate::access::{as_reader, readable_cte};
 use crate::audit::{PAGE_ROWS, without_the_extra_row};
 use crate::codec::decode;
+use crate::tree::part;
 use crate::write::{WorkspaceTx, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -330,7 +331,7 @@ impl Db {
             ),
             scope,
         )
-        .bind(before.map_or(Uuid::max(), |entry| entry.0))
+        .bind(part::before(before.map(|entry| entry.0)))
         .bind(i64::from(PAGE_ROWS))
         .fetch_all(&self.pool)
         .await?;

@@ -289,7 +289,7 @@ pub(crate) async fn tagged_part(
     );
     let rows = as_reader::<NodeRow>(sql, scope)
         .bind(tag.0)
-        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(part::after(after.map(|page| page.0)))
         .bind(part::limit(SHORT_PART));
     let pages = seen_by(rows.fetch_all(conn).await?, scope)?;
     let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
@@ -324,7 +324,7 @@ pub(crate) async fn linking_part(
     );
     let rows = as_reader::<NodeRow>(sql, page.scope())
         .bind(page.page_id().0)
-        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(part::after(after.map(|page| page.0)))
         .bind(part::limit(SHORT_PART));
     let pages = seen_by(rows.fetch_all(conn).await?, page.scope())?;
     let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
@@ -372,7 +372,7 @@ impl Db {
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
         let rows = as_reader::<NodeRow>(sql, scope)
-            .bind(after.map_or(Uuid::nil(), |page| page.0))
+            .bind(part::after(after.map(|page| page.0)))
             .bind(part::limit(PART));
         let pages = seen_by(rows.fetch_all(&self.pool).await?, scope)?;
         let (pages, next) = part::cut(pages, PART, |page| page.id);

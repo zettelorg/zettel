@@ -15,6 +15,7 @@ use zettel_api::{
 use crate::access::{as_person, as_reader};
 use crate::codec::decode;
 use crate::comments::{SaidRow, Stored, TO_READ_COMMENTS, shown};
+use crate::tree::part;
 use crate::{Db, DbError, Scope, SessionPrincipal};
 
 /// `inbox`: what the caller of [`as_reader`] was told in the workspace `$1`, each with its page as it is called
@@ -58,12 +59,10 @@ macro_rules! inbox_cte {
 }
 pub(super) use inbox_cte;
 
-/// One part of the inbox, newest first: what is older than `$6`, or from the newest on, in the state `$7` or
+/// One part of the inbox, newest first: what is older than `$6`, in the state `$7` or
 /// in any, and at most `$8`.
 const LIST: &str = concat!(
-    inbox_cte!(
-        "($6::uuid IS NULL OR n.id < $6) AND ($7::bool IS NULL OR (n.read_at IS NULL) = $7) ORDER BY n.id DESC"
-    ),
+    inbox_cte!("n.id < $6 AND ($7::bool IS NULL OR (n.read_at IS NULL) = $7) ORDER BY n.id DESC"),
     " SELECT * FROM inbox ORDER BY notification_id DESC LIMIT $8"
 );
 
@@ -167,7 +166,7 @@ impl Db {
         let more: i64 = decode(most + 1)?;
         let rows = as_reader::<Row>(LIST, scope)
             .bind(TO_READ_COMMENTS.as_i16())
-            .bind(before.map(|before| before.0))
+            .bind(part::before(before.map(|before| before.0)))
             .bind(is_unread(state))
             .bind(more);
         let rows = rows.fetch_all(&self.pool).await?;

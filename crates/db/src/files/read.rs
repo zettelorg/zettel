@@ -104,12 +104,12 @@ impl Db {
             "SELECT f.id, f.name, b.media_type, b.size_bytes
                FROM files f JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id
               WHERE f.workspace_id = $1 AND f.page_id = $2 AND b.state = 'ready'
-                AND ($3::uuid IS NULL OR f.id > $3)
+                AND f.id > $3
               ORDER BY f.id LIMIT $4",
         )
         .bind(page.scope().workspace_id().0)
         .bind(page.page_id().0)
-        .bind(after.map(|file| file.0))
+        .bind(part::after(after.map(|file| file.0)))
         .bind(part::limit(PART))
         .fetch_all(&self.pool)
         .await?;

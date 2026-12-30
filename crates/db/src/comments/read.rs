@@ -15,7 +15,7 @@ use super::rows::{Kept, Row, gather, named, shown};
 use crate::access::{as_reader, list_of, readable_cte, readable_level};
 use crate::body::names_of_people;
 use crate::codec::decode;
-use crate::tree::{LivePage, PageAccess};
+use crate::tree::{LivePage, PageAccess, part};
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -266,14 +266,14 @@ macro_rules! threads_from {
 
 /// Each thread in the state `$7`, or in any, with its first comment and its last.
 const LIST: &str = threads_of!(
-    "($7::text IS NULL OR t.state = $7) AND ($8::uuid IS NULL OR t.id > $8) ORDER BY t.id LIMIT $9",
+    "($7::text IS NULL OR t.state = $7) AND t.id > $8 ORDER BY t.id LIMIT $9",
     "0::bigint",
     "c.nth = 1 OR c.nth = c.total"
 );
-/// A thread with its first comment, its last, and up to `$9` of those that follow the comment `$8`, or of all.
+/// A thread with its first comment, its last, and up to `$9` of those that follow the comment `$8`.
 const PART_OF_ONE: &str = threads_of!(
     "t.id = $7",
-    "count(*) FILTER (WHERE $8::uuid IS NULL OR c.id > $8) OVER (ORDER BY c.id)",
+    "count(*) FILTER (WHERE c.id > $8) OVER (ORDER BY c.id)",
     "c.nth = 1 OR c.nth = c.total OR c.listed BETWEEN 1 AND $9"
 );
 const ENDS: &str = threads_of!("t.id = $7", "0::bigint", "c.nth = 1 OR c.nth = c.total");
@@ -329,7 +329,7 @@ pub(super) async fn thread_of(
     let rows = match said {
         Said::Part { after } => {
             let more: i64 = decode(ThreadWithComments::PART + 1)?;
-            let after = after.map(|comment| comment.0);
+            let after = part::after(after.map(|comment| comment.0));
             rows(PART_OF_ONE).bind(after).bind(more)
         }
         Said::BothEnds => rows(ENDS),
@@ -380,7 +380,7 @@ impl Db {
             .bind(page.0)
             .bind(TO_READ_COMMENTS.as_i16())
             .bind(state)
-            .bind(after.map(|thread| thread.0))
+            .bind(part::after(after.map(|thread| thread.0)))
             .bind(more);
         let mut threads = gather(rows.fetch_all(&self.pool).await?)?;
         let next = if threads.len() > most {

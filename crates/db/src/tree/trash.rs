@@ -36,7 +36,8 @@ impl Refusal {
 }
 
 /// `can_go_back`: what it was in is not in the trash. The partial index on `trash_root_id` serves this, and
-/// a page has a root exactly if it is in the trash.
+/// a page has a root exactly if it is in the trash. No index has the trash by time, so each part looks at all of it, and `$5`
+/// may be `NULL`: a value for the first part would spare nothing.
 const TRASH: &str = concat!(
     readable_cte!(),
     "SELECT p.id, p.title, p.icon, ",
