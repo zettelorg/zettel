@@ -124,7 +124,7 @@ describe("a move that puts a page where a public link shows it", () => {
     expect(sent(api)[1]).toMatchObject({
       public: "accept",
       access_change: "ask",
-      parent: { in: "page", page_id: page(1) },
+      parent_page_id: page(1),
     });
     await waitFor(() => expect(row("Notes")).toHaveAccessibleDescription("Public"));
     expect(row("Notes")).not.toHaveAttribute("aria-level", row("Plan").getAttribute("aria-level"));

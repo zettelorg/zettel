@@ -58,17 +58,13 @@ fn path(page: PageId, rest: &str) -> String {
     format!("/pages/{}{rest}", page.0)
 }
 
-fn below(page: PageId) -> Value {
-    json!({ "in": "page", "page_id": page })
-}
-
 /// One page, from when it is made until it is gone.
 #[tokio::test]
 async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> Result<()> {
     let stage = Stage::new().await?;
     let (owner, pages) = (&stage.world.a.owner, &stage.pages);
     let new = json!({
-        "parent": below(pages.root), "order": { "to": "first" }, "title": "Fish", "icon": "\u{1f41f}",
+        "parent_page_id": pages.root, "position": "first", "title": "Fish", "icon": "\u{1f41f}",
     });
     let made = stage.post(owner, "/pages", new).await?;
     assert_eq!(made.status, StatusCode::CREATED);
@@ -83,8 +79,7 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let edited: Page = edited.await?.json()?;
     assert_eq!(edited.node.title.as_str(), "Whales");
 
-    let to = json!({ "in": "space", "space_id": pages.team.id });
-    let to = json!({ "parent": to, "order": { "to": "last" }, "access_change": "ask" });
+    let to = json!({ "space_id": pages.team.id, "access_change": "ask" });
     let moved = stage.post(owner, &path(page, "/move"), to).await?;
     assert_eq!(moved.json::<Page>()?.node.placement, Placement::Root);
 
@@ -105,8 +100,8 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let first = trash.pages.first().context("the trash is empty")?;
     assert_eq!((first.id, first.restore), (page, RestorePlace::Original));
 
-    let original = json!({ "to": "original" });
-    let restored = stage.post(owner, &path(page, "/restore"), original).await?;
+    let back = path(page, "/restore");
+    let restored = stage.post(owner, &back, json!({})).await?;
     assert_eq!(restored.json::<Page>()?.state, PageState::Live);
     let live = stage.send(owner, Method::DELETE, &at, Value::Null);
     assert_eq!(live.await?.refused_as()?, (409, ApiErrorCode::Conflict));
@@ -171,41 +166,40 @@ async fn the_tree_of_a_space_is_a_list_and_for_a_model_a_text() -> Result<()> {
 async fn every_refusal_has_its_own_code() -> Result<()> {
     let stage = Stage::new().await?;
     let (a, pages) = (&stage.world.a, &stage.pages);
-    let empty = json!({ "in": "space", "space_id": pages.empty.id });
-    let to = |parent: &Value, order: Value, access_change: &str| json!({ "parent": parent, "order": order, "access_change": access_change });
-    let last = || json!({ "to": "last" });
-    let next_to = |page: PageId| json!({ "to": "after", "page_id": page });
+    let empty =
+        |access_change: &str| json!({ "space_id": pages.empty.id, "access_change": access_change });
+    let below = |page: PageId| json!({ "parent_page_id": page, "access_change": "ask" });
     let child = path(pages.child, "/move");
     let restore = path(pages.trashed_child, "/restore");
     for (who, route, body, refused) in [
         (
             &a.owner,
             &child,
-            to(&empty, last(), "ask"),
+            empty("ask"),
             (409, ApiErrorCode::AccessWouldChange),
         ),
         (
             &a.owner,
             &child,
-            to(&below(pages.child), last(), "ask"),
+            below(pages.child),
             (409, ApiErrorCode::Conflict),
         ),
         (
             &a.owner,
             &child,
-            to(&below(pages.trashed), last(), "ask"),
+            below(pages.trashed),
             (409, ApiErrorCode::PageTrashed),
         ),
         (
             &a.owner,
             &child,
-            to(&below(pages.root), next_to(pages.orphaned), "ask"),
+            json!({ "after_page_id": pages.orphaned }),
             (400, ApiErrorCode::BadRequest),
         ),
         (
             &a.member,
             &child,
-            to(&empty, last(), "accept"),
+            empty("accept"),
             (404, ApiErrorCode::NotFound),
         ),
         (
@@ -217,13 +211,13 @@ async fn every_refusal_has_its_own_code() -> Result<()> {
         (
             &a.owner,
             &restore,
-            json!({ "to": "original" }),
+            json!({}),
             (409, ApiErrorCode::ParentTrashed),
         ),
         (
             &a.member,
             &path(pages.child, "/restore"),
-            json!({ "to": "original" }),
+            json!({}),
             (409, ApiErrorCode::Conflict),
         ),
         (
@@ -236,6 +230,76 @@ async fn every_refusal_has_its_own_code() -> Result<()> {
         let answer = stage.post(who, route, body.clone()).await?;
         assert_eq!(answer.refused_as()?, refused, "{route} {body}");
     }
+    stage.db.close().await
+}
+
+/// Two fields that say where, a position in nothing, and nothing at all: the answer names the field and says what to do.
+#[tokio::test]
+async fn a_place_that_is_said_wrong_names_the_field() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (owner, pages) = (&stage.world.a.owner, &stage.pages);
+    let page = pages.root;
+    for (route, body, field) in [
+        (
+            "/pages".to_owned(),
+            json!({ "title": "x" }),
+            "parent_page_id",
+        ),
+        (path(pages.child, "/move"), json!({}), "parent_page_id"),
+        (
+            path(pages.child, "/move"),
+            json!({ "parent_page_id": page, "space_id": pages.team.id }),
+            "space_id",
+        ),
+        (
+            path(pages.child, "/move"),
+            json!({ "after_page_id": page, "position": "first" }),
+            "position",
+        ),
+        (
+            path(pages.trashed, "/restore"),
+            json!({ "position": "first" }),
+            "position",
+        ),
+        // What an older client sends, and a name that is nearly right.
+        (
+            path(pages.child, "/move"),
+            json!({ "parent": { "in": "page", "page_id": page } }),
+            "parent",
+        ),
+        (
+            path(pages.child, "/move"),
+            json!({ "parent_pageid": page }),
+            "parent_pageid",
+        ),
+    ] {
+        let answer = stage.post(owner, &route, body.clone()).await?;
+        assert_eq!(answer.refused_as()?, (400, ApiErrorCode::BadRequest));
+        let refused: zettel_api::ApiErrorBody = serde_json::from_slice(&answer.body)?;
+        assert_eq!(refused.field.as_deref(), Some(field), "{route} {body}");
+        assert!(refused.message.contains("`parent_page_id`") || field == "position");
+    }
+    let still = stage.get(owner, &path(pages.child, "")).await?;
+    let parent_id = page;
+    let still = still.json::<Page>()?.node.placement;
+    assert_eq!(still, Placement::Child { parent_id });
+    stage.db.close().await
+}
+
+/// Whoever drops a page beside another one need not know what that one is in.
+#[tokio::test]
+async fn a_page_goes_beside_another_one() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (owner, pages) = (&stage.world.a.owner, &stage.pages);
+    let new = json!({ "title": "Beside", "before_page_id": pages.child });
+    let made = stage.post(owner, "/pages", new).await?;
+    assert_eq!(made.status, StatusCode::CREATED, "{made:?}");
+    let made = made.json::<Page>()?.node;
+    let parent_id = pages.root;
+    assert_eq!(made.placement, Placement::Child { parent_id });
+    let up = json!({ "after_page_id": pages.root });
+    let moved = stage.post(owner, &path(made.id, "/move"), up).await?;
+    assert_eq!(moved.json::<Page>()?.node.placement, Placement::Root);
     stage.db.close().await
 }
 

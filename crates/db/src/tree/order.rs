@@ -151,11 +151,12 @@ pub(crate) fn place<Id: Copy + PartialEq>(
 pub(super) async fn position_in(
     tx: &mut WorkspaceTx,
     container: &Container,
-    order: PageOrder,
+    order: impl Into<Order<PageId>>,
     moving: Option<&LivePage>,
 ) -> Result<Position, DbError> {
     container.belongs_to(tx)?;
     moving.map_or(Ok(()), |page| page.belongs_to(tx))?;
+    let order = order.into();
     let moving = moving.map(LivePage::page_id);
     let gap = gap(tx, container, order, moving).await?;
     if let Room::At(position) = gap.room()? {
@@ -224,20 +225,20 @@ macro_rules! beside {
 async fn gap(
     tx: &mut WorkspaceTx,
     container: &Container,
-    order: PageOrder,
+    order: Order<PageId>,
     moving: Option<PageId>,
 ) -> Result<Gap, DbError> {
     let place = (container, moving);
     match order {
-        PageOrder::First => Ok(Gap {
+        Order::First => Ok(Gap {
             low: None,
             high: at_the_end(tx, nearest!("", ""), place).await?,
         }),
-        PageOrder::Last => Ok(Gap {
+        Order::Last => Ok(Gap {
             low: at_the_end(tx, nearest!("", "DESC"), place).await?,
             high: None,
         }),
-        PageOrder::Before { page_id } => {
+        Order::Before(page_id) => {
             let sql = beside!("AND p.position < named.position", "DESC");
             let (named, next) = next_to(tx, sql, place, page_id).await?;
             Ok(Gap {
@@ -245,7 +246,7 @@ async fn gap(
                 high: Some(named),
             })
         }
-        PageOrder::After { page_id } => {
+        Order::After(page_id) => {
             let sql = beside!("AND p.position > named.position", "");
             let (named, next) = next_to(tx, sql, place, page_id).await?;
             Ok(Gap {

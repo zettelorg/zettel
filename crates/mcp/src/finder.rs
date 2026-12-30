@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use rmcp::model::Tool as Definition;
 use serde_json::{Value, json};
-use zettel_ops::Effect;
+use zettel_ops::{Effect, unknown_name};
 use zettel_tools::{Api, Caller, Failure, JsonObject, Reply, Tool, ToolProblem, Tools, capped};
 
 use crate::definition::{Words, hints, is_listed, words_of_any};
@@ -76,6 +76,29 @@ impl Finder {
         }
     }
 
+    /// Its arguments, as a JSON Schema.
+    fn schema(self) -> Value {
+        match self {
+            Self::Find => json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "What you want to do, in a few English words, or names of tools" },
+                },
+                "required": ["query"],
+                "additionalProperties": false,
+            }),
+            Self::Run(_) => json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "The name of the tool" },
+                    "arguments": { "type": "object", "description": "Its arguments, as its `input_schema` says" },
+                },
+                "required": ["name", "arguments"],
+                "additionalProperties": false,
+            }),
+        }
+    }
+
     /// `areas`: what there are tools about. `runs`: whose words the tools answer with that can be run.
     fn definition(self, areas: &str, runs: Words) -> Definition {
         let (text, effect) = match self {
@@ -97,25 +120,7 @@ impl Finder {
                 Effect::Change,
             ),
         };
-        let mut schema = match self {
-            Self::Find => json!({
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string", "description": "What you want to do, in a few English words, or names of tools" },
-                },
-                "required": ["query"],
-                "additionalProperties": false,
-            }),
-            Self::Run(_) => json!({
-                "type": "object",
-                "properties": {
-                    "name": { "type": "string", "description": "The name of the tool" },
-                    "arguments": { "type": "object", "description": "Its arguments, as its `input_schema` says" },
-                },
-                "required": ["name", "arguments"],
-                "additionalProperties": false,
-            }),
-        };
+        let mut schema = self.schema();
         // In the order that all definitions have, whatever `serde_json` keeps.
         schema.sort_all_objects();
         // It is an object, as is to be seen above.
@@ -137,15 +142,8 @@ impl Finder {
         (tools, shown): (&Tools, Shown),
         api: &Api<'_>,
     ) -> Result<Reply, Failure> {
-        let known: &[&str] = match self {
-            Self::Find => &["query"],
-            Self::Run(_) => &["name", "arguments"],
-        };
-        let unknown = arguments.keys().filter(|it| !known.contains(&it.as_str()));
-        if let Some(name) = unknown.min() {
-            let name = capped(name);
-            let message = format!("this tool has no argument `{name}`");
-            return Err(Failure::bad_request(message, &name));
+        if let Some(unknown) = unknown_name(&self.schema(), &arguments) {
+            return Err(unknown.into());
         }
         match self {
             Self::Find => {

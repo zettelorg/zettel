@@ -49,12 +49,7 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
   const mine = all.find((space) => read(at(space, "kind"), "kind") === "private");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: read(mine, "id") },
-      order: { to: "last" },
-      title: "Budget",
-      icon: null,
-    },
+    body: { space_id: read(mine, "id"), title: "Budget" },
   });
   expect(made.status).toBe(201);
   const page_id = read(made.body, "node", "id");

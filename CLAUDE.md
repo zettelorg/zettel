@@ -295,6 +295,19 @@ one transaction that commits: a second one would be told that it is done.
 
 ## Adding a route
 
+**The body of a request is flat**, so that a model, a flag of `ztl` and a person say it the same way. `crates/api/src/place.rs` is the
+example: the wire type (`MovePage`) is a struct of plain fields that may be left out, and `TryFrom` makes of it the one
+type that the database takes (`PageMove`, an enum for what excludes each other), which is on no wire. Fields that are wrong
+together are a `WrongField`, with words that say what to do. The handler has one line, `PageMove::try_from(body)?`.
+A field that may be left out is an `Option` with `#[serde(default, skip_serializing_if = …)]`, `#[schema(nullable = false)]` and
+`#[ts(optional)]`, or has a default and is read with `left_out`: `null` says the same as nothing. Where `null` has to say something the
+field is required and read with `decided`, and `few_fields_have_a_null_that_says_something` has the list, which does not grow.
+**Names that the document does not have are refused** in every body and every query, by one walk over the document
+(`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
+(`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but
+through `Body` or `PageText`. A field that is only still taken from an older program has `#[schema(deprecated)]`: no tool, no command and
+no refusal tells anybody of it.
+
 1. Types in `crates/api`, then the handler with `#[utoipa::path]`, and one `routes!(…)` line in the
    `routes()` of its folder, with all methods of a path in one `routes!`. Path and method are read from
    the attribute; clippy bans `OpenApiRouter::route`.
@@ -308,7 +321,8 @@ one transaction that commits: a second one would be told that it is done.
    `PageScoped`. A `POST` that only asks, such as a search, has the effect `read` and the gate
    `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
-3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400):
+3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400; a name in the query that the route
+   does not have is refused before all of them, because the document tells everybody which there are):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
    `AsInstanceAdmin`, `AsWorkspaceMaker` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and
    `Body` last. Use these instead of axum's own, whose errors are not typed.
@@ -322,6 +336,8 @@ one transaction that commits: a second one would be told that it is done.
    so where it is declared, with `("x-not-built" = json!(true))` among its extensions. Such a route is offered to nobody: it is no
    tool, `ztl` has no command for it, and no word of the UI or the docs promises it. The sweep holds the mark to what the route
    does, both ways, so take it off when you write the handler.
+   Before it succeeds, it is sent with one name too many, in the query and in the body, and has to be refused (`sweep/names.rs`), and when it
+   succeeds, whatever it leaves out is sent as `null`.
    The case sends every query parameter that the document has (but for one that its route refuses beside another: `NOT_TOGETHER`), ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. The one thing that a `read` leaves behind is the line in the audit log which says that the address of a
@@ -400,6 +416,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
+- **Places:** the tree thinks of a place as a parent and an order (`PagePlace`), and a request says it in one id. Only
+  `web/src/api/place.ts` makes one of the other.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What

@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, Grantee, PageId, PageOrder, PageState, Placement, RestorePage, RestorePlace,
+    ApiErrorCode, Grantee, NewPlace, PageId, PageRestore, PageState, Placement, RestorePlace,
 };
 use zettel_test_support::fixtures::Tree;
 
@@ -82,10 +82,10 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     tree.grant(list, Grantee::User { user_id }, EDIT).await?;
     let salaries = below(pages.restricted);
     let early = stage
-        .create(member, salaries, PageOrder::Last, "Early")
+        .create(member, NewPlace::last_in(salaries), "Early")
         .await?;
     let late = stage
-        .create(member, salaries, PageOrder::Last, "Late")
+        .create(member, NewPlace::last_in(salaries), "Late")
         .await?;
     let (early, late) = (early.node.id, late.node.id);
     db.trash_page(member, early).await?;
@@ -130,7 +130,7 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     shown.sort_unstable();
     assert_eq!(shown, ["Mine", "Old plan"]);
 
-    let restored = db.restore_page(member, pages.restricted, &RestorePage::Original);
+    let restored = db.restore_page(member, pages.restricted, &PageRestore::Original);
     let restored = restored.await?;
     assert_eq!(
         (restored.node.placement, restored.node.level),
@@ -140,7 +140,7 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
         let page = stage.read(member, page).await.context("it is theirs")?;
         assert_eq!(page.state == PageState::Live, is_live, "{page:?}");
     }
-    db.restore_page(member, early, &RestorePage::Original)
+    db.restore_page(member, early, &PageRestore::Original)
         .await?;
     assert_eq!(stage.titles(salaries).await?, ["Early", "Late"]);
     stage.close().await
@@ -160,7 +160,7 @@ async fn a_part_of_what_went_to_the_trash_goes_by_itself() -> Result<()> {
         restricted.map(|page| page.node.placement),
         Some(Placement::Root)
     );
-    db.restore_page(owner, pages.root, &RestorePage::Original)
+    db.restore_page(owner, pages.root, &PageRestore::Original)
         .await?;
     assert_eq!(stage.titles(below(pages.root)).await?, ["Notes for Gus"]);
     let restricted = stage.read(&stage.member, pages.restricted).await;

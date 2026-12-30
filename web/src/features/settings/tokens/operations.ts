@@ -94,8 +94,8 @@ const databases: Record<string, Deed> = {
 
 /**
  * Every operation that an API token can use to change something, by its name in the API
- * document, and the two that AI clients call by another name when a move changes who can see
- * the page.
+ * document, and the two names that AI clients once had for a move that changes who can see the
+ * page: the list goes back 90 days, and can still have them.
  */
 export const deeds: Record<string, Deed> = {
   create_page: deed("made {page}", "make {page}", "trash_it"),

@@ -54,8 +54,9 @@ impl TokenLifetime {
 ///
 /// A field that does not belong to the kind is refused: whoever names a space next to `workspace`
 /// must not get a token for everything.
+// By the document, as in every request. `a_space_beside_the_whole_workspace_is_refused` in the tests of the server holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TokenReach {
     /// This space only, without its restricted pages. The token ends with the space.
     Space { space_id: SpaceId },
@@ -183,10 +184,6 @@ mod tests {
         for unclear in [
             serde_json::json!(null),
             serde_json::json!({ "kind": "space" }),
-            // Somebody who names a space means that space, whatever else they say.
-            serde_json::json!({ "kind": "workspace", "space_id": SpaceId::generate() }),
-            serde_json::json!({ "kind": "workspace", "mcp": "allowed", "space_id": SpaceId::generate() }),
-            serde_json::json!({ "kind": "space", "space_id": SpaceId::generate(), "mcp": "allowed" }),
         ] {
             assert!(new(unclear.clone()).is_err(), "{unclear}");
         }

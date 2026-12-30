@@ -1,0 +1,76 @@
+//! From where somebody wants a page to go to where that is now.
+
+use sqlx::PgExecutor;
+use zettel_api::{AccessLevel, ApiErrorCode, ListEnd, NewPlace, PageId, ParentRef, Side};
+
+use super::Container;
+use super::locate::locate;
+use super::order::Order;
+use crate::write::WorkspaceTx;
+use crate::{DbError, Refusal, Scope};
+
+impl Refusal {
+    /// For a place beside a page that is in something the caller cannot see. They can see the page, and are told no
+    /// more about what it is in than the tree does.
+    pub(crate) const BESIDE_IN_HIDDEN: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "the page to go before or after is in something that you cannot open: choose another place",
+    );
+}
+
+impl From<NewPlace> for Order<PageId> {
+    fn from(place: NewPlace) -> Self {
+        match place {
+            NewPlace::In { end, .. } => match end {
+                ListEnd::First => Self::First,
+                ListEnd::Last => Self::Last,
+            },
+            NewPlace::NextTo { page_id, side } => match side {
+                Side::Before => Self::Before(page_id),
+                Side::After => Self::After(page_id),
+            },
+        }
+    }
+}
+
+/// What a page will be in that goes to `place`: for a place beside another page, whatever that one is in now. Ask with
+/// the workspace's lock held if a page is put there by it: that other page can go somewhere else at any time.
+///
+/// Whether anything may be put in it is not said here. `WorkspaceTx::container` does.
+///
+/// # Errors
+///
+/// [`Refusal::NOT_A_SIBLING`] if there is no such page or the caller cannot see it, and
+/// [`Refusal::BESIDE_IN_HIDDEN`]. Otherwise fails if the query fails.
+pub(super) async fn parent_at(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    place: NewPlace,
+) -> Result<ParentRef, DbError> {
+    let page_id = match place {
+        NewPlace::In { parent, .. } => return Ok(parent),
+        NewPlace::NextTo { page_id, .. } => page_id,
+    };
+    let (beside, _) = match locate(conn, scope, page_id, AccessLevel::View).await {
+        Err(DbError::Refused(Refusal::NO_PAGE)) => return Err(Refusal::NOT_A_SIBLING.into()),
+        found => found?,
+    };
+    Ok(beside.parent().ok_or(Refusal::BESIDE_IN_HIDDEN)?)
+}
+
+impl WorkspaceTx {
+    /// Where to put a page, and its place in the order there.
+    ///
+    /// # Errors
+    ///
+    /// As for [`parent_at`] and for [`WorkspaceTx::container`].
+    pub(super) async fn place(
+        &mut self,
+        place: NewPlace,
+        need: AccessLevel,
+    ) -> Result<(Container, Order<PageId>), DbError> {
+        let scope = self.scope().clone();
+        let parent = parent_at(self.conn(), &scope, place).await?;
+        Ok((self.container(parent, need).await?, place.into()))
+    }
+}

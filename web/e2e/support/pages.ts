@@ -100,15 +100,19 @@ export async function ownSpace(page: Page): Promise<string> {
   return read(found, "id");
 }
 
+/** What a page is in. */
+export type Parent = { in: "space"; space_id: string } | { in: "page"; page_id: string };
+
+/** How a request says that a page goes there. */
+export function within(parent: Parent) {
+  return parent.in === "page" ? { parent_page_id: parent.page_id } : { space_id: parent.space_id };
+}
+
 /** Makes a page through the API in the name of the person of `page`, and answers with its id. */
-export async function makePage(
-  page: Page,
-  title: string,
-  parent: { in: "space"; space_id: string } | { in: "page"; page_id: string },
-): Promise<string> {
+export async function makePage(page: Page, title: string, parent: Parent): Promise<string> {
   const { status, body } = await call(page, `POST ${W}/pages`, {
     path: { workspace_id: await workspaceId(page, SLUG) },
-    body: { parent, order: { to: "last" }, title, icon: null },
+    body: { ...within(parent), title },
   });
   expect(status, JSON.stringify(body)).toBe(201);
   return read(body, "node", "id");

@@ -1,7 +1,7 @@
 //! Every change of the tree is made again when Postgres undoes it because of what others were doing.
 
 use anyhow::Result;
-use zettel_api::{AccessChangeConsent, MovePage, PageEdit, PageOrder, RestorePage, SubpageCopy};
+use zettel_api::{AccessChangeConsent, NewPlace, PageEdit, PageMove, PageRestore, SubpageCopy};
 use zettel_test_support::TestDb;
 
 use super::support::{Stage, below, new};
@@ -38,15 +38,14 @@ async fn a_change_that_a_deadlock_undid_is_made_again() -> Result<()> {
         fail_once(test_db).await
     };
     fail_once(test_db).await?;
-    let made = new(below(pages.root), PageOrder::Last, "New")?;
+    let made = new(NewPlace::last_in(below(pages.root)), "New")?;
     db.create_page(owner, &made).await?;
     tried("create").await?;
     db.edit_page(owner, pages.child, &PageEdit::ClearIcon)
         .await?;
     tried("edit").await?;
-    let to = MovePage {
-        parent: pages.team.top(),
-        order: PageOrder::First,
+    let to = PageMove {
+        place: NewPlace::first_in(pages.team.top()),
         access_change: AccessChangeConsent::Ask,
     };
     db.move_page(owner, pages.child, &to).await?;
@@ -55,7 +54,7 @@ async fn a_change_that_a_deadlock_undid_is_made_again() -> Result<()> {
     tried("duplicate").await?;
     db.trash_page(owner, pages.child).await?;
     tried("trash").await?;
-    db.restore_page(owner, pages.child, &RestorePage::Original)
+    db.restore_page(owner, pages.child, &PageRestore::Original)
         .await?;
     tried("restore").await?;
     db.delete_page(owner, pages.trashed).await?;

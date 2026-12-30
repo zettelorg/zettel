@@ -69,7 +69,7 @@ describe("a page in the trash", () => {
       expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toHaveFocus(),
     );
     expect(screen.getByText("This page was restored from the trash.")).toBeInTheDocument();
-    expect(served.api.calls(`POST ${P}/restore`)[0]?.body).toEqual({ to: "original" });
+    expect(served.api.calls(`POST ${P}/restore`)[0]?.body).toEqual({ access_change: "ask" });
     expect(await screen.findByText("Restored “Plan”")).toBeInTheDocument();
   });
 
@@ -94,7 +94,7 @@ describe("a page in the trash", () => {
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Plan");
     expect(served.api.calls(`POST ${P}/restore`)[1]).toMatchObject({
       query: { public: "accept" },
-      body: { to: "original" },
+      body: { access_change: "ask" },
     });
   });
 
@@ -112,7 +112,7 @@ describe("a page in the trash", () => {
     served.api.mock({
       [`POST ${P}/restore`]: ({ body }) => {
         sent.push(body);
-        if (body.to === "original") return apiFailure("parent_trashed");
+        if (body.space_id === undefined) return apiFailure("parent_trashed");
         served.change(plan);
         return plan;
       },
@@ -127,8 +127,8 @@ describe("a page in the trash", () => {
     await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual({
-      to: "into",
-      parent: { in: "space", space_id: general },
+      space_id: general,
+      position: "last",
       access_change: "ask",
     });
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Plan");

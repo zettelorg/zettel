@@ -114,6 +114,11 @@ impl Schemas {
         is_known.then(|| SchemaRef(name.to_owned()))
     }
 
+    /// The definition of a type.
+    pub(crate) fn json(&self, name: &str) -> Option<&Value> {
+        self.by_name.get(name).map(|it| &it.json)
+    }
+
     /// Every type that a value of this one can have in it, at any depth, and this one.
     #[must_use]
     pub fn reachable(&self, schema: &SchemaRef) -> BTreeSet<SchemaRef> {

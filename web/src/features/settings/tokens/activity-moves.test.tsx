@@ -49,8 +49,8 @@ describe("a page that a program moved", () => {
           path: { workspace_id, page_id: stews.id },
           query: { public: "ask" },
           body: {
-            parent: { in: "space", space_id: engineering.id },
-            order: { to: "last" },
+            space_id: engineering.id,
+            position: "last",
             access_change: "ask",
           },
         },

@@ -69,14 +69,6 @@ fn how_every_route_is_exposed_is_written_down() {
         let needs = format!("{:?}", route.token);
         add(route.id.as_str(), &needs, route.effect, &reached, tool);
     }
-    for tool in tools
-        .all()
-        .iter()
-        .filter(|tool| tool.agrees_to_new_readers())
-    {
-        let needs = format!("{:?}", tool.needs());
-        add(tool.name(), &needs, tool.effect(), "listed", Some(tool));
-    }
     is_as_committed("exposure.txt", &lines);
 }
 

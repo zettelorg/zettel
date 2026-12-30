@@ -32,8 +32,8 @@ fn refused(line: &str) -> String {
 fn flags_make_the_body_that_the_route_takes() {
     for (line, body) in [
         (
-            "pages create --parent.in page --parent.page-id ID --order.to last --title New+page --no-icon",
-            json!({ "parent": { "in": "page", "page_id": ID }, "order": { "to": "last" }, "title": "New page", "icon": null }),
+            "pages create --parent-page-id ID --title New+page",
+            json!({ "parent_page_id": ID, "title": "New page" }),
         ),
         (
             "pages change ID --edit set_title --title Money",
@@ -44,16 +44,13 @@ fn flags_make_the_body_that_the_route_takes() {
             json!({ "edit": "set_title", "title": "Money", "expected": ["Budget", ""] }),
         ),
         (
-            "pages move ID --parent.in space --parent.space-id ID --order.to first --access-change ask",
-            json!({ "parent": { "in": "space", "space_id": ID }, "order": { "to": "first" }, "access_change": "ask" }),
+            "pages move ID --space-id ID --position first --access-change ask",
+            json!({ "space_id": ID, "position": "first", "access_change": "ask" }),
         ),
+        ("pages restore ID", json!({})),
         (
-            "pages restore ID --to original",
-            json!({ "to": "original" }),
-        ),
-        (
-            "pages restore ID --to into --parent.in space --parent.space-id ID --access-change accept",
-            json!({ "to": "into", "parent": { "in": "space", "space_id": ID }, "access_change": "accept" }),
+            "pages restore ID --after-page-id ID",
+            json!({ "after_page_id": ID }),
         ),
         (
             "spaces create --name Kitchen --no-icon --everyone edit",
@@ -99,12 +96,12 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
         ),
         ("pages change ID --edit set_title", "say --title <TITLE>"),
         (
-            "pages create --title x --no-icon --order.to last --parent.in space",
-            "say --parent.space-id <SPACE> (`ztl spaces list` shows its id)",
+            "favorites set ID --order.to before",
+            "say --order.page-id <PAGE> (`ztl pages list-tree` shows its id)",
         ),
         (
-            "pages move ID --parent.in page --order.to last",
-            "say --access-change <ask|accept>, and --parent.page-id <PAGE> (`ztl pages list-tree` shows its id)",
+            "tokens create --name Script --scope read --lifetime month --reach.kind space",
+            "say --reach.space-id <SPACE> (`ztl spaces list` shows its id)",
         ),
         (
             "tokens create --name Script --scope read --lifetime month",
@@ -133,8 +130,8 @@ fn flags_that_do_not_go_together_are_refused() {
             "--reach.space-id does not go with --reach.kind workspace",
         ),
         (
-            "pages restore ID --to original --parent.in space",
-            "--parent.in does not go with --to original",
+            "favorites set ID --order.to last --order.page-id ID",
+            "--order.page-id does not go with --order.to last",
         ),
         (
             "spaces create --name Kitchen --icon 🌳 --no-icon --no-everyone",

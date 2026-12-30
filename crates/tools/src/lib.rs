@@ -10,7 +10,6 @@
 //!
 //! What it adds is for the case that the caller is a model:
 //!
-//! - agreeing that other people can read a page is a tool of its own (`consent.rs`),
 //! - a change that the server could not make for a moment, or cannot say of whether it was made, is sent again and
 //!   made once (`repeat.rs`),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
@@ -27,7 +26,6 @@ mod api;
 mod brief;
 mod caller;
 mod check;
-mod consent;
 mod excerpt;
 mod failure;
 mod file;

@@ -5,7 +5,7 @@ use anyhow::anyhow;
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, PgExecutor, Row as _};
 use uuid::Uuid;
-use zettel_api::{AccessLevel, AccessListId, ApiErrorCode, PageId, Placement, SpaceId};
+use zettel_api::{AccessLevel, AccessListId, ApiErrorCode, PageId, ParentRef, Placement, SpaceId};
 
 use crate::access::{PageList, as_reader, readable_cte};
 use crate::codec::decode;
@@ -121,6 +121,18 @@ impl PageRow {
     /// page that is not in the trash. The reader may not be allowed to see it.
     pub(super) fn trash_root(&self) -> Option<PageId> {
         self.trash_root_id.map(PageId)
+    }
+
+    /// What the page is in. `None` if its reader cannot see that.
+    pub(super) fn parent(&self) -> Option<ParentRef> {
+        match self.parent_id {
+            Some(parent) => self.parent_is_readable.then_some(ParentRef::Page {
+                page_id: PageId(parent),
+            }),
+            None => self.space_is_readable.then_some(ParentRef::Space {
+                space_id: SpaceId(self.space_id),
+            }),
+        }
     }
 
     fn place(&self) -> PagePlace {

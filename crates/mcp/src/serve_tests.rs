@@ -312,14 +312,6 @@ async fn a_refusal_shows_what_is_hidden_as_well() {
     assert!(message.contains("`x‹U+E0041›`"), "{message}");
 }
 
-/// The route would allow it as long as nobody else can read the page then.
-#[tokio::test]
-async fn consent_takes_a_token_that_may_share() {
-    let app = endpoint(plain(), caller(TokenScope::Write));
-    let answer = result(&app, call(Era::New, "move_page_changing_access")).await;
-    assert_eq!(answer["structuredContent"]["code"], "not_with_this_token");
-}
-
 #[tokio::test]
 async fn only_post_is_answered_and_nothing_without_a_caller() {
     let app = endpoint(plain(), caller(TokenScope::Read));
