@@ -199,7 +199,10 @@ pub use page::{
     MovePage, NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy,
     TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
 };
-pub use page_tree::{PageTree, SubpageCount, TreeDepth, TreeItem, TreeItemId, TreeLimit};
+pub use page_tree::{
+    PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,
+    TreeDepth, TreeItem, TreeItemError, TreeItemId, TreeItemKind, TreeLimit, TreePlace, TreeThing,
+};
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,

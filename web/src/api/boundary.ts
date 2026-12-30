@@ -52,6 +52,7 @@ import type {
   TokenActivityId,
   TreeItemId,
   TrashCursor,
+  TreeCursor,
   UserId,
   VersionId,
   WorkspaceEvent,
@@ -149,6 +150,7 @@ interface WireTexts {
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   TrashCursor: TrashCursor;
+  TreeCursor: TreeCursor;
   WorkspaceSlug: WorkspaceSlug;
 }
 
@@ -180,6 +182,7 @@ const shapes = {
   SetupToken: token,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
   TrashCursor: /^\d{1,19}_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,
+  TreeCursor: /^[a-z]+(?:_[0-9A-Za-z-]+){1,2}$/,
   WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
 } as const satisfies Record<keyof WireTexts, RegExp>;
 

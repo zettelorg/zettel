@@ -19,10 +19,10 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/page-tree",
             path: in_workspace,
-            // Behind the page itself, with which the list begins, is the database below it.
+            // Behind a place before all others is the database below the page.
             query: |w| {
                 let page = w.pages.extended.0;
-                format!("?page_id={page}&depth=1&limit=10&after={page}")
+                format!("?page_ids={page}&depth=1&limit=10&after=below_{page}_00")
             },
             body: no_body,
             caller: Caller::Guest,

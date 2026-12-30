@@ -21,6 +21,13 @@ pub(crate) struct Wanted {
     ids: PageIds,
 }
 
+/// The same where the list can be left out.
+pub(super) fn comma_separated_if_any<'de, D: Deserializer<'de>>(
+    text: D,
+) -> Result<Option<PageIds>, D::Error> {
+    comma_separated(text).map(Some)
+}
+
 fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Error> {
     let text = String::deserialize(text)?;
     let ids = text

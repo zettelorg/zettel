@@ -67,7 +67,7 @@ pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
 pub use stub::NotBuilt;
 pub use tenancy::{ActivityLine, Intent, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
-pub use tree::{PageAccess, PageIds, PagePlace, TreeStart, WantedTree};
+pub use tree::{PageAccess, PageIds, PagePlace, TreeFrom, WantedTree};
 pub use write::WRITE_LIMIT;
 
 use std::sync::Arc;

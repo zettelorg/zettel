@@ -3,21 +3,36 @@ import type { Icon } from "./Icon";
 import type { PageId } from "./PageId";
 import type { PageTitle } from "./PageTitle";
 import type { SpaceId } from "./SpaceId";
-import type { SpaceName } from "./SpaceName";
 import type { SubpageCount } from "./SubpageCount";
+import type { TreeItemId } from "./TreeItemId";
+import type { TreeItemKind } from "./TreeItemKind";
 
 /**
  * One line of the tree.
- *
- * `depth` is 0 for the first level, and one more for whatever is below. `subpages` is how many pages are directly
- * below, whether they are shown or not: where it is more than what is shown, ask again with the `id` of the item.
  */
-export type TreeItem = { "kind": "space", id: SpaceId, title: SpaceName, icon: Icon | null, depth: number, subpages: SubpageCount, } | { "kind": "page", id: PageId, title: PageTitle, icon: Icon | null, depth: number, subpages: SubpageCount, 
+export type TreeItem = { kind: TreeItemKind, id: TreeItemId, 
+/**
+ * The title of a page, or the name of a space.
+ */
+title: PageTitle, icon: Icon | null, 
+/**
+ * 0 for the first level, and one more for whatever is below.
+ */
+depth: number, 
+/**
+ * How many pages are directly below, whether they are shown or not. For a database that is its rows: they are shown
+ * only to whoever asks for the database itself.
+ */
+subpages: SubpageCount, 
 /**
  * Whether it is in something that its reader cannot open. It is on the first level then.
  */
-detached: boolean, } | { "kind": "database", id: PageId, title: PageTitle, icon: Icon | null, depth: number, subpages: SubpageCount, 
+detached: boolean, 
 /**
- * As for a page.
+ * `null` for a space, for a page at the top of one, and where the reader cannot open that page.
  */
-detached: boolean, };
+parent_page_id: PageId | null, 
+/**
+ * The space that it is in, or that it is. `null` where the reader cannot open the space.
+ */
+space_id: SpaceId | null, };

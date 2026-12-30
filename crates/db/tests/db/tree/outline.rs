@@ -1,14 +1,14 @@
 //! What the levels of the tree have to be, made of the list of all pages: another query, and none of the code that
 //! goes down level by level.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, PageId, PageKind, PageNode, PageTree, Placement, Space, TreeDepth, TreeItem,
-    TreeItemId, TreeLimit,
+    ApiErrorCode, PageId, PageNode, PageSpot, PageTitle, PageTree, Placement, Space, TreeDepth,
+    TreeItem, TreeItemId, TreeItemKind, TreeLimit, TreeThing,
 };
-use zettel_db::{Db, Scope, TreeStart, WantedTree};
+use zettel_db::{Db, PageIds, Scope, TreeFrom, WantedTree};
 
 use crate::support::refused_as;
 
@@ -18,13 +18,9 @@ pub(super) struct Outline {
     pages: Vec<PageNode>,
 }
 
-/// An item, and how far it is below the list that is cut if it is too long. That list itself is 0, and what it is
-/// about has nothing.
-#[derive(Debug, Clone, PartialEq)]
-struct Line {
-    item: TreeItem,
-    level: Option<u8>,
-}
+/// An item, and by its id and its depth its place in the whole. A page can be there twice, below two of the pages that are
+/// asked for, but never as deep.
+type Places = BTreeMap<(TreeItemId, u8), usize>;
 
 impl Outline {
     /// Everything there is, from the list of all pages.
@@ -37,17 +33,12 @@ impl Outline {
         })
     }
 
-    /// The pages directly in something, in their order. A row is in no list.
+    /// The pages directly in something, in their order.
     fn below(&self, above: TreeItemId) -> Vec<&PageNode> {
-        let is_database =
-            |page: &PageNode| TreeItemId::from(page.id) == above && page.kind == PageKind::Database;
-        if self.pages.iter().any(is_database) {
-            return Vec::new();
-        }
-        let is_in = |page: &&PageNode| match (page.placement, page.space_id) {
-            (Placement::Root, Some(space)) => TreeItemId::from(space) == above,
-            (Placement::Child { parent_id }, _) => TreeItemId::from(parent_id) == above,
-            (Placement::Root, None) | (Placement::Detached, _) => false,
+        let is_in = |page: &&PageNode| match spot(page, 0) {
+            PageSpot::Top { space_id, .. } => TreeItemId::from(space_id) == above,
+            PageSpot::Below { parent_page_id, .. } => TreeItemId::from(parent_page_id) == above,
+            PageSpot::Detached { .. } => false,
         };
         let mut found: Vec<_> = self.pages.iter().filter(is_in).collect();
         found.sort_by_key(|page| page.position.as_ref().map(|at| at.as_str().to_owned()));
@@ -55,208 +46,257 @@ impl Outline {
     }
 
     /// The pages in something hidden, by id.
-    fn detached(&self, start: TreeStart) -> Vec<&PageNode> {
+    fn detached(&self, from: &TreeFrom) -> Vec<&PageNode> {
         let is_in = |page: &&PageNode| {
-            is_detached(page)
-                && match start {
-                    TreeStart::Everything => true,
-                    TreeStart::Space(space) => page.space_id == Some(space),
-                    TreeStart::Page(_) => false,
+            matches!(spot(page, 0), PageSpot::Detached { .. })
+                && match from {
+                    TreeFrom::Everything => true,
+                    TreeFrom::Space(space) => page.space_id == Some(*space),
+                    TreeFrom::Pages(_) | TreeFrom::After(_) => false,
                 }
         };
         self.pages.iter().filter(is_in).collect()
     }
 
     fn item(&self, page: &PageNode, depth: u8) -> Result<TreeItem> {
-        let (id, title, icon) = (page.id, page.title.clone(), page.icon.clone());
-        let subpages = u16::try_from(self.below(id.into()).len())?.try_into()?;
-        let detached = is_detached(page);
-        Ok(match page.kind {
-            PageKind::Page => TreeItem::Page {
-                id,
-                title,
-                icon,
-                depth,
-                subpages,
-                detached,
-            },
-            PageKind::Database => TreeItem::Database {
-                id,
-                title,
-                icon,
-                depth,
-                subpages,
-                detached,
-            },
-        })
+        let thing = TreeThing::Page {
+            id: page.id,
+            kind: page.kind,
+            spot: spot(page, depth),
+        };
+        let subpages = u16::try_from(self.below(page.id.into()).len())?.try_into()?;
+        let (title, icon) = (page.title.clone(), page.icon.clone());
+        Ok(TreeItem::new(thing, title, icon, subpages))
     }
 
     fn space(&self, space: &Space) -> Result<TreeItem> {
-        Ok(TreeItem::Space {
-            id: space.id,
-            title: space.name.clone(),
-            icon: space.icon.clone(),
-            depth: 0,
-            subpages: u16::try_from(self.below(space.id.into()).len())?.try_into()?,
-        })
+        let subpages = u16::try_from(self.below(space.id.into()).len())?.try_into()?;
+        let title = PageTitle::nearest(space.name.as_str());
+        let thing = TreeThing::Space(space.id);
+        Ok(TreeItem::new(thing, title, space.icon.clone(), subpages))
     }
 
-    /// Adds an item with everything below it, down to `deepest`.
+    /// Adds an item with everything below it, down to `deepest`. The rows of a database are left out if nobody `asked` for
+    /// that one.
     fn grow(
         &self,
         item: TreeItem,
-        level: Option<u8>,
+        asked: bool,
         deepest: u8,
-        lines: &mut Vec<Line>,
+        all: &mut Vec<TreeItem>,
     ) -> Result<()> {
         let (id, depth) = (item.id(), item.depth() + 1);
-        lines.push(Line { item, level });
-        if depth <= deepest {
-            let level = level.map_or(0, |level| level + 1);
+        let is_open = asked || item.kind() != TreeItemKind::Database;
+        all.push(item);
+        if depth <= deepest && is_open {
             for page in self.below(id) {
-                self.grow(self.item(page, depth)?, Some(level), deepest, lines)?;
+                self.grow(self.item(page, depth)?, false, deepest, all)?;
             }
         }
         Ok(())
     }
 
-    /// The whole list, if there were no limit. `None` for what the caller cannot open.
-    fn whole(&self, start: TreeStart, depth: TreeDepth) -> Result<Option<Vec<Line>>> {
-        let mut lines = Vec::new();
-        let deepest = depth.get();
-        match start {
-            TreeStart::Everything => {
+    /// The whole tree, if there were no limit. `None` for a space that the caller cannot open.
+    fn whole(&self, from: &TreeFrom, depth: TreeDepth) -> Result<Option<Vec<TreeItem>>> {
+        let (mut all, deepest) = (Vec::new(), depth.get());
+        match from {
+            TreeFrom::Everything => {
                 for space in &self.spaces {
-                    self.grow(self.space(space)?, Some(0), deepest, &mut lines)?;
+                    self.grow(self.space(space)?, true, deepest, &mut all)?;
                 }
             }
-            TreeStart::Space(id) => {
-                let Some(space) = self.spaces.iter().find(|space| space.id == id) else {
+            TreeFrom::Space(id) => {
+                let Some(space) = self.spaces.iter().find(|space| space.id == *id) else {
                     return Ok(None);
                 };
-                self.grow(self.space(space)?, None, deepest, &mut lines)?;
+                self.grow(self.space(space)?, true, deepest, &mut all)?;
             }
-            TreeStart::Page(id) => {
-                let Some(page) = self.pages.iter().find(|page| page.id == id) else {
-                    return Ok(None);
-                };
-                self.grow(self.item(page, 0)?, None, deepest, &mut lines)?;
+            TreeFrom::Pages(ids) => {
+                for id in once_each(ids) {
+                    if let Some(page) = self.pages.iter().find(|page| page.id == id) {
+                        self.grow(self.item(page, 0)?, true, deepest, &mut all)?;
+                    }
+                }
             }
+            TreeFrom::After(_) => anyhow::bail!("a part is compared with its beginning"),
         }
-        for page in self.detached(start) {
-            self.grow(self.item(page, 0)?, Some(0), deepest, &mut lines)?;
+        for page in self.detached(from) {
+            self.grow(self.item(page, 0)?, false, deepest, &mut all)?;
         }
-        Ok(Some(lines))
+        Ok(Some(all))
     }
 
-    /// Asks for the tree from `start`, all of it at once and in parts of `limit`.
+    /// The list that is cut if anything is: of several pages, that of the first one that has anything below it.
+    fn list(&self, from: &TreeFrom) -> Vec<TreeItemId> {
+        let detached = self.detached(from).into_iter().map(|page| page.id.into());
+        let ids = |pages: Vec<&PageNode>| pages.into_iter().map(|page| page.id.into()).collect();
+        let held: Vec<TreeItemId> = match from {
+            TreeFrom::Everything => self.spaces.iter().map(|space| space.id.into()).collect(),
+            TreeFrom::Space(space) => ids(self.below((*space).into())),
+            TreeFrom::Pages(pages) => {
+                let is_here = |id: &PageId| self.pages.iter().any(|page| page.id == *id);
+                let here = once_each(pages).into_iter().filter(is_here);
+                let mut lists = here.map(|id| self.below(id.into()));
+                ids(lists.find(|list| !list.is_empty()).unwrap_or_default())
+            }
+            TreeFrom::After(_) => Vec::new(),
+        };
+        held.into_iter().chain(detached).collect()
+    }
+
+    /// Asks for the tree with as much as an answer can have, and with `limit`, and goes on with the list that is cut.
     pub(super) async fn compare(
         &self,
         (db, reader): (&Db, &Scope),
-        start: TreeStart,
+        from: &TreeFrom,
         (depth, limit): (u8, u16),
     ) -> Result<()> {
         let depth = TreeDepth::try_from(depth)?;
-        let ask = async |limit: TreeLimit, after| {
-            let wanted = WantedTree {
-                start,
-                depth,
-                limit,
-                after,
-            };
-            db.page_tree(reader, wanted).await
-        };
-        let Some(whole) = self.whole(start, depth)? else {
-            let refused = refused_as(ask(TreeLimit::MAX, None).await);
+        let Some(whole) = self.whole(from, depth)? else {
+            let refused = refused_as(db.page_tree(reader, &usual(from.clone())).await);
             ensure!(refused == Some(ApiErrorCode::NotFound), "{refused:?}");
             return Ok(());
         };
-        let all = ask(TreeLimit::MAX, None).await?;
-        let expected: Vec<_> = whole.iter().map(|line| line.item.clone()).collect();
-        ensure!(all.items == expected, "it is {all:?} and not {expected:?}");
-        ensure!(all.next.is_none(), "nothing is missing: {all:?}");
-
-        let limit = TreeLimit::try_from(limit)?;
-        let (mut listed, mut after) = (Vec::new(), None);
-        loop {
-            let part = ask(limit, after).await?;
-            let is_first = after.is_none();
-            listed.extend(check_part(&whole, &part, limit, is_first)?);
-            ensure!(listed.len() <= whole.len(), "there is no end");
-            let Some(next) = part.next else {
-                break;
+        let whole = Whole::new(whole);
+        for limit in [TreeLimit::MAX, TreeLimit::try_from(limit)?] {
+            let mut wanted = WantedTree {
+                from: from.clone(),
+                depth,
+                limit,
             };
-            after = Some(next);
+            let mut part = db.page_tree(reader, &wanted).await?;
+            whole.check(&part, &wanted)?;
+            if part.next.is_none() {
+                continue;
+            }
+            let found = part.items.iter().filter(|item| !is_asked(item, from));
+            let mut listed: Vec<_> = found.map(TreeItem::id).collect();
+            while let Some(next) = part.next.take() {
+                wanted.from = TreeFrom::After(next);
+                part = db.page_tree(reader, &wanted).await?;
+                whole.check(&part, &wanted)?;
+                let above = parents(&part.items);
+                let first = part.items.iter().zip(above).filter(|(_, it)| it.is_none());
+                listed.extend(first.map(|(item, _)| item.id()));
+                ensure!(listed.len() <= whole.items.len(), "there is no end");
+            }
+            let list = self.list(from);
+            ensure!(listed == list, "the parts have {listed:?} and not {list:?}");
         }
-        let list = whole.iter().filter(|line| line.level == Some(0));
-        let list: Vec<_> = list.map(|line| line.item.id()).collect();
-        ensure!(listed == list, "the parts have {listed:?} and not {list:?}");
         Ok(())
     }
 }
 
-fn is_detached(page: &PageNode) -> bool {
-    match (page.placement, page.space_id) {
-        (Placement::Detached, _) | (Placement::Root, None) => true,
-        (Placement::Root, Some(_)) | (Placement::Child { .. }, _) => false,
-    }
-}
-
-/// Holds a part to the whole: what it has is as it is there and in that order, and no level has anything while
-/// something is missing on the one above. Answers with what it has of the list that is cut.
-fn check_part(
-    whole: &[Line],
-    part: &PageTree,
-    limit: TreeLimit,
-    is_first: bool,
-) -> Result<Vec<TreeItemId>> {
-    let limit = usize::from(limit.get());
-    ensure!(part.items.len() <= limit, "too many: {part:?}");
-    let places: BTreeMap<_, _> = whole
-        .iter()
-        .enumerate()
-        .map(|(at, it)| (it.item.id(), at))
-        .collect();
-    let mut found = Vec::new();
-    for item in &part.items {
-        let at = *places.get(&item.id()).context("it is not in the whole")?;
-        ensure!(whole[at].item == *item, "{item:?} is {:?}", whole[at].item);
-        found.push(at);
-    }
-    ensure!(found.is_sorted_by(|a, b| a < b), "out of order: {part:?}");
-    let shows_start = found.iter().any(|at| whole[*at].level.is_none());
-    let has_start = whole.iter().any(|line| line.level.is_none());
-    ensure!(shows_start == (has_start && is_first), "{part:?}");
-    ensure!(
-        part.next.is_none() || part.items.len() == limit,
-        "it ends too early: {part:?}"
-    );
-    let deepest = found.iter().filter_map(|at| whole[*at].level).max();
-    if part.next.is_some() {
-        ensure!(deepest.unwrap_or(0) == 0, "the list comes first: {part:?}");
-    } else if is_first {
-        let is_missing = |(at, line): &(usize, &Line)| !found.contains(at) && line.level < deepest;
-        let missing = whole.iter().enumerate().find(is_missing);
-        ensure!(
-            missing.is_none(),
-            "{missing:?} comes before what is in {part:?}"
-        );
-        let is_all = found.len() == whole.len();
-        ensure!(is_all || found.len() == limit, "there is room: {part:?}");
-    }
-    let listed = found.iter().filter(|at| whole[**at].level == Some(0));
-    Ok(listed.map(|at| whole[*at].item.id()).collect())
-}
-
-/// The tree of a page that its reader can open and that is in the trash.
-pub(super) async fn is_in_trash(db: &Db, reader: &Scope, page: PageId) -> Result<()> {
-    let wanted = WantedTree {
-        start: TreeStart::Page(page),
+/// The tree with the depth and the limit of somebody who says nothing about them.
+pub(super) fn usual(from: TreeFrom) -> WantedTree {
+    WantedTree {
+        from,
         depth: TreeDepth::default(),
         limit: TreeLimit::default(),
-        after: None,
-    };
-    let refused = refused_as(db.page_tree(reader, wanted).await);
-    ensure!(refused == Some(ApiErrorCode::PageTrashed), "{refused:?}");
-    Ok(())
+    }
+}
+
+fn once_each(ids: &PageIds) -> Vec<PageId> {
+    let mut known = BTreeSet::new();
+    let ids = ids.as_slice().iter().copied();
+    ids.filter(|id| known.insert(id.0)).collect()
+}
+
+fn spot(page: &PageNode, depth: u8) -> PageSpot {
+    let space_id = page.space_id;
+    match (page.placement, space_id) {
+        (Placement::Root, Some(space_id)) => PageSpot::Top { space_id, depth },
+        (Placement::Child { parent_id }, _) => PageSpot::Below {
+            parent_page_id: parent_id,
+            space_id,
+            depth,
+        },
+        (Placement::Root, None) | (Placement::Detached, _) => PageSpot::Detached { space_id },
+    }
+}
+
+/// Whether an item is one that was asked for by its id.
+fn is_asked(item: &TreeItem, from: &TreeFrom) -> bool {
+    item.depth() == 0
+        && match from {
+            TreeFrom::Everything | TreeFrom::After(_) => false,
+            TreeFrom::Space(space) => item.id() == (*space).into(),
+            TreeFrom::Pages(ids) => ids.as_slice().iter().any(|id| item.id() == (*id).into()),
+        }
+}
+
+/// What each item is directly below, if that is among them.
+pub(super) fn parents(items: &[TreeItem]) -> Vec<Option<usize>> {
+    let mut open: Vec<usize> = Vec::new();
+    let parents = items.iter().enumerate().map(|(at, item)| {
+        open.retain(|above| items[*above].depth() < item.depth());
+        let parent = open.last().copied();
+        open.push(at);
+        parent
+    });
+    parents.collect()
+}
+
+/// All there is, if there were no limit.
+struct Whole {
+    items: Vec<TreeItem>,
+    places: Places,
+}
+
+impl Whole {
+    fn new(items: Vec<TreeItem>) -> Self {
+        let places = items.iter().enumerate();
+        let places = places.map(|(at, item)| ((item.id(), item.depth()), at));
+        Self {
+            places: places.collect(),
+            items,
+        }
+    }
+
+    /// Holds a part to the whole: what it has is as it is there and in that order, each list is there as a whole or not at
+    /// all, and nothing is left out that there is room for. So a part that has room left is the whole.
+    fn check(&self, part: &PageTree, wanted: &WantedTree) -> Result<()> {
+        let mut found = Vec::new();
+        for item in &part.items {
+            let at = self.places.get(&(item.id(), item.depth()));
+            let at = *at.with_context(|| format!("{item:?} is not in the whole"))?;
+            ensure!(self.items[at] == *item, "{item:?} is {:?}", self.items[at]);
+            found.push(at);
+        }
+        ensure!(found.is_sorted_by(|a, b| a < b), "out of order: {part:?}");
+
+        let asked = |items: &[TreeItem]| {
+            let asked = items.iter().filter(|item| is_asked(item, &wanted.from));
+            asked.count()
+        };
+        let named = asked(&part.items);
+        ensure!(named == asked(&self.items), "not all are there: {part:?}");
+        let limit = usize::from(wanted.limit.get());
+        let room = limit.checked_sub(part.items.len() - named);
+        let room = room.with_context(|| format!("too many: {part:?}"))?;
+        ensure!(
+            part.next.is_none() || room == 0,
+            "it ends too early: {part:?}"
+        );
+
+        let mut shown = vec![0; part.items.len()];
+        for parent in parents(&part.items).into_iter().flatten() {
+            shown[parent] += 1;
+        }
+        let mut cut = 0;
+        for (item, shown) in part.items.iter().zip(shown) {
+            let subpages = usize::from(item.subpages().get());
+            let is_open = item.kind() != TreeItemKind::Database || is_asked(item, &wanted.from);
+            let is_wanted = is_open && item.depth() < wanted.depth.get();
+            ensure!(is_wanted || shown == 0, "{item:?} is open in {part:?}");
+            cut += usize::from(shown > 0 && shown < subpages);
+            ensure!(
+                shown > 0 || !is_wanted || subpages == 0 || subpages > room,
+                "there is room below {item:?} in {part:?}"
+            );
+        }
+        let most = usize::from(part.next.is_some());
+        ensure!(cut <= most, "{cut} lists are cut in {part:?}");
+        Ok(())
+    }
 }

@@ -29,7 +29,7 @@ pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use order::{Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
-pub use page_tree::{TreeStart, WantedTree};
+pub use page_tree::{TreeFrom, WantedTree};
 pub(crate) use read::{NodeRow, linking_part, nodes, tagged_part};
 pub(crate) use relabel::relabel;
 

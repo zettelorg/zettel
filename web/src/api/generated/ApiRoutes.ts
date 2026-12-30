@@ -187,8 +187,8 @@ import type { TokenReads } from "./TokenReads";
 import type { TrashCursor } from "./TrashCursor";
 import type { TrashPages } from "./TrashPages";
 import type { TrashPart } from "./TrashPart";
+import type { TreeCursor } from "./TreeCursor";
 import type { TreeDepth } from "./TreeDepth";
-import type { TreeItemId } from "./TreeItemId";
 import type { TreeLimit } from "./TreeLimit";
 import type { TreePage } from "./TreePage";
 import type { Unread } from "./Unread";
@@ -294,7 +294,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/notifications": { path: { workspace_id: WorkspaceId }; query: { before: NotificationId | null; state: NotificationState | null }; body: null; response: NotificationList };
   "GET /api/workspaces/{workspace_id}/notifications/count": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Unread };
   "GET /api/workspaces/{workspace_id}/orphans": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: OrphanedAccess[] };
-  "GET /api/workspaces/{workspace_id}/page-tree": { path: { workspace_id: WorkspaceId }; query: { page_id: PageId | null; space_id: SpaceId | null; depth: TreeDepth | null; limit: TreeLimit | null; after: TreeItemId | null }; body: null; response: PageTree };
+  "GET /api/workspaces/{workspace_id}/page-tree": { path: { workspace_id: WorkspaceId }; query: { page_ids: PageId[] | null; space_id: SpaceId | null; depth: TreeDepth | null; limit: TreeLimit | null; after: TreeCursor | null }; body: null; response: PageTree };
   "GET /api/workspaces/{workspace_id}/pages": { path: { workspace_id: WorkspaceId }; query: { ids: PageId[] }; body: null; response: PageNode[] };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Page };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/access": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PageSharing };
