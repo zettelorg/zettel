@@ -44,10 +44,10 @@ export class LeftBehind implements Follow {
     this.knowledge = new Knowledge(body.doc?.clientID ?? 0, now);
   }
 
-  /** This client has made its change with this number. */
-  wrote(change: number): void {
+  /** This client has made one more change. */
+  wrote(): void {
     const { doc } = this.body;
-    if (doc) this.knowledge.wrote(change, Y.getState(doc.store, doc.clientID));
+    if (doc) this.knowledge.wrote(Y.getState(doc.store, doc.clientID));
   }
 
   /** So many of its changes are stored. */

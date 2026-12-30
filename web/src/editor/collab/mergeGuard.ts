@@ -112,7 +112,7 @@ export class MergeGuard {
     this.doc.on("update", (_update, _origin, _doc, { local }: Y.Transaction) => {
       if (!local) return;
       this.changes += 1;
-      this.leftBehind.wrote(this.changes);
+      this.leftBehind.wrote();
     });
   }
 

@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StoredFile } from "@/api/types";
 import { sessionOver } from "@/lib/session-end";
 
+import { sharedFiles } from "../ui/files/lazy";
 import type { FileStore } from "../ui/files/store";
 import { upload } from "../ui/files/uploads";
+import { fetched } from "../ui/lazy";
 import { board } from "./board";
 import { isKept } from "./given-up";
 import { SETTLE_MS } from "./leaving";
@@ -12,6 +14,9 @@ import type { Pool } from "./pool";
 import type { FakeSite } from "./testing/fake-site";
 import { openPool, page, typeInto, W } from "./testing/pool";
 import { madeId } from "../schema/ids";
+
+// What sends files is fetched when a page first has one, so no file is on its way before that.
+await fetched(sharedFiles);
 
 /**
  * Every letter that was typed and is not stored is either in a document that still sends, or in an

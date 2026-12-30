@@ -6,7 +6,7 @@ import * as Y from "yjs";
 
 import { readCaret } from "../flat/nativeCaret";
 import { charactersOf, sizeOf } from "./characters";
-import { type Context, contextAt, findPlace } from "./context";
+import { type Context, contextAt } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
 import { originalId } from "../schema/ids";
@@ -87,69 +87,40 @@ function wholeEnd(holders: readonly Holder[], pos: number): number {
 /** So much more has to agree in a block that has nothing to do with the end. */
 const ENOUGH = 3;
 
-/** More than can agree around a place: whoever types stays with their last words. */
-const OWN = 100;
-
 interface Candidate {
   pos: number;
   agreement: number;
-  score: number;
   /** Whether it is the block of the end itself, or the live copy of it. */
   isOwn: boolean;
-}
-
-/** How much speaks for a block being the one that the end belongs in. `null` when nothing does. */
-function candidateIn(
-  end: End,
-  { element, start }: Holder,
-  isCopy: boolean,
-  least: number,
-): Candidate | null {
-  const content = units(element);
-  // Only in its own block can a page link have become the text that stands for it in code.
-  const { at, agreement } = isCopy
-    ? placeIn(element, end.context)
-    : findPlace(content, end.context);
-  const pos = start + at;
-  if (isCopy)
-    return { pos, agreement, score: agreement + (agreement > 0 ? ENOUGH : 0), isOwn: true };
-  // A new block with nothing else in it was split off, or was made for what was typed last.
-  const isAll = agreement > 0 && agreement === content.length;
-  // A full stop is at the end of every line.
-  return isAll || agreement >= least
-    ? { pos, agreement, score: agreement + (isAll ? OWN : 0), isOwn: false }
-    : null;
+  /** Whether there is nothing else in it: it was split off, or was made for what was typed last. */
+  isAll: boolean;
 }
 
 /** How much of what was around the end is gone from there. */
-function tornFrom({ beside, holder }: End): Torn {
+function tornFrom({ beside: { before, after }, holder }: End): Torn {
   const { doc } = holder.element;
   const isThere = (id: Y.ID) => doc !== null && isAlive(Y.getItem(doc.store, id));
-  const [before, after] = [beside.before, beside.after].map((ids) => {
+  const goneOf = (ids: readonly Y.ID[]) => {
     const left = ids.findIndex(isThere);
-    return { gone: left === -1 ? ids.length : left, isAll: left === -1 };
-  });
-  return {
-    letters: (before?.gone ?? 0) + (after?.gone ?? 0),
-    isAll: before?.isAll === true && after?.isAll === true,
+    return left === -1 ? ids.length : left;
   };
+  const letters = goneOf(before) + goneOf(after);
+  return { letters, isAll: letters === before.length + after.length };
 }
 
-/** The places by what the text says: in the block of the end, or the live copy of it, or in others. Best first. */
-function matching(
-  end: End,
-  before: readonly Holder[],
-  after: readonly Holder[],
-  least: number,
-): Candidate[] {
+/** The places by what the text says: in the block of the end, or in those that others have changed. Best first. */
+function matching(end: End, before: readonly Holder[], after: readonly Holder[]): Candidate[] {
   const known = new Set(before.map(({ node }) => node));
-  const candidates = after.flatMap((holder) => {
-    const isCopy = end.original !== null && originalOf(holder.element) === end.original;
-    const candidate =
-      isCopy || !known.has(holder.node) ? candidateIn(end, holder, isCopy, least) : null;
-    return candidate ? [candidate] : [];
+  const candidates = after.flatMap(({ element, node, start }): Candidate[] => {
+    const isOwn = end.original !== null && originalOf(element) === end.original;
+    if (!isOwn && known.has(node)) return [];
+    const { at, agreement } = placeIn(element, end.context);
+    const isAll = !isOwn && agreement > 0 && agreement === units(element).length;
+    return [{ pos: start + at, agreement, isOwn, isAll }];
   });
-  return candidates.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);
+  const worth = ({ agreement, isOwn, isAll }: Candidate) =>
+    agreement + (isAll ? BESIDE : isOwn && agreement > 0 ? ENOUGH : 0);
+  return candidates.toSorted((a, b) => worth(b) - worth(a));
 }
 
 /**
@@ -168,10 +139,12 @@ function follow(
   const left = found && holder ? holder.start + found.at : null;
   if (left !== null && found?.distance === 0) return left;
   const torn = tornFrom(end);
-  // With nothing left of its line, any place that says something of it is better than another line.
+  // With nothing left of its line, any place that says something of it is better than another line. Else a full stop
+  // is not enough, which is at the end of every line.
   const least = torn.isAll ? 1 : leastOf(torn, end.context);
-  const isSure = ({ agreement, isOwn }: Candidate) => agreement >= (isOwn ? 1 : least);
-  const best = matching(end, before, after, least).find((one) => left === null || isSure(one));
+  const best = matching(end, before, after).find(({ agreement, isOwn }) =>
+    isOwn ? agreement > 0 || left === null : agreement >= least,
+  );
   if (best) return best.pos;
   if (holder && left !== null) {
     // At the end of a line whose last word is another one now.

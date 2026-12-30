@@ -37,8 +37,8 @@ export class Knowledge {
   private readonly client: number;
   private readonly now: () => number;
   private readonly known = new Map<number, number>();
-  /** How far this client had written at each of its changes, by their number. */
-  private written: { change: number; clock: number }[] = [];
+  /** How far this client had written after each of its changes. */
+  private readonly written: number[] = [];
   /** How far it was stored, and since when. */
   private stored: { clock: number; at: number }[] = [];
 
@@ -47,20 +47,19 @@ export class Knowledge {
     this.now = now;
   }
 
-  /** This client has made its change with this number. */
-  wrote(change: number, clock: number): void {
-    this.written.push({ change, clock });
+  /** This client has made one more change. */
+  wrote(clock: number): void {
+    this.written.push(clock);
   }
 
   /** So many of its changes are stored. */
   forget(changes: number): void {
-    const done = this.written.filter(({ change }) => change <= changes).at(-1);
-    if (!done) return;
-    this.written = this.written.filter(({ change }) => change > changes);
+    const clock = this.written[changes - 1];
+    if (clock === undefined) return;
     const now = this.now();
     // Of those that everybody has by now, the last one says it all.
     const old = this.stored.findLastIndex(({ at }) => now - at > ON_ITS_WAY);
-    this.stored = [...this.stored.slice(Math.max(old, 0)), { clock: done.clock, at: now }];
+    this.stored = [...this.stored.slice(Math.max(old, 0)), { clock, at: now }];
   }
 
   hear(told: readonly Told[]): void {
