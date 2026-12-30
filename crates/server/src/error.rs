@@ -174,21 +174,29 @@ impl ApiError {
     /// send them again.
     #[must_use]
     pub(crate) fn beside(self, files: &[StoredFile]) -> Self {
-        if self.is_open() {
+        if self.code == ApiErrorCode::OutcomeUnknown {
             return self;
         }
+        let why = if self.code == ApiErrorCode::StillFetching {
+            // Only the same request finds them. Every call of a tool is another one.
+            "the file is still being fetched, and the text is not written yet: send the same request again under the same \
+             `Change-Key` to wait for it. The files below are on the page already, and a request with another key, such as \
+             a new call of a tool, puts them there once more: leave them out of that one, and put their lines into its text"
+                .to_owned()
+        } else {
+            format!(
+                "{}. What is stored all the same, and need not be sent again, is shown where its line is in the text of the \
+                 page",
+                self.message
+            )
+        };
         let lines = files.iter().map(file_line).collect::<Vec<_>>();
         let made = match files {
             [file] => Some(Made::File { file_id: file.id }),
             _ => None,
         };
         Self {
-            message: format!(
-                "{}. What is stored all the same, and need not be sent again, is shown where its line is in the text of the \
-                 page:\n{}",
-                self.message,
-                lines.join("\n")
-            ),
+            message: format!("{why}:\n{}", lines.join("\n")),
             made,
             ..self
         }

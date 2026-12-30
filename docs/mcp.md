@@ -157,7 +157,8 @@ those that it does not name go to its end. The answer has the line of each as `f
 - If a file cannot be had, nothing is written: the answer names it, for example as `files[2].url`, and says why. The same call
   without that file works at once.
 - If a file is still being fetched, the answer is `still_fetching`. Nothing is written yet, and the assistant calls again with the
-  same arguments to wait for it. Files that have come stay there for ten minutes after the last such call.
+  same arguments to wait for it. Files that have come stay there for ten minutes after the last such call. If the server was
+  stopped in the middle of the same request before, some files can be on the page already: the answer has their lines then.
 - Nothing goes on a page before all files are there. If the text is refused after that, such as for a piece that is not there, the
   answer has the line for each file that is on the page, so that nobody has to send it again. A page that is not made leaves no
   file behind.

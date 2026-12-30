@@ -384,6 +384,7 @@ async fn whoever_waits_no_longer_is_told_to_ask_again() -> Result<()> {
             let message = told.error()?.message;
             ensure!(message.contains("nothing is written yet"), "{message}");
             ensure!(message.contains("send the same request again"), "{message}");
+            assert_eq!(told.error()?.field.as_deref(), Some("files[0]"));
         }
         assert_eq!(
             (web.text(page).await?, called(&web, "Trip").await?),
@@ -424,20 +425,41 @@ async fn an_address_that_a_text_names_twice_is_fetched_twice() -> Result<()> {
     web.close().await
 }
 
-/// The first file goes on a page that has no room for the second. So the text is not written, and whoever sent it hears which
-/// file is there and which one is not.
-#[tokio::test]
-async fn a_page_that_is_full_says_which_files_it_has() -> Result<()> {
-    let web = Web::new(site).await?;
-    let page = web.pages.child;
-    let before = web.text(page).await?;
+/// Leaves room for one more file on a page that has none.
+async fn fill(web: &Web, page: PageId) -> Result<()> {
     let fill = "INSERT INTO files (workspace_id, id, page_id, blob_id, name, created_by)
                 SELECT f.workspace_id, gen_random_uuid(), $1::uuid, f.blob_id, 'old', f.created_by
                   FROM files f, generate_series(1, 1999) WHERE f.id = $2::uuid";
     let (on, like) = (page.0.to_string(), web.bodies.file.0.to_string());
     web.db.run(fill, &[&on, &like]).await?;
+    Ok(())
+}
+
+/// Takes one of those away.
+async fn make_room(web: &Web) -> Result<()> {
+    let one = "DELETE FROM files WHERE id = (SELECT id FROM files WHERE name = 'old' LIMIT 1)";
+    ensure!(web.db.run(one, &[]).await? == 1);
+    Ok(())
+}
+
+/// The names of all others on the page.
+async fn brought(web: &Web, page: PageId) -> Result<Vec<String>> {
+    let names = "SELECT name FROM files WHERE page_id = $1::uuid AND name <> 'old' ORDER BY name";
+    let names = web.db.texts(names, &[&page.0.to_string()]).await?;
+    Ok(names.into_iter().flatten().collect())
+}
+
+/// The first file goes on a page that has no room for the second. So the text is not written, and whoever sent it hears which
+/// file is there and which one is not. Once there is room, the same request brings the second one alone.
+#[tokio::test]
+async fn a_page_that_is_full_says_which_files_it_has() -> Result<()> {
+    let web = Web::new(site).await?;
+    let page = web.pages.child;
+    let before = web.text(page).await?;
+    fill(&web, page).await?;
     let body = json!({ "markdown": "x", "files": [note("list"), note("plan")] });
-    let refused = write(&web, page, &body, ChangeKey::generate()).await?;
+    let key = ChangeKey::generate();
+    let refused = write(&web, page, &body, key).await?;
     assert_eq!(refused.refused_as()?, (409, ApiErrorCode::Conflict));
     let error = refused.error()?;
     assert_eq!(error.field.as_deref(), Some("files[1]"));
@@ -449,6 +471,68 @@ async fn a_page_that_is_full_says_which_files_it_has() -> Result<()> {
     ensure!(is_named("list") && !is_named("plan"), "{}", error.message);
     assert_eq!(web.text(page).await?, before);
     until_nothing_waits(&web).await?;
+
+    make_room(&web).await?;
+    let written: Value = write(&web, page, &body, key).await?.json()?;
+    assert_eq!(lines(&written).len(), 2);
+    assert_eq!(brought(&web, page).await?, ["list.txt", "plan.txt"]);
+    web.close().await
+}
+
+/// The first of two files with one address is on the page already, and the second one still waits for whoever asks.
+#[tokio::test]
+async fn the_second_of_two_equal_files_is_not_fetched_again() -> Result<()> {
+    let web = Web::new(site).await?;
+    let page = web.pages.child;
+    fill(&web, page).await?;
+    let body = json!({ "files": [picture("logo"), picture("logo")] });
+    let key = ChangeKey::generate();
+    let refused = write(&web, page, &body, key).await?;
+    assert_eq!(refused.error()?.field.as_deref(), Some("files[1]"));
+    make_room(&web).await?;
+    write(&web, page, &body, key).await?.json::<Value>()?;
+    assert_eq!(brought(&web, page).await?, ["logo.png", "logo.png"]);
+    assert_eq!(web.internet.requests().len(), 2);
+    web.close().await
+}
+
+/// The next server has to fetch the second file again, and the first one is on the page. Whoever asks hears both.
+#[tokio::test]
+async fn a_file_that_is_slow_the_next_time_does_not_hide_the_first() -> Result<()> {
+    let (goes_on, reply) = held();
+    let mut web = Web::new(reply).await?;
+    let page = web.pages.child;
+    fill(&web, page).await?;
+    let slow = json!({ "url": "http://example.org/notes.txt" });
+    let body = json!({ "files": [note("list"), slow] });
+    let key = ChangeKey::generate();
+    goes_on.add_permits(1);
+    let refused = write(&web, page, &body, key).await?;
+    assert_eq!(refused.refused_as()?, (409, ApiErrorCode::Conflict));
+    web.app.stop().await;
+    web.app = App::with_rooms(&web.db)
+        .await?
+        .fetching_from(&web.internet)?;
+    make_room(&web).await?;
+
+    let other = json!({ "files": [{ "url": "http://example.org/other.txt" }] });
+    let meanwhile = async {
+        web.until_waiting(1).await?;
+        let told = write(&web, page, &body, key).await?;
+        assert_eq!(told.refused_as()?, COMING);
+        let error = told.error()?;
+        assert_eq!(error.field.as_deref(), Some("files[1]"));
+        let message = error.message;
+        ensure!(message.contains("\n[list.txt](zettel:file/"), "{message}");
+        ensure!(!message.contains("nothing is written"), "{message}");
+        goes_on.add_permits(2);
+        anyhow::Ok(())
+    };
+    let (made, ()) =
+        tokio::try_join!(make(&web, "Trip", &other, ChangeKey::generate()), meanwhile)?;
+    assert_eq!(made.status, StatusCode::CREATED, "{made:?}");
+    write(&web, page, &body, key).await?.json::<Value>()?;
+    assert_eq!(brought(&web, page).await?, ["list.txt", "notes.txt"]);
     web.close().await
 }
 

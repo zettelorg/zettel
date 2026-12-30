@@ -100,14 +100,23 @@ pub(crate) async fn bring(
     (files, there): (Vec<NewFile>, usize),
     by: AnswerBy,
 ) -> Result<Ahead, AppError> {
-    let (mut on_web, mut along) = (Vec::<OnWeb>::new(), Vec::new());
-    for (number, file) in (0..).zip(files).skip(there) {
+    let mut files = (0..).zip(files);
+    // Those that are there count too: the next one with the same address is the second one, as it was the first time.
+    let before = files.by_ref().take(there);
+    let before = before.filter_map(|(_, file)| match file {
+        NewFile::Content { .. } => None,
+        NewFile::Web { url, name } => FromWeb::read(state, &url, name).ok(),
+    });
+    let mut asked: Vec<_> = before.map(|from| from.asked()).collect();
+    let (mut on_web, mut along) = (Vec::new(), Vec::new());
+    for (number, file) in files {
         match file {
             NewFile::Content { content, name } => along.push((number, content, name)),
             NewFile::Web { url, name } => {
                 let from = FromWeb::read(state, &url, name).map_err(of_file(number))?;
-                let equal = on_web.iter().filter(|it| it.from.asked() == from.asked());
+                let equal = asked.iter().filter(|it| **it == from.asked());
                 let which = ForText(equal.count());
+                asked.push(from.asked());
                 on_web.push(OnWeb {
                     number,
                     from,
@@ -210,8 +219,11 @@ async fn fetched(
             Ok(it.has_come(&waits, fetch))
         });
         let asked = asked.collect::<Result<Vec<_>, AppError>>()?;
-        let come: Option<Vec<_>> = try_join_all(asked).await?.into_iter().collect();
-        let come = come.ok_or_else(|| AppError::Told(ApiError::still_fetching()))?;
+        let come = files.iter().zip(try_join_all(asked).await?);
+        let come = come.map(|(it, file)| {
+            file.ok_or_else(|| of_file(it.number)(AppError::Told(ApiError::still_fetching())))
+        });
+        let come = come.collect::<Result<Vec<_>, AppError>>()?;
         let take = || {
             let taken = files
                 .iter()
