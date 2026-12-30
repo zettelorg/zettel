@@ -69,6 +69,29 @@ struct Running {
     since: Instant,
 }
 
+/// Why nothing begins yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    No,
+    /// Whoever the page was opened for has no place in it until then. That is not an empty room.
+    Opened {
+        until: Instant,
+    },
+    /// The last job came to nothing.
+    Failed {
+        until: Instant,
+    },
+}
+
+impl Hold {
+    fn until(self) -> Option<Instant> {
+        match self {
+            Self::No => None,
+            Self::Opened { until } | Self::Failed { until } => Some(until),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Settling {
     stored: LogSeq,
@@ -83,7 +106,7 @@ pub(crate) struct Settling {
     snapshot_bytes: usize,
     snapshots: Snapshots,
     running: Option<Running>,
-    not_before: Option<Instant>,
+    hold: Hold,
 }
 
 impl Settling {
@@ -111,8 +134,18 @@ impl Settling {
             snapshot_bytes,
             snapshots: Snapshots::Fine,
             running: None,
-            // Whoever the page was opened for has no place in it yet. That is not an empty room.
-            not_before: Some(now + policy.settle_after),
+            hold: Hold::Opened {
+                until: now + policy.settle_after,
+            },
+        }
+    }
+
+    /// An edit of the server is stored, and nobody is in the room. So the page was opened for that, and whoever has
+    /// asked for the edit may look for its text at once.
+    pub(crate) fn is_opened_for_an_edit(&mut self) {
+        match self.hold {
+            Hold::Opened { .. } => self.hold = Hold::No,
+            Hold::No | Hold::Failed { .. } => {}
         }
     }
 
@@ -179,10 +212,7 @@ impl Settling {
             (Some(due), None) | (None, Some(due)) => due,
             (None, None) => now,
         };
-        Some(
-            self.not_before
-                .map_or(due, |not_before| due.max(not_before)),
-        )
+        Some(self.hold.until().map_or(due, |until| due.max(until)))
     }
 
     pub(crate) fn wish(
@@ -225,10 +255,12 @@ impl Settling {
             return;
         };
         let SettleNews::Done(snapshot) = news else {
-            self.not_before = Some(now + policy.settle_retry);
+            self.hold = Hold::Failed {
+                until: now + policy.settle_retry,
+            };
             return;
         };
-        self.not_before = None;
+        self.hold = Hold::No;
         self.projected = wish.through;
         if wish.revision {
             self.revised = wish.through;
@@ -237,7 +269,9 @@ impl Settling {
         match snapshot {
             // Whoever stored one will be found out about when the page is loaded again.
             SnapshotNews::None if wish.snapshot => {
-                self.not_before = Some(now + policy.settle_retry);
+                self.hold = Hold::Failed {
+                    until: now + policy.settle_retry,
+                };
             }
             SnapshotNews::None => {}
             SnapshotNews::Stored { bytes } => {
