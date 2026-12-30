@@ -30,6 +30,7 @@ use bytes::Bytes;
 use zettel_api::{AccessLevel, BodyPoint, PageServerMessage, StorageState, UserId};
 use zettel_doc::engine::{ClientId, DocEngine, LoadError};
 
+pub use edits::QuoteRefused;
 pub use io::{
     Allowance, EditRefused, Entering, Have, Input, OpenBody, Output, Plan, ReloadReason, Reserve,
     Settings, StartOverReason, StartOverResult,

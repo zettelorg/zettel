@@ -151,6 +151,7 @@ impl World {
                 self.check_was_read(version)
             }
             Some(Planned::Unwritable(error)) => Err(format!("it cannot be written: {error}")),
+            Some(Planned::NoSection(error)) => Err(format!("it was to go under nothing: {error}")),
             None => {
                 self.count("programs came too late");
                 Ok(())

@@ -4,13 +4,25 @@ use std::sync::Arc;
 
 use zettel_api::UserId;
 use zettel_doc::engine::{DocEngine, EditError, EditRefusal, TextRange};
+use zettel_doc::markdown::Names;
+use zettel_doc::words::QuoteError;
 
 use super::io::{Allowance, EditRefused, Output, Plan, ReloadReason, Signed};
 use super::log::{Along, NewRow};
 use super::{Body, Room};
 use crate::batch::{EditTicket, Origin, Receipt};
-use crate::document::EditFailure;
+use crate::document::{Document, EditFailure};
 use crate::position::LogSeq;
+
+/// Why the words that somebody has quoted are not found on an open page.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum QuoteRefused {
+    #[error(transparent)]
+    Quote(#[from] QuoteError),
+    /// The page cannot be asked, whatever is quoted.
+    #[error(transparent)]
+    Page(#[from] EditRefused),
+}
 
 impl<E: DocEngine> Room<E> {
     /// The text between two places that [`Plan::mark`] would put the mark of a comment thread on, piece by
@@ -26,18 +38,39 @@ impl<E: DocEngine> Room<E> {
         &mut self,
         range: &TextRange,
     ) -> (Result<Vec<String>, EditRefused>, Vec<Output>) {
-        let words = self.read_between(range);
+        let words = self.ask(|document| document.words_between(range));
         (words, std::mem::take(&mut self.out))
     }
 
-    fn read_between(&mut self, range: &TextRange) -> Result<Vec<String>, EditRefused> {
+    /// The range whose text says `quote`, as [`quoted`](zettel_doc::words::quoted()) finds it in the document as it
+    /// is at this moment, for [`Plan::mark`]. It changes nothing. `names` are those that whoever asks can see.
+    ///
+    /// # Errors
+    ///
+    /// Why the words are not one place of the page, or as for [`words_between`](Self::words_between).
+    pub fn range_of(
+        &mut self,
+        quote: &str,
+        names: &Names,
+    ) -> (Result<TextRange, QuoteRefused>, Vec<Output>) {
+        let range = match self.ask(|document| document.range_of(quote, names)) {
+            Ok(range) => range.map_err(QuoteRefused::from),
+            Err(why) => Err(why.into()),
+        };
+        (range, std::mem::take(&mut self.out))
+    }
+
+    fn ask<T>(
+        &mut self,
+        question: impl FnOnce(&Document<E>) -> Result<T, EditError>,
+    ) -> Result<T, EditRefused> {
         let document = match &self.body {
             Body::Open(document) => document,
             Body::Reloading(_) => return Err(EditRefused::Busy),
             Body::Over(why) => return Err(EditRefused::Ended(*why)),
         };
-        match document.words_between(range) {
-            Ok(words) => Ok(words),
+        match question(document) {
+            Ok(answer) => Ok(answer),
             Err(EditError::Refused(why)) => Err(EditRefused::Refused(why)),
             Err(EditError::Fault(fault)) => {
                 self.reload(ReloadReason::Fault(fault));

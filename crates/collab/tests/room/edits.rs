@@ -1,18 +1,21 @@
 //! Changes by the server.
 
+use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Weak};
 
 use zettel_api::{
     Block, BlockContent, EditRefusal as EditRefusalOnPage, PageServerMessage, ThreadId, WIRE_LIMITS,
 };
 use zettel_collab::{
-    Allowance, CloseReason, EditName, EditRefused, EditTicket, Input, Output, Plan, Policy,
-    Receipt, ReloadReason, SaveResult,
+    Allowance, CloseReason, EditName, EditRefused, EditTicket, Input, Output, Plan, Planned,
+    Policy, Receipt, ReloadReason, SaveResult,
 };
 use zettel_doc::blocks::{COMMENT_RANGE, KnownThreads, comment_mark};
 use zettel_doc::engine::{
     DocEngine, Edit, EditRefusal, Element, MarkName, Node, NodePath, TextRange, TextRun,
 };
+use zettel_doc::markdown::{Names, parse};
+use zettel_doc::words::HeadingError;
 
 use crate::support::account;
 use crate::support::db::Db;
@@ -227,6 +230,39 @@ fn programs_and_browsers_make_no_page_of_too_many_blocks() {
     .unwrap();
     assert_eq!(rig.text().len(), 3);
     assert_eq!(rig.why_closed(&bob), None);
+}
+
+/// The heading is looked for when the room makes the change, on the page that people type into.
+#[test]
+fn text_goes_under_a_heading_as_the_page_is_by_then() {
+    let mut rig = Rig::new();
+    let blocks = |markdown: &str| parse(markdown, &Names::default()).unwrap().blocks;
+    let page = Plan::append(blocks("# Bread\n\nrye\n\n# Milk"), drop);
+    plan(&mut rig, 1, page).unwrap();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(2, "a", "typed");
+    rig.send(&ana, update);
+
+    let (tell, told) = sync_channel(2);
+    let under = |heading: &str| {
+        let tell = tell.clone();
+        let tell = move |planned| tell.send(planned).unwrap();
+        Plan::append_under(heading.to_owned(), Names::default(), blocks("oat"), tell)
+    };
+    plan(&mut rig, 2, under("# Bread")).unwrap();
+    assert_eq!(told.recv().unwrap(), Planned::Made);
+    assert_eq!(rig.text(), ["Bread", "rye", "typed", "oat", "Milk"]);
+
+    assert_eq!(
+        plan(&mut rig, 3, under("Butter")),
+        Err(EditRefused::Changed)
+    );
+    let refused = told.recv().unwrap();
+    assert!(
+        matches!(&refused, Planned::NoSection(HeadingError::Missing { headings }) if headings.listed().len() == 2),
+        "{refused:?}"
+    );
+    assert_eq!(rig.text().len(), 5);
 }
 
 /// Whoever asks for the same once more waits for this to go.
