@@ -92,18 +92,23 @@ async fn few_sockets_ask_the_database_at_once() -> Result<()> {
     for _ in 0..8 {
         clients.push(rig.ready(&rig.world.a.member).await?);
     }
+    assert_eq!(rig.in_line(), 0);
     let meanwhile = async {
         rig.announce(vec![ACCESS_CHANGED]);
+        rig.heard().await?;
+        let have_a_turn = rig.asking();
         rig.until_locks("access_lists", "false", LOADS_PER_WORKSPACE)
             .await?;
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Whoever asked without a turn would be missing here. So those that ask are the ones that have a turn,
+        // the others wait for theirs, and nobody else comes.
+        let in_line = rig.in_line();
         let asking = rig.locks("access_lists", "false").await?;
         rig.release().await?;
-        anyhow::Ok(asking)
+        anyhow::Ok((have_a_turn, in_line, asking))
     };
     assert_eq!(
         rig.while_locked("access_lists", meanwhile).await?,
-        LOADS_PER_WORKSPACE
+        (LOADS_PER_WORKSPACE, clients.len(), LOADS_PER_WORKSPACE)
     );
     rig.announce(vec![WorkspaceSignal::WorkspaceChanged]);
     for client in &mut clients {
@@ -123,7 +128,7 @@ async fn a_client_that_is_behind_learns_no_page_that_it_never_saw() -> Result<()
     let busy = rig.busy().await?;
     // It has to ask the database, and waits.
     rig.announce(vec![ACCESS_CHANGED]);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    rig.heard().await?;
     let page_ids = page();
     for (before, after) in [(closed, closed), (closed, never)] {
         let page_ids = page_ids.clone();

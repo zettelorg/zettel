@@ -7,12 +7,12 @@ mod index;
 
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{PageId, ParentRef, SearchHit, SearchResponse};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Bodies, PageWorld, Tree, World, paragraph};
+use zettel_test_support::{Seen, TestDb, until_within};
 
 use crate::support::{Answer, App};
 use crate::tenancy::{send, uri, world};
@@ -88,17 +88,16 @@ impl Library {
         is_there: impl Fn(&SearchResponse) -> bool,
     ) -> Result<SearchResponse> {
         // An index that is made beside many other tests can take a minute. The test runner has the last word on time.
-        let end = std::time::Instant::now() + Duration::from_secs(150);
-        loop {
+        let (limit, pause) = (Duration::from_secs(150), Duration::from_millis(25));
+        until_within("the answer is as wanted", limit, pause, async || {
             let answer = self.search(who, search).await?;
-            if is_there(&answer) {
-                return Ok(answer);
-            }
-            if std::time::Instant::now() > end {
-                bail!("it did not happen: {answer:?}");
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+            Ok(if is_there(&answer) {
+                Seen::Yes(answer)
+            } else {
+                Seen::NotYet(format!("{answer:?}"))
+            })
+        })
+        .await
     }
 
     async fn close(self) -> Result<()> {

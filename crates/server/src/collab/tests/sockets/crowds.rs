@@ -3,9 +3,9 @@
 use anyhow::Result;
 use futures_util::future::try_join_all;
 use zettel_api::{PageId, WorkspaceRole};
-use zettel_test_support::Browser;
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::page_client::{Address, Gone, PageClient, ROOMY, connect};
+use zettel_test_support::{Browser, until_some};
 
 use super::{Rig, ms};
 use crate::{Collab, Cpu};
@@ -24,14 +24,13 @@ async fn a_ninth_tab_with_the_same_page_is_told_to_close_one() -> Result<()> {
     rig.open(rig.pages.child, &a.member, 9).await?;
     rig.open(page, &a.owner, 10).await?;
     tabs.pop();
-    let mut again = None;
-    while again.is_none() {
+    until_some("there is a place for the tab again", async || {
         let mut tab = PageClient::join(rig.at(page), &a.member, Browser::new(9)?).await?;
         tab.until(|tab| tab.gone.is_some() || tab.level().is_some())
             .await?;
-        again = tab.gone.is_none().then_some(tab);
-        tokio::time::sleep(ms(20)).await;
-    }
+        Ok(tab.gone.is_none().then_some(tab))
+    })
+    .await?;
     rig.stop().await
 }
 
@@ -45,11 +44,11 @@ async fn stay_until_saved(
     mut line: Option<&str>,
 ) -> Result<Browser> {
     while line.is_some() || browser.unsettled() > 0 {
-        let Ok(stream) = connect(rig.at(page), person, ROOMY).await? else {
-            // The server cannot say now whether they may, because everybody asks at once.
-            tokio::time::sleep(ms(100)).await;
-            continue;
-        };
+        // The server cannot say at once whether they may, because everybody asks at once. They ask until it can.
+        let stream = until_some("the server says that they may come in", async || {
+            Ok(connect(rig.at(page), person, ROOMY).await?.ok())
+        })
+        .await?;
         let join = browser.join()?;
         let mut tab = PageClient {
             browser,

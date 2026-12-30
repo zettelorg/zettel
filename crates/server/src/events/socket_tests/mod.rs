@@ -204,6 +204,32 @@ impl Rig {
         .await
     }
 
+    /// Waits until every socket has taken all that was announced. Each has then gone on with it as far as it can
+    /// without waiting: a socket takes an announcement and acts on it in one go, and the test and the server share
+    /// one thread. Not while a socket is held back before its first step: that one takes nothing.
+    async fn heard(&self) -> Result<()> {
+        zettel_test_support::until("every socket has heard what was announced", async || {
+            Ok(self.hooks.commits.is_empty())
+        })
+        .await
+    }
+
+    /// How many sockets the server has: each listens to what is announced until it ends.
+    fn sockets(&self) -> usize {
+        self.hooks.commits.receiver_count()
+    }
+
+    /// How many sockets have their turn to ask the database.
+    fn asking(&self) -> usize {
+        self.state.event_sockets().limits.asking()
+    }
+
+    /// How many sockets have their turn to ask the database or wait for one, where all are of workspace A.
+    fn in_line(&self) -> usize {
+        let limits = &self.state.event_sockets().limits;
+        limits.in_line(self.world.a.id, self.sockets())
+    }
+
     /// Nobody in workspace A gets to ask the database until this is dropped.
     async fn busy(&self) -> Result<Vec<Turn>> {
         let mut turns = Vec::new();

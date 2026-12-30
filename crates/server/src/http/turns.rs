@@ -154,6 +154,16 @@ mod tests {
 
     const PATIENCE: Duration = Duration::from_secs(5);
 
+    impl<K: Clone + Eq + Hash> Turns<K> {
+        /// How many have a turn or wait for one, counted for the keys that `counts` takes. A test counts them
+        /// here, so that it need not wait to see that nobody else comes.
+        pub(in crate::http) fn in_line(&self, counts: impl Fn(&K) -> bool) -> usize {
+            let here = self.here.open();
+            let counted = here.iter().filter(|(key, _)| counts(key));
+            counted.map(|(_, count)| count).sum()
+        }
+    }
+
     const ROOM: Room = Room {
         running: 2,
         waiting: 1,

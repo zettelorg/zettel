@@ -8,7 +8,6 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
 use zettel_test_support::wait_until;
 
 use axum::Router;
@@ -20,7 +19,7 @@ use rustix::process::Signal;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::net::TcpListener;
-use tokio::process::{ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::task::JoinSet;
 pub(crate) use zettel_test_support::shell::Ran;
 use zettel_test_support::shell::{PATIENCE, Shell};
@@ -268,6 +267,8 @@ impl Home {
         Talk {
             input: child.stdin.take(),
             output: BufReader::new(child.stdout.take().unwrap()).lines(),
+            beside: BufReader::new(child.stderr.take().unwrap()).lines(),
+            said: String::new(),
             child,
         }
     }
@@ -317,6 +318,9 @@ pub(crate) struct Talk {
     child: tokio::process::Child,
     input: Option<ChildStdin>,
     output: Lines<BufReader<ChildStdout>>,
+    beside: Lines<BufReader<ChildStderr>>,
+    /// What it has said beside its answers so far, which [`Talk::leave`] gives back with the rest.
+    said: String,
 }
 
 impl Talk {
@@ -332,6 +336,15 @@ impl Talk {
         line.await.unwrap().unwrap()
     }
 
+    /// The next line that it says beside its answers, on standard error. `None` at the end.
+    pub(crate) async fn hear_beside(&mut self) -> Option<String> {
+        let line = tokio::time::timeout(PATIENCE, self.beside.next_line());
+        let line = line.await.unwrap().unwrap()?;
+        self.said.push_str(&line);
+        self.said.push('\n');
+        Some(line)
+    }
+
     /// Closes its standard input. Whatever it still wrote, and how it ended.
     pub(crate) async fn leave(mut self) -> Ran {
         self.input = None;
@@ -340,12 +353,12 @@ impl Talk {
             out.push_str(&line);
             out.push('\n');
         }
-        let ended = tokio::time::timeout(PATIENCE, self.child.wait_with_output());
-        let output = ended.await.unwrap().unwrap();
+        while self.hear_beside().await.is_some() {}
+        let ended = tokio::time::timeout(PATIENCE, self.child.wait());
         Ran {
-            code: output.status.code().unwrap(),
+            code: ended.await.unwrap().unwrap().code().unwrap(),
             out,
-            err: String::from_utf8(output.stderr).unwrap(),
+            err: self.said,
         }
     }
 }
@@ -364,8 +377,7 @@ pub(crate) struct Terminal<'a> {
 impl Terminal<'_> {
     /// What is on the screen, with line breaks as they are everywhere else.
     pub(crate) fn screen(&self) -> String {
-        let shown = self.shown.lock().unwrap();
-        String::from_utf8_lossy(&shown).replace("\r\n", "\n")
+        screen(&self.shown)
     }
 
     /// Waits until this is on the screen.
@@ -376,13 +388,6 @@ impl Terminal<'_> {
             || self.screen().contains(text),
             || self.screen(),
         );
-    }
-
-    /// What the program is doing, for whoever reads why it did not end: what is on the screen, whether it runs,
-    /// waits or waits for the disk, and for how long it had a processor.
-    fn state(&self) -> String {
-        let status = fs::read_to_string(format!("/proc/{}/stat", self.child.id()));
-        format!("{:?}, {status:?}", self.screen())
     }
 
     pub(crate) fn types(&self, keys: &str) {
@@ -405,19 +410,36 @@ impl Terminal<'_> {
     /// Waits for the end of the program.
     #[track_caller]
     pub(crate) fn ends(&mut self) -> i32 {
-        let until = Instant::now() + PATIENCE;
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                // The last words may still be on their way to the screen.
-                if let Some(reading) = self.reading.take() {
-                    reading.join().unwrap();
-                }
-                return status.code().unwrap();
-            }
-            assert!(Instant::now() < until, "still running: {}", self.state());
-            std::thread::sleep(Duration::from_millis(5));
+        let mut ended = None;
+        let (id, shown) = (self.child.id(), Arc::clone(&self.shown));
+        let child = &mut self.child;
+        wait_until(
+            "the program has ended",
+            || {
+                ended = child.try_wait().unwrap();
+                ended.is_some()
+            },
+            || state(id, &shown),
+        );
+        // The last words may still be on their way to the screen.
+        if let Some(reading) = self.reading.take() {
+            reading.join().unwrap();
         }
+        ended.unwrap().code().unwrap()
     }
+}
+
+/// What is on a screen, with line breaks as they are everywhere else.
+fn screen(shown: &Mutex<Vec<u8>>) -> String {
+    let shown = shown.lock().unwrap();
+    String::from_utf8_lossy(&shown).replace("\r\n", "\n")
+}
+
+/// What a program is doing, for whoever reads why it did not end: what is on the screen, whether it runs,
+/// waits or waits for the disk, and for how long it had a processor.
+fn state(id: u32, shown: &Mutex<Vec<u8>>) -> String {
+    let status = fs::read_to_string(format!("/proc/{id}/stat"));
+    format!("{:?}, {status:?}", screen(shown))
 }
 
 impl Drop for Terminal<'_> {

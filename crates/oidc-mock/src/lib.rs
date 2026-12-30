@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::grants::Grants;
@@ -58,6 +59,8 @@ struct Shared {
     issuer: String,
     client_secret: String,
     state: Mutex<State>,
+    /// Where a request that is [`Trouble::Held`] waits, until a test lets one through.
+    door: Semaphore,
 }
 
 /// A running provider. Dropping it stops it.
@@ -136,6 +139,7 @@ impl MockProvider {
         // Characters that go wrong if a client does not encode them.
         let client_secret = format!("{} +/:%&=é", signer::random_text()?);
         let shared = Arc::new(Shared {
+            door: Semaphore::new(0),
             issuer: format!("http://{address}/application/o/zettel/"),
             state: Mutex::new(State {
                 signer: Signer::new()?,
@@ -208,6 +212,11 @@ impl MockProvider {
     /// Breaks one more rule from now on.
     pub fn misbehave(&self, how: Misbehaviour) {
         self.shared.state().misbehaviour.push(how);
+    }
+
+    /// Lets one request go on that is [`Trouble::Held`], or the next one that will be.
+    pub fn let_go(&self) {
+        self.shared.door.add_permits(1);
     }
 
     /// Keeps all rules again.
