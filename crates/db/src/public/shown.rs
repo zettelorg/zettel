@@ -110,6 +110,9 @@ pub(super) use shown_cte;
 ///
 /// It says nothing about who asks, and names pages that they may not open. `$page` may be a column of the statement
 /// around it, such as `p.id`: nothing in here is called `p`.
+///
+/// Whether a page is restricted is asked as a value, which is one look into an index for each step. Asked with
+/// `NOT EXISTS` it becomes a join, for which Postgres reads all access lists of the workspace, for each page again.
 macro_rules! shows_page_cte {
     ($page:literal) => {
         concat!(
@@ -121,8 +124,8 @@ macro_rules! shows_page_cte {
                UNION ALL
                SELECT up.id, up.parent_id, above.distance + 1 FROM above
                  JOIN pages up ON up.workspace_id = $1 AND up.id = above.parent_id AND up.trashed_at IS NULL
-                WHERE NOT EXISTS (SELECT 1 FROM access_lists l
-                                   WHERE l.workspace_id = $1 AND l.page_id = above.id AND l.inherits_from IS NULL)
+                WHERE (SELECT l.inherits_from IS NULL FROM access_lists l
+                        WHERE l.workspace_id = $1 AND l.page_id = above.id) IS NOT TRUE
              ), public AS (
                SELECT l.page_id, above.distance, bool_or(l.shows = 'page_and_below') AS has_below FROM above
                  JOIN public_links l ON l.workspace_id = $1 AND l.page_id = above.id
