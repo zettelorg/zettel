@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::body::left_out;
 use crate::lists::a_few;
 use crate::newtypes::{is_forbidden, is_invisible};
 use crate::text::wire_text;
@@ -106,7 +107,6 @@ pub struct ShowFile(pub bool);
 
 /// Has the server fetch a file from the web and put it on a page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(deny_unknown_fields)]
 pub struct FetchFile {
     /// The address of the file itself, not of a page that shows it.
     pub url: WebLink,
@@ -116,7 +116,7 @@ pub struct FetchFile {
     #[ts(optional)]
     pub name: Option<FileName>,
     /// Left out, the page does not show the file yet.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "left_out")]
     pub show: ShowFile,
 }
 
@@ -234,7 +234,9 @@ mod tests {
     fn a_file_from_the_web_needs_only_its_address() {
         let read = |json: serde_json::Value| serde_json::from_value::<FetchFile>(json).ok();
         let least = read(json!({ "url": "https://example.org/a.png" })).unwrap();
-        assert_eq!((least.name, least.show), (None, ShowFile(false)));
+        assert_eq!((&least.name, least.show), (&None, ShowFile(false)));
+        let null = read(json!({ "url": "https://example.org/a.png", "name": null, "show": null }));
+        assert_eq!(null.as_ref(), Some(&least));
         let named = json!({ "url": "http://example.org/", "name": " a/b.txt ", "show": true });
         let named = read(named).unwrap();
         assert_eq!(named.name.as_ref().map(FileName::as_str), Some("a_b.txt"));
@@ -246,7 +248,6 @@ mod tests {
             json!({ "url": "zettel:file/x" }),
             json!({ "url": "file:///etc/passwd" }),
             json!({ "url": "https://example.org/", "name": ".." }),
-            json!({ "url": "https://example.org/", "address": "x" }),
         ] {
             assert_eq!(read(wrong.clone()), None, "{wrong}");
         }

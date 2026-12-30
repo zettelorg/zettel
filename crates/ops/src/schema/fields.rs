@@ -26,6 +26,8 @@ pub struct Field {
     pub of: Option<SchemaRef>,
     /// About the field, and then about its type. May be empty.
     pub help: String,
+    /// Whether it is only still taken from older programs. No command and no tool shows it.
+    pub is_deprecated: bool,
 }
 
 impl Field {
@@ -182,6 +184,7 @@ impl Schemas {
             kind: used.kind,
             of: used.of,
             help: used.help.unwrap_or_default(),
+            is_deprecated: schema["deprecated"] == true,
         }
     }
 

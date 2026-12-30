@@ -34,10 +34,7 @@ async fn whoever_makes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is_
         }
     };
     for word in ["Harbour", "Lighthouse", "Marigold"] {
-        let new = json!({
-            "parent": { "in": "space", "space_id": library.pages.team.id }, "order": { "to": "last" },
-            "title": word, "icon": null,
-        });
+        let new = json!({ "space_id": library.pages.team.id, "title": word });
         let made = library.act(member, Method::POST, "/pages", new).await?;
         let page = made.json::<Page>()?.node.id;
         library
@@ -62,8 +59,7 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
     assert_eq!(library.titles(member, &query("harbour")).await?, [""; 0]);
 
     let new = json!({
-        "parent": { "in": "space", "space_id": p.team.id }, "order": { "to": "last" },
-        "title": "Harbour walk", "icon": null,
+        "space_id": p.team.id, "title": "Harbour walk",
     });
     let made = library.act(member, Method::POST, "/pages", new).await?;
     let page = made.json::<Page>()?.node.id;
@@ -101,7 +97,7 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
     assert!(has_not(page)(
         &library.search(member, &query("lighthouse")).await?
     ));
-    let back = json!({ "to": "original" });
+    let back = json!({});
     library
         .act(member, Method::POST, &at("/restore"), back)
         .await?;

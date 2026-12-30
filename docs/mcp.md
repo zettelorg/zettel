@@ -134,10 +134,12 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 
 - `run_read_tool` only reads, so you can allow it for good without allowing anything else.
 - `run_tool` runs every tool that the token may use, also those that share or delete for good.
-- The usual `move_page` never shows a page to other people. `move_page_changing_access` does, takes a token with the
-  scope `full`, and answers with who can read the page now and who could before.
+- `move_page` and `restore_page` also put a page where other people can read it. That takes a token with the scope
+  `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
+  moved then. Where a public link would show the page, only you can agree to that, in Zettel.
 
-A call with an argument that the tool does not know is refused, and the answer names it.
+A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
+and lists those that there are.
 
 **What an assistant has read can leave through its other tools**, a browser or a shell for example, and Zettel cannot see
 that. Give it a token for one space if it is to read less.

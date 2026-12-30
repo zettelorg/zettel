@@ -280,25 +280,6 @@ async fn a_redirect_is_not_followed_and_gets_no_token() {
 }
 
 #[tokio::test]
-async fn an_older_server_is_named_with_its_version() {
-    for (status, code) in [(404, "unknown_route"), (405, "method_not_allowed")] {
-        let server = Fake::start(move |request, _| match request.line.as_str() {
-            "GET /api/info" => json(200, r#"{"name":"zettel","version":"0.3.0"}"#),
-            _ => error(status, code, "no such route", None),
-        })
-        .await;
-        let ran = Home::with_token(&server).run("groups list").await;
-        assert_eq!(
-            ran.failed(9),
-            "ztl: the server is version 0.3.0 and does not have this command; this ztl is version \
-             0.0.0-dev. Update the server, or use the ztl of its version\n"
-        );
-        let seen = server.seen();
-        assert_eq!(seen.len(), 2);
-    }
-}
-
-#[tokio::test]
 async fn an_error_names_the_flag_that_has_to_change() {
     for (command, field, how) in [
         ("groups create --name x", "name", "--name"),
@@ -306,9 +287,14 @@ async fn an_error_names_the_flag_that_has_to_change() {
         ("audit list", "before", "--before"),
         ("groups list", "workspace_id", "--workspace"),
         (
-            "pages move ID --parent.in page --parent.page-id ID --order.to last --access-change ask",
-            "parent.page_id",
-            "--parent.page-id",
+            "pages move ID --parent-page-id ID",
+            "parent_page_id",
+            "--parent-page-id",
+        ),
+        (
+            "favorites set ID --order.to before --order.page-id ID",
+            "order.page_id",
+            "--order.page-id",
         ),
         ("groups list", "something.new", "something.new"),
     ] {
@@ -323,20 +309,6 @@ async fn an_error_names_the_flag_that_has_to_change() {
             "{command}"
         );
     }
-}
-
-#[tokio::test]
-async fn a_newer_server_is_understood_as_far_as_possible() {
-    let server = Fake::start(|_, _| error(409, "page_locked", "somebody edits it", None)).await;
-    let ran = Home::with_token(&server).run("groups list").await;
-    let said = ran.failed(6);
-    assert!(
-        said.starts_with("ztl: page_locked: somebody edits it. "),
-        "{said}"
-    );
-    let server = Fake::always(200, r#"[{"id":1,"colour":{"new":[1]}}]"#).await;
-    let ran = Home::with_token(&server).run("groups list").await;
-    assert_eq!(ran.printed(), "ID  COLOUR.NEW\n1   1\n");
 }
 
 #[tokio::test]

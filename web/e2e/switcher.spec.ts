@@ -41,7 +41,7 @@ async function makePages(page: Page): Promise<Map<string, string>> {
   for (const title of titles) {
     const { status, body } = await call(page, "POST /api/workspaces/{workspace_id}/pages", {
       path: { workspace_id },
-      body: { parent: { in: "space", space_id }, order: { to: "last" }, title, icon: null },
+      body: { space_id, title },
     });
     expect(status).toBe(201);
     made.set(title, read(body, "node", "id"));

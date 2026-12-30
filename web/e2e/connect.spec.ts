@@ -148,24 +148,19 @@ test("Ana connects two programs, one after the other, and sees what each did and
   await expect(guide.getByRole("combobox", { name: whichProgram })).toBeFocused();
 
   // The program makes a page, moves one, and tries to take one out of its space.
-  const order = { to: "last" };
   const made = await tell(claude, "create_page", {
-    parent: { in: "space", space_id: general },
-    order,
+    space_id: general,
     title: "Shopping list",
-    icon: null,
   });
   expect(made.code, JSON.stringify(made.answer)).toBe("done");
   const moved = await tell(claude, "move_page", {
     page_id: soup,
-    parent: { in: "page", page_id: archive },
-    order,
+    parent_page_id: archive,
   });
   expect(moved.code, JSON.stringify(moved.answer)).toBe("done");
   const out = await tell(claude, "move_page", {
     page_id: soup,
-    parent: { in: "space", space_id: await ownSpace(page) },
-    order,
+    space_id: await ownSpace(page),
   });
   expect(out.code).toBe("not_found");
   await shown.getByRole("button", { name: "I have copied it" }).click();

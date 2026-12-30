@@ -6,6 +6,7 @@
 
 mod catalog;
 mod effect;
+mod known;
 mod names;
 mod operation;
 mod problem;
@@ -17,6 +18,7 @@ mod testing;
 
 pub use catalog::Catalog;
 pub use effect::{Audience, Effect, Exposure, Level, Reason, TokenNeed};
+pub use known::{UnknownName, unknown_name};
 pub use names::{Group, OperationId};
 pub use operation::{
     Answer, Body, Bytes, Extent, Media, Method, NOT_BUILT, NOT_BUILT_YET, Named, Operation,

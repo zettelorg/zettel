@@ -143,8 +143,7 @@ async fn an_ai_client_writes_as_far_as_the_scope_goes() -> Result<()> {
     let team = PageWorld::create(&db, a).await?.team.id;
     let ai = App::for_ai_clients(&db);
     let groups = uri(a, "/groups");
-    let page = json!({ "parent": { "in": "space", "space_id": team }, "order": { "to": "last" },
-                       "title": "New", "icon": null });
+    let page = json!({ "space_id": team, "title": "New" });
     let pages = uri(a, "/pages");
     let confined = a.space_token(&db, owner, TokenScope::Write, team).await?;
     for (token, makes_a_group, makes_a_page) in [
@@ -182,6 +181,39 @@ async fn what_an_older_program_says_about_ai_clients_changes_nothing() -> Result
         let everywhere = json!({ "kind": "workspace", "mcp": "allowed" });
         assert_eq!(made["token"]["reach"], everywhere, "{reach}");
     }
+    db.close().await
+}
+
+/// Somebody who names a space means that space, whatever else they say. Without this they would get a token for
+/// everything.
+#[tokio::test]
+async fn a_space_beside_the_whole_workspace_is_refused() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let a = &world.a;
+    let tokens = uri(a, "/tokens");
+    let space = SpaceId::generate();
+    for (reach, field) in [
+        (
+            json!({ "kind": "workspace", "space_id": space }),
+            "reach.space_id",
+        ),
+        (
+            json!({ "space_id": space, "kind": "workspace", "mcp": "allowed" }),
+            "reach.space_id",
+        ),
+        (
+            json!({ "kind": "space", "space_id": space, "mcp": "allowed" }),
+            "reach.mcp",
+        ),
+    ] {
+        let new = json!({ "name": "x", "scope": "read", "reach": reach, "lifetime": "week" });
+        let answer = send(&app, &a.member, Method::POST, &tokens, new).await?;
+        assert_eq!(answer.refused_as()?, (400, ApiErrorCode::BadRequest));
+        let refused: zettel_api::ApiErrorBody = serde_json::from_slice(&answer.body)?;
+        assert_eq!(refused.field.as_deref(), Some(field), "{reach}");
+    }
+    let made = send(&app, &a.member, Method::GET, &tokens, Value::Null).await?;
+    assert_eq!(made.json::<Vec<ApiToken>>()?, []);
     db.close().await
 }
 

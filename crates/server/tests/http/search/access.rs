@@ -151,8 +151,7 @@ async fn a_hidden_page_changes_no_byte_of_any_answer() -> Result<()> {
     }
     // One index that was open all the time and is told, and one that is new.
     let owner = &a.owner;
-    let made = json!({ "parent": { "in": "space", "space_id": p.empty.id }, "order": { "to": "last" },
-                       "title": "Zinnia", "icon": null });
+    let made = json!({ "space_id": p.empty.id, "title": "Zinnia" });
     library.act(owner, Method::POST, "/pages", made).await?;
     library
         .until(owner, &query("zinnia"), |answer| !answer.hits.is_empty())

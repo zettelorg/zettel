@@ -1,11 +1,13 @@
 //! The OpenAPI document.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use axum::http;
 use serde_json::{Map, Value};
 use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
-use utoipa::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
+use utoipa::openapi::path::{self, Parameter, ParameterBuilder, ParameterIn};
+use utoipa::openapi::schema::{AdditionalProperties, ArrayItems, SchemaType, Type};
 use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Required, Schema, SchemaFormat};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode, CHANGE_KEY, ChangeKey};
@@ -95,8 +97,8 @@ fn statuses() -> Extensions {
 }
 
 /// Adds what the layers around the routes read and answer (`http::layers`), so that no route has to remember
-/// it: 403 to a change that another site asks for, 413 to a body that is too large, and the key of a change,
-/// with 409 to the second one.
+/// it: 400 to a name in the query that the route does not have, 403 to a change that another site asks for, 413 to a
+/// body that is too large, and the key of a change, with 409 to the second one.
 pub(crate) fn describe_layers(document: &mut Document) {
     let refusal = || {
         RefOr::Ref(Ref::from_response_name(
@@ -104,6 +106,13 @@ pub(crate) fn describe_layers(document: &mut Document) {
         ))
     };
     for item in document.paths.paths.values_mut() {
+        if let Some(reading) = &mut item.get {
+            let responses = &mut reading.responses.responses;
+            // Where another server sends a browser, the query is what that one chose.
+            if !responses.contains_key("303") {
+                responses.entry("400".to_owned()).or_insert_with(refusal);
+            }
+        }
         let changes = [
             &mut item.put,
             &mut item.post,
@@ -116,12 +125,87 @@ pub(crate) fn describe_layers(document: &mut Document) {
                 .get_or_insert_default()
                 .push(change_key());
             let responses = &mut operation.responses.responses;
+            responses.entry("400".to_owned()).or_insert_with(refusal);
             responses.entry("409".to_owned()).or_insert_with(refusal);
             responses.entry("403".to_owned()).or_insert_with(refusal);
             if operation.request_body.is_some() {
                 responses.entry("413".to_owned()).or_insert_with(refusal);
             }
         }
+    }
+}
+
+/// Says of every object in the JSON body of a request that it has the names in the document and no others, as the server
+/// holds it to them (`http::known`). A type that answers have too says so there as well: it is the same type.
+pub(crate) fn close_requests(document: &mut Document) {
+    let mut open = Vec::new();
+    for item in document.paths.paths.values_mut() {
+        let changes = [
+            &mut item.put,
+            &mut item.post,
+            &mut item.patch,
+            &mut item.delete,
+        ];
+        for operation in changes.into_iter().flatten() {
+            if let Some(schema) = json_body(operation) {
+                close(schema, &mut open);
+            }
+        }
+    }
+    let Some(components) = &mut document.components else {
+        return;
+    };
+    let mut closed = BTreeSet::new();
+    while let Some(name) = open.pop() {
+        if let Some(schema) = components.schemas.get_mut(&name)
+            && closed.insert(name)
+        {
+            close(schema, &mut open);
+        }
+    }
+}
+
+/// What a request sends as JSON. The other kinds are bytes, and the form that the server of a provider sends, which has
+/// what it has.
+fn json_body(operation: &mut path::Operation) -> Option<&mut RefOr<Schema>> {
+    let Some(RefOr::T(body)) = &mut operation.request_body else {
+        return None;
+    };
+    let Some(RefOr::T(content)) = body.content.get_mut("application/json") else {
+        return None;
+    };
+    content.schema.as_mut()
+}
+
+/// Closes the objects of one schema. The types that it refers to are added to `open`.
+fn close(schema: &mut RefOr<Schema>, open: &mut Vec<String>) {
+    match schema {
+        RefOr::Ref(reference) => {
+            let name = reference.ref_location.rsplit('/').next();
+            open.extend(name.map(str::to_owned));
+        }
+        RefOr::T(Schema::Object(object)) => {
+            let is_object = object.schema_type == SchemaType::Type(Type::Object);
+            if is_object && object.additional_properties.is_none() {
+                object.additional_properties =
+                    Some(Box::new(AdditionalProperties::FreeForm(false)));
+            }
+            for field in object.properties.values_mut() {
+                close(field, open);
+            }
+        }
+        RefOr::T(Schema::Array(list)) => {
+            if let ArrayItems::RefOrSchema(items) = &mut list.items {
+                close(items, open);
+            }
+        }
+        RefOr::T(Schema::OneOf(union)) => {
+            for variant in &mut union.items {
+                close(variant, open);
+            }
+        }
+        // No request has one, and a new kind of schema neither: `every_body_says_that_it_has_no_other_names`.
+        RefOr::T(_) => {}
     }
 }
 

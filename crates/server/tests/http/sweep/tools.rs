@@ -88,8 +88,6 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
         arguments.insert("content".to_owned(), STANDARD.encode(bytes).into());
     }
     if let Some(body) = body.as_object_mut() {
-        // The tool answers this itself.
-        body.remove("access_change");
         // No program is still typing.
         body.remove("typing");
         // A body whose fields are no arguments is one argument as a whole. A field can be called `body` too.
@@ -228,26 +226,20 @@ async fn workspace_of(db: &TestDb, token: &str) -> Result<String> {
 
 async fn check(case: &Case, promise: &Promise, name: &str) -> Result<()> {
     let sweep = Sweep::new(case, promise).await?;
-    let checked = route_and_twin(&sweep, name).await;
+    let checked = async {
+        let definition = definition(&definitions(&sweep).await?, name)?;
+        refused_as_its_route_is(&sweep, name, &definition).await
+    };
+    let checked = checked.await;
     sweep.db.close().await?;
     checked
 }
 
-/// The tool of a route, and the one beside it that agrees to new readers of the page, if there is one.
-async fn route_and_twin(sweep: &Sweep<'_>, name: &str) -> Result<()> {
-    let all = definitions(sweep).await?;
-    let twin = format!("{name}{AGREEING}");
-    if let Ok(definition) = definition(&all, &twin) {
-        in_vain_and_listed(sweep, &twin, &definition).await?;
-    }
-    refused_as_its_route_is(sweep, name, &definition(&all, name)?).await
-}
-
-/// A tool that is no route, and not the twin of one, is called by nobody here: it needs its own test that
+/// A tool that is no route is called by nobody here: it needs its own test that
 /// what a token may not do with it is listed. (The tools that find and run the others are not among the
 /// definitions: what they run is refused and listed as the tool that it is.)
 #[tokio::test]
-async fn every_tool_is_a_route_or_the_twin_of_one() -> Result<()> {
+async fn every_tool_is_a_route() -> Result<()> {
     let promises = promises()?;
     let cases = super::cases_pages::cases();
     let case = cases.first().context("no case")?;
@@ -257,40 +249,17 @@ async fn every_tool_is_a_route_or_the_twin_of_one() -> Result<()> {
     sweep.db.close().await?;
     let documented = promises.values().filter_map(|promise| promise.operation);
     let routes: BTreeSet<_> = documented.map(|operation| operation.id.as_str()).collect();
-    let (all, mut twins) = (all?, 0);
+    let all = all?;
     for tool in &all {
         let name = tool["name"].as_str().context("no name")?;
-        let route = name.strip_suffix(AGREEING);
-        twins += usize::from(route.is_some());
-        let is_called = routes.contains(route.unwrap_or(name));
-        assert!(is_called, "a tool that no test here calls: {name}");
+        assert!(
+            routes.contains(name),
+            "a tool that no test here calls: {name}"
+        );
     }
-    assert!(twins > 0, "no tool agrees to new readers");
     // Those that the usual list lacks are tried through the tool that runs them: a client has no other way.
     let found = all.iter().filter(|tool| runner_of(tool).is_some()).count();
     assert!(found > 20, "{found} tools are not in the usual list");
-    Ok(())
-}
-
-/// How a tool is called that agrees that other people read the page afterwards.
-const AGREEING: &str = "_changing_access";
-
-/// Such a tool takes a token that may share, for the whole workspace. With any other it is refused before
-/// its route is asked what the call would do, and its owner reads all the same that it was tried: nothing
-/// that a program may not do says more about it than this.
-async fn in_vain_and_listed(sweep: &Sweep<'_>, twin: &str, definition: &Value) -> Result<()> {
-    let arguments = arguments(sweep.case, &sweep.world, definition)?;
-    for attempt in too_weak(sweep, TokenScope::Full, false).await? {
-        let Attempt { who, token, .. } = &attempt;
-        let assistant = Assistant::new(&sweep.app, token);
-        let told = assistant.call(twin, arguments.clone()).await?;
-        ensure!(
-            told.code() == "not_with_this_token",
-            "{who}: {twin} says {told:?}"
-        );
-        let listed = was_tried(&sweep.db, token, twin, "forbidden", 1).await;
-        listed.with_context(|| format!("{who}: what it tried is not listed"))?;
-    }
     Ok(())
 }
 

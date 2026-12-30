@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value, json};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
+use zettel_ops::UnknownName;
 
 use crate::reply::Reply;
 
@@ -133,6 +134,13 @@ impl Failure {
     #[cfg(test)]
     pub(crate) fn into_body(self) -> Value {
         Value::Object(self.0)
+    }
+}
+
+/// The server says the same of a request.
+impl From<UnknownName> for Failure {
+    fn from(unknown: UnknownName) -> Self {
+        Self::bad_request(unknown.to_string(), unknown.field())
     }
 }
 

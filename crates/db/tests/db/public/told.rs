@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
 use zettel_api::{
-    AccessChangeConsent, AccessListId, MovePage, PageId, PageOrder, ParentRef, PublicConsent,
+    AccessChangeConsent, AccessListId, NewPlace, PageId, PageMove, ParentRef, PublicConsent,
     PublicLinkSettings, PublicLinksSwitch,
 };
 use zettel_db::{Committed, Db, PageIds, PageSet, Scope, WorkspaceSignal};
@@ -201,9 +201,8 @@ async fn a_page_that_comes_below_a_public_one_or_leaves_takes_what_is_below_it_a
         .await?;
     publish(db, &stage.owner, pages.root).await?;
     let owner = stage.owner.clone().publishing(PublicConsent::Accept);
-    let to = |parent| MovePage {
-        parent,
-        order: PageOrder::Last,
+    let to = |parent| PageMove {
+        place: NewPlace::last_in(parent),
         access_change: AccessChangeConsent::Ask,
     };
     let both = lists([(pages.team.list, &[moved, inside])]);

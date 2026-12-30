@@ -10,6 +10,7 @@ mod model;
 mod moves;
 mod outline;
 mod page_tree;
+mod places;
 mod positions;
 mod purge;
 mod random;

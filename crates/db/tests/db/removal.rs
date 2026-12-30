@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, ensure};
 use tokio::time::timeout;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, Placement, RestorePage,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, PageRestore, Placement,
     TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::body::start;
@@ -217,7 +217,7 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
         for behind in started.db.bodies_behind(None, 1000).await? {
             ensure!(behind.body.page_id() != pages.child, "{when}");
         }
-        let back = db.restore_page(&owner, pages.child, &RestorePage::Original);
+        let back = db.restore_page(&owner, pages.child, &PageRestore::Original);
         assert_eq!(
             refused_as(back.await),
             Some(ApiErrorCode::NotFound),
@@ -254,7 +254,7 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
     );
 
     // What they were in goes for good, or comes back, as if they were gone.
-    db.restore_page(&owner, pages.root, &RestorePage::Original)
+    db.restore_page(&owner, pages.root, &PageRestore::Original)
         .await?;
     db.trash_page(&owner, pages.root).await?;
     db.delete_page(&owner, pages.root).await?;

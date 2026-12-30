@@ -14,7 +14,6 @@ use zettel_ops::{
 
 use crate::JsonObject;
 use crate::brief::shorten;
-use crate::consent::{Consent, Question, is_asked};
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::Failure;
 use crate::file::{self, CONTENT, SHOW, Source, URL};
@@ -38,8 +37,6 @@ pub enum Fault {
     SameName(String),
     #[error("the parameter `{0}` is neither an id, a word, a number nor text in the query")]
     Parameter(String),
-    #[error("its body asks for consent to a change of access somewhere below its own fields")]
-    HiddenConsent,
 }
 
 /// The arguments of one tool.
@@ -48,7 +45,6 @@ pub(crate) struct Input {
     pub(crate) schema: Arc<JsonObject>,
     parameters: Vec<Parameter>,
     body: Shape,
-    question: Option<Question>,
     /// When the body has to say which version it replaces.
     expected: Option<Asked>,
 }
@@ -118,7 +114,6 @@ impl Input {
             schema: Arc::default(),
             parameters,
             body: Shape::None,
-            question: None,
             expected: None,
         };
         match &operation.body {
@@ -147,21 +142,14 @@ impl Input {
         arguments: &mut Arguments,
     ) -> Result<(), Fault> {
         let fields = schemas.fields(body);
-        self.question = fields.as_ref().and_then(Question::find);
-        let mut reachable = schemas.reachable(body).into_iter();
-        if self.question.is_none() && reachable.any(|it| Question::is_asked_by(it.name())) {
-            return Err(Fault::HiddenConsent);
-        }
         let mut all = fields.iter().flat_map(|fields| &fields.all);
         let expected = all.find(|it| it.name == EXPECTED && it.need == Need::ValueOrNull);
         self.expected = expected.map(|it| it.asked.clone());
 
         let mut written = schemas.written_out(body);
-        if let Some(question) = &self.question {
-            question.leave_out(&mut written.schema);
-        }
         for field in fields.iter().flat_map(|fields| &fields.all) {
-            if field.of.as_ref().is_some_and(|of| of.name() == TYPING) {
+            let is_typing = field.of.as_ref().is_some_and(|of| of.name() == TYPING);
+            if is_typing || field.is_deprecated {
                 leave_out(&field.name, &mut written.schema);
             }
         }
@@ -188,10 +176,6 @@ impl Input {
         matches!(self.body, Shape::File { .. })
     }
 
-    pub(crate) fn asks_for_consent(&self) -> bool {
-        self.question.is_some()
-    }
-
     /// Puts the arguments where the route wants them. They are what the schema says, and what is not for the
     /// route has been taken out: see `Tool::run`.
     pub(crate) fn call(
@@ -199,7 +183,6 @@ impl Input {
         operation: &Operation,
         mut arguments: JsonObject,
         workspace: Uuid,
-        consent: Consent,
     ) -> Result<Call, Failure> {
         if let Shape::File { by_address } = &self.body {
             let routes = (operation, by_address.as_deref());
@@ -208,7 +191,7 @@ impl Input {
         Ok(Call {
             method: operation.method,
             uri: self.uri(operation, &mut arguments, workspace)?,
-            body: self.body(arguments, consent)?,
+            body: self.body(arguments)?,
         })
     }
 
@@ -228,8 +211,6 @@ impl Input {
             (Source::Address(url), Some(fetches)) => {
                 let uri = self.path(fetches, &mut arguments, workspace)?;
                 arguments.insert(URL.to_owned(), url);
-                // The route has a type for each that says no `null`.
-                arguments.retain(|_, value| !value.is_null());
                 Ok(Call {
                     method: fetches.method,
                     uri,
@@ -289,8 +270,8 @@ impl Input {
         })
     }
 
-    fn body(&self, mut arguments: JsonObject, consent: Consent) -> Result<Sent, Failure> {
-        let mut body = match self.body {
+    fn body(&self, mut arguments: JsonObject) -> Result<Sent, Failure> {
+        let body = match self.body {
             // A file has a call of its own: see above.
             Shape::None | Shape::File { .. } => return Ok(Sent::Nothing),
             Shape::Fields => arguments,
@@ -302,9 +283,6 @@ impl Input {
             },
         };
         self.replaces_only_what_was_read(&body)?;
-        if let Some(question) = &self.question {
-            question.answer(consent, &mut body);
-        }
         Ok(Sent::Json(Value::Object(body).to_string().into()))
     }
 
@@ -322,7 +300,18 @@ impl Input {
     }
 }
 
-/// Takes a field that nobody has to send out of the schema of a body.
+/// Whether a field belongs to this body.
+fn is_asked(asked: &Asked, body: &Map<String, Value>) -> bool {
+    match asked {
+        Asked::Always => true,
+        Asked::With { tag, words } => {
+            let word = body.get(tag).and_then(Value::as_str);
+            word.is_some_and(|word| words.contains(word))
+        }
+    }
+}
+
+/// Takes a field that no program has to send out of the schema of a body.
 fn leave_out(field: &str, schema: &mut Value) {
     if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
         properties.remove(field);
@@ -353,7 +342,6 @@ impl Arguments {
             "type": "object",
             "properties": self.properties,
             "required": self.required,
-            "additionalProperties": false,
         });
         if !self.defs.is_empty() {
             schema["$defs"] = self.defs.into_iter().collect();
@@ -361,6 +349,7 @@ impl Arguments {
         // `shorten` goes by the order of fields, and leaves another one behind.
         schema.sort_all_objects();
         shorten(&mut schema);
+        schema["additionalProperties"] = false.into();
         schema.sort_all_objects();
         // It is an object, as is to be seen above.
         schema

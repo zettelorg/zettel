@@ -12,37 +12,33 @@ fn tools() -> Tools {
 #[test]
 fn what_shares_or_deletes_takes_a_token_that_may() {
     let tools = tools();
-    let grave = tools.all().iter().filter(|it| it.effect >= Effect::Share);
+    let grave = tools.all().iter().filter(|it| it.effect() >= Effect::Share);
     let grave: Vec<_> = grave.collect();
     assert!(grave.len() > 10, "{}", grave.len());
     for tool in grave {
-        let is_for_few = tool.needs >= TokenScope::Full && !tool.in_space && !tool.is_core();
+        let is_for_few = tool.needs >= TokenScope::Full && !tool.in_space() && !tool.is_core();
         assert!(is_for_few, "{}", tool.name());
     }
 }
 
-/// Nothing says `accept`, and a model cannot learn that somebody could.
+/// A route is one tool, so whatever it can do is an argument of that.
 #[test]
-fn consent_is_a_tool_of_its_own() {
+fn a_change_of_who_reads_a_page_is_an_argument_like_any_other() {
     let tools = tools();
     for name in ["move_page", "restore_page"] {
-        let agreeing = format!("{name}_changing_access");
-        let (usual, agreeing) = (tools.find(name).unwrap(), tools.find(&agreeing).unwrap());
-        assert_eq!(usual.effect, Effect::Change);
+        let tool = tools.find(name).unwrap();
         assert_eq!(
-            (agreeing.effect, agreeing.needs),
-            (Effect::Share, TokenScope::Full)
+            (tool.effect(), tool.needs()),
+            (Effect::Change, TokenScope::Write)
         );
-        for tool in [usual, agreeing] {
-            let schema = Value::Object(tool.schema().as_ref().clone()).to_string();
-            for word in ["access_change", "accept", "\"ask\""] {
-                assert!(!schema.contains(word), "{} says {word}", tool.name());
-            }
-        }
-        assert_ne!(usual.text(), agreeing.text());
+        let schema = tool.schema();
+        assert_eq!(
+            schema["properties"]["access_change"]["enum"],
+            json!(["ask", "accept"])
+        );
+        // Nobody has to say it.
+        assert_eq!(schema["required"], json!(["page_id"]), "{name}");
     }
-    let agreeing = tools.all().iter().filter(|it| it.agrees_to_new_readers());
-    assert_eq!(agreeing.count(), 2);
 }
 
 /// Read as somebody who sees nothing but this.
@@ -149,12 +145,11 @@ async fn a_long_text_goes_through() {
     let caller = caller(TokenScope::Write);
     let long = "x".repeat(300_000);
     let body = json!({ "mode": "append", "markdown": long });
-    let place = json!({ "in": "space", "space_id": id });
     for (name, arguments) in [
         ("write_page", json!({ "page_id": id, "body": body })),
         (
             "create_page",
-            json!({ "parent": place, "order": { "to": "last" }, "title": "x", "markdown": long }),
+            json!({ "space_id": id, "title": "x", "markdown": long }),
         ),
     ] {
         let fake = FakeApi::default();
@@ -294,7 +289,7 @@ fn whatever_is_in_a_list_has_an_id() {
     assert!(count > 8, "{count}");
 }
 
-/// A route passes over what it does not know, and a model would never hear that it had no effect.
+/// A model would never hear that it had no effect.
 #[tokio::test]
 async fn nothing_can_be_written_beside_the_arguments() {
     let caller = caller(TokenScope::Full);

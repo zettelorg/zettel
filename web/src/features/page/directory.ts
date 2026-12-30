@@ -85,12 +85,7 @@ export function usePageDirectory(page: PageId): PageDirectory {
       createSubpage: async () => {
         const made = await request("POST /api/workspaces/{workspace_id}/pages", {
           path: { workspace_id: workspace },
-          body: {
-            parent: { in: "page", page_id: page },
-            order: { to: "last" },
-            title: "",
-            icon: null,
-          },
+          body: { parent_page_id: page, title: "" },
         });
         return made.node.id;
       },

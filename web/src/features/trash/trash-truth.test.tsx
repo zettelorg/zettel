@@ -205,7 +205,7 @@ describe("what the trash does not know", () => {
   it("does not say that a page was not restored when the answer to the consent never came", async () => {
     serve([budget], {
       [`POST ${P}/restore`]: ({ body }) => {
-        if (body.to === "into" && body.access_change === "accept") {
+        if (body.space_id !== undefined && body.access_change === "accept") {
           throw new TypeError("Failed to fetch");
         }
         return apiFailure("access_would_change");

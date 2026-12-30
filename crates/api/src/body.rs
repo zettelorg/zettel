@@ -7,6 +7,16 @@ use uuid::Uuid;
 
 use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, TextExchange, Timestamp};
 
+/// Reads a value that may be left out, for a type that has a default. Many programs send whatever they leave out as
+/// `null`, so that says the same as nothing. An `Option` reads it so by itself.
+pub(crate) fn left_out<'de, D, T>(json: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Option::deserialize(json).map(Option::unwrap_or_default)
+}
+
 /// Reads a value that may be `null` and may not be left out. Everywhere else the two mean the same. Here
 /// `null` gives up what is on a page, so somebody has to have said it: a person or a program that forgets
 /// the version must not overwrite anything.

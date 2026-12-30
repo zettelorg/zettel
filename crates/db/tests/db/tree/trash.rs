@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, PageId, PageOrder, PageState,
-    ParentRef, Placement, RestorePage, RestorePlace, TrashPages, TrashedPage,
+    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, NewPlace, PageId, PageMove,
+    PageRestore, PageState, ParentRef, Placement, RestorePlace, TrashPages, TrashedPage,
 };
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -14,13 +14,13 @@ use crate::support::refused_as;
 
 const ASK: AccessChangeConsent = AccessChangeConsent::Ask;
 const ACCEPT: AccessChangeConsent = AccessChangeConsent::Accept;
-const ORIGINAL: RestorePage = RestorePage::Original;
+const ORIGINAL: PageRestore = PageRestore::Original;
 
-fn into(parent: ParentRef, access_change: AccessChangeConsent) -> RestorePage {
-    RestorePage::Into {
-        parent,
+fn into(parent: ParentRef, access_change: AccessChangeConsent) -> PageRestore {
+    PageRestore::Into(PageMove {
+        place: NewPlace::last_in(parent),
         access_change,
-    }
+    })
 }
 
 fn back(after: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
@@ -112,7 +112,7 @@ async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
         assert_eq!(refusal.code, ApiErrorCode::Forbidden);
     }
     let leaf = stage
-        .create(&program, below(pages.child), PageOrder::Last, "Leaf")
+        .create(&program, NewPlace::last_in(below(pages.child)), "Leaf")
         .await?;
     let together = TrashPages {
         page_ids: vec![leaf.node.id, pages.child],

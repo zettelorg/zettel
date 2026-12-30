@@ -111,8 +111,7 @@ async fn a_full_disk_is_no_bug() -> Result<()> {
         db.run(sql, &[]).await?;
     }
     let uri = format!("/api/workspaces/{}/pages", world.a.id.0);
-    let below = json!({ "in": "page", "page_id": pages.root });
-    let new = json!({ "parent": below, "order": { "to": "last" }, "title": "Too much" });
+    let new = json!({ "parent_page_id": pages.root, "title": "Too much" });
     let make = app.call(Method::POST, &uri).cookie(&world.a.owner);
     says_when(&make.json(new.to_string()).send().await?)?;
     db.close().await

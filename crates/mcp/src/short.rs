@@ -35,9 +35,7 @@ pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
         (Words::AlsoOfStrangers, Some(with_it)) => with_it,
         (Words::AlsoOfStrangers, None) | (Words::OfTheWorkspace, _) => first,
     };
-    // The second sentence of those that agree to something is what they are for.
-    let stays = whole.len() <= first.len() + A_FEW_WORDS || tool.agrees_to_new_readers();
-    let text = if stays {
+    let text = if whole.len() <= first.len() + A_FEW_WORDS {
         whole.to_owned()
     } else {
         format!("{first} {MORE}")

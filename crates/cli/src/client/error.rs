@@ -20,6 +20,12 @@ pub(crate) enum ClientError {
         refusal: Box<Refusal>,
         server_version: Option<String>,
     },
+    /// The server refused what was sent, and it is of another version, which may take something else.
+    #[error("{}: {}", .refusal.code.as_str(), .refusal.message)]
+    OtherVersion {
+        refusal: Box<Refusal>,
+        server_version: String,
+    },
     /// Something in between answered, or this is the address of something else.
     #[error(
         "{address} answered {status} with something that is not from Zettel ({what}). Check the address, and the proxy in front of it if there is one"
@@ -183,7 +189,7 @@ impl Refusal {
 impl ClientError {
     pub(crate) fn exit(&self) -> Exit {
         match self {
-            Self::Refused(refusal) => refusal.exit(),
+            Self::Refused(refusal) | Self::OtherVersion { refusal, .. } => refusal.exit(),
             Self::TooOld { .. } => Exit::TooOld,
             // What a proxy says about its own trouble is as good as no answer. Anything else it says is
             // not about our pages, so 404 does not mean that one is gone.
@@ -210,6 +216,7 @@ impl ClientError {
             Self::Foreign { status, .. } => status.is_success() || is_open(*status),
             Self::TooLarge { .. } | Self::NotUnderstood { .. } | Self::Repeated(_) => true,
             Self::TooOld { .. }
+            | Self::OtherVersion { .. }
             | Self::Redirected { .. }
             | Self::Path(_)
             | Self::NoRoute(_)
@@ -251,6 +258,7 @@ impl ClientError {
             Self::Unreachable { loss, .. } => Some(*loss),
             Self::Refused(_)
             | Self::TooOld { .. }
+            | Self::OtherVersion { .. }
             | Self::Foreign { .. }
             | Self::Redirected { .. }
             | Self::TooLarge { .. }
@@ -279,7 +287,9 @@ impl ClientError {
     /// Whether this says of every try with the same key that it did nothing.
     fn settles(&self) -> bool {
         match self {
-            Self::Refused(refusal) | Self::TooOld { refusal, .. } => refusal.settles(),
+            Self::Refused(refusal)
+            | Self::TooOld { refusal, .. }
+            | Self::OtherVersion { refusal, .. } => refusal.settles(),
             Self::Path(_) | Self::NoRoute(_) | Self::NoClient(_) => true,
             Self::Foreign { .. }
             | Self::Redirected { .. }
@@ -296,6 +306,7 @@ impl ClientError {
             Self::Repeated(last) => last,
             Self::Refused(_)
             | Self::TooOld { .. }
+            | Self::OtherVersion { .. }
             | Self::Foreign { .. }
             | Self::Redirected { .. }
             | Self::Unreachable { .. }
@@ -310,7 +321,9 @@ impl ClientError {
     /// The refusal that the server wrote, if it wrote one.
     pub(crate) fn refusal(&self) -> Option<&Refusal> {
         match self {
-            Self::Refused(refusal) | Self::TooOld { refusal, .. } => Some(refusal),
+            Self::Refused(refusal)
+            | Self::TooOld { refusal, .. }
+            | Self::OtherVersion { refusal, .. } => Some(refusal),
             Self::Repeated(last) => last.refusal(),
             Self::Foreign { .. }
             | Self::Redirected { .. }

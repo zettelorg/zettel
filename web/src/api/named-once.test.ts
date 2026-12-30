@@ -38,12 +38,7 @@ const tag = (name = "Garden") =>
 const page = (title: PageNode["title"]) =>
   request(`POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: testId("SpaceId", 1) },
-      order: { to: "last" },
-      title,
-      icon: null,
-    },
+    body: { space_id: testId("SpaceId", 1), title },
   }).catch(() => null);
 
 beforeEach(() => vi.useFakeTimers());

@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::lists::a_few;
+use crate::lists::up_to;
 use crate::newtypes::wire_name;
 use crate::{GroupKey, PropertyId, RowFilter, RowSort, ViewId, ViewVersion};
 
@@ -125,15 +125,15 @@ impl ViewSetup {
 }
 
 fn some_keys<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<GroupKey>, D::Error> {
-    a_few(json, 0..=ViewSetup::MAX_COLUMNS, "folded columns")
+    up_to(json, ViewSetup::MAX_COLUMNS, "folded columns")
 }
 
 fn some_sorts<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<RowSort>, D::Error> {
-    a_few(json, 0..=ViewSetup::MAX_SORTS, "sorts")
+    up_to(json, ViewSetup::MAX_SORTS, "sorts")
 }
 
 fn some_columns<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<ShownColumn>, D::Error> {
-    a_few(json, 0..=ViewSetup::MAX_COLUMNS, "columns")
+    up_to(json, ViewSetup::MAX_COLUMNS, "columns")
 }
 
 /// Whether a setup is all that is stored. `in_part`: it names something that the reader does not know, which

@@ -92,7 +92,7 @@ async fn a_key_for_something_else_is_a_mistake_and_changes_nothing() -> Result<(
         scene.call(
             member,
             Method::PATCH,
-            "/api/me?x=1",
+            "/api/me?",
             &json!({ "display_name": "One" }),
         ),
         scene.call(member, Method::DELETE, "/api/me/sessions", &Value::Null),

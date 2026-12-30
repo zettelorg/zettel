@@ -7,8 +7,8 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, GrantChange, Grantee, MovePage, PageId, PageOrder, ParentRef,
-    PasswordSignIn, PublicLinksSwitch, RestorePage, RestrictKeep, SetGrant, UserChange,
+    AccessChangeConsent, AccessLevel, GrantChange, Grantee, NewPlace, PageId, PageMove,
+    PageRestore, ParentRef, PasswordSignIn, PublicLinksSwitch, RestrictKeep, SetGrant, UserChange,
     WorkspaceRole,
 };
 use zettel_db::{Committed, Db, PageSet, Scope, WorkspaceSignal};
@@ -122,13 +122,13 @@ impl Stage {
             "in the trash" => {
                 db.trash_page(member, page).await?;
                 assert!(visitor(db, &self.restricted).await?.is_none(), "{how}");
-                db.restore_page(member, page, &RestorePage::Original)
+                db.restore_page(member, page, &PageRestore::Original)
                     .await?;
             }
             "in the trash with what is above" => {
                 db.trash_page(owner, self.pages.root).await?;
                 assert!(visitor(db, &self.restricted).await?.is_none(), "{how}");
-                db.restore_page(owner, self.pages.root, &RestorePage::Original)
+                db.restore_page(owner, self.pages.root, &PageRestore::Original)
                     .await?;
             }
             "not allowed any more" => {
@@ -296,11 +296,10 @@ async fn a_link_ends_with_a_right_that_its_keeper_had_another_way() -> Result<()
             }
             _ => {
                 // Into a space where they may only edit.
-                let to = MovePage {
-                    parent: ParentRef::Space {
+                let to = PageMove {
+                    place: NewPlace::last_in(ParentRef::Space {
                         space_id: stage.pages.team.id,
-                    },
-                    order: PageOrder::Last,
+                    }),
                     access_change: AccessChangeConsent::Accept,
                 };
                 db.move_page(&stage.member, stage.pages.diary, &to).await?;

@@ -6,8 +6,8 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, GrantChange, Grantee, MovePage, PageId, PageOrder,
-    PublicLinksSwitch, RestorePage, RestrictKeep, SetGrant, WorkspaceRole,
+    AccessChangeConsent, AccessLevel, GrantChange, Grantee, NewPlace, PageId, PageMove,
+    PageRestore, PublicLinksSwitch, RestrictKeep, SetGrant, WorkspaceRole,
 };
 use zettel_test_support::fixtures::Tree;
 
@@ -78,9 +78,8 @@ async fn a_page_that_moves_into_a_private_space_is_not_in_the_inbox_of_the_other
     let (db, a) = (&stage.db, &stage.world.a);
     let [extended, child, root] = all;
     let own = Tree::new(&stage.test_db, a).private_space(&a.owner).await?;
-    let to = MovePage {
-        parent: own.top(),
-        order: PageOrder::Last,
+    let to = PageMove {
+        place: NewPlace::last_in(own.top()),
         access_change: AccessChangeConsent::Accept,
     };
     db.move_page(&stage.owner, child, &to).await?;
@@ -110,7 +109,7 @@ async fn a_page_in_the_trash_is_not_in_the_inbox_and_one_deleted_for_good_has_no
     assert_eq!(pages_told(&stage, &stage.guest).await?, []);
     assert_eq!(stored(&stage).await?, 7);
 
-    db.restore_page(&stage.owner, extended, &RestorePage::Original)
+    db.restore_page(&stage.owner, extended, &PageRestore::Original)
         .await?;
     assert_eq!(pages_told(&stage, &stage.member).await?, all);
     assert_eq!(pages_told(&stage, &stage.guest).await?, [extended]);

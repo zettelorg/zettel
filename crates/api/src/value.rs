@@ -8,7 +8,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::line::line_feeds;
-use crate::lists::a_few;
+use crate::lists::up_to;
 use crate::newtypes::{composed, is_forbidden, is_invisible};
 use crate::text::wire_text;
 use crate::{
@@ -270,7 +270,7 @@ where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
 {
-    a_few(json, 0..=ValueEdit::MAX_IN_A_CELL, "of them")
+    up_to(json, ValueEdit::MAX_IN_A_CELL, "of them")
 }
 
 /// A property with what a page has of it. It has the fields of a [`Property`] itself, so that it is called by
