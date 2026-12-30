@@ -1,4 +1,4 @@
-import type { AccessChangeConsent, MovePage, PageOrder, ParentRef, RestorePage } from "./types";
+import type { AccessChangeConsent, MovePage, PageOrder, ParentRef } from "./types";
 
 /**
  * A place for a page, as the app thinks of it: what the page is in, and where among the pages there. The tree
@@ -9,7 +9,7 @@ export interface PagePlace {
   order: PageOrder;
 }
 
-/** What a request says about a place: one of four ids, and a position where that means something. */
+/** What a request says about a place: what the page goes into, and beside which page or at which end of it. */
 type SaidPlace = Pick<
   MovePage,
   "parent_page_id" | "space_id" | "before_page_id" | "after_page_id" | "position"
@@ -17,19 +17,20 @@ type SaidPlace = Pick<
 
 /**
  * A place in the words of a request: the one way from the app's own idea of it to a body. Beside another
- * page, that page alone says it: the new one goes into whatever that is in when the request arrives.
+ * page it still says what that one is in. If it is somewhere else by the time that the request arrives, the
+ * server refuses: whoever has seen a place, and perhaps agreed to its readers, meant no other.
  */
 export function sayPlace({ parent, order }: PagePlace): SaidPlace {
+  const within =
+    parent.in === "page" ? { parent_page_id: parent.page_id } : { space_id: parent.space_id };
   switch (order.to) {
     case "before":
-      return { before_page_id: order.page_id };
+      return { ...within, before_page_id: order.page_id };
     case "after":
-      return { after_page_id: order.page_id };
+      return { ...within, after_page_id: order.page_id };
     case "first":
     case "last":
-      return parent.in === "page"
-        ? { parent_page_id: parent.page_id, position: order.to }
-        : { space_id: parent.space_id, position: order.to };
+      return { ...within, position: order.to };
   }
 }
 
@@ -39,7 +40,7 @@ export type RestoreTo =
   | { to: "into"; parent: ParentRef; access_change: AccessChangeConsent };
 
 /** The same in the words of a request. Where it was, nobody's access changes, so there is nothing to agree to. */
-export function sayRestore(to: RestoreTo): RestorePage {
+export function sayRestore(to: RestoreTo): MovePage {
   switch (to.to) {
     case "original":
       return { access_change: "ask" };

@@ -29,19 +29,6 @@ fn all_said() -> Vec<SaidPlace> {
     all
 }
 
-/// How many of the fields say where.
-fn count(said: SaidPlace) -> usize {
-    [
-        said.parent_page_id.is_some(),
-        said.space_id.is_some(),
-        said.before_page_id.is_some(),
-        said.after_page_id.is_some(),
-    ]
-    .into_iter()
-    .filter(|is_said| *is_said)
-    .count()
-}
-
 /// What is said is one place, or nothing, or the field that is wrong. A place that was read is written so that it is
 /// read as the same one, and no two different things that were said are the same place but for a `last` that was left
 /// out.
@@ -52,19 +39,22 @@ fn whatever_is_said_is_one_place_or_one_wrong_field() {
     let mut wrong = BTreeSet::new();
     let mut places = Vec::new();
     for said in all {
-        let is_beside = said.before_page_id.or(said.after_page_id).is_some();
+        let is_within = said.parent_page_id.is_some() || said.space_id.is_some();
+        let is_beside = said.before_page_id.is_some() || said.after_page_id.is_some();
+        let is_too_much = (said.parent_page_id.is_some() && said.space_id.is_some())
+            || (said.before_page_id.is_some() && said.after_page_id.is_some());
+        let is_misplaced = said.position.is_some() && (is_beside || !is_within);
         match said.read() {
             Ok(None) => assert_eq!(said, SaidPlace::default()),
             Ok(Some(place)) => {
-                assert_eq!(count(said), 1, "{said:?}");
-                assert!(!is_beside || said.position.is_none(), "{said:?}");
+                assert!(!is_too_much && !is_misplaced, "{said:?}");
+                let is_in = matches!(place, NewPlace::In { .. });
+                assert_eq!(is_in, !is_beside, "{said:?}");
                 assert_eq!(SaidPlace::from(place).read(), Ok(Some(place)));
                 assert_eq!(said.read_one(), Ok(place));
                 places.push(place);
             }
             Err(WrongField { field, message }) => {
-                let is_too_much = count(said) > 1;
-                let is_misplaced = said.position.is_some() && (is_beside || count(said) == 0);
                 assert!(is_too_much || is_misplaced, "{said:?}: {message}");
                 // It is one that was sent, and the words say what else to do.
                 let sent = json!({
@@ -83,9 +73,10 @@ fn whatever_is_said_is_one_place_or_one_wrong_field() {
             }
         }
     }
-    // `first`, `last` and nothing in each of a page and a space, and the two sides of a page.
-    assert_eq!(places.len(), 8);
-    let fields = ["after_page_id", "before_page_id", "position", "space_id"];
+    // `first`, `last` and nothing in each of a page and a space, and the two sides of a page that has to be in one of
+    // those, or anywhere.
+    assert_eq!(places.len(), 12);
+    let fields = ["after_page_id", "position", "space_id"];
     assert_eq!(wrong, BTreeSet::from(fields));
 }
 
@@ -112,6 +103,14 @@ fn a_move_says_where_in_plain_fields() {
             json!({ "before_page_id": page_id }),
             NewPlace::before(page_id),
         ),
+        (
+            json!({ "before_page_id": page_id, "space_id": space_id }),
+            NewPlace::NextTo {
+                page_id,
+                side: Side::Before,
+                within: Some(ParentRef::Space { space_id }),
+            },
+        ),
     ] {
         let access_change = AccessChangeConsent::Accept;
         let wanted = PageMove {
@@ -135,7 +134,7 @@ fn a_move_says_where_in_plain_fields() {
 #[test]
 fn a_page_goes_back_to_where_it_was_unless_something_else_is_said() {
     let read = |body: serde_json::Value| {
-        PageRestore::try_from(serde_json::from_value::<RestorePage>(body).unwrap())
+        PageRestore::try_from(serde_json::from_value::<MovePage>(body).unwrap())
     };
     for nothing in [
         json!({}),
@@ -151,7 +150,7 @@ fn a_page_goes_back_to_where_it_was_unless_something_else_is_said() {
     });
     assert_eq!(read(json!({ "parent_page_id": page_id })), Ok(into));
     for to in [into, PageRestore::Original] {
-        assert_eq!(PageRestore::try_from(RestorePage::from(to)), Ok(to));
+        assert_eq!(PageRestore::try_from(MovePage::from(to)), Ok(to));
     }
     // Whoever says a position means another place, and has to name it.
     let wrong = read(json!({ "position": "first" })).unwrap_err();

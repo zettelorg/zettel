@@ -20,7 +20,7 @@ impl Refusal {
     /// not exist: they must not be told apart.
     pub(crate) const NOT_A_SIBLING: Self = Self::new(
         ApiErrorCode::BadRequest,
-        "there is no such page to go before or after",
+        "there is no such page to go before or after, or it is not where the request says",
     );
 }
 

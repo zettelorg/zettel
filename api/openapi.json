@@ -7715,11 +7715,11 @@
       },
       "MovePage": {
         "additionalProperties": false,
-        "description": "Where a page goes: exactly one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id` says it.",
+        "description": "Where a page goes, also out of the trash: to the page `parent_page_id`, to the top of the space `space_id`, or beside\nthe page `before_page_id` or `after_page_id`. With one of the last two, one of the first two says where that page has to\nbe, and the page goes nowhere if it is not there.",
         "properties": {
           "access_change": {
             "$ref": "#/components/schemas/AccessChangeConsent",
-            "description": "`ask` refuses a move after which other people can see the page. Left out, it is `accept`."
+            "description": "`ask` refuses another place where other people can see the page. Left out, it is `accept`."
           },
           "after_page_id": {
             "$ref": "#/components/schemas/PageId",
@@ -8017,7 +8017,7 @@
       },
       "NewPage": {
         "additionalProperties": false,
-        "description": "A page to make. Where it goes is said by exactly one of `parent_page_id`, `space_id`, `before_page_id` and\n`after_page_id`.",
+        "description": "A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with\n`before_page_id` or `after_page_id`.",
         "properties": {
           "after_page_id": {
             "$ref": "#/components/schemas/PageId",
@@ -12580,37 +12580,6 @@
         "maxLength": 64,
         "minLength": 64,
         "type": "string"
-      },
-      "RestorePage": {
-        "additionalProperties": false,
-        "description": "Where a page goes when it leaves the trash: back to where it was if nothing is said. Another place is said as for a\nmove, by exactly one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id`.",
-        "properties": {
-          "access_change": {
-            "$ref": "#/components/schemas/AccessChangeConsent",
-            "description": "`ask` refuses another place where other people can see the page. Left out, it is `accept`."
-          },
-          "after_page_id": {
-            "$ref": "#/components/schemas/PageId",
-            "description": "The page to put it directly after, in whatever that one is in."
-          },
-          "before_page_id": {
-            "$ref": "#/components/schemas/PageId",
-            "description": "The page to put it directly before, in whatever that one is in."
-          },
-          "parent_page_id": {
-            "$ref": "#/components/schemas/PageId",
-            "description": "The page to put it in."
-          },
-          "position": {
-            "$ref": "#/components/schemas/ListEnd",
-            "description": "Where in the page or the space. Left out, it is `last`."
-          },
-          "space_id": {
-            "$ref": "#/components/schemas/SpaceId",
-            "description": "The space to put it in, at the top."
-          }
-        },
-        "type": "object"
       },
       "RestorePlace": {
         "description": "What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the\npage above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not\nchange the page.",
@@ -26032,7 +26001,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "Exactly one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id` says where, and that takes `edit`\non the page or the space it goes in. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash. `bad_request`:\nthe page to go before or after is none that the caller can see. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
         "operationId": "create_page",
         "parameters": [
           {
@@ -28511,7 +28480,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "Exactly one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id` says where. It takes `edit` on the\npage and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope\n`full`, and the answer says then who has come and who has gone (`readers`). With `access_change` as `ask` it moves\nnothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes\n`full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.\n`page_trashed`: the page or its new parent is in the trash. `too_many_pages`: more pages would go to another space, or\nget other readers, than one move takes along.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nIf one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or\nnothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope\n`full`, and the answer says then who has come and who has gone (`readers`). With `access_change` as `ask` it moves\nnothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes\n`full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.\n`page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or\nget other readers, than one move takes along.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -29534,7 +29503,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
       "post": {
-        "description": "It goes back to where it was if nothing else is said. `parent_trashed`: that is not possible, say another place, with\none of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id`. That is by the rules of a move,\n`access_would_change` included. `would_be_public`: a public link would show it there, and only a person can agree to\nthat. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\n`readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access\nfrom another place now, and says nothing about pages below that have lists of their own.",
+        "description": "It goes back to where it was if nothing else is said. `parent_trashed`: that is not possible, say another place, with\n`parent_page_id`, `space_id`, `before_page_id` or `after_page_id`. That is by the rules of a move,\n`access_would_change` included. `would_be_public`: a public link would show it there, and only a person can agree to\nthat. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\n`readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access\nfrom another place now, and says nothing about pages below that have lists of their own.",
         "operationId": "restore_page",
         "parameters": [
           {
@@ -29576,7 +29545,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RestorePage"
+                "$ref": "#/components/schemas/MovePage"
               }
             }
           },

@@ -5,7 +5,9 @@ import type { PageId } from "./PageId";
 import type { SpaceId } from "./SpaceId";
 
 /**
- * Where a page goes: exactly one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id` says it.
+ * Where a page goes, also out of the trash: to the page `parent_page_id`, to the top of the space `space_id`, or beside
+ * the page `before_page_id` or `after_page_id`. With one of the last two, one of the first two says where that page has to
+ * be, and the page goes nowhere if it is not there.
  */
 export type MovePage = { 
 /**
@@ -29,6 +31,6 @@ after_page_id?: PageId,
  */
 position?: ListEnd, 
 /**
- * `ask` refuses a move after which other people can see the page. Left out, it is `accept`.
+ * `ask` refuses another place where other people can see the page. Left out, it is `accept`.
  */
 access_change: AccessChangeConsent, };

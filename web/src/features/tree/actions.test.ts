@@ -238,6 +238,23 @@ describe("move", () => {
     expect(titles(1)).toEqual(["Page 4", "Page 3"]);
   });
 
+  it("moves the page nowhere if the one beside it has gone somewhere else before the yes", async () => {
+    const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("access_would_change") });
+    await expect(actions.move.mutateAsync(move)).rejects.toThrow();
+    const [question] = ask.mock.calls[0] ?? [];
+    if (question === undefined) throw new Error("nobody was asked");
+    api.mock({ [`POST ${P}/{page_id}/move`]: () => apiFailure("bad_request") });
+    await expect(actions.accept(question)).rejects.toThrow();
+    // The yes was for this parent, and the server is told so.
+    expect(api.calls(`POST ${P}/{page_id}/move`)[1]?.body).toEqual({
+      parent_page_id: page(1),
+      after_page_id: page(4),
+      access_change: "accept",
+    });
+    expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
+    expect(refused).toHaveBeenCalledOnce();
+  });
+
   it("asks before a move puts the page where a public link shows it, and moves nothing until then", async () => {
     const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("would_be_public") });
     await expect(actions.move.mutateAsync(move)).rejects.toThrow();

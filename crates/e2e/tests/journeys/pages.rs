@@ -3,8 +3,8 @@
 use anyhow::Result;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewPlace,
-    NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestorePage, RestrictKeep, RestrictPage,
-    SetGrant, Space, TrashPages, TrashPart, WorkspaceEvent,
+    NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestrictKeep, RestrictPage, SetGrant,
+    Space, TrashPages, TrashPart, WorkspaceEvent,
 };
 use zettel_e2e::{CallError, Member, Stage, refused, typed};
 
@@ -168,7 +168,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     let trashed: TrashPart = member.call("list_trashed_pages", &[]).get().await?;
     assert!(trashed.pages.iter().any(|page| page.id == soup));
     let back = member.call("restore_page", &[&soup]);
-    let back = back.body(&RestorePage::default());
+    let back = back.body(&MovePage::default());
     back.get::<Page>().await?;
     let back = &shared[..1];
     let heard = [back, back, back];

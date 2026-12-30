@@ -16,6 +16,12 @@ impl Refusal {
         ApiErrorCode::Forbidden,
         "the page to go before or after is in something that you cannot open: choose another place",
     );
+
+    /// For a place beside a page in the trash. The tree shows it to nobody, so nobody would see where the page has gone.
+    pub(crate) const BESIDE_TRASHED: Self = Self::new(
+        ApiErrorCode::PageTrashed,
+        "the page to go before or after is in the trash: choose another place",
+    );
 }
 
 impl From<NewPlace> for Order<PageId> {
@@ -25,7 +31,7 @@ impl From<NewPlace> for Order<PageId> {
                 ListEnd::First => Self::First,
                 ListEnd::Last => Self::Last,
             },
-            NewPlace::NextTo { page_id, side } => match side {
+            NewPlace::NextTo { page_id, side, .. } => match side {
                 Side::Before => Self::Before(page_id),
                 Side::After => Self::After(page_id),
             },
@@ -40,22 +46,31 @@ impl From<NewPlace> for Order<PageId> {
 ///
 /// # Errors
 ///
-/// [`Refusal::NOT_A_SIBLING`] if there is no such page or the caller cannot see it, and
-/// [`Refusal::BESIDE_IN_HIDDEN`]. Otherwise fails if the query fails.
+/// [`Refusal::NOT_A_SIBLING`] if there is no such page, the caller cannot see it, or it is not in what the place says;
+/// [`Refusal::BESIDE_TRASHED`] and [`Refusal::BESIDE_IN_HIDDEN`]. Otherwise fails if the query fails.
 pub(super) async fn parent_at(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
     place: NewPlace,
 ) -> Result<ParentRef, DbError> {
-    let page_id = match place {
+    let (page_id, within) = match place {
         NewPlace::In { parent, .. } => return Ok(parent),
-        NewPlace::NextTo { page_id, .. } => page_id,
+        NewPlace::NextTo {
+            page_id, within, ..
+        } => (page_id, within),
     };
     let (beside, _) = match locate(conn, scope, page_id, AccessLevel::View).await {
         Err(DbError::Refused(Refusal::NO_PAGE)) => return Err(Refusal::NOT_A_SIBLING.into()),
         found => found?,
     };
-    Ok(beside.parent().ok_or(Refusal::BESIDE_IN_HIDDEN)?)
+    if beside.trash_root().is_some() {
+        return Err(Refusal::BESIDE_TRASHED.into());
+    }
+    let parent = beside.parent().ok_or(Refusal::BESIDE_IN_HIDDEN)?;
+    if within.is_some_and(|within| within != parent) {
+        return Err(Refusal::NOT_A_SIBLING.into());
+    }
+    Ok(parent)
 }
 
 impl WorkspaceTx {

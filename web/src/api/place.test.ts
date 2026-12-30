@@ -21,9 +21,15 @@ describe("a place in the words of a request", () => {
       { parent: inSpace, order: { to: "last" } },
       { space_id: space, position: "last" },
     ],
-    // The other page says what both are in: with two ids the server would not know which one counts.
-    [{ parent: inPage, order: { to: "before", page_id: other } }, { before_page_id: other }],
-    [{ parent: inSpace, order: { to: "after", page_id: other } }, { after_page_id: other }],
+    // The other page can be somewhere else by then, so what it is in is said too.
+    [
+      { parent: inPage, order: { to: "before", page_id: other } },
+      { parent_page_id: page, before_page_id: other },
+    ],
+    [
+      { parent: inSpace, order: { to: "after", page_id: other } },
+      { space_id: space, after_page_id: other },
+    ],
   ])("%j", (place, said) => {
     expect(sayPlace(place)).toEqual(said);
   });

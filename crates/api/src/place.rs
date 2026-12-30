@@ -1,7 +1,7 @@
 //! Where a page goes: what a request says about it, in plain fields, and the one place that this means.
 //!
-//! Every body that puts a page somewhere has the same five fields: [`NewPage`](crate::NewPage), [`MovePage`] and
-//! [`RestorePage`]. [`SaidPlace`] is what they say together, and [`SaidPlace::read`] is the only reading of it, so
+//! Every body that puts a page somewhere has the same five fields: [`NewPage`](crate::NewPage) and [`MovePage`], which is
+//! also what a page is taken out of the trash with. [`SaidPlace`] is what they say together, and [`SaidPlace::read`] is the only reading of it, so
 //! a combination that means nothing is refused in the same words everywhere.
 
 use serde::{Deserialize, Serialize};
@@ -35,7 +35,13 @@ pub enum NewPlace {
     /// In a page or at the top of a space.
     In { parent: ParentRef, end: ListEnd },
     /// Directly beside another page, in whatever that one is in when the page gets there.
-    NextTo { page_id: PageId, side: Side },
+    NextTo {
+        page_id: PageId,
+        side: Side,
+        /// What that one has to be in then, if anybody has said it. If it is somewhere else by now, the page goes
+        /// nowhere: whoever has agreed to a place has not agreed to another one.
+        within: Option<ParentRef>,
+    },
 }
 
 impl NewPlace {
@@ -53,14 +59,20 @@ impl NewPlace {
 
     #[must_use]
     pub const fn before(page_id: PageId) -> Self {
-        let side = Side::Before;
-        Self::NextTo { page_id, side }
+        Self::NextTo {
+            page_id,
+            side: Side::Before,
+            within: None,
+        }
     }
 
     #[must_use]
     pub const fn after(page_id: PageId) -> Self {
-        let side = Side::After;
-        Self::NextTo { page_id, side }
+        Self::NextTo {
+            page_id,
+            side: Side::After,
+            within: None,
+        }
     }
 }
 
@@ -79,40 +91,50 @@ impl SaidPlace {
     ///
     /// # Errors
     ///
-    /// If more than one of them says where, or `position` stands where it means nothing.
+    /// If two of them say different places, or `position` stands where it means nothing.
     pub fn read(self) -> Result<Option<NewPlace>, WrongField> {
-        let page = |page_id| NewPlace::last_in(ParentRef::Page { page_id });
-        let space = |space_id| NewPlace::last_in(ParentRef::Space { space_id });
-        let said = [
-            ("parent_page_id", self.parent_page_id.map(page)),
-            ("space_id", self.space_id.map(space)),
-            ("before_page_id", self.before_page_id.map(NewPlace::before)),
-            ("after_page_id", self.after_page_id.map(NewPlace::after)),
-        ];
-        let mut said = said
-            .iter()
-            .filter_map(|(field, place)| Some((*field, (*place)?)));
-        match (said.next(), said.next(), self.position) {
-            (Some(_), Some((field, _)), _) => Err(WrongField {
-                field,
-                message: "say only one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id`: each \
-                          of them says by itself where the page goes",
-            }),
-            (Some((_, NewPlace::In { parent, .. })), None, position) => Ok(Some(NewPlace::In {
-                parent,
-                end: position.unwrap_or_default(),
-            })),
-            (Some((_, NewPlace::NextTo { .. })), None, Some(_)) => Err(WrongField {
+        let within = match (self.parent_page_id, self.space_id) {
+            (Some(_), Some(_)) => {
+                return Err(WrongField {
+                    field: "space_id",
+                    message: "say only one of `parent_page_id` and `space_id`: `space_id` is for the top of a space",
+                });
+            }
+            (Some(page_id), None) => Some(ParentRef::Page { page_id }),
+            (None, Some(space_id)) => Some(ParentRef::Space { space_id }),
+            (None, None) => None,
+        };
+        let beside = match (self.before_page_id, self.after_page_id) {
+            (Some(_), Some(_)) => {
+                return Err(WrongField {
+                    field: "after_page_id",
+                    message: "say only one of `before_page_id` and `after_page_id`: each of them says the exact place",
+                });
+            }
+            (Some(page_id), None) => Some((page_id, Side::Before)),
+            (None, Some(page_id)) => Some((page_id, Side::After)),
+            (None, None) => None,
+        };
+        match (within, beside, self.position) {
+            (_, Some(_), Some(_)) => Err(WrongField {
                 field: "position",
                 message: "leave out `position`: `before_page_id` and `after_page_id` say the exact place",
             }),
-            (Some((_, beside @ NewPlace::NextTo { .. })), None, None) => Ok(Some(beside)),
-            (None, _, Some(_)) => Err(WrongField {
+            (within, Some((page_id, side)), None) => Ok(Some(NewPlace::NextTo {
+                page_id,
+                side,
+                within,
+            })),
+            (Some(parent), None, position) => Ok(Some(NewPlace::In {
+                parent,
+                end: position.unwrap_or_default(),
+            })),
+            (None, None, Some(_)) => Err(WrongField {
                 field: "position",
                 message: "`position` is a place in a page or a space: say also which one, with `parent_page_id` or \
                           `space_id`",
             }),
-            (None, _, None) => Ok(None),
+            (None, None, None) => Ok(None),
         }
     }
 
@@ -128,38 +150,47 @@ impl SaidPlace {
                       `after_page_id`",
         })
     }
+
+    /// What says that a page is in this.
+    fn within(parent: ParentRef) -> Self {
+        match parent {
+            ParentRef::Page { page_id } => Self {
+                parent_page_id: Some(page_id),
+                ..Self::default()
+            },
+            ParentRef::Space { space_id } => Self {
+                space_id: Some(space_id),
+                ..Self::default()
+            },
+        }
+    }
 }
 
 /// How a program of ours says it.
 impl From<NewPlace> for SaidPlace {
     fn from(place: NewPlace) -> Self {
-        let nothing = Self::default();
         match place {
-            NewPlace::In { parent, end } => {
-                let position = Some(end);
-                match parent {
-                    ParentRef::Page { page_id } => Self {
-                        parent_page_id: Some(page_id),
-                        position,
-                        ..nothing
+            NewPlace::In { parent, end } => Self {
+                position: Some(end),
+                ..Self::within(parent)
+            },
+            NewPlace::NextTo {
+                page_id,
+                side,
+                within,
+            } => {
+                let said = within.map_or_else(Self::default, Self::within);
+                match side {
+                    Side::Before => Self {
+                        before_page_id: Some(page_id),
+                        ..said
                     },
-                    ParentRef::Space { space_id } => Self {
-                        space_id: Some(space_id),
-                        position,
-                        ..nothing
+                    Side::After => Self {
+                        after_page_id: Some(page_id),
+                        ..said
                     },
                 }
             }
-            NewPlace::NextTo { page_id, side } => match side {
-                Side::Before => Self {
-                    before_page_id: Some(page_id),
-                    ..nothing
-                },
-                Side::After => Self {
-                    after_page_id: Some(page_id),
-                    ..nothing
-                },
-            },
         }
     }
 }
@@ -175,90 +206,11 @@ pub enum AccessChangeConsent {
     Accept,
 }
 
-/// Where a page goes: exactly one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id` says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct MovePage {
-    /// The page to put it in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub parent_page_id: Option<PageId>,
-    /// The space to put it in, at the top.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub space_id: Option<SpaceId>,
-    /// The page to put it directly before, in whatever that one is in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub before_page_id: Option<PageId>,
-    /// The page to put it directly after, in whatever that one is in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub after_page_id: Option<PageId>,
-    /// Where in the page or the space. Left out, it is `last`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub position: Option<ListEnd>,
-    /// `ask` refuses a move after which other people can see the page. Left out, it is `accept`.
-    #[serde(default, deserialize_with = "left_out")]
-    pub access_change: AccessChangeConsent,
-}
-
-/// A page goes to another place. See [`MovePage`], which is how a request says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PageMove {
-    pub place: NewPlace,
-    pub access_change: AccessChangeConsent,
-}
-
-impl TryFrom<MovePage> for PageMove {
-    type Error = WrongField;
-
-    fn try_from(said: MovePage) -> Result<Self, WrongField> {
-        let MovePage {
-            parent_page_id,
-            space_id,
-            before_page_id,
-            after_page_id,
-            position,
-            access_change,
-        } = said;
-        let place = SaidPlace {
-            parent_page_id,
-            space_id,
-            before_page_id,
-            after_page_id,
-            position,
-        };
-        Ok(Self {
-            place: place.read_one()?,
-            access_change,
-        })
-    }
-}
-
-impl From<PageMove> for MovePage {
-    fn from(to: PageMove) -> Self {
-        let place = SaidPlace::from(to.place);
-        Self {
-            parent_page_id: place.parent_page_id,
-            space_id: place.space_id,
-            before_page_id: place.before_page_id,
-            after_page_id: place.after_page_id,
-            position: place.position,
-            access_change: to.access_change,
-        }
-    }
-}
-
-/// Where a page goes when it leaves the trash: back to where it was if nothing is said. Another place is said as for a
-/// move, by exactly one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id`.
+/// Where a page goes, also out of the trash: to the page `parent_page_id`, to the top of the space `space_id`, or beside
+/// the page `before_page_id` or `after_page_id`. With one of the last two, one of the first two says where that page has to
+/// be, and the page goes nowhere if it is not there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
-pub struct RestorePage {
+pub struct MovePage {
     /// The page to put it in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -289,7 +241,62 @@ pub struct RestorePage {
     pub access_change: AccessChangeConsent,
 }
 
-/// Where a page goes when it leaves the trash. See [`RestorePage`], which is how a request says it.
+/// A page goes to another place. See [`MovePage`], which is how a request says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageMove {
+    pub place: NewPlace,
+    pub access_change: AccessChangeConsent,
+}
+
+impl MovePage {
+    /// What it says about a place, and about who can see the page there.
+    fn parts(self) -> (SaidPlace, AccessChangeConsent) {
+        let Self {
+            parent_page_id,
+            space_id,
+            before_page_id,
+            after_page_id,
+            position,
+            access_change,
+        } = self;
+        let place = SaidPlace {
+            parent_page_id,
+            space_id,
+            before_page_id,
+            after_page_id,
+            position,
+        };
+        (place, access_change)
+    }
+}
+
+impl TryFrom<MovePage> for PageMove {
+    type Error = WrongField;
+
+    fn try_from(said: MovePage) -> Result<Self, WrongField> {
+        let (place, access_change) = said.parts();
+        Ok(Self {
+            place: place.read_one()?,
+            access_change,
+        })
+    }
+}
+
+impl From<PageMove> for MovePage {
+    fn from(to: PageMove) -> Self {
+        let place = SaidPlace::from(to.place);
+        Self {
+            parent_page_id: place.parent_page_id,
+            space_id: place.space_id,
+            before_page_id: place.before_page_id,
+            after_page_id: place.after_page_id,
+            position: place.position,
+            access_change: to.access_change,
+        }
+    }
+}
+
+/// Where a page goes when it leaves the trash. A request says it with [`MovePage`] too, or with nothing in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageRestore {
     /// Back to where it was, with the access it had.
@@ -298,25 +305,11 @@ pub enum PageRestore {
     Into(PageMove),
 }
 
-impl TryFrom<RestorePage> for PageRestore {
+impl TryFrom<MovePage> for PageRestore {
     type Error = WrongField;
 
-    fn try_from(said: RestorePage) -> Result<Self, WrongField> {
-        let RestorePage {
-            parent_page_id,
-            space_id,
-            before_page_id,
-            after_page_id,
-            position,
-            access_change,
-        } = said;
-        let place = SaidPlace {
-            parent_page_id,
-            space_id,
-            before_page_id,
-            after_page_id,
-            position,
-        };
+    fn try_from(said: MovePage) -> Result<Self, WrongField> {
+        let (place, access_change) = said.parts();
         Ok(match place.read()? {
             None => Self::Original,
             Some(place) => Self::Into(PageMove {
@@ -327,31 +320,17 @@ impl TryFrom<RestorePage> for PageRestore {
     }
 }
 
-impl From<PageRestore> for RestorePage {
+impl From<PageRestore> for MovePage {
     fn from(to: PageRestore) -> Self {
         match to {
             PageRestore::Original => Self::default(),
-            PageRestore::Into(PageMove {
-                place,
-                access_change,
-            }) => {
-                let place = SaidPlace::from(place);
-                Self {
-                    parent_page_id: place.parent_page_id,
-                    space_id: place.space_id,
-                    before_page_id: place.before_page_id,
-                    after_page_id: place.after_page_id,
-                    position: place.position,
-                    access_change,
-                }
-            }
+            PageRestore::Into(to) => to.into(),
         }
     }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    MovePage::export_all(config)?;
-    RestorePage::export_all(config)
+    MovePage::export_all(config)
 }
 
 #[cfg(test)]

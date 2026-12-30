@@ -214,8 +214,7 @@ pub use page_tree::{
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use place::{
-    AccessChangeConsent, ListEnd, MovePage, NewPlace, PageMove, PageRestore, RestorePage,
-    SaidPlace, Side,
+    AccessChangeConsent, ListEnd, MovePage, NewPlace, PageMove, PageRestore, SaidPlace, Side,
 };
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,

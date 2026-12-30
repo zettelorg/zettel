@@ -10,7 +10,7 @@ use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
     DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewPlace, NewTag, Page, PageEdit, PageId,
-    PageMove, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestorePage, RestrictKeep,
+    PageMove, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep,
     RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId, VersionId,
     VersionList, WriteMarkdown, WrittenMarkdown,
 };
@@ -324,7 +324,7 @@ impl Writer {
             Change::TakeBack(page) => call("revoke_page_public_links", page).done().await?,
             Change::Trash(page) => call("trash_page", page).done().await?,
             Change::Restore(page) => {
-                let restore = call("restore_page", page).body(&RestorePage::default());
+                let restore = call("restore_page", page).body(&MovePage::default());
                 agreed(restore).get::<Page>().await?;
             }
             Change::Delete(page) => call("delete_page", page).done().await?,

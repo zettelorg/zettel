@@ -299,6 +299,7 @@ one transaction that commits: a second one would be told that it is done.
 example: the wire type (`MovePage`) is a struct of plain fields that may be left out, and `TryFrom` makes of it the one
 type that the database takes (`PageMove`, an enum for what excludes each other), which is on no wire. Fields that are wrong
 together are a `WrongField`, with words that say what to do. The handler has one line, `PageMove::try_from(body)?`.
+Two routes with the same fields share the wire type and have a `TryFrom` each, as moving a page and restoring one do.
 A field that may be left out is an `Option` with `#[serde(default, skip_serializing_if = …)]`, `#[schema(nullable = false)]` and
 `#[ts(optional)]`, or has a default and is read with `left_out`: `null` says the same as nothing. Where `null` has to say something the
 field is required and read with `decided`, and `few_fields_have_a_null_that_says_something` has the list, which does not grow.
@@ -416,11 +417,13 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
-- **Places:** the tree thinks of a place as a parent and an order (`PagePlace`), and a request says it in one id. Only
-  `web/src/api/place.ts` makes one of the other.
+- **Places:** the tree thinks of a place as a parent and an order (`PagePlace`). Only `web/src/api/place.ts` makes a request
+  of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
-  change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What
+  change with a `Change-Key` of its own, but for the routes in `web/src/api/makes.ts`: while nobody knows what became of
+  such a request, the same one goes out under the same key (`named-once.ts`). Whoever sends the same change again has to do
+  so inside `client.ts`. What
   makes a thing with a secret uses `useRemake`.
 - **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
   or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put

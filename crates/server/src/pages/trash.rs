@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    MovedPage, PageId, PageRestore, PublicConsent, RestorePage, TrashCursor, TrashPages, TrashPart,
+    MovePage, MovedPage, PageId, PageRestore, PublicConsent, TrashCursor, TrashPages, TrashPart,
     WorkspaceId,
 };
 
@@ -119,7 +119,7 @@ pub(crate) async fn trash_several_pages(
 /// Takes a page out of the trash, with the pages that went there together with it.
 ///
 /// It goes back to where it was if nothing else is said. `parent_trashed`: that is not possible, say another place, with
-/// one of `parent_page_id`, `space_id`, `before_page_id` and `after_page_id`. That is by the rules of a move,
+/// `parent_page_id`, `space_id`, `before_page_id` or `after_page_id`. That is by the rules of a move,
 /// `access_would_change` included. `would_be_public`: a public link would show it there, and only a person can agree to
 /// that. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
 /// `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
@@ -141,7 +141,7 @@ pub(crate) async fn trash_several_pages(
         ("page_id" = PageId, Path),
         ("public" = Option<PublicConsent>, Query, description = "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program"),
     ),
-    request_body = RestorePage,
+    request_body = MovePage,
     responses(
         (status = 200, description = "The restored page", body = MovedPage),
         Refusals,
@@ -153,7 +153,7 @@ pub(crate) async fn restore_page(
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Query(Publishing { public }): Query<Publishing>,
-    Body(to): Body<RestorePage>,
+    Body(to): Body<MovePage>,
 ) -> Result<Json<MovedPage>, AppError> {
     let scope = scope.publishing(public);
     let to = PageRestore::try_from(to)?;

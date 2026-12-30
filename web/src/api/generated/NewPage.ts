@@ -6,8 +6,8 @@ import type { PageTitle } from "./PageTitle";
 import type { SpaceId } from "./SpaceId";
 
 /**
- * A page to make. Where it goes is said by exactly one of `parent_page_id`, `space_id`, `before_page_id` and
- * `after_page_id`.
+ * A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with
+ * `before_page_id` or `after_page_id`.
  */
 export type NewPage = { title: PageTitle, 
 /**
