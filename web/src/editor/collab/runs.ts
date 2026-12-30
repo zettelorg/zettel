@@ -33,14 +33,22 @@ export function blockAround(element: Y.XmlElement): Y.XmlElement {
 
 /**
  * The text that `counts`, by what stands together in the blocks and cells where the items are. An
- * inline node is one for itself, as it can be all that is new.
+ * inline node is one for itself, as it can be all that is new. What does not count parts a text if it `isSeen`.
  */
-export function runsOf(items: readonly Y.Item[], counts: (item: Y.Item) => boolean): Run[] {
+export function runsOf(
+  items: readonly Y.Item[],
+  counts: (item: Y.Item) => boolean,
+  isSeen = isAlive,
+): Run[] {
   const holders = new Set(items.filter((item) => isContent(item) && counts(item)).map(containerOf));
-  return [...holders].flatMap((holder) => (holder ? runsIn(holder, counts) : []));
+  return [...holders].flatMap((holder) => (holder ? runsIn(holder, counts, isSeen) : []));
 }
 
-export function runsIn(holder: Y.XmlElement, counts: (item: Y.Item) => boolean): Run[] {
+export function runsIn(
+  holder: Y.XmlElement,
+  counts: (item: Y.Item) => boolean,
+  isSeen = isAlive,
+): Run[] {
   const runs: Run[] = [];
   let open: Run | null = null;
   const add = (text: string, item: Y.Item): Run => {
@@ -53,7 +61,7 @@ export function runsIn(holder: Y.XmlElement, counts: (item: Y.Item) => boolean):
   for (const { item, ...written } of everythingIn(holder)) {
     if (!counts(item)) {
       // What is dead and does not count stands between nothing.
-      if (isAlive(item)) open = null;
+      if (isSeen(item)) open = null;
     } else if (written.node) {
       open = null;
       add(nodeUnit(written.node.nodeName, lastAttributes(written.node)), item);

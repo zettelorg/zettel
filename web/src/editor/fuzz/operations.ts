@@ -72,6 +72,21 @@ export const OPERATION_MIXES = {
     ["moveDown", 8],
     ["drop", 6],
   ],
+  /**
+   * Whatever writes text again in another place, while others type in it. The lines of this mix are as long as
+   * sentences, so that anybody can tell where a text belongs.
+   */
+  sentences: [
+    ["type", 45],
+    ["split", 14],
+    ["join", 12],
+    ["link", 4],
+    ["paste", 3],
+    ["moveUp", 5],
+    ["moveDown", 5],
+    ["turnInto", 4],
+    ["turnIntoCode", 2],
+  ],
   /** Changes to the structure of a table. Traces of this mix start with one. */
   tables: [
     ["type", 40],

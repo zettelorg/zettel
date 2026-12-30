@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use zettel_api::{Inline, Mark};
 
-use super::difference::{Unit, difference};
+use super::difference::{Unit, difference, without_islands};
 use super::read;
 use super::write::{ReadOnly, Threads, write_marks};
 use crate::engine::{NodePath, TextRun};
@@ -45,7 +45,7 @@ pub(super) fn in_one(parts: Vec<TextPart>) -> Vec<TextPart> {
 pub(super) fn parts(text: &Text<'_>, have: &[Unit], want: &WantedText<'_>) -> Vec<TextPart> {
     let mut parts = Vec::new();
     let (mut start, mut want_start) = (0, 0);
-    for gap in difference(have, &want.units) {
+    for gap in without_islands(difference(have, &want.units)) {
         push_formats(&mut parts, text, start..gap.have.start, want, want_start);
         (start, want_start) = (gap.have.end, gap.want.end);
         parts.push(TextPart {

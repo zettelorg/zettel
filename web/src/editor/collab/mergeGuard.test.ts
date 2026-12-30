@@ -28,7 +28,7 @@ describe("a block that goes away while somebody types in it", () => {
   const cases: [string, Command, number, string, string][] = [
     // Moving "two" up is written as moving "one" down, so "one" is the block that is written again.
     ["move", moveUp, 0, "two | one | three", "two | one! | three"],
-    ["join", joinBackward, 1, "onetwo | three", "onetwo | ! | three"],
+    ["join", joinBackward, 1, "onetwo | three", "onetwo! | three"],
     ["delete", deleteBlocks, 1, "one | three", "one | ! | three"],
     [
       "turn into code",
@@ -72,13 +72,13 @@ describe("a block that goes away while somebody types in it", () => {
     expect(pair.merged()).toBe("two | 👍👍 o!ne | three");
   });
 
-  it("puts several pieces into a copy that is shorter by now", () => {
+  it("puts several pieces where their neighbours are, when a line was split and moved", () => {
     const pair = new Pair([block("x", "one two"), block("y", "")]);
     runAt(pair.a, 0, 3, splitBlock);
     runAt(pair.a, 0, 0, moveDown);
     type(pair.b, 0, 4, "1");
     type(pair.b, 0, 6, "2");
-    expect(pair.merged()).toBe(" two | one12 | ");
+    expect(pair.merged()).toBe(" 1t2wo | one | ");
     const { doc } = pair.b;
     const moved = bodyOf(doc).get(1);
     expect(moved instanceof Y.XmlElement && moved.length).toBe(1);

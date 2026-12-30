@@ -65,7 +65,8 @@ function randomBlocks(rng: Rng, mix: MixName): SeedBlock[] {
   let above = -1;
   const blocks = Array.from({ length: 3 + rng.int(4) }, (_, index) => {
     above = Math.min(rng.int(3), above + 1);
-    return { id: `b${index}`, indent: above, text: newText(rng.int(5)) };
+    const length = mix === "sentences" ? 8 + rng.int(12) : rng.int(5);
+    return { id: `b${index}`, indent: above, text: newText(length) };
   });
   const table = { id: "table", indent: 0, text: newText(4), table: true };
   return mix === "tables" ? [table, ...blocks] : blocks;

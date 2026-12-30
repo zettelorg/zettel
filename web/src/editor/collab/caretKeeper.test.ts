@@ -62,12 +62,37 @@ describe("whoever types goes on in the same text when somebody else", () => {
   });
 
   it("joins it to the one above before the last words have arrived", () => {
-    expect(typeOn(joinWithAbove(1), { typed: "AB" })[1]).toBe("onetwo words | AB! | three");
+    expect(typeOn(joinWithAbove(1), { typed: "AB" })[1]).toBe("onetwoAB! words | three");
   });
 
   it("deletes it", () => {
     expect(typeOn(deleteBlocks)[1]).toBe("one! | three");
   });
+});
+
+it("leaves an empty line that somebody deletes for the end of the one above", () => {
+  const pair = new Pair([block("x", "one"), block("y", ""), block("z", "three")]);
+  select(pair.a, 1, 0);
+  runAt(pair.b, 1, 0, deleteBlocks);
+  pair.sync();
+  pair.a.editor.view.dispatch(pair.a.editor.state.tr.insertText("!"));
+  expect(pair.merged()).toBe("one! | three");
+});
+
+/** A program writes a line above and changes the end of the one with the caret, all with one change. */
+it.each([
+  ["ends with the same full stop", "Buy bread."],
+  ["says something else", "Buy bread"],
+])("stays in its line when a new one above it %s", (_name, added) => {
+  const pair = new Pair([block("x", "Top"), block("y", "Remember the milk."), block("z", "End")]);
+  select(pair.b, 1, 18);
+  const { state, view } = pair.a.editor;
+  const line = state.schema.node("textBlock", null, state.schema.text(added));
+  const end = state.doc.child(0).nodeSize + state.doc.child(1).nodeSize - 1;
+  view.dispatch(state.tr.insertText("!", end - 1, end).insert(state.doc.child(0).nodeSize, line));
+  pair.sync({ asBatch: true });
+  pair.b.editor.view.dispatch(pair.b.editor.state.tr.insertText("^"));
+  expect(pair.merged()).toBe(`Top | ${added} | Remember the milk!^ | End`);
 });
 
 it("a selection goes along as a whole", () => {

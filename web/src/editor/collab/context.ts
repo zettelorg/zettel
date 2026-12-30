@@ -73,9 +73,12 @@ function trailsOn(
   return trails;
 }
 
+/** Whether one of them says as much as a word does. */
+export const isRare = (character: string): boolean =>
+  !isInWord(character) && !/^[\s\p{P}]$/u.test(character);
+
 /** Whether it shows a place, and is not there by chance. */
 function isTelling({ run }: Trail, wanted: readonly string[]): boolean {
-  const isRare = (character: string) => !isInWord(character) && !/^[\s\p{P}]$/u.test(character);
   return run.length >= TELLING || run.length === wanted.length || run.some(isRare);
 }
 
@@ -139,7 +142,9 @@ export function findPlace(units: readonly string[], context: Context): Match {
   const atWorst = before.length === 0 && after.length > 0 ? 0 : present.length;
   const isLeft = left && weightOf(left) >= (right ? weightOf(right) : -Infinity);
   let place = isLeft ? left.found + 1 : (right?.found ?? atWorst);
-  const isBetween = [left, right].every((trail) => trail?.missing === 0);
+  // One letter alone tells nothing, but on the other side of a place that is known it does.
+  const hasBoth = agreementOn(sides.left, place - 1) > 0 && agreementOn(sides.right, place) > 0;
+  const isBetween = hasBoth || [left, right].every((trail) => trail?.missing === 0);
   if (!isBetween) place = outsideWord(present, place);
   const agreement = agreementOn(sides.left, place - 1) + agreementOn(sides.right, place);
   return { at: sizeOf(present.slice(0, place)), agreement };

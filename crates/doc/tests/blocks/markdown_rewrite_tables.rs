@@ -119,3 +119,50 @@ fn merged_cells_stay_merged() {
     assert!(rows.iter().all(|row| row.cells.len() == 3));
     assert_eq!(rewritten.blocks[0].id, merged("d")[0].id);
 }
+
+/// Markdown has no header cells but those of the first row, and makes all of that one. A row that says something else
+/// is another one, and still stands where the old one did.
+#[test]
+fn a_row_that_is_written_anew_keeps_the_header_cells_of_the_table() {
+    let row = |kinds: [CellKind; 2], lines: [&str; 2]| TableRow {
+        cells: kinds
+            .into_iter()
+            .zip(lines)
+            .map(|(kind, line)| cell(kind, 1, 1, vec![text(line)]))
+            .collect(),
+    };
+    let table = |kinds: &[[CellKind; 2]], lines: &[[&str; 2]]| {
+        let rows = kinds.iter().zip(lines);
+        one(BlockContent::Table {
+            rows: rows.map(|(kinds, lines)| row(*kinds, *lines)).collect(),
+        })
+    };
+    let first = ["Buy the milk and the bread", "Olga does it on Monday"];
+    let second = ["Clean the kitchen and the hall", "Adam does it on Friday"];
+    let other = ["Trains leave at nine", "from another town tomorrow"];
+    let (header, data) = (CellKind::Header, CellKind::Data);
+    let column = [header, data];
+    let none = [data, data];
+    // The old rows, and the new ones: one written anew, and that together with one more and with one less.
+    for (kinds, have, want) in [
+        (column, vec![first, second], vec![first, other]),
+        (column, vec![first, second], vec![first, other, second]),
+        (column, vec![first, second], vec![first, other, ["x", "y"]]),
+        (column, vec![first, second, ["x", "y"]], vec![first, other]),
+        (none, vec![first, second], vec![other, second]),
+        (none, vec![first, second], vec![other, first, second]),
+        (none, vec![first, second], vec![other]),
+    ] {
+        let of = |lines: &[[&str; 2]]| table(&vec![kinds; lines.len()], lines);
+        let line = |[a, b]: &[&str; 2]| format!("| {a} | {b} |\n");
+        let mut markdown: Vec<_> = want.iter().map(line).collect();
+        markdown.insert(1, "|-|-|\n".to_owned());
+        assert_rewritten(whole(&of(&have), &markdown.concat()), &of(&want), &[]);
+    }
+    // Headers on two sides: only the first row has them everywhere.
+    let kinds = [[header, header], column, column];
+    let current = table(&kinds[..2], &[first, second]);
+    let [a, b, c] = [first, other, ["x", "y"]].map(|[a, b]| format!("| {a} | {b} |"));
+    let rewritten = whole(&current, &format!("{a}\n|-|-|\n{b}\n{c}\n"));
+    assert_rewritten(rewritten, &table(&kinds, &[first, other, ["x", "y"]]), &[]);
+}

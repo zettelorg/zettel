@@ -1,6 +1,9 @@
 import * as Y from "yjs";
 
+import { elapsed } from "@/lib/elapsed";
+
 import { copyId, createRandomId, type CreateId } from "../schema/ids";
+import type { Beside, Found } from "./beside";
 import { Copies } from "./copies";
 import { type Meaning, readMeaning, type Write } from "./edits";
 import { hasChanged, wasThereBefore } from "./changes";
@@ -16,6 +19,7 @@ import { judge, type Outcome, type Reverted, type Step, uselessBlocks } from "./
 import { type Heard, readHeard, Received } from "./received";
 import { restoreBlocks } from "./restoreBlock";
 import { type Link, type Span, SpanSet } from "./spans";
+import { LeftBehind, ownSpans } from "./leftBehind";
 
 /** What was put right after an undo, and the text that came back only then. */
 export type Undone = Outcome & { born: PutBack[] };
@@ -25,6 +29,8 @@ export const mergeGuardOrigin = { name: "mergeGuard" };
 
 export interface MergeGuardOptions {
   createId?: CreateId;
+  /** Milliseconds, that only go forward. */
+  now?: () => number;
 }
 
 /**
@@ -34,7 +40,8 @@ export interface MergeGuardOptions {
  *
  * An update lists exactly the ids its author deleted. Anything else that dies with the block was never
  * seen by them, so it is put into the copy, or into a new block if there is none. Everybody rescues
- * their own text. The server does it for whoever is away, always in a new block.
+ * their own text. The server does it for whoever is away, always in a new block. Text that is still alive, but
+ * was left behind where the text around it has moved away, follows that: see `LeftBehind`.
  *
  * Needs the bytes the other client sent. An update that a server encoded again after applying it
  * lists the unseen ids too, and then nothing can be rescued.
@@ -46,6 +53,7 @@ export class MergeGuard {
   private readonly fragment: Y.XmlFragment;
   private readonly createId: CreateId;
   private lost: LostRun[] = [];
+  private readonly leftBehind: LeftBehind;
   private blocksChanged = false;
   private readonly listeners = new Set<(putBack: readonly PutBack[]) => void>();
   private readonly watchers = new Set<() => () => void>();
@@ -65,7 +73,10 @@ export class MergeGuard {
   /** The blocks that came with a click on an empty page. */
   private readonly unasked = new Set<string>();
 
-  constructor(fragment: Y.XmlFragment, { createId = createRandomId }: MergeGuardOptions = {}) {
+  constructor(
+    fragment: Y.XmlFragment,
+    { createId = createRandomId, now = elapsed }: MergeGuardOptions = {},
+  ) {
     if (!fragment.doc) throw new Error("The fragment must belong to a document");
     this.doc = fragment.doc;
     this.fragment = fragment;
@@ -75,6 +86,7 @@ export class MergeGuard {
     this.copies = new Copies(fragment, this.lineage, changes);
     this.received = new Received(fragment, this.lineage);
     this.halves = new Halves(fragment, this.lineage, changes);
+    this.leftBehind = new LeftBehind(fragment, this.lineage, now);
     // An undo of Yjs 13.6 fails when it comes to a block it has restored before and that Yjs has cleared
     // since somebody else deleted it. This keeps only what is deleted while the page is open.
     this.doc.gc = false;
@@ -98,7 +110,9 @@ export class MergeGuard {
       this.received.observe(transaction, this.heard);
     });
     this.doc.on("update", (_update, _origin, _doc, { local }: Y.Transaction) => {
-      if (local) this.changes += 1;
+      if (!local) return;
+      this.changes += 1;
+      this.leftBehind.wrote();
     });
   }
 
@@ -129,7 +143,7 @@ export class MergeGuard {
   /** Several updates in one transaction: a replay is drawn once and costs one repair. */
   applyBatch(updates: readonly Uint8Array[], origin: unknown): void {
     const finish = Array.from(this.watchers, (watch) => watch());
-    this.heard = updates.map(readHeard);
+    this.heard = updates.map((update) => readHeard(update, this.doc.clientID));
     const named = Y.mergeDeleteSets(this.heard.map((one) => one.named));
     const inspect = (transaction: Y.Transaction) => this.inspect(transaction, named);
     this.doc.on("afterTransaction", inspect);
@@ -163,6 +177,10 @@ export class MergeGuard {
     this.lost.push(...held.map((text) => fromHeldText(text, this.fragment)));
     this.repair();
   }
+
+  /** Where the letters are now that were around a place, in the block with this name if they are there twice. */
+  readonly find = (beside: Beside, name: string | null): Found | null =>
+    this.leftBehind.find(beside, name);
 
   /** What somebody has just done in the editor. To be asked in `afterTransaction`. */
   get lastEdit(): Meaning | null {
@@ -252,7 +270,7 @@ export class MergeGuard {
 
   /** Puts text back, and remembers of what it is a copy. */
   private place(runs: readonly LostRun[]): PutBack[] {
-    const putBack = placeRuns(this.fragment, runs, this.createId);
+    const putBack = placeRuns(this.fragment, runs, this.createId, this.leftBehind);
     this.link(putBack.flatMap(({ links }) => links));
     return putBack;
   }
@@ -275,11 +293,13 @@ export class MergeGuard {
     const stored = this.changes - except;
     this.copies.forget(stored);
     this.halves.forget(stored);
+    this.leftBehind.forget(stored);
   }
 
   private inspect(transaction: Y.Transaction, explicit: DeleteSet): void {
     if (transaction.local) return;
     this.blocksChanged ||= hasChanged(transaction, this.fragment);
+    this.leftBehind.observe(transaction, this.heard);
     this.lost.push(
       ...collectLostContent({
         transaction,
@@ -297,15 +317,27 @@ export class MergeGuard {
     // Text of a document that this one replaced has clocks of another client.
     const others = runs.filter((run) => !isOwn(run));
     this.place(others);
-    const putBack = this.place(runs.filter(isOwn));
-    if (putBack.length > 0) for (const tell of this.listeners) tell(putBack);
+    this.tell(this.place(runs.filter(isOwn)));
+  }
+
+  private tell(putBack: readonly PutBack[]): void {
+    if (putBack.length > 0) for (const listener of this.listeners) listener(putBack);
   }
 
   private repair(): void {
     // While a change is held back only half of a move is visible: the original may be gone with the
     // copy still to come, or the copy there with the original not deleted yet.
-    if (this.isWaiting() || (this.lost.length === 0 && !this.blocksChanged)) return;
-    this.doc.transact(() => {
+    if (this.isWaiting()) return;
+    const behind = this.leftBehind.take();
+    if (this.lost.length > 0 || behind.length > 0 || this.blocksChanged) this.put(behind);
+    this.leftBehind.settled();
+  }
+
+  private put(behind: readonly LostRun[]): void {
+    this.doc.transact((transaction) => {
+      deleteSpans(transaction, behind.flatMap(ownSpans));
+      // It was never gone from the page, so the server waits for nothing.
+      this.tell(this.place(behind).map((one) => ({ ...one, clocks: [] })));
       this.rescue(this.lost);
       this.copies.resolve();
     }, mergeGuardOrigin);

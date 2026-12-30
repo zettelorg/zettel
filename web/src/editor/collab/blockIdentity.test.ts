@@ -12,12 +12,15 @@ closeClientsAfterEach();
 const blocks = [block("x", "one"), block("y", "two")];
 
 it("what is typed into a block that somebody moves stays in it, on a page of two blocks too", () => {
-  const outcome = [["blockIdentity"] as const, []].map((without) => {
-    const pair = new Pair(blocks, { without });
-    runAt(pair.a, 1, 0, moveUp);
-    type(pair.b, 1, 3, "!");
-    return pair.merged();
-  });
+  // The guard puts it into its block in either case, so it is left out.
+  const outcome = [["mergeGuard", "blockIdentity"] as const, ["mergeGuard"] as const].map(
+    (without) => {
+      const pair = new Pair(blocks, { without });
+      runAt(pair.a, 1, 0, moveUp);
+      type(pair.b, 1, 3, "!");
+      return pair.merged();
+    },
+  );
   expect(outcome).toEqual(["two | one!", "two! | one"]);
 });
 

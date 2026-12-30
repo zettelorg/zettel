@@ -2,6 +2,7 @@ import * as Y from "yjs";
 
 import type { BlockId } from "@/api/types";
 
+import { nowhere, type Spot } from "./beside";
 import { type CreateId, originalId, rescuedBy, rescueName } from "../schema/ids";
 import { blockId, blocksOf, insertBelow } from "./blocks";
 import { holdsInlineContent, insertInline, placeIn, splitAt, units } from "./inlineContent";
@@ -19,6 +20,8 @@ export interface HeldText extends LostText {
 export function toHeldText({
   container: _container,
   writer: _writer,
+  beside: _beside,
+  torn: _torn,
   above,
   ...text
 }: LostRun): HeldText {
@@ -33,7 +36,14 @@ export function fromHeldText({ after, ...text }: HeldText, fragment: Y.XmlFragme
     // At the end of the page if that block is gone, rather than in front of the title of a page.
     return blocks.find((block) => blockId(block) === after) ?? blocks.at(-1) ?? null;
   };
-  return { ...text, container: null, above, writer: null };
+  return {
+    ...text,
+    container: null,
+    above,
+    writer: null,
+    beside: nowhere,
+    torn: { letters: 0, isAll: false },
+  };
 }
 
 /** The blocks on a page by what they can be asked for. It is read once, however much there is to place. */
@@ -80,12 +90,27 @@ interface Place {
   insertions: Insertion[];
 }
 
-/** Where the text goes: into its block or the live copy of it. */
-function placesIn(homes: Homes, run: LostRun): Place[] {
+/** Finds where the text around a lost one is now. */
+export interface Follow {
+  /** By its letters, wherever somebody has written them again. */
+  beside: (run: LostRun) => Spot | null;
+  /** By what it says, in what others have just written. */
+  text: (run: LostRun) => Spot | null;
+}
+
+/** Where the text goes: where what was around it is now, or into its block or the live copy of it. */
+function placesIn(homes: Homes, run: LostRun, follow: Follow): Place[] {
+  const placeAt = ({ home, at }: Spot): Place => ({
+    home,
+    insertions: [{ at, pieces: run.pieces }],
+  });
+  const found = follow.beside(run);
+  if (found) return [placeAt(found)];
   const isAlive = run.container?._item?.deleted === false;
   const home = isAlive ? run.container : homes.find(run.blockId);
-  if (!home) return [];
-  return [{ home, insertions: [{ at: placeIn(home, run.context).at, pieces: run.pieces }] }];
+  if (home) return [placeAt({ home, at: placeIn(home, run.context).at })];
+  const other = follow.text(run);
+  return other ? [placeAt(other)] : [];
 }
 
 /** Characters by the Yjs clocks they were typed under: the first one, and how many UTF-16 units. */
@@ -214,6 +239,7 @@ export function placeRuns(
   body: Y.XmlFragment,
   runs: readonly LostRun[],
   createId: CreateId,
+  follow: Follow,
 ): PutBack[] {
   const homes = new Homes(body);
   const planned = new Map<Y.XmlElement, Planned[]>();
@@ -226,7 +252,7 @@ export function placeRuns(
   for (const run of runs) {
     const { pieces, writer } = run;
     const beside = placesBesideServer(homes.rescued, run);
-    const places = beside.length > 0 ? beside : placesIn(homes, run);
+    const places = beside.length > 0 ? beside : placesIn(homes, run, follow);
     for (const place of places) plan(place, { block: null, made: [], writer });
     if (places.length > 0) continue;
     const home = new Y.XmlElement("textBlock");

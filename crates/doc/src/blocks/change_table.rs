@@ -10,6 +10,7 @@ use std::ops::Range;
 use zettel_api::{CellSpan, TableCell, TableRow};
 
 use super::change_line::{Changes, child};
+use super::likeness::RowTraits;
 use super::sequence::{Pair, best_pairs, between, common_sequence};
 use super::write::{ReadOnly, Threads, cell, cell_attributes, row};
 use crate::engine::{AttrValue, Edit, Element, Node, NodePath};
@@ -47,8 +48,13 @@ enum Step {
 }
 
 /// The steps from one list to another. Pairs of the same things stay, and of the others those are
-/// changed into each other that are most alike.
-fn steps<T: Eq + Hash>(have: &[T], want: &[T], alike: impl Fn(&T, &T) -> u32) -> Vec<Step> {
+/// changed into each other that are most alike. `alike` gets their places in both lists, and says `None` for two that
+/// have nothing to do with each other.
+fn steps<T: Eq + Hash>(
+    have: &[T],
+    want: &[T],
+    alike: impl Fn(usize, usize) -> Option<u32>,
+) -> Vec<Step> {
     /// The most combinations that are looked at in one place.
     const MAX_COMBINATIONS: usize = 10_000;
 
@@ -58,7 +64,7 @@ fn steps<T: Eq + Hash>(have: &[T], want: &[T], alike: impl Fn(&T, &T) -> u32) ->
             pairs.extend(a.zip(b).map(|(have, want)| Pair { have, want }));
             continue;
         }
-        let value = |x: usize, y: usize| Some(1 + alike(&have[a.start + x], &want[b.start + y]));
+        let value = |x: usize, y: usize| alike(a.start + x, b.start + y).map(|alike| 1 + alike);
         let found = best_pairs(a.len(), b.len(), value).into_iter();
         pairs.extend(found.map(|pair| Pair {
             have: a.start + pair.have,
@@ -97,10 +103,13 @@ impl Changes<'_> {
             self.replace(path, 0..table.children.len(), nodes);
             return Ok(());
         };
-        let alike = |have: &TableRow, want: &TableRow| {
-            let cells = have.cells.iter().zip(&want.cells);
-            u32::try_from(cells.filter(|(a, b)| a == b).count()).unwrap_or(u32::MAX / 2)
+        let traits = |rows: &[TableRow]| -> Vec<RowTraits> {
+            let cells =
+                |row: &TableRow| RowTraits::of(row.cells.iter().map(|cell| cell.text.as_slice()));
+            rows.iter().map(cells).collect()
         };
+        let (old, new) = (traits(have), traits(want));
+        let alike = |have: usize, want: usize| old[have].alike(&new[want]);
         self.within(table.children.len(), |changes| {
             for step in steps(have, want, alike) {
                 match step {
@@ -134,7 +143,7 @@ impl Changes<'_> {
             }
             return Ok(());
         }
-        for step in steps(have, want, |_, _| 0) {
+        for step in steps(have, want, |_, _| Some(0)) {
             match step {
                 Step::Change(pair) => {
                     let (index, want) = (pair.have, &want[pair.want]);
