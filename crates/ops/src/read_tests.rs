@@ -325,6 +325,11 @@ fn how_a_route_is_a_tool_follows_from_it() {
     let off = Exposure::Off;
     for (changes, want) in [
         (json!({ "x-mcp": "core" }), Exposure::Core),
+        (json!({ "x-mcp": "off" }), off(Reason::Replaced)),
+        (
+            json!({ "x-mcp": "off", "x-effect": "share" }),
+            off(Reason::Replaced),
+        ),
         (json!({ "x-effect": "add" }), Exposure::Listed),
         (json!({ "x-effect": "share" }), Exposure::Listed),
         (json!({ "x-effect": "destroy" }), Exposure::Listed),

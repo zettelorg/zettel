@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::effect::{Effect, Exposure, Level, TokenNeed};
-use crate::operation::{Answer, Body, Method, Named, Operation, Parameter, Place};
+use crate::effect::{Effect, Exposure, Level, Reason, TokenNeed, ToolMark};
+use crate::operation::{Answer, Body, Method, Named, Operation, Parameter, Place, Shape};
 use crate::problem::{Broken, Problem};
 use crate::schema::{SchemaRef, Schemas};
 
@@ -56,8 +56,9 @@ const VERBS: [&str; 44] = [
 ];
 
 /// Whoever sends one of these decides who can see or do what.
-const SHARING: [&str; 5] = [
+const SHARING: [&str; 6] = [
     "AccessLevel",
+    "GivenLevel",
     "Grantee",
     "GuestLevel",
     "InviteRole",
@@ -107,7 +108,11 @@ pub(crate) fn id_type(parameter: &Parameter) -> Option<Broken> {
 }
 
 /// The rules for a route by itself, once it is read.
-pub(crate) fn alone(operation: &Operation, is_core: bool, schemas: &Schemas) -> Vec<Broken> {
+pub(crate) fn alone(
+    operation: &Operation,
+    mark: Option<ToolMark>,
+    schemas: &Schemas,
+) -> Vec<Broken> {
     let mut broken: Vec<_> = (operation.parameters.iter())
         .filter_map(description)
         .collect();
@@ -118,8 +123,18 @@ pub(crate) fn alone(operation: &Operation, is_core: bool, schemas: &Schemas) -> 
     broken.extend(in_space(operation));
     broken.extend(secret(operation, schemas));
     broken.extend(secret_of_a_get(operation, schemas));
-    broken.extend((is_core && operation.tool != Exposure::Core).then_some(Broken::Core));
+    broken.extend(mark.and_then(|mark| marked(operation, mark)));
     broken
+}
+
+/// A mark that says nothing, or something that cannot be.
+fn marked(operation: &Operation, mark: ToolMark) -> Option<Broken> {
+    match mark {
+        ToolMark::Core => (operation.tool != Exposure::Core).then_some(Broken::Core),
+        ToolMark::Off => {
+            (operation.tool != Exposure::Off(Reason::Replaced)).then_some(Broken::OffAnyway)
+        }
+    }
 }
 
 fn description(parameter: &Parameter) -> Option<Broken> {
@@ -155,12 +170,25 @@ fn deletes(operation: &Operation) -> Option<Broken> {
     (deletes && operation.effect != Effect::Destroy).then_some(Broken::Deletes)
 }
 
+/// The one answer to a change of who can open something. Who can do more or less is read before the change is stored,
+/// and is left out for whoever has taken away their own access.
+const ACCESS_CHANGED: &str = "AccessChanged";
+
 /// Whoever takes away their own access gets no answer about the page any more, though the change was
-/// made. So these routes say only that it was.
+/// made. So these routes answer with [`ACCESS_CHANGED`], which can say only that it was.
 fn answers_after_share(operation: &Operation) -> Option<Broken> {
     let mut parts = operation.path.as_str().split('/');
     let changes = operation.effect != Effect::Read && parts.any(|part| part == "access");
-    (changes && operation.answer != Answer::Nothing).then_some(Broken::AnswersAfterShare)
+    let is_kept = match &operation.answer {
+        Answer::Nothing => true,
+        Answer::Json(Shape::One(schema)) => schema.name() == ACCESS_CHANGED,
+        Answer::Json(_)
+        | Answer::Events(_)
+        | Answer::Bytes(_)
+        | Answer::Socket
+        | Answer::Redirect => false,
+    };
+    (changes && !is_kept).then_some(Broken::AnswersAfterShare)
 }
 
 /// A token that only reads changes nothing. Whoever has full access shares and deletes for good, which a

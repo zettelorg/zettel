@@ -105,6 +105,16 @@ impl TokenNeed {
     }
 }
 
+words! {
+    /// `x-mcp`: what somebody says about a route as a tool. Everything else follows from the route.
+    pub(crate) ToolMark {
+        /// It belongs in the short list.
+        Core = "core",
+        /// A better tool does the same. The route stays for the app and for programs.
+        Off = "off",
+    }
+}
+
 /// How an AI client reaches a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exposure {
@@ -115,8 +125,7 @@ pub enum Exposure {
     Off(Reason),
 }
 
-/// Why a route is no tool. Every reason follows from the route itself, so nobody can leave one out by
-/// hand.
+/// Why a route is no tool. Every reason but [`Reason::Replaced`] follows from the route itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
     /// Its handler is not written (`x-not-built`): nobody is offered what answers `internal`.
@@ -129,6 +138,8 @@ pub enum Reason {
     Bytes,
     /// Its answer goes on for as long as somebody listens. A tool answers once.
     Events,
+    /// It could be a tool, and a better one does the same: `x-mcp: "off"`.
+    Replaced,
 }
 
 impl Exposure {
@@ -136,7 +147,7 @@ impl Exposure {
         token: TokenNeed,
         effect: Effect,
         (body, answer): (&Body, &Answer),
-        is_core: bool,
+        mark: Option<ToolMark>,
         is_built: bool,
     ) -> Self {
         let off = match (token, body, answer) {
@@ -157,13 +168,13 @@ impl Exposure {
         } else {
             Some(Reason::NotBuilt)
         };
-        match (off, effect) {
-            (Some(reason), _) => Self::Off(reason),
-            (None, Effect::Read | Effect::Add | Effect::Change) if is_core => Self::Core,
-            (
-                None,
-                Effect::Read | Effect::Add | Effect::Change | Effect::Share | Effect::Destroy,
-            ) => Self::Listed,
+        match (off, mark, effect) {
+            (Some(reason), _, _) => Self::Off(reason),
+            (None, Some(ToolMark::Off), _) => Self::Off(Reason::Replaced),
+            (None, Some(ToolMark::Core), Effect::Read | Effect::Add | Effect::Change) => Self::Core,
+            (None, Some(ToolMark::Core), Effect::Share | Effect::Destroy) | (None, None, _) => {
+                Self::Listed
+            }
         }
     }
 }

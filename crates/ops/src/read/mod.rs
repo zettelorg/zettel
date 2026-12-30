@@ -6,7 +6,7 @@ use serde_json::Value;
 use utoipa::openapi::OpenApi;
 use utoipa::openapi::path::{self, PathItem};
 
-use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed};
+use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed, ToolMark};
 use crate::names::{Group, OperationId, command};
 use crate::operation::{Answer, Method, NOT_BUILT, Operation, PathTemplate};
 use crate::problem::{Broken, Problem};
@@ -114,7 +114,7 @@ impl Route<'_> {
         let token = self.token(audience);
         let level = self.word("x-level", Level::read);
         let in_space = self.flag("x-in-space", &true.into());
-        let is_core = self.flag("x-mcp", &"core".into());
+        let mark = self.word("x-mcp", ToolMark::read);
         let is_built = !self.flag(NOT_BUILT, &true.into());
 
         let answer = self.kept(content::answer(self.operation, self.schemas));
@@ -151,14 +151,14 @@ impl Route<'_> {
             effect,
             in_space,
             is_built,
-            tool: Exposure::of(token, effect, (&body, &answer), is_core, is_built),
+            tool: Exposure::of(token, effect, (&body, &answer), mark, is_built),
             parameters,
             body,
             status,
             answer,
             refusals: content::refusals(self.operation),
         };
-        let broken = rules::alone(&operation, is_core, self.schemas);
+        let broken = rules::alone(&operation, mark, self.schemas);
         self.broken.extend(broken);
         Some(operation)
     }
