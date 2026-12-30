@@ -152,9 +152,11 @@ those that it does not name go to its end. The answer has the line of each as `f
 
 - If a file cannot be had, nothing is written: the answer names it, for example as `files[2].url`, and says why. The same call
   without that file works at once.
-- If a file is still coming, nothing is written yet, and the assistant calls again with the same arguments to wait for it.
-- If the files are on their page and the text is refused, such as for a piece that is not there, the answer has the line for each of
-  them, so that nobody has to send them again. A page that is not made leaves no file behind.
+- If a file is still being fetched, the answer is `still_fetching`. Nothing is written yet, and the assistant calls again with the
+  same arguments to wait for it. Files that have come stay there for ten minutes after the last such call.
+- Nothing goes on a page before all files are there. If the text is refused after that, such as for a piece that is not there, the
+  answer has the line for each file that is on the page, so that nobody has to send it again. A page that is not made leaves no
+  file behind.
 - Files that are sent as `content` count towards the size of the call, which is 1 MiB in all. Over the API it is 1 MiB for
   `create_page` too, and 8 MiB for `write_page`.
 
@@ -171,8 +173,8 @@ and the refusal says the name of today.
 - `url` is the address of a file on the web. Zettel fetches it itself, of any kind and as large as an upload may be
   ([limits.md](limits.md)). It goes only where it goes for [previews of links](configuration.md#zettel_link_previews), so not into your
   network unless you have allowed that, and not at all if they are turned off. If nothing comes, the answer says why. A large file,
-  or one of several at once, can take longer than a call: Zettel goes on, and the assistant calls again with the same
-  arguments to wait for it.
+  or one of several at once, can take longer than a call: the answer is `still_fetching` then. Zettel goes on, and the assistant
+  calls again with the same arguments to wait for it.
 - `content` is the file itself as base64, up to 700 KiB, because the assistant has to write out every character of it. A
   larger one that is only on your machine you add in the app.
 
