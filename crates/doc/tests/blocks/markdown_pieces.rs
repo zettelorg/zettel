@@ -1,18 +1,20 @@
 //! Pieces of the Markdown of a page: which place they name, and what is written there.
 
-use proptest::prelude::*;
-use zettel_api::{Block, BlockContent, HeadingLevel, Inline, Mark, PageTitle, WIRE_LIMITS};
+use zettel_api::{Block, HeadingLevel, Inline, Mark, PageTitle, WIRE_LIMITS};
 use zettel_doc::markdown::{
-    Exchange, Names, Occurs, Rewrite, RewriteError, Rewritten, render, rewrite,
+    Exchange, Exchanged, Names, Occurs, Rewrite, RewriteError, Rewritten, render, rewrite,
 };
-use zettel_doc::words::{Likeness, NotOne};
+use zettel_doc::words::{Likeness, NotOne, Written};
 
-use crate::generate::words;
-use crate::markdown_rewrite::{assert_rewritten, colored, exchange, pieces, sentence};
+use crate::markdown_rewrite::{assert_rewritten, exchange, pieces, sentence};
 use crate::markdown_support::{bulleted, code, heading, line, names, one, page, toggle};
 use crate::support::{marked, page_id, paragraph, text};
 
-fn everywhere(current: &[Block], old: &str, new: &str) -> Result<Rewritten, RewriteError> {
+pub(crate) fn everywhere(
+    current: &[Block],
+    old: &str,
+    new: &str,
+) -> Result<Rewritten, RewriteError> {
     let piece = Exchange {
         old: old.to_owned(),
         new: new.to_owned(),
@@ -25,6 +27,19 @@ fn everywhere(current: &[Block], old: &str, new: &str) -> Result<Rewritten, Rewr
 fn assert_exchanged(have: &[Block], (old, new): (&str, &str), want: &[Block]) {
     let rewritten = exchange(have, &[(old, new)]).unwrap();
     assert_eq!(rewritten.blocks, want, "{old} > {new}");
+}
+
+/// The page stays as it is, and the author gets the stretch as the page writes it. That is accepted, and does what
+/// the author has asked for.
+#[track_caller]
+fn assert_quoted(have: &[Block], (old, new): (&str, &str), written: &str, want: &[Block]) {
+    let error = exchange(have, &[(old, new)]).unwrap_err();
+    let quoted = RewriteError::Unlike {
+        piece: 1,
+        written: Written::Whole(written.to_owned()),
+    };
+    assert_eq!(error, quoted, "{old} > {new}");
+    assert_exchanged(have, (written, new), want);
 }
 
 #[test]
@@ -154,63 +169,187 @@ fn a_piece_with_other_escapes_is_found_and_ends_the_same() {
     let mut want = have.clone();
     want[1].content = toggle("a < c");
     assert_exchanged(&have, ("<summary>a < b", "<summary>a < c"), &want);
+    // A sign that is a mark on the page is no letter.
     let mut want = have.clone();
-    want[2].content = sentence(vec![marked("really", &[Mark::Italic]), text(" so")]);
-    assert_exchanged(&have, (r"\_really\_", r"\_really\_ so"), &want);
+    want[2].content = paragraph("_really_ so");
+    let piece = (r"\_really\_", r"\_really\_ so");
+    assert_quoted(&have, piece, "_really_", &want);
 }
 
-/// The signs of the page are signs, whatever they would mean in the piece as it came.
+/// What is put on the page is the new text, to the letter: nothing of how the page writes the old one gets into it.
 #[test]
-fn stars_of_the_page_do_not_become_italics() {
-    let have = one(paragraph("a*b*c and d*e*f"));
-    let want = one(paragraph("a*b*C and d*e*F"));
-    assert_exchanged(&have, ("a*b*c and d*e*f", "a*b*C and d*e*F"), &want);
+fn what_is_put_in_is_the_new_text_alone() {
+    let have = one(paragraph("5 * 3"));
+    let code_mark = |text: &str| marked(text, &[Mark::Code]);
+    let want = one(sentence(vec![code_mark("5 * 3")]));
+    assert_exchanged(&have, ("5 * 3", "`5 * 3`"), &want);
+    let want = one(sentence(vec![
+        text("5 "),
+        marked("times", &[Mark::Italic]),
+        text(" 3"),
+    ]));
+    assert_exchanged(&have, ("5 * 3", "5 *times* 3"), &want);
+    let have = one(paragraph("Use <div> here"));
+    let want = one(sentence(vec![
+        text("Use "),
+        code_mark("<div>"),
+        text(" here"),
+    ]));
+    let written = "Use &lt;div> here";
+    assert_exchanged(&have, (written, "Use `<div>` here"), &want);
+    // Without the escape it is read as a tag, which is text on a page too.
+    assert_exchanged(&have, ("Use <div> here", "Use `<div>` here"), &want);
 }
 
+/// Stars that are letters on the page would be marks in the piece as it came.
 #[test]
-fn a_piece_with_other_quotes_and_spaces_is_found() {
-    let have = page(vec![
-        (0, paragraph("She said: “it’s 5\u{a0}km – or more…”")),
-        (0, bulleted("one")),
-        (0, bulleted("two")),
-    ]);
-    let mut want = have.clone();
-    want[0].content = paragraph("She said: “it’s 6\u{a0}km – or more…”");
-    let piece = (
-        "said:  \"it's 5 km - or more...\"",
-        "said:  \"it's 6 km - or more...\"",
-    );
-    assert_exchanged(&have, piece, &want);
+fn a_piece_that_means_something_else_is_not_taken() {
+    let have = one(paragraph("a*b*c and d"));
+    let want = one(paragraph("a*b*C and d"));
+    assert_quoted(&have, ("a*b*c", r"a\*b\*C"), r"a\*b\*c", &want);
 
+    // Quotes and spaces are letters as well.
+    let have = one(paragraph("She said: “it’s 5\u{a0}km – or more…”"));
+    let old = "said:  \"it's 5 km - or more...\"";
+    let written = "said: “it’s 5\u{a0}km – or more…”";
+    let want = one(paragraph("She said nothing"));
+    assert_quoted(&have, (old, "said nothing"), written, &want);
+
+    // The words are in two items, and somebody takes them for a line.
+    let have = page(vec![(0, bulleted("Call Bob")), (0, bulleted("Monday"))]);
     let mut want = have.clone();
-    want[2].content = bulleted("two more");
+    want[0].content = bulleted("Call Bob on Tuesday");
+    want.pop();
+    let piece = ("Call Bob - Monday", "Call Bob on Tuesday");
+    assert_quoted(&have, piece, "Call Bob\n- Monday", &want);
+
+    // In code nothing has an escape, and all white space counts.
+    let have = one(code(None, "if x:\n\ty = \"&lt;\""));
+    let want = one(code(None, "if x:\n\ty = 1"));
+    let piece = ("if x:\n    y = \"&lt;\"", "if x:\n\ty = 1");
+    assert_quoted(&have, piece, "if x:\n\ty = \"&lt;\"", &want);
+    assert_quoted(&have, ("y = \"<\"", "y = 1"), "y = \"&lt;\"", &want);
+}
+
+/// Ends of lines and the depth of a list are taken as they mean the same, and the new text says how deep each item is.
+#[test]
+fn a_piece_with_other_lines_is_taken_if_it_is_the_same_list() {
+    let have = page(vec![(0, bulleted("one")), (0, bulleted("two"))]);
+    let mut want = have.clone();
+    want[1].content = bulleted("two more");
     for end in ["\n", "\r\n", "  \n"] {
         let of = |last: &str| format!("- one{end}- {last}");
         assert_exchanged(&have, (&of("two"), &of("two more")), &want);
     }
+
+    let have = page(vec![(0, bulleted("a")), (1, bulleted("b"))]);
+    let rewritten = exchange(&have, &[("- a\n    - b", "- a\n    - b\n    - c")]).unwrap();
+    let indents: Vec<_> = rewritten.blocks.iter().map(|it| it.indent.get()).collect();
+    assert_eq!(indents, [0, 1, 1]);
+    assert_eq!(rewritten.blocks[..2], have);
+    // Somewhat deeper, it would not have the item below it any more.
+    let have = page(vec![
+        (0, bulleted("a")),
+        (1, bulleted("b")),
+        (2, bulleted("c")),
+    ]);
+    let error = exchange(&have, &[("- a\n     - b", "- x")]).unwrap_err();
+    let written = Written::Whole("- a\n  - b".to_owned());
+    assert_eq!(error, RewriteError::Unlike { piece: 1, written });
+    let rewritten = exchange(&have, &[("- a\n  - b", "- x")]).unwrap();
+    assert_eq!(rewritten.blocks.len(), 2);
 }
 
-/// Which white space goes is only certain where it was named as it is.
+/// White space at the ends of a piece can be more than the page has.
 #[test]
-fn white_space_beside_a_piece_goes_only_if_it_was_named() {
+fn white_space_beside_a_piece_can_be_other_white_space() {
     let have = page(vec![(0, paragraph("a * b")), (0, paragraph("c"))]);
-    assert_exchanged(&have, ("a * b\n\n", ""), &have[1..]);
-    // What both begin or end with stays as it is on the page.
     let mut want = have.clone();
     want[0].content = paragraph("a * d");
-    assert_exchanged(&have, (" a * b ", " a * d "), &want);
-    for (old, new) in [
-        ("a * b ", "a * d"),
-        (" a * b", "a * b"),
-        ("a * b\n\n\n", ""),
-    ] {
-        let result = exchange(&have, &[(old, new)]);
-        let is_exact = render(&have, &names()).unwrap().markdown.contains(old);
-        assert!(
-            !is_exact && result.is_err(),
-            "{old:?} > {new:?}: {result:?}"
-        );
+    for old in ["a * b", " a * b ", "a * b ", "\n\na * b"] {
+        assert_exchanged(&have, (old, "a * d"), &want);
     }
+    assert_exchanged(&have, ("a * b\n\n", ""), &have[1..]);
+    assert_exchanged(&have, ("a * b\n\n\n", ""), &have[1..]);
+    // In the middle of a line it would be another text.
+    let have = one(paragraph("xa * by"));
+    let want = one(paragraph("xcy"));
+    assert_quoted(&have, (" a * b ", "c"), r"a \* b", &want);
+}
+
+/// The page writes some characters with several, and a part of one is no text of the page.
+#[test]
+fn a_part_of_an_escape_is_no_place() {
+    // The star alone means the same, so all that stands for it goes.
+    let have = one(paragraph("5 * 3"));
+    assert_exchanged(&have, ("* 3", "times 3"), &one(paragraph("5 times 3")));
+    let everywhere_blocks = |have: &[Block], old: &str, new: &str| {
+        let rewritten = everywhere(have, old, new);
+        rewritten.map(|rewritten| (rewritten.blocks, rewritten.exchanged))
+    };
+    let done = |places, alike| vec![Exchanged::Everywhere { places, alike }];
+
+    let have = one(paragraph("5 * 3 * 2"));
+    let error = everywhere_blocks(&have, "*", "x").unwrap_err();
+    assert!(
+        error.to_string().contains("copy it from the page"),
+        "{error}"
+    );
+    let want = (one(paragraph("5 x 3 x 2")), done(2, 0));
+    assert_eq!(everywhere_blocks(&have, r"\*", "x").unwrap(), want);
+
+    let have = one(paragraph("a < b & c"));
+    let want = (one(paragraph("a < b and c")), done(1, 0));
+    assert_eq!(everywhere_blocks(&have, "&", "and").unwrap(), want);
+    let have = one(paragraph("AT&T"));
+    let error = everywhere(&have, "amp", "speaker").unwrap_err();
+    let written = Written::Whole("&amp;".to_owned());
+    assert_eq!(error, RewriteError::Unlike { piece: 1, written });
+
+    // In code there is no escape.
+    let have = one(code(None, r"\*\*"));
+    let want = (one(code(None, r"\x\x")), done(2, 0));
+    assert_eq!(everywhere_blocks(&have, "*", "x").unwrap(), want);
+}
+
+#[test]
+fn whoever_changes_a_piece_everywhere_is_told_what_is_only_like_it() {
+    let have = one(paragraph("it's it’s it’s"));
+    let rewritten = everywhere(&have, "it's", "it is").unwrap();
+    assert_eq!(rewritten.blocks, one(paragraph("it is it’s it’s")));
+    let (places, alike) = (1, 2);
+    assert_eq!(
+        rewritten.exchanged,
+        [Exchanged::Everywhere { places, alike }]
+    );
+    let mut of = pieces(&[("it's", "x"), ("it’s", "y")]);
+    of[1].occurs = Occurs::Everywhere;
+    let rewritten = rewrite(&have, &names(), Rewrite::Pieces(&of)).unwrap();
+    let (places, alike) = (2, 1);
+    assert_eq!(
+        rewritten.exchanged,
+        [Exchanged::Once, Exchanged::Everywhere { places, alike }]
+    );
+}
+
+/// Of several pieces that are not on the page as they are written, the one that means something else is named.
+#[test]
+fn the_piece_that_is_wrong_is_named() {
+    let have = page(vec![
+        (0, paragraph("1 * a")),
+        (0, paragraph("2 * b")),
+        (0, paragraph("*c*")),
+        (0, paragraph("4 * d")),
+    ]);
+    let of = [("4 * d", "4"), ("*c*", "3"), ("2 * b", "2"), ("1 * a", "1")];
+    let error = exchange(&have, &of).unwrap_err();
+    let written = Written::Whole(r"\*c\*".to_owned());
+    assert_eq!(error, RewriteError::Unlike { piece: 2, written });
+    let mut right = of;
+    right[1].0 = r"\*c\*";
+    let rewritten = exchange(&have, &right).unwrap();
+    let texts = ["1", "2", "3", "4"].map(|line| (0, paragraph(line)));
+    assert_eq!(rewritten.blocks, page(texts.into()));
 }
 
 #[test]
@@ -273,36 +412,4 @@ fn what_is_put_everywhere_is_limited() {
     let error = everywhere(&have, "a", "b").unwrap_err();
     let (found, max) = (100_001, 100_000);
     assert_eq!(error, RewriteError::TooManyPlaces { found, max });
-}
-
-/// `text` as somebody writes it who escapes nothing, or everything.
-fn with_escapes(text: &str, escapes: bool) -> String {
-    let escaped = |c: char| match escapes && c.is_ascii_punctuation() {
-        true => format!("\\{c}"),
-        false => c.to_string(),
-    };
-    text.chars().map(escaped).collect()
-}
-
-proptest! {
-    /// Beside the block that a piece names nothing is touched, and in it the words around what is new stay as
-    /// they were, however the piece was escaped.
-    #[test]
-    fn a_page_ends_the_same_however_a_piece_is_escaped(
-        before in words(),
-        inside in "[a-z*_<&\\[\\]~`]{1,12}",
-        after in words(),
-        escapes in any::<bool>(),
-    ) {
-        let mark = [colored()];
-        let with = |word: &str| page(vec![
-            (0, BlockContent::Paragraph { text: vec![marked("above ", &mark), text(&format!("{before}."))] }),
-            (0, paragraph(&format!("unique{inside} {word}"))),
-            (0, BlockContent::Paragraph { text: vec![text(&format!(".{after}")), marked("below", &mark)] }),
-        ]);
-        let have = with("old");
-        let piece = |word: &str| with_escapes(&format!("unique{inside} {word}"), escapes);
-        let rewritten = exchange(&have, &[(&piece("old"), &piece("new"))]);
-        prop_assert_eq!(rewritten.unwrap().blocks, with("new"));
-    }
 }

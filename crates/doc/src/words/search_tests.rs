@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn words_are_counted_also_where_they_overlap() {
-    let count = |text: &str, words: &str| match Places::of(words, text) {
+    let count = |text: &str, words: &str| match Places::of(words, text, |_| true) {
         Places::Nowhere => 0,
         Places::One(_) => 1,
         Places::Several { found, first } => {
@@ -46,7 +46,28 @@ fn an_error_says_what_to_do() {
     let error = text.several(found, Likeness::Lenient, &first).to_string();
     assert_eq!(
         error,
-        "is not in the page as it is written, and with other escapes, quotes or spaces occurs 2 times in the \
-         page, and has to name one place: write more of what is around it. It is there in:\n“one” two\n“one” three"
+        "is not in the page as it is written, but 2 times with other escapes, quotes or spaces: copy it from the \
+         page to the letter, with more of what is around it where it has to name one place. It is there in:\n\
+         “one” two\n“one” three"
     );
+}
+
+#[test]
+fn only_places_that_count_are_places() {
+    let text = Searched::new("a b a");
+    let from = |start: usize| text.exact_places("a", move |place| place.start >= start);
+    assert_eq!(from(1), Places::One(4..5));
+    assert_eq!(from(5), Places::Nowhere);
+    assert!(matches!(from(0), Places::Several { found: 2, .. }));
+}
+
+#[test]
+fn what_is_only_like_the_words_is_counted_beside_them() {
+    let text = Searched::new("it's “it's” it’s \\it&#39;s its");
+    let Places::Several { first, .. } = text.places("it's", Likeness::Exact) else {
+        panic!("it is there twice");
+    };
+    assert_eq!(text.count_beside("it's", &first), 2);
+    assert_eq!(text.count_beside("it's", &[]), 4);
+    assert_eq!(text.count_beside("\u{ad}", &[]), 0);
 }

@@ -22,8 +22,11 @@
 //!
 //! **A place that is found so is taken only if it is the only one.** Words that are in several places, or in
 //! none, are a [`NotOne`], which quotes what is on the page.
+//!
+//! That is enough for whoever only points at words, such as for a comment. Where something is changed, it is not:
+//! [`rewrite()`](crate::markdown::rewrite()) takes such a place only if what was named means the same there to
+//! whoever reads Markdown, and quotes the page otherwise.
 
-mod blend;
 mod excerpt;
 mod fold;
 mod quoted;
@@ -32,10 +35,10 @@ mod section;
 mod shown;
 mod title;
 
-pub(crate) use blend::blend;
+pub(crate) use fold::character;
 pub(crate) use search::{Places, Searched};
 
-pub use excerpt::Excerpt;
+pub use excerpt::{Excerpt, Written};
 pub use quoted::{QuoteError, quoted};
 pub use search::{Likeness, NotOne};
 pub use section::{HeadingError, HeadingLine, Headings, Section, section};

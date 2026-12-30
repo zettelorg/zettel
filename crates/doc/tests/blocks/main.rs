@@ -28,6 +28,8 @@ mod markdown_loss;
 #[cfg(test)]
 mod markdown_pieces;
 #[cfg(test)]
+mod markdown_pieces_properties;
+#[cfg(test)]
 mod markdown_properties;
 #[cfg(test)]
 mod markdown_rewrite;

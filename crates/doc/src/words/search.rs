@@ -2,6 +2,7 @@
 
 use std::cell::OnceCell;
 use std::fmt::Write as _;
+use std::iter;
 use std::ops::Range;
 
 use super::excerpt::{Excerpt, SHOWN, closest};
@@ -32,8 +33,8 @@ pub enum NotOne {
         closest: Vec<Excerpt>,
     },
     #[error(
-        "{} {found} times in the page, and has to name one place: write more of what is around it{}",
-        verb(*how),
+        "{}{}",
+        several_times(*found, *how),
         listed(". It is there in", places)
     )]
     Several {
@@ -44,12 +45,16 @@ pub enum NotOne {
     },
 }
 
-fn verb(how: Likeness) -> &'static str {
+/// What to do about it, too. More words help only if they are written as the page has them.
+fn several_times(found: usize, how: Likeness) -> String {
     match how {
-        Likeness::Exact => "occurs",
-        Likeness::Lenient => {
-            "is not in the page as it is written, and with other escapes, quotes or spaces occurs"
-        }
+        Likeness::Exact => format!(
+            "occurs {found} times in the page, and has to name one place: write more of what is around it"
+        ),
+        Likeness::Lenient => format!(
+            "is not in the page as it is written, but {found} times with other escapes, quotes or spaces: copy it \
+             from the page to the letter, with more of what is around it where it has to name one place"
+        ),
     }
 }
 
@@ -80,17 +85,20 @@ pub(crate) enum Places {
 }
 
 impl Places {
-    /// Words without any text are nowhere.
-    fn of(words: &str, text: &str) -> Self {
+    /// Words without any text are nowhere. Only a place that `counts` is one.
+    fn of(words: &str, text: &str, counts: impl Fn(&Range<usize>) -> bool) -> Self {
         if words.is_empty() {
             return Self::Nowhere;
         }
         let place = |at: usize| at..at + words.len();
-        let mut places = text.match_indices(words).map(|(at, _)| place(at));
+        let mut places = text
+            .match_indices(words)
+            .map(|(at, _)| place(at))
+            .filter(|place| counts(place));
         let Some(only) = places.next() else {
             return Self::Nowhere;
         };
-        // Two can also overlap, such as `aba` in `ababa`.
+        // Two can also overlap, such as `aba` in `ababa`. That is a doubt even if the other one does not count.
         let overlapping = || {
             let rest = text.get(only.start..)?;
             let (second, _) = rest.char_indices().nth(1)?;
@@ -130,11 +138,11 @@ impl<'a> Searched<'a> {
 
     pub(crate) fn places(&self, words: &str, how: Likeness) -> Places {
         if how == Likeness::Exact {
-            return Places::of(words, self.text);
+            return self.exact_places(words, |_| true);
         }
         let text = self.folded.get_or_init(|| Folded::of(self.text));
         let source = |place: &Range<usize>| text.source_of(place);
-        match Places::of(&folded(words), text.shown()) {
+        match Places::of(&folded(words), text.shown(), |_| true) {
             Places::Nowhere => Places::Nowhere,
             Places::One(place) => Places::One(source(&place)),
             Places::Several { found, first } => Places::Several {
@@ -142,6 +150,31 @@ impl<'a> Searched<'a> {
                 first: first.iter().map(source).collect(),
             },
         }
+    }
+
+    /// Where the words are as they are written, of the places that `counts` is for.
+    pub(crate) fn exact_places(
+        &self,
+        words: &str,
+        counts: impl Fn(&Range<usize>) -> bool,
+    ) -> Places {
+        Places::of(words, self.text, counts)
+    }
+
+    /// How often words that are at `places`, in their order, are in the rest of the text leniently.
+    pub(crate) fn count_beside(&self, words: &str, places: &[Range<usize>]) -> usize {
+        let words = folded(words);
+        if words.is_empty() {
+            return 0;
+        }
+        let starts = places.iter().map(|place| place.start);
+        let ends = places.iter().map(|place| place.end);
+        let gaps = iter::once(0)
+            .chain(ends)
+            .zip(starts.chain([self.text.len()]));
+        gaps.filter_map(|(start, end)| self.text.get(start..end))
+            .map(|gap| folded(gap).matches(&words).count())
+            .sum()
     }
 
     /// The one place of the words, which can be read in several ways: as each of them is written before any is

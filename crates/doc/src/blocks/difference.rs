@@ -112,7 +112,7 @@ fn words(text: &[Unit]) -> Vec<Range<usize>> {
 }
 
 /// Not in scripts that are written without spaces, where a whole sentence would be one word.
-pub(crate) fn is_letter(c: char) -> bool {
+pub(super) fn is_letter(c: char) -> bool {
     const FIRST_WITHOUT_SPACES: char = '\u{2e80}';
     c.is_alphanumeric() && c < FIRST_WITHOUT_SPACES
 }

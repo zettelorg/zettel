@@ -2,14 +2,14 @@
 
 use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow};
 
-use super::exchange::{Exchange, exchange};
+use super::exchange::{Exchange, Exchanged, exchange};
 use super::merge::{Kept, merge};
 use super::pairs::{Origin, origins};
 use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
 use super::render::{RenderError, can_have_children, render};
 use super::{Losses, Names};
 use crate::blocks::{ListNumbers, canonical};
-use crate::words::NotOne;
+use crate::words::{NotOne, Written};
 
 /// What to do with the Markdown of a page.
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +29,8 @@ pub struct Rewritten {
     /// What the new Markdown says and a page has no place for, and what the blocks that were changed
     /// or removed had that Markdown cannot say.
     pub lost: Losses,
+    /// What became of each piece, in the order in which they were given. A whole text has none.
+    pub exchanged: Vec<Exchanged>,
 }
 
 /// Why a page was not changed. Pieces count from 1.
@@ -36,6 +38,13 @@ pub struct Rewritten {
 pub enum RewriteError {
     #[error("piece {piece} {why}")]
     NotOne { piece: usize, why: NotOne },
+    /// The page has one place that is like the piece. But read as Markdown, the piece means something else there,
+    /// or it begins or ends in the middle of a character that is written with several.
+    #[error(
+        "piece {piece} is not in the page as it is written. There is something like it, which does not mean the \
+         same, so nothing was changed. {written}"
+    )]
+    Unlike { piece: usize, written: Written },
     #[error("the pieces are in {found} places of the page, {max} can be changed at once")]
     TooManyPlaces { found: usize, max: usize },
     #[error("{found} pieces are too many, {max} are allowed")]
@@ -71,8 +80,10 @@ pub enum RewriteError {
 ///
 /// Written back without a change, the Markdown of a page changes nothing in it.
 ///
-/// A piece that the page does not have as it is written is looked for [leniently](crate::words), and taken if
-/// there is one such place alone. What it says and the new text says too stays written there as it was.
+/// A piece that the page does not have as it is written is looked for [leniently](crate::words). It is taken if there
+/// is one such place alone and the piece means the same there: with it in that place, the Markdown of the page would
+/// be read as the same blocks. So an escape can be missing where it changes nothing. What is put there is the new text,
+/// to the letter, and nothing else of the page is written in another way.
 ///
 /// A fence around the whole of a new text with the language `markdown` or `md` is taken off, if no block
 /// of the page has that label.
@@ -88,6 +99,7 @@ pub fn rewrite(
     let page = render(current, names)?.markdown;
     let plain = parse_within(&page, names, usize::MAX)?.blocks;
     let read = |markdown: &str| read_new(markdown, names, &plain);
+    let mut exchanged = Vec::new();
     let Parsed { blocks: new, lost } = match wanted {
         Rewrite::Whole(markdown) => {
             check_length(markdown)?;
@@ -97,11 +109,20 @@ pub fn rewrite(
                 None => parsed,
             }
         }
-        Rewrite::Pieces(pieces) => read(&exchange(&page, pieces)?)?,
+        Rewrite::Pieces(pieces) => {
+            let is_same_page = |markdown: &str| read(markdown).is_ok_and(|it| it.blocks == plain);
+            let (markdown, done) = exchange(&page, pieces, is_same_page)?;
+            exchanged = done;
+            read(&markdown)?
+        }
     };
     if new == plain {
         let blocks = current.to_vec();
-        return Ok(Rewritten { blocks, lost });
+        return Ok(Rewritten {
+            blocks,
+            lost,
+            exchanged,
+        });
     }
 
     let old = canonical(current);
@@ -150,7 +171,11 @@ pub fn rewrite(
     for (block, _) in gone {
         lost.extend(losses(&block.content, names)?);
     }
-    Ok(Rewritten { blocks, lost })
+    Ok(Rewritten {
+        blocks,
+        lost,
+        exchanged,
+    })
 }
 
 /// What Markdown cannot say about a block.

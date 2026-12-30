@@ -75,6 +75,42 @@ impl fmt::Display for Excerpt {
     }
 }
 
+/// A stretch of a page just as it is written there, for somebody to send it back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Written {
+    Whole(String),
+    /// The beginning of one that is too long to be quoted.
+    Beginning(Excerpt),
+}
+
+impl Written {
+    /// The most characters that are quoted.
+    pub const MAX_CHARS: usize = 4_000;
+
+    pub(crate) fn of(stretch: &str) -> Self {
+        match first_chars(stretch, Self::MAX_CHARS).len() == stretch.len() {
+            true => Self::Whole(stretch.to_owned()),
+            false => Self::Beginning(Excerpt::of_line(stretch)),
+        }
+    }
+}
+
+/// Between two marks, as white space at its ends counts too.
+impl fmt::Display for Written {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Whole(text) => write!(
+                f,
+                "Send all that is between these two marks instead, to the letter:\n<<<\n{text}\n>>>"
+            ),
+            Self::Beginning(excerpt) => write!(
+                f,
+                "Copy it from the page to the letter, or name a shorter piece. It begins with:\n{excerpt}"
+            ),
+        }
+    }
+}
+
 fn first_chars(text: &str, count: usize) -> &str {
     let end = text.char_indices().nth(count).map_or(text.len(), |it| it.0);
     text.get(..end).unwrap_or_default()

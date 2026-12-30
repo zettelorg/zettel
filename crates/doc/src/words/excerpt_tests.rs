@@ -49,3 +49,15 @@ fn in_a_long_line_the_part_that_is_like_the_words_is_shown() {
     assert!(found[0].contains("the train leaves at nine"), "{found:?}");
     assert!(found[0].chars().count() <= Excerpt::MAX_CHARS + 2 * AROUND + 2);
 }
+
+#[test]
+fn a_stretch_is_quoted_whole_unless_it_is_very_long() {
+    let short = "é".repeat(Written::MAX_CHARS);
+    assert_eq!(Written::of(&short), Written::Whole(short.clone()));
+    let Written::Beginning(excerpt) = Written::of(&format!("{short}x")) else {
+        panic!("it is too long");
+    };
+    assert_eq!(excerpt.as_str().chars().count(), Excerpt::MAX_CHARS + 1);
+    let shown = Written::of(" a\n").to_string();
+    assert!(shown.ends_with("\n<<<\n a\n\n>>>"), "{shown}");
+}

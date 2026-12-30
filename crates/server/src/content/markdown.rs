@@ -277,7 +277,7 @@ impl Change for Rewriting<'_> {
             // Pieces are looked for in the text with the names of today.
             Text::Whole(_) | Text::Pieces(_) => {}
         }
-        let Rewritten { blocks, lost } = self.rewritten(current, &mut book, claim).await?;
+        let Rewritten { blocks, lost, .. } = self.rewritten(current, &mut book, claim).await?;
         let names = book.names().fingerprint(&blocks);
         let note = Note {
             names: knows_names.then_some(names),
@@ -332,6 +332,7 @@ fn unreadable(error: &ParseError) -> AppError {
 fn not_rewritten(error: RewriteError) -> AppError {
     match error {
         RewriteError::NotOne { .. }
+        | RewriteError::Unlike { .. }
         | RewriteError::TooManyPlaces { .. }
         | RewriteError::TooManyPieces { .. }
         | RewriteError::Overlap { .. } => AppError::BadRequest {

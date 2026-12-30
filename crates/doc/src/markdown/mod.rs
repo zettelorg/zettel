@@ -58,6 +58,7 @@ mod parse;
 mod render;
 mod rewrite;
 mod shown;
+mod signs;
 mod spans;
 mod table;
 mod toggle;
@@ -67,7 +68,7 @@ use std::collections::BTreeSet;
 
 use zettel_api::MarkdownLoss;
 
-pub use exchange::{Exchange, Occurs};
+pub use exchange::{Exchange, Exchanged, Occurs};
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
 pub use render::{RenderError, Rendered, render, render_at};

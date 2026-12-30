@@ -1,24 +1,19 @@
 //! Pieces of the Markdown of a page, and other text in their place.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
 use zettel_api::{TextExchange, WIRE_LIMITS};
 
 use super::parse::ParseError;
 use super::rewrite::RewriteError;
-use crate::blocks::clean;
-use crate::words::{Likeness, NotOne, Places, Searched, blend};
+use super::signs::Signs;
+use crate::words::{Likeness, NotOne, Places, Searched, Written};
 
 /// The most pieces that are exchanged at once. Each is looked for in the whole page.
 const MAX_PIECES: usize = 50;
 
 /// The most places that are changed at once, for a piece of one letter that is meant wherever it is.
 const MAX_PLACES: usize = 100_000;
-
-/// The most bytes of a piece, its old text and its new one, that is looked for leniently. To put the two together
-/// word by word takes many times as much.
-const MAX_LENIENT: usize = 256 << 10;
 
 /// Which places a piece is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,30 +43,99 @@ impl From<TextExchange> for Exchange {
     }
 }
 
+/// What became of a piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exchanged {
+    /// The one place that it named is another now.
+    Once,
+    Everywhere {
+        /// How many places are another now.
+        places: usize,
+        /// How many others are only like the piece, written with other escapes, quotes or spaces. They are as they
+        /// were.
+        alike: usize,
+    },
+}
+
 /// A stretch of the page, and what is written there instead.
 struct Change<'a> {
     place: Range<usize>,
-    new: Cow<'a, str>,
+    new: &'a str,
     /// Which piece wants it, from 1 on.
     piece: usize,
+    occurs: Occurs,
 }
 
-/// The page with other pieces in it. Nothing of it is another one outside of the places that were found.
-pub(super) fn exchange(page: &str, pieces: &[Exchange]) -> Result<String, RewriteError> {
+/// Where a piece is.
+enum Found {
+    /// Just as it is written.
+    Exactly(Vec<Range<usize>>),
+    /// Only here, and written in another way.
+    Alike(Range<usize>),
+}
+
+/// The page with other pieces in it, and what became of each. Every place has the new text to the letter, and nothing
+/// of the page is another one outside of the places that were found.
+///
+/// `is_same_page` says whether Markdown is read as the same blocks as that of the page.
+pub(super) fn exchange(
+    page: &str,
+    pieces: &[Exchange],
+    is_same_page: impl Fn(&str) -> bool,
+) -> Result<(String, Vec<Exchanged>), RewriteError> {
     if pieces.len() > MAX_PIECES {
         return Err(RewriteError::TooManyPieces {
             found: pieces.len(),
             max: MAX_PIECES,
         });
     }
-    let page = Searched::new(page);
+    let page = Page::of(page);
     let mut changes = Vec::with_capacity(pieces.len());
+    // Where the page is not written like a piece: that piece in its place.
+    let mut claims = Vec::new();
+    let mut exchanged = Vec::with_capacity(pieces.len());
     for (piece, exchange) in (1..).zip(pieces) {
-        add_changes(&mut changes, &page, piece, exchange)?;
+        let Exchange { old, new, occurs } = exchange;
+        let occurs = *occurs;
+        let change = |place, new| Change {
+            place,
+            new,
+            piece,
+            occurs,
+        };
+        let (places, alike) = match page.find(piece, exchange, changes.len())? {
+            Found::Exactly(places) => {
+                // To count them takes a look at the whole page.
+                let alike = match occurs {
+                    Occurs::Once => 0,
+                    Occurs::Everywhere => page.text.count_beside(old, &places),
+                };
+                (places, alike)
+            }
+            Found::Alike(place) => {
+                claims.push(change(place.clone(), old));
+                (vec![place], 0)
+            }
+        };
+        exchanged.push(match occurs {
+            Occurs::Once => Exchanged::Once,
+            Occurs::Everywhere => Exchanged::Everywhere {
+                places: places.len(),
+                alike,
+            },
+        });
+        changes.extend(places.into_iter().map(|place| change(place, new)));
     }
     check_length(&changes)?;
     changes.sort_by_key(|change| change.place.start);
-    put_in(page.text(), &changes)
+    check_overlaps(&changes)?;
+
+    claims.sort_by_key(|claim| claim.place.start);
+    let put_in = |changes: &[Change<'_>]| put_in(page.text.text(), changes);
+    match first_wrong(&claims, |claims| is_same_page(&put_in(claims))) {
+        Some(claim) => Err(page.unlike(&claim.place, claim.piece, claim.occurs)),
+        None => Ok((put_in(&changes), exchanged)),
+    }
 }
 
 /// Each piece can be in many places, so what a request brings says little about what comes of it.
@@ -84,120 +148,144 @@ fn check_length(changes: &[Change<'_>]) -> Result<(), ParseError> {
     }
 }
 
-fn put_in(page: &str, changes: &[Change<'_>]) -> Result<String, RewriteError> {
+/// `changes` are in the order of the page, here and below.
+fn check_overlaps(changes: &[Change<'_>]) -> Result<(), RewriteError> {
+    let mut pairs = changes.array_windows::<2>();
+    match pairs.find(|[one, next]| next.place.start < one.place.end) {
+        Some([one, next]) => Err(RewriteError::Overlap {
+            piece: one.piece,
+            other: next.piece,
+        }),
+        None => Ok(()),
+    }
+}
+
+fn put_in(page: &str, changes: &[Change<'_>]) -> String {
     let mut exchanged = String::with_capacity(page.len());
     let mut end = 0;
-    let mut before = 0;
-    for Change { place, new, piece } in changes {
-        if place.start < end {
-            return Err(RewriteError::Overlap {
-                piece: before,
-                other: *piece,
-            });
-        }
+    for Change { place, new, .. } in changes {
         exchanged.push_str(page.get(end..place.start).unwrap_or_default());
         exchanged.push_str(new);
         end = place.end;
-        before = *piece;
     }
     exchanged.push_str(page.get(end..).unwrap_or_default());
-    Ok(exchanged)
+    exchanged
 }
 
-fn add_changes<'a>(
-    changes: &mut Vec<Change<'a>>,
-    page: &Searched<'_>,
-    piece: usize,
-    exchange: &'a Exchange,
-) -> Result<(), RewriteError> {
-    let Exchange { old, new, occurs } = exchange;
-    let not_one = |why| RewriteError::NotOne { piece, why };
-    let as_written = |place| Change {
-        place,
-        new: Cow::Borrowed(new.as_str()),
-        piece,
-    };
-    match (page.places(old, Likeness::Exact), occurs) {
-        (Places::One(place), _) => changes.push(as_written(place)),
-        (Places::Several { .. }, Occurs::Everywhere) => {
-            let places = page.text().match_indices(old.as_str());
-            let places = places.map(|(start, _)| start..start + old.len());
-            let room = MAX_PLACES.saturating_sub(changes.len());
-            changes.extend(places.clone().take(room).map(as_written));
-            let left = places.skip(room).count();
-            if left > 0 {
-                return Err(RewriteError::TooManyPlaces {
-                    found: changes.len() + left,
-                    max: MAX_PLACES,
-                });
+/// The first claim with which those before it do not mean the page any more. `None` if all of them together do.
+///
+/// To read a page takes long, so it is read once if all is well, and only a few times to find out which one is wrong.
+fn first_wrong<'c, 'a>(
+    claims: &'c [Change<'a>],
+    mean_the_page: impl Fn(&[Change<'a>]) -> bool,
+) -> Option<&'c Change<'a>> {
+    if claims.is_empty() || mean_the_page(claims) {
+        return None;
+    }
+    // With so many of them it is the page, and with so many it is not.
+    let (mut right, mut wrong) = (0, claims.len());
+    while wrong - right > 1 {
+        let middle = right.midpoint(wrong);
+        match claims.get(..middle).is_none_or(&mean_the_page) {
+            true => right = middle,
+            false => wrong = middle,
+        }
+    }
+    claims.get(right)
+}
+
+/// The Markdown of a page, in which pieces are looked for.
+struct Page<'a> {
+    text: Searched<'a>,
+    signs: Signs,
+}
+
+impl<'a> Page<'a> {
+    fn of(markdown: &'a str) -> Self {
+        Self {
+            text: Searched::new(markdown),
+            signs: Signs::of(markdown),
+        }
+    }
+
+    /// Where the words are as they are written. The `lt` of a `&lt;` is no word of the page, and neither is the `*` of
+    /// a `\*`: whoever puts something else there leaves the backslash.
+    fn exactly(&self, words: &str) -> Places {
+        let is_whole = |place: &Range<usize>| self.signs.are_whole_in(place);
+        self.text.exact_places(words, is_whole)
+    }
+
+    /// `taken` is how many places others have.
+    fn find(&self, piece: usize, exchange: &Exchange, taken: usize) -> Result<Found, RewriteError> {
+        let Exchange { old, occurs, .. } = exchange;
+        match (self.exactly(old), occurs) {
+            (Places::One(place), _) => Ok(Found::Exactly(vec![place])),
+            (Places::Several { .. }, Occurs::Everywhere) => {
+                self.everywhere(old, taken).map(Found::Exactly)
+            }
+            (Places::Several { found, first }, Occurs::Once) => {
+                let why = self.text.several(found, Likeness::Exact, &first);
+                Err(RewriteError::NotOne { piece, why })
+            }
+            (Places::Nowhere, _) => self.alike(piece, old, *occurs).map(Found::Alike),
+        }
+    }
+
+    fn everywhere(&self, old: &str, taken: usize) -> Result<Vec<Range<usize>>, RewriteError> {
+        let places = self.text.text().match_indices(old);
+        let mut places = places
+            .map(|(start, _)| start..start + old.len())
+            .filter(|place| self.signs.are_whole_in(place));
+        let room = MAX_PLACES.saturating_sub(taken);
+        let found: Vec<_> = places.by_ref().take(room).collect();
+        match places.count() {
+            0 => Ok(found),
+            left => Err(RewriteError::TooManyPlaces {
+                found: taken + found.len() + left,
+                max: MAX_PLACES,
+            }),
+        }
+    }
+
+    /// The only place that is like a piece which the page does not have as it is written. Whether the piece means the
+    /// same there is still to be asked.
+    fn alike(&self, piece: usize, old: &str, occurs: Occurs) -> Result<Range<usize>, RewriteError> {
+        let not_one = |why: NotOne| RewriteError::NotOne { piece, why };
+        // White space at its ends can be more than the page has there.
+        for words in [old, old.trim()] {
+            match self.text.places(words, Likeness::Lenient) {
+                Places::One(place) => return Ok(place),
+                Places::Several { found, first } => {
+                    let why = self.text.several(found, Likeness::Lenient, &first);
+                    return Err(not_one(why));
+                }
+                Places::Nowhere => {}
             }
         }
-        (Places::Several { found, first }, Occurs::Once) => {
-            return Err(not_one(page.several(found, Likeness::Exact, &first)));
-        }
-        (Places::Nowhere, _) => {
-            let (place, new) = leniently(page, old, new).map_err(not_one)?;
-            let new = Cow::Owned(new);
-            changes.push(Change { place, new, piece });
+        // It can be there and yet begin or end inside of a character.
+        match self.text.text().find(old).filter(|_| !old.is_empty()) {
+            Some(start) => {
+                let place = self.signs.completed(&(start..start + old.len()));
+                Err(self.unlike(&place, piece, occurs))
+            }
+            None => Err(not_one(self.text.nowhere(old))),
         }
     }
-    Ok(())
-}
 
-/// The only place that is like a piece which the page does not have as it is written, and what is written there.
-fn leniently(page: &Searched<'_>, old: &str, new: &str) -> Result<(Range<usize>, String), NotOne> {
-    if old.len() + new.len() > MAX_LENIENT {
-        return Err(page.nowhere(old));
-    }
-    let (had, has) = (Ends::of(old), Ends::of(new));
-    let place = match page.places(had.words, Likeness::Lenient) {
-        Places::One(place) => place,
-        Places::Nowhere => return Err(page.nowhere(old)),
-        Places::Several { found, first } => {
-            return Err(page.several(found, Likeness::Lenient, &first));
-        }
-    };
-    let text = page.text();
-    let part = |range: Range<usize>| text.get(range).unwrap_or_default();
-    let mut around = place.clone();
-    let mut written = blend(part(place.clone()), had.words, has.words);
-    // White space at an end says what goes along with the words, such as the empty line above them. What stays
-    // is left alone, and what is to go or to be another has to be there just as it was named.
-    if had.before != has.before {
-        let before = clean(had.before);
-        if !part(0..place.start).ends_with(&*before) {
-            return Err(page.nowhere(old));
-        }
-        around.start -= before.len();
-        written.insert_str(0, has.before);
-    }
-    if had.after != has.after {
-        let after = clean(had.after);
-        if !part(place.end..text.len()).starts_with(&*after) {
-            return Err(page.nowhere(old));
-        }
-        around.end += after.len();
-        written.push_str(has.after);
-    }
-    Ok((around, written))
-}
-
-/// A text, and the white space at its two ends.
-struct Ends<'a> {
-    before: &'a str,
-    words: &'a str,
-    after: &'a str,
-}
-
-impl<'a> Ends<'a> {
-    fn of(text: &'a str) -> Self {
-        let words = text.trim_start();
-        let (before, _) = text.split_at(text.len() - words.len());
-        let (words, after) = words.split_at(words.trim_end().len());
-        Self {
-            before,
-            words,
-            after,
+    /// Says how the page writes the place that a piece seems to name. Whoever sends that names this place, or is told
+    /// that there are several.
+    fn unlike(&self, place: &Range<usize>, piece: usize, occurs: Occurs) -> RewriteError {
+        let written = self.text.text().get(place.clone()).unwrap_or_default();
+        match (self.exactly(written), occurs) {
+            (Places::Several { found, first }, Occurs::Once) => RewriteError::NotOne {
+                piece,
+                why: self.text.several(found, Likeness::Exact, &first),
+            },
+            (Places::Several { .. }, Occurs::Everywhere)
+            | (Places::One(_) | Places::Nowhere, _) => RewriteError::Unlike {
+                piece,
+                written: Written::of(written),
+            },
         }
     }
 }

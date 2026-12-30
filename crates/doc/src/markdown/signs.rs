@@ -1,0 +1,124 @@
+//! Which characters of the Markdown of a page are written with several.
+
+use std::ops::Range;
+
+use pulldown_cmark::{Event, Tag, TagEnd};
+
+use super::parse::parser;
+use crate::words::character;
+
+/// The stretches of a page that each stand for one character, such as `\*` and `&lt;`, in their order. Whoever changes
+/// a part of one changes what the rest of it says.
+///
+/// In code a backslash and a `&` are what they are, so there are none, but for the `\|` in a table. In the line of a
+/// toggle, code is not told from other text: a doubt there costs whoever names it one more call.
+#[derive(Debug, Default)]
+pub(super) struct Signs(Vec<Range<usize>>);
+
+impl Signs {
+    pub(super) fn of(markdown: &str) -> Self {
+        let mut signs = Self::default();
+        let mut is_in_table = false;
+        let mut end = 0;
+        for (event, source) in parser(markdown).into_offset_iter() {
+            if matches!(event, Event::Start(Tag::Table(_))) {
+                is_in_table = true;
+            } else if matches!(event, Event::End(TagEnd::Table)) {
+                is_in_table = false;
+            } else if matches!(event, Event::Start(Tag::CodeBlock(_)) | Event::Code(_)) {
+                signs.add_text(markdown, end..source.start);
+                if is_in_table {
+                    signs.add_bars(markdown, &source);
+                }
+                end = source.end;
+            }
+        }
+        signs.add_text(markdown, end..markdown.len());
+        signs
+    }
+
+    fn add_text(&mut self, markdown: &str, text: Range<usize>) {
+        let mut at = text.start;
+        while let Some(rest) = markdown.get(at..text.end)
+            && let Some((_, len)) = character(rest)
+        {
+            if rest.chars().next().is_some_and(|c| c.len_utf8() < len) {
+                self.0.push(at..at + len);
+            }
+            at += len;
+        }
+    }
+
+    fn add_bars(&mut self, markdown: &str, code: &Range<usize>) {
+        let bars = markdown.get(code.clone()).unwrap_or_default();
+        let bars = bars.match_indices("\\|");
+        self.0
+            .extend(bars.map(|(at, bar)| code.start + at..code.start + at + bar.len()));
+    }
+
+    /// The one that goes on both before and after this place.
+    fn around(&self, at: usize) -> Option<&Range<usize>> {
+        let next = self.0.partition_point(|sign| sign.end <= at);
+        self.0.get(next).filter(|sign| sign.start < at)
+    }
+
+    /// Whether a stretch has all of each that it has a part of.
+    pub(super) fn are_whole_in(&self, stretch: &Range<usize>) -> bool {
+        self.around(stretch.start).is_none() && self.around(stretch.end).is_none()
+    }
+
+    /// The stretch with all of each that it has a part of.
+    pub(super) fn completed(&self, stretch: &Range<usize>) -> Range<usize> {
+        let start = self
+            .around(stretch.start)
+            .map_or(stretch.start, |it| it.start);
+        let end = self.around(stretch.end).map_or(stretch.end, |it| it.end);
+        start..end
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signs(markdown: &str) -> Vec<&str> {
+        let signs = Signs::of(markdown).0.into_iter();
+        signs.map(|sign| &markdown[sign]).collect()
+    }
+
+    #[test]
+    fn a_character_that_is_written_with_several_is_one() {
+        assert_eq!(
+            signs("5 \\* 3 &lt; &#32;\\\\\\*\\\nb & c"),
+            ["\\*", "&lt;", "&#32;", "\\\\", "\\*", "\\\n"]
+        );
+        // The line of a toggle is written as HTML once more.
+        assert_eq!(
+            signs("<details><summary>a &amp;lt; b</summary>\n\n</details>\n"),
+            ["&amp;lt;"]
+        );
+    }
+
+    #[test]
+    fn in_code_there_is_none_but_for_the_bar_in_a_table() {
+        assert_eq!(
+            signs("\\* `\\* &lt;` \\_\n\n> ```\n> \\*\n> &lt;\n> ```\n\n\\~\n"),
+            ["\\*", "\\_", "\\~"]
+        );
+        assert_eq!(
+            signs("| `a\\|b\\*` \\* |\n| --- |\n\n`a\\|b`\n"),
+            ["\\|", "\\*"]
+        );
+    }
+
+    #[test]
+    fn a_stretch_with_a_part_of_one_is_not_whole() {
+        let signs = Signs::of("a \\* &lt; b");
+        assert!(signs.are_whole_in(&(2..4)));
+        assert!(signs.are_whole_in(&(0..11)));
+        assert!(!signs.are_whole_in(&(3..5)));
+        assert!(!signs.are_whole_in(&(0..3)));
+        assert_eq!(signs.completed(&(3..7)), 2..9);
+        assert_eq!(signs.completed(&(0..2)), 0..2);
+    }
+}
