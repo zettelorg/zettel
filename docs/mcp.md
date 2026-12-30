@@ -123,6 +123,10 @@ assistant can add to the page and change pieces of its text. To replace all of a
 `expected` out, and the text before is kept as a version. The API and `ztl` give the whole page unless they are asked for a
 part. `state` says whether the page is in the trash. Whatever else answers with a page gives its path and its address too.
 
+**Where a page is, is said as `move_pages` takes it**, in every answer: `parent_page_id` for a page that is in another one, and
+`space_id` for one at the top of a space. `in_space_id` is the space that it is in, however deep, and `detached` says that it is
+in a page which the token cannot open. A change answers with what there is now, so nothing has to be read again after it.
+
 **A new page can have its text and its tags from the start**: `create_page` takes them as `markdown` and `tags`, and stores
 the page with both or not at all. A first heading that says the same as the title is left out, since the page shows its
 title already.

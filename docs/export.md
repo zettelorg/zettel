@@ -193,7 +193,7 @@ version.
 | `path`                     | Where its Markdown or HTML is in the archive.                                                                                   |
 | `space_id`                 | Its space, or `null` if the reader cannot open that.                                                                            |
 | `parent_id`                | The page above it. `null` at the top of a space, and when the reader may not see the page above.                                |
-| `placement`, `position`    | Where it is among its siblings, as the tree of the API says it.                                                                 |
+| `placement`, `position`    | `{"at":"root"}`, `child` with `parent_id`, or `detached`, and its place among its siblings.                                     |
 | `title`, `other_names`     | As they are, not as the names of files.                                                                                         |
 | `icon`                     | Its icon, or `null`.                                                                                                            |
 | `tags`                     | The ids of its tags. The manifest has their names and colours.                                                                  |
