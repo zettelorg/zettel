@@ -3,7 +3,7 @@
 use zettel_api::{AccessLevel, TokenScope};
 
 use crate::Refusal;
-use crate::refusals::scope_is_enough;
+use crate::refusals::{scope_is_enough, scope_is_enough_there};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,9 +33,32 @@ impl Authority {
     ///
     /// What whoever has it is told, with the scope that would do.
     pub fn reaches(self, needs: TokenScope) -> Result<(), Refusal> {
+        self.compared(needs, scope_is_enough)
+    }
+
+    /// Whether it goes as far as `need` on a page or a space, for somebody who does not get that far there. If it does, their
+    /// own access is what holds them back; if not, that can be so as well.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Authority::reaches`], and a token is told that another one may not be enough.
+    pub(crate) fn reaches_there(self, need: AccessLevel) -> Result<(), Refusal> {
+        let needs = match need {
+            AccessLevel::View => TokenScope::Read,
+            AccessLevel::Comment | AccessLevel::Edit => TokenScope::Write,
+            AccessLevel::Full => TokenScope::Full,
+        };
+        self.compared(needs, scope_is_enough_there)
+    }
+
+    fn compared(
+        self,
+        needs: TokenScope,
+        of_token: fn(TokenScope, TokenScope) -> Result<(), Refusal>,
+    ) -> Result<(), Refusal> {
         match (self, needs) {
             (Self::Session, _) | (Self::Assistant, TokenScope::Read) => Ok(()),
-            (Self::Token(has), needs) => scope_is_enough(needs, has),
+            (Self::Token(has), needs) => of_token(needs, has),
             (Self::Assistant, TokenScope::Write | TokenScope::Full | TokenScope::Admin) => {
                 Err(Refusal::ASSISTANT_ONLY_READS)
             }

@@ -200,7 +200,8 @@ pub(super) fn judged(
 }
 
 /// The level that a reader has, if it is `need` or more. Whoever is held back by their token is told so: sharing the page
-/// with them would not help.
+/// with them would not help. The level that is `stored` was cut to what the token allows, so it does not say whether
+/// another token would.
 pub(super) fn at_least(
     scope: &Scope,
     need: AccessLevel,
@@ -208,7 +209,7 @@ pub(super) fn at_least(
 ) -> Result<AccessLevel, DbError> {
     let level: AccessLevel = decode(stored)?;
     if level < need {
-        scope.may_have(need)?;
+        scope.authority().reaches_there(need)?;
         return Err(Refusal::LEVEL_TOO_LOW.into());
     }
     Ok(level)

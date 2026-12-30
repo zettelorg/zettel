@@ -75,9 +75,9 @@ impl Refusal {
     pub const SIGN_IN_FIRST: Self = Self::new(ApiErrorCode::Unauthenticated, "sign in first");
 }
 
-/// For an API token whose scope is less than something takes, though its owner may do it.
+/// For an API token whose scope is less than something takes. `$then` is what to do about it.
 macro_rules! scope_too_small {
-    ($needs:literal, $has:literal) => {
+    ($needs:literal, $has:literal, $then:literal) => {
         Refusal::new(
             ApiErrorCode::Forbidden,
             concat!(
@@ -85,27 +85,49 @@ macro_rules! scope_too_small {
                 $needs,
                 "`, and this one has the scope `",
                 $has,
-                "`: make another one in the settings of the workspace, under \"API tokens\""
+                "`",
+                $then,
+                " in the settings of the workspace, under \"API tokens\""
             ),
         )
     };
 }
 
-/// Whether a token with the scope `has` may do what takes `needs`.
+/// Whether a token with the scope `$has` may do what takes `$needs`, and if not, what its owner is told.
+macro_rules! compared {
+    ($needs:expr, $has:expr, $then:literal) => {{
+        use TokenScope::{Admin, Full, Read, Write};
+        match ($needs, $has) {
+            (Read, Read | Write | Full | Admin)
+            | (Write, Write | Full | Admin)
+            | (Full, Full | Admin)
+            | (Admin, Admin) => Ok(()),
+            (Write, Read) => Err(scope_too_small!("write", "read", $then)),
+            (Full, Read) => Err(scope_too_small!("full", "read", $then)),
+            (Full, Write) => Err(scope_too_small!("full", "write", $then)),
+            (Admin, Read) => Err(scope_too_small!("admin", "read", $then)),
+            (Admin, Write) => Err(scope_too_small!("admin", "write", $then)),
+            (Admin, Full) => Err(scope_too_small!("admin", "full", $then)),
+        }
+    }};
+}
+
+/// Whether a token with the scope `has` may do what takes `needs`, and nothing else is in the way.
 pub(crate) const fn scope_is_enough(needs: TokenScope, has: TokenScope) -> Result<(), Refusal> {
-    use TokenScope::{Admin, Full, Read, Write};
-    match (needs, has) {
-        (Read, Read | Write | Full | Admin)
-        | (Write, Write | Full | Admin)
-        | (Full, Full | Admin)
-        | (Admin, Admin) => Ok(()),
-        (Write, Read) => Err(scope_too_small!("write", "read")),
-        (Full, Read) => Err(scope_too_small!("full", "read")),
-        (Full, Write) => Err(scope_too_small!("full", "write")),
-        (Admin, Read) => Err(scope_too_small!("admin", "read")),
-        (Admin, Write) => Err(scope_too_small!("admin", "write")),
-        (Admin, Full) => Err(scope_too_small!("admin", "full")),
-    }
+    compared!(needs, has, ": make another one")
+}
+
+/// The same on one page or space. What its owner may do there is not known, because it was only asked how far they get with
+/// this token. So nobody is told that another token is all they need.
+pub(crate) const fn scope_is_enough_there(
+    needs: TokenScope,
+    has: TokenScope,
+) -> Result<(), Refusal> {
+    compared!(
+        needs,
+        has,
+        ". Your own access to the page or space has to allow it as well: look at that before you make another token"
+    )
 }
 
 #[cfg(test)]
@@ -116,17 +138,20 @@ mod tests {
     fn a_scope_that_is_too_small_is_told_with_the_one_that_is_enough() {
         for needs in TokenScope::ALL {
             for has in TokenScope::ALL {
-                let refused = scope_is_enough(*needs, *has).err();
-                assert_eq!(refused.is_none(), has >= needs, "{needs:?} {has:?}");
-                let Some(Refusal { code, message, .. }) = refused else {
-                    continue;
-                };
-                assert_eq!(code, ApiErrorCode::Forbidden);
-                let words = [("takes", needs), ("this one has", has)];
-                for (before, scope) in words {
-                    let (_, after) = message.split_once(before).unwrap();
-                    let named = after.split('`').nth(1).unwrap();
-                    assert_eq!(named, scope.as_str(), "{message}");
+                let refused = [scope_is_enough, scope_is_enough_there]
+                    .map(|compare| compare(*needs, *has).err());
+                for (refused, is_there) in refused.into_iter().zip([false, true]) {
+                    assert_eq!(refused.is_none(), has >= needs, "{needs:?} {has:?}");
+                    let Some(Refusal { code, message, .. }) = refused else {
+                        continue;
+                    };
+                    assert_eq!(code, ApiErrorCode::Forbidden);
+                    assert_eq!(message.contains("Your own access"), is_there, "{message}");
+                    for (before, scope) in [("takes", needs), ("this one has", has)] {
+                        let (_, after) = message.split_once(before).unwrap();
+                        let named = after.split('`').nth(1).unwrap();
+                        assert_eq!(named, scope.as_str(), "{message}");
+                    }
                 }
             }
         }

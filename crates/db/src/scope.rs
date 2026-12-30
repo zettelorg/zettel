@@ -365,19 +365,6 @@ impl Scope {
         self.authority().reaches(TokenScope::Full)
     }
 
-    /// Whether the credential goes as far as `need` on a page, whatever its person may do there.
-    ///
-    /// # Errors
-    ///
-    /// What [`Authority::reaches`] says.
-    pub(crate) fn may_have(&self, need: AccessLevel) -> Result<(), Refusal> {
-        self.authority().reaches(match need {
-            AccessLevel::View => TokenScope::Read,
-            AccessLevel::Comment | AccessLevel::Edit => TokenScope::Write,
-            AccessLevel::Full => TokenScope::Full,
-        })
-    }
-
     /// Someone who becomes a member right now, at a browser, or in whose name an invite is accepted. Only
     /// `LockedTx::join` and `LockedTx::go_on_as` may call this.
     pub(crate) fn newcomer(
