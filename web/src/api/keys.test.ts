@@ -13,7 +13,8 @@ it("puts every key of a workspace below that workspace's own", () => {
   const { page, access, pageInvites, pageFiles, backlinks, recovery, ...withLinks } = inWorkspaces;
   const { publicLink, linkPreviews, threads, ...ofPages } = withLinks;
   const { pageText, versions, versionChanges, ...rest } = ofPages;
-  const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminAssistant, ...forAll } = rest;
+  const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminSsoRules, ...andMore } = rest;
+  const { adminAssistant, ...forAll } = andMore;
   const { session, info, devices, invitePreview, ...others } = forAll;
   const { signInMethods, accountSignIn, pendingConnection, ...inOne } = others;
   const { pageTags, taggedPages, import: anImport, importItems, ...withValues } = inOne;
@@ -45,7 +46,10 @@ it("puts every key of a workspace below that workspace's own", () => {
     expect(key.slice(0, 3)).toEqual(keys.properties(w));
   }
 
-  const admin = [adminUsers, adminWorkspaces, adminAudit, adminSso, adminAssistant];
+  const admin = [
+    ...[adminUsers, adminWorkspaces, adminAudit],
+    ...[adminSso, adminSsoRules, adminAssistant],
+  ];
   const signIn = [
     ...[session, info, devices, signInMethods],
     ...[accountSignIn, pendingConnection, invitePreview],

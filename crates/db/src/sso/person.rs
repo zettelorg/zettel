@@ -7,6 +7,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{DisplayName, EmailAddress, UserId};
 
+use super::KnownGroups;
 use super::asking::{SealedRefreshToken, let_in_again};
 use crate::identity::locks::lock_enabled;
 use crate::{Actor, DbError, InstanceAudit};
@@ -164,7 +165,8 @@ impl ProviderPerson<'_> {
         let is_in = |group: &&str| self.groups.iter().any(|name| name == group);
         let (was_admin, is_admin): (bool, bool) = sqlx::query_as(
             "UPDATE identities
-                SET admin_group = CASE WHEN $5 THEN $3 ELSE admin_group END, email = coalesce($4, email)
+                SET admin_group = CASE WHEN $5 THEN $3 ELSE admin_group END, email = coalesce($4, email),
+                    provider_groups = coalesce($6, provider_groups)
               WHERE issuer = $1 AND subject = $2
              RETURNING old.admin_group IS NOT NULL, new.admin_group IS NOT NULL",
         )
@@ -173,6 +175,7 @@ impl ProviderPerson<'_> {
         .bind(admin_group.filter(is_in))
         .bind(self.email.map(EmailAddress::as_str))
         .bind(is_known)
+        .bind(KnownGroups::new(self.groups).map(|_| self.groups))
         .fetch_one(&mut *conn)
         .await?;
         let entry = match (was_admin, is_admin) {

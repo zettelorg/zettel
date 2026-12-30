@@ -10,5 +10,6 @@ mod join;
 mod logout;
 mod rig;
 mod roles;
+mod rules;
 mod setup;
 mod start;

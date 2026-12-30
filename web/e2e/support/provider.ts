@@ -179,7 +179,8 @@ const approve: Handler = (state, { response, asked }) => {
 /** What the provider says about somebody it lets in, and what to ask it with the next time. */
 function answerAbout(state: State, session: Session, nonce: string | undefined): object {
   const { who, sid, since } = session;
-  const { name, email, groups } = known[who];
+  const { name, email } = known[who];
+  const groups = state.groups.get(who) ?? known[who].groups;
   const now = seconds();
   const claims = {
     iss: ISSUER,
@@ -288,6 +289,8 @@ export interface Provider {
   signOut(who: Who): Promise<number>;
   /** What an admin of the provider does when somebody leaves. It ends their sessions there, too. */
   deactivate(who: Who): Promise<number>;
+  /** Puts somebody into these groups, and out of all others. */
+  regroup(who: Who, groups: readonly string[]): void;
   /** They may log in again. */
   letIn(who: Who): void;
   stop(): Promise<void>;
@@ -317,6 +320,9 @@ export async function startProvider(): Promise<Provider> {
     deactivate: (who) => {
       state.gone.add(who);
       return signOutEverywhere(state, who);
+    },
+    regroup: (who, groups) => {
+      state.groups.set(who, groups);
     },
     letIn: (who) => {
       state.gone.delete(who);

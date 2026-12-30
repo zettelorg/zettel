@@ -232,6 +232,22 @@ pub(crate) async fn distrust_token(conn: &mut PgConnection, user: UserId) -> Res
     Ok(())
 }
 
+/// Asks about everybody at once, because the rules for their groups have changed. The server takes its time for that,
+/// as always. Whoever was refused is left to those who find out why.
+pub(super) async fn ask_about_everybody(
+    conn: &mut PgConnection,
+    issuer: &str,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE sso_refresh_tokens SET called_at = now(), next_at = least(next_at, now())
+          WHERE issuer = $1 AND refused_at IS NULL",
+    )
+    .bind(issuer)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// The provider has ended a session of these people, as it says in what it wrote at `issued_at`. It does so for somebody
 /// who signs out, and also for somebody whom it deactivates. So they are asked about soon: in a moment and not at once,
 /// because it may tell this server before it is done with that.

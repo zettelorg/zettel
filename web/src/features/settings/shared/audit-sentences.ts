@@ -87,6 +87,13 @@ export const sentences = {
     `The account of ${subject} was disabled, because the sign-in provider let them go.`,
   sso_account_enabled: ({ subject }) =>
     `The account of ${subject} was enabled again, because the sign-in provider lets them in again.`,
+  sso_rule_added: ({ actor, detail }) =>
+    `${actor} set the rule ${detail} for groups of the sign-in provider.`,
+  sso_rule_changed: ({ actor, detail }) =>
+    `${actor} changed a rule for groups of the sign-in provider. It is ${detail} now.`,
+  sso_rule_removed: ({ actor, detail }) =>
+    `${actor} removed the rule ${detail} for groups of the sign-in provider.`,
+  sso_rule_applied: ({ subject, detail }) => `${subject} ${detail}.`,
   ai_connection_added: ({ actor, detail }) =>
     `${actor} connected a provider of language models: ${detail}.`,
   ai_connection_changed: ({ actor, detail }) =>

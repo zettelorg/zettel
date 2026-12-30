@@ -264,6 +264,13 @@ impl World {
             &[&both],
         )
         .await?;
+        // A rule of the admin of the server, for a group of a sign-in provider that there is not.
+        db.run(
+            "INSERT INTO sso_rules (id, gives, provider_group, workspace_slug, role, follows)
+             VALUES (uuidv7(), 'workspace', 'family', 'a', 'member', TRUE)",
+            &[],
+        )
+        .await?;
         world.keep_an_address(db).await?;
         Ok(world)
     }

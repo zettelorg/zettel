@@ -19,6 +19,8 @@ export const keys = {
   adminWorkspaces: ["admin", "workspaces"],
   adminAudit: ["admin", "audit"],
   adminSso: ["admin", "sso"],
+  /** The rules of single sign-on that were set in the browser. */
+  adminSsoRules: ["admin", "sso-rules"],
   adminAssistant: ["admin", "assistant"],
   signInMethods: ["sign-in-methods"],
   /** What the server is and offers. It is the same for everybody. */

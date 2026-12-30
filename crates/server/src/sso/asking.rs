@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
-use zettel_db::sso::{Asking, Heard, LEASE, Refused, SealedRefreshToken};
+use zettel_db::sso::{Asking, GroupRules, Heard, LEASE, Refused, SealedRefreshToken};
 use zettel_db::{Db, DbError};
 use zettel_oidc::{LONGEST_REFRESH, Person, RefreshToken, Refreshed, Unrefreshed};
 
@@ -257,14 +257,26 @@ impl Asker {
         let newcomer = Newcomer::new(person, next);
         let said = newcomer.at(&config.issuer);
         let groups = newcomer.groups();
-        self.note_groups(groups.is_ok());
-        let groups = groups.ok();
         let admins = config.admin_group.as_deref();
-        let store = || self.db.still_there(asking, &said, (groups, admins));
+        let store = || {
+            let known = groups.as_ref().ok().copied();
+            self.db.still_there(asking, &said, (known, admins))
+        };
         if self.unstored.store(store).await != Some(Heard::InTime) {
             return;
         }
-        let rules = config.group_rules();
+        // Only now: a rule that somebody sets after this look has everybody asked about again, also this person.
+        let settings = config.group_rules();
+        let Some(all) = self
+            .unstored
+            .store(|| self.db.sso_rules_with(settings))
+            .await
+        else {
+            return;
+        };
+        let rules = all.rules();
+        self.note_groups(groups.is_ok(), rules);
+        let groups = groups.ok();
         if rules.is_empty() {
             return;
         }
@@ -276,10 +288,9 @@ impl Asker {
     }
 
     /// It is about one person, and others may have groups. So it is said once, and not again after somebody who has some.
-    fn note_groups(&self, are_known: bool) {
-        let config = self.provider.config();
+    fn note_groups(&self, are_known: bool, rules: GroupRules<'_>) {
         // Nobody stops being an admin either, while it does not say.
-        let matters = config.admin_group.is_some() || config.group_rules().name_a_group();
+        let matters = self.provider.config().admin_group.is_some() || rules.name_a_group();
         if are_known || !matters {
             return;
         }

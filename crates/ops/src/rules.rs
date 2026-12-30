@@ -126,9 +126,12 @@ fn description(parameter: &Parameter) -> Option<Broken> {
     is_missing.then(|| Broken::NoDescription(parameter.name.clone()))
 }
 
-/// A GET that asks for a role lists whoever has it, and gives nobody anything.
+/// A GET that asks for a role lists whoever has it, and gives nobody anything. Nor does a preview that says it only
+/// reads: it shows what giving the role would do, and the sweep holds it to changing no row.
 fn shares(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
-    if operation.method == Method::Get || operation.effect >= Effect::Share {
+    let is_preview =
+        operation.effect == Effect::Read && operation.id.as_str().starts_with("preview_");
+    if operation.method == Method::Get || is_preview || operation.effect >= Effect::Share {
         return None;
     }
     let body = match &operation.body {

@@ -107,3 +107,4 @@ export type { RowsChange } from "../generated/RowsChange";
 export type { RowsPart } from "../generated/RowsPart";
 export type { RowsRequest } from "../generated/RowsRequest";
 export type { RowsWanted } from "../generated/RowsWanted";
+export type { ProviderGroup } from "../generated/ProviderGroup";

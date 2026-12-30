@@ -72,6 +72,7 @@ describe("where a path leads", () => {
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () =>
         signedIn({ instance_role: "admin", workspaces: [aWorkspace({ role: "owner" })] }),
+      "GET /api/admin/sso/rules": () => [],
       "GET /api/admin/sso": () => ({ password: "everyone", providers: [], unlinked: [] }),
       ...emptySettings,
       ...emptySharing,

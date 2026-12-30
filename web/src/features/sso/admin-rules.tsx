@@ -1,16 +1,16 @@
 import type { ReactNode } from "react";
 
 import type {
-  GroupEffect,
   GroupFill,
   GroupRule,
-  InviteRole,
   NewAccounts,
   PasswordSignIn,
   ProviderChanges,
   ProviderName,
   SsoSettings,
 } from "@/api/types";
+
+import { FillRule, JoinRule, Name } from "./rule-words";
 
 interface RuleProps {
   /** The setting behind the rule, as it is written in the server's environment. */
@@ -37,11 +37,6 @@ function Aside({ children }: { children: ReactNode }) {
 
 const inDays = (days: number) => (days === 1 ? "1 day" : `${days} days`);
 
-/** A name somebody chose, in a sentence of ours. */
-function Name({ children }: { children: string }) {
-  return <strong className="font-semibold wrap-anywhere">{children}</strong>;
-}
-
 const newAccounts = {
   invited: (provider) =>
     `Only people with an invite get an account. Somebody who signs in through ${provider} without one is told to ask for an invite.`,
@@ -55,48 +50,6 @@ const passwords = {
   admins: (provider) =>
     `Only admins of this server can sign in with a password. Everyone else has to use ${provider}. The sign-in page does not show the password form: admins open /login?password for it.`,
 } as const satisfies Record<PasswordSignIn, (provider: ProviderName) => string>;
-
-const asRole = {
-  admin: "an admin",
-  member: "a member",
-  guest: "a guest",
-} as const satisfies Record<InviteRole, string>;
-
-/** `*` in the place of a group: everyone who signs in. */
-const everyone = "*";
-
-const effects = {
-  add: { everyone: "", group: "" },
-  follow: {
-    everyone: ", and has the role of this rule from then on",
-    group: ", for as long as they are in the group",
-  },
-} as const satisfies Record<GroupEffect, Record<"everyone" | "group", string>>;
-
-function JoinRule({
-  rule: { group, workspace, role, effect },
-  provider,
-}: {
-  rule: GroupRule;
-  provider: ProviderName;
-}) {
-  const where = (
-    <>
-      the workspace <Name>{workspace}</Name> as {asRole[role]}
-    </>
-  );
-  return group === everyone ? (
-    <>
-      Everyone who signs in through {provider} joins {where}
-      {effects[effect].everyone}.
-    </>
-  ) : (
-    <>
-      Members of the group <Name>{group}</Name> join {where}
-      {effects[effect].group}.
-    </>
-  );
-}
 
 /** The setting as it would be written: `family=smith-family:member:follow, *=wiki:guest`. */
 function workspacesSetting(rules: readonly GroupRule[]): string {
@@ -135,7 +88,9 @@ interface JoinRulesProps extends RulesOf<GroupRule> {
 
 function WorkspaceRules({ rules, provider, when, isBack }: JoinRulesProps) {
   if (rules.length === 0) {
-    return <Rule>No group at {provider} adds anyone to a workspace.</Rule>;
+    return (
+      <Rule>These settings let nobody into a workspace because of a group at {provider}.</Rule>
+    );
   }
   return (
     <Rule setting={workspacesSetting(rules)}>
@@ -159,29 +114,6 @@ function WorkspaceRules({ rules, provider, when, isBack }: JoinRulesProps) {
         </Aside>
       )}
     </Rule>
-  );
-}
-
-function FillRule({
-  rule: { group, workspace, fills },
-  provider,
-}: {
-  rule: GroupFill;
-  provider: ProviderName;
-}) {
-  const where = (
-    <>
-      in the group <Name>{fills}</Name> of the workspace <Name>{workspace}</Name>
-    </>
-  );
-  return group === everyone ? (
-    <>
-      Every member who signs in through {provider} is {where}.
-    </>
-  ) : (
-    <>
-      Members of the group <Name>{group}</Name> are {where}, if they are in the workspace.
-    </>
   );
 }
 
@@ -211,7 +143,8 @@ export interface RulesProps {
 
 /**
  * How the server is set to treat people who sign in through a provider, as sentences. Each names
- * its setting, because this page changes nothing: the settings are read when the server starts.
+ * its setting, because nothing here is changed on this page: the settings are read when the
+ * server starts. The rules that are set in the browser are in `browser-rules.tsx`.
  */
 export function Rules({ settings, password }: RulesProps) {
   const { name, admin_group: adminGroup, session_days: days } = settings;

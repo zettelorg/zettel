@@ -57,6 +57,17 @@ impl PlaceRow {
     }
 }
 
+impl Place {
+    /// In a workspace that is about to be made.
+    pub(super) fn nowhere() -> Self {
+        Self {
+            workspace: WorkspaceId(Uuid::nil()),
+            standing: Standing::Stranger,
+            seats: BTreeMap::new(),
+        }
+    }
+}
+
 /// The workspaces of `slugs`, by address, with the groups that rules name. One that does not exist, or was deleted,
 /// is not among them.
 pub(super) async fn places(

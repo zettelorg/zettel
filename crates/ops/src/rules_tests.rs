@@ -41,6 +41,20 @@ fn a_good_route_breaks_no_rule() {
     assert_eq!(said(&json!({})), [""; 0]);
 }
 
+/// It shows what giving the role would do. Whatever says that it only reads and has another name still has to say more.
+#[test]
+fn a_preview_takes_a_role_and_shares_nothing() {
+    let asks = |name: &str| {
+        let changes = json!({
+            "operationId": name, "x-effect": "read", "requestBody": sends("InviteRole"),
+        });
+        let said = said(&changes).into_iter();
+        said.filter(|it| it.contains("the type InviteRole")).count()
+    };
+    assert_eq!(asks("preview_page"), 0);
+    assert_eq!(asks("search_page"), 1);
+}
+
 /// Each change breaks one rule, and nothing else is said.
 #[test]
 fn every_rule_is_enforced() {

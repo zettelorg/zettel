@@ -663,6 +663,8 @@ Error: ZETTEL_OIDC_GROUPS: "parents=smith-family" is not group=workspace:the nam
 
 If the workspace has no such group, the log says `ZETTEL_OIDC_GROUPS names no group of that workspace: somebody has to make it` when somebody signs in.
 
+Server admins can also set such rules, and those of `ZETTEL_OIDC_WORKSPACES`, in the browser, without a restart: [authentik.md](authentik.md#rules-without-a-restart). There are at most 200 of them.
+
 ### `ZETTEL_OIDC_SESSION_DAYS`
 
 After how many days somebody who signed in through the provider has to do so again.

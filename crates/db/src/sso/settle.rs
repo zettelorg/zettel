@@ -4,7 +4,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{GroupFill, PasswordSignIn, UnlinkedAccount, UserId};
 
-use super::rules::store_fills;
+use super::rules::{note_fills, store_fills};
 use crate::codec::decode;
 use crate::once::Unnamed;
 use crate::write::retry;
@@ -99,6 +99,9 @@ impl Db {
             .execute(tx.conn())
             .await?;
         store_fills(tx.conn(), provider.map_or(&[], |provider| provider.fills)).await?;
+        if provider.is_some() {
+            note_fills(tx.conn()).await?;
+        }
         tx.commit().await?;
         Ok(stranded)
     }

@@ -52,6 +52,26 @@ describe("what the audit log says", () => {
       "The account of Cy was enabled again, because the sign-in provider lets them in again.",
     ],
     [
+      "sso_rule_added",
+      "family=home:member:follow",
+      "Ana set the rule family=home:member:follow for groups of the sign-in provider.",
+    ],
+    [
+      "sso_rule_changed",
+      "family=home:guest",
+      "Ana changed a rule for groups of the sign-in provider. It is family=home:guest now.",
+    ],
+    [
+      "sso_rule_removed",
+      "family=home:guest",
+      "Ana removed the rule family=home:guest for groups of the sign-in provider.",
+    ],
+    [
+      "sso_rule_applied",
+      "joined home as member, by the rule staff (all)=home:member",
+      "Cy joined home as member, by the rule staff (all)=home:member.",
+    ],
+    [
       "ai_connection_added",
       "Claude (https://api.example.org)",
       "Ana connected a provider of language models: Claude (https://api.example.org).",
@@ -163,7 +183,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(69);
+    expect(Object.keys(sentences)).toHaveLength(73);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([

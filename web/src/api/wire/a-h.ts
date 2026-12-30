@@ -167,3 +167,4 @@ export type { FilterPart } from "../generated/FilterPart";
 export type { GroupCount } from "../generated/GroupCount";
 export type { GroupKey } from "../generated/GroupKey";
 export type { Hold } from "../generated/Hold";
+export type { ChangeSsoRules } from "../generated/ChangeSsoRules";

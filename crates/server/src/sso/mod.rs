@@ -6,6 +6,7 @@
 mod account;
 mod admin;
 mod asking;
+mod browser_rules;
 mod callback;
 mod config;
 mod connect;
@@ -65,4 +66,9 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(account::get_sign_in_settings))
         .routes(routes!(account::disconnect_provider))
         .routes(routes!(admin::get_sso_overview))
+        .routes(routes!(
+            browser_rules::list_sso_rules,
+            browser_rules::change_sso_rules
+        ))
+        .routes(routes!(browser_rules::preview_sso_rules))
 }

@@ -39,6 +39,12 @@ pub enum AuditAction {
     SsoAccountDisabled,
     /// The same person signed in there again, or the provider knew them again when the server asked.
     SsoAccountEnabled,
+    /// A rule about a group of the provider was set in the browser. `detail` is the rule.
+    SsoRuleAdded,
+    SsoRuleChanged,
+    SsoRuleRemoved,
+    /// A rule gave somebody something, or took it back: `detail` says what, and by which rule.
+    SsoRuleApplied,
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
@@ -141,6 +147,10 @@ words! {
         SsoAdminRevoked = "sso_admin_revoked",
         SsoAccountDisabled = "sso_account_disabled",
         SsoAccountEnabled = "sso_account_enabled",
+        SsoRuleAdded = "sso_rule_added",
+        SsoRuleChanged = "sso_rule_changed",
+        SsoRuleRemoved = "sso_rule_removed",
+        SsoRuleApplied = "sso_rule_applied",
         WorkspaceRenamed = "workspace_renamed",
         MemberJoined = "member_joined",
         MemberJoinedByGroup = "member_joined_by_group",

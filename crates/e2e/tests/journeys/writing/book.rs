@@ -7,6 +7,7 @@ use proptest::prelude::Rng;
 use zettel_api::{PageId, TagId, ThreadId};
 
 use super::assistant::{AiChange, New, Notes};
+use super::rules::{RuleChange, Rules};
 
 /// The writer's own name for a page or a tag: a number that is never used again.
 type Key = u32;
@@ -61,6 +62,7 @@ pub(super) struct Book {
     /// could read the page then, and so was told, and what it is about.
     comments: Vec<(Key, String, bool, About)>,
     assistant: Notes,
+    rules: Rules,
 }
 
 /// One change. Each is possible with the book that it was made for.
@@ -85,6 +87,8 @@ pub(super) enum Change {
     MakeGroup,
     Tag(TagChange),
     Assistant(AiChange),
+    /// The rules of the server about groups of the sign-in provider.
+    Rules(RuleChange),
     /// A file, on this page.
     Upload(Key),
     /// One more line at its end.
@@ -129,33 +133,39 @@ pub(super) fn line_of(title: &str) -> String {
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 49;
+    pub(super) const KINDS: u32 = 52;
     /// Those below this are stored with one `COMMIT`, and need nothing that is stored some time after an
     /// answer. An upload takes room with a `COMMIT` of its own first, and the text of a page is stored by its
     /// room, which does so again until it knows how that went. A thread about words is two: its rows, and
     /// then the mark, by the room. `Writer::lose_a_thread_on_words` loses the first, and that of its end.
-    pub(super) const OF_ONE_COMMIT: u32 = 42;
-    pub(super) const TEXT: u32 = 44;
-    pub(super) const COMMENT_WORDS: u32 = 47;
-    pub(super) const UNCOMMENT: u32 = 48;
-    /// From here they are about tags, and from there to that one about the assistant.
+    pub(super) const OF_ONE_COMMIT: u32 = 45;
+    pub(super) const TEXT: u32 = 47;
+    pub(super) const COMMENT_WORDS: u32 = 50;
+    pub(super) const UNCOMMENT: u32 = 51;
+    /// From here they are about tags, from there about the assistant, and from there to that one about rules.
     const OF_TAGS: u32 = 24;
     const OF_THE_ASSISTANT: u32 = 33;
+    const OF_RULES: u32 = 42;
 
     /// After those below this, nothing more is stored. From the text of a page something is made some time later.
-    pub(super) const OVER_WITH_THE_ANSWER: u32 = 44;
+    pub(super) const OVER_WITH_THE_ANSWER: u32 = 47;
 
-    /// `assistant` is what they have made of the assistant before they write anything.
-    pub(super) fn of(name: &str, assistant: Notes) -> Self {
+    /// `assistant` is what they have made of the assistant before they write anything, and `rules` those that they set.
+    pub(super) fn of(name: &str, assistant: Notes, rules: Rules) -> Self {
         Self {
             name: name.to_owned(),
             assistant,
+            rules,
             ..Self::default()
         }
     }
 
     pub(super) fn assistant(&self) -> &Notes {
         &self.assistant
+    }
+
+    pub(super) fn rules(&self) -> &Rules {
+        &self.rules
     }
 
     /// What everything in it is called, with a number after it.
@@ -190,7 +200,15 @@ impl Book {
 
     /// A change of this kind, if there is something to do it with.
     pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
-        if (Self::OF_THE_ASSISTANT..Self::OF_ONE_COMMIT).contains(&kind) {
+        if (Self::OF_RULES..Self::OF_ONE_COMMIT).contains(&kind) {
+            // Whoever has no say in the rules changes something else, so that every kind is possible for everybody.
+            if !self.rules.may_be_set() {
+                return Some(Change::MakeGroup);
+            }
+            let change = self.rules.think_of(kind - Self::OF_RULES, dice);
+            return change.map(Change::Rules);
+        }
+        if (Self::OF_THE_ASSISTANT..Self::OF_RULES).contains(&kind) {
             let change = self.assistant.think_of(kind - Self::OF_THE_ASSISTANT, dice);
             return change.map(Change::Assistant);
         }
@@ -241,9 +259,9 @@ impl Book {
             20 | 21 => Change::Publish(one_of(&|key, it| is_live(key, it) && !it.is_public)?),
             22 => Change::TakeBack(one_of(&|key, it| is_live(key, it) && it.is_public)?),
             23 => Change::Comment(one_of(&is_live)?),
-            42 | 43 => Change::Upload(one_of(&is_live)?),
+            45 | 46 => Change::Upload(one_of(&is_live)?),
             // The server keeps the first version soon after the first text.
-            46 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
+            49 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
             // Its room stores the mark, and with it that the thread is there.
             Self::COMMENT_WORDS => Change::CommentWords(one_of(&|key, it| {
                 is_live(key, it) && self.takes_comment(key, it)
@@ -427,6 +445,7 @@ impl Book {
                 };
                 next.assistant.change(change, self.next, title, made);
             }
+            Change::Rules(change) => next.rules.change(change, self.next, title),
             Change::Upload(page) => next.files.push((page, title)),
             Change::Text(page) => next.page(page).text.push(title),
             Change::NameVersion(page) => next.page(page).version = Some(title),
@@ -565,7 +584,10 @@ impl Book {
         let public = public.map(|page| format!("public {}", page.title));
         let pages = pages.chain(public).chain(versions);
         let lines = pages.chain(groups).chain(tags).chain(files).chain(text);
-        let mut lines: Vec<String> = lines.chain(self.assistant.picture()).collect();
+        let mut lines: Vec<String> = lines
+            .chain(self.assistant.picture())
+            .chain(self.rules.picture())
+            .collect();
         lines.sort();
         lines
     }

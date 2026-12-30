@@ -36,6 +36,6 @@ pub use logout::ProviderLogout;
 pub use person::ProviderPerson;
 pub use proof::Connecting;
 pub(crate) use rules::keep_by_hand;
-pub use rules::{GroupRules, KnownGroups, Unknown};
+pub use rules::{AllRules, GroupRules, KnownGroups, Unknown};
 pub use settle::Provider;
 pub use sign_in::{Admit, SsoOutcome, SsoRules, SsoSession};

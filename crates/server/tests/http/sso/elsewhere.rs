@@ -10,6 +10,7 @@ use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
 
 use super::rig::{Browser, CONNECT, Rig, START, link};
+use super::rules;
 use crate::described;
 use crate::support::{Answer, App};
 use crate::sweep::SUCCEEDS_ELSEWHERE;
@@ -47,6 +48,11 @@ async fn what_cannot_succeed_in_the_sweep_succeeds_here() -> Result<()> {
     let connection = "/api/me/sign-in/oidc";
     let answer = ana.delete(&rig.app, connection).await?;
     seen.success(&Method::DELETE, connection, &answer)?;
+    let mut root = Browser::of(&rig.root);
+    let edit = rules::joins("family", "nowhere", "member", "follow");
+    let (seen_by_root, answer) = rules::set(&rig, &mut root, &edit).await?;
+    assert_eq!(seen_by_root["place"], "no_workspace");
+    seen.success(&Method::POST, rules::RULES, &answer)?;
     rig.db.close().await?;
 
     assert_eq!(seen.0, SUCCEEDS_ELSEWHERE.map(str::to_owned).into());

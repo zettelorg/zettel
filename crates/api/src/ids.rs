@@ -36,6 +36,10 @@ wire_id! {
     AuditEntryId
 }
 wire_id! {
+    /// A rule about a group of the sign-in provider that was set in the browser.
+    SsoRuleId
+}
+wire_id! {
     /// A space.
     SpaceId
 }

@@ -91,6 +91,7 @@ mod sharing;
 mod signs;
 mod space;
 mod sso;
+mod sso_rules;
 mod tags;
 mod text;
 mod time;
@@ -158,8 +159,8 @@ pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AuditEntryId, CommentId,
     ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId, NotificationId, OptionId,
-    PageId, PropertyId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId,
-    VersionId, ViewId, ViewVersion, WorkspaceId,
+    PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId, TagId, ThreadId,
+    TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -237,6 +238,10 @@ pub use sso::{
     GroupRule, LinkState, Loss, NewAccounts, PasswordSignIn, PasswordState, PendingConnection,
     ProviderChanges, ProviderCheck, ProviderGift, ProviderLink, SignInMethods, SsoFailure,
     SsoOverview, SsoProvider, SsoRedirect, SsoSettings, StartSso, UnlinkedAccount,
+};
+pub use sso_rules::{
+    ChangeSsoRules, NewSsoRule, ProviderGroup, SsoRule, SsoRuleEdit, SsoRuleEffect, SsoRuleOutcome,
+    SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule,
 };
 pub use tags::{NewTag, Tag, TagEdit, TagName};
 pub use text::{
@@ -345,6 +350,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     previews::export(&config)?;
     public::export(&config)?;
     sso::export(&config)?;
+    sso_rules::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
     version::export(&config)?;

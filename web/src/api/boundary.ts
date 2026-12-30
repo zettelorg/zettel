@@ -36,6 +36,7 @@ import type {
   SessionId,
   SetupToken,
   SpaceId,
+  SsoRuleId,
   StorageState,
   TagId,
   OptionId,
@@ -80,6 +81,7 @@ export interface WireIds {
   PublicLinkId: PublicLinkId;
   SessionId: SessionId;
   SpaceId: SpaceId;
+  SsoRuleId: SsoRuleId;
   TagId: TagId;
   OptionId: OptionId;
   PropertyId: PropertyId;

@@ -60,6 +60,8 @@ export interface State {
   refreshes: Map<string, Session>;
   /** Whoever was deactivated. */
   gone: Set<Who>;
+  /** Who is in which groups by now, if that was changed. */
+  groups: Map<Who, readonly string[]>;
 }
 
 /** A provider's own state, with a signing key made for this run. */
@@ -77,5 +79,6 @@ export function newState(): State {
     sessions: new Map(),
     refreshes: new Map(),
     gone: new Set(),
+    groups: new Map(),
   };
 }

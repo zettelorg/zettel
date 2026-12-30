@@ -2378,6 +2378,10 @@
           "sso_admin_revoked",
           "sso_account_disabled",
           "sso_account_enabled",
+          "sso_rule_added",
+          "sso_rule_changed",
+          "sso_rule_removed",
+          "sso_rule_applied",
           "workspace_renamed",
           "member_joined",
           "member_joined_by_group",
@@ -3223,6 +3227,23 @@
         "required": [
           "current",
           "new"
+        ],
+        "type": "object"
+      },
+      "ChangeSsoRules": {
+        "description": "A change of the rules, by somebody who was shown what it does.",
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/SsoRuleEdit"
+          },
+          "seen": {
+            "description": "`seen` of the preview. If the change would do something else by now, it is refused.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edit",
+          "seen"
         ],
         "type": "object"
       },
@@ -7844,6 +7865,79 @@
         ],
         "type": "object"
       },
+      "NewSsoRule": {
+        "description": "A rule that is to be made.",
+        "oneOf": [
+          {
+            "properties": {
+              "effect": {
+                "$ref": "#/components/schemas/GroupEffect"
+              },
+              "gives": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "group": {
+                "$ref": "#/components/schemas/ProviderGroup"
+              },
+              "make": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WorkspaceName",
+                    "description": "Makes the workspace as well, with this name. Whoever makes the rule owns it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              },
+              "workspace": {
+                "$ref": "#/components/schemas/WorkspaceSlug"
+              }
+            },
+            "required": [
+              "group",
+              "workspace",
+              "role",
+              "effect",
+              "gives"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "fills": {
+                "$ref": "#/components/schemas/GroupName",
+                "description": "The group in the workspace, letter by letter. It has to be there for the rule to do something."
+              },
+              "gives": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              },
+              "group": {
+                "$ref": "#/components/schemas/ProviderGroup"
+              },
+              "workspace": {
+                "$ref": "#/components/schemas/WorkspaceSlug"
+              }
+            },
+            "required": [
+              "group",
+              "workspace",
+              "fills",
+              "gives"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "NewTag": {
         "properties": {
           "color": {
@@ -10461,6 +10555,14 @@
           "loss"
         ],
         "type": "object"
+      },
+      "ProviderGroup": {
+        "description": "A group of the provider, letter by letter as it is written there. `*` is everyone who signs in.",
+        "format": "single-line",
+        "maxLength": 500,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
       },
       "ProviderKey": {
         "description": "A sign-in provider in an address: a lower-case ASCII letter, then letters, digits and\nhyphens.",
@@ -13935,6 +14037,297 @@
         ],
         "type": "object"
       },
+      "SsoRule": {
+        "description": "What a rule gives the people in a group of the provider.",
+        "oneOf": [
+          {
+            "description": "A place in a workspace.",
+            "properties": {
+              "gives": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/GroupRule"
+              }
+            },
+            "required": [
+              "rule",
+              "gives"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A place in a group of a workspace.",
+            "properties": {
+              "gives": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/GroupFill"
+              }
+            },
+            "required": [
+              "rule",
+              "gives"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SsoRuleEdit": {
+        "description": "One change of the rules.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "add"
+                ],
+                "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/NewSsoRule"
+              }
+            },
+            "required": [
+              "rule",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "For a rule that gives a workspace. Whom it is for and where it leads stay.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "change"
+                ],
+                "type": "string"
+              },
+              "effect": {
+                "$ref": "#/components/schemas/GroupEffect"
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              },
+              "rule_id": {
+                "$ref": "#/components/schemas/SsoRuleId"
+              }
+            },
+            "required": [
+              "rule_id",
+              "role",
+              "effect",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What the rule gave stays, until somebody takes it away or another rule that follows its group fits.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "remove"
+                ],
+                "type": "string"
+              },
+              "rule_id": {
+                "$ref": "#/components/schemas/SsoRuleId"
+              }
+            },
+            "required": [
+              "rule_id",
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SsoRuleEffect": {
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SsoRuleOutcome"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "SsoRuleId": {
+        "description": "A rule about a group of the sign-in provider that was set in the browser.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "SsoRuleOutcome": {
+        "description": "What a rule does for somebody.",
+        "oneOf": [
+          {
+            "properties": {
+              "role": {
+                "$ref": "#/components/schemas/WorkspaceRole"
+              },
+              "what": {
+                "enum": [
+                  "joins"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "from": {
+                "$ref": "#/components/schemas/WorkspaceRole"
+              },
+              "to": {
+                "$ref": "#/components/schemas/WorkspaceRole"
+              },
+              "what": {
+                "enum": [
+                  "gets_role"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "They lose their place in the workspace, with all that goes with it.",
+            "properties": {
+              "what": {
+                "enum": [
+                  "leaves"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group": {
+                "$ref": "#/components/schemas/GroupName"
+              },
+              "what": {
+                "enum": [
+                  "joins_group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group",
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group": {
+                "$ref": "#/components/schemas/GroupName"
+              },
+              "what": {
+                "enum": [
+                  "leaves_group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group",
+              "what"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SsoRulePlace": {
+        "description": "Where a rule leads.",
+        "enum": [
+          "there",
+          "will_be_made",
+          "no_workspace",
+          "no_group"
+        ],
+        "type": "string"
+      },
+      "SsoRulePreview": {
+        "description": "What a change of the rules would do, for the groups that the provider named last.",
+        "properties": {
+          "effect_count": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "effects": {
+            "description": "Those that lose something first, and then by name. At most 200.",
+            "items": {
+              "$ref": "#/components/schemas/SsoRuleEffect"
+            },
+            "type": "array"
+          },
+          "place": {
+            "$ref": "#/components/schemas/SsoRulePlace"
+          },
+          "seen": {
+            "description": "Send it back with the change.",
+            "type": "string"
+          },
+          "unknown": {
+            "description": "Connected accounts whose groups nobody knows yet. The rules are for them, too, from their next sign-in on.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen",
+          "place",
+          "effects",
+          "effect_count",
+          "unknown"
+        ],
+        "type": "object"
+      },
+      "SsoRuleStanding": {
+        "description": "Whether a rule does something.",
+        "enum": [
+          "counts",
+          "overruled",
+          "no_workspace",
+          "no_group"
+        ],
+        "type": "string"
+      },
       "SsoSettings": {
         "description": "How a provider is set up, for this server's admins. The client secret is not in it.",
         "properties": {
@@ -14163,6 +14556,41 @@
           "name",
           "kind",
           "size_bytes"
+        ],
+        "type": "object"
+      },
+      "StoredSsoRule": {
+        "description": "A rule that was set in the browser.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SsoRuleId"
+          },
+          "made_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "made_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName",
+                "description": "`null` if the account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SsoRule"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/SsoRuleStanding"
+          }
+        },
+        "required": [
+          "id",
+          "rule",
+          "standing",
+          "made_at"
         ],
         "type": "object"
       },
@@ -17144,6 +17572,200 @@
           "admin"
         ],
         "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/rules": {
+      "get": {
+        "description": "Those in the settings of the server are in `GET /api/admin/sso`.",
+        "operationId": "list_sso_rules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StoredSsoRule"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The rules, by where they lead"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The rules about groups of the sign-in provider that were set in the browser.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "The provider is asked about everybody again soon, and they get or lose then what the rules say. Whoever it cannot\nbe asked about is looked at when they next sign in. Refuses as the preview does, and also with `conflict` if the\nchange would do something else by now than what `seen` is of.",
+        "operationId": "change_sso_rules",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSsoRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The rules are changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes the rules, after somebody has seen what that does.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/sso/rules/preview": {
+      "post": {
+        "description": "It goes by the groups that the provider named last for each person. `not_found`: there is no such rule.\n`conflict`: there is a rule for the same group and place, here or in the settings, or there are 200 rules.\n`slug_taken`: the workspace that is to be made is there.",
+        "operationId": "preview_sso_rules",
+        "parameters": [
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoRuleEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoRulePreview"
+                }
+              }
+            },
+            "description": "What it would do"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Shows what a change of the rules would do, and changes nothing.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-effect": "read",
         "x-token": "none"
       }
     },

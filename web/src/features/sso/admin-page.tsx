@@ -25,6 +25,7 @@ import {
 import { Accounts } from "./accounts-table";
 import { Changes, Leaving } from "./admin-changes";
 import { Rules } from "./admin-rules";
+import { BrowserRules } from "./browser-rules";
 import { LoadFailure } from "./parts";
 import { useSsoOverview } from "./use-sso-overview";
 
@@ -130,10 +131,11 @@ function Provider(props: ProviderProps) {
       </Section>
       <Section
         title="Rules"
-        description="What happens when somebody signs in. To change a rule, change its setting and start the server again."
+        description="What happens when somebody signs in, by the settings of the server. To change one of these, change its setting and start the server again."
       >
         <Rules settings={settings} password={password} />
       </Section>
+      <BrowserRules provider={name} />
       <Changes changes={settings.changes} provider={name} />
     </>
   );
@@ -250,16 +252,16 @@ function Overview() {
 }
 
 /**
- * Single sign-on for the server's admins, read-only: whether the provider answers, what it has to
- * be told about this server, the rules in words, who has not connected yet, and what deactivating
- * somebody at the provider does not end.
+ * Single sign-on for the server's admins: whether the provider answers, what it has to be told
+ * about this server, the rules in words, who has not connected yet, and what deactivating somebody
+ * at the provider does not end. Only the rules in `browser-rules.tsx` can be changed here.
  */
 export function SsoAdminPage() {
   return (
     <AdminFrame>
       <SettingsPage
         title="Single sign-on"
-        description="Signing in through a provider such as authentik. It is set up in the server’s environment and read when the server starts, so this page shows it and changes nothing."
+        description="Signing in through a provider such as authentik. It is set up in the server’s environment and read when the server starts, so this page changes only the rules about groups that were set here."
       >
         <Overview />
       </SettingsPage>

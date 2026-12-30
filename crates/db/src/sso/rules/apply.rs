@@ -9,7 +9,7 @@ use crate::identity::locks::lock_enabled;
 use crate::once::Unnamed;
 use crate::tenancy::{LetInBy, finish_people, give_role, put_in_group, take_from_group, take_out};
 use crate::write::{LockedTx, WorkspaceTx, retry};
-use crate::{Db, DbError, Readers, Refusal, WorkspaceAudit};
+use crate::{Actor, Db, DbError, InstanceAudit, Readers, Refusal, WorkspaceAudit};
 
 /// Somebody who signs in, with the workspace that is looked at and the rules about it.
 #[derive(Debug)]
@@ -24,9 +24,10 @@ pub(super) struct Follower<'a> {
 }
 
 /// What has to be done, in this order.
-struct Plan<'a> {
-    step: Step,
-    shifts: Vec<(GroupId, &'a GroupFill, Shift)>,
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Plan<'a> {
+    pub(super) step: Step,
+    pub(super) shifts: Vec<(GroupId, &'a GroupFill, Shift)>,
 }
 
 /// Whether anybody else can see what was done.
@@ -70,7 +71,7 @@ impl<'a> Follower<'a> {
             .map(|&rule| rule.clone())
     }
 
-    fn plan(&self, place: &Place) -> Plan<'a> {
+    pub(super) fn plan(&self, place: &Place) -> Plan<'a> {
         let step = decide(&place.standing, &self.joins, self.groups);
         let is_member = match (&step, &place.standing) {
             (Step::TakeOut(_), _) | (Step::Nothing | Step::Give(..), Standing::Stranger) => false,
@@ -172,6 +173,11 @@ impl Follower<'_> {
                 Seen::Yes
             }
         };
+        for what in self.done(plan) {
+            InstanceAudit::SsoRuleApplied { user, what: &what }
+                .record(tx.conn(), Actor::Account(user))
+                .await?;
+        }
         for (group, rule, shift) in &plan.shifts {
             self.shift(&mut tx, *group, rule, shift).await?;
             seen = Seen::Yes;
@@ -181,6 +187,41 @@ impl Follower<'_> {
             Seen::No => {}
         }
         tx.commit().await
+    }
+
+    /// What the plan does, in words for the admins of the server, each with the rule that it is because of.
+    fn done(&self, plan: &Plan<'_>) -> Vec<String> {
+        let (slug, mut done) = (self.slug.as_str(), Vec::new());
+        match &plan.step {
+            Step::Nothing | Step::Give(_, None) => {}
+            Step::Join(given) => done.extend(highest(given).map(|given| {
+                let role = given.role.as_str();
+                format!("joined {slug} as {role}, by the rule {}", self.rule(given))
+            })),
+            Step::Give(_, Some(given)) => {
+                let role = given.role.as_str();
+                done.push(format!(
+                    "is {role} in {slug} now, by the rule {}",
+                    self.rule(given)
+                ));
+            }
+            Step::TakeOut(given) => {
+                done.push(format!("left {slug}, by the rule {}", self.rule(given)))
+            }
+        }
+        for (_, rule, shift) in &plan.shifts {
+            let group = rule.fills.as_str();
+            match shift {
+                Shift::Nothing => {}
+                Shift::In(provider) => done.push(format!(
+                    "joined the group {group} of {slug}, by the rule {provider}={slug}:{group}"
+                )),
+                Shift::Out(provider) => done.push(format!(
+                    "left the group {group} of {slug}, by the rule {provider}={slug}:{group}"
+                )),
+            }
+        }
+        done
     }
 
     async fn join(&self, tx: LockedTx, given: &[Given]) -> Result<WorkspaceTx, DbError> {

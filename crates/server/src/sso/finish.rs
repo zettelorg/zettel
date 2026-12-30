@@ -180,12 +180,22 @@ impl Finish<'_> {
         newcomer: &Newcomer,
         token: &SecretHash<SessionSecret>,
     ) -> Result<(), SsoFailure> {
-        let rules = self.provider.config().group_rules();
+        let db = self.state.db();
+        let settings = self.provider.config().group_rules();
+        let all = match db.sso_rules_with(settings).await {
+            Ok(all) => all,
+            // Nobody knows whether one of them would take something away.
+            Err(error) => {
+                let failure = server_trouble(error);
+                db.end_session(token).await.map_err(server_trouble)?;
+                return Err(failure);
+            }
+        };
+        let rules = all.rules();
         if rules.is_empty() {
             return Ok(());
         }
         let groups = known_groups(user, newcomer, rules);
-        let db = self.state.db();
         match db.follow_groups(user, rules, groups).await {
             Ok(unknown) => {
                 warn_of(&unknown);

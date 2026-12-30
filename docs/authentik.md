@@ -157,8 +157,21 @@ Separate several rules with a comma. `*` in the place of the group is everyone w
 `old=smith-family:member:follow, new=smith-family:member:follow`. Settings count after a restart, and whoever is looked at in between with a group that no
 rule names loses their place. Take the old one out when everybody has been looked at.
 
-The workspace's audit log names the rule for everything that one did. **Server admin → Single sign-on** shows the rules as Zettel
-understands them, and Zettel's log says if one names a workspace or a group that there is not.
+The workspace's audit log names the rule for everything that one did, and the audit log of the server has the same for all workspaces. **Server admin → Single sign-on** shows
+the rules as Zettel understands them, and Zettel's log says if one names a workspace or a group that there is not.
+
+### Rules without a restart
+
+Server admins can set the same two kinds of rules under **Server admin → Single sign-on → Rules set here**, beside those of the settings:
+
+- **Before a rule counts, you see what it would do:** who joins, who gets another role, and first of all who loses something. That goes by the groups that authentik named last for each
+  person. If something has changed since by the time you say yes, nothing is done, and you look again.
+- **It counts at once.** Zettel asks authentik about everybody again, and gives and takes by what it says then. Whoever it cannot ask about is looked at when they next sign in.
+- **A rule can make its workspace.** Enter a name for it, and you own it. So a new team needs one group in authentik and one rule here.
+- **The settings count first.** If both have a rule for the same group and place, that of the settings counts, and the page says so.
+- **Only server admins set rules**, and a rule can let anybody into any workspace, themselves too. The people in the workspace see that among its members, and its audit log
+  names the rule. A server admin could get into any account before, with a reset link.
+- Who becomes a server admin by a group, and who gets an account at all, is for the settings alone.
 
 ## 5. How to take access away
 

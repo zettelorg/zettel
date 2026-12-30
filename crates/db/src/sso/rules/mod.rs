@@ -1,21 +1,46 @@
-//! What somebody has because of their groups at the provider: `ZETTEL_OIDC_WORKSPACES` and `ZETTEL_OIDC_GROUPS`.
+//! What somebody has because of their groups at the provider: `ZETTEL_OIDC_WORKSPACES` and `ZETTEL_OIDC_GROUPS`, and the
+//! rules that admins of the server set in the browser (`stored.rs`).
 //!
-//! It is looked at each time they sign in there, and each time the server asks about them again (`asking`). What to do is decided in `decide.rs`. It is
-//! done by the functions that an admin's click runs too, so it announces and closes the same.
+//! It is looked at each time they sign in there, and each time the server asks about them again (`asking`). What to do is
+//! decided in `decide.rs`. It is done by the functions that an admin's click runs too, so it announces and closes the same.
+//!
+//! **A rule from the browser** counts beside those of the settings, unless they have one for the same group and place. It
+//! is changed in two steps: what would happen is shown (`preview.rs`), and a yes counts for that and nothing else
+//! (`edit.rs`).
+//!
+//! | What happens | What becomes of the rule, and of what it gave |
+//! | --- | --- |
+//! | it is set or changed | everybody is asked about soon, and gets or loses then what the preview has said, by what the provider says at that moment. Whoever cannot be asked about is looked at when they next sign in |
+//! | something moves between the look and the yes: a group, a person, a place, another admin | `conflict`, and nothing is changed |
+//! | the rule is gone by then, or whoever says yes is no admin any more | `not_found`, `forbidden` |
+//! | it is taken away | what it gave stays, and is changed by hand from then on |
+//! | it makes its workspace | whoever says yes owns that. If somebody was faster: `slug_taken`, and there is no rule either |
+//! | the workspace is deleted, or was never there | the rule does nothing and says so. Only an admin of the server makes one with this address, and then it counts |
+//! | the group that it fills is not there | the same. While it is there, nobody renames or deletes it |
+//! | the settings have the same rule after a new start | that one counts. When they lose it, the one from the browser counts again |
+//! | another provider takes the place of this one | it is for the groups of that name there |
+//! | the account of whoever set it goes | it stays |
+//! | somebody was put in by hand, or is the last owner | nothing is taken from them (`decide.rs`) |
 
 mod apply;
 mod decide;
+mod edit;
 mod give_back;
+mod preview;
 mod rows;
+mod stored;
 
 use zettel_api::{GroupEffect, GroupFill, GroupRule, UserId, WorkspaceSlug};
 
 use decide::EVERYONE;
 pub use decide::KnownGroups;
+pub(super) use edit::note_fills;
 pub(super) use give_back::{Held, LAST_OWNER_FIRST, held};
 pub(crate) use rows::keep_by_hand;
 use rows::places;
 pub(super) use rows::store_fills;
+
+pub use stored::AllRules;
 
 use crate::{Db, DbError};
 use apply::Follower;

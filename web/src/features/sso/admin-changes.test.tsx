@@ -16,6 +16,7 @@ function open(answer: () => SsoOverview) {
   const api = mockApi({
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
     [OVERVIEW]: answer,
+    "GET /api/admin/sso/rules": () => [],
   });
   return { api, user: userEvent.setup(), ...renderApp("/admin/sso") };
 }
